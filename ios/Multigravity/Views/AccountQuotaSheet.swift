@@ -1636,7 +1636,7 @@ private struct ModelUsageBreakdownSheet: View {
         case 0: return .blue
         case 1: return Color(red: 0.22, green: 0.74, blue: 0.42)
         case 2: return Color(red: 0.96, green: 0.62, blue: 0.04)
-        default: return Color(red: 0.66, green: 0.33, blue: 0.97)
+        default: return Color(red: 0.08, green: 0.72, blue: 0.65)
         }
     }
 

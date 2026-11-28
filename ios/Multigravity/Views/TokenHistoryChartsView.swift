@@ -94,7 +94,7 @@ public struct TokenHistoryChartPalette {
         case 2:
             return Color(red: 0.96, green: 0.62, blue: 0.04)
         case 3:
-            return Color(red: 0.66, green: 0.33, blue: 0.97)
+            return Color(red: 0.08, green: 0.72, blue: 0.65)
         default:
             return secondaryText.opacity(0.45)
         }

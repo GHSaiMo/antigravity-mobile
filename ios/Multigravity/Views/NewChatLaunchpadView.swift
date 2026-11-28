@@ -127,43 +127,43 @@ enum LaunchpadCatalog {
         ),
         CoreSlashSpec(
             name: "boost", svgKey: "slash_boost", tintName: "amber", tint: tintAmber,
-            titleZh: "/boost 深度攻坚", titleZhHant: "/boost 深度攻堅", titleEn: "/boost Deep Think", titleJa: "/boost 徹底推論",
+            titleZh: "/boost 深度攻坚", titleZhHant: "/boost 深度攻堅", titleEn: "/boost Deep", titleJa: "/boost 徹底推論",
             subZh: "多视角深度推理与严格验证", subZhHant: "多視角深度推理與嚴格驗證", subEn: "Deep multi-angle reasoning & checks", subJa: "多角的な深い推論と厳格検証",
             fallbackIcon: "bolt"
         ),
         CoreSlashSpec(
             name: "goal", svgKey: "slash_goal", tintName: "emerald", tint: tintEmerald,
-            titleZh: "/goal 自律闭环", titleZhHant: "/goal 自律閉環", titleEn: "/goal Autonomous", titleJa: "/goal 自律達成",
+            titleZh: "/goal 自律闭环", titleZhHant: "/goal 自律閉環", titleEn: "/goal Auto", titleJa: "/goal 自律達成",
             subZh: "持续迭代自检，达标才收工", subZhHant: "持續迭代自檢，達標才收工", subEn: "Iterate & self-verify until done", subJa: "目標達成まで自律検証を継続",
             fallbackIcon: "timer"
         ),
         CoreSlashSpec(
             name: "teamwork", svgKey: "slash_teamwork", tintName: "cyan", tint: tintCyan,
-            titleZh: "/teamwork 团队协作", titleZhHant: "/teamwork 團隊協作", titleEn: "/teamwork Agents", titleJa: "/teamwork 連携",
+            titleZh: "/teamwork 团队协作", titleZhHant: "/teamwork 團隊協作", titleEn: "/teamwork Team", titleJa: "/teamwork 連携",
             subZh: "多角色子 Agent 分工推进大任务", subZhHant: "多角色子 Agent 分工推進大任務", subEn: "Coordinate specialist subagents", subJa: "複数エージェントで分担推進",
             fallbackIcon: "graph_2"
         ),
         CoreSlashSpec(
             name: "swarm", svgKey: "slash_swarm", tintName: "amber", tint: tintAmber,
-            titleZh: "/swarm 蜂群并发", titleZhHant: "/swarm 蜂群並行", titleEn: "/swarm Parallel", titleJa: "/swarm 並列群",
+            titleZh: "/swarm 蜂群并发", titleZhHant: "/swarm 蜂群並行", titleEn: "/swarm Multi", titleJa: "/swarm 並列群",
             subZh: "共享消息板多 Agent 协同攻坚", subZhHant: "共享訊息板多 Agent 協同攻堅", subEn: "Shared board for parallel workers", subJa: "共有ボードで並列エージェント実行",
             fallbackIcon: "swarm_bee"
         ),
         CoreSlashSpec(
             name: "workflow", svgKey: "slash_workflow", tintName: "teal", tint: tintTeal,
-            titleZh: "/workflow 编排流程", titleZhHant: "/workflow 編排流程", titleEn: "/workflow Pipeline", titleJa: "/workflow 編成",
+            titleZh: "/workflow 编排流程", titleZhHant: "/workflow 編排流程", titleEn: "/workflow Flow", titleJa: "/workflow 編成",
             subZh: "并行或流水线批量执行多阶段任务", subZhHant: "並行或管線批次執行多階段任務", subEn: "Orchestrate staged agent pipelines", subJa: "多段階ワークフローを一括編成",
             fallbackIcon: "graph_2"
         ),
         CoreSlashSpec(
             name: "learn", svgKey: "slash_learn", tintName: "amber", tint: tintAmber,
-            titleZh: "/learn 沉淀经验", titleZhHant: "/learn 沉澱經驗", titleEn: "/learn Persist", titleJa: "/learn 知見定着",
+            titleZh: "/learn 沉淀经验", titleZhHant: "/learn 沉澱經驗", titleEn: "/learn Learn", titleJa: "/learn 知見定着",
             subZh: "将踩坑与规范固化，后续自动生效", subZhHant: "將踩坑與規範固化，後續自動生效", subEn: "Save lessons & rules for future chats", subJa: "学びやルールを今後の会話に定着",
             fallbackIcon: "lightbulb_2"
         ),
         CoreSlashSpec(
             name: "automation", svgKey: "slash_automation", tintName: "blue", tint: tintBlue,
-            titleZh: "/automation 定时任务", titleZhHant: "/automation 排程任務", titleEn: "/automation Cron", titleJa: "/automation 定期",
+            titleZh: "/automation 定时任务", titleZhHant: "/automation 排程任務", titleEn: "/automation", titleJa: "/automation 定期",
             subZh: "创建周期巡检或定时提醒任务", subZhHant: "建立週期巡檢或定時提醒任務", subEn: "Create recurring background schedules", subJa: "定期巡回やリマインドを自動化",
             fallbackIcon: "schedule"
         )
@@ -202,7 +202,7 @@ enum LaunchpadCatalog {
         ),
         PromptSpec(
             id: "pure_digest", svgKey: "prompt_digest", tintName: "indigo", tint: tintIndigo,
-            titleZh: "长文精读提炼", titleZhHant: "長文精讀提煉", titleEn: "Distill Long Text", titleJa: "長文の要点抽出",
+            titleZh: "长文精读提炼", titleZhHant: "長文精讀提煉", titleEn: "Distill Text", titleJa: "長文の要点抽出",
             subZh: "抓核心结论与关键数据", subZhHant: "抓核心結論與關鍵數據", subEn: "Extract key takeaways & figures", subJa: "核心結論と重要データを整理",
             promptZh: "请帮我精读下面内容，提炼核心结论、关键数据与潜在漏洞：",
             promptZhHant: "請幫我精讀下面內容，提煉核心結論、關鍵數據與潛在漏洞：",
@@ -222,7 +222,7 @@ enum LaunchpadCatalog {
         ),
         PromptSpec(
             id: "pure_brainstorm", svgKey: "prompt_brainstorm", tintName: "emerald", tint: tintEmerald,
-            titleZh: "拆解模糊想法", titleZhHant: "拆解模糊想法", titleEn: "Shape Rough Ideas", titleJa: "アイデア具体化",
+            titleZh: "拆解模糊想法", titleZhHant: "拆解模糊想法", titleEn: "Shape Ideas", titleJa: "アイデア具体化",
             subZh: "把灵感变成可执行清单", subZhHant: "把靈感變成可執行清單", subEn: "Turn sparks into action checklists", subJa: "着想を実行可能な手順へ分解",
             promptZh: "我有一个初步想法，请帮我拆解关键问题并整理成行动清单：",
             promptZhHant: "我有一個初步想法，請幫我拆解關鍵問題並整理成行動清單：",
@@ -232,7 +232,7 @@ enum LaunchpadCatalog {
         ),
         PromptSpec(
             id: "pure_translate", svgKey: "prompt_translate", tintName: "blue", tint: tintBlue,
-            titleZh: "地道翻译润色", titleZhHant: "道地翻譯潤飾", titleEn: "Natural Translation", titleJa: "自然な翻訳推敲",
+            titleZh: "地道翻译润色", titleZhHant: "道地翻譯潤飾", titleEn: "Translate Text", titleJa: "自然な翻訳推敲",
             subZh: "保留原意与语境的自然表达", subZhHant: "保留原意與語境的自然表達", subEn: "Idiomatic phrasing with exact nuance", subJa: "ニュアンスを保った自然な表現",
             promptZh: "请将下面内容地道地翻译并润色，保持自然专业语气：",
             promptZhHant: "請將下面內容道地翻譯並潤飾，保持自然專業語氣：",
@@ -255,7 +255,7 @@ enum LaunchpadCatalog {
     static let workspacePromptPool: [PromptSpec] = [
         PromptSpec(
             id: "ws_git_diff", svgKey: "prompt_git_diff", tintName: "amber", tint: tintAmber,
-            titleZh: "审查未提交改动", titleZhHant: "審查未提交變更", titleEn: "Review Dirty Diff", titleJa: "未コミット変更確認",
+            titleZh: "审查未提交改动", titleZhHant: "審查未提交變更", titleEn: "Review Diff", titleJa: "未コミット変更確認",
             subZh: "检查 git diff 风险与优化", subZhHant: "檢查 git diff 風險與最佳化", subEn: "Inspect git diff risks & fixes", subJa: "git diff のリスクと改善確認",
             promptZh: "请先检查当前未提交的改动，指出潜在风险并给出优化建议",
             promptZhHant: "請先檢查目前未提交的變更，指出潛在風險並給出最佳化建議",
@@ -305,7 +305,7 @@ enum LaunchpadCatalog {
         ),
         PromptSpec(
             id: "ws_git_log", svgKey: "prompt_git_log", tintName: "cyan", tint: tintCyan,
-            titleZh: "速览近期提交", titleZhHant: "速覽近期提交", titleEn: "Summarize Commits", titleJa: "直近コミット要約",
+            titleZh: "速览近期提交", titleZhHant: "速覽近期提交", titleEn: "Recent Commits", titleJa: "直近コミット要約",
             subZh: "总结最近变更与影响范围", subZhHant: "總結最近變更與影響範圍", subEn: "Recap recent git log & blast radius", subJa: "最近の変更点と影響範囲を把握",
             promptZh: "请结合最近的 git log 梳理近期核心改动，并评估影响范围：",
             promptZhHant: "請結合最近的 git log 梳理近期核心變更，並評估影響範圍：",
@@ -315,7 +315,7 @@ enum LaunchpadCatalog {
         ),
         PromptSpec(
             id: "ws_security", svgKey: "prompt_security", tintName: "amber", tint: tintAmber,
-            titleZh: "安全隐患体检", titleZhHant: "安全隱患體檢", titleEn: "Security Checkup", titleJa: "セキュリティ点検",
+            titleZh: "安全隐患体检", titleZhHant: "安全隱患體檢", titleEn: "Security Audit", titleJa: "セキュリティ点検",
             subZh: "排查权限、输入与异常兜底", subZhHant: "排查權限、輸入與異常兜底", subEn: "Audit auth, inputs & error handling", subJa: "権限・入力検証・例外処理を確認",
             promptZh: "请对当前工作区关键链路做一次轻量安全与健壮性检查：",
             promptZhHant: "請對目前工作區關鍵鏈路做一次輕量安全與強健性檢查：",
@@ -1034,6 +1034,8 @@ public struct NewChatLaunchpadView: View {
                                 .font(.system(size: 11))
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                                .allowsTightening(true)
                         }
                         Spacer(minLength: 4)
                         Image(systemName: "chevron.right")
@@ -1248,7 +1250,7 @@ public struct NewChatLaunchpadView: View {
             triggerCard(card)
         } label: {
             VStack(alignment: .leading, spacing: 6.5) {
-                HStack(spacing: 7.5) {
+                HStack(spacing: 6.5) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                             .fill(card.tint.opacity(0.13))
@@ -1259,8 +1261,10 @@ public struct NewChatLaunchpadView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(1)
-                    Spacer(minLength: 2)
+                        .minimumScaleFactor(0.75)
+                        .allowsTightening(true)
                     if isPinnedInCustom {
+                        Spacer(minLength: 2)
                         Image(systemName: "pin.fill")
                             .font(.system(size: 9.5))
                             .foregroundColor(.indigo.opacity(0.85))
@@ -1270,9 +1274,11 @@ public struct NewChatLaunchpadView: View {
                     .font(.system(size: 11.5))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.88)
+                    .allowsTightening(true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 13)
+            .padding(.horizontal, 11.5)
             .padding(.vertical, 13.5)
             .background(Color(uiColor: .secondarySystemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
