@@ -1,7 +1,7 @@
 # Multigravity 📱✨
 
 <p align="center">
-  <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <b>日本語</b>
+  <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <b>日本語</b>
 </p>
 
 > **Google Antigravity AI Agent のためのフルスタック・モバイル＆リモートコンパニオン。**  
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>公式サイト</b>：<a href="https://multigravity.app/ja.html">multigravity.app/ja.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>：<a href="https://apps.apple.com/app/id6835508934">iOS 正式版をダウンロード</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>：<a href="https://testflight.apple.com/join/YM7f4aSK">パブリックベータ</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">最新リリース v1.2.8</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat ユーザーグループ</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">スポンサー</a>
+  🌐 <b>公式サイト</b>：<a href="https://multigravity.app/ja.html">multigravity.app/ja.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>：<a href="https://apps.apple.com/app/id6835508934">iOS 正式版をダウンロード</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>：<a href="https://testflight.apple.com/join/YM7f4aSK">パブリックベータ</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">最新リリース v1.2.9</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat ユーザーグループ</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">スポンサー</a>
 </p>
 
 > 🎉 **Multigravity for iOS が Apple App Store にて正式公開されました！**  
@@ -69,8 +69,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 </details>
 
 ### 2. モバイルクライアントのインストール・起動
-- **iOS**：🎉 Apple App Store にて正式配信中。**[App Store](https://apps.apple.com/app/id6835508934)** からワンタップでインストールできるほか、**[TestFlight パブリックベータ](https://testflight.apple.com/join/YM7f4aSK)** で最新ビルドを先行体験できます（ソースコードからのビルドや実機デバッグを行う場合は [iOS ローカルビルド＆実機デバッグガイド](docs/ios_build_guide.md) を参照してください）。
-- **Android**：[GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) から `Multigravity-v1.2.8.apk` を直接ダウンロードしてインストールしてください（独立プライベート署名＆SHA-256 検証付きアプリ内更新に対応し、「設定 → バージョン情報」や [Obtainium](https://github.com/ImranR98/Obtainium) で自動追従可能。`v1.2.7` / `v1.2.8-beta.*` からはそのまま上書き更新でき、`v1.2.6` 以前の旧版のみ初回アンインストールが必要です）。
+- **iOS**：🎉 Apple App Store にて正式配信中。**[App Store](https://apps.apple.com/app/id6835508934)** からワンタップでインストールできるほか（**日本語 / English / 简体中文 / 繁體中文** 4 言語ネイティブ対応）、**[TestFlight パブリックベータ](https://testflight.apple.com/join/YM7f4aSK)** や [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) の `Multigravity-v1.2.9-unsigned.ipa`（サイドロード向け）も利用できます（ソースビルドは [iOS ローカルビルド＆実機デバッグガイド](docs/ios_build_guide.md) を参照）。
+- **Android**：[GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) から `Multigravity-v1.2.9.apk` を直接ダウンロードしてインストールしてください（独立プライベート署名＆SHA-256 検証付きアプリ内更新に対応し、「設定 → バージョン情報」や [Obtainium](https://github.com/ImranR98/Obtainium) で自動追従可能。`v1.2.7` / `v1.2.8` からはそのまま上書き更新でき、`v1.2.6` 以前の旧版のみ初回アンインストールが必要です）。
 - **PWA / Web**：アプリをインストールせず、モバイルブラウザからゲートウェイ URL（または `/?view=pwa`）を開いてホーム画面に追加するだけで利用できます。
 
 ### 3. 起動して QR コードでペアリング
@@ -126,10 +126,11 @@ mgy
 
 ## ✨ 主な機能
 
-### 1. 全プラットフォームで一貫したリアルタイム体験と AI アシストスイート
-- **4 プラットフォーム・多言語対応＆マルチゲートウェイ切替**：ネイティブ **iOS**（SwiftUI / Swift 6、**iPhone Duo** 折りたたみ対応＆ホーム画面クイックアクション搭載）、ネイティブ **Android**（Jetpack Compose Material 3）、組み込み **PWA Web**、**デスクトップワークベンチ（`/`）**のすべてで**日本語 / English / 简体中文**（その他言語は英語 UI へクリーンにフォールバック）に対応。**複数ホストの独立管理・横スワイプ切替**や、「設定 → バージョン情報 → ホスト更新」からの `mgy` 遠隔ワンタップ更新を備えています。
-- **AI アシストスイート**：ローカル Antigravity ネイティブ RPC でステートレス実行（余計な会話生成なし・端末間設定同期）。**スマート翻訳**（タイトル・ステップ計画・リアルタイム状態・iOS Live Activity 翻訳。英語環境では既定オフ＆端末別抑止を維持し、日本語や仏語・韓国語など非中日英の母語翻訳にも動的対応）、**次プロンプト提案チップ**（タップで入力・1.5 秒長押しプログレス直送信）、**ロングセッション記憶保護**（`/compact` 後の自動再注入 Hook）を搭載します。
-- **ステップ計画カード・展開式 `Working` 行＆リッチメディア**：全クライアントと iOS Live Activity で**ステップ計画カード**・`Working` 行・**全ターン目次＆末尾ウィンドウキャッシュ**をネイティブ描画。180 言語以上の構文ハイライト、単語単位 Diff、LaTeX、Mermaid、**2 段階高解像度画像プレビュー**、**インタラクティブ HTML 成果物カード**、テーマ注入 **MCP Apps (`ui://`) / Generative UI**、高密度 PDF プレビューを備えています。
+### 1. 全プラットフォームで一貫したリアルタイム体験・Launchpad・AI アシストスイート
+- **4 プラットフォーム・4 言語ネイティブ対応＆マルチゲートウェイ切替**：ネイティブ **iOS**（SwiftUI / Swift 6、**iPhone Duo** 折りたたみ対応＆ホーム画面クイックアクション搭載）、ネイティブ **Android**（Jetpack Compose Material 3）、組み込み **PWA Web**、**デスクトップワークベンチ（`/`）**のすべてで**日本語 / English / 简体中文 / 繁體中文**（その他言語は英語 UI へクリーンにフォールバック）に対応。**複数ホストの独立管理・横スワイプ切替**や、「設定 → バージョン情報 → ホスト更新」からの `mgy` 遠隔ワンタップ更新を備えています。
+- **2 状態「新規チャット Launchpad」＆アカウント別モデル同期**：コンパクト／展開の 2 状態で使えるモバイル Launchpad と端末間同期ショートカットにより、スラッシュコマンドやワークフローを即座に起動。アカウントごとの**メイン／サブモデル設定も端末間で自動同期**します。
+- **AI アシストスイート**：ローカル Antigravity ネイティブ RPC でステートレス実行（余計な会話生成なし・端末間設定同期）。**スマート翻訳**（タイトル・ステップ計画・リアルタイム状態・iOS Live Activity 翻訳。英語環境では既定オフ＆端末別抑止を維持し、日本語・簡体字・繁体字および非中日英の母語翻訳にも動的対応）、**次プロンプト提案チップ**（タップで入力・1.5 秒長押しプログレス直送信）、**ロングセッション記憶保護**（`/compact` 後の自動再注入 Hook）を搭載します。
+- **ステップ計画カード・オフライン KaTeX＆リッチメディア**：全クライアントと iOS Live Activity で**ステップ計画カード**・`Working` 行・**手動スクロール時の自動追従一時停止**・**全ターン目次＆64 MiB 超履歴のストリーミング復号**をネイティブ実装。180 言語以上の構文ハイライト、高視認ライトモード・インラインコード（`#D97706`）、単語単位 Diff、**オフライン KaTeX 数式（`mhchem`・ローカルフォント同梱）**、Mermaid 自動修復、**2 段階高解像度画像プレビュー**、**インタラクティブ HTML 成果物カード**、テーマ注入 **MCP Apps (`ui://`) / Generative UI**、高密度 PDF プレビューを備えています。
 
 ### 2. 重要な意思決定・Antigravity 2.35.2 ネイティブ機能・モデル連携
 - **インタラクティブ承認・4 段階権限・高リスク Diff プレビュー**：単一＆**複数選択 `ask_question`**、要約ヘッダー＋折りたたみ Diff 付き高リスクコマンド承認、**Agent Inbox 承認ピン留め**、スコープ限定書き込み承認、**4 段階の権限モード**、プラグイン権限取り消し、未信頼ワークスペースのワンタップ信頼付与に対応します。
@@ -143,11 +144,11 @@ mgy
 
 ### 4. フルデュプレックス音声対話とマルチモーダル入力・出力
 - **リアルタイム音声通話・音声入力・読み上げ**：全プラットフォームで Antigravity フルデュプレックス音声プロトコルに対応（iOS ではハードウェアレベルの音響エコーキャンセル AEC を有効化）。ストリーミング音声ディクテーション、回答の音声読み上げ（Narration）、リアルタイム字幕、割り込み発話、倍速再生をサポートします。
-- **マルチモーダル入出力と共有**：`@` コンテキストメンション、アルバム切替＆クロスアルバム複数枚選択、音声・動画（`≤200MB`、`.amr` 音声含む）および一般ファイル（`≤50MB`）の **実進捗＆冪等リトライ付き E2EE `req-bin2` ストリーミングアップロード**、**WeChat チャット履歴 ZIP の自動解析・オフラインアーカイブキャッシュ・ネイティブ閲覧**、クロスプラットフォーム共通の長押し自由テキスト選択、iOS ドキュメントスキャン、AI 画像生成、7 種の厳選テーマ（Solarized Light・Nord など）によるロング画像ポスター共有に対応します。
+- **マルチモーダル入出力と共有**：`@` コンテキストメンション、アルバム切替＆**スライド複数選択（端自動スクロール付き）**、音声・動画（`≤200MB`、`.amr` 音声含む）および一般ファイル（`≤50MB`）の **実進捗＆冪等リトライ付き E2EE `req-bin2` ストリーミングアップロード**、**WeChat チャット履歴 ZIP の自動解析・オフラインアーカイブキャッシュ・ネイティブ閲覧**、クロスプラットフォーム共通の長押し自由テキスト選択、iOS ドキュメントスキャン、AI 画像生成、7 種の厳選テーマ（Solarized Light・Nord など）によるロング画像ポスター共有に対応します。
 
 ### 5. コンテキスト内訳・しきい値自動切替・クォータダッシュボード
 - **リアルタイムのコンテキスト内訳・トークン集計・スループット**：チャット上部バーにコンテキスト使用率リング、**コンテキスト内訳（Context Breakdown）と Top 3 消費ステップへのワンタップジャンプ**、トークン集計・圧縮上限ガイド、`TTFT / TPS` 生成速度を表示。上限付近ではワンタップ `/compact` レスキューカードへ自動昇格します。
-- **アイドル安全自動切替・消費ペース計＆トークン履歴 3 ビューチャート**：Claude / Gemini（5時間枠＆週間枠）および Argon をリアルタイム監視し、**しきい値によるアイドル待機後の安全な自動アカウント切替**と動的料金・消費推定に対応。1 時間ごとの自動更新付き**トークン履歴 3 ビューカルーセル**、WYSIWYG レポート画像出力、**Cockpit Tools v1.4+ SQLite インデックス**＆ **ULTRA 優先ソート**を備えています。
+- **アイドル安全自動切替・消費ペース計・世界名作書籍換算＆トークン履歴 3 ビューチャート**：Claude / Gemini（5時間枠＆週間枠）および Argon をリアルタイム監視し、**しきい値によるアイドル待機後の安全な自動アカウント切替**と動的料金・消費推定に対応。1 時間ごとの自動更新付き**トークン履歴 3 ビューカルーセル**、**4 言語対応の世界名作書籍トークン換算イースターエッグ**、WYSIWYG レポート画像出力、**Cockpit Tools v1.4+ SQLite インデックス**＆ **ULTRA 優先ソート**を備えています。
 - **フルサイズクォータ＆アクティブチャットウィジェット・車載詳細ステップ（iOS）**：全サイズ対応のクォータウィジェット（`Inline` / `Circular` / `Rectangular` / `Small`〜`ExtraLarge`）に加え、複数セッションの進行状況を一覧できる **`AgentStatusWidget`（アクティブチャット `Small`〜`Large`）** を搭載（iPhone / iPad / StandBy / iOS 26 CarPlay / Mac デスクトップ対応）。CarPlay ダッシュボードと Apple Watch スマートスタックでも、高コントラストな 2 段表示で現在ステップと承認待ちをひと目で確認できます。
 
 ### 6. モバイル完結の開発ループとハードウェア連携
@@ -156,7 +157,7 @@ mgy
 
 ### 7. ゼロ知識 E2EE・マルチリージョンリレープール・セキュア通知
 - **パケットロス感知マルチリージョンリレープール・BYO-Relay・IPv6 直結**：ゼロ知識マルチ VPS リレープール（ロス感知マルチサンプル計測・ヒステリシス固定・ランタイム Ping エスケープ・自動フェイルオーバー）、**[BYO-Relay（セルフホストリレー）](docs/self_hosted_relay_guide_ja.md)**、**[IPv6 直結（デュアルスタック / ネイティブ HTTPS）](docs/ipv6_direct_guide_ja.md)** に加え、Cloudflare Tunnel・LAN Wi-Fi・Tailscale から最小遅延ルートへ自動切替します。
-- **端末別多言語通知・通知秘匿・ロック画面承認＆全 5 プール守護**：iOS の **APNs / ロック画面クイック承認 / Dynamic Island** と Android の **FCM** が端末ごとの言語に合わせて通知（非中日英は英語へフォールバック）。**通知本文秘匿（`MGY_PUSH_REDACT`）**、カテゴリ別通知設定、停滞アラート、高リスク承認タイトル、承認済みバナー自動消去、全 5 プール守護、稼働中ホストスリープ防止を標準搭載します。
+- **端末別 4 言語通知・通知秘匿・ロック画面承認＆全 5 プール守護**：iOS の **APNs / ロック画面クイック承認 / Dynamic Island**（通常進捗 30 秒スロットリング対応）と Android の **FCM** が端末ごとの言語（**日本語 / English / 简体中文 / 繁體中文**、その他言語は英語へフォールバック）に合わせて通知。**通知本文秘匿（`MGY_PUSH_REDACT`）**、カテゴリ別通知設定、停滞アラート、高リスク承認タイトル、承認済みバナー自動消去、全 5 プール守護、稼働中ホストスリープ防止を標準搭載します。
 - **ゼロ知識 E2EE v2 とローカルファースト設計**：全クライアント＆ゲートウェイに **E2EE v2 エンドツーエンド暗号化**（ECDH P-256 + HKDF-SHA256 + AES-256-GCM＋リプレイ・WS 連番保護）と強制 E2EE を実装し、リレー経路での平文アクセスを厳格に拒否（HTTP 426）。Keychain / EncryptedSharedPreferences 保護、機密パスブラックリスト、WebSocket レート制限も標準搭載しています。
 
 ---
@@ -181,7 +182,7 @@ mgy
 mgy                  # ゲートウェイをフォアグラウンド起動し、ペアリング用 QR コードを表示
 mgy service install  # OS ネイティブ自動起動サービスを登録（Windows タスク スケジューラ / macOS launchd / Linux systemd）
 mgy service status   # 自動起動サービス状態・ログを確認（start / stop / restart / logs -f / uninstall 対応）
-mgy update           # mgy ゲートウェイを確認・ワンタップ自己更新（バージョン指定可: mgy update v1.2.8）
+mgy update           # mgy ゲートウェイを確認・ワンタップ自己更新（バージョン指定可: mgy update v1.2.9）
 mgy pair             # 新しいペアリング用 QR コードを発行（-copy / -uri / -hub 6 桁 Hub コード対応）
 mgy hub              # マルチホスト集約 Hub を起動（LAN 内の mgy を自動スキャン、-headless 対応）
 mgy hub pair <name>  # 検出された LAN 内 mgy を 6 桁確認コードでペアリング接続
@@ -193,7 +194,7 @@ mgy help             # 全コマンド一覧と起動オプションを表示
 ```
 
 - **デフォルト設定パス**：`~/.multigravity/.env`（旧 `~/.antigravity-mobile/` からの自動マイグレーションに対応）。
-- **主な環境変数**：`MULTIGRAVITY_PORT` (`58900`)、`CF_TUNNEL_ENABLED` (`1`)、`APNS_ENABLED` (`1`)、`MGY_PREVENT_SLEEP` (`1` 稼働時スリープ防止)、`MGY_LANG` (`zh` / `en` / `ja` 自動判別)、`MULTIGRAVITY_LOG_LEVEL` (`info`)。
+- **主な環境変数**：`MULTIGRAVITY_PORT` (`58900`)、`CF_TUNNEL_ENABLED` (`1`)、`APNS_ENABLED` (`1`)、`MGY_PREVENT_SLEEP` (`1` 稼働時スリープ防止)、`MGY_LANG` (`zh` / `zh-Hant` / `en` / `ja` 自動判別)、`MULTIGRAVITY_LOG_LEVEL` (`info`)。
 - **詳細ドキュメント**：自前サーバーでの中継構築は [セルフホストリレー（BYO-Relay）構築ガイド](docs/self_hosted_relay_guide_ja.md)、IPv6 直結設定は [IPv6 直結設定ガイド](docs/ipv6_direct_guide_ja.md)、複数 PC の LAN 集約は [マルチホスト Hub 接続ガイド](docs/hub_guide.md#english-guide)、インストール検証やトラブルシューティングは [インストール＆運用テストガイド](docs/installation_and_testing_guide.md)、RPC プロトコル仕様は [language_server RPC 技術ノート](docs/ls_rpc_integration_notes.md) を参照してください。
 
 <details>

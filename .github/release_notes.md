@@ -1,91 +1,93 @@
-# 🚀 Multigravity v1.2.8
+# 🚀 Multigravity v1.2.9
 
 > 🎉 **Multigravity（反重力智能体移动伴侣）iOS 版现已正式上架 Apple App Store！**  
-> 无需本地编译或自签，前往 👉 **[App Store 下载 Multigravity](https://apps.apple.com/app/id6835508934)**（覆盖海外 174 个国家/地区，内置零配置**离线演示模式**）；也可加入 👉 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)** 抢先体验最新构建。
+> 无需本地编译或自签，前往 👉 **[App Store 下载 Multigravity](https://apps.apple.com/app/id6835508934)**（覆盖海外 174 个国家/地区，内置零配置**离线演示模式**）；也可加入 👉 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)** 抢先体验，或下载下方 `Multigravity-v1.2.9-unsigned.ipa` 自行签名侧载。
+>
+> 🎉 **Multigravity（反重力智慧代理行動伴侶）iOS 版現已正式上架 Apple App Store！**  
+> 無須本機編譯或自簽，前往 👉 **[App Store 下載 Multigravity](https://apps.apple.com/app/id6835508934)**（涵蓋台灣、香港、美國等 174 個國家／地區，完整支援原生**繁體中文**與零設定**離線展示模式**），或加入 👉 **[TestFlight 公開測試](https://testflight.apple.com/join/YM7f4aSK)**。
 >
 > 🎉 **Multigravity for iOS is officially available on the Apple App Store!**  
-> Install directly from the 👉 **[App Store](https://apps.apple.com/app/id6835508934)** (174 countries & regions, with built-in zero-config **offline Demo Mode**), or join the 👉 **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** for pre-release builds.
+> Install directly from the 👉 **[App Store](https://apps.apple.com/app/id6835508934)** (174 countries & regions, with built-in zero-config **offline Demo Mode**), join the 👉 **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.2.9-unsigned.ipa` attached below.
 >
 > 🎉 **Multigravity iOS 版は Apple App Store で正式配信中！**  
 > 👉 **[App Store からダウンロード](https://apps.apple.com/app/id6835508934)**（174 カ国・地域対応、オフラインデモモード内蔵）または 👉 **[日本語公式サイト](https://multigravity.app/ja.html)** をご覧ください。
 
 ---
 
-## 🇨🇳 中文更新说明
+## 🇨🇳 简体中文更新说明
 
-> 💡 **Android 升级说明**：`v1.2.8`（`versionCode 45`）沿用自 `v1.2.7` 起启用的独立私有正式签名（SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`）。当前为 `v1.2.7` 或 `v1.2.8-beta.*` 的用户可直接在 App 内「设置 → 关于 → 版本」一键覆盖升级；仅 `v1.2.6` 及更早老版本需先卸载旧版再安装一次。
+> 💡 **Android 升级说明**：`v1.2.9`（`versionCode 46`）沿用自 `v1.2.7` 起启用的独立私有正式签名（SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`）。当前为 `v1.2.7` / `v1.2.8` / `v1.2.9-hotfix.1` 的用户可直接在 App 内「设置 → 关于 → 版本」一键覆盖升级；仅 `v1.2.6` 及更早老版本需先卸载旧版再安装一次。
 
 ### ✨ 核心亮点与新特性
 
-- 🤖 **智能辅助套件（AI Assist）与四语种原生体验打磨（Go / iOS / Android / Web）**：
-  - 全端新增「设置 → 智能辅助」，底层通过本机 Antigravity 原生接口无状态执行，不产生额外会话、开关跨设备同步：
-    - **智能翻译（Smart Translation）**：支持新会话标题自动翻译覆盖，以及步骤清单（Step Plan）、实时状态行（Live Focus）与 iOS 灵动岛/实时活动实时翻译；**英文端严格保持默认关闭并按设备显式抑制**，支持中文/日语及法/韩/德/西等非中日英系统母语动态目标语言（UI 干净降级英文、翻译精准指向设备母语），内置混排与拉丁语系防回声校验、去截断与自动回退重试；
-    - **下一步提示词建议（Next-Prompt Suggestions）**：每轮回复完成后在输入栏 `+` 右侧内联展示建议胶囊（首行完整延伸再折行），支持**短按填入、长按 1.5 秒进度条防呆直发（提前松手取消）**、审批/草稿自动隐藏与多轮原语种匹配，并在「使用技巧与快捷手势」中补充说明；
-    - **长会话防失忆（Post-Compact Rehydration）**：支持在本机 `~/.gemini/config/hooks.json` 注册轻量 `PreInvocation` Hook，在 `/compact` 或自动压缩后的下一轮调用前自动单次回灌近期意图与改动文件（自动脱敏凭据）。
-  - 完成 `v1.2.8` 新增界面在 **简中 / 日语 / 英文 / 非中日英降级英文** 四种场景下的全端排查与实机修复：补齐 iOS/Android/Web 全部缺失翻译词条与 Go 网关三语 API/CLI 文案，消除非中文界面中的中文泄漏、Swarm 协作板正文误译、浅色模式对比度与导航栏折行问题。
-- 🔄 **远程网关一键自更新 & 宿主机更新二级页（Go / iOS / Android / Web）**：
-  - 将「设置 → 关于 → 宿主机更新」重构为横向二级子页（iOS 原生 `NavigationStack` 推入与右滑返回，Android/Web 平滑横滑与跟手右滑返回）；
-  - 同页查看电脑端 Antigravity 桌面端与 `mgy` 网关版本状态，支持直接从手机或 Web 远程触发 `mgy` 下载、SHA-256 校验、热替换二进制与自动重启重连。
-- 🌐 **一机多主机（解耦多网关）、Antigravity 2.35.2 全套原生能力与局域网 `mgy hub`（Go / iOS / Android / Web）**：
-  - **解耦多网关**：完全隔离的多主机凭证/E2EE/缓存、聊天顶栏标题左右轻扫极速切机、居中主机滑选器（支持卡片外纵向拖拽）与后台主机待审批微提醒；新增无相机链接粘贴配对按钮与 `mgy pair -copy/-uri`；
-  - **Antigravity 2.35.2 原生能力**：新增浏览器实时预览（Live View）与触控接管、远程 SSH 主机管理、插件市场检索安装与 Plugin/MCP OAuth 闭环、四档权限预设、工作区代码/文件搜索、产物历史快照、Worktree PR 与会话标星；
-  - **局域网多机聚合 (`mgy hub`)**：新增 `mgy hub` 多节点聚合与独立 `mgy` 6 位配对码被动局域网发现，同步转发 `Accept-Language` 与跨节点 AI Assist 偏好。
-- ⚡ **空闲安全阈值自动切号、上下文占比拆解与动态定价（Go / iOS / Android / Web）**：
-  - 配额页新增「阈值自动切号」，支持为 Gemini / Claude 的 5h 或 Weekly 额度池设置阈值，默认勾选「仅在空闲时切换」不打断活跃生成；
-  - 上下文审计新增**上下文占比拆解（Context Breakdown）**与 Top 3 最高占用步骤点击直跳定位（iOS 半屏自适应防裁切），新增动态模型定价与配额预估；修复 Claude 驱动 Orchestrator 正确归属 Claude 额度池，保留经典双列模型选择器与配额窗口并升级 `XHigh` 命名与边框。
-- 💬 **定时任务升级、多条有序斜杠、HTML 预览卡片与交互修复（Go / iOS / Android / Web）**：
-  - 对齐桌面端定时任务「Prompt 创建」流程，对话中的定时任务触发提示词气泡默认折叠并支持点按展开，保留独立定时任务工作区名与闹钟标识；
-  - 支持在单条消息中组合多个有序 `/command` 斜杠指令；自动识别面向用户的 `.html` 产物并展示可交互预览卡片（保留真实扩展名、精简多余页内搜索按钮）；
-  - 重构 `/btw` 旁路为贴合卡片底部的内收抽屉与完整树形连线，统一 `/btw` 图标为问号气泡；Swarm 协作板支持完整 Markdown 嵌套列表与悬浮回底按钮；修复发送消息后因乱序旧帧导致蓝色用户气泡短暂消失及轮次/回底按钮闪跳、Android 填写项键盘弹出与首次长按气泡遮挡等问题。
-- 🛡️ **跨平台后台自启服务、推送脱敏与 E2EE v2 / 中继加固（Go / Worker / iOS / Android / Web）**：
-  - 新增跨平台 `mgy service`（macOS `launchd` / Linux `systemd` / Windows 任务计划，带按大小轮转日志与 Windows 无黑框隐藏）；新增 Antigravity CLI (`agy`) 探测、Linux `agy` 守护自愈与 Antigravity 2.0 `projectId` 去重；
-  - 新增推送脱敏（`MGY_PUSH_REDACT`）、自建中继（BYO-Relay）、强制 E2EE v2（防重放与 WS 序号保护）、丢包感知多样本中继探活与运行时 Ping 逃逸，以及严格的多网关 epoch / 401 解绑隔离。
-- 📦 **全端版本号对齐**：
-  - Android `1.2.8`（Version Code `45`）；iOS `1.2.8`（Build `53`）；桌面/服务端网关 `mgy` `1.2.8`；Web / PWA Service Worker `v89`。
+- 🌏 **原生繁体中文（`zh-Hant`）全栈上线 & 四语三端逐屏视觉验收（Go / iOS / Android / Web）**：
+  - 全栈新增地道台港技术术语的**繁体中文（`zh-Hant`）**本地化，覆盖 Go 网关（含单趟 O(bundle) 繁中桌面词典、APNs/FCM 推播、动态岛短文案、Hub 多节点推播与额度告警）、iOS/iPadOS（主 App 2,004 键 + 灵动岛扩展 96 键 + 台湾本地化 Demo 场景）、Android（2,294 词条 + 设置 5 档实时语言切换 + `values-zh-rTW/rHK/b+zh+Hant`）及 Web/PWA（2,158 词条 + 166 动态规则 + `/manifest-zh-hant.json`）；
+  - 完成 `v1.2.8` 至今全部界面在 **简体中文 / 繁體中文 / English / 日本語** 四语下的 iPhone 18 Pro、iPad Pro 13"、Pixel 8 模拟器与移动/桌面 Chromium 逐屏视觉排查与闭环修复：消除 iPhone 2×2 Launchpad 标题截断、Web 端 Mermaid/代码块按钮漏翻、Launchpad 工作流搜索失效、390px 移动端操作条越界、非简中环境误显人民币 `≈ ¥` 与日语书本单位断行，并全端统一克制配色体系。
+- 🚀 **全新双态「新对话启动台（New Chat Launchpad）」与跨设备快捷方式（Go / iOS / Android / Web）**：
+  - 全端重塑两态新对话启动台（精简聚焦态 ↔ 探索展开态），支持常用斜杠命令、预设提示词与工作流一键发起、自定义置顶编排、跨设备快捷方式同步及平滑 iOS 推入转场；
+  - Token 历史页新增**全球经典名著消耗彩蛋**（按简中 / 繁中 / 英文 / 日语独立适配对应译名与量词），直观换算 20 周 Token 用量。
+- 📐 **全端离线 KaTeX 数学公式渲染 & 阅读体验升级（iOS / Android / Web · #20 / #21 / #22）**：
+  - 三端全面升级为**离线 KaTeX** 数学公式渲染引擎（内置 `mhchem` 与完整本地字体，零外部 CDN 依赖），并加固粗体矢量公式冷加载防右缘裁切；
+  - 浅色模式行内代码配色升级为高对比琥珀金 `#D97706`；新增**手动滚动暂停自动跟随**并稳定 iOS 流式输出滚动（#22）；压缩 Web 媒体卡片 HTML 并保护行内代码不被误解析（#20），同时加固 Mermaid 语法自动修复。
+- 🎯 **多账号主副模型同步、相册滑选多图与交互细节打磨（Go / iOS / Android / Web）**：
+  - 支持按账号跨端同步主/副模型偏好，随时一键切换；
+  - 附件选择器新增**横向滑动多选与边缘自动滚动**，修复点击命中与上限校验；收紧 iPhone、iPhone Duo 与 iPad 聊天输入栏与分栏搜索底边距；修复已归档/已忽略方案反复弹审批与灵动岛按钮换行。
+- 🌐 **IPv6 双栈直连、双域名中继迁移与稳定性加固（Go / Worker / iOS / Android / Web）**：
+  - 网关新增可选 **IPv6 双栈监听与原生 TLS 端口**，配套提供中/英/日三语 [IPv6 直连配置指南](docs/ipv6_direct_guide.md) 与 [自建中继（BYO-Relay）配置指南](docs/self_hosted_relay_guide.md)；允许 Tailscale / 私有 IPv6 明文连接并规范化手动配对 HTTPS；
+  - 中继与官网全面支持 **`multigravity.app`** 双域名迁移；加固 `gateway_offline` 配对流程、阻止回退占位值触发虚假 0% 耗尽告警、支持 **>64 MiB 超大对话轨迹流式解码**与缺失标题自动回填、修复工作区相对路径文件链接解析与 Windows conhost 宋体二维码溢出，并将常规 Live Activity APNs 节流至 30s、中继池缓存 5 分钟。
+- 📦 **新增 iOS 未签名 IPA 自动构建 & 全端版本号对齐**：
+  - GitHub Release 现已自动构建并附带 `Multigravity-v1.2.9-unsigned.ipa`（供自签/侧载使用，App Store 仍为官方首选）；
+  - 全端对齐：iOS `1.2.9`（Build `55`）；Android `1.2.9`（Version Code `46`）；桌面/服务端网关 `mgy` `1.2.9`；Web / PWA Service Worker `v95`。
+
+---
+
+## 🇭🇰🇹🇼 繁體中文更新說明
+
+> 💡 **Android 升級說明**：`v1.2.9`（`versionCode 46`）沿用自 `v1.2.7` 起採用的獨立私有正式簽章（SHA-256: `79:D8:15:B5:...35:5C:A9`）。`v1.2.7` / `v1.2.8` 用戶可直接在 App 內「設定 → 關於 → 版本」一鍵覆蓋升級；僅 `v1.2.6` 及更早版本須先解除安裝舊版再安裝一次。
+
+- 🌏 **原生繁體中文（`zh-Hant`）全端上線與四語視覺驗收**：完整採用台港道地技術用語（程式碼、專案、終端機、本機、網路、快取、推播、動態島等），涵蓋 Go 閘道推播與告警、iOS/iPadOS（主 App + 動態島 + 台灣本地化 Demo 模式）、Android（設定頁 5 檔即時語言切換）與 Web/PWA，並通過 iPhone 18 Pro、iPad Pro 13"、Pixel 8 與 Chromium 四語深淺色逐屏驗收。
+- 🚀 **雙態「新對話啟動台（New Chat Launchpad）」與經典名著彩蛋**：支援精簡聚焦 ↔ 探索展開雙態切換、跨裝置同步自訂快捷方式與一鍵啟動常用指令，並內建四語經典名著 Token 用量彩蛋（繁體中文專屬《魔戒》《大亨小傳》《百年孤寂》《唐吉訶德》等譯名）。
+- 📐 **全端離線 KaTeX 數學公式與閱讀體驗升級**：零外部 CDN 依賴的離線 KaTeX 渲染（支援粗體矩陣與 `mhchem`，修復右緣裁切）、淺色模式行內程式碼琥珀金 `#D97706` 高對比配色、手動捲動暫停自動跟隨（#22）與 Mermaid 語法自動修復。
+- 🎯 **多帳號主副模型同步與附件滑選多圖**：跨端依帳號同步主／副模型偏好；附件相簿支援橫向拖曳滑選與邊緣自動捲動；最佳化 iPhone / iPhone Duo / iPad 輸入列底邊距並靜音已封存方案重複提醒。
+- 🌐 **IPv6 雙堆疊直連、`multigravity.app` 中繼遷移與穩定性強化**：新增選用 IPv6 雙堆疊監聽與原生 TLS 埠、三語 IPv6 與 BYO-Relay 設定指南、超過 64 MiB 超大對話軌跡串流解碼、相對路徑檔案連結解析，以及 30 秒常規動態島 APNs 節流與 5 分鐘中繼池快取。
+- 📦 **全端版本對齊**：iOS `1.2.9`（Build `55`，另附未簽章 IPA 供側載）/ Android `1.2.9`（Version Code `46`）/ 閘道 `mgy` `1.2.9` / Web PWA `v95`。
 
 ---
 
 ## 🇺🇸 English Release Notes
 
-> 💡 **Android Upgrade Note**: `v1.2.8` (`versionCode 45`) uses the same private release signing key introduced in `v1.2.7` (SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`). Users on `v1.2.7` or `v1.2.8-beta.*` can upgrade seamlessly in-app via **Settings → About → Version**; only users on `v1.2.6` or earlier need a one-time uninstall before installing.
+> 💡 **Android Upgrade Note**: `v1.2.9` (`versionCode 46`) uses the same private release signing key introduced in `v1.2.7` (SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`). Users on `v1.2.7`, `v1.2.8`, or `v1.2.9-hotfix.1` can upgrade seamlessly in-app via **Settings → About → Version**; only users on `v1.2.6` or earlier need a one-time uninstall first.
 
 ### ✨ Highlights & New Features
 
-- 🤖 **AI Assist Suite & 4-Locale Localization Polish (Go / iOS / Android / Web)**:
-  - Added **Settings → AI Assist**, running statelessly via local Antigravity native RPC with zero extra sessions and cross-device synced switches:
-    - **Smart Translation**: Auto-translates new conversation titles, plus live translation for Step Checklists, Live Focus status lines, and iOS Dynamic Island / Live Activities. **Strictly defaults OFF and hidden on English clients** (with per-client/per-device suppression on the gateway), while seamlessly supporting Chinese, Japanese, and non-ZH/JA/EN system locales (e.g., French, Korean, German, Spanish: clean English UI fallback paired with native-language translation targeting, Latin/mixed-script echo validation, untruncated titles, and fallback retry).
-    - **Next-Prompt Suggestions**: Surfaces a concise follow-up chip inline beside `+` after each reply (expanding full-width on the first line before wrapping) with **tap-to-fill and 1.5s hold-to-send progress bar** (release early to cancel; documented in Tips & Gestures), automatic suppression on approvals/Proceed/Continue/drafts, and multi-turn native-language matching.
-    - **Post-Compact Rehydration**: Registers a lightweight local `PreInvocation` hook in `~/.gemini/config/hooks.json` to inject recent user intent and modified files once after `/compact` or auto-compaction (with credential redaction).
-  - Audited and verified all `v1.2.8` views across **Chinese, Japanese, English, and non-ZH/JA/EN (English UI fallback)** on real iOS/Android simulators and Chromium: closed all missing EN/JA strings and hardcoded Chinese gateway/API/CLI leaks, shielded Swarm messages from DOM translation, and fixed light-mode contrast and navbar/tab wrapping issues.
-- 🔄 **Remote Gateway Self-Update & Unified Host Updates Subpage (Go / iOS / Android / Web)**:
-  - Moved **Settings → About → Host Updates** into a native horizontal sliding subpage across iOS (`NavigationStack` push & swipe-back), Android, and Web;
-  - Inspect both Antigravity Desktop and `mgy` Gateway versions in one place and trigger remote `mgy` downloads, SHA-256 verification, in-place binary replacement, and automatic reconnect straight from mobile or Web.
-- 🌐 **Decoupled Multi-Gateway, Antigravity 2.35.2 Native Capabilities & LAN `mgy hub` (Go / iOS / Android / Web)**:
-  - **Multi-Gateway Switching**: Fully isolated multi-host credentials/E2EE/caches, horizontal title swipe cycling, centered host slide picker (with out-of-card vertical drag), subtle inactive-host approval indicators, and camera-free pairing link paste + `mgy pair -copy/-uri`.
-  - **Antigravity 2.35.2 Capabilities**: Browser Live View & touch takeover, remote SSH host management, Marketplace discovery & Plugin/MCP OAuth closure, 4-tier permission presets, workspace file/code search, artifact snapshots, Worktree PRs, and conversation starring.
-  - **LAN Multi-Node Hub (`mgy hub`)**: Added multi-node aggregation and passive LAN discovery with 6-char pair codes for standalone `mgy`, plus `Accept-Language` and cross-node AI Assist preference propagation.
-- ⚡ **Idle-Safe Threshold Auto-Switch, Context Breakdown & Dynamic Pricing (Go / iOS / Android / Web)**:
-  - Added **Threshold Auto-Switch** in Quotas for Gemini/Claude 5h or Weekly pools (waiting for the active turn to finish idle by default);
-  - Added **Context Breakdown** inspection with clickable Top-3 consumer jump-to-step (auto-fitting half-sheet on iOS), dynamic model pricing & quota estimates, Claude-backed Orchestrator quota pool alignment, and restored classic 2-column model picker with `XHigh` styling.
-- 💬 **Desktop-Aligned Automations, Multi-Slash Commands, HTML Previews & Ergonomics (Go / iOS / Android / Web)**:
-  - Aligned Automations with desktop **Create-with-Prompt**, default-collapsed scheduled-task prompt bubbles (tap to expand), and independent scheduled workspace names with trailing alarm icons;
-  - Added **multiple ordered `/slash` commands**, interactive **HTML artifact preview cards** with real file extensions, cleaner viewers, recessed **`/btw` branch drawer** with tree spine and unified question-bubble icons, full Swarm Markdown + floating scroll-to-bottom button, and fixes for newly sent user bubbles briefly vanishing, Android write-in keyboard focus, and first-run tooltip overlap.
-- 🛡️ **Cross-Platform `mgy service`, Push Redaction & E2EE v2 / Relay Hardening (Go / Worker / iOS / Android / Web)**:
-  - Added cross-platform `mgy service` auto-start (macOS/Linux/Windows) with rotating logs and Windows `HideWindow` suppression, `agy` CLI discovery & Linux daemon recovery, and Antigravity 2.0 `projectId` deduplication;
-  - Added push redaction (`MGY_PUSH_REDACT`), BYO-Relay, Force-E2EE v2 replay/WS-seq protection, loss-aware multi-sample relay probing with runtime ping escape, and strict multi-gateway epoch/401 isolation.
-- 📦 **Version Alignment**:
-  - Android `1.2.8` (Version Code `45`); iOS `1.2.8` (Build `53`); desktop/server gateway `mgy` `1.2.8`; Web / PWA Service Worker `v89`.
+- 🌏 **Native Traditional Chinese (`zh-Hant`) Across All 4 Surfaces & Full 4-Language Visual QA (Go / iOS / Android / Web)**:
+  - Added authentic Taiwan/HK Traditional Chinese (`zh-Hant`) end-to-end: Go gateway (single-pass O(bundle) desktop l10n, per-device APNs/FCM push, concise Dynamic Island strings, multi-node Hub relay & quota alerts), iOS/iPadOS (2,004 main keys + 96 ActivityExtension keys + localized Taiwan Demo Mode), Android (2,294 dictionary keys + live 5-way Settings language picker + `values-zh-rTW/rHK/b+zh+Hant`), and Web/PWA (2,158 keys + 166 dynamic rules + `/manifest-zh-hant.json`);
+  - Completed full visual verification across **Simplified Chinese, Traditional Chinese, English, and Japanese** on iPhone 18 Pro, iPad Pro 13", Pixel 8 emulators, and Mobile/Desktop Chromium (Light & Dark modes): fixed iPhone 2×2 Launchpad card title truncation, untranslated Web Mermaid/code-block controls, Launchpad Workflow search in non-zh-Hans locales, 390px mobile `.msg-actions` overflow, `≈ ¥` CNY leakage outside `zh-Hans`, Japanese book-unit wrapping, and all remaining non-compliant magenta/purple color tokens.
+- 🚀 **Redesigned Two-State New Chat Launchpad & Cross-Device Shortcuts (Go / iOS / Android / Web)**:
+  - Introduced a two-state mobile **New Chat Launchpad** (Compact Focus ↔ Expanded Explore) with pinned slash commands, prompt templates, workflow launchers, cross-device synced custom shortcuts, and smooth iOS push transitions;
+  - Added the **Global Classic Book Token Easter Egg** in Token History (tailored across all 4 languages) to contextualize 20-week token consumption.
+- 📐 **Offline KaTeX Math Rendering & Reading Polish Across All Clients (iOS / Android / Web · #20 / #21 / #22)**:
+  - Upgraded LaTeX rendering to **offline KaTeX** (bundled `mhchem` and local webfonts, zero CDN calls) across iOS, Android, and Web, hardened against right-edge clipping on cold bold formulas;
+  - Updated light-mode inline code color to high-contrast amber `#D97706`, paused auto-follow on manual scroll with stabilized iOS streaming (#22), compacted Web media-card HTML while shielding inline code spans (#20), and hardened Mermaid auto-repair.
+- 🎯 **Per-Account Primary/Secondary Model Sync, Slide-to-Multi-Select & Ergonomics (Go / iOS / Android / Web)**:
+  - Syncs primary and secondary model selections per account across devices for instant toggling;
+  - Added **slide-to-multi-select with edge auto-scroll** to the mobile attachment picker, tightened iPhone/Duo/iPad chat input & split-search bottom insets, and silenced archived/dismissed plan alerts while fixing Live Activity button wrapping.
+- 🌐 **Opt-In IPv6 Dual-Stack Direct, `multigravity.app` Relay Migration & Hardening (Go / Worker / iOS / Android / Web)**:
+  - Added opt-in **IPv6 dual-stack listener & native TLS port** with trilingual [IPv6 Direct](docs/ipv6_direct_guide_en.md) and [BYO-Relay](docs/self_hosted_relay_guide_en.md) guides, private/Tailscale IPv6 cleartext allowance, and normalized manual pairing HTTPS;
+  - Added dual-domain **`multigravity.app`** relay support, hardened pairing against `gateway_offline`, prevented false 0% exhausted quota alerts from fallback placeholders, enabled **streaming decode for >64 MiB trajectories** with title backfill, fixed workspace-relative file link resolution and Windows conhost QR overflow, and throttled routine Live Activity APNs to 30s with 5m relay-pool caching.
+- 📦 **Automated Unsigned iOS IPA Release Asset & Version Alignment**:
+  - Releases now automatically build and attach `Multigravity-v1.2.9-unsigned.ipa` for self-signing/sideloading (App Store remains the recommended channel);
+  - Version alignment: iOS `1.2.9` (Build `55`); Android `1.2.9` (Version Code `46`); gateway `mgy` `1.2.9`; Web / PWA Service Worker `v95`.
 
 ---
 
 ## 🇯🇵 日本語リリースノート
 
-> 💡 **Android アップグレードのご案内**：`v1.2.8`（`versionCode 45`）は `v1.2.7` と同一の独立プライベート署名（SHA-256: `79:D8:15:B5:...35:5C:A9`）を使用しています。`v1.2.7` または `v1.2.8-beta.*` からはアプリ内「設定 → バージョン情報」よりワンタップで上書き更新できます（`v1.2.6` 以前の旧版のみ初回アンインストールが必要です）。
+> 💡 **Android アップグレードのご案内**：`v1.2.9`（`versionCode 46`）は `v1.2.7` と同一の独立プライベート署名（SHA-256: `79:D8:15:B5:...35:5C:A9`）を使用しています。`v1.2.7` / `v1.2.8` からはアプリ内「設定 → バージョン情報」よりワンタップで上書き更新できます（`v1.2.6` 以前のみ初回アンインストールが必要です）。
 
-- 🤖 **AI アシストスイート＆4 ロケール完全磨き込み（Go / iOS / Android / Web）**：ローカル Antigravity ネイティブ RPC をステートレス実行する**スマート翻訳**（会話タイトル・ステップ計画・リアルタイム状態・iOS Dynamic Island／Live Activity 翻訳。英語環境では既定オフ＆端末別抑止を維持し、日本語および非中日英のシステム言語でも英語 UI フォールバック＋母語翻訳に柔軟対応）、**次プロンプト提案チップ**（タップで入力・1.5 秒長押しプログレス直送信・承認/下書き時の自動非表示）、**ロングセッション記憶保護（`/compact` 後の自動再注入 Hook）**を全端に搭載。さらに中国語・日本語・英語・非中日英（英語 UI フォールバック）の 4 環境で実機シミュレータ＆Chromium 検証を行い、新規画面の未翻訳・文字切れ・ライトモード視認性・Swarm 本文誤訳を一掃しました。
-- 🔄 **ゲートウェイ遠隔セルフアップデート＆「ホスト更新」サブページ**：**設定 → バージョン情報 → ホスト更新**を横スライドの専用サブページへ刷新し、Antigravity デスクトップ版と `mgy` ゲートウェイのバージョン確認から SHA-256 検証付き遠隔更新・自動再起動までスマホ／Web で完結できます。
-- 🌐 **マルチゲートウェイ切替・Antigravity 2.35.2 ネイティブ機能・LAN `mgy hub`**：複数ホストの認証・E2EE・キャッシュを完全分離し、タイトル横スワイプ切替・ホストスライドピッカー・リンク貼り付けペアリングを追加。ブラウザライブプレビュー＆操作引き継ぎ、リモート SSH 管理、プラグインマーケット＆OAuth、4 段階権限、ワークスペース検索、成果物スナップショット、Worktree PR、お気に入り星印、6 桁コードによる `mgy hub` LAN 自動検出に対応しました。
-- ⚡ **しきい値自動アカウント切替・コンテキスト内訳＆動的料金推定**：Gemini / Claude（5 時間枠・週間枠）の残量しきい値でアイドル待機後に安全切替する自動切替、Top 3 消費ステップへジャンプできるコンテキスト内訳、動的コスト推定、`XHigh` 表示対応の 2 列モデルピッカーを搭載しました。
-- 💬 **自動化プロンプト作成・複数順序付きスラッシュ・HTML プレビュー＆UX 改善**：デスクトップ準拠のプロンプト自動化作成と折りたたみトリガー吹き出し、複数 `/command` の順序実行、インタラクティブ HTML 成果物カード、カード下部の `/btw` 引き出しドロワー、Swarm の完全 Markdown＆最下部ジャンプ、送信直後のユーザー吹き出し消失修正を収録しました。
-- 🛡️ **クロスプラットフォーム `mgy service`・通知秘匿・E2EE v2＆リレー強化**：macOS / Linux / Windows 常駐サービス管理とログローテーション、`agy` CLI 検出、通知本文秘匿（`MGY_PUSH_REDACT`）、BYO-Relay、強制 E2EE v2（リプレイ・WS 連番保護）、パケットロス感知リレー切替を実装しました。
-- 📦 **バージョン統一**：iOS `1.2.8` (Build `53`) / Android `1.2.8` (Version Code `45`) / ゲートウェイ `mgy` `1.2.8` / Web PWA `v89`。
+- 🌏 **ネイティブ繁体字中国語（`zh-Hant`）追加＆4 言語クロスプラットフォーム視覚検証（Go / iOS / Android / Web）**：Go ゲートウェイ通知・iOS/iPadOS・Android（設定の 5 択リアルタイム言語切替）・Web/PWA のすべてで繁体字中国語に完全対応。さらに iPhone 18 Pro / iPad Pro 13" / Pixel 8 エミュレータおよび Chromium で **簡体字・繁体字・英語・日本語** の全画面検証を実施し、日本語トークン履歴での人民元 `≈ ¥` 誤表示や「`16 部`」の不自然な改行、Launchpad カードの文字切れ、Web の Mermaid／コードボタン未翻訳を一掃しました。
+- 🚀 **2 状態「新規チャット Launchpad」＆端末間ショートカット同期**：コンパクト／展開の 2 状態で使える新規チャット Launchpad とデバイス間同期ショートカットを全端に搭載。トークン履歴には 4 言語対応の**世界名作書籍トークン換算イースターエッグ**を追加しました。
+- 📐 **オフライン KaTeX 数式レンダリング＆快適な閲覧体験（#20 / #21 / #22）**：iOS / Android / Web 全端で外部 CDN 不要の**オフライン KaTeX**（`mhchem`・ローカルフォント同梱、太字数式の右端切れ対策済み）へ刷新。ライトモードのインラインコードを視認性の高いアンバー `#D97706` に改善し、手動スクロール時の自動追従一時停止（#22）や Mermaid 自動修復強化を実装しました。
+- 🎯 **アカウント別メイン／サブモデル同期＆スライド複数選択**：アカウントごとのメイン／サブモデル設定を端末間で同期し、添付ピッカーに**ドラッグによる連続複数選択＆端自動スクロール**を追加。iPhone / iPhone Duo / iPad の入力欄余白調整およびアーカイブ済みプラン通知の誤発火防止を行いました。
+- 🌐 **IPv6 デュアルスタック直結・`multigravity.app` リレー対応・安定性強化**：オプトインの **IPv6 デュアルスタック＆ネイティブ TLS ポート**と 3 言語 [IPv6 直結ガイド](docs/ipv6_direct_guide_ja.md)・[BYO-Relay ガイド](docs/self_hosted_relay_guide_ja.md) を追加。64 MiB 超の巨大履歴ストリーミング復号、ワークスペース相対リンク解決、Live Activity APNs の 30 秒スロットリングとリレープール 5 分キャッシュを実装しました。
+- 📦 **iOS 未署名 IPA 自動添付＆バージョン統一**：GitHub Release にサイドロード用 `Multigravity-v1.2.9-unsigned.ipa` を自動添付。iOS `1.2.9` (Build `55`) / Android `1.2.9` (Version Code `46`) / ゲートウェイ `mgy` `1.2.9` / Web PWA `v95`。
