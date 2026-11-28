@@ -828,10 +828,10 @@ internal enum AntigravityHTMLThemeHelper {
           --destructive: \(paletteDark ? "#f87171" : "#dc2626");
           --destructive-foreground: #ffffff;
           --chart-1: \(paletteDark ? "#60a5fa" : "#2563eb");
-          --chart-2: \(paletteDark ? "#a78bfa" : "#7c3aed");
+          --chart-2: \(paletteDark ? "#818cf8" : "#4f46e5");
           --chart-3: \(paletteDark ? "#2dd4bf" : "#0d9488");
           --chart-4: \(paletteDark ? "#fb923c" : "#ea580c");
-          --chart-5: \(paletteDark ? "#f472b6" : "#db2777");
+          --chart-5: \(paletteDark ? "#38bdf8" : "#0284c7");
           --chart-6: \(paletteDark ? "#facc15" : "#ca8a04");\(includeContainerTheme ? "\n  color-scheme: \(isDark ? "dark" : "light");" : "")
         }
         """

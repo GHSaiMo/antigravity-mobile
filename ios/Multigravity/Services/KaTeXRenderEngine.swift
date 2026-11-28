@@ -488,7 +488,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
           background: #FFFFFF;
           overflow: hidden;
           -webkit-font-smoothing: antialiased;
-          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+          font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "PingFang SC", "Hiragino Sans GB", sans-serif;
         }
         #stage {
           position: fixed;
@@ -526,7 +526,6 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
     <body>
       <div id="stage"><span id="formula"></span><span id="baseline-probe"></span></div>
       <script>
-        let __fontsWarmed = false;
         window.setStageBg = async function(bgHex) {
           document.documentElement.style.background = bgHex || '#FFFFFF';
           document.body.style.background = bgHex || '#FFFFFF';
@@ -559,20 +558,29 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
           } catch (e) {
             return { ok: false, error: String(e && e.message || e) };
           }
-          if (!__fontsWarmed && document.fonts && document.fonts.ready) {
+          // Force style & layout before awaiting document.fonts.ready so WebKit triggers
+          // lazy-loading of any newly referenced faces (e.g. KaTeX_Main-Bold / BoldItalic).
+          void formulaEl.offsetWidth;
+          if (document.fonts && document.fonts.ready) {
             try { await document.fonts.ready; } catch (_) {}
-            __fontsWarmed = true;
           }
           await new Promise(function(resolve) {
-            requestAnimationFrame(resolve);
+            requestAnimationFrame(function() {
+              requestAnimationFrame(resolve);
+            });
           });
+          if (document.fonts && document.fonts.ready) {
+            try { await document.fonts.ready; } catch (_) {}
+          }
           const stageRect = stage.getBoundingClientRect();
           const formulaRect = formulaEl.getBoundingClientRect();
+          const katexHtml = formulaEl.querySelector('.katex-html');
+          const htmlRect = katexHtml ? katexHtml.getBoundingClientRect() : formulaRect;
           const probeRect = probe.getBoundingClientRect();
-          const left = Math.max(0, Math.floor(Math.min(stageRect.left, formulaRect.left)));
-          const top = Math.max(0, Math.floor(Math.min(stageRect.top, formulaRect.top)));
-          const right = Math.ceil(Math.max(stageRect.right, formulaRect.right) + 1);
-          const bottom = Math.ceil(Math.max(stageRect.bottom, formulaRect.bottom) + 1);
+          const left = Math.max(0, Math.floor(Math.min(stageRect.left, formulaRect.left, htmlRect.left)));
+          const top = Math.max(0, Math.floor(Math.min(stageRect.top, formulaRect.top, htmlRect.top)));
+          const right = Math.ceil(Math.max(stageRect.right, formulaRect.right, htmlRect.right) + 4);
+          const bottom = Math.ceil(Math.max(stageRect.bottom, formulaRect.bottom, htmlRect.bottom) + 2);
           const w = Math.max(1, right - left);
           const h = Math.max(1, bottom - top);
           const baselineFromBottom = Math.max(0, bottom - probeRect.bottom);

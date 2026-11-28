@@ -21,7 +21,7 @@ private struct FireworkBurst: Identifiable {
     static func generate(at origin: CGPoint, delay: TimeInterval, count: Int = 30) -> FireworkBurst {
         let colors: [Color] = [
             Color(red: 1.0, green: 0.843, blue: 0.0),    // Gold (0xFFFFD700)
-            Color(red: 0.659, green: 0.333, blue: 0.969), // Purple (0xFFA855F7)
+            Color(red: 0.388, green: 0.400, blue: 0.945), // Indigo (0xFF6366F1)
             Color(red: 0.024, green: 0.714, blue: 0.831), // Cyan (0xFF06B6D4)
             Color(red: 0.957, green: 0.247, blue: 0.369), // Rose (0xFFF43F5E)
             Color(red: 0.063, green: 0.725, blue: 0.506), // Emerald (0xFF10B981)

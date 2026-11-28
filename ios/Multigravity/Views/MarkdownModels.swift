@@ -53,7 +53,7 @@ public enum MarkdownAlertType: String, Sendable, CaseIterable {
         switch self {
         case .note: return Color(red: 10/255, green: 132/255, blue: 255/255)       // #0A84FF
         case .tip: return Color(red: 48/255, green: 209/255, blue: 88/255)         // #30D158
-        case .important: return Color(red: 191/255, green: 90/255, blue: 242/255) // #BF5AF2
+        case .important: return Color(red: 94/255, green: 92/255, blue: 230/255)  // #5E5CE6 (Indigo)
         case .warning: return Color(red: 255/255, green: 159/255, blue: 10/255)    // #FF9F0A
         case .caution: return Color(red: 255/255, green: 69/255, blue: 58/255)     // #FF453A
         }
