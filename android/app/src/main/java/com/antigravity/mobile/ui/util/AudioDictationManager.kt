@@ -238,6 +238,7 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
             if (status == TextToSpeech.SUCCESS) {
                 engine?.language = when (L10n.currentLang) {
                     L10n.AppLang.ZH -> Locale.SIMPLIFIED_CHINESE
+                    L10n.AppLang.ZH_HANT -> Locale.TRADITIONAL_CHINESE
                     L10n.AppLang.JA -> Locale.JAPANESE
                     L10n.AppLang.EN -> Locale.US
                 }

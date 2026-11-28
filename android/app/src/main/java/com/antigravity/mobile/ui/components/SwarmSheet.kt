@@ -1559,6 +1559,7 @@ private fun SwarmMembersTabNative(
                             Text(
                                 text = when (L10n.currentLang) {
                                     L10n.AppLang.ZH -> "已退役"
+                                    L10n.AppLang.ZH_HANT -> "已退役"
                                     L10n.AppLang.JA -> "終了済み"
                                     L10n.AppLang.EN -> "RETIRED"
                                 },

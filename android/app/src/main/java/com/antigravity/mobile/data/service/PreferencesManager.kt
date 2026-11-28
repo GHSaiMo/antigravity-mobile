@@ -357,12 +357,9 @@ class PreferencesManager(context: Context) {
             }
         }
         _gatewayPlatformFlow.value = gatewayPlatform
-        // Language always follows system locale; clear any legacy manual override.
-        if (prefs.contains(KEY_APP_LANGUAGE)) {
-            prefs.edit().remove(KEY_APP_LANGUAGE).apply()
-        }
-        _appLanguageFlow.value = "system"
-        com.antigravity.mobile.ui.util.L10n.setLanguagePreference("system")
+        val savedLang = normalizeAppLanguage(prefs.getString(KEY_APP_LANGUAGE, "system"))
+        _appLanguageFlow.value = savedLang
+        com.antigravity.mobile.ui.util.L10n.setLanguagePreference(savedLang)
     }
 
     var gatewayPlatform: String?
@@ -479,12 +476,28 @@ class PreferencesManager(context: Context) {
             }
         }
 
+    private fun normalizeAppLanguage(raw: String?): String {
+        val clean = raw?.trim()?.replace('_', '-')?.lowercase() ?: return "system"
+        return when (clean) {
+            "en", "en-us", "en-gb" -> "en"
+            "ja", "ja-jp" -> "ja"
+            "zh-hant", "zh-tw", "zh-hk", "zh-mo", "hant", "traditional" -> "zh-Hant"
+            "zh", "zh-hans", "zh-cn", "zh-sg" -> "zh"
+            else -> "system"
+        }
+    }
+
     var appLanguage: String
-        get() = "system"
-        set(_) {
-            prefs.edit().remove(KEY_APP_LANGUAGE).apply()
-            _appLanguageFlow.value = "system"
-            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("system")
+        get() = normalizeAppLanguage(prefs.getString(KEY_APP_LANGUAGE, "system"))
+        set(value) {
+            val normalized = normalizeAppLanguage(value)
+            if (normalized == "system") {
+                prefs.edit().remove(KEY_APP_LANGUAGE).apply()
+            } else {
+                prefs.edit().putString(KEY_APP_LANGUAGE, normalized).apply()
+            }
+            _appLanguageFlow.value = normalized
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference(normalized)
         }
 
     var themeMode: String

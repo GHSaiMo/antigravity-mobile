@@ -112,7 +112,7 @@ fun TokenHistoryShareCard(
             KpiGridSection(summary = summary, colors = cardColors)
 
             // 2b. Global Classic Book Equivalent Easter Egg
-            val bookEq = remember(tokenHistory) {
+            val bookEq = remember(tokenHistory, com.antigravity.mobile.ui.util.L10n.currentLang) {
                 com.antigravity.mobile.data.model.TokenBookEquivalent.resolve(tokenHistory)
             }
             if (bookEq != null) {
@@ -289,10 +289,17 @@ private fun KpiGridSection(
                 colors = colors,
                 modifier = Modifier.weight(1f)
             )
+            val costSub = when {
+                com.antigravity.mobile.ui.util.L10n.isSimplifiedChinese ->
+                    String.format(Locale.US, "≈ ¥%.1f", summary.estimatedCostCny)
+                summary.monthlyRoiMultiple > 0.0 && summary.planTier.isNotBlank() ->
+                    String.format(Locale.US, "%s %.1fx", summary.planTier, summary.monthlyRoiMultiple)
+                else -> "USD"
+            }
             KpiCell(
                 title = "API 折算".loc,
                 value = String.format(Locale.US, "$%.2f", summary.estimatedCostUsd),
-                sub = String.format(Locale.US, "≈ ¥%.1f", summary.estimatedCostCny),
+                sub = costSub,
                 colors = colors,
                 modifier = Modifier.weight(1f)
             )

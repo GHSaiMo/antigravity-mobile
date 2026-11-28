@@ -98,11 +98,13 @@ private enum class SettingsSubpage {
             NOTIFICATION_ALERTS -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Alert Types"
                 L10n.AppLang.JA -> "通知項目"
+                L10n.AppLang.ZH_HANT -> "提醒內容"
                 L10n.AppLang.ZH -> "提醒内容"
             }
             AI_ASSIST -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "AI Assist"
                 L10n.AppLang.JA -> "AI アシスト"
+                L10n.AppLang.ZH_HANT -> "智慧輔助"
                 L10n.AppLang.ZH -> "智能辅助"
             }
             TIPS -> "手势与使用技巧".loc
@@ -111,9 +113,9 @@ private enum class SettingsSubpage {
 }
 
 private fun resolveAppShareUrl(): String {
-    // 统一按当前语言指向官网三语 OG 落地页（direct / play 均合规；待 play 变体正式上架 Google Play 后可在此按渠道覆写）
+    // 统一按当前语言指向官网 OG 落地页（direct / play 均合规；待 play 变体正式上架 Google Play 后可在此按渠道覆写）
     return when (L10n.currentLang) {
-        L10n.AppLang.ZH -> "https://multigravity.app/zh.html"
+        L10n.AppLang.ZH, L10n.AppLang.ZH_HANT -> "https://multigravity.app/zh.html"
         L10n.AppLang.JA -> "https://multigravity.app/ja.html"
         L10n.AppLang.EN -> "https://multigravity.app/"
     }
@@ -436,6 +438,7 @@ fun SettingsSheet(
                                                         alertPrefsError = when (L10n.currentLang) {
                                                             L10n.AppLang.EN -> "Sync failed. Check gateway connection."
                                                             L10n.AppLang.JA -> "同期に失敗しました。接続を確認してください。"
+                                                            L10n.AppLang.ZH_HANT -> "同步失敗，請檢查閘道連線"
                                                             L10n.AppLang.ZH -> "同步失败，请检查网关连接"
                                                         }
                                                     }
@@ -1182,31 +1185,37 @@ private fun MainSettingsContent(
                         enabledCount >= 2 -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "$enabledCount Enabled"
                             L10n.AppLang.JA -> "$enabledCount 件有効"
+                            L10n.AppLang.ZH_HANT -> "已開啟 $enabledCount 項"
                             L10n.AppLang.ZH -> "已开启 $enabledCount 项"
                         }
                         titleOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Title Translation"
                             L10n.AppLang.JA -> "タイトル翻訳"
+                            L10n.AppLang.ZH_HANT -> "標題翻譯"
                             L10n.AppLang.ZH -> "标题翻译"
                         }
                         stepOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Step Translation"
                             L10n.AppLang.JA -> "ステップ翻訳"
+                            L10n.AppLang.ZH_HANT -> "步驟翻譯"
                             L10n.AppLang.ZH -> "步骤翻译"
                         }
                         focusOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Status Translation"
                             L10n.AppLang.JA -> "ステータス翻訳"
+                            L10n.AppLang.ZH_HANT -> "狀態翻譯"
                             L10n.AppLang.ZH -> "状态翻译"
                         }
                         nextOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Prompt Suggestions"
                             L10n.AppLang.JA -> "プロンプト提案"
+                            L10n.AppLang.ZH_HANT -> "提示詞建議"
                             L10n.AppLang.ZH -> "提示词建议"
                         }
                         rehydrateOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Context Rehydration"
                             L10n.AppLang.JA -> "圧縮後コンテキスト復元"
+                            L10n.AppLang.ZH_HANT -> "壓縮後回灌"
                             L10n.AppLang.ZH -> "压缩后回灌"
                         }
                         else -> "已关闭".loc
@@ -1223,6 +1232,7 @@ private fun MainSettingsContent(
                         text = when (L10n.currentLang) {
                             L10n.AppLang.EN -> "AI Assist"
                             L10n.AppLang.JA -> "AI アシスト"
+                            L10n.AppLang.ZH_HANT -> "智慧輔助"
                             L10n.AppLang.ZH -> "智能辅助"
                         },
                         color = colors.textPrimary,
@@ -1359,16 +1369,19 @@ private fun MainSettingsContent(
                         count == total -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "All On"
                             L10n.AppLang.JA -> "すべてオン"
+                            L10n.AppLang.ZH_HANT -> "全部開啟"
                             L10n.AppLang.ZH -> "全部开启"
                         }
                         count == 0 -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "All Off"
                             L10n.AppLang.JA -> "すべてオフ"
+                            L10n.AppLang.ZH_HANT -> "全部關閉"
                             L10n.AppLang.ZH -> "全部关闭"
                         }
                         else -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "$count/$total On"
                             L10n.AppLang.JA -> "$count/$total オン"
+                            L10n.AppLang.ZH_HANT -> "已開 $count/$total"
                             L10n.AppLang.ZH -> "已开 $count/$total"
                         }
                     }
@@ -1385,6 +1398,7 @@ private fun MainSettingsContent(
                         text = when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Alert Types"
                             L10n.AppLang.JA -> "通知項目"
+                            L10n.AppLang.ZH_HANT -> "提醒內容"
                             L10n.AppLang.ZH -> "提醒内容"
                         },
                         color = colors.textPrimary,
@@ -1480,6 +1494,16 @@ private fun MainSettingsContent(
                 "已开启 (%d/3)".loc(activeCount)
             }
         }
+        val currentAppLanguage by prefs.appLanguageFlow.collectAsState()
+        val languageOptions = remember(currentLang) {
+            listOf(
+                PickerMenuOption("system", "跟随系统".loc),
+                PickerMenuOption("zh", "简体中文"),
+                PickerMenuOption("zh-Hant", "繁體中文"),
+                PickerMenuOption("en", "English"),
+                PickerMenuOption("ja", "日本語")
+            )
+        }
         val fontScaleOptions = remember(currentLang) {
             listOf(
                 PickerMenuOption("compact", "紧凑 (90%)".loc),
@@ -1509,6 +1533,23 @@ private fun MainSettingsContent(
                     selectedId = currentFontScale,
                     options = fontScaleOptions,
                     onSelect = { prefs.fontSizeScale = it }
+                )
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                SettingsMenuPickerRow(
+                    label = "语言".loc,
+                    selectedLabel = languageOptions.firstOrNull { it.id == currentAppLanguage }?.label ?: "跟随系统".loc,
+                    selectedId = currentAppLanguage,
+                    options = languageOptions,
+                    onSelect = { selected ->
+                        prefs.appLanguage = selected
+                        com.antigravity.mobile.data.service.NotificationChannelManager.createNotificationChannels(localContext)
+                        val cachedFcm = prefs.fcmPushToken
+                        if (prefs.isPaired() && !cachedFcm.isNullOrBlank()) {
+                            coroutineScope.launch {
+                                ApiClient.defaultInstance?.registerPushToken(cachedFcm)
+                            }
+                        }
+                    }
                 )
                 HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
                 Row(
@@ -1956,7 +1997,8 @@ private fun AppUpdateDialog(
         AppUpdateParser.formatReleaseNotes(
             release.releaseNotes,
             preferChinese = currentLang == L10n.AppLang.ZH,
-            preferJapanese = currentLang == L10n.AppLang.JA
+            preferJapanese = currentLang == L10n.AppLang.JA,
+            preferTraditionalChinese = currentLang == L10n.AppLang.ZH_HANT
         )
     }
 
@@ -2474,9 +2516,10 @@ private fun NotificationAlertsSubpageContent(
     val haptic = rememberHaptic()
     val stallMins = if (alertPrefs.stallMinutes > 0) alertPrefs.stallMinutes else 8
 
-    fun t(zh: String, en: String, ja: String): String = when (L10n.currentLang) {
+    fun t4(zh: String, zhHant: String, en: String, ja: String): String = when (L10n.currentLang) {
         L10n.AppLang.EN -> en
         L10n.AppLang.JA -> ja
+        L10n.AppLang.ZH_HANT -> zhHant
         L10n.AppLang.ZH -> zh
     }
 
@@ -2489,9 +2532,10 @@ private fun NotificationAlertsSubpageContent(
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         SettingsSection(
-            title = t("任务与会话提醒", "Tasks & Sessions", "タスクとセッション"),
-            footer = t(
+            title = t4("任务与会话提醒", "任務與對話提醒", "Tasks & Sessions", "タスクとセッション"),
+            footer = t4(
                 "审批请求与 Agent 提问在通知开启时始终提醒，确保离席不漏批。",
+                "審批請求與 Agent 提問在通知開啟時始終提醒，確保離席不漏批。",
                 "Approval requests and agent questions always notify while notifications are enabled.",
                 "承認リクエストと Agent からの質問は、通知がオンの間は常に通知されます。"
             )
@@ -2504,9 +2548,10 @@ private fun NotificationAlertsSubpageContent(
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
                 CompactSubpageToggleRow(
-                    title = t("任务完成与失败", "Task Completed & Failed", "タスク完了・失敗"),
-                    subtitle = t(
+                    title = t4("任务完成与失败", "任務完成與失敗", "Task Completed & Failed", "タスク完了・失敗"),
+                    subtitle = t4(
                         "任务执行完毕或异常终止时提醒",
+                        "任務執行完畢或異常終止時提醒",
                         "Notify when a run finishes or stops with an error",
                         "タスク完了またはエラー停止時に通知"
                     ),
@@ -2523,9 +2568,10 @@ private fun NotificationAlertsSubpageContent(
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = t("长任务疑似卡死", "Stalled Long Task", "長時間タスクの停止検知"),
-                    subtitle = t(
+                    title = t4("长任务疑似卡死", "長任務疑似卡住", "Stalled Long Task", "長時間タスクの停止検知"),
+                    subtitle = t4(
                         "连续 $stallMins 分钟无新输出或步骤推进时提醒",
+                        "連續 $stallMins 分鐘無新輸出或步驟推進時提醒",
                         "Notify after $stallMins min with no new output or step progress",
                         "$stallMins 分間新しい出力や進行がない場合に通知"
                     ),
@@ -2543,9 +2589,10 @@ private fun NotificationAlertsSubpageContent(
                         modifier = Modifier.padding(start = 16.dp)
                     )
                     CompactSubpageToggleRow(
-                        title = t("缓存连续未命中", "Repeated Cache Misses", "キャッシュ連続ミス"),
-                        subtitle = t(
+                        title = t4("缓存连续未命中", "快取連續未命中", "Repeated Cache Misses", "キャッシュ連続ミス"),
+                        subtitle = t4(
                             "长任务连续 3 步大上下文未命中缓存时提醒",
+                            "長任務連續 3 步大上下文未命中快取時提醒",
                             "Notify after 3 consecutive large-context cache misses",
                             "大コンテキストで3ステップ連続キャッシュ未命中時に通知"
                         ),
@@ -2561,16 +2608,18 @@ private fun NotificationAlertsSubpageContent(
         }
 
         SettingsSection(
-            title = t("额度与配额提醒", "Quota & Usage Alerts", "クォータと使用量"),
+            title = t4("额度与配额提醒", "額度與配額提醒", "Quota & Usage Alerts", "クォータと使用量"),
             footer = syncError ?: if (!isPaired) {
-                t(
+                t4(
                     "配对网关后修改的开关将实时同步并生效。",
+                    "配對閘道後修改的開關將即時同步並生效。",
                     "Pair with a gateway to sync alert settings live.",
                     "ペアリング後に設定がゲートウェイへ即時同期されます。"
                 )
             } else {
-                t(
+                t4(
                     "开关实时同步至本机网关并跨设备生效。",
+                    "開關即時同步至本機閘道並跨裝置生效。",
                     "Toggles sync live to your local gateway across paired devices.",
                     "設定はローカルゲートウェイへ即時同期され、全端末に反映されます。"
                 )
@@ -2584,9 +2633,10 @@ private fun NotificationAlertsSubpageContent(
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
                 CompactSubpageToggleRow(
-                    title = t("低额度预警", "Low Quota Warning", "残量低下アラート"),
-                    subtitle = t(
+                    title = t4("低额度预警", "低額度預警", "Low Quota Warning", "残量低下アラート"),
+                    subtitle = t4(
                         "任一额度池降至 20% 或 5% 以下时提醒",
+                        "任一額度池降至 20% 或 5% 以下時提醒",
                         "Notify when any quota bucket drops below 20% or 5%",
                         "いずれかのクォータ残量が 20% または 5% 未満で通知"
                     ),
@@ -2603,9 +2653,10 @@ private fun NotificationAlertsSubpageContent(
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = t("额度提前重置提醒", "Bonus Quota Reset", "クォータ早期リセット通知"),
-                    subtitle = t(
+                    title = t4("额度提前重置提醒", "額度提前重設提醒", "Bonus Quota Reset", "クォータ早期リセット通知"),
+                    subtitle = t4(
                         "检测到官方非周期提前回满额度时提醒",
+                        "偵測到官方非週期提前回滿額度時提醒",
                         "Notify when an unexpected early quota refill is detected",
                         "周期外の公式クォータ回復を検知した際に通知"
                     ),
@@ -2622,9 +2673,10 @@ private fun NotificationAlertsSubpageContent(
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = t("异常骤降与静默扣额", "Rapid Drop & Idle Drain", "急激な減少・アイドル消費"),
-                    subtitle = t(
+                    title = t4("异常骤降与静默扣额", "異常驟降與靜默扣額", "Rapid Drop & Idle Drain", "急激な減少・アイドル消費"),
+                    subtitle = t4(
                         "短时骤降或无活跃会话却发生扣额时提醒",
+                        "短時驟降或無活躍對話卻發生扣額時提醒",
                         "Notify on sudden quota drops or drain while idle",
                         "短時間の急減やアイドル中の消費を検知した際に通知"
                     ),
@@ -3020,6 +3072,7 @@ private fun AIAssistSubpageContent(
                     when (L10n.currentLang) {
                         L10n.AppLang.EN -> "Sync failed. Check gateway connection."
                         L10n.AppLang.JA -> "同期に失敗しました。接続を確認してください。"
+                        L10n.AppLang.ZH_HANT -> "同步失敗，請檢查閘道連線"
                         L10n.AppLang.ZH -> "同步失败，请检查网关连接"
                     }
                 )
@@ -3140,11 +3193,13 @@ private fun AIAssistSubpageContent(
             title = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Prompt Suggestions"
                 L10n.AppLang.JA -> "プロンプト提案"
+                L10n.AppLang.ZH_HANT -> "提示詞建議"
                 L10n.AppLang.ZH -> "提示词建议"
             },
             footer = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Automatically hidden when approvals, Proceed/Continue buttons, or draft text are present."
                 L10n.AppLang.JA -> "承認カード・続行ボタン表示中や下書き入力中は自動で非表示になります。"
+                L10n.AppLang.ZH_HANT -> "存在審批卡片、Proceed/Continue 按鈕或輸入框已有草稿時自動隱藏，避免打擾。"
                 L10n.AppLang.ZH -> "存在审批卡片、Proceed/Continue 按钮或输入框已有草稿时自动隐藏，避免打扰。"
             }
         ) {
@@ -3159,11 +3214,13 @@ private fun AIAssistSubpageContent(
                     title = when (L10n.currentLang) {
                         L10n.AppLang.EN -> "Next-Prompt Suggestions"
                         L10n.AppLang.JA -> "次のプロンプト提案"
+                        L10n.AppLang.ZH_HANT -> "下一步提示詞建議"
                         L10n.AppLang.ZH -> "下一步提示词建议"
                     },
                     subtitle = when (L10n.currentLang) {
                         L10n.AppLang.EN -> "Predict 1 concise follow-up suggestion after each turn"
                         L10n.AppLang.JA -> "各ターンの完了後に次の指示を1件軽量予測します"
+                        L10n.AppLang.ZH_HANT -> "每輪回覆完成後輕量預測 1 條建議膠囊"
                         L10n.AppLang.ZH -> "每轮回复完成后轻量预测 1 条建议胶囊"
                     },
                     checked = prefs.nextPromptEnabled,
@@ -3184,11 +3241,13 @@ private fun AIAssistSubpageContent(
             title = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Long-Session Continuity"
                 L10n.AppLang.JA -> "長尺セッション保護"
+                L10n.AppLang.ZH_HANT -> "長對話防失憶"
                 L10n.AppLang.ZH -> "长会话防失忆"
             },
             footer = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Registers a local Antigravity PreInvocation hook in ~/.gemini/config/hooks.json. After /compact or auto-compaction, injects recent user turns and modified files once on the next turn."
                 L10n.AppLang.JA -> "ローカルの ~/.gemini/config/hooks.json に PreInvocation フックを登録します。圧縮後の次ターンで直近の会話と変更ファイル要点を1回だけ自動再注入します。"
+                L10n.AppLang.ZH_HANT -> "在本機 ~/.gemini/config/hooks.json 註冊輕量原生 Hook；觸發 /compact 或自動壓縮後，下一次呼叫前自動回灌近期需求、變更檔案與未完成項（僅注入一次，不額外消耗模型呼叫）。"
                 L10n.AppLang.ZH -> "在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求、改动文件与未完成项（仅注入一次，不额外消耗模型调用）。"
             }
         ) {
@@ -3203,17 +3262,20 @@ private fun AIAssistSubpageContent(
                     title = when (L10n.currentLang) {
                         L10n.AppLang.EN -> "Auto-Rehydrate After Compact"
                         L10n.AppLang.JA -> "圧縮後にコンテキストを自動復元"
+                        L10n.AppLang.ZH_HANT -> "壓縮後自動回灌上下文"
                         L10n.AppLang.ZH -> "压缩后自动回灌上下文"
                     },
                     subtitle = when {
                         prefs.postCompactRehydrateEnabled && status.rehydrateHookInstalled -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "PreInvocation hook installed in hooks.json"
                             L10n.AppLang.JA -> "hooks.json に登録済み"
+                            L10n.AppLang.ZH_HANT -> "已在本機 hooks.json 註冊生效"
                             L10n.AppLang.ZH -> "已在本机 hooks.json 注册生效"
                         }
                         else -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Preserve recent intent & edited files after compaction"
                             L10n.AppLang.JA -> "圧縮後の文脈欠落を防ぐネイティブフック"
+                            L10n.AppLang.ZH_HANT -> "壓縮後保留近期上下文與編輯檔案要點"
                             L10n.AppLang.ZH -> "压缩后保留近期上下文与编辑文件要点"
                         }
                     },
@@ -3235,17 +3297,20 @@ private fun AIAssistSubpageContent(
             title = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Inference Engine"
                 L10n.AppLang.JA -> "推論エンジン"
+                L10n.AppLang.ZH_HANT -> "推論引擎"
                 L10n.AppLang.ZH -> "推理引擎"
             },
             footer = syncError ?: when {
                 !status.available -> when (L10n.currentLang) {
                     L10n.AppLang.EN -> "This Antigravity version does not support native GetModelResponse."
                     L10n.AppLang.JA -> "現在の Antigravity バージョンでは GetModelResponse に対応していません。"
+                    L10n.AppLang.ZH_HANT -> "目前 Antigravity 版本不支援原生 GetModelResponse 介面。"
                     L10n.AppLang.ZH -> "当前 Antigravity 版本不支持原生 GetModelResponse 接口。"
                 }
                 else -> when (L10n.currentLang) {
                     L10n.AppLang.EN -> "Runs statelessly via local Antigravity native RPC without creating extra sessions. Syncs across devices."
                     L10n.AppLang.JA -> "ローカルの Antigravity ネイティブ API でステートレス実行され、追加会話は作成されません。設定は全端末に同期されます。"
+                    L10n.AppLang.ZH_HANT -> "透過本機 Antigravity 原生介面無狀態執行，不產生額外對話，微量共享目前帳號 Gemini 額度，開關跨裝置同步至閘道。"
                     L10n.AppLang.ZH -> "通过本机 Antigravity 原生接口无状态执行，不产生额外会话，微量共享当前账号 Gemini 额度，开关跨设备同步至网关。"
                 }
             }
@@ -3264,6 +3329,7 @@ private fun AIAssistSubpageContent(
                     text = when (L10n.currentLang) {
                         L10n.AppLang.EN -> "Lightweight Model"
                         L10n.AppLang.JA -> "軽量モデル"
+                        L10n.AppLang.ZH_HANT -> "輕量模型"
                         L10n.AppLang.ZH -> "轻量模型"
                     },
                     color = colors.textPrimary,

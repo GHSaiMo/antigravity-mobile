@@ -502,7 +502,7 @@ internal fun AlertBlockView(
     val accentColor = when (type) {
         MarkdownAlertType.NOTE -> Color(0xFF0A84FF)
         MarkdownAlertType.TIP -> Color(0xFF30D158)
-        MarkdownAlertType.IMPORTANT -> Color(0xFFBF5AF2)
+        MarkdownAlertType.IMPORTANT -> Color(0xFF6366F1)
         MarkdownAlertType.WARNING -> Color(0xFFFF9F0A)
         MarkdownAlertType.CAUTION -> Color(0xFFFF453A)
     }

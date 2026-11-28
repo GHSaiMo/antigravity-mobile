@@ -372,6 +372,7 @@ private fun mentionVisualStyle(type: String): MentionVisualStyle {
             accentColor = colors.accentIndigo,
             tag = when (L10n.currentLang) {
                 L10n.AppLang.ZH -> "文件"
+                L10n.AppLang.ZH_HANT -> "檔案"
                 L10n.AppLang.JA -> "ファイル"
                 L10n.AppLang.EN -> "File"
             }
