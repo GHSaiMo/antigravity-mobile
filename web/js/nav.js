@@ -376,7 +376,8 @@ function renderLinkHealth() {
   if (el) {
     el.classList.remove("link-unknown", "link-connected", "link-attention", "link-disconnected");
     el.classList.add(cls);
-    el.setAttribute("aria-label", LINK_LABELS[state]);
+    const rawLabel = LINK_LABELS[state] || "";
+    el.setAttribute("aria-label", typeof t === "function" ? t(rawLabel) : rawLabel);
   }
 }
 
@@ -666,6 +667,7 @@ async function loadConversations(quiet = false) {
 }
 
 window.addEventListener("mgy:languagechange", () => {
+  renderLinkHealth();
   if (currentTrajectories) {
     renderConversationList(currentTrajectories, { forceReorder: false });
   }
@@ -2620,11 +2622,13 @@ function _buildLaunchpadData(isPure, dirtyCount) {
         const tpl = templates.find((x) => x && x.id === item.ref);
         if (!tpl) continue;
         const wfIconKey = `wf:${typeof normalizeWorkflowIconKey === "function" ? normalizeWorkflowIconKey(tpl.icon) : (tpl.icon || "workflow")}`;
+        const locTitle = tpl.title ? (typeof t === "function" ? t(tpl.title) : tpl.title) : _lpPick("自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット");
+        const locSub = tpl.subtitle ? (typeof t === "function" ? t(tpl.subtitle) : tpl.subtitle) : _lpPick("自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット");
         focusCards.push({
           svg: wfIconKey,
           tint: _lpTintColor(tpl.color),
-          title: tpl.title || _lpPick("自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット"),
-          sub: tpl.subtitle || _lpPick("自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット"),
+          title: locTitle,
+          sub: locSub,
           prompt: tpl.templatePrompt || "",
           shortcutItem: item
         });
@@ -2730,10 +2734,14 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
       const wf = templates.find((x) => x && x.id === norm.ref);
       if (wf) {
         const wfIconKey = `wf:${typeof normalizeWorkflowIconKey === "function" ? normalizeWorkflowIconKey(wf.icon) : (wf.icon || "workflow")}`;
-        return { svg: wfIconKey, tint: _lpTintColor(wf.color), title: wf.title, sub: wf.subtitle || "Workflow" };
+        const wfTitle = typeof t === "function" ? t(wf.title || "") : (wf.title || "");
+        const wfSub = wf.subtitle ? (typeof t === "function" ? t(wf.subtitle) : wf.subtitle) : "Workflow";
+        return { svg: wfIconKey, tint: _lpTintColor(wf.color), title: wfTitle, sub: wfSub };
       }
       const fallbackIcon = String(norm.svgKey || "").startsWith("wf:") ? norm.svgKey : "wf:workflow";
-      return { svg: fallbackIcon, tint: _lpTintColor(norm.tint || "indigo"), title: norm.title || norm.ref, sub: norm.subtitle || "Workflow" };
+      const fbTitle = norm.title ? (typeof t === "function" ? t(norm.title) : norm.title) : norm.ref;
+      const fbSub = norm.subtitle ? (typeof t === "function" ? t(norm.subtitle) : norm.subtitle) : "Workflow";
+      return { svg: fallbackIcon, tint: _lpTintColor(norm.tint || "indigo"), title: fbTitle, sub: fbSub };
     }
     if (norm.kind === "slash" || norm.kind === "skill") {
       const core = _LP_CORE_SLASH_POOL.find((s) => s.name === norm.ref);
@@ -2751,15 +2759,28 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
     const q = searchQuery.trim().toLowerCase();
     if (activeTab === "workflow") {
       return templates
-        .filter((tpl) => tpl && (!q || String(tpl.title || "").toLowerCase().includes(q) || String(tpl.subtitle || "").toLowerCase().includes(q)))
+        .filter((tpl) => {
+          if (!tpl) return false;
+          if (!q) return true;
+          const rawTitle = String(tpl.title || "");
+          const rawSub = String(tpl.subtitle || "");
+          const locTitle = typeof t === "function" ? t(rawTitle) : rawTitle;
+          const locSub = typeof t === "function" ? t(rawSub) : rawSub;
+          return rawTitle.toLowerCase().includes(q)
+            || rawSub.toLowerCase().includes(q)
+            || locTitle.toLowerCase().includes(q)
+            || locSub.toLowerCase().includes(q);
+        })
         .map((tpl) => {
           const wfIconKey = `wf:${typeof normalizeWorkflowIconKey === "function" ? normalizeWorkflowIconKey(tpl.icon) : (tpl.icon || "workflow")}`;
+          const locTitle = typeof t === "function" ? t(tpl.title || "") : (tpl.title || "");
+          const locSub = tpl.subtitle ? (typeof t === "function" ? t(tpl.subtitle) : tpl.subtitle) : "";
           return {
             item: { kind: "workflow", ref: tpl.id, title: tpl.title, subtitle: tpl.subtitle, svgKey: wfIconKey, tint: _lpSafeTintName(tpl.color) },
             svg: wfIconKey,
             tint: _lpTintColor(tpl.color),
-            title: tpl.title,
-            sub: tpl.subtitle || tpl.templatePrompt || "",
+            title: locTitle,
+            sub: locSub || tpl.templatePrompt || "",
             badge: tpl.inQuickMenu ? _lpPick("快选", "快選", "Quick", "クイック") : ""
           };
         });

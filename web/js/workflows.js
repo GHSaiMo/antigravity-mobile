@@ -128,7 +128,7 @@ const WORKFLOW_ICON_CATALOG = [
 const WORKFLOW_COLOR_CATALOG = [
   { key: "indigo", label: "靛蓝", hex: "#5e5ce6" },
   { key: "blue", label: "蓝色", hex: "#0a84ff" },
-  { key: "purple", label: "紫色", hex: "#bf5af2" },
+  { key: "purple", label: "紫色", hex: "#6366f1" },
   { key: "green", label: "绿色", hex: "#30d158" },
   { key: "orange", label: "橙色", hex: "#ff9f0a" },
   { key: "red", label: "红色", hex: "#ff453a" },

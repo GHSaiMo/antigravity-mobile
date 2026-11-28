@@ -1164,10 +1164,15 @@ function renderTokenHistory(data) {
   if (totalEl) totalEl.textContent = formatTokensCompact(s.total_tokens);
   if (costUsdEl) costUsdEl.textContent = "$" + (s.estimated_cost_usd || 0).toFixed(2);
   if (costCnyEl) {
-    const roiPart = (s.monthly_roi_multiple > 0 && s.plan_tier)
-      ? ` · ${s.plan_tier} ${Number(s.monthly_roi_multiple).toFixed(1)}x`
+    const showCny = Boolean(window.I18n && typeof window.I18n.isZhHans === "function" && window.I18n.isZhHans());
+    const roiText = (s.monthly_roi_multiple > 0 && s.plan_tier)
+      ? `${s.plan_tier} ${Number(s.monthly_roi_multiple).toFixed(1)}x`
       : "";
-    costCnyEl.textContent = "≈ ¥" + (s.estimated_cost_cny || 0).toFixed(2) + roiPart;
+    if (showCny) {
+      costCnyEl.textContent = "≈ ¥" + (s.estimated_cost_cny || 0).toFixed(2) + (roiText ? ` · ${roiText}` : "");
+    } else {
+      costCnyEl.textContent = roiText;
+    }
   }
 
   const bookEl = document.getElementById("token-book-easter-egg");
