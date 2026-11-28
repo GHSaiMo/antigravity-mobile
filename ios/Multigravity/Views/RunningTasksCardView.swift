@@ -337,7 +337,7 @@ public struct RunningTasksCardView: View {
             if part.hasPrefix("-") {
                 attrPart.foregroundColor = Color.orange
             } else if part == "&&" || part == "||" || part == "|" || part == ";" {
-                attrPart.foregroundColor = Color.purple
+                attrPart.foregroundColor = Color.indigo
                 isFirstWord = true
             } else if isFirstWord && !part.isEmpty {
                 attrPart.foregroundColor = Color.accentColor

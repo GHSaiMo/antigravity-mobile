@@ -99,7 +99,7 @@ enum WorkflowTemplateStyle {
         ColorOption(key: "indigo", color: .indigo, label: String(localized: "靛蓝")),
         ColorOption(key: "green", color: .green, label: String(localized: "翠绿")),
         ColorOption(key: "blue", color: .blue, label: String(localized: "湛蓝")),
-        ColorOption(key: "purple", color: .purple, label: String(localized: "亮紫")),
+        ColorOption(key: "cyan", color: .cyan, label: String(localized: "天青")),
         ColorOption(key: "orange", color: .orange, label: String(localized: "活力橙")),
         ColorOption(key: "red", color: .red, label: String(localized: "珊瑚红")),
         ColorOption(key: "teal", color: .teal, label: String(localized: "青碧"))

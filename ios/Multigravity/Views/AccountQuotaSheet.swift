@@ -973,8 +973,7 @@ public struct AccountQuotaSheet: View {
     }
 
     static func formatSecondaryCost(cny: Double) -> String {
-        let lang = (Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "en").lowercased()
-        if lang.hasPrefix("zh") {
+        if AppUILanguage.current == .zhHans {
             let formatted = usdFormatter.string(from: NSNumber(value: (cny * 10).rounded() / 10))
             if let formatted, formatted.hasSuffix("0") {
                 return "≈ ¥\(String(formatted.dropLast()))"

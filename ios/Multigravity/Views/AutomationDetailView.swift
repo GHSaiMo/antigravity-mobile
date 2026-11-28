@@ -1766,8 +1766,7 @@ enum AutomationCronHelper {
                     } else if dow.contains(",") {
                         let days = dow.split(separator: ",").compactMap { Int($0) }.filter { (0...7).contains($0) }.map { shortWeekdayName($0 == 7 ? 0 : $0) }
                         if !days.isEmpty {
-                            let uiLang = (Bundle.main.preferredLocalizations.first ?? "en").lowercased()
-                            let sep = (uiLang.hasPrefix("zh") || uiLang.hasPrefix("ja")) ? "、" : ", "
+                            let sep = AppUILanguage.current.usesIdeographicComma ? "、" : ", "
                             base = "\(days.joined(separator: sep)) \(hm)"
                         }
                     }

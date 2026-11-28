@@ -152,7 +152,7 @@ public struct TipsAndGesturesGuideView: View {
                 TipRow(
                     icon: "mic.fill",
                     badgeColor: badgeColor(
-                        light: .pink,
+                        light: Color(red: 0.90, green: 0.34, blue: 0.30),
                         dark: Color(red: 0.65, green: 0.38, blue: 0.42) // 深色模式保持灰调干枯玫瑰
                     ),
                     title: String(localized: "双模语音交互"),

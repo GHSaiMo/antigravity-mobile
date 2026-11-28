@@ -220,7 +220,7 @@ public struct ManualPairingSheet: View {
                         .background(
                             isFormValid
                             ? LinearGradient(
-                                colors: [Color.indigo, Color.purple],
+                                colors: [Color.indigo, Color.blue],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )

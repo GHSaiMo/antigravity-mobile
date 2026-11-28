@@ -365,7 +365,7 @@ public struct OnboardingGuideView: View {
                             .foregroundColor(.white)
                             .background(
                                 LinearGradient(
-                                    colors: [Color.indigo, Color.purple],
+                                    colors: [Color.indigo, Color.blue],
                                     startPoint: .leading,
                                     endPoint: .trailing
                                 )

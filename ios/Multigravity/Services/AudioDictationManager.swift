@@ -295,14 +295,20 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
     }
 
     private static func preferredTTSLanguageCode() -> String {
-        let lang = (Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "en").lowercased()
-        if lang.hasPrefix("zh") {
+        switch AppUILanguage.current {
+        case .zhHant:
+            let raw = (Locale.preferredLanguages.first ?? "").replacingOccurrences(of: "_", with: "-").lowercased()
+            if raw.contains("-hk") || raw.contains("-mo") {
+                return "zh-HK"
+            }
+            return "zh-TW"
+        case .zhHans:
             return "zh-CN"
-        }
-        if lang.hasPrefix("ja") {
+        case .ja:
             return "ja-JP"
+        case .en:
+            return "en-US"
         }
-        return "en-US"
     }
 
     private func speakWithSystemTTS(_ text: String) {

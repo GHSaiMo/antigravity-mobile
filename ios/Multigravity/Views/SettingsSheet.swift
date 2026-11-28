@@ -802,12 +802,12 @@ public struct SettingsSheet: View {
     }
 
     private var appShareURL: URL? {
-        let lang = (Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "en").lowercased()
-        if lang.hasPrefix("zh") {
+        switch AppUILanguage.current {
+        case .zhHans, .zhHant:
             return URL(string: "https://multigravity.app/zh.html")
-        } else if lang.hasPrefix("ja") {
+        case .ja:
             return URL(string: "https://multigravity.app/ja.html")
-        } else {
+        case .en:
             return URL(string: "https://multigravity.app/")
         }
     }

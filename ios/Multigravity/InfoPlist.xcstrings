@@ -1,259 +1,325 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "CFBundleDisplayName" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity"
+  "sourceLanguage": "en",
+  "strings": {
+    "CFBundleDisplayName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
           }
         },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity"
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
           }
         }
       }
     },
-    "CFBundleName" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity"
+    "CFBundleName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
           }
         },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity"
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
           }
         }
       }
     },
-    "NSCameraUsageDescription" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity uses the camera to scan pairing QR codes and capture photos to send to your agent."
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity uses the camera to scan pairing QR codes and capture photos to send to your agent."
           }
         },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ペアリング用QRコードのスキャンや、Agentに送信する写真の撮影にカメラを使用します。"
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリング用QRコードのスキャンや、Agentに送信する写真の撮影にカメラを使用します。"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity 需要使用相机扫描配对二维码以及拍照发送图片"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 需要使用相机扫描配对二维码以及拍照发送图片"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 需要使用相機掃描配對 QR Code 以及拍照傳送圖片"
           }
         }
       }
     },
-    "NSLocalNetworkUsageDescription" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity uses the local network to connect directly to your computer's local gateway and sync conversations."
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity uses the local network to connect directly to your computer's local gateway and sync conversations."
           }
         },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PC上のローカルゲートウェイへ直接接続し、会話を同期するためにローカルネットワークを使用します。"
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC上のローカルゲートウェイへ直接接続し、会話を同期するためにローカルネットワークを使用します。"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity 需要访问局域网以直连电脑网关并同步会话"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 需要访问局域网以直连电脑网关并同步会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 需要存取區域網路以直連電腦閘道並同步對話"
           }
         }
       }
     },
-    "NSMicrophoneUsageDescription" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity uses the microphone for voice messages and real-time voice conversations with your agent."
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity uses the microphone for voice messages and real-time voice conversations with your agent."
           }
         },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声メッセージの録音やAgentとのリアルタイム音声通話にマイクを使用します。"
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声メッセージの録音やAgentとのリアルタイム音声通話にマイクを使用します。"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity 需要访问麦克风以录制语音指令并发送给 Agent"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 需要访问麦克风以录制语音指令并发送给 Agent"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 需要存取麥克風以錄製語音指令並傳送給 Agent"
           }
         }
       }
     },
-    "NSPhotoLibraryAddUsageDescription" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity saves exported conversation images and charts to your Photo Library."
+    "NSPhotoLibraryAddUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity saves exported conversation images and charts to your Photo Library."
           }
         },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "書き出した会話の画像やチャートを写真ライブラリに保存します。"
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "書き出した会話の画像やチャートを写真ライブラリに保存します。"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity 需要保存长截图与图表到系统相册，以便发送与收藏"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 需要保存长截图与图表到系统相册，以便发送与收藏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 需要將長截圖與圖表儲存至系統相簿，以便傳送與收藏"
           }
         }
       }
     },
-    "NSPhotoLibraryUsageDescription" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity accesses your Photo Library so you can attach and send images in conversations."
+    "NSPhotoLibraryUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity accesses your Photo Library so you can attach and send images in conversations."
           }
         },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "会話に画像を添付して送信するために写真ライブラリへアクセスします。"
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話に画像を添付して送信するために写真ライブラリへアクセスします。"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multigravity 需要访问您的相册以选择并发送图片"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 需要访问您的相册以选择并发送图片"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity 需要存取您的相簿以選取並傳送圖片"
           }
         }
       }
     },
-    "New Chat" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New Chat"
+    "New Chat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Chat"
           }
         },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新規チャット"
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新規チャット"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新建对话"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增對話"
           }
         }
       }
     },
-    "New Workspace Chat" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New Workspace Chat"
+    "New Workspace Chat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Workspace Chat"
           }
         },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークスペースで新規作成"
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースで新規作成"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新建工作区会话"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建工作区会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增工作區對話"
           }
         }
       }
     },
-    "Scan Document" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scan Document"
+    "Scan Document": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan Document"
           }
         },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "書類をスキャン"
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "書類をスキャン"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "扫描文稿"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描文稿"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掃描文件"
           }
         }
       }
     },
-    "Take Photo" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Take Photo"
+    "Take Photo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take Photo"
           }
         },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "写真で質問"
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写真で質問"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拍照提问"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拍照提问"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拍照提問"
           }
         }
       }
     }
   },
-  "version" : "1.0"
+  "version": "1.0"
 }

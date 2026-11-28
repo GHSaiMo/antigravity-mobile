@@ -247,7 +247,7 @@ public struct WorkflowStageCardView: View {
                                                     if let badge = sa.modelBadgeText, !badge.isEmpty {
                                                         Text(badge)
                                                             .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                                            .foregroundColor((sa.runtimeModel ?? sa.modelTier ?? "").lowercased().contains("pro") || (sa.runtimeModel ?? "").lowercased().contains("neon") || (sa.runtimeModel ?? "").lowercased().contains("opus") ? .purple : .blue)
+                                                            .foregroundColor((sa.runtimeModel ?? sa.modelTier ?? "").lowercased().contains("pro") || (sa.runtimeModel ?? "").lowercased().contains("neon") || (sa.runtimeModel ?? "").lowercased().contains("opus") ? .indigo : .blue)
                                                             .lineLimit(1)
                                                     }
                                                     Text(sa.isRunning ? String(localized: "运行中") : String(localized: "已就绪"))

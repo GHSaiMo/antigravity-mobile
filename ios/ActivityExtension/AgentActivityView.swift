@@ -863,13 +863,13 @@ private func dynamicActionIcon(for text: String, hasPendingAction: Bool, hasRunn
         return ("bolt.fill", Color(red: 0.20, green: 0.78, blue: 1.0))
     }
     let lower = text.lowercased()
-    if lower.contains("error") || lower.contains("fail") || text.contains("失败") || text.contains("错误") {
+    if lower.contains("error") || lower.contains("fail") || text.contains("失败") || text.contains("错误") || text.contains("失敗") || text.contains("錯誤") || text.contains("エラー") {
         return ("xmark.circle.fill", Color.red)
     }
-    if lower.contains("success") || lower.contains("finish") || text.contains("完成") || text.contains("修复") || text.contains("成功") {
+    if lower.contains("success") || lower.contains("finish") || text.contains("完成") || text.contains("修复") || text.contains("修復") || text.contains("成功") || text.contains("完了") || text.contains("修正") {
         return ("checkmark.circle.fill", Color(red: 0.25, green: 0.85, blue: 0.45))
     }
-    if lower.contains("build") || lower.contains("compile") || lower.contains("git") || text.contains("编译") || text.contains("终端") || text.contains("命令") {
+    if lower.contains("build") || lower.contains("compile") || lower.contains("git") || text.contains("编译") || text.contains("編譯") || text.contains("终端") || text.contains("終端") || text.contains("命令") || text.contains("指令") || text.contains("ビルド") || text.contains("コマンド") {
         return ("terminal.fill", Color(red: 0.35, green: 0.75, blue: 1.0))
     }
     return ("sparkles", Color(red: 0.42, green: 0.68, blue: 1.0))

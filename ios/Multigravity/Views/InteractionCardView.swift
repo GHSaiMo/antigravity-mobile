@@ -311,7 +311,7 @@ public struct InteractionCardView: View {
         case "run_command":
             return .orange
         case "mcp":
-            return .purple
+            return .indigo
         case "elicitation":
             return .teal
         default:

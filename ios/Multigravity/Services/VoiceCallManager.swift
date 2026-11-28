@@ -8,15 +8,39 @@ import UIKit
 public final class VoiceCallManager: ObservableObject {
     public static let shared = VoiceCallManager()
 
-    /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh / en / ja，三端保持一致）。
+    /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh-Hans / zh-Hant / en / ja，三端保持一致）。
     public static var troubleshootPrompt: String {
-        let lang = (Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "en").lowercased()
-        return troubleshootPrompt(forLanguage: lang)
+        troubleshootPrompt(forLanguage: AppUILanguage.current.rawValue)
     }
 
     public static func troubleshootPrompt(forLanguage languageCode: String) -> String {
-        let lang = languageCode.lowercased()
-        if lang.hasPrefix("zh") {
+        switch AppUILanguage.resolve(from: languageCode) {
+        case .zhHant:
+            return """
+            【任務】排查「本機無法使用語音（Gemini Live）功能」的問題。
+
+            【現象】
+            - 即時語音通話無法建立或意外中斷，介面提示無法連線（如「Couldn't connect / Try again」）
+
+            【請按順序排查】
+            1. 登入與授權：
+               - 檢查目前登入狀態的 OAuth Scope 是否完整；舊登入狀態可能缺少語音所需權限
+               - 如需重新授權，先結束 Antigravity，將 jetski-standalone-oauth-token 檔案重新命名或移走，再重新啟動並登入以拉取完整 Scope
+            2. 網路、防火牆與代理長連線：
+               - 語音依賴對 *.googleapis.com 的雙向串流長連線（HTTP/2 / gRPC bidi stream）
+               - 檢查目前網路、VPN 或防火牆是否攔截了該長連線；如本機使用代理工具（如 Clash / Sing-box 等），確認已開啟 TUN 模式或支援 HTTP/2 與 gRPC 轉發
+               - 檢查日誌中是否出現 context canceled while waiting for connections 或連線逾時特徵
+            3. 系統麥克風：
+               - 確認系統麥克風權限已授予桌面用戶端，且預設輸入裝置正常、未被其他程式佔用
+            4. 閘道鏈路：
+               - 檢查本機閘道語音 WebSocket（/voice/ws）鏈路與日誌（mgy 對話輸出）
+
+            【輸出要求】
+            - 先給出根因判斷與證據（日誌或指令輸出），再提供修復步驟
+            - 能自動修復的直接修復；涉及修改設定、重啟服務或重新登入的，先說明再執行
+            - 修復後驗證語音是否恢復
+            """
+        case .zhHans:
             return """
             【任务】排查「本机无法使用语音（Gemini Live）功能」的问题。
 
@@ -41,8 +65,7 @@ public final class VoiceCallManager: ObservableObject {
             - 能自动修复的直接修复；涉及改配置、重启服务或重新登录的，先说明再执行
             - 修复后验证语音是否恢复
             """
-        }
-        if lang.hasPrefix("ja") {
+        case .ja:
             return """
             【タスク】このPCでリアルタイム音声（Gemini Live）に接続できない・途中で切断される原因を調査してください。
 
@@ -67,31 +90,32 @@ public final class VoiceCallManager: ObservableObject {
             - 安全に自動修復できる項目はそのまま対応し、設定変更・サービス再起動・再ログインが必要な場合は事前に説明してから実行してください。
             - 修復後、音声機能が正常に復旧したか確認してください。
             """
+        case .en:
+            return """
+            [Task] Diagnose why real-time voice (Gemini Live) cannot connect or was unexpectedly interrupted on this computer.
+
+            [Symptoms]
+            - Voice calls fail to connect or drop unexpectedly (e.g. "Couldn't connect / Try again").
+
+            [Troubleshooting Steps (in order)]
+            1. Sign-in & OAuth Scope:
+               - Check whether the current OAuth token includes all required voice scopes; older sessions may be missing voice permissions.
+               - If re-authorization is needed, quit Antigravity completely, rename or move the `jetski-standalone-oauth-token` file, then relaunch and sign in again to refresh scopes.
+            2. Network, Firewall, VPN & gRPC Streaming:
+               - Real-time voice requires persistent bidirectional HTTP/2 / gRPC streaming to `*.googleapis.com`.
+               - Check whether the network, VPN, corporate firewall, or proxy is dropping or blocking HTTP/2 / gRPC connections.
+               - Inspect logs for timeout or stream errors such as `context canceled while waiting for connections`.
+            3. System Microphone:
+               - Verify that microphone access is granted to the desktop client and that the default input device is active and not exclusively held by another app.
+            4. Local Gateway Link:
+               - Check the local gateway `/voice/ws` WebSocket relay and `mgy` logs for upstream errors.
+
+            [Output Requirements]
+            - Report the root cause with concrete evidence (logs or command output) first, followed by fix steps.
+            - Apply safe fixes automatically; explain before changing configs, restarting services, or requiring re-login.
+            - Verify whether voice connectivity is restored after the fix.
+            """
         }
-        return """
-        [Task] Diagnose why real-time voice (Gemini Live) cannot connect or was unexpectedly interrupted on this computer.
-
-        [Symptoms]
-        - Voice calls fail to connect or drop unexpectedly (e.g. "Couldn't connect / Try again").
-
-        [Troubleshooting Steps (in order)]
-        1. Sign-in & OAuth Scope:
-           - Check whether the current OAuth token includes all required voice scopes; older sessions may be missing voice permissions.
-           - If re-authorization is needed, quit Antigravity completely, rename or move the `jetski-standalone-oauth-token` file, then relaunch and sign in again to refresh scopes.
-        2. Network, Firewall, VPN & gRPC Streaming:
-           - Real-time voice requires persistent bidirectional HTTP/2 / gRPC streaming to `*.googleapis.com`.
-           - Check whether the network, VPN, corporate firewall, or proxy is dropping or blocking HTTP/2 / gRPC connections.
-           - Inspect logs for timeout or stream errors such as `context canceled while waiting for connections`.
-        3. System Microphone:
-           - Verify that microphone access is granted to the desktop client and that the default input device is active and not exclusively held by another app.
-        4. Local Gateway Link:
-           - Check the local gateway `/voice/ws` WebSocket relay and `mgy` logs for upstream errors.
-
-        [Output Requirements]
-        - Report the root cause with concrete evidence (logs or command output) first, followed by fix steps.
-        - Apply safe fixes automatically; explain before changing configs, restarting services, or requiring re-login.
-        - Verify whether voice connectivity is restored after the fix.
-        """
     }
 
     public enum CallState: Equatable {

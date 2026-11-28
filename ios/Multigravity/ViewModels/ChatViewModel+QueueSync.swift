@@ -544,7 +544,13 @@ extension ChatViewModel {
                 guard let self else { return }
                 let isTimeoutError: (Error) -> Bool = { err in
                     let desc = err.localizedDescription
-                    return desc.contains("超时") || desc.contains("timed out") || desc.contains("送达服务器")
+                    return desc.contains("超时")
+                        || desc.contains("逾時")
+                        || desc.contains("timed out")
+                        || desc.contains("タイムアウト")
+                        || desc.contains("送达服务器")
+                        || desc.contains("送達伺服器")
+                        || desc.contains("サーバーに届き")
                 }
                 let attemptSend: () async throws -> Void = {
                     try await self.apiClient.sendMessage(
@@ -784,8 +790,12 @@ extension ChatViewModel {
             errorMessage = errorDesc
             
             let isTimeoutOrDispatched = errorDesc.contains("超时") ||
+                                       errorDesc.contains("逾時") ||
                                        errorDesc.contains("timed out") ||
-                                       errorDesc.contains("送达服务器")
+                                       errorDesc.contains("タイムアウト") ||
+                                       errorDesc.contains("送达服务器") ||
+                                       errorDesc.contains("送達伺服器") ||
+                                       errorDesc.contains("サーバーに届き")
             
             if isTimeoutOrDispatched {
                 // Keep the optimistic message in the chat list, but stop active loading spinners so user can see it

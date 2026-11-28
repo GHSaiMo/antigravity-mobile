@@ -95,7 +95,7 @@ public struct DeviceTitleTargetLanguage: Equatable, Sendable {
         if lower == "en" || lower.hasPrefix("en-") {
             return DeviceTitleTargetLanguage(kind: .english, bcp47Tag: "en", englishDisplayName: "English")
         }
-        if lower.hasPrefix("zh-hant") || lower.hasPrefix("zh-tw") || lower.hasPrefix("zh-hk") || lower.hasPrefix("zh-mo") {
+        if lower.hasPrefix("zh-hant") || lower.contains("-hant") || lower.hasPrefix("zh-tw") || lower.hasPrefix("zh-hk") || lower.hasPrefix("zh-mo") {
             return DeviceTitleTargetLanguage(kind: .traditionalChinese, bcp47Tag: "zh-Hant", englishDisplayName: "Traditional Chinese")
         }
         if lower == "zh" || lower.hasPrefix("zh-") {
@@ -112,6 +112,54 @@ public struct DeviceTitleTargetLanguage: Equatable, Sendable {
             ?? raw
         let cleaned = displayName.isEmpty ? raw : (displayName.prefix(1).uppercased() + displayName.dropFirst())
         return DeviceTitleTargetLanguage(kind: .otherNonEnglish, bcp47Tag: raw.isEmpty ? baseCode : raw, englishDisplayName: cleaned)
+    }
+}
+
+/// Canonical 4-language UI locale resolver aligned with the cross-platform wire contract:
+/// - `zh-Hant` / `zh-TW` / `zh-HK` / `zh-MO` -> `.zhHant`
+/// - `zh-Hans` / `zh-CN` / `zh-SG` / bare `zh` -> `.zhHans`
+/// - `ja*` -> `.ja`
+/// - others -> `.en`
+public enum AppUILanguage: String, Equatable, Sendable {
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+    case en = "en"
+    case ja = "ja"
+
+    public static func resolve(from rawCode: String) -> AppUILanguage {
+        let lower = rawCode
+            .replacingOccurrences(of: "_", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if lower.hasPrefix("zh-hant")
+            || lower.contains("-hant")
+            || lower.hasPrefix("zh-tw")
+            || lower.hasPrefix("zh-hk")
+            || lower.hasPrefix("zh-mo") {
+            return .zhHant
+        }
+        if lower == "zh" || lower.hasPrefix("zh-") {
+            return .zhHans
+        }
+        if lower == "ja" || lower.hasPrefix("ja-") {
+            return .ja
+        }
+        return .en
+    }
+
+    public static var current: AppUILanguage {
+        let primary = Bundle.main.preferredLocalizations.first
+            ?? Locale.preferredLanguages.first
+            ?? "en"
+        return resolve(from: primary)
+    }
+
+    public var isChinese: Bool {
+        self == .zhHans || self == .zhHant
+    }
+
+    public var usesIdeographicComma: Bool {
+        self == .zhHans || self == .zhHant || self == .ja
     }
 }
 

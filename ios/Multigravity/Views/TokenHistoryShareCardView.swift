@@ -81,7 +81,7 @@ public struct TokenHistoryShareCardView: View {
     }
 
     private var secondaryRatioAccent: Color {
-        (resolvedSkin.isDefaultStyle ? Color.purple : Color(uiColor: resolvedSkin.syntax.keyword)).opacity(0.6)
+        (resolvedSkin.isDefaultStyle ? Color.teal : Color(uiColor: resolvedSkin.syntax.keyword)).opacity(0.6)
     }
 
     public var body: some View {

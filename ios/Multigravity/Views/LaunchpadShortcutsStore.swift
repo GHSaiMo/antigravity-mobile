@@ -184,27 +184,21 @@ struct LaunchpadShortcutConfiguratorSheet: View {
         var id: Int { rawValue }
     }
 
-    private var uiLangCode: String {
-        let lang = (Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "zh").lowercased()
-        if lang.hasPrefix("ja") { return "ja" }
-        if lang.hasPrefix("en") { return "en" }
-        return "zh"
-    }
-
-    private func t3(_ zh: String, _ en: String, _ ja: String) -> String {
-        switch uiLangCode {
-        case "en": return en
-        case "ja": return ja
-        default: return zh
+    private func t4(_ zh: String, _ zhHant: String, _ en: String, _ ja: String) -> String {
+        switch AppUILanguage.current {
+        case .zhHans: return zh
+        case .zhHant: return zhHant
+        case .ja: return ja
+        case .en: return en
         }
     }
 
     private func tabTitle(_ tab: PickerTab) -> String {
         switch tab {
         case .workflow: return "Workflow"
-        case .slash: return t3("斜杠", "Slash", "スラッシュ")
-        case .skill: return t3("技能", "Skills", "スキル")
-        case .prompt: return t3("模板", "Prompts", "テンプレート")
+        case .slash: return t4("斜杠", "斜線", "Slash", "スラッシュ")
+        case .skill: return t4("技能", "技能", "Skills", "スキル")
+        case .prompt: return t4("模板", "範本", "Prompts", "テンプレート")
         }
     }
 
@@ -227,7 +221,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                     "wf:\(WorkflowTemplateStyle.normalizedIconKey(wf.icon))",
                     LaunchpadCatalog.workflowTint(wf.color),
                     wf.title,
-                    wf.subtitle.isEmpty ? t3("自定义 Workflow", "Custom Workflow", "カスタム Workflow") : wf.subtitle
+                    wf.subtitle.isEmpty ? t4("自定义 Workflow", "自訂 Workflow", "Custom Workflow", "カスタム Workflow") : wf.subtitle
                 )
             }
             let fallbackKey = (item.svgKey ?? "").hasPrefix("wf:") ? (item.svgKey ?? "wf:workflow") : "wf:workflow"
@@ -235,11 +229,11 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                 fallbackKey,
                 LaunchpadCatalog.workflowTint(item.tint ?? "indigo"),
                 item.title ?? item.ref,
-                item.subtitle ?? t3("Workflow 模板", "Workflow template", "Workflow テンプレート")
+                item.subtitle ?? t4("Workflow 模板", "Workflow 範本", "Workflow template", "Workflow テンプレート")
             )
         case "slash", "skill":
             if let spec = LaunchpadCatalog.coreSlashPool.first(where: { $0.name == item.ref.lowercased() }) {
-                return (spec.svgKey, spec.tint, t3(spec.titleZh, spec.titleEn, spec.titleJa), t3(spec.subZh, spec.subEn, spec.subJa))
+                return (spec.svgKey, spec.tint, t4(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa), t4(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa))
             }
             if let live = slashCommands.first(where: { $0.name.lowercased() == item.ref.lowercased() }) {
                 let desc = live.description.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -247,24 +241,24 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                     "slash_skill",
                     LaunchpadCatalog.tintTeal,
                     "/\(live.name)",
-                    desc.isEmpty ? t3("已安装技能指令", "Installed skill", "スキルコマンド") : desc
+                    desc.isEmpty ? t4("已安装技能指令", "已安裝技能指令", "Installed skill", "スキルコマンド") : desc
                 )
             }
             return (
                 item.svgKey ?? "slash_skill",
                 LaunchpadCatalog.tintColor(item.tint ?? "teal"),
                 item.title ?? "/\(item.ref)",
-                item.subtitle ?? t3("斜杠 / 技能指令", "Slash / Skill", "スラッシュ / スキル")
+                item.subtitle ?? t4("斜杠 / 技能指令", "斜線 / 技能指令", "Slash / Skill", "スラッシュ / スキル")
             )
         case "prompt":
             if let spec = LaunchpadCatalog.allPromptPool.first(where: { $0.id == item.ref }) {
-                return (spec.svgKey, spec.tint, t3(spec.titleZh, spec.titleEn, spec.titleJa), t3(spec.subZh, spec.subEn, spec.subJa))
+                return (spec.svgKey, spec.tint, t4(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa), t4(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa))
             }
             return (
                 item.svgKey ?? "prompt_draft",
                 LaunchpadCatalog.tintColor(item.tint ?? "blue"),
                 item.title ?? item.ref,
-                item.subtitle ?? t3("场景提示词模板", "Prompt template", "プロンプトテンプレート")
+                item.subtitle ?? t4("场景提示词模板", "場景提示詞範本", "Prompt template", "プロンプトテンプレート")
             )
         default:
             return ("slash_skill", LaunchpadCatalog.tintIndigo, item.title ?? item.ref, item.subtitle ?? "")
@@ -280,12 +274,12 @@ struct LaunchpadShortcutConfiguratorSheet: View {
         switch shortcutStore.pin(item) {
         case .added(let count):
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            showToast(t3("已固定到 2×2 (\(count)/4)", "Pinned to 2×2 (\(count)/4)", "2×2 に固定しました (\(count)/4)"))
+            showToast(t4("已固定到 2×2 (\(count)/4)", "已釘選至 2×2 (\(count)/4)", "Pinned to 2×2 (\(count)/4)", "2×2 に固定しました (\(count)/4)"))
         case .alreadyPinned:
             break
         case .full:
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            showToast(t3("已选满 4 项，请先在上方移除一项", "4/4 slots full — remove one above first", "4枠が埋まっています。上から1つ削除してください"))
+            showToast(t4("已选满 4 项，请先在上方移除一项", "已選滿 4 項，請先在上方移除一項", "4/4 slots full — remove one above first", "4枠が埋まっています。上から1つ削除してください"))
         }
     }
 
@@ -314,7 +308,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                                 Image(systemName: "magnifyingglass")
                                     .font(.system(size: 13))
                                     .foregroundColor(.secondary)
-                                TextField(t3("搜索指令、技能或模板...", "Search commands, skills or prompts...", "コマンド・スキル・テンプレートを検索..."), text: $searchQuery)
+                                TextField(t4("搜索指令、技能或模板...", "搜尋指令、技能或範本...", "Search commands, skills or prompts...", "コマンド・スキル・テンプレートを検索..."), text: $searchQuery)
                                     .font(.system(size: 14))
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
@@ -355,11 +349,11 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .navigationTitle(t3("自定义 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定"))
+            .navigationTitle(t4("自定义 2×2 快捷指令", "自訂 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(t3("完成", "Done", "完了")) {
+                    Button(t4("完成", "完成", "Done", "完了")) {
                         dismiss()
                     }
                     .fontWeight(.semibold)
@@ -385,7 +379,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                 LaunchpadSVGIconView(iconKey: info.svgKey, tint: info.tint, size: 14)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(t3("2×2 已满，点选下方任意槽位替换为：", "2×2 is full — tap any slot below to replace with:", "2×2が満枠です。下の枠をタップして置換："))
+                Text(t4("2×2 已满，点选下方任意槽位替换为：", "2×2 已滿，點選下方任意槽位替換為：", "2×2 is full — tap any slot below to replace with:", "2×2が満枠です。下の枠をタップして置換："))
                     .font(.system(size: 11.5))
                     .foregroundColor(.secondary)
                 Text(info.title)
@@ -394,7 +388,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            Button(t3("取消", "Cancel", "キャンセル")) {
+            Button(t4("取消", "取消", "Cancel", "キャンセル")) {
                 withAnimation(.easeOut(duration: 0.18)) {
                     activePendingItem = nil
                 }
@@ -414,7 +408,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
     private var slotsPreviewSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(t3("当前已固定 (\(shortcutStore.items.count)/4)", "Pinned Slots (\(shortcutStore.items.count)/4)", "固定済み (\(shortcutStore.items.count)/4)"))
+                Text(t4("当前已固定 (\(shortcutStore.items.count)/4)", "目前已釘選 (\(shortcutStore.items.count)/4)", "Pinned Slots (\(shortcutStore.items.count)/4)", "固定済み (\(shortcutStore.items.count)/4)"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.primary)
                 Spacer()
@@ -422,9 +416,9 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         shortcutStore.resetToSmartDefaults()
-                        showToast(t3("已恢复按常用智能推荐", "Reset to smart recommendations", "自動おすすめに戻しました"))
+                        showToast(t4("已恢复按常用智能推荐", "已恢復為常用智慧推薦", "Reset to smart recommendations", "自動おすすめに戻しました"))
                     } label: {
-                        Text(t3("恢复智能推荐", "Smart Default", "おすすめに戻す"))
+                        Text(t4("恢复智能推荐", "恢復智慧推薦", "Smart Default", "おすすめに戻す"))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundColor(.indigo)
                     }
@@ -450,8 +444,9 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                 }
             }
 
-            Text(t3(
+            Text(t4(
                 "未填满的空位将自动用场景模板与随机斜杠补齐，配置跨端同步。",
+                "未填滿的空位將自動以場景範本與隨機斜線補齊，設定跨端同步。",
                 "Unfilled slots auto-fill with prompt templates & random slash commands, synced across devices.",
                 "空き枠はテンプレートとランダムなコマンドで自動補完され、全端末に同期されます。"
             ))
@@ -489,7 +484,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
             }
 
             HStack(spacing: 6) {
-                Text(isSwapMode ? t3("点此替换", "Tap to replace", "タップして置換") : info.subtitle)
+                Text(isSwapMode ? t4("点此替换", "點此替換", "Tap to replace", "タップして置換") : info.subtitle)
                     .font(.system(size: 11))
                     .foregroundColor(isSwapMode ? LaunchpadCatalog.tintAmber : .secondary)
                     .lineLimit(1)
@@ -540,7 +535,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 shortcutStore.replace(at: index, with: pending)
                 activePendingItem = nil
-                showToast(t3("已替换槽位 \(index + 1)", "Replaced slot \(index + 1)", "枠 \(index + 1) を置換しました"))
+                showToast(t4("已替换槽位 \(index + 1)", "已替換槽位 \(index + 1)", "Replaced slot \(index + 1)", "枠 \(index + 1) を置換しました"))
             }
         }
     }
@@ -550,7 +545,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
             Image(systemName: "plus")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundColor(Color(uiColor: .tertiaryLabel))
-            Text(t3("空位 \(index + 1) · 自动补位", "Slot \(index + 1) · Auto", "枠 \(index + 1) · 自動補完"))
+            Text(t4("空位 \(index + 1) · 自动补位", "空位 \(index + 1) · 自動補位", "Slot \(index + 1) · Auto", "枠 \(index + 1) · 自動補完"))
                 .font(.system(size: 11))
                 .foregroundColor(.secondary)
         }
@@ -589,7 +584,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                         tint: LaunchpadCatalog.workflowTint(tpl.color),
                         title: tpl.title,
                         subtitle: tpl.subtitle.isEmpty ? tpl.templatePrompt : tpl.subtitle,
-                        badge: tpl.inQuickMenu ? t3("快选", "Quick", "クイック") : nil
+                        badge: tpl.inQuickMenu ? t4("快选", "快選", "Quick", "クイック") : nil
                     )
                 }
 
@@ -602,7 +597,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                     HStack(spacing: 6) {
                         Image(systemName: "slider.horizontal.3")
                             .font(.system(size: 13))
-                        Text(t3("新建或编辑 Workflow 模板", "Create or edit Workflow templates", "Workflow テンプレートを管理"))
+                        Text(t4("新建或编辑 Workflow 模板", "新增或編輯 Workflow 範本", "Create or edit Workflow templates", "Workflow テンプレートを管理"))
                             .font(.system(size: 13, weight: .medium))
                     }
                     .foregroundColor(.indigo)
@@ -627,16 +622,21 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                     q.isEmpty
                         || spec.name.contains(q)
                         || spec.titleZh.lowercased().contains(q)
+                        || spec.titleZhHant.lowercased().contains(q)
                         || spec.titleEn.lowercased().contains(q)
+                        || spec.titleJa.lowercased().contains(q)
                         || spec.subZh.lowercased().contains(q)
+                        || spec.subZhHant.lowercased().contains(q)
+                        || spec.subEn.lowercased().contains(q)
+                        || spec.subJa.lowercased().contains(q)
                 }
                 ForEach(coreFiltered, id: \.name) { spec in
                     let liveCount = max(gatewayByName[spec.name]?.usageCount ?? 0, localCounts[spec.name] ?? 0)
                     let item = LaunchpadShortcutItem(
                         kind: "slash",
                         ref: spec.name,
-                        title: t3(spec.titleZh, spec.titleEn, spec.titleJa),
-                        subtitle: t3(spec.subZh, spec.subEn, spec.subJa),
+                        title: t4(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa),
+                        subtitle: t4(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa),
                         svgKey: spec.svgKey,
                         tint: spec.tintName
                     )
@@ -644,9 +644,9 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                         item: item,
                         svgKey: spec.svgKey,
                         tint: spec.tint,
-                        title: t3(spec.titleZh, spec.titleEn, spec.titleJa),
-                        subtitle: t3(spec.subZh, spec.subEn, spec.subJa),
-                        badge: liveCount > 0 ? t3("用过 \(liveCount) 次", "\(liveCount)×", "\(liveCount)回") : nil
+                        title: t4(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa),
+                        subtitle: t4(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa),
+                        badge: liveCount > 0 ? t4("用过 \(liveCount) 次", "用過 \(liveCount) 次", "\(liveCount)×", "\(liveCount)回") : nil
                     )
                 }
 
@@ -672,8 +672,8 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                         svgKey: "slash_skill",
                         tint: LaunchpadCatalog.tintBlue,
                         title: "/\(cmd.name)",
-                        subtitle: cmd.description.isEmpty ? t3("系统斜杠指令", "System slash command", "システムコマンド") : cmd.description,
-                        badge: liveCount > 0 ? t3("用过 \(liveCount) 次", "\(liveCount)×", "\(liveCount)回") : nil
+                        subtitle: cmd.description.isEmpty ? t4("系统斜杠指令", "系統斜線指令", "System slash command", "システムコマンド") : cmd.description,
+                        badge: liveCount > 0 ? t4("用过 \(liveCount) 次", "用過 \(liveCount) 次", "\(liveCount)×", "\(liveCount)回") : nil
                     )
                 }
             }
@@ -702,7 +702,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                     }
 
                 if skills.isEmpty {
-                    Text(t3("当前未检测到匹配的已安装技能", "No matching installed skills found", "一致するインストール済みスキルはありません"))
+                    Text(t4("当前未检测到匹配的已安装技能", "目前未偵測到符合的已安裝技能", "No matching installed skills found", "一致するインストール済みスキルはありません"))
                         .font(.system(size: 13))
                         .foregroundColor(.secondary)
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -723,8 +723,8 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                             svgKey: "slash_skill",
                             tint: LaunchpadCatalog.tintTeal,
                             title: "/\(cmd.name)",
-                            subtitle: cmd.description.isEmpty ? t3("已安装技能", "Installed skill", "インストール済みスキル") : cmd.description,
-                            badge: liveCount > 0 ? t3("用过 \(liveCount) 次", "\(liveCount)×", "\(liveCount)回") : nil
+                            subtitle: cmd.description.isEmpty ? t4("已安装技能", "已安裝技能", "Installed skill", "インストール済みスキル") : cmd.description,
+                            badge: liveCount > 0 ? t4("用过 \(liveCount) 次", "用過 \(liveCount) 次", "\(liveCount)×", "\(liveCount)回") : nil
                         )
                     }
                 }
@@ -733,11 +733,19 @@ struct LaunchpadShortcutConfiguratorSheet: View {
         case .prompt:
             VStack(alignment: .leading, spacing: 14) {
                 let pureFiltered = LaunchpadCatalog.pureChatPromptPool.filter { spec in
-                    q.isEmpty || spec.titleZh.lowercased().contains(q) || spec.titleEn.lowercased().contains(q) || spec.subZh.lowercased().contains(q)
+                    q.isEmpty
+                        || spec.titleZh.lowercased().contains(q)
+                        || spec.titleZhHant.lowercased().contains(q)
+                        || spec.titleEn.lowercased().contains(q)
+                        || spec.titleJa.lowercased().contains(q)
+                        || spec.subZh.lowercased().contains(q)
+                        || spec.subZhHant.lowercased().contains(q)
+                        || spec.subEn.lowercased().contains(q)
+                        || spec.subJa.lowercased().contains(q)
                 }
                 if !pureFiltered.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(t3("纯对话场景模板", "Pure Chat Templates", "チャット専用テンプレート"))
+                        Text(t4("纯对话场景模板", "純對話場景範本", "Pure Chat Templates", "チャット専用テンプレート"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(.secondary)
                             .padding(.leading, 4)
@@ -745,8 +753,8 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                             let item = LaunchpadShortcutItem(
                                 kind: "prompt",
                                 ref: spec.id,
-                                title: t3(spec.titleZh, spec.titleEn, spec.titleJa),
-                                subtitle: t3(spec.subZh, spec.subEn, spec.subJa),
+                                title: t4(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa),
+                                subtitle: t4(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa),
                                 svgKey: spec.svgKey,
                                 tint: spec.tintName
                             )
@@ -754,8 +762,8 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                                 item: item,
                                 svgKey: spec.svgKey,
                                 tint: spec.tint,
-                                title: t3(spec.titleZh, spec.titleEn, spec.titleJa),
-                                subtitle: t3(spec.subZh, spec.subEn, spec.subJa),
+                                title: t4(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa),
+                                subtitle: t4(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa),
                                 badge: nil
                             )
                         }
@@ -763,11 +771,19 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                 }
 
                 let wsFiltered = LaunchpadCatalog.workspacePromptPool.filter { spec in
-                    q.isEmpty || spec.titleZh.lowercased().contains(q) || spec.titleEn.lowercased().contains(q) || spec.subZh.lowercased().contains(q)
+                    q.isEmpty
+                        || spec.titleZh.lowercased().contains(q)
+                        || spec.titleZhHant.lowercased().contains(q)
+                        || spec.titleEn.lowercased().contains(q)
+                        || spec.titleJa.lowercased().contains(q)
+                        || spec.subZh.lowercased().contains(q)
+                        || spec.subZhHant.lowercased().contains(q)
+                        || spec.subEn.lowercased().contains(q)
+                        || spec.subJa.lowercased().contains(q)
                 }
                 if !wsFiltered.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(t3("代码工作区模板", "Workspace Templates", "ワークスペース用テンプレート"))
+                        Text(t4("代码工作区模板", "程式碼工作區範本", "Workspace Templates", "ワークスペース用テンプレート"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(.secondary)
                             .padding(.leading, 4)
@@ -775,8 +791,8 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                             let item = LaunchpadShortcutItem(
                                 kind: "prompt",
                                 ref: spec.id,
-                                title: t3(spec.titleZh, spec.titleEn, spec.titleJa),
-                                subtitle: t3(spec.subZh, spec.subEn, spec.subJa),
+                                title: t4(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa),
+                                subtitle: t4(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa),
                                 svgKey: spec.svgKey,
                                 tint: spec.tintName
                             )
@@ -784,8 +800,8 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                                 item: item,
                                 svgKey: spec.svgKey,
                                 tint: spec.tint,
-                                title: t3(spec.titleZh, spec.titleEn, spec.titleJa),
-                                subtitle: t3(spec.subZh, spec.subEn, spec.subJa),
+                                title: t4(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa),
+                                subtitle: t4(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa),
                                 badge: nil
                             )
                         }

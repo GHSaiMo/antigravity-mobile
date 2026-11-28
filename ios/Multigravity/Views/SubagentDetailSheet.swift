@@ -63,7 +63,7 @@ public struct SubagentDetailSheet: View {
                                         .lineLimit(1)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
-                                        .background(isHighTier ? Color.purple : Color.blue)
+                                        .background(isHighTier ? Color.indigo : Color.blue)
                                         .clipShape(Capsule())
                                 }
                                 

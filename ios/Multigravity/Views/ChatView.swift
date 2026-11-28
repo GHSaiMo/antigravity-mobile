@@ -1778,7 +1778,7 @@ struct ContextAuditSheetView: View {
         switch key {
         case "tools": return .orange
         case "conversation": return .blue
-        case "thinking": return .purple
+        case "thinking": return .indigo
         default: return .secondary
         }
     }

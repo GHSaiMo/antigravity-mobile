@@ -4,15 +4,18 @@ import Photos
 // MARK: - Desktop-Parity Tool Summary & Formatting Helpers
 
 enum DesktopToolLocale {
-    case zh
+    case zhHans
+    case zhHant
     case ja
     case en
 
     static var current: DesktopToolLocale {
-        let lang = (Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "en").lowercased()
-        if lang.hasPrefix("zh") { return .zh }
-        if lang.hasPrefix("ja") { return .ja }
-        return .en
+        switch AppUILanguage.current {
+        case .zhHans: return .zhHans
+        case .zhHant: return .zhHant
+        case .ja: return .ja
+        case .en: return .en
+        }
     }
 }
 
@@ -41,20 +44,23 @@ enum DesktopToolSummaryFormatter {
         let locale = DesktopToolLocale.current
         if isRunning {
             switch locale {
-            case .zh: return "思考中..."
+            case .zhHans: return "思考中..."
+            case .zhHant: return "思考中..."
             case .ja: return "思考中..."
             case .en: return "Thinking..."
             }
         }
         if let dur = shortThinkingDuration(duration) {
             switch locale {
-            case .zh: return "已思考 \(dur)"
+            case .zhHans: return "已思考 \(dur)"
+            case .zhHant: return "已思考 \(dur)"
             case .ja: return "\(dur) 思考"
             case .en: return "Thought for \(dur)"
             }
         }
         switch locale {
-        case .zh: return "思考过程"
+        case .zhHans: return "思考过程"
+        case .zhHant: return "思考過程"
         case .ja: return "思考プロセス"
         case .en: return "Thought Process"
         }
@@ -67,37 +73,62 @@ enum DesktopToolSummaryFormatter {
         let locale = DesktopToolLocale.current
         if locale == .en { return p }
         switch p.lowercased() {
-        case "analyzed": return locale == .zh ? "已分析" : "分析済み"
-        case "analyzing": return locale == .zh ? "正在分析" : "分析中"
-        case "read": return locale == .zh ? "已读取" : "読み取り済み"
-        case "reading": return locale == .zh ? "正在读取" : "読み取り中"
-        case "edited": return locale == .zh ? "已编辑" : "編集済み"
-        case "editing": return locale == .zh ? "正在编辑" : "編集中"
-        case "created": return locale == .zh ? "已创建" : "作成済み"
-        case "creating": return locale == .zh ? "正在创建" : "作成中"
-        case "deleted": return locale == .zh ? "已删除" : "削除済み"
-        case "deleting": return locale == .zh ? "正在删除" : "削除中"
-        case "ran": return locale == .zh ? "已运行" : "実行済み"
-        case "running": return locale == .zh ? "正在运行" : "実行中"
-        case "run": return locale == .zh ? "运行" : "実行"
-        case "searched": return locale == .zh ? "已搜索" : "検索済み"
-        case "searching": return locale == .zh ? "正在搜索" : "検索中"
-        case "listed": return locale == .zh ? "已浏览" : "一覧取得済み"
-        case "listing": return locale == .zh ? "正在浏览" : "一覧取得中"
-        case "rejected": return locale == .zh ? "已拒绝" : "拒否済み"
-        case "canceled": return locale == .zh ? "已取消" : "キャンセル済み"
-        case "interrupted": return locale == .zh ? "已中断" : "中断"
-        case "errored": return locale == .zh ? "执行出错" : "エラー"
-        case "canceled edit to": return locale == .zh ? "已取消编辑" : "編集キャンセル"
-        case "canceled creation of": return locale == .zh ? "已取消创建" : "作成キャンセル"
-        case "canceled deletion of": return locale == .zh ? "已取消删除" : "削除キャンセル"
+        case "analyzed":
+            switch locale { case .zhHans: return "已分析"; case .zhHant: return "已分析"; default: return "分析済み" }
+        case "analyzing":
+            switch locale { case .zhHans: return "正在分析"; case .zhHant: return "正在分析"; default: return "分析中" }
+        case "read":
+            switch locale { case .zhHans: return "已读取"; case .zhHant: return "已讀取"; default: return "読み取り済み" }
+        case "reading":
+            switch locale { case .zhHans: return "正在读取"; case .zhHant: return "正在讀取"; default: return "読み取り中" }
+        case "edited":
+            switch locale { case .zhHans: return "已编辑"; case .zhHant: return "已編輯"; default: return "編集済み" }
+        case "editing":
+            switch locale { case .zhHans: return "正在编辑"; case .zhHant: return "正在編輯"; default: return "編集中" }
+        case "created":
+            switch locale { case .zhHans: return "已创建"; case .zhHant: return "已建立"; default: return "作成済み" }
+        case "creating":
+            switch locale { case .zhHans: return "正在创建"; case .zhHant: return "正在建立"; default: return "作成中" }
+        case "deleted":
+            switch locale { case .zhHans: return "已删除"; case .zhHant: return "已刪除"; default: return "削除済み" }
+        case "deleting":
+            switch locale { case .zhHans: return "正在删除"; case .zhHant: return "正在刪除"; default: return "削除中" }
+        case "ran":
+            switch locale { case .zhHans: return "已运行"; case .zhHant: return "已執行"; default: return "実行済み" }
+        case "running":
+            switch locale { case .zhHans: return "正在运行"; case .zhHant: return "正在執行"; default: return "実行中" }
+        case "run":
+            switch locale { case .zhHans: return "运行"; case .zhHant: return "執行"; default: return "実行" }
+        case "searched":
+            switch locale { case .zhHans: return "已搜索"; case .zhHant: return "已搜尋"; default: return "検索済み" }
+        case "searching":
+            switch locale { case .zhHans: return "正在搜索"; case .zhHant: return "正在搜尋"; default: return "検索中" }
+        case "listed":
+            switch locale { case .zhHans: return "已浏览"; case .zhHant: return "已瀏覽"; default: return "一覧取得済み" }
+        case "listing":
+            switch locale { case .zhHans: return "正在浏览"; case .zhHant: return "正在瀏覽"; default: return "一覧取得中" }
+        case "rejected":
+            switch locale { case .zhHans: return "已拒绝"; case .zhHant: return "已拒絕"; default: return "拒否済み" }
+        case "canceled":
+            switch locale { case .zhHans: return "已取消"; case .zhHant: return "已取消"; default: return "キャンセル済み" }
+        case "interrupted":
+            switch locale { case .zhHans: return "已中断"; case .zhHant: return "已中斷"; default: return "中断" }
+        case "errored":
+            switch locale { case .zhHans: return "执行出错"; case .zhHant: return "執行出錯"; default: return "エラー" }
+        case "canceled edit to":
+            switch locale { case .zhHans: return "已取消编辑"; case .zhHant: return "已取消編輯"; default: return "編集キャンセル" }
+        case "canceled creation of":
+            switch locale { case .zhHans: return "已取消创建"; case .zhHant: return "已取消建立"; default: return "作成キャンセル" }
+        case "canceled deletion of":
+            switch locale { case .zhHans: return "已取消删除"; case .zhHant: return "已取消刪除"; default: return "削除キャンセル" }
         default: return p
         }
     }
 
     static func resultsBadge(_ count: Int) -> String {
         switch DesktopToolLocale.current {
-        case .zh: return "\(count) 条结果"
+        case .zhHans: return "\(count) 条结果"
+        case .zhHant: return "\(count) 筆結果"
         case .ja: return "\(count) 件"
         case .en: return count == 1 ? "1 result" : "\(count) results"
         }
@@ -105,7 +136,8 @@ enum DesktopToolSummaryFormatter {
 
     static func hiddenLinesText(_ count: Int) -> String {
         switch DesktopToolLocale.current {
-        case .zh: return "…（上方已省略 \(count) 行）"
+        case .zhHans: return "…（上方已省略 \(count) 行）"
+        case .zhHant: return "…（上方已省略 \(count) 行）"
         case .ja: return "…（上部の \(count) 行を省略）"
         case .en: return "… (\(count) \(count == 1 ? "line" : "lines") above hidden)"
         }
@@ -131,7 +163,8 @@ enum DesktopToolSummaryFormatter {
                 return thinkingTitle(duration: bestDur, isRunning: false)
             }
             switch locale {
-            case .zh: return "已完成"
+            case .zhHans: return "已完成"
+            case .zhHant: return "已完成"
             case .ja: return "完了"
             case .en: return "Done"
             }
@@ -198,9 +231,13 @@ enum DesktopToolSummaryFormatter {
 
         func targetNoun(files: Int, artifacts: Int) -> String {
             switch locale {
-            case .zh:
+            case .zhHans:
                 if files > 0 { return "文件" }
                 if artifacts > 0 { return "文档" }
+                return ""
+            case .zhHant:
+                if files > 0 { return "檔案" }
+                if artifacts > 0 { return "文件" }
                 return ""
             case .ja:
                 if files > 0 { return "ファイル" }
@@ -217,8 +254,10 @@ enum DesktopToolSummaryFormatter {
         if exploredCount > 0 {
             let noun = targetNoun(files: exploredFileCount, artifacts: exploredArtifactCount)
             switch locale {
-            case .zh:
+            case .zhHans:
                 parts.append(noun.isEmpty ? "已探索" : "已浏览\(noun)")
+            case .zhHant:
+                parts.append(noun.isEmpty ? "已探索" : "已瀏覽\(noun)")
             case .ja:
                 parts.append(noun.isEmpty ? "調査済み" : "\(noun)を調査")
             case .en:
@@ -227,8 +266,10 @@ enum DesktopToolSummaryFormatter {
         }
         if terminalCount > 0 {
             switch locale {
-            case .zh:
+            case .zhHans:
                 parts.append(parts.isEmpty ? "已运行命令" : "运行命令")
+            case .zhHant:
+                parts.append(parts.isEmpty ? "已執行指令" : "執行指令")
             case .ja:
                 parts.append("コマンドを実行")
             case .en:
@@ -239,9 +280,12 @@ enum DesktopToolSummaryFormatter {
         if editCount > 0 {
             let noun = targetNoun(files: editFileCount, artifacts: editArtifactCount)
             switch locale {
-            case .zh:
+            case .zhHans:
                 let verb = parts.isEmpty ? "已编辑" : "编辑"
                 parts.append(noun.isEmpty ? "\(verb)文件" : "\(verb)\(noun)")
+            case .zhHant:
+                let verb = parts.isEmpty ? "已編輯" : "編輯"
+                parts.append(noun.isEmpty ? "\(verb)檔案" : "\(verb)\(noun)")
             case .ja:
                 parts.append(noun.isEmpty ? "ファイルを編集" : "\(noun)を編集")
             case .en:
@@ -252,14 +296,15 @@ enum DesktopToolSummaryFormatter {
 
         if !parts.isEmpty {
             switch locale {
-            case .zh: return parts.joined(separator: "、")
+            case .zhHans, .zhHant: return parts.joined(separator: "、")
             case .ja: return parts.joined(separator: "・")
             case .en: return parts.joined(separator: ", ")
             }
         }
 
         switch locale {
-        case .zh: return "已完成 \(effectiveToolCount) 项操作"
+        case .zhHans: return "已完成 \(effectiveToolCount) 项操作"
+        case .zhHant: return "已完成 \(effectiveToolCount) 項操作"
         case .ja: return "\(effectiveToolCount) 件の操作を完了"
         case .en: return effectiveToolCount == 1 ? "Completed 1 action" : "Completed \(effectiveToolCount) actions"
         }

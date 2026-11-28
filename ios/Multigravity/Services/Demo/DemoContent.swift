@@ -20,7 +20,7 @@ extension DemoGateway {
                 name: "Chat",
                 alias: nil,
                 workspaceUri: "",
-                path: Self.t("新对话 · 不关联任何工作区", "New Chat · No Workspace Attached", "新規チャット · ワークスペース未指定"),
+                path: Self.t("新对话 · 不关联任何工作区", "新對話 · 未關聯任何工作區", "New Chat · No Workspace Attached", "新規チャット · ワークスペース未指定"),
                 isWorkspace: false
             ),
             Project(
@@ -34,7 +34,7 @@ extension DemoGateway {
             Project(
                 id: "proj-risk",
                 name: "risk-engine",
-                alias: Self.t("风控引擎", "Risk Engine", "リスクエンジン"),
+                alias: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン"),
                 workspaceUri: "file:///Users/demo/Projects/risk-engine",
                 path: "/Users/demo/Projects/risk-engine",
                 isWorkspace: true
@@ -42,7 +42,7 @@ extension DemoGateway {
             Project(
                 id: "proj-analytics",
                 name: "data-analytics",
-                alias: Self.t("数据分析台", "Analytics Hub", "データ分析ハブ"),
+                alias: Self.t("数据分析台", "資料分析中心", "Analytics Hub", "データ分析ハブ"),
                 workspaceUri: "file:///Users/demo/Projects/data-analytics",
                 path: "/Users/demo/Projects/data-analytics",
                 isWorkspace: true
@@ -50,7 +50,7 @@ extension DemoGateway {
             Project(
                 id: "proj-deploy",
                 name: "deploy-scripts",
-                alias: Self.t("部署脚本", "Deploy Scripts", "デプロイ管理"),
+                alias: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理"),
                 workspaceUri: "file:///Users/demo/Projects/deploy-scripts",
                 path: "/Users/demo/Projects/deploy-scripts",
                 isWorkspace: true
@@ -118,35 +118,38 @@ extension DemoGateway {
         let planData = Data(Self.planMarkdown.utf8)
         let chartData = Self.salesChartPNG()
         let invoiceCoffeeData = Self.invoiceJPEG(
-            title: Self.t("电子发票（餐饮服务）", "Electronic Receipt · Cafe", "電子領収書（カフェ飲食）"),
-            shop: Self.t("星河精品咖啡（北京国贸店）", "Starburst Specialty Coffee · Downtown", "スターバースト珈琲 渋谷スクランブル店"),
+            title: Self.t("电子发票（餐饮服务）", "電子發票（餐飲服務）", "Electronic Receipt · Cafe", "電子領収書（カフェ飲食）"),
+            shop: Self.t("星河精品咖啡（北京国贸店）", "星河精品咖啡（台北信義店）", "Starburst Specialty Coffee · Downtown", "スターバースト珈琲 渋谷スクランブル店"),
             items: [
-                (Self.t("手冲埃塞俄比亚 × 2", "Pour-over Ethiopia × 2", "ハンドドリップ エチオピア × 2"), Self.t("¥76.00", "$11.00", "¥1,320")),
-                (Self.t("燕麦拿铁（大杯）× 1", "Oat Milk Latte (L) × 1", "オーツミルクラテ (L) × 1"), Self.t("¥38.00", "$5.50", "¥680")),
-                (Self.t("牛角可颂套餐 × 1", "Croissant Combo × 1", "クロワッサンセット × 1"), Self.t("¥44.00", "$6.50", "¥850"))
+                (Self.t("手冲埃塞俄比亚 × 2", "手沖衣索比亞 × 2", "Pour-over Ethiopia × 2", "ハンドドリップ エチオピア × 2"), Self.t("¥76.00", "NT$360", "$11.00", "¥1,320")),
+                (Self.t("燕麦拿铁（大杯）× 1", "燕麥奶拿鐵（大杯）× 1", "Oat Milk Latte (L) × 1", "オーツミルクラテ (L) × 1"), Self.t("¥38.00", "NT$175", "$5.50", "¥680")),
+                (Self.t("牛角可颂套餐 × 1", "可頌早午餐套餐 × 1", "Croissant Combo × 1", "クロワッサンセット × 1"), Self.t("¥44.00", "NT$215", "$6.50", "¥850"))
             ],
-            total: Self.t("¥158.00", "$23.00", "¥2,850"),
+            total: Self.t("¥158.00", "NT$750", "$23.00", "¥2,850"),
             no: "NO.20261108-88412"
         )
         let invoiceTaxiData = Self.invoiceJPEG(
-            title: Self.t("北京出租车电子客运发票", "Airport Transit E-Receipt", "空港タクシー電子領収書"),
-            shop: Self.t("京B·82716 首都机场 → 国贸CBD", "Cab #82716 · SFO Terminal 2 → SoMa", "品川 500 あ 8271 · 羽田空港T2 → 渋谷"),
+            title: Self.t("北京出租车电子客运发票", "計程車電子乘車收據", "Airport Transit E-Receipt", "空港タクシー電子領収書"),
+            shop: Self.t("京B·82716 首都机场 → 国贸CBD", "TDE-8271 桃園機場 → 信義區", "Cab #82716 · SFO Terminal 2 → SoMa", "品川 500 あ 8271 · 羽田空港T2 → 渋谷"),
             items: [
-                (Self.t("里程 28.4 km（含高速费）", "Distance 17.6 mi (incl. bridge toll)", "走行距離 21.4 km（首都高料金含む）"), Self.t("¥102.00", "$46.50", "¥7,800")),
-                (Self.t("夜间服务加收", "Late-night airport surcharge", "深夜早朝割増"), Self.t("¥14.00", "$4.50", "¥1,200"))
+                (Self.t("里程 28.4 km（含高速费）", "里程 42.6 km（含國道通行費）", "Distance 17.6 mi (incl. bridge toll)", "走行距離 21.4 km（首都高料金含む）"), Self.t("¥102.00", "NT$1,280", "$46.50", "¥7,800")),
+                (Self.t("夜间服务加收", "夜間加成費用", "Late-night airport surcharge", "深夜早朝割増"), Self.t("¥14.00", "NT$70", "$4.50", "¥1,200"))
             ],
-            total: Self.t("¥116.00", "$51.00", "¥9,000"),
+            total: Self.t("¥116.00", "NT$1,350", "$51.00", "¥9,000"),
             no: "NO.20261108-51904"
         )
         let pdfData = Self.reportPDF(chartPNG: chartData)
         let notebookData = Data(Self.notebookJSON.utf8)
 
         registerFile(path: "/Users/demo/Documents/销售数据.csv", name: "销售数据.csv", data: csvData)
+        registerFile(path: "/Users/demo/Documents/銷售資料.csv", name: "銷售資料.csv", data: csvData)
         registerFile(path: "/Users/demo/Documents/sales_q3.csv", name: "sales_q3.csv", data: csvData)
         registerFile(path: "/Users/demo/Documents/会议纪要.md", name: "会议纪要.md", data: notesData)
+        registerFile(path: "/Users/demo/Documents/會議紀錄.md", name: "會議紀錄.md", data: notesData)
         registerFile(path: "/Users/demo/Documents/meeting_notes.md", name: "meeting_notes.md", data: notesData)
         registerFile(path: "/Users/demo/Documents/sales_chart.png", name: "sales_chart.png", data: chartData)
         registerFile(path: "/Users/demo/Documents/三季度销售报告.pdf", name: "三季度销售报告.pdf", data: pdfData)
+        registerFile(path: "/Users/demo/Documents/第三季銷售報告.pdf", name: "第三季銷售報告.pdf", data: pdfData)
         registerFile(path: "/Users/demo/Documents/q3_sales_report.pdf", name: "q3_sales_report.pdf", data: pdfData)
         registerFile(path: "/Users/demo/Documents/invoice_coffee.jpg", name: "invoice_coffee.jpg", data: invoiceCoffeeData)
         registerFile(path: "/Users/demo/Documents/invoice_taxi.jpg", name: "invoice_taxi.jpg", data: invoiceTaxiData)
@@ -159,51 +162,51 @@ extension DemoGateway {
                 spec: McpServerSpec(serverName: "github", command: "npx -y @modelcontextprotocol/server-github"),
                 status: "MCP_SERVER_STATUS_READY",
                 tools: [
-                    McpToolDefinition(name: "create_pull_request", description: Self.t("创建或更新 GitHub Pull Request", "Create or update a GitHub Pull Request", "GitHub Pull Request を作成または更新"), serverName: "github", jsonSchemaString: "{\"properties\":{\"title\":{\"type\":\"string\"},\"base\":{\"type\":\"string\"}},\"required\":[\"title\"]}"),
-                    McpToolDefinition(name: "get_issue", description: Self.t("读取指定 Issue 与评论", "Read GitHub issue details and comments", "指定した Issue の詳細とコメントを取得"), serverName: "github", jsonSchemaString: "{\"properties\":{\"issue_number\":{\"type\":\"integer\"}},\"required\":[\"issue_number\"]}"),
-                    McpToolDefinition(name: "list_commits", description: Self.t("列出仓库近期提交记录", "List recent commits in a repository", "リポジトリの直近コミット履歴を一覧取得"), serverName: "github", jsonSchemaString: "{\"properties\":{\"sha\":{\"type\":\"string\"}}}"),
-                    McpToolDefinition(name: "search_code", description: Self.t("跨仓库全文代码检索", "Full-text code search across repositories", "リポジトリ横断の全文コード検索を実行"), serverName: "github", jsonSchemaString: "{\"properties\":{\"q\":{\"type\":\"string\"}},\"required\":[\"q\"]}")
+                    McpToolDefinition(name: "create_pull_request", description: Self.t("创建或更新 GitHub Pull Request", "建立或更新 GitHub Pull Request", "Create or update a GitHub Pull Request", "GitHub Pull Request を作成または更新"), serverName: "github", jsonSchemaString: "{\"properties\":{\"title\":{\"type\":\"string\"},\"base\":{\"type\":\"string\"}},\"required\":[\"title\"]}"),
+                    McpToolDefinition(name: "get_issue", description: Self.t("读取指定 Issue 与评论", "讀取指定 Issue 與留言", "Read GitHub issue details and comments", "指定した Issue の詳細とコメントを取得"), serverName: "github", jsonSchemaString: "{\"properties\":{\"issue_number\":{\"type\":\"integer\"}},\"required\":[\"issue_number\"]}"),
+                    McpToolDefinition(name: "list_commits", description: Self.t("列出仓库近期提交记录", "列出儲存庫近期提交紀錄", "List recent commits in a repository", "リポジトリの直近コミット履歴を一覧取得"), serverName: "github", jsonSchemaString: "{\"properties\":{\"sha\":{\"type\":\"string\"}}}"),
+                    McpToolDefinition(name: "search_code", description: Self.t("跨仓库全文代码检索", "跨儲存庫全文程式碼搜尋", "Full-text code search across repositories", "リポジトリ横断の全文コード検索を実行"), serverName: "github", jsonSchemaString: "{\"properties\":{\"q\":{\"type\":\"string\"}},\"required\":[\"q\"]}")
                 ],
                 serverInfo: McpServerInfoDetail(name: "github-mcp", version: "2.4.0"),
-                instructions: Self.t("GitHub 仓库、Issue 与 PR 自动化工具", "GitHub repositories, issues, and PR automation", "GitHub リポジトリ・Issue・PR 自動化ツール")
+                instructions: Self.t("GitHub 仓库、Issue 与 PR 自动化工具", "GitHub 儲存庫、Issue 與 PR 自動化工具", "GitHub repositories, issues, and PR automation", "GitHub リポジトリ・Issue・PR 自動化ツール")
             ),
             McpServerState(
                 spec: McpServerSpec(serverName: "postgres-prod", command: "uvx mcp-postgres --readonly"),
                 status: "MCP_SERVER_STATUS_READY",
                 tools: [
-                    McpToolDefinition(name: "query", description: Self.t("执行只读 SQL 查询并格式化结果", "Run a read-only SQL query and format rows", "読み取り専用 SQL クエリを実行して整形表示"), serverName: "postgres-prod", jsonSchemaString: "{\"properties\":{\"sql\":{\"type\":\"string\"}},\"required\":[\"sql\"]}"),
-                    McpToolDefinition(name: "explain_analyze", description: Self.t("查看 SQL 查询执行计划与索引命中", "Inspect query execution plan and index scans", "SQL 実行計画とインデックス利用状況を診断"), serverName: "postgres-prod", jsonSchemaString: "{\"properties\":{\"sql\":{\"type\":\"string\"}},\"required\":[\"sql\"]}"),
-                    McpToolDefinition(name: "describe_table", description: Self.t("检查表字段、索引与外键约束", "Inspect table columns, indexes, and foreign keys", "テーブルのカラム・インデックス・外部キーを確認"), serverName: "postgres-prod", jsonSchemaString: "{\"properties\":{\"table\":{\"type\":\"string\"}},\"required\":[\"table\"]}")
+                    McpToolDefinition(name: "query", description: Self.t("执行只读 SQL 查询并格式化结果", "執行唯讀 SQL 查詢並格式化結果", "Run a read-only SQL query and format rows", "読み取り専用 SQL クエリを実行して整形表示"), serverName: "postgres-prod", jsonSchemaString: "{\"properties\":{\"sql\":{\"type\":\"string\"}},\"required\":[\"sql\"]}"),
+                    McpToolDefinition(name: "explain_analyze", description: Self.t("查看 SQL 查询执行计划与索引命中", "檢視 SQL 查詢執行計畫與索引命中", "Inspect query execution plan and index scans", "SQL 実行計画とインデックス利用状況を診断"), serverName: "postgres-prod", jsonSchemaString: "{\"properties\":{\"sql\":{\"type\":\"string\"}},\"required\":[\"sql\"]}"),
+                    McpToolDefinition(name: "describe_table", description: Self.t("检查表字段、索引与外键约束", "檢查資料表欄位、索引與外鍵約束", "Inspect table columns, indexes, and foreign keys", "テーブルのカラム・インデックス・外部キーを確認"), serverName: "postgres-prod", jsonSchemaString: "{\"properties\":{\"table\":{\"type\":\"string\"}},\"required\":[\"table\"]}")
                 ],
                 serverInfo: McpServerInfoDetail(name: "postgres-readonly", version: "1.3.1"),
-                instructions: Self.t("只读数据库诊断与执行计划检查", "Read-only PostgreSQL schema and query diagnostics", "PostgreSQL 読み取り専用スキーマ＆クエリ診断")
+                instructions: Self.t("只读数据库诊断与执行计划检查", "唯讀資料庫診斷與執行計畫檢查", "Read-only PostgreSQL schema and query diagnostics", "PostgreSQL 読み取り専用スキーマ＆クエリ診断")
             ),
             McpServerState(
                 spec: McpServerSpec(serverName: "xcode-mcp", command: "xcrun mcpbridge"),
                 status: "MCP_SERVER_STATUS_READY",
                 tools: [
-                    McpToolDefinition(name: "build_scheme", description: Self.t("触发 Xcode Scheme 增量构建并返回诊断结果", "Build an Xcode scheme incrementally and return diagnostics", "Xcode スキームの差分ビルドを実行し診断結果を返す"), serverName: "xcode-mcp", jsonSchemaString: "{\"properties\":{\"scheme\":{\"type\":\"string\"}},\"required\":[\"scheme\"]}"),
-                    McpToolDefinition(name: "list_destinations", description: Self.t("列出可用 iOS 模拟器与无线调试真机", "List available iOS simulators and paired physical devices", "利用可能な iOS シミュレータと実機デバイスを一覧表示"), serverName: "xcode-mcp", jsonSchemaString: "{\"properties\":{\"platform\":{\"type\":\"string\"}}}")
+                    McpToolDefinition(name: "build_scheme", description: Self.t("触发 Xcode Scheme 增量构建并返回诊断结果", "觸發 Xcode Scheme 增量建置並回傳診斷結果", "Build an Xcode scheme incrementally and return diagnostics", "Xcode スキームの差分ビルドを実行し診断結果を返す"), serverName: "xcode-mcp", jsonSchemaString: "{\"properties\":{\"scheme\":{\"type\":\"string\"}},\"required\":[\"scheme\"]}"),
+                    McpToolDefinition(name: "list_destinations", description: Self.t("列出可用 iOS 模拟器与无线调试真机", "列出可用 iOS 模擬器與無線除錯實機", "List available iOS simulators and paired physical devices", "利用可能な iOS シミュレータと実機デバイスを一覧表示"), serverName: "xcode-mcp", jsonSchemaString: "{\"properties\":{\"platform\":{\"type\":\"string\"}}}")
                 ],
                 serverInfo: McpServerInfoDetail(name: "xcode-mcpbridge", version: "2.2.0"),
-                instructions: Self.t("Xcode 工程构建、诊断与测试执行接口", "Xcode build, diagnostics, and simulator bridge", "Xcode ビルド・静的診断・シミュレータ連携ブリッジ")
+                instructions: Self.t("Xcode 工程构建、诊断与测试执行接口", "Xcode 專案建置、診斷與測試執行介面", "Xcode build, diagnostics, and simulator bridge", "Xcode ビルド・静的診断・シミュレータ連携ブリッジ")
             ),
             McpServerState(
                 spec: McpServerSpec(serverName: "slack-bridge", command: "node slack-mcp.js"),
                 status: "MCP_SERVER_STATUS_ERROR",
                 tools: [],
                 serverInfo: McpServerInfoDetail(name: "slack-bridge", version: "0.9.8"),
-                instructions: Self.t("Slack 频道通知推送网关（OAuth Token 已过期）", "Slack channel notification gateway (OAuth token expired)", "Slack チャンネル通知ゲートウェイ（OAuth トークン期限切れ）")
+                instructions: Self.t("Slack 频道通知推送网关（OAuth Token 已过期）", "Slack 頻道通知推播閘道（OAuth Token 已過期）", "Slack channel notification gateway (OAuth token expired)", "Slack チャンネル通知ゲートウェイ（OAuth トークン期限切れ）")
             )
         ]
 
         // MARK: Skills
         skills = [
-            SkillInfo(name: "swiftui-audit", description: Self.t("SwiftUI 列表性能、@Observable 渲染与无障碍审计", "Audit SwiftUI list diffing, @Observable invalidation, and accessibility", "SwiftUI リスト描画性能・@Observable 監視・アクセシビリティ監査"), path: "/Users/demo/.gemini/config/skills/swiftui-audit/SKILL.md", content: Self.t("# SwiftUI Audit\n检查长列表视图复用、主线程隔离与动态字体适配。", "# SwiftUI Audit\nInspect list cell reuse, main-actor isolation, and Dynamic Type support.", "# SwiftUI Audit\n長いリストの再利用・MainActor 分離・Dynamic Type 対応を検査します。")),
-            SkillInfo(name: "go-test-race", description: Self.t("执行 go test -race 并定位并发竞态与连接泄漏", "Run go test -race and diagnose data races or goroutine leaks", "go test -race を実行しデータ競合や goroutine リークを特定"), path: "/Users/demo/.gemini/config/skills/go-test-race/SKILL.md", content: Self.t("# Go Test Race\n自动排查 goroutine 泄漏与并发 map 读写竞态。", "# Go Test Race\nAutomatically pinpoint goroutine leaks and concurrent map access races.", "# Go Test Race\ngoroutine リークや並行 map アクセスの競合を自動検出します。")),
-            SkillInfo(name: "sql-migration-review", description: Self.t("Zero-downtime PostgreSQL DDL 与回滚脚本审校", "Review zero-downtime PostgreSQL DDL migrations and rollback safety", "無停止 PostgreSQL DDL とロールバック安全性のレビュー"), path: "/Users/demo/.gemini/config/skills/sql-migration-review/SKILL.md", content: Self.t("# SQL Migration Review\n确保所有索引使用 CONCURRENTLY 创建并附带回滚脚本。", "# SQL Migration Review\nEnsure indexes use CONCURRENTLY and include reversible rollback statements.", "# SQL Migration Review\nすべてのインデックスが CONCURRENTLY で作成され、ロールバック手順があるか確認します。")),
-            SkillInfo(name: "invoice-reconcile", description: Self.t("发票 OCR 识别、分类与费用对账汇总", "OCR receipt extraction, categorization, and expense reconciliation", "領収書 OCR 抽出・費目分類・経費精算突合"), path: "/Users/demo/.gemini/config/skills/invoice-reconcile/SKILL.md", content: Self.t("# Invoice Reconcile\n识别电子发票商户、单号与价税合计金额。", "# Invoice Reconcile\nExtract merchant names, receipt IDs, and tax-inclusive totals.", "# Invoice Reconcile\n領収書の店舗名・伝票番号・税込合計金額を抽出します。")),
-            SkillInfo(name: "release-checklist", description: Self.t("Xcode Archive、签名校验与 TestFlight 灰度检查", "Verify Xcode Archive, signing identity, and TestFlight release notes", "Xcode Archive・署名検証・TestFlight リリース前チェック"), path: "/Users/demo/.gemini/config/skills/release-checklist/SKILL.md", content: Self.t("# Release Checklist\n核验 Bundle Version、签名证书指纹与崩溃符号表上传。", "# Release Checklist\nValidate bundle version, signing certificate fingerprint, and dSYM upload.", "# Release Checklist\nバンドル番号・署名証明書フィンガープリント・dSYM アップロードを確認します。"))
+            SkillInfo(name: "swiftui-audit", description: Self.t("SwiftUI 列表性能、@Observable 渲染与无障碍审计", "SwiftUI 清單效能、@Observable 渲染與輔助使用稽核", "Audit SwiftUI list diffing, @Observable invalidation, and accessibility", "SwiftUI リスト描画性能・@Observable 監視・アクセシビリティ監査"), path: "/Users/demo/.gemini/config/skills/swiftui-audit/SKILL.md", content: Self.t("# SwiftUI Audit\n检查长列表视图复用、主线程隔离与动态字体适配。", "# SwiftUI Audit\n檢查長清單檢視重複使用、主執行緒隔離與動態字體支援。", "# SwiftUI Audit\nInspect list cell reuse, main-actor isolation, and Dynamic Type support.", "# SwiftUI Audit\n長いリストの再利用・MainActor 分離・Dynamic Type 対応を検査します。")),
+            SkillInfo(name: "go-test-race", description: Self.t("执行 go test -race 并定位并发竞态与连接泄漏", "執行 go test -race 並定位並行競態與連線外洩", "Run go test -race and diagnose data races or goroutine leaks", "go test -race を実行しデータ競合や goroutine リークを特定"), path: "/Users/demo/.gemini/config/skills/go-test-race/SKILL.md", content: Self.t("# Go Test Race\n自动排查 goroutine 泄漏与并发 map 读写竞态。", "# Go Test Race\n自動追查 goroutine 外洩與並行 map 讀寫競態。", "# Go Test Race\nAutomatically pinpoint goroutine leaks and concurrent map access races.", "# Go Test Race\ngoroutine リークや並行 map アクセスの競合を自動検出します。")),
+            SkillInfo(name: "sql-migration-review", description: Self.t("Zero-downtime PostgreSQL DDL 与回滚脚本审校", "Zero-downtime PostgreSQL DDL 與回滾腳本審查", "Review zero-downtime PostgreSQL DDL migrations and rollback safety", "無停止 PostgreSQL DDL とロールバック安全性のレビュー"), path: "/Users/demo/.gemini/config/skills/sql-migration-review/SKILL.md", content: Self.t("# SQL Migration Review\n确保所有索引使用 CONCURRENTLY 创建并附带回滚脚本。", "# SQL Migration Review\n確保所有索引使用 CONCURRENTLY 建立並附帶回滾腳本。", "# SQL Migration Review\nEnsure indexes use CONCURRENTLY and include reversible rollback statements.", "# SQL Migration Review\nすべてのインデックスが CONCURRENTLY で作成され、ロールバック手順があるか確認します。")),
+            SkillInfo(name: "invoice-reconcile", description: Self.t("发票 OCR 识别、分类与费用对账汇总", "發票 OCR 辨識、分類與費用對帳彙整", "OCR receipt extraction, categorization, and expense reconciliation", "領収書 OCR 抽出・費目分類・経費精算突合"), path: "/Users/demo/.gemini/config/skills/invoice-reconcile/SKILL.md", content: Self.t("# Invoice Reconcile\n识别电子发票商户、单号与价税合计金额。", "# Invoice Reconcile\n辨識電子發票商戶、發票號碼與含稅總計金額。", "# Invoice Reconcile\nExtract merchant names, receipt IDs, and tax-inclusive totals.", "# Invoice Reconcile\n領収書の店舗名・伝票番号・税込合計金額を抽出します。")),
+            SkillInfo(name: "release-checklist", description: Self.t("Xcode Archive、签名校验与 TestFlight 灰度检查", "Xcode Archive、簽章驗證與 TestFlight 漸進式發布檢查", "Verify Xcode Archive, signing identity, and TestFlight release notes", "Xcode Archive・署名検証・TestFlight リリース前チェック"), path: "/Users/demo/.gemini/config/skills/release-checklist/SKILL.md", content: Self.t("# Release Checklist\n核验 Bundle Version、签名证书指纹与崩溃符号表上传。", "# Release Checklist\n核驗 Bundle Version、簽章憑證指紋與閃退符號表上傳。", "# Release Checklist\nValidate bundle version, signing certificate fingerprint, and dSYM upload.", "# Release Checklist\nバンドル番号・署名証明書フィンガープリント・dSYM アップロードを確認します。"))
         ]
 
         // MARK: Plugins & Providers (Aligned with CascadePluginItem & PluginAuthProviderItem)
@@ -211,7 +214,7 @@ extension DemoGateway {
             [
                 "id": "plugin-git-inspector",
                 "name": "Git & PR Inspector",
-                "description": Self.t("实时读取分支状态、Diff 与 GitHub Pull Request", "Inspect branch status, diffs, and GitHub Pull Requests in real time", "ブランチ状態・コード差分・GitHub Pull Request をリアルタイム確認"),
+                "description": Self.t("实时读取分支状态、Diff 与 GitHub Pull Request", "即時讀取分支狀態、Diff 與 GitHub Pull Request", "Inspect branch status, diffs, and GitHub Pull Requests in real time", "ブランチ状態・コード差分・GitHub Pull Request をリアルタイム確認"),
                 "version": "1.8.2",
                 "enabled": true,
                 "installed": true,
@@ -223,7 +226,7 @@ extension DemoGateway {
             [
                 "id": "plugin-xcode-bridge",
                 "name": "Xcode Wireless Bridge",
-                "description": Self.t("真机无线调试状态监测与构建日志流推送", "Monitor wireless device pairing state and stream build logs", "ワイヤレスデバッグ接続状態の監視とビルドログのリアルタイム配信"),
+                "description": Self.t("真机无线调试状态监测与构建日志流推送", "實機無線除錯狀態監測與建置日誌串流推播", "Monitor wireless device pairing state and stream build logs", "ワイヤレスデバッグ接続状態の監視とビルドログのリアルタイム配信"),
                 "version": "2.1.0",
                 "enabled": true,
                 "installed": true,
@@ -235,7 +238,7 @@ extension DemoGateway {
             [
                 "id": "plugin-notion-sync",
                 "name": "Notion Knowledge Sync",
-                "description": Self.t("将技术评审与会议纪要一键归档至团队知识库", "Archive architecture reviews and meeting notes to Notion", "設計レビューや議事録をワンタップでチーム Notion にアーカイブ"),
+                "description": Self.t("将技术评审与会议纪要一键归档至团队知识库", "將技術評審與會議紀錄一鍵封存至團隊知識庫", "Archive architecture reviews and meeting notes to Notion", "設計レビューや議事録をワンタップでチーム Notion にアーカイブ"),
                 "version": "0.9.4",
                 "enabled": false,
                 "installed": false,
@@ -265,17 +268,17 @@ extension DemoGateway {
         ]
 
         // MARK: Automations (Aligned with AutomationSidecarItem & AutomationEventItem)
-        let demoTZ = Self.t("Asia/Shanghai", "America/Los_Angeles", "Asia/Tokyo")
+        let demoTZ = Self.t("Asia/Shanghai", "Asia/Taipei", "America/Los_Angeles", "Asia/Tokyo")
         automations = [
             [
                 "id": "auto-nightly-ci",
-                "name": Self.t("夜间回归测试巡检", "Nightly Regression Suite", "夜間リグレッション自動巡回"),
-                "description": Self.t("每日凌晨执行 Go 竞态单测与 iOS 无头编译检查，异常时通过 APNs 推送摘要。", "Run go test -race and headless iOS build checks every night with APNs summaries.", "毎晩 go test -race とヘッドレス iOS ビルド検証を実行し、失敗時に APNs 通知します。"),
+                "name": Self.t("夜间回归测试巡检", "夜間迴歸測試巡檢", "Nightly Regression Suite", "夜間リグレッション自動巡回"),
+                "description": Self.t("每日凌晨执行 Go 竞态单测与 iOS 无头编译检查，异常时通过 APNs 推送摘要。", "每日凌晨執行 Go 競態單元測試與 iOS 無頭編譯檢查，異常時透過 APNs 推播摘要。", "Run go test -race and headless iOS build checks every night with APNs summaries.", "毎晩 go test -race とヘッドレス iOS ビルド検証を実行し、失敗時に APNs 通知します。"),
                 "status": "RUNNING",
                 "cronExpression": "0 2 * * *",
                 "timeZone": demoTZ,
                 "model": "gemini-4-neon-high",
-                "prompt": Self.t("运行 go test -race ./... 与 iOS 编译检查，若有失败则推送错误摘要。", "Run go test -race ./... and iOS build checks; notify on failure.", "go test -race ./... と iOS ビルド検証を実行し、失敗時に要約を通知。"),
+                "prompt": Self.t("运行 go test -race ./... 与 iOS 编译检查，若有失败则推送错误摘要。", "執行 go test -race ./... 與 iOS 編譯檢查，若有失敗則推播錯誤摘要。", "Run go test -race ./... and iOS build checks; notify on failure.", "go test -race ./... と iOS ビルド検証を実行し、失敗時に要約を通知。"),
                 "lastRunAt": isoAgo(minutes: 420),
                 "nextRunAt": Self.iso(now.addingTimeInterval(6 * 3600)),
                 "enabled": true,
@@ -283,13 +286,13 @@ extension DemoGateway {
             ],
             [
                 "id": "auto-quota-alert",
-                "name": Self.t("配额水位与重置监测", "Quota Headroom Watch", "クォータ残量＆リセット監視"),
-                "description": Self.t("每小时巡检 5h / Weekly 与 Argon 池余量，低于 20% 时推送切号提醒。", "Check 5h, Weekly, and Argon pools hourly and alert below 20%.", "毎時 5h・週間・Argon の各枠残量を監視し、20% 未満でアカウント切替を通知します。"),
+                "name": Self.t("配额水位与重置监测", "額度水位與重置監測", "Quota Headroom Watch", "クォータ残量＆リセット監視"),
+                "description": Self.t("每小时巡检 5h / Weekly 与 Argon 池余量，低于 20% 时推送切号提醒。", "每小時巡檢 5h / Weekly 與 Argon 池餘量，低於 20% 時推播切換帳號提醒。", "Check 5h, Weekly, and Argon pools hourly and alert below 20%.", "毎時 5h・週間・Argon の各枠残量を監視し、20% 未満でアカウント切替を通知します。"),
                 "status": "READY",
                 "cronExpression": "0 * * * *",
                 "timeZone": demoTZ,
                 "model": "gemini-4-hydrogen-high",
-                "prompt": Self.t("每小时检查各账号 5h 额度池余量，低于 20% 时提醒切换备用账号。", "Check 5h model quota headroom hourly and alert below 20%.", "1時間ごとに各アカウントの 5h 枠残量を監視し、20% 未満で切替を通知。"),
+                "prompt": Self.t("每小时检查各账号 5h 额度池余量，低于 20% 时提醒切换备用账号。", "每小時檢查各帳號 5h 額度池餘量，低於 20% 時提醒切換備用帳號。", "Check 5h model quota headroom hourly and alert below 20%.", "1時間ごとに各アカウントの 5h 枠残量を監視し、20% 未満で切替を通知。"),
                 "lastRunAt": isoAgo(minutes: 28),
                 "nextRunAt": Self.iso(now.addingTimeInterval(32 * 60)),
                 "enabled": true,
@@ -297,13 +300,13 @@ extension DemoGateway {
             ],
             [
                 "id": "auto-friday-digest",
-                "name": Self.t("周五版本发布周报", "Friday Release Digest", "金曜リリース週次ダイジェスト"),
-                "description": Self.t("汇总本周合并 PR、线上 P99 延迟与未闭环 Issue 生成发布周报。", "Summarize merged PRs, P99 latency, and open issues into a Markdown digest.", "今週の PR・P99 レイテンシ・未解決 Issue を Markdown 週報にまとめます。"),
+                "name": Self.t("周五版本发布周报", "週五版本發布週報", "Friday Release Digest", "金曜リリース週次ダイジェスト"),
+                "description": Self.t("汇总本周合并 PR、线上 P99 延迟与未闭环 Issue 生成发布周报。", "彙整本週合併 PR、線上 P99 延遲與未解決 Issue 生成發布週報。", "Summarize merged PRs, P99 latency, and open issues into a Markdown digest.", "今週の PR・P99 レイテンシ・未解決 Issue を Markdown 週報にまとめます。"),
                 "status": "STOPPED",
                 "cronExpression": "0 17 * * 5",
                 "timeZone": demoTZ,
                 "model": "claude-opus-5-5-high",
-                "prompt": Self.t("汇总本周 PR 合并清单、线上崩溃率与未闭环 Issue，生成 Markdown 周报。", "Summarize merged PRs, crash-free rate, and open issues in Markdown.", "今週マージされた PR・クラッシュフリー率・未解決 Issue を Markdown 週報に集計。"),
+                "prompt": Self.t("汇总本周 PR 合并清单、线上崩溃率与未闭环 Issue，生成 Markdown 周报。", "彙整本週 PR 合併清單、線上閃退率與未解決 Issue，生成 Markdown 週報。", "Summarize merged PRs, crash-free rate, and open issues in Markdown.", "今週マージされた PR・クラッシュフリー率・未解決 Issue を Markdown 週報に集計。"),
                 "lastRunAt": isoAgo(minutes: 4320),
                 "enabled": false,
                 "workspaceUri": "file:///Users/demo/Projects/antigravity-mobile"
@@ -311,10 +314,10 @@ extension DemoGateway {
         ]
 
         automationEvents = [
-            ["id": "evt-1", "scheduleId": "auto-nightly-ci", "sidecarId": "auto-nightly-ci", "conversationId": "demo-0001-upload", "status": "SUCCESS", "message": Self.t("41/41 项测试通过 · iOS 编译零警告", "41/41 tests passed · iOS build clean", "41/41 テスト通過 · iOS ビルド警告ゼロ"), "timestamp": isoAgo(minutes: 420)],
-            ["id": "evt-2", "scheduleId": "auto-quota-alert", "sidecarId": "auto-quota-alert", "conversationId": "demo-0012-swarm", "status": "SUCCESS", "message": Self.t("Ultra 5h 76.4% · Pro Argon 24.6%（已提示）", "Ultra 5h 76.4% · Pro Argon 24.6% (alert sent)", "Ultra 5h 76.4% · Pro Argon 24.6%（通知済み）"), "timestamp": isoAgo(minutes: 28)],
-            ["id": "evt-3", "scheduleId": "auto-nightly-ci", "sidecarId": "auto-nightly-ci", "conversationId": "demo-0014-running", "status": "RUNNING", "message": Self.t("正在执行 iOS xcodebuild 增量校验...", "Running incremental iOS xcodebuild check...", "iOS xcodebuild 差分ビルド検証を実行中..."), "timestamp": isoAgo(minutes: 425)],
-            ["id": "evt-4", "scheduleId": "auto-friday-digest", "sidecarId": "auto-friday-digest", "conversationId": "demo-0005-redesign", "status": "SKIPPED", "message": Self.t("定时任务已暂停", "Automation paused", "定期実行は一時停止中"), "timestamp": isoAgo(minutes: 1440)]
+            ["id": "evt-1", "scheduleId": "auto-nightly-ci", "sidecarId": "auto-nightly-ci", "conversationId": "demo-0001-upload", "status": "SUCCESS", "message": Self.t("41/41 项测试通过 · iOS 编译零警告", "41/41 項測試通過 · iOS 編譯零警告", "41/41 tests passed · iOS build clean", "41/41 テスト通過 · iOS ビルド警告ゼロ"), "timestamp": isoAgo(minutes: 420)],
+            ["id": "evt-2", "scheduleId": "auto-quota-alert", "sidecarId": "auto-quota-alert", "conversationId": "demo-0012-swarm", "status": "SUCCESS", "message": Self.t("Ultra 5h 76.4% · Pro Argon 24.6%（已提示）", "Ultra 5h 76.4% · Pro Argon 24.6%（已通知）", "Ultra 5h 76.4% · Pro Argon 24.6% (alert sent)", "Ultra 5h 76.4% · Pro Argon 24.6%（通知済み）"), "timestamp": isoAgo(minutes: 28)],
+            ["id": "evt-3", "scheduleId": "auto-nightly-ci", "sidecarId": "auto-nightly-ci", "conversationId": "demo-0014-running", "status": "RUNNING", "message": Self.t("正在执行 iOS xcodebuild 增量校验...", "正在執行 iOS xcodebuild 增量驗證...", "Running incremental iOS xcodebuild check...", "iOS xcodebuild 差分ビルド検証を実行中..."), "timestamp": isoAgo(minutes: 425)],
+            ["id": "evt-4", "scheduleId": "auto-friday-digest", "sidecarId": "auto-friday-digest", "conversationId": "demo-0005-redesign", "status": "SKIPPED", "message": Self.t("定时任务已暂停", "排程任務已暫停", "Automation paused", "定期実行は一時停止中"), "timestamp": isoAgo(minutes: 1440)]
         ]
 
         // MARK: Workflow Templates
@@ -325,9 +328,9 @@ extension DemoGateway {
             [
                 "taskId": "task-demo-upload-build",
                 "conversationId": "demo-0001-upload",
-                "conversationTitle": Self.t("附件流式上传与 SHA-256 校验", "Streaming attachment upload & SHA-256", "添付ファイルのストリーム送信とSHA-256検証"),
+                "conversationTitle": Self.t("附件流式上传与 SHA-256 校验", "附件串流上傳與 SHA-256 驗證", "Streaming attachment upload & SHA-256", "添付ファイルのストリーム送信とSHA-256検証"),
                 "commandLine": "go test -v ./internal/gateway -run TestAttachmentUpload",
-                "toolSummary": Self.t("运行网关附件上传单测", "Run gateway attachment upload tests", "ゲートウェイ添付アップロード単体テストを実行"),
+                "toolSummary": Self.t("运行网关附件上传单测", "執行閘道附件上傳單元測試", "Run gateway attachment upload tests", "ゲートウェイ添付アップロード単体テストを実行"),
                 "startedAt": isoAgo(minutes: 2),
                 "isDaemon": false,
                 "elapsedSeconds": 24,
@@ -336,9 +339,9 @@ extension DemoGateway {
             [
                 "taskId": "task-vite-daemon",
                 "conversationId": "demo-0014-running",
-                "conversationTitle": Self.t("本地 HMR 守护进程与竞态测试", "Local HMR dev server & race suite", "ローカルHMR常駐サーバーとレース検証"),
+                "conversationTitle": Self.t("本地 HMR 守护进程与竞态测试", "本機 HMR 常駐程式與競態測試", "Local HMR dev server & race suite", "ローカルHMR常駐サーバーとレース検証"),
                 "commandLine": "npm run dev -- --host 0.0.0.0 --port 5173",
-                "toolSummary": Self.t("Web 控制台热更新守护进程", "Web Console HMR Dev Server", "Web コンソール HMR 開発サーバー"),
+                "toolSummary": Self.t("Web 控制台热更新守护进程", "Web 控制台熱重載常駐程式", "Web Console HMR Dev Server", "Web コンソール HMR 開発サーバー"),
                 "startedAt": isoAgo(minutes: 6),
                 "isDaemon": true,
                 "elapsedSeconds": 360,
@@ -347,9 +350,9 @@ extension DemoGateway {
             [
                 "taskId": "task-go-race",
                 "conversationId": "demo-0014-running",
-                "conversationTitle": Self.t("本地 HMR 守护进程与竞态测试", "Local HMR dev server & race suite", "ローカルHMR常駐サーバーとレース検証"),
+                "conversationTitle": Self.t("本地 HMR 守护进程与竞态测试", "本機 HMR 常駐程式與競態測試", "Local HMR dev server & race suite", "ローカルHMR常駐サーバーとレース検証"),
                 "commandLine": "go test -race -count=1 ./internal/cockpit/...",
-                "toolSummary": Self.t("执行 Go 并发竞态回归测试", "Run Go race-detector suite", "Go 並行レース検出テストを実行"),
+                "toolSummary": Self.t("执行 Go 并发竞态回归测试", "執行 Go 並行競態迴歸測試", "Run Go race-detector suite", "Go 並行レース検出テストを実行"),
                 "startedAt": isoAgo(minutes: 1.5),
                 "isDaemon": false,
                 "elapsedSeconds": 90,
@@ -394,23 +397,23 @@ extension DemoGateway {
         // MARK: Subagent Conversations (clickable inside demo-0011-workflow)
         let sub1 = Conversation(
             id: "demo-subagent-audit-1",
-            title: Self.t("安全扫描：SQL 注入与越权", "Security Scan: SQL Injection & AuthZ", "セキュリティスキャン：SQLi ＆ 認可検証"),
-            workspaceName: Self.t("风控引擎", "Risk Engine", "リスクエンジン"),
+            title: Self.t("安全扫描：SQL 注入与越权", "安全掃描：SQL 注入與越權", "Security Scan: SQL Injection & AuthZ", "セキュリティスキャン：SQLi ＆ 認可検証"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_IDLE",
-            duration: Self.t("14秒", "14s", "14秒"),
+            duration: Self.t("14秒", "14秒", "14s", "14秒"),
             messages: [
                 Self.userMsg(
                     id: "sub1-u0",
                     step: 0,
-                    text: Self.t("全面扫描 `handlers/rule_eval.go` 与 `repo/score_store.go` 的参数绑定、租户隔离和 Token 校验逻辑。", "Scan `handlers/rule_eval.go` and `repo/score_store.go` for parameter binding, tenant isolation, and auth token validation.", "`handlers/rule_eval.go` と `repo/score_store.go` のパラメータバインド・テナント分離・トークン検証を全面スキャンして。"),
+                    text: Self.t("全面扫描 `handlers/rule_eval.go` 与 `repo/score_store.go` 的参数绑定、租户隔离和 Token 校验逻辑。", "全面掃描 `handlers/rule_eval.go` 與 `repo/score_store.go` 的參數繫結、租戶隔離與 Token 驗證邏輯。", "Scan `handlers/rule_eval.go` and `repo/score_store.go` for parameter binding, tenant isolation, and auth token validation.", "`handlers/rule_eval.go` と `repo/score_store.go` のパラメータバインド・テナント分離・トークン検証を全面スキャンして。"),
                     timestamp: isoAgo(minutes: 25)
                 ),
                 Self.toolMsg(
                     id: "sub1-t1",
                     step: 1,
                     tools: ["grep_search", "read_file", "run_command"],
-                    thinking: Self.t("检查 14 个风控 handler 的 SQL 拼接与租户条件注入点，重点核对 ORDER BY 和动态过滤条件。", "Auditing SQL string building and tenant isolation across 14 handlers, focusing on dynamic ORDER BY clauses.", "14 個のハンドラで SQL 構築とテナント分離を監査し、動的 ORDER BY 句を中心に検査します。"),
+                    thinking: Self.t("检查 14 个风控 handler 的 SQL 拼接与租户条件注入点，重点核对 ORDER BY 和动态过滤条件。", "檢查 14 個風控 handler 的 SQL 拼接與租戶條件注入點，重點核對 ORDER BY 與動態篩選條件。", "Auditing SQL string building and tenant isolation across 14 handlers, focusing on dynamic ORDER BY clauses.", "14 個のハンドラで SQL 構築とテナント分離を監査し、動的 ORDER BY 句を中心に検査します。"),
                     thinkingDuration: "4.6s",
                     toolDetails: [
                         ["name": "grep_search", "summary": "ORDER BY|fmt.Sprintf in internal/repo/", "status": "done", "duration": "0.3s", "stepIndex": 1],
@@ -432,6 +435,15 @@ extension DemoGateway {
                            - **修复建议**：映射为允许列字典 `allowedSortCols[sortBy]`。
                         2. **租户隔离检查通过 ✅**
                            - 所有查询均强制注入 `tenant_id = $1`。
+                        """,
+                        """
+                        已完成 **安全掃描**（共檢查 14 個 handler，發現 1 處中高風險問題）：
+
+                        1. **`repo/score_store.go:88` 動態排序欄位未做白名單驗證**
+                           - 目前直接拼接 `sortBy` 進 `ORDER BY %s`
+                           - **修復建議**：映射為允許欄位字典 `allowedSortCols[sortBy]`。
+                        2. **租戶隔離檢查通過 ✅**
+                           - 所有查詢均強制注入 `tenant_id = $1`。
                         """,
                         """
                         Completed **Security Scan** (14 handlers inspected, 1 high-severity finding):
@@ -470,7 +482,7 @@ extension DemoGateway {
             swarm: nil,
             subagents: [],
             parentConversationId: "demo-0011-workflow",
-            subagentRole: Self.t("安全审计专员", "Security Auditor", "セキュリティ監査担当"),
+            subagentRole: Self.t("安全审计专员", "安全稽核專員", "Security Auditor", "セキュリティ監査担当"),
             gitStatus: nil,
             changes: [],
             chapters: []
@@ -478,23 +490,23 @@ extension DemoGateway {
 
         let sub2 = Conversation(
             id: "demo-subagent-perf-2",
-            title: Self.t("压测分析：P99 延迟定位", "Load Profile: P99 Latency Hotspots", "負荷解析：P99 レイテンシ特定"),
-            workspaceName: Self.t("风控引擎", "Risk Engine", "リスクエンジン"),
+            title: Self.t("压测分析：P99 延迟定位", "壓測分析：P99 延遲定位", "Load Profile: P99 Latency Hotspots", "負荷解析：P99 レイテンシ特定"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_IDLE",
-            duration: Self.t("11秒", "11s", "11秒"),
+            duration: Self.t("11秒", "11秒", "11s", "11秒"),
             messages: [
                 Self.userMsg(
                     id: "sub2-u0",
                     step: 0,
-                    text: Self.t("分析 `EvaluateRiskBatch` 在 500 QPS 下的 CPU pprof 火焰图，定位 P99 抖动来源。", "Analyze the CPU pprof flamegraph for `EvaluateRiskBatch` at 500 QPS and locate P99 latency spikes.", "500 QPS 時の `EvaluateRiskBatch` の CPU pprof フレームグラフを解析し、P99 スパイクの原因を特定して。"),
+                    text: Self.t("分析 `EvaluateRiskBatch` 在 500 QPS 下的 CPU pprof 火焰图，定位 P99 抖动来源。", "分析 `EvaluateRiskBatch` 在 500 QPS 下的 CPU pprof 火焰圖，定位 P99 抖動來源。", "Analyze the CPU pprof flamegraph for `EvaluateRiskBatch` at 500 QPS and locate P99 latency spikes.", "500 QPS 時の `EvaluateRiskBatch` の CPU pprof フレームグラフを解析し、P99 スパイクの原因を特定して。"),
                     timestamp: isoAgo(minutes: 24)
                 ),
                 Self.toolMsg(
                     id: "sub2-t1",
                     step: 1,
                     tools: ["run_command", "read_file"],
-                    thinking: Self.t("运行压测基准并读取 pprof 热点栈，确认 CPU 与内存分配主要落点。", "Running benchmark profile and inspecting top alloc/CPU frames.", "ベンチマークを実行して pprof のホットスポットとメモリ確保箇所を特定します。"),
+                    thinking: Self.t("运行压测基准并读取 pprof 热点栈，确认 CPU 与内存分配主要落点。", "執行壓測基準並讀取 pprof 熱點堆疊，確認 CPU 與記憶體配置主要落點。", "Running benchmark profile and inspecting top alloc/CPU frames.", "ベンチマークを実行して pprof のホットスポットとメモリ確保箇所を特定します。"),
                     thinkingDuration: "2.8s",
                     toolDetails: [
                         ["name": "run_command", "summary": "go test -bench=BenchmarkEvaluateRiskBatch -cpuprofile=cpu.out", "status": "done", "duration": "3.4s", "stepIndex": 1],
@@ -512,6 +524,12 @@ extension DemoGateway {
 
                         - `regexp.Compile` 在规则循环内重复编译（占总 CPU 44%），改用启动期预编译后可降至 **< 1%**。
                         - `sync.Pool` 复用临时评分切片可减少 68% GC 停顿。
+                        """,
+                        """
+                        壓測採樣已完成，P99 耗時 **184ms** 主要集中在兩處：
+
+                        - `regexp.Compile` 在規則迴圈內重複編譯（佔總 CPU 44%），改用啟動期預編譯後可降至 **< 1%**。
+                        - `sync.Pool` 重複使用暫存評分切片可減少 68% GC 停頓。
                         """,
                         """
                         Profiling complete — **184ms P99** stems from two bottlenecks:
@@ -544,7 +562,7 @@ extension DemoGateway {
             swarm: nil,
             subagents: [],
             parentConversationId: "demo-0011-workflow",
-            subagentRole: Self.t("性能压测专家", "Perf Profiler", "性能プロファイラ"),
+            subagentRole: Self.t("性能压测专家", "效能壓測專家", "Perf Profiler", "性能プロファイラ"),
             gitStatus: nil,
             changes: [],
             chapters: []
@@ -552,23 +570,23 @@ extension DemoGateway {
 
         let sub3 = Conversation(
             id: "demo-subagent-live-3",
-            title: Self.t("边界单测自动补全", "Edge-Case Unit Test Authoring", "境界値ユニットテスト自動補完"),
-            workspaceName: Self.t("风控引擎", "Risk Engine", "リスクエンジン"),
+            title: Self.t("边界单测自动补全", "邊界單元測試自動補齊", "Edge-Case Unit Test Authoring", "境界値ユニットテスト自動補完"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_RUNNING",
-            duration: Self.t("运行中", "Running", "実行中"),
+            duration: Self.t("运行中", "執行中", "Running", "実行中"),
             messages: [
                 Self.userMsg(
                     id: "sub3-u0",
                     step: 0,
-                    text: Self.t("根据审计和性能结论，为 `handlers/rule_eval_test.go` 补充白名单校验与批量超时单测。", "Add allowlist validation and batch timeout unit tests to `handlers/rule_eval_test.go` based on audit & perf findings.", "監査と性能解析の結果をもとに、`handlers/rule_eval_test.go` にホワイトリスト検証とバッチタイムアウトの単体テストを追加して。"),
+                    text: Self.t("根据审计和性能结论，为 `handlers/rule_eval_test.go` 补充白名单校验与批量超时单测。", "根據稽核與效能結論，為 `handlers/rule_eval_test.go` 補充白名單驗證與批次逾時單元測試。", "Add allowlist validation and batch timeout unit tests to `handlers/rule_eval_test.go` based on audit & perf findings.", "監査と性能解析の結果をもとに、`handlers/rule_eval_test.go` にホワイトリスト検証とバッチタイムアウトの単体テストを追加して。"),
                     timestamp: isoAgo(minutes: 22)
                 ),
                 Self.toolMsg(
                     id: "sub3-t1",
                     step: 1,
                     tools: ["edit_file", "run_command"],
-                    thinking: Self.t("补充 6 组表驱动用例覆盖非法 sortBy 注入和 50ms 上下文取消边界，然后执行 go test -race 验证。", "Adding 6 table-driven cases for invalid sortBy injection and 50ms context deadline, then running go test -race.", "不正な sortBy 入力と 50ms コンテキストキャンセルを網羅する 6 件のテーブル駆動テストを追加し、go test -race を回します。"),
+                    thinking: Self.t("补充 6 组表驱动用例覆盖非法 sortBy 注入和 50ms 上下文取消边界，然后执行 go test -race 验证。", "補充 6 組表格驅動案例涵蓋非法 sortBy 注入與 50ms 上下文取消邊界，再執行 go test -race 驗證。", "Adding 6 table-driven cases for invalid sortBy injection and 50ms context deadline, then running go test -race.", "不正な sortBy 入力と 50ms コンテキストキャンセルを網羅する 6 件のテーブル駆動テストを追加し、go test -race を回します。"),
                     thinkingDuration: "3.9s",
                     toolDetails: [
                         ["name": "edit_file", "summary": "handlers/rule_eval_test.go (+84/-6)", "status": "done", "duration": "0.5s", "stepIndex": 1],
@@ -580,7 +598,7 @@ extension DemoGateway {
                     step: 2,
                     model: "gemini-4-neon-high",
                     modelName: "Gemini 4 Neon (High)",
-                    text: Self.t("正在写入 6 组表驱动测试用例并执行并发竞态检验，完成后会自动向主流程汇报。", "Writing 6 table-driven test cases and running race checks; will report back to the parent workflow once complete.", "6 パターンのテーブル駆動テストを作成し、`-race` 並行検証を実行中です。完了次第メインフローへ報告します。"),
+                    text: Self.t("正在写入 6 组表驱动测试用例并执行并发竞态检验，完成后会自动向主流程汇报。", "正在寫入 6 組表格驅動測試案例並執行並行競態檢驗，完成後會自動向主流程回報。", "Writing 6 table-driven test cases and running race checks; will report back to the parent workflow once complete.", "6 パターンのテーブル駆動テストを作成し、`-race` 並行検証を実行中です。完了次第メインフローへ報告します。"),
                     timestamp: isoAgo(minutes: 21.5)
                 )
             ],
@@ -599,7 +617,7 @@ extension DemoGateway {
             swarm: nil,
             subagents: [],
             parentConversationId: "demo-0011-workflow",
-            subagentRole: Self.t("自动化测试工程师", "Test Engineer", "テスト自動化エンジニア"),
+            subagentRole: Self.t("自动化测试工程师", "自動化測試工程師", "Test Engineer", "テスト自動化エンジニア"),
             gitStatus: nil,
             changes: [],
             chapters: []
@@ -610,23 +628,23 @@ extension DemoGateway {
         // 1. Pinned Command Approval (triggers Lock Screen Live Activity & Dynamic Island Allow/Deny buttons!)
         let c17CmdApproval = Conversation(
             id: "demo-0017-cmd-approval",
-            title: Self.t("生产集群灰度发布与缓存清理", "Canary rollout & Redis TTL cleanup", "本番カナリア配信とRedisキャッシュ掃除"),
-            workspaceName: Self.t("部署脚本", "Deploy Scripts", "デプロイ管理"),
+            title: Self.t("生产集群灰度发布与缓存清理", "正式叢集金絲雀發布與快取清理", "Canary rollout & Redis TTL cleanup", "本番カナリア配信とRedisキャッシュ掃除"),
+            workspaceName: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理"),
             workspaceUri: "file:///Users/demo/Projects/deploy-scripts",
             status: "CASCADE_RUN_STATUS_RUNNING",
-            duration: Self.t("等待审批", "Needs Approval", "承認待ち"),
+            duration: Self.t("等待审批", "等待審批", "Needs Approval", "承認待ち"),
             messages: [
                 Self.userMsg(
                     id: "c17-u0",
                     step: 0,
-                    text: Self.t("先帮我检查生产 Redis `v1:session:tmp:*` 过期键数量，确认无活跃会话误伤后，再执行灰度清理与网关热重载。", "Dry-run expired `v1:session:tmp:*` keys in production Redis first; once verified safe, run the cleanup and zero-downtime gateway reload.", "本番 Redis の `v1:session:tmp:*` 期限切れキー件数を先にドライラン確認して。稼働中セッションに影響がないと確認できたら掃除と無停止リロードを実行して。"),
+                    text: Self.t("先帮我检查生产 Redis `v1:session:tmp:*` 过期键数量，确认无活跃会话误伤后，再执行灰度清理与网关热重载。", "先幫我檢查正式環境 Redis `v1:session:tmp:*` 過期鍵數量，確認未誤傷活躍工作階段後，再執行金絲雀清理與閘道熱重載。", "Dry-run expired `v1:session:tmp:*` keys in production Redis first; once verified safe, run the cleanup and zero-downtime gateway reload.", "本番 Redis の `v1:session:tmp:*` 期限切れキー件数を先にドライラン確認して。稼働中セッションに影響がないと確認できたら掃除と無停止リロードを実行して。"),
                     timestamp: isoAgo(minutes: 6)
                 ),
                 Self.toolMsg(
                     id: "c17-t1",
                     step: 1,
                     tools: ["read_file", "run_command"],
-                    thinking: Self.t("先读取 scripts/prod_cleanup.sh 确认只匹配 TTL 已过期前缀，再跑只读 --dry-run 核验命中键数与预计释放内存。", "Inspecting scripts/prod_cleanup.sh to verify strict TTL prefix filtering before running a read-only --dry-run scan.", "`scripts/prod_cleanup.sh` のフィルタ条件を確認した上で、読み取り専用の `--dry-run` スキャンを実行します。"),
+                    thinking: Self.t("先读取 scripts/prod_cleanup.sh 确认只匹配 TTL 已过期前缀，再跑只读 --dry-run 核验命中键数与预计释放内存。", "先讀取 scripts/prod_cleanup.sh 確認僅匹配 TTL 已過期前綴，再執行唯讀 --dry-run 核驗命中鍵數與預計釋放記憶體。", "Inspecting scripts/prod_cleanup.sh to verify strict TTL prefix filtering before running a read-only --dry-run scan.", "`scripts/prod_cleanup.sh` のフィルタ条件を確認した上で、読み取り専用の `--dry-run` スキャンを実行します。"),
                     thinkingDuration: "5.2s",
                     toolDetails: [
                         ["name": "read_file", "summary": "scripts/prod_cleanup.sh (L1-L78)", "status": "done", "duration": "0.2s", "stepIndex": 1],
@@ -649,6 +667,17 @@ extension DemoGateway {
                         | 网关重载 | `SIGHUP` | 🟢 零断连 |
 
                         接下来需要执行带写入与重载权限的生产脚本，请确认是否放行。
+                        """,
+                        """
+                        唯讀預先檢查已完成，確認零活躍工作階段受影響：
+
+                        | 檢查項目 | 預檢結果 | 影響 |
+                        | --- | ---: | :---: |
+                        | 過期鍵 | **14,218** | 🟢 零活躍 |
+                        | 釋放記憶體 | **412 MB** | 🟢 -18.4% |
+                        | 閘道重載 | `SIGHUP` | 🟢 零中斷 |
+
+                        接下來需要執行具寫入與重載權限的正式腳本，請確認是否核准。
                         """,
                         """
                         Read-only preflight passed with zero active sessions affected:
@@ -680,14 +709,14 @@ extension DemoGateway {
                 "type": "run_command",
                 "trajectoryId": "demo-0017-cmd-approval",
                 "stepIndex": 2,
-                "title": Self.t("请求执行生产终端命令", "Run Production Command", "本番ターミナルコマンドの実行承認"),
+                "title": Self.t("请求执行生产终端命令", "請求執行正式環境終端機指令", "Run Production Command", "本番ターミナルコマンドの実行承認"),
                 "target": "bash scripts/prod_cleanup.sh --prefix 'v1:session:tmp:*' --reload-gateway",
                 "action": "run_command",
-                "description": Self.t("将清理 14,218 个已过期 Redis 键并发送 SIGHUP 平滑重载网关配置。", "Deletes 14,218 expired Redis keys and sends SIGHUP for zero-downtime gateway reload.", "期限切れ Redis キー 14,218 件を削除し、SIGHUP で無停止リロードを実行します。"),
+                "description": Self.t("将清理 14,218 个已过期 Redis 键并发送 SIGHUP 平滑重载网关配置。", "將清理 14,218 個已過期 Redis 鍵並傳送 SIGHUP 平滑重載閘道設定。", "Deletes 14,218 expired Redis keys and sends SIGHUP for zero-downtime gateway reload.", "期限切れ Redis キー 14,218 件を削除し、SIGHUP で無停止リロードを実行します。"),
                 "options": [
-                    ["id": "1", "text": Self.t("允许本次执行", "Allow Once", "今回のみ許可")],
-                    ["id": "2", "text": Self.t("本会话始终允许", "Always Allow in Session", "この会話で常に許可")],
-                    ["id": "5", "text": Self.t("拒绝执行", "Deny", "実行を拒否"), "isDeny": true]
+                    ["id": "1", "text": Self.t("允许本次执行", "允許本次執行", "Allow Once", "今回のみ許可")],
+                    ["id": "2", "text": Self.t("本会话始终允许", "本對話一律允許", "Always Allow in Session", "この会話で常に許可")],
+                    ["id": "5", "text": Self.t("拒绝执行", "拒絕執行", "Deny", "実行を拒否"), "isDeny": true]
                 ]
             ],
             canProceed: false,
@@ -713,33 +742,33 @@ extension DemoGateway {
         // 2. Pinned Streaming Attachment Upload + Running Task + Queued Message (Multigravity)
         let c01Upload = Conversation(
             id: "demo-0001-upload",
-            title: Self.t("附件流式上传与 SHA-256 校验", "Streaming attachment upload & SHA-256", "添付ファイルのストリーム送信とSHA-256検証"),
+            title: Self.t("附件流式上传与 SHA-256 校验", "附件串流上傳與 SHA-256 驗證", "Streaming attachment upload & SHA-256", "添付ファイルのストリーム送信とSHA-256検証"),
             workspaceName: "Multigravity",
             workspaceUri: "file:///Users/demo/Projects/antigravity-mobile",
             status: "CASCADE_RUN_STATUS_RUNNING",
-            duration: Self.t("运行中", "Running", "実行中"),
+            duration: Self.t("运行中", "執行中", "Running", "実行中"),
             messages: [
                 Self.userMsg(
                     id: "c01-u0",
                     step: 0,
-                    text: Self.t("帮我把移动端大文件附件上传接到本地网关 `Inbox`，落盘按 SHA-256 短 ID 去重，顺手把网关单测也跑一下。", "Wire mobile attachment uploads into the local gateway `Inbox` with SHA-256 short-ID deduplication, and run the gateway upload test suite.", "モバイル側の添付ファイル送信をローカルゲートウェイの `Inbox` につないで、SHA-256 短縮 ID で重複排除しつつゲートウェイの単体テストも回して。"),
+                    text: Self.t("帮我把移动端大文件附件上传接到本地网关 `Inbox`，落盘按 SHA-256 短 ID 去重，顺手把网关单测也跑一下。", "幫我把行動端大型附件上傳接到本機閘道 `Inbox`，寫入磁碟時按 SHA-256 短 ID 去重，順便把閘道單元測試也跑一下。", "Wire mobile attachment uploads into the local gateway `Inbox` with SHA-256 short-ID deduplication, and run the gateway upload test suite.", "モバイル側の添付ファイル送信をローカルゲートウェイの `Inbox` につないで、SHA-256 短縮 ID で重複排除しつつゲートウェイの単体テストも回して。"),
                     timestamp: isoAgo(minutes: 9)
                 ),
                 Self.stepPlanMsg(
                     id: "c01-sp0",
                     step: 1,
                     items: [
-                        ["key": "s1", "title": Self.t("检查网关与 iOS 附件上传协议", "Inspect gateway & iOS upload handlers", "ゲートウェイと iOS 添付処理を調査"), "status": "done"],
-                        ["key": "s2", "title": Self.t("接入 io.TeeReader 流式 SHA-256 去重", "Wire streaming io.TeeReader SHA-256 dedup", "ストリーム SHA-256 重複排除を実装"), "status": "done"],
-                        ["key": "s3", "title": Self.t("适配 iOS 并发直传与引用路径注入", "Adapt iOS concurrent upload & link injection", "iOS 並列送信と参照リンク挿入に対応"), "status": "done"],
-                        ["key": "s4", "title": Self.t("运行网关附件上传单元测试", "Run gateway attachment upload unit tests", "添付アップロード単体テストを実行"), "status": "done"]
+                        ["key": "s1", "title": Self.t("检查网关与 iOS 附件上传协议", "檢查閘道與 iOS 附件上傳協定", "Inspect gateway & iOS upload handlers", "ゲートウェイと iOS 添付処理を調査"), "status": "done"],
+                        ["key": "s2", "title": Self.t("接入 io.TeeReader 流式 SHA-256 去重", "接入 io.TeeReader 串流 SHA-256 去重", "Wire streaming io.TeeReader SHA-256 dedup", "ストリーム SHA-256 重複排除を実装"), "status": "done"],
+                        ["key": "s3", "title": Self.t("适配 iOS 并发直传与引用路径注入", "支援 iOS 並行直傳與引用路徑注入", "Adapt iOS concurrent upload & link injection", "iOS 並列送信と参照リンク挿入に対応"), "status": "done"],
+                        ["key": "s4", "title": Self.t("运行网关附件上传单元测试", "執行閘道附件上傳單元測試", "Run gateway attachment upload unit tests", "添付アップロード単体テストを実行"), "status": "done"]
                     ]
                 ),
                 Self.toolMsg(
                     id: "c01-t1",
                     step: 1,
                     tools: ["read_file", "edit_file", "run_command"],
-                    thinking: Self.t("读取 internal/gateway/attachments.go 和 iOS APIClient+Attachments.swift，改用流式 io.TeeReader 计算 SHA-256 避免大 PDF 占内存。", "Reading gateway & iOS attachment handlers; switching to streaming io.TeeReader SHA-256 hashing so >50MB PDFs never spike RAM.", "ゲートウェイと iOS の添付処理を確認し、大容量 PDF でもメモリを圧迫しないストリーム SHA-256 計算に変更します。"),
+                    thinking: Self.t("读取 internal/gateway/attachments.go 和 iOS APIClient+Attachments.swift，改用流式 io.TeeReader 计算 SHA-256 避免大 PDF 占内存。", "讀取 internal/gateway/attachments.go 與 iOS APIClient+Attachments.swift，改用串流 io.TeeReader 計算 SHA-256 避免大 PDF 佔用記憶體。", "Reading gateway & iOS attachment handlers; switching to streaming io.TeeReader SHA-256 hashing so >50MB PDFs never spike RAM.", "ゲートウェイと iOS の添付処理を確認し、大容量 PDF でもメモリを圧迫しないストリーム SHA-256 計算に変更します。"),
                     thinkingDuration: "6.4s",
                     toolDetails: [
                         ["name": "read_file", "summary": "internal/gateway/attachments.go (L1-L140)", "status": "done", "duration": "0.2s", "stepIndex": 1],
@@ -763,6 +792,16 @@ extension DemoGateway {
                            - [sales_q3.csv](/Users/demo/Multigravity/Inbox/2026-11/9f2a4c1b-sales_q3.csv) (1.8 KB)
                            ```
                         3. **后台测试运行中**：正在执行 `go test -v ./internal/gateway -run TestAttachmentUpload`，可点顶部任务条查看实时日志。
+                        """,
+                        """
+                        已完成前後兩端串流附件上傳與 SHA-256 去重：
+
+                        1. **閘道接收端點 (`POST /api/v1/attachments`)**：透過 `io.TeeReader` 邊寫入磁碟邊計算 8 碼 SHA-256 短 ID，儲存至 `Inbox/2026-11/`，突破雲端 20MB 限制。
+                        2. **iOS 並行上傳與路徑注入**：支援相簿、PDF、本機檔案直傳，自動寫入引用連結：
+                           ```markdown
+                           - [sales_q3.csv](/Users/demo/Multigravity/Inbox/2026-11/9f2a4c1b-sales_q3.csv) (1.8 KB)
+                           ```
+                        3. **背景測試執行中**：正在執行 `go test -v ./internal/gateway -run TestAttachmentUpload`，可點按頂部任務條檢視即時日誌。
                         """,
                         """
                         Implemented end-to-end streaming uploads with SHA-256 deduplication:
@@ -797,7 +836,7 @@ extension DemoGateway {
                     "stepIndex": 1,
                     "commandLine": "go test -v ./internal/gateway -run TestAttachmentUpload",
                     "toolName": "run_command",
-                    "toolSummary": Self.t("运行网关附件上传单测", "Run gateway attachment upload tests", "ゲートウェイ添付アップロード単体テストを実行"),
+                    "toolSummary": Self.t("运行网关附件上传单测", "執行閘道附件上傳單元測試", "Run gateway attachment upload tests", "ゲートウェイ添付アップロード単体テストを実行"),
                     "toolAction": "running",
                     "startedAt": isoAgo(minutes: 2),
                     "isDaemon": false
@@ -806,7 +845,7 @@ extension DemoGateway {
             queuedMessages: [
                 [
                     "id": "queue-demo-1",
-                    "text": Self.t("测试通过后，再帮我把超过 100MB 时的分块提示和 HTTP 413 响应体补齐。", "Once tests pass, also add chunked upload hints and HTTP 413 payload details for >100MB files.", "テスト通過後、100MB 超え時のチャンク案内と HTTP 413 レスポンス仕様も追記して。"),
+                    "text": Self.t("测试通过后，再帮我把超过 100MB 时的分块提示和 HTTP 413 响应体补齐。", "測試通過後，再幫我把超過 100MB 時的分塊提示與 HTTP 413 回應內容補齊。", "Once tests pass, also add chunked upload hints and HTTP 413 payload details for >100MB files.", "テスト通過後、100MB 超え時のチャンク案内と HTTP 413 レスポンス仕様も追記して。"),
                     "createdAt": isoAgo(minutes: 1)
                 ]
             ],
@@ -859,26 +898,26 @@ extension DemoGateway {
                 )
             ],
             chapters: [
-                ["startStepIndex": 0, "endStepIndexExclusive": 2, "title": Self.t("附件流式落盘与去重设计", "Streaming Inbox & SHA-256 Design", "ストリーム保存とSHA-256重複排除"), "generatedAt": isoAgo(minutes: 5)],
-                ["startStepIndex": 2, "endStepIndexExclusive": 3, "title": Self.t("网关与 iOS 端实现及单测", "Gateway + iOS Impl & Tests", "ゲートウェイ・iOS実装とテスト"), "generatedAt": isoAgo(minutes: 2)]
+                ["startStepIndex": 0, "endStepIndexExclusive": 2, "title": Self.t("附件流式落盘与去重设计", "附件串流寫入與去重設計", "Streaming Inbox & SHA-256 Design", "ストリーム保存とSHA-256重複排除"), "generatedAt": isoAgo(minutes: 5)],
+                ["startStepIndex": 2, "endStepIndexExclusive": 3, "title": Self.t("网关与 iOS 端实现及单测", "閘道與 iOS 端實作及單元測試", "Gateway + iOS Impl & Tests", "ゲートウェイ・iOS実装とテスト"), "generatedAt": isoAgo(minutes: 2)]
             ]
         )
 
         // 3. Multi-turn Refactor + Chapters TOC + TurnOutline + Changes + PR #412
         let c10Turns = Conversation(
             id: "demo-0010-turns",
-            title: Self.t("移动端网络重试与断线重连优化", "Mobile retry backoff & SSE reconnect", "モバイル通信リトライとSSE即時再接続"),
+            title: Self.t("移动端网络重试与断线重连优化", "行動端網路重試與斷線重連優化", "Mobile retry backoff & SSE reconnect", "モバイル通信リトライとSSE即時再接続"),
             workspaceName: "Multigravity",
             workspaceUri: "file:///Users/demo/Projects/antigravity-mobile",
             status: "CASCADE_RUN_STATUS_IDLE",
-            duration: Self.t("24秒", "24s", "24秒"),
+            duration: Self.t("24秒", "24秒", "24s", "24秒"),
             messages: [
-                Self.userMsg(id: "c10-u0", step: 0, text: Self.t("帮我排查一下 `APIClient` 弱网和切 Wi-Fi/5G 时的重试与重连逻辑，看看有哪些隐患。", "Audit `APIClient` retry and Wi-Fi/5G handoff reconnect behavior for reliability gaps.", "弱回線や Wi-Fi / 5G 切替時の `APIClient` リトライ・再接続処理に問題がないか調査して。"), timestamp: isoAgo(minutes: 45)),
+                Self.userMsg(id: "c10-u0", step: 0, text: Self.t("帮我排查一下 `APIClient` 弱网和切 Wi-Fi/5G 时的重试与重连逻辑，看看有哪些隐患。", "幫我檢查一下 `APIClient` 在弱網與切換 Wi-Fi/5G 時的重試與重連邏輯，看看有哪些隱患。", "Audit `APIClient` retry and Wi-Fi/5G handoff reconnect behavior for reliability gaps.", "弱回線や Wi-Fi / 5G 切替時の `APIClient` リトライ・再接続処理に問題がないか調査して。"), timestamp: isoAgo(minutes: 45)),
                 Self.toolMsg(
                     id: "c10-t1",
                     step: 1,
                     tools: ["grep_search", "read_file"],
-                    thinking: Self.t("检索所有重试循环和 WebSocket/SSE 重连退避计时器，确认是否存在非幂等 POST 重放。", "Searching retry loops and stream reconnect timers to check for non-idempotent POST replays.", "リトライ処理とストリーム再接続タイマーを検索し、非冪等な POST の再送有無を確認します。"),
+                    thinking: Self.t("检索所有重试循环和 WebSocket/SSE 重连退避计时器，确认是否存在非幂等 POST 重放。", "搜尋所有重試迴圈與 WebSocket/SSE 重連退避計時器，確認是否存在非冪等 POST 重送。", "Searching retry loops and stream reconnect timers to check for non-idempotent POST replays.", "リトライ処理とストリーム再接続タイマーを検索し、非冪等な POST の再送有無を確認します。"),
                     thinkingDuration: "4.1s",
                     toolDetails: [
                         ["name": "grep_search", "summary": "retry|reconnect in ios/Multigravity/Services/", "status": "done", "duration": "0.2s", "stepIndex": 1],
@@ -899,6 +938,13 @@ extension DemoGateway {
                         3. **大附件预览未复用内存缓存**，每次退出重进都会重新拉流。
                         """,
                         """
+                        檢視 `Services/APIClient*.swift` 後定位到 3 個核心問題：
+
+                        1. **401 / 502 重試未區分冪等方法**，逾時後的 `POST` 傳送請求會被重複提交。
+                        2. **SSE 斷線重連寫死 3 秒延遲**，搭捷運切換 5G 或回到區域網路時恢復體感偏慢。
+                        3. **大附件預覽未重複使用記憶體快取**，每次關閉重開都會重新拉取串流。
+                        """,
+                        """
                         Found 3 reliability gaps across `Services/APIClient*.swift`:
 
                         1. **Non-idempotent retries on 401/502**: timed-out `POST` mutations were retried automatically.
@@ -915,12 +961,12 @@ extension DemoGateway {
                     ),
                     timestamp: isoAgo(minutes: 44)
                 ),
-                Self.userMsg(id: "c10-u3", step: 3, text: Self.t("按指数退避 + 仅对 GET 幂等请求重试来改第 1 点，第 2 点接入 NWPathMonitor 立即重连，第 3 点加 64MB LRU 缓存。", "Use exponential backoff on idempotent GETs for #1, NWPathMonitor instant reconnect for #2, and a 64MB LRU cache for #3.", "1 は冪等な GET のみ指数バックオフ、2 は NWPathMonitor で即時再接続、3 は 64MB の LRU キャッシュを入れて進めて。"), timestamp: isoAgo(minutes: 39)),
+                Self.userMsg(id: "c10-u3", step: 3, text: Self.t("按指数退避 + 仅对 GET 幂等请求重试来改第 1 点，第 2 点接入 NWPathMonitor 立即重连，第 3 点加 64MB LRU 缓存。", "第 1 點改為指數退避且僅針對 GET 冪等請求重試，第 2 點接入 NWPathMonitor 立即重連，第 3 點加上 64MB LRU 快取。", "Use exponential backoff on idempotent GETs for #1, NWPathMonitor instant reconnect for #2, and a 64MB LRU cache for #3.", "1 は冪等な GET のみ指数バックオフ、2 は NWPathMonitor で即時再接続、3 は 64MB の LRU キャッシュを入れて進めて。"), timestamp: isoAgo(minutes: 39)),
                 Self.toolMsg(
                     id: "c10-t4",
                     step: 4,
                     tools: ["write_file", "edit_file", "run_command"],
-                    thinking: Self.t("新建 RetryPolicy.swift 严格限定 GET/HEAD，更新 StreamWatcher 监听 NWPathMonitor，并在 mac99 远端执行无头 xcodebuild 校验。", "Creating RetryPolicy.swift scoped to GET/HEAD, wiring NWPathMonitor in StreamWatcher, and verifying headless xcodebuild.", "GET/HEAD 限定の RetryPolicy.swift を作成し、StreamWatcher へ NWPathMonitor を組み込んでビルド検証します。"),
+                    thinking: Self.t("新建 RetryPolicy.swift 严格限定 GET/HEAD，更新 StreamWatcher 监听 NWPathMonitor，并在 mac99 远端执行无头 xcodebuild 校验。", "新建 RetryPolicy.swift 嚴格限定 GET/HEAD，更新 StreamWatcher 監聽 NWPathMonitor，並在 mac99 遠端執行無頭 xcodebuild 驗證。", "Creating RetryPolicy.swift scoped to GET/HEAD, wiring NWPathMonitor in StreamWatcher, and verifying headless xcodebuild.", "GET/HEAD 限定の RetryPolicy.swift を作成し、StreamWatcher へ NWPathMonitor を組み込んでビルド検証します。"),
                     thinkingDuration: "5.8s",
                     toolDetails: [
                         ["name": "write_file", "summary": "ios/Multigravity/Services/RetryPolicy.swift (+42)", "status": "done", "duration": "0.3s", "stepIndex": 4],
@@ -942,6 +988,13 @@ extension DemoGateway {
                         - `PreviewCache.swift`：接入 64MB `NSCache` 预览缓存。
                         """,
                         """
+                        已完成改造並通過編譯驗證：
+
+                        - `RetryPolicy.swift`：僅對 `GET` / `HEAD` 啟用 `0.4s -> 0.8s -> 1.6s` 退避，`POST` 絕不自動重送。
+                        - `StreamWatcher.swift`：監聽 `NWPathMonitor` 網路切換，介面恢復後立即重連。
+                        - `PreviewCache.swift`：接入 64MB `NSCache` 預覽快取。
+                        """,
+                        """
                         Implemented all three fixes and verified a clean build:
 
                         - `RetryPolicy.swift`: `0.4s -> 0.8s -> 1.6s` backoff strictly scoped to `GET` / `HEAD`.
@@ -958,13 +1011,13 @@ extension DemoGateway {
                     ),
                     timestamp: isoAgo(minutes: 37)
                 ),
-                Self.userMsg(id: "c10-u6", step: 6, text: Self.t("再确认一下后台切回前台时，如果网关暂时不可达会不会连弹重复 Toast？", "Double-check foreground resume won't spam duplicate error toasts if the gateway is unreachable.", "バックグラウンドから復帰したとき、ゲートウェイ未接続でも重複トーストが出ないか確認して。"), timestamp: isoAgo(minutes: 31)),
+                Self.userMsg(id: "c10-u6", step: 6, text: Self.t("再确认一下后台切回前台时，如果网关暂时不可达会不会连弹重复 Toast？", "再確認一下從背景切回前景時，如果閘道暫時無法連線會不會連續彈出重複 Toast？", "Double-check foreground resume won't spam duplicate error toasts if the gateway is unreachable.", "バックグラウンドから復帰したとき、ゲートウェイ未接続でも重複トーストが出ないか確認して。"), timestamp: isoAgo(minutes: 31)),
                 Self.agentMsg(
                     id: "c10-a7",
                     step: 7,
                     model: "gemini-4-neon-high",
                     modelName: "Gemini 4 Neon (High)",
-                    text: Self.t("已加上 8 秒防抖窗口与 `lastErrorSignature` 去重，短时间内同一网关断连最多提示 1 次。本轮改动已合并至 PR `#412`。", "Added an 8s debounce window with `lastErrorSignature` deduplication so repeated failures surface at most once. Changes are merged in PR `#412`.", "8 秒のデバウンス窓と `lastErrorSignature` 重複排除を追加したため、短時間の連続切断でも通知は 1 回のみ表示されます。変更は PR `#412` にマージ済みです。"),
+                    text: Self.t("已加上 8 秒防抖窗口与 `lastErrorSignature` 去重，短时间内同一网关断连最多提示 1 次。本轮改动已合并至 PR `#412`。", "已加上 8 秒防抖視窗與 `lastErrorSignature` 去重，短時間內同一閘道中斷連線最多提示 1 次。本輪改動已合併至 PR `#412`。", "Added an 8s debounce window with `lastErrorSignature` deduplication so repeated failures surface at most once. Changes are merged in PR `#412`.", "8 秒のデバウンス窓と `lastErrorSignature` 重複排除を追加したため、短時間の連続切断でも通知は 1 回のみ表示されます。変更は PR `#412` にマージ済みです。"),
                     timestamp: isoAgo(minutes: 29)
                 )
             ],
@@ -1033,27 +1086,27 @@ extension DemoGateway {
                 )
             ],
             chapters: [
-                ["startStepIndex": 0, "endStepIndexExclusive": 3, "title": Self.t("诊断重试与缓存痛点", "Diagnose Retry & Cache Gaps", "リトライ＆キャッシュ課題の診断"), "generatedAt": isoAgo(minutes: 40)],
-                ["startStepIndex": 3, "endStepIndexExclusive": 6, "title": Self.t("退避策略与 NWPathMonitor", "Backoff & NWPathMonitor", "指数バックオフと回線監視"), "generatedAt": isoAgo(minutes: 34)],
-                ["startStepIndex": 6, "endStepIndexExclusive": 8, "title": Self.t("前台恢复防抖去重", "Foreground Toast Debounce", "復帰時トースト重複排除"), "generatedAt": isoAgo(minutes: 28)]
+                ["startStepIndex": 0, "endStepIndexExclusive": 3, "title": Self.t("诊断重试与缓存痛点", "診斷重試與快取痛點", "Diagnose Retry & Cache Gaps", "リトライ＆キャッシュ課題の診断"), "generatedAt": isoAgo(minutes: 40)],
+                ["startStepIndex": 3, "endStepIndexExclusive": 6, "title": Self.t("退避策略与 NWPathMonitor", "退避策略與 NWPathMonitor", "Backoff & NWPathMonitor", "指数バックオフと回線監視"), "generatedAt": isoAgo(minutes: 34)],
+                ["startStepIndex": 6, "endStepIndexExclusive": 8, "title": Self.t("前台恢复防抖去重", "前景恢復防抖去重", "Foreground Toast Debounce", "復帰時トースト重複排除"), "generatedAt": isoAgo(minutes: 28)]
             ]
         )
 
         // 4. Dynamic Workflow + Clickable Subagents
         let c11Workflow = Conversation(
             id: "demo-0011-workflow",
-            title: Self.t("风控引擎发布前并行质量门禁", "Risk engine pre-release quality gates", "リスクエンジン本番前並列品質ゲート"),
-            workspaceName: Self.t("风控引擎", "Risk Engine", "リスクエンジン"),
+            title: Self.t("风控引擎发布前并行质量门禁", "風控引擎發布前並行品質把關", "Risk engine pre-release quality gates", "リスクエンジン本番前並列品質ゲート"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_RUNNING",
-            duration: Self.t("运行中", "Running", "実行中"),
+            duration: Self.t("运行中", "執行中", "Running", "実行中"),
             messages: [
                 Self.userMsg(
                     id: "c11-u0",
                     step: 0,
-                    text: Self.t("/workflow 并发跑一轮风控引擎发布前质量门禁：安全审计、P99 压测分析，以及自动补全边界单测。", "/workflow Run pre-release quality gates on risk-engine in parallel: security audit, P99 profiling, and unit-test coverage.", "/workflow リリース前の品質ゲートをリスクエンジンで並列実行して：セキュリティ監査・P99 負荷解析・境界単体テストの自動補完。"),
+                    text: Self.t("/workflow 并发跑一轮风控引擎发布前质量门禁：安全审计、P99 压测分析，以及自动补全边界单测。", "/workflow 並行跑一輪風控引擎發布前品質把關：安全稽核、P99 壓測分析，以及自動補齊邊界單元測試。", "/workflow Run pre-release quality gates on risk-engine in parallel: security audit, P99 profiling, and unit-test coverage.", "/workflow リリース前の品質ゲートをリスクエンジンで並列実行して：セキュリティ監査・P99 負荷解析・境界単体テストの自動補完。"),
                     timestamp: isoAgo(minutes: 26),
-                    slashCommands: [["name": "workflow", "description": Self.t("动态编排多阶段子代理流水线", "Orchestrate staged subagent pipelines", "複数段階のサブエージェントパイプラインを動的編成")]]
+                    slashCommands: [["name": "workflow", "description": Self.t("动态编排多阶段子代理流水线", "動態編排多階段子代理管線", "Orchestrate staged subagent pipelines", "複数段階のサブエージェントパイプラインを動的編成")]]
                 ),
                 Message(
                     id: "c11-wf-1",
@@ -1066,20 +1119,20 @@ extension DemoGateway {
                     modelName: "Orchestrator (Neon)",
                     timestamp: isoAgo(minutes: 25),
                     workflow: [
-                        "description": Self.t("发版前并行门禁流水线：安全扫描 + 压测定位 -> 单测补全", "Pre-release parallel gate: security + profiling -> test authoring", "リリース前並列ゲート：セキュリティ監査＋負荷解析 → 単体テスト補完"),
+                        "description": Self.t("发版前并行门禁流水线：安全扫描 + 压测定位 -> 单测补全", "發布前並行品質管線：安全掃描 + 壓測定位 -> 單元測試補齊", "Pre-release parallel gate: security + profiling -> test authoring", "リリース前並列ゲート：セキュリティ監査＋負荷解析 → 単体テスト補完"),
                         "scriptPath": "scripts/quality_gate_workflow.py",
                         "phases": [
                             [
-                                "name": Self.t("Phase 1 · 深度审计与性能采样", "Phase 1 · Security Audit & Profiling", "Phase 1 · セキュリティ監査＆性能プロファイリング"),
+                                "name": Self.t("Phase 1 · 深度审计与性能采样", "Phase 1 · 深度稽核與效能採樣", "Phase 1 · Security Audit & Profiling", "Phase 1 · セキュリティ監査＆性能プロファイリング"),
                                 "status": "done",
                                 "logs": [
-                                    Self.t("[security-auditor] 参数化 SQL 与 RBAC 鉴权校验通过", "[security-auditor] Parameterized SQL & RBAC checks passed", "[security-auditor] パラメータ化 SQL と RBAC 認可チェック通過"),
-                                    Self.t("[perf-profiler] EvaluateRiskBatch P99 = 18.4ms @ 500 QPS", "[perf-profiler] EvaluateRiskBatch P99 = 18.4ms @ 500 QPS", "[perf-profiler] EvaluateRiskBatch P99 = 18.4ms @ 500 QPS")
+                                    Self.t("[security-auditor] 参数化 SQL 与 RBAC 鉴权校验通过", "[security-auditor] 參數化 SQL 與 RBAC 權限驗證通過", "[security-auditor] Parameterized SQL & RBAC checks passed", "[security-auditor] パラメータ化 SQL と RBAC 認可チェック通過"),
+                                    Self.t("[perf-profiler] EvaluateRiskBatch P99 = 18.4ms @ 500 QPS", "[perf-profiler] EvaluateRiskBatch P99 = 18.4ms @ 500 QPS", "[perf-profiler] EvaluateRiskBatch P99 = 18.4ms @ 500 QPS", "[perf-profiler] EvaluateRiskBatch P99 = 18.4ms @ 500 QPS")
                                 ],
                                 "subagents": [
                                     [
                                         "conversationId": "demo-subagent-audit-1",
-                                        "role": Self.t("安全审计：SQL 注入与越权", "Security: SQL Injection & AuthZ", "セキュリティ監査：SQLi ＆ 認可"),
+                                        "role": Self.t("安全审计：SQL 注入与越权", "安全稽核：SQL 注入與越權", "Security: SQL Injection & AuthZ", "セキュリティ監査：SQLi ＆ 認可"),
                                         "typeName": "security-auditor",
                                         "modelTier": "pro",
                                         "status": "done",
@@ -1087,7 +1140,7 @@ extension DemoGateway {
                                     ],
                                     [
                                         "conversationId": "demo-subagent-perf-2",
-                                        "role": Self.t("压测定位：P99 延迟火焰图", "Profiling: P99 Flamegraph", "負荷解析：P99 フレームグラフ"),
+                                        "role": Self.t("压测定位：P99 延迟火焰图", "壓測定位：P99 延遲火焰圖", "Profiling: P99 Flamegraph", "負荷解析：P99 フレームグラフ"),
                                         "typeName": "perf-profiler",
                                         "modelTier": "flash",
                                         "status": "done",
@@ -1096,15 +1149,15 @@ extension DemoGateway {
                                 ]
                             ],
                             [
-                                "name": Self.t("Phase 2 · 回归单测自动补全", "Phase 2 · Automated Test Coverage", "Phase 2 · 回帰単体テスト自動補完"),
+                                "name": Self.t("Phase 2 · 回归单测自动补全", "Phase 2 · 迴歸單元測試自動補齊", "Phase 2 · Automated Test Coverage", "Phase 2 · 回帰単体テスト自動補完"),
                                 "status": "running",
                                 "logs": [
-                                    Self.t("[test-author] 正在写入 rule_eval_test.go 并运行 go test -race...", "[test-author] Writing rule_eval_test.go and running go test -race...", "[test-author] rule_eval_test.go を作成し go test -race を実行中...")
+                                    Self.t("[test-author] 正在写入 rule_eval_test.go 并运行 go test -race...", "[test-author] 正在寫入 rule_eval_test.go 並執行 go test -race...", "[test-author] Writing rule_eval_test.go and running go test -race...", "[test-author] rule_eval_test.go を作成し go test -race を実行中...")
                                 ],
                                 "subagents": [
                                     [
                                         "conversationId": "demo-subagent-live-3",
-                                        "role": Self.t("生成表驱动边界单测并运行 -race", "Write table-driven tests & run -race", "テーブル駆動テスト生成＆ -race 実行"),
+                                        "role": Self.t("生成表驱动边界单测并运行 -race", "生成表格驅動邊界單元測試並執行 -race", "Write table-driven tests & run -race", "テーブル駆動テスト生成＆ -race 実行"),
                                         "typeName": "test-author",
                                         "modelTier": "inherit",
                                         "status": "running",
@@ -1114,19 +1167,19 @@ extension DemoGateway {
                             ]
                         ],
                         "logs": [
-                            Self.t("Phase 1 完成（2/2 子代理通过），正在推进 Phase 2...", "Phase 1 completed (2/2 passed); running Phase 2...", "Phase 1 完了（2/2 サブエージェント通過）、Phase 2 を進行中...")
+                            Self.t("Phase 1 完成（2/2 子代理通过），正在推进 Phase 2...", "Phase 1 完成（2/2 子代理通過），正在推進 Phase 2...", "Phase 1 completed (2/2 passed); running Phase 2...", "Phase 1 完了（2/2 サブエージェント通過）、Phase 2 を進行中...")
                         ],
                         "status": "running",
-                        "duration": Self.t("进行中 · 25秒", "Running · 25s", "実行中 · 25秒")
+                        "duration": Self.t("进行中 · 25秒", "進行中 · 25秒", "Running · 25s", "実行中 · 25秒")
                     ]
                 ),
                 Self.subagentMsg(
                     id: "c11-s2",
                     step: 2,
                     conversationId: "demo-subagent-audit-1",
-                    role: Self.t("安全审计专员", "Security Auditor", "セキュリティ監査担当"),
+                    role: Self.t("安全审计专员", "安全稽核專員", "Security Auditor", "セキュリティ監査担当"),
                     typeName: "security-auditor",
-                    prompt: Self.t("检查 handlers/rule_eval.go 与 repo/score_store.go 的参数绑定与越权风险", "Inspect SQL parameter binding and AuthZ checks in handlers/rule_eval.go & repo/score_store.go", "handlers/rule_eval.go と repo/score_store.go の SQL パラメータバインドと認可漏れを検査"),
+                    prompt: Self.t("检查 handlers/rule_eval.go 与 repo/score_store.go 的参数绑定与越权风险", "檢查 handlers/rule_eval.go 與 repo/score_store.go 的參數繫結與越權風險", "Inspect SQL parameter binding and AuthZ checks in handlers/rule_eval.go & repo/score_store.go", "handlers/rule_eval.go と repo/score_store.go の SQL パラメータバインドと認可漏れを検査"),
                     modelTier: "pro",
                     status: "completed",
                     stepCount: 3
@@ -1135,9 +1188,9 @@ extension DemoGateway {
                     id: "c11-s3",
                     step: 3,
                     conversationId: "demo-subagent-perf-2",
-                    role: Self.t("性能压测专家", "Perf Profiler", "性能プロファイラ"),
+                    role: Self.t("性能压测专家", "效能壓測專家", "Perf Profiler", "性能プロファイラ"),
                     typeName: "perf-profiler",
-                    prompt: Self.t("分析 EvaluateRiskBatch 在 500 QPS 下的 CPU 热点与 GC 停顿", "Profile EvaluateRiskBatch CPU hotspots & GC pauses at 500 QPS", "500 QPS 時の EvaluateRiskBatch の CPU ホットスポットと GC 停止時間を計測"),
+                    prompt: Self.t("分析 EvaluateRiskBatch 在 500 QPS 下的 CPU 热点与 GC 停顿", "分析 EvaluateRiskBatch 在 500 QPS 下的 CPU 熱點與 GC 停頓", "Profile EvaluateRiskBatch CPU hotspots & GC pauses at 500 QPS", "500 QPS 時の EvaluateRiskBatch の CPU ホットスポットと GC 停止時間を計測"),
                     modelTier: "flash",
                     status: "completed",
                     stepCount: 3
@@ -1146,9 +1199,9 @@ extension DemoGateway {
                     id: "c11-s4",
                     step: 4,
                     conversationId: "demo-subagent-live-3",
-                    role: Self.t("自动化测试工程师", "Test Engineer", "テスト自動化エンジニア"),
+                    role: Self.t("自动化测试工程师", "自動化測試工程師", "Test Engineer", "テスト自動化エンジニア"),
                     typeName: "test-author",
-                    prompt: Self.t("根据发现的问题补全 rule_eval_test.go 并跑通并发检查", "Extend rule_eval_test.go and verify with race detector", "指摘内容をもとに rule_eval_test.go を拡充しレース検出テストを実行"),
+                    prompt: Self.t("根据发现的问题补全 rule_eval_test.go 并跑通并发检查", "根據發現的問題補齊 rule_eval_test.go 並通過並行檢查", "Extend rule_eval_test.go and verify with race detector", "指摘内容をもとに rule_eval_test.go を拡充しレース検出テストを実行"),
                     modelTier: "inherit",
                     status: "running",
                     stepCount: 3
@@ -1158,7 +1211,7 @@ extension DemoGateway {
                     step: 5,
                     model: "gemini-pro-orchestrator-neon",
                     modelName: "Orchestrator (Neon)",
-                    text: Self.t("Phase 1 两个并行子代理已完成分析并汇总了根因，点按上方任意子代理条目即可查看完整上下文；Phase 2 正在补齐表驱动单测并运行 `-race` 验证。", "Phase 1 parallel subagents finished and reported root causes — tap any subagent row above to inspect its full transcript. Phase 2 is authoring table-driven tests and running `-race`.", "Phase 1 の並列サブエージェント 2 名が解析と原因特定を完了しました（上の各行をタップすると個別ログを確認できます）。現在 Phase 2 でテーブル駆動テスト追加と `-race` 検証を実行中です。"),
+                    text: Self.t("Phase 1 两个并行子代理已完成分析并汇总了根因，点按上方任意子代理条目即可查看完整上下文；Phase 2 正在补齐表驱动单测并运行 `-race` 验证。", "Phase 1 兩名並行子代理已完成分析並彙整根因，點按上方任意子代理項目即可檢視完整上下文；Phase 2 正在補齊表格驅動單元測試並執行 `-race` 驗證。", "Phase 1 parallel subagents finished and reported root causes — tap any subagent row above to inspect its full transcript. Phase 2 is authoring table-driven tests and running `-race`.", "Phase 1 の並列サブエージェント 2 名が解析と原因特定を完了しました（上の各行をタップすると個別ログを確認できます）。現在 Phase 2 でテーブル駆動テスト追加と `-race` 検証を実行中です。"),
                     timestamp: isoAgo(minutes: 21)
                 )
             ],
@@ -1179,35 +1232,35 @@ extension DemoGateway {
                 [
                     "conversationId": "demo-subagent-audit-1",
                     "typeName": "security-auditor",
-                    "role": Self.t("安全审计专员", "Security Auditor", "セキュリティ監査担当"),
-                    "prompt": Self.t("检查参数绑定与越权", "Check parameter binding & AuthZ", "パラメータバインド＆認可チェック"),
+                    "role": Self.t("安全审计专员", "安全稽核專員", "Security Auditor", "セキュリティ監査担当"),
+                    "prompt": Self.t("检查参数绑定与越权", "檢查參數繫結與越權", "Check parameter binding & AuthZ", "パラメータバインド＆認可チェック"),
                     "modelTier": "pro",
                     "stepIndex": 2,
                     "status": "completed",
                     "stepCount": 3,
-                    "title": Self.t("安全扫描：SQL 注入与越权", "Security Scan: SQL Injection & AuthZ", "セキュリティスキャン：SQLi ＆ 認可検証")
+                    "title": Self.t("安全扫描：SQL 注入与越权", "安全掃描：SQL 注入與越權", "Security Scan: SQL Injection & AuthZ", "セキュリティスキャン：SQLi ＆ 認可検証")
                 ],
                 [
                     "conversationId": "demo-subagent-perf-2",
                     "typeName": "perf-profiler",
-                    "role": Self.t("性能压测专家", "Perf Profiler", "性能プロファイラ"),
-                    "prompt": Self.t("分析 500 QPS 火焰图", "Profile 500 QPS flamegraph", "500 QPS フレームグラフ解析"),
+                    "role": Self.t("性能压测专家", "效能壓測專家", "Perf Profiler", "性能プロファイラ"),
+                    "prompt": Self.t("分析 500 QPS 火焰图", "分析 500 QPS 火焰圖", "Profile 500 QPS flamegraph", "500 QPS フレームグラフ解析"),
                     "modelTier": "flash",
                     "stepIndex": 3,
                     "status": "completed",
                     "stepCount": 3,
-                    "title": Self.t("压测分析：P99 延迟定位", "Load Profile: P99 Latency Hotspots", "負荷解析：P99 レイテンシ特定")
+                    "title": Self.t("压测分析：P99 延迟定位", "壓測分析：P99 延遲定位", "Load Profile: P99 Latency Hotspots", "負荷解析：P99 レイテンシ特定")
                 ],
                 [
                     "conversationId": "demo-subagent-live-3",
                     "typeName": "test-author",
-                    "role": Self.t("自动化测试工程师", "Test Engineer", "テスト自動化エンジニア"),
-                    "prompt": Self.t("补全边界单测", "Write edge-case tests", "境界値単体テスト補完"),
+                    "role": Self.t("自动化测试工程师", "自動化測試工程師", "Test Engineer", "テスト自動化エンジニア"),
+                    "prompt": Self.t("补全边界单测", "補齊邊界單元測試", "Write edge-case tests", "境界値単体テスト補完"),
                     "modelTier": "inherit",
                     "stepIndex": 4,
                     "status": "running",
                     "stepCount": 3,
-                    "title": Self.t("边界单测自动补全", "Edge-Case Unit Test Authoring", "境界値ユニットテスト自動補完")
+                    "title": Self.t("边界单测自动补全", "邊界單元測試自動補齊", "Edge-Case Unit Test Authoring", "境界値ユニットテスト自動補完")
                 ]
             ],
             parentConversationId: nil,
@@ -1220,24 +1273,24 @@ extension DemoGateway {
         // 5. Active Swarm 4-Tab Collaboration (/teamwork — activates SwarmBannerView + Hive Pixel Bees!)
         let c12Swarm = Conversation(
             id: "demo-0012-swarm",
-            title: Self.t("离线草稿冲突三路合并", "Offline draft 3-way conflict merge", "オフライン下書きの3-way競合マージ"),
+            title: Self.t("离线草稿冲突三路合并", "離線草稿衝突三路合併", "Offline draft 3-way conflict merge", "オフライン下書きの3-way競合マージ"),
             workspaceName: "Multigravity",
             workspaceUri: "file:///Users/demo/Projects/antigravity-mobile",
             status: "CASCADE_RUN_STATUS_RUNNING",
-            duration: Self.t("运行中", "Running", "実行中"),
+            duration: Self.t("运行中", "執行中", "Running", "実行中"),
             messages: [
                 Self.userMsg(
                     id: "c12-u0",
                     step: 0,
-                    text: Self.t("/teamwork 组建小队并行推进「离线草稿冲突合并」：后端加 CAS 乐观锁、iOS 补三路合并提示条、独立验证并发边界，所有进展同步到 Swarm 公告板。", "/teamwork Spin up a swarm for offline draft 3-way conflict merging: Go CAS versioning, iOS merge banner, and independent race verification on the shared board.", "/teamwork 「オフライン下書き 3-way 競合マージ」をスウォーム並列開発して：Go 楽観ロック、iOS マージバナー、並行競合テストを共有ボード連携で進めて。"),
+                    text: Self.t("/teamwork 组建小队并行推进「离线草稿冲突合并」：后端加 CAS 乐观锁、iOS 补三路合并提示条、独立验证并发边界，所有进展同步到 Swarm 公告板。", "/teamwork 組建小隊並行推進「離線草稿衝突合併」：後端加入 CAS 樂觀鎖、iOS 補齊三路合併提示條、獨立驗證並行邊界，所有進展同步到 Swarm 公告板。", "/teamwork Spin up a swarm for offline draft 3-way conflict merging: Go CAS versioning, iOS merge banner, and independent race verification on the shared board.", "/teamwork 「オフライン下書き 3-way 競合マージ」をスウォーム並列開発して：Go 楽観ロック、iOS マージバナー、並行競合テストを共有ボード連携で進めて。"),
                     timestamp: isoAgo(minutes: 18),
-                    slashCommands: [["name": "teamwork", "description": Self.t("组建多代理协同团队与共享公告板", "Coordinate multiple agents via shared board", "共有ボードで複数エージェントを並列協調")]]
+                    slashCommands: [["name": "teamwork", "description": Self.t("组建多代理协同团队与共享公告板", "組建多代理協同團隊與共享公告板", "Coordinate multiple agents via shared board", "共有ボードで複数エージェントを並列協調")]]
                 ),
                 Self.toolMsg(
                     id: "c12-t1",
                     step: 1,
                     tools: ["swarm", "post_message", "read_board"],
-                    thinking: Self.t("按模块边界拆分 3 名并行 Worker：@backend 负责 Go 乐观锁，@ios-ui 负责 SwiftUI 三路合并，@verifier 负责交叉审校与 -race 验证。", "Splitting work across 3 isolated workers: @backend (Go CAS), @ios-ui (SwiftUI 3-way merge), and @verifier (cross-review & -race).", "責務を 3 名のワーカーに分割します：@backend（Go 楽観ロック）、@ios-ui（SwiftUI マージ UI）、@verifier（相互レビュー＆レース検証）。"),
+                    thinking: Self.t("按模块边界拆分 3 名并行 Worker：@backend 负责 Go 乐观锁，@ios-ui 负责 SwiftUI 三路合并，@verifier 负责交叉审校与 -race 验证。", "按模組邊界拆分 3 名並行 Worker：@backend 負責 Go 樂觀鎖，@ios-ui 負責 SwiftUI 三路合併，@verifier 負責交叉審查與 -race 驗證。", "Splitting work across 3 isolated workers: @backend (Go CAS), @ios-ui (SwiftUI 3-way merge), and @verifier (cross-review & -race).", "責務を 3 名のワーカーに分割します：@backend（Go 楽観ロック）、@ios-ui（SwiftUI マージ UI）、@verifier（相互レビュー＆レース検証）。"),
                     thinkingDuration: "5.7s",
                     toolDetails: [
                         ["name": "swarm", "summary": "add backend (gemini-4-neon-high, share)", "status": "done", "duration": "0.8s", "stepIndex": 1],
@@ -1260,6 +1313,15 @@ extension DemoGateway {
                         - **`@verifier`（Gemini 4 Hydrogen · High）**：已审校网关补丁，等待 iOS 编译通过后合流终验 PR `#418`。
 
                         顶部蜂群状态栏实时同步各成员状态，点按即可展开蜂巢视图、依赖星图与共享公告板。
+                        """,
+                        """
+                        已組建 **4-Agent Swarm 協同小隊**，各成員正在獨立 worktree 並行推進：
+
+                        - **`@backend`（Gemini 4 Neon · High）**：已完成 `/api/v1/drafts` 的 `version` CAS 驗證與 `409 Conflict` 快照回應，正在補齊並行壓測。
+                        - **`@ios-ui`（Claude Opus 5.5 · High）**：正在優化 `DraftStore.mergeRemote` 三路合併與斷線草稿本機持久化，確保未傳送長文零遺失。
+                        - **`@verifier`（Gemini 4 Hydrogen · High）**：已審查閘道補丁，等待 iOS 編譯通過後匯合終驗 PR `#418`。
+
+                        頂部蜂群狀態列即時同步各成員狀態，點按即可展開蜂巢檢視、依賴星圖與共享公告板。
                         """,
                         """
                         Spun up a **4-agent Swarm** working in isolated worktrees on the shared board:
@@ -1341,23 +1403,23 @@ extension DemoGateway {
         // 6. Error & Retry Recovery
         let c02Login500 = Conversation(
             id: "demo-0002-login-500",
-            title: Self.t("登录接口 500 错误排查", "Auth login 500 incident triage", "ログインAPI 500エラー調査"),
-            workspaceName: Self.t("风控引擎", "Risk Engine", "リスクエンジン"),
+            title: Self.t("登录接口 500 错误排查", "登入 API 500 錯誤查修", "Auth login 500 incident triage", "ログインAPI 500エラー調査"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_ERROR",
-            duration: Self.t("7秒", "7s", "7秒"),
+            duration: Self.t("7秒", "7秒", "7s", "7秒"),
             messages: [
                 Self.userMsg(
                     id: "c02-u0",
                     step: 0,
-                    text: Self.t("线上 `/api/v2/auth/login` 在高峰期偶发 HTTP 500，日志里报错 `context deadline exceeded` 和 `pq: sorry, too many clients already`，帮我查下连接池配置。", "Production `/api/v2/auth/login` intermittently returns HTTP 500 with `context deadline exceeded` and `pq: sorry, too many clients already`. Check pool config.", "本番の `/api/v2/auth/login` でピーク時に HTTP 500 が断続発生中。ログに `context deadline exceeded` と `pq: sorry, too many clients already` が出てるのでコネクションプール設定を調べて。"),
+                    text: Self.t("线上 `/api/v2/auth/login` 在高峰期偶发 HTTP 500，日志里报错 `context deadline exceeded` 和 `pq: sorry, too many clients already`，帮我查下连接池配置。", "線上 `/api/v2/auth/login` 在尖峰時段偶發 HTTP 500，日誌報錯 `context deadline exceeded` 與 `pq: sorry, too many clients already`，幫我查一下連線池設定。", "Production `/api/v2/auth/login` intermittently returns HTTP 500 with `context deadline exceeded` and `pq: sorry, too many clients already`. Check pool config.", "本番の `/api/v2/auth/login` でピーク時に HTTP 500 が断続発生中。ログに `context deadline exceeded` と `pq: sorry, too many clients already` が出てるのでコネクションプール設定を調べて。"),
                     timestamp: isoAgo(minutes: 28)
                 ),
                 Self.toolMsg(
                     id: "c02-t1",
                     step: 1,
                     tools: ["grep_search", "read_file", "call_mcp_tool"],
-                    thinking: Self.t("检索 session_store 初始化参数并通过 postgres-prod MCP 探测当前连接上限。", "Checking session_store pool initialization and probing staging Postgres max_connections via MCP.", "session_store のプール設定を検索し、postgres-prod MCP で最大接続数を確認します。"),
+                    thinking: Self.t("检索 session_store 初始化参数并通过 postgres-prod MCP 探测当前连接上限。", "搜尋 session_store 初始化參數並透過 postgres-prod MCP 探測目前連線上限。", "Checking session_store pool initialization and probing staging Postgres max_connections via MCP.", "session_store のプール設定を検索し、postgres-prod MCP で最大接続数を確認します。"),
                     thinkingDuration: "3.9s",
                     toolDetails: [
                         ["name": "grep_search", "summary": "SetMaxOpenConns|create_pool in internal/auth/", "status": "done", "duration": "0.2s", "stepIndex": 1],
@@ -1368,7 +1430,7 @@ extension DemoGateway {
                 Self.errorMsg(
                     id: "c02-e2",
                     step: 2,
-                    text: Self.t("连接远程风控测试库执行 `SHOW max_connections` 超时（已重试 3/3 次）：Postgres 连接池瞬时占满导致探针握手失败，你可以点击下方 **继续 (Continue)** 让我按本地代码分析完成修复补丁。", "Timed out connecting to remote staging DB for `SHOW max_connections` (3/3 retries): pool saturation blocked health probes. Tap **Continue** below to apply the local pool fix.", "ステージング DB への `SHOW max_connections` 実行がタイムアウトしました（リトライ 3/3 回）：Postgres 接続プール飽和でヘルスプローブがブロックされています。下の **Continue** をタップするとローカルのコード解析ベースで修正パッチを適用します。"),
+                    text: Self.t("连接远程风控测试库执行 `SHOW max_connections` 超时（已重试 3/3 次）：Postgres 连接池瞬时占满导致探针握手失败，你可以点击下方 **继续 (Continue)** 让我按本地代码分析完成修复补丁。", "連線遠端風控測試資料庫執行 `SHOW max_connections` 逾時（已重試 3/3 次）：Postgres 連線池瞬時佔滿導致探針握手失敗，你可以點擊下方 **繼續 (Continue)** 讓我依據本機程式碼分析完成修復補丁。", "Timed out connecting to remote staging DB for `SHOW max_connections` (3/3 retries): pool saturation blocked health probes. Tap **Continue** below to apply the local pool fix.", "ステージング DB への `SHOW max_connections` 実行がタイムアウトしました（リトライ 3/3 回）：Postgres 接続プール飽和でヘルスプローブがブロックされています。下の **Continue** をタップするとローカルのコード解析ベースで修正パッチを適用します。"),
                     attempts: 3,
                     max: 3,
                     errorKind: "network_timeout",
@@ -1399,23 +1461,23 @@ extension DemoGateway {
         // 7. Interactive Multi-Question ask_question
         let c03Migration = Conversation(
             id: "demo-0003-migration",
-            title: Self.t("订单表无锁复合索引迁移评审", "Zero-downtime orders index migration", "ordersテーブル無停止複合インデックス移行"),
-            workspaceName: Self.t("风控引擎", "Risk Engine", "リスクエンジン"),
+            title: Self.t("订单表无锁复合索引迁移评审", "訂單資料表無鎖複合索引遷移評審", "Zero-downtime orders index migration", "ordersテーブル無停止複合インデックス移行"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_RUNNING",
-            duration: Self.t("等待确认", "Needs Input", "確認待ち"),
+            duration: Self.t("等待确认", "等待確認", "Needs Input", "確認待ち"),
             messages: [
                 Self.userMsg(
                     id: "c03-u0",
                     step: 0,
-                    text: Self.t("`orders` 表目前有 1.8 亿行，要在生产环境加上 `(created_at DESC, status)` 复合索引并迁移历史状态，帮我评估停机窗口和回滚方案。", "The `orders` table has 180M rows. Plan a zero-downtime migration adding `(created_at DESC, status)` plus rollback safeguards.", "`orders` テーブルが 1.8 億行あります。本番無停止で `(created_at DESC, status)` 複合インデックスを追加し履歴ステータスもバックフィルしたい。ダウンタイムとロールバック方針を評価して。"),
+                    text: Self.t("`orders` 表目前有 1.8 亿行，要在生产环境加上 `(created_at DESC, status)` 复合索引并迁移历史状态，帮我评估停机窗口和回滚方案。", "`orders` 資料表目前有 1.8 億筆資料，要在正式環境加上 `(created_at DESC, status)` 複合索引並遷移歷史狀態，幫我評估停機視窗與回滾方案。", "The `orders` table has 180M rows. Plan a zero-downtime migration adding `(created_at DESC, status)` plus rollback safeguards.", "`orders` テーブルが 1.8 億行あります。本番無停止で `(created_at DESC, status)` 複合インデックスを追加し履歴ステータスもバックフィルしたい。ダウンタイムとロールバック方針を評価して。"),
                     timestamp: isoAgo(minutes: 33)
                 ),
                 Self.toolMsg(
                     id: "c03-t1",
                     step: 1,
                     tools: ["read_file", "call_mcp_tool", "ask_question"],
-                    thinking: Self.t("检查已有迁移脚本版本与当前索引分布，确认无锁建索引与历史回填并发度需与用户拍板。", "Inspecting existing migration history and index cardinality; preparing 3 rollout decisions for confirmation.", "既存マイグレーション履歴とインデックス構成を確認し、本番適用方針の 3 点をユーザーに確認します。"),
+                    thinking: Self.t("检查已有迁移脚本版本与当前索引分布，确认无锁建索引与历史回填并发度需与用户拍板。", "檢查現有遷移腳本版本與目前索引分布，確認無鎖建索引與歷史回填並行度需先與使用者確認。", "Inspecting existing migration history and index cardinality; preparing 3 rollout decisions for confirmation.", "既存マイグレーション履歴とインデックス構成を確認し、本番適用方針の 3 点をユーザーに確認します。"),
                     thinkingDuration: "4.8s",
                     toolDetails: [
                         ["name": "read_file", "summary": "migrations/0018_orders_status.sql", "status": "done", "duration": "0.1s", "stepIndex": 1],
@@ -1427,7 +1489,7 @@ extension DemoGateway {
                     step: 2,
                     model: "gemini-4-carbon-high",
                     modelName: "Gemini 4 Carbon (High)",
-                    text: Self.t("我已梳理好建索引与状态回填方案，在生成最终生产 SQL 之前，需要你确认 3 个上线策略（支持多选和底部补充说明）：", "I prepared the indexing and backfill strategy. Please confirm 3 rollout choices below before I generate the final production SQL:", "インデックス作成とバックフィル計画を整理しました。最終的な本番 SQL を生成する前に、以下の 3 つのリリース方針を確認してください（複数選択・自由記述に対応）："),
+                    text: Self.t("我已梳理好建索引与状态回填方案，在生成最终生产 SQL 之前，需要你确认 3 个上线策略（支持多选和底部补充说明）：", "我已整理好建立索引與狀態回填方案，在生成最終正式環境 SQL 之前，需要你確認 3 項上線策略（支援複選與底部補充說明）：", "I prepared the indexing and backfill strategy. Please confirm 3 rollout choices below before I generate the final production SQL:", "インデックス作成とバックフィル計画を整理しました。最終的な本番 SQL を生成する前に、以下の 3 つのリリース方針を確認してください（複数選択・自由記述に対応）："),
                     timestamp: isoAgo(minutes: 31)
                 )
             ],
@@ -1435,38 +1497,38 @@ extension DemoGateway {
                 "type": "ask_question",
                 "trajectoryId": "demo-0003-migration",
                 "stepIndex": 2,
-                "title": Self.t("确认生产数据库迁移策略", "Confirm Production Migration Strategy", "本番 DB マイグレーション方針の確認"),
-                "description": Self.t("请逐项选择线上执行的并发控制与回滚方式", "Select concurrency limits and rollback safeguards", "同時実行制御とロールバック保護ポリシーを選択してください"),
+                "title": Self.t("确认生产数据库迁移策略", "確認正式資料庫遷移策略", "Confirm Production Migration Strategy", "本番 DB マイグレーション方針の確認"),
+                "description": Self.t("请逐项选择线上执行的并发控制与回滚方式", "請逐項選擇線上執行的並行控制與回滾方式", "Select concurrency limits and rollback safeguards", "同時実行制御とロールバック保護ポリシーを選択してください"),
                 "questions": [
                     [
-                        "question": Self.t("第 1 题（单选）：主表 1.8 亿行建议采用哪种方式创建索引？", "Question 1 (Single): How should we create the index on 180M rows?", "質問 1（単一選択）：1.8 億行テーブルのインデックス作成方式はどれにしますか？"),
+                        "question": Self.t("第 1 题（单选）：主表 1.8 亿行建议采用哪种方式创建索引？", "第 1 題（單選）：主資料表 1.8 億筆資料建議採用哪種方式建立索引？", "Question 1 (Single): How should we create the index on 180M rows?", "質問 1（単一選択）：1.8 億行テーブルのインデックス作成方式はどれにしますか？"),
                         "isMultiSelect": false,
                         "defaultOptionId": "q1-concurrent",
                         "hasWriteIn": true,
-                        "writeInLabel": Self.t("其他指定窗口时间", "Custom maintenance window", "その他のメンテナンス時間帯を指定"),
-                        "writeInPlaceholder": Self.t("例如：凌晨 03:00 执行并限流...", "e.g. Run at 03:00 UTC with rate limit...", "例：深夜 03:00 JST にレート制限付きで実行..."),
+                        "writeInLabel": Self.t("其他指定窗口时间", "其他指定維護時段", "Custom maintenance window", "その他のメンテナンス時間帯を指定"),
+                        "writeInPlaceholder": Self.t("例如：凌晨 03:00 执行并限流...", "例如：凌晨 03:00 執行並限速...", "e.g. Run at 03:00 UTC with rate limit...", "例：深夜 03:00 JST にレート制限付きで実行..."),
                         "options": [
-                            ["id": "q1-concurrent", "text": Self.t("CREATE INDEX CONCURRENTLY 无锁并发建索引（推荐）", "CREATE INDEX CONCURRENTLY (Recommended)", "CREATE INDEX CONCURRENTLY 無停止並列作成（推奨）")],
-                            ["id": "q1-shadow", "text": Self.t("gh-ost 影子表双写切换", "Shadow-table swap via gh-ost", "gh-ost シャドウテーブル切替")],
-                            ["id": "q1-window", "text": Self.t("申请凌晨低峰期只读窗口快速构建", "Schedule off-peak read-only window", "深夜低負荷帯の読み取り専用ウィンドウで高速構築")]
+                            ["id": "q1-concurrent", "text": Self.t("CREATE INDEX CONCURRENTLY 无锁并发建索引（推荐）", "CREATE INDEX CONCURRENTLY 無鎖並行建立索引（推薦）", "CREATE INDEX CONCURRENTLY (Recommended)", "CREATE INDEX CONCURRENTLY 無停止並列作成（推奨）")],
+                            ["id": "q1-shadow", "text": Self.t("gh-ost 影子表双写切换", "gh-ost 影子資料表雙寫切換", "Shadow-table swap via gh-ost", "gh-ost シャドウテーブル切替")],
+                            ["id": "q1-window", "text": Self.t("申请凌晨低峰期只读窗口快速构建", "申請凌晨離峰時段唯讀視窗快速建置", "Schedule off-peak read-only window", "深夜低負荷帯の読み取り専用ウィンドウで高速構築")]
                         ]
                     ],
                     [
-                        "question": Self.t("第 2 题（多选）：回滚与发布前检查需要包含哪些安全守卫？", "Question 2 (Multi): Which pre-flight & rollback safeguards should be included?", "質問 2（複数選択）：リリース前チェックとロールバック保護に何を含めますか？"),
+                        "question": Self.t("第 2 题（多选）：回滚与发布前检查需要包含哪些安全守卫？", "第 2 題（複選）：回滾與發布前檢查需要包含哪些安全防護？", "Question 2 (Multi): Which pre-flight & rollback safeguards should be included?", "質問 2（複数選択）：リリース前チェックとロールバック保護に何を含めますか？"),
                         "isMultiSelect": true,
                         "options": [
-                            ["id": "q2-snapshot", "text": Self.t("迁移前自动创建 RDS 只读快照", "Take RDS snapshot before migration", "移行前に RDS スナップショットを自動取得")],
-                            ["id": "q2-rollback-sql", "text": Self.t("随发布单附带 DROP INDEX 回滚脚本", "Bundle reversible DROP INDEX rollback SQL", "リリース手順に DROP INDEX ロールバック SQL を同梱")],
-                            ["id": "q2-dryrun", "text": Self.t("先在灰度库回放近 24 小时慢 SQL", "Replay last 24h slow queries on staging", "ステージングで直近 24 時間のスロークエリを再生検証")]
+                            ["id": "q2-snapshot", "text": Self.t("迁移前自动创建 RDS 只读快照", "遷移前自動建立 RDS 唯讀快照", "Take RDS snapshot before migration", "移行前に RDS スナップショットを自動取得")],
+                            ["id": "q2-rollback-sql", "text": Self.t("随发布单附带 DROP INDEX 回滚脚本", "隨發布單附帶 DROP INDEX 回滾腳本", "Bundle reversible DROP INDEX rollback SQL", "リリース手順に DROP INDEX ロールバック SQL を同梱")],
+                            ["id": "q2-dryrun", "text": Self.t("先在灰度库回放近 24 小时慢 SQL", "先在預發布環境重放近 24 小時慢 SQL", "Replay last 24h slow queries on staging", "ステージングで直近 24 時間のスロークエリを再生検証")]
                         ]
                     ],
                     [
-                        "question": Self.t("第 3 题（单选）：历史 status 空值回填批次大小设为多少？", "Question 3 (Single): Backfill batch size for legacy null status rows?", "質問 3（単一選択）：過去の NULL ステータス埋め戻しバッチサイズは？"),
+                        "question": Self.t("第 3 题（单选）：历史 status 空值回填批次大小设为多少？", "第 3 題（單選）：歷史 status 空值回填批次大小設為多少？", "Question 3 (Single): Backfill batch size for legacy null status rows?", "質問 3（単一選択）：過去の NULL ステータス埋め戻しバッチサイズは？"),
                         "isMultiSelect": false,
                         "defaultOptionId": "q3-5k",
                         "options": [
-                            ["id": "q3-5k", "text": Self.t("每批 5,000 行，批间休眠 100ms（平滑 IO）", "5,000 rows/batch with 100ms sleep (smooth I/O)", "5,000 行 / バッチ・100ms 待機（I/O 平準化）")],
-                            ["id": "q3-20k", "text": Self.t("每批 20,000 行，限速主从延迟 < 500ms", "20,000 rows/batch capped at <500ms replica lag", "20,000 行 / バッチ・レプリカ遅延 < 500ms 制御")]
+                            ["id": "q3-5k", "text": Self.t("每批 5,000 行，批间休眠 100ms（平滑 IO）", "每批 5,000 筆，批間休眠 100ms（平滑 I/O）", "5,000 rows/batch with 100ms sleep (smooth I/O)", "5,000 行 / バッチ・100ms 待機（I/O 平準化）")],
+                            ["id": "q3-20k", "text": Self.t("每批 20,000 行，限速主从延迟 < 500ms", "每批 20,000 筆，限速主從延遲 < 500ms", "20,000 rows/batch capped at <500ms replica lag", "20,000 行 / バッチ・レプリカ遅延 < 500ms 制御")]
                         ]
                     ]
                 ]
@@ -1494,11 +1556,11 @@ extension DemoGateway {
         // 8. Data Report: Unread + Attached CSV/MD + Inline Chart PNG + 4-page PDF
         let c04Sales = Conversation(
             id: "demo-0004-sales",
-            title: Self.t("Q3 区域经营分析与汇报 PDF", "Q3 regional revenue report & PDF", "Q3 エリア別売上分析と経営陣向けPDF"),
-            workspaceName: Self.t("数据分析台", "Analytics Hub", "データ分析ハブ"),
+            title: Self.t("Q3 区域经营分析与汇报 PDF", "Q3 區域營運分析與簡報 PDF", "Q3 regional revenue report & PDF", "Q3 エリア別売上分析と経営陣向けPDF"),
+            workspaceName: Self.t("数据分析台", "資料分析中心", "Analytics Hub", "データ分析ハブ"),
             workspaceUri: "file:///Users/demo/Projects/data-analytics",
             status: "CASCADE_RUN_STATUS_IDLE",
-            duration: Self.t("19秒", "19s", "19秒"),
+            duration: Self.t("19秒", "19秒", "19s", "19秒"),
             messages: [
                 Self.userMsg(
                     id: "c04-u0",
@@ -1510,6 +1572,13 @@ extension DemoGateway {
                         - [会议纪要.md](file:///Users/demo/Documents/会议纪要.md) (1.1 KB)
 
                         请基于这两份原始数据，对比 Q1-Q3 华东/华南/华北收入趋势，配一张可视化柱状图，并输出一份可直接给管理层汇报的 4 页 PDF 报告。
+                        """,
+                        """
+                        📎 附件（已上傳至本機，可直接讀取）：
+                        - [銷售資料.csv](file:///Users/demo/Documents/銷售資料.csv) (512 B)
+                        - [會議紀錄.md](file:///Users/demo/Documents/會議紀錄.md) (1.1 KB)
+
+                        請依據這兩份原始資料，比較 Q1-Q3 北部／中部／南部區域營收趨勢，配一張視覺化長條圖，並輸出一份可直接向管理層簡報的 4 頁 PDF 報告。
                         """,
                         """
                         📎 Attachments (uploaded locally):
@@ -1532,7 +1601,7 @@ extension DemoGateway {
                     id: "c04-t1",
                     step: 1,
                     tools: ["read_file", "run_command", "write_file"],
-                    thinking: Self.t("读取两份附件原始数据，汇总三季度区域环比与客单价，调用 Python 脚本渲染趋势图并合成 4 页 PDF 报告。", "Parsing attached CSV and review notes, computing QoQ regional deltas, plotting the bar chart, and exporting a 4-page PDF.", "添付 CSV と議事録を読み込み、エリア別四半期推移を集計して棒グラフと 4 ページ PDF を生成します。"),
+                    thinking: Self.t("读取两份附件原始数据，汇总三季度区域环比与客单价，调用 Python 脚本渲染趋势图并合成 4 页 PDF 报告。", "讀取兩份附件原始資料，彙整第三季區域季增表現與客單價，呼叫 Python 腳本繪製趨勢圖並合成 4 頁 PDF 報告。", "Parsing attached CSV and review notes, computing QoQ regional deltas, plotting the bar chart, and exporting a 4-page PDF.", "添付 CSV と議事録を読み込み、エリア別四半期推移を集計して棒グラフと 4 ページ PDF を生成します。"),
                     thinkingDuration: "5.1s",
                     toolDetails: [
                         ["name": "read_file", "summary": "Documents/sales_q3.csv & meeting_notes.md", "status": "done", "duration": "0.2s", "stepIndex": 1],
@@ -1560,6 +1629,22 @@ extension DemoGateway {
                         - 📄 [三季度销售报告.pdf](file:///Users/demo/Documents/三季度销售报告.pdf)（共 4 页：封面概览 / 核心趋势图表 / 区域拆解 / Q4 行动建议）
                         - 📊 [sales_chart.png](file:///Users/demo/Documents/sales_chart.png)
                         - 📑 [销售数据.csv](file:///Users/demo/Documents/销售数据.csv) · [会议纪要.md](file:///Users/demo/Documents/会议纪要.md)
+                        """,
+                        """
+                        已完成 Q1–Q3 銷售歸因分析並打包 **4 頁高階主管簡報 PDF**（點擊下方檔名或圖表即可全螢幕預覽與分享匯出）：
+
+                        | 區域 | Q1 (萬) | Q2 (萬) | Q3 (萬) | 季增率 |
+                        | --- | ---: | ---: | ---: | ---: |
+                        | 北部區 | 240 | 288 | 356 | **+23.6%** |
+                        | 中部區 | 195 | 224 | 271 | +21.0% |
+                        | 南部區 | 162 | 175 | 209 | +19.4% |
+
+                        ![Q1-Q3 分區銷售成長趨勢圖](file:///Users/demo/Documents/sales_chart.png)
+
+                        ### 輸出成品與原始檔案
+                        - 📄 [第三季銷售報告.pdf](file:///Users/demo/Documents/第三季銷售報告.pdf)（共 4 頁：封面概覽 / 核心趨勢圖表 / 區域拆解 / Q4 行動建議）
+                        - 📊 [sales_chart.png](file:///Users/demo/Documents/sales_chart.png)
+                        - 📑 [銷售資料.csv](file:///Users/demo/Documents/銷售資料.csv) · [會議紀錄.md](file:///Users/demo/Documents/會議紀錄.md)
                         """,
                         """
                         Completed Q1–Q3 revenue attribution and packaged a **4-page executive PDF report** (tap any file or chart below for full-screen Quick Look):
@@ -1596,9 +1681,9 @@ extension DemoGateway {
                     ),
                     artifacts: [
                         [
-                            "uri": Self.t("file:///Users/demo/Documents/三季度销售报告.pdf", "file:///Users/demo/Documents/q3_sales_report.pdf", "file:///Users/demo/Documents/q3_sales_report.pdf"),
-                            "title": Self.t("三季度销售报告.pdf", "q3_sales_report.pdf", "q3_sales_report.pdf"),
-                            "summary": Self.t("2026 Q1-Q3 区域经营分析与 Q4 资源排期报告（4 页 PDF）", "2026 Q1–Q3 regional sales analysis and Q4 action plan (4-page PDF)", "2026 Q1〜Q3 エリア別売上分析および Q4 アクション計画（4 ページ PDF）"),
+                            "uri": Self.t("file:///Users/demo/Documents/三季度销售报告.pdf", "file:///Users/demo/Documents/第三季銷售報告.pdf", "file:///Users/demo/Documents/q3_sales_report.pdf", "file:///Users/demo/Documents/q3_sales_report.pdf"),
+                            "title": Self.t("三季度销售报告.pdf", "第三季銷售報告.pdf", "q3_sales_report.pdf", "q3_sales_report.pdf"),
+                            "summary": Self.t("2026 Q1-Q3 区域经营分析与 Q4 资源排期报告（4 页 PDF）", "2026 Q1-Q3 區域營運分析與 Q4 資源排程報告（4 頁 PDF）", "2026 Q1–Q3 regional sales analysis and Q4 action plan (4-page PDF)", "2026 Q1〜Q3 エリア別売上分析および Q4 アクション計画（4 ページ PDF）"),
                             "userFacing": true
                         ]
                     ],
@@ -1629,24 +1714,24 @@ extension DemoGateway {
         // 9. Authentic Antigravity Implementation Plan + Mermaid + Proceed Approval Card (Multigravity)
         let c05Redesign = Conversation(
             id: "demo-0005-redesign",
-            title: Self.t("边缘网关缓存与 SSR 架构重构", "Edge SSR & canary caching plan", "Edge SSR・カナリアキャッシュ刷新計画"),
+            title: Self.t("边缘网关缓存与 SSR 架构重构", "邊緣閘道快取與 SSR 架構重構", "Edge SSR & canary caching plan", "Edge SSR・カナリアキャッシュ刷新計画"),
             workspaceName: "Multigravity",
             workspaceUri: "file:///Users/demo/Projects/antigravity-mobile",
             status: "CASCADE_RUN_STATUS_IDLE",
-            duration: Self.t("14秒", "14s", "14秒"),
+            duration: Self.t("14秒", "14秒", "14s", "14秒"),
             messages: [
                 Self.userMsg(
                     id: "c05-u0",
                     step: 0,
-                    text: Self.t("/plan 帮我先梳理官网边缘缓存与首页 SSR 改造方案，输出 `implementation_plan.md` 列出基线指标、灰度切流拓扑和回滚门禁，我审完点 Proceed 再动手。", "/plan Draft an `implementation_plan.md` for our Edge SSR & canary caching rollout with real LCP baselines, routing topology, and rollback gates before editing code.", "/plan コード変更の前に、公式サイトの Edge SSR とカナリアキャッシュ導入に向けた `implementation_plan.md`（実測ベースライン・切替構成・ロールバック条件）を作って。レビューして Proceed を押したら実装に入ろう。"),
+                    text: Self.t("/plan 帮我先梳理官网边缘缓存与首页 SSR 改造方案，输出 `implementation_plan.md` 列出基线指标、灰度切流拓扑和回滚门禁，我审完点 Proceed 再动手。", "/plan 幫我先梳理官網邊緣快取與首頁 SSR 改造方案，輸出 `implementation_plan.md` 列出基線指標、金絲雀切流拓樸與回滾門檻，我審完點 Proceed 再動手。", "/plan Draft an `implementation_plan.md` for our Edge SSR & canary caching rollout with real LCP baselines, routing topology, and rollback gates before editing code.", "/plan コード変更の前に、公式サイトの Edge SSR とカナリアキャッシュ導入に向けた `implementation_plan.md`（実測ベースライン・切替構成・ロールバック条件）を作って。レビューして Proceed を押したら実装に入ろう。"),
                     timestamp: isoAgo(minutes: 18),
-                    slashCommands: [["name": "plan", "description": Self.t("先拆解架构、关键路径与风险，确认后再动手改代码", "Plan carefully before executing a task", "実装前に構成・マイルストーン・リスクを整理して合意形成")]]
+                    slashCommands: [["name": "plan", "description": Self.t("先拆解架构、关键路径与风险，确认后再动手改代码", "先拆解架構、關鍵路徑與風險，確認後再動手修改程式碼", "Plan carefully before executing a task", "実装前に構成・マイルストーン・リスクを整理して合意形成")]]
                 ),
                 Self.toolMsg(
                     id: "c05-t1",
                     step: 1,
                     tools: ["read_file", "grep_search", "write_file"],
-                    thinking: Self.t("汇总近 7 天 Cloudflare Web Vitals 基线与当前静态打包产物体积，拆解 Edge Worker 灰度路由、ISR 60s 缓存与 5 秒自动回退方案写入 implementation_plan.md。", "Analyzing 7-day Web Vitals baseline and bundle footprint; structuring Edge Worker canary routing, 60s ISR cache, and 5s auto-rollback inside implementation_plan.md.", "直近 7 日間の Web Vitals ベースラインとバンドル構成を分析し、Edge Worker カナリア配信・60秒 ISR・5秒自動ロールバックを `implementation_plan.md` にまとめます。"),
+                    thinking: Self.t("汇总近 7 天 Cloudflare Web Vitals 基线与当前静态打包产物体积，拆解 Edge Worker 灰度路由、ISR 60s 缓存与 5 秒自动回退方案写入 implementation_plan.md。", "彙整近 7 天 Cloudflare Web Vitals 基線與目前靜態打包檔案大小，拆解 Edge Worker 金絲雀路由、ISR 60s 快取與 5 秒自動回退方案寫入 implementation_plan.md。", "Analyzing 7-day Web Vitals baseline and bundle footprint; structuring Edge Worker canary routing, 60s ISR cache, and 5s auto-rollback inside implementation_plan.md.", "直近 7 日間の Web Vitals ベースラインとバンドル構成を分析し、Edge Worker カナリア配信・60秒 ISR・5秒自動ロールバックを `implementation_plan.md` にまとめます。"),
                     thinkingDuration: "7.8s",
                     toolDetails: [
                         ["name": "read_file", "summary": "web/next.config.ts & worker/edge_router.ts", "status": "done", "duration": "0.3s", "stepIndex": 1],
@@ -1677,6 +1762,25 @@ extension DemoGateway {
                         | 异常回退 | `~8 min` | **`5 s`** |
 
                         请审阅上方计划文档，确认无误后点击下方 **Proceed** 启动分阶段编码与自动化验收。
+                        """,
+                        """
+                        已完成基線稽核並起草執行計畫 [implementation_plan.md](file:///Users/demo/.gemini/antigravity/brain/demo-0005/implementation_plan.md)，核心金絲雀切流拓樸如下：
+
+                        ```mermaid
+                        graph TD
+                            U[訪客流量] --> EDGE[Edge Worker]
+                            EDGE -->|10% 金絲雀| NEW[Next.js 16 SSR]
+                            EDGE -->|90% 基線| OLD[靜態資源包]
+                            NEW -->|LCP 達標| PROMOTE[全量 100%]
+                        ```
+
+                        | 指標 | 基線 P75 | 目標 |
+                        | --- | ---: | ---: |
+                        | 首頁 LCP | `2.64 s` | **`1.20 s`** |
+                        | 核心 JS | `184 KB` | **`95 KB`** |
+                        | 異常回退 | `~8 min` | **`5 s`** |
+
+                        請審閱上方計畫文件，確認無誤後點擊下方 **Proceed** 啟動分階段開發與自動化驗收。
                         """,
                         """
                         Baseline audit complete and implementation plan drafted in [implementation_plan.md](file:///Users/demo/.gemini/antigravity/brain/demo-0005/implementation_plan.md). Core canary routing pipeline:
@@ -1721,7 +1825,7 @@ extension DemoGateway {
                         [
                             "uri": "file:///Users/demo/.gemini/antigravity/brain/demo-0005/implementation_plan.md",
                             "title": "Implementation Plan",
-                            "summary": Self.t("官网 Edge Worker 10%→100% 灰度切流、Next.js 16 流式 SSR + 60s ISR 缓存与 5 秒自动熔断回滚实施方案（含验证计划）。", "Phased Edge Worker 10%→100% canary rollout, Next.js 16 streaming SSR + 60s ISR cache, and 5s automated rollback plan.", "Edge Worker 10%→100% カナリア配信・Next.js 16 ストリーミング SSR + 60秒 ISR キャッシュ・5秒自動ロールバック実装計画。"),
+                            "summary": Self.t("官网 Edge Worker 10%→100% 灰度切流、Next.js 16 流式 SSR + 60s ISR 缓存与 5 秒自动熔断回滚实施方案（含验证计划）。", "官網 Edge Worker 10%→100% 金絲雀切流、Next.js 16 串流 SSR + 60s ISR 快取與 5 秒自動熔斷回滾執行方案（含驗證計畫）。", "Phased Edge Worker 10%→100% canary rollout, Next.js 16 streaming SSR + 60s ISR cache, and 5s automated rollback plan.", "Edge Worker 10%→100% カナリア配信・Next.js 16 ストリーミング SSR + 60秒 ISR キャッシュ・5秒自動ロールバック実装計画。"),
                             "requestFeedback": true,
                             "userFacing": true
                         ]
@@ -1753,16 +1857,16 @@ extension DemoGateway {
         // 10. Receipt OCR with 2 Image Previews & Reconciliation Table
         let c06Invoice = Conversation(
             id: "demo-0006-invoice",
-            title: Self.t("差旅发票 OCR 识别与报销汇总", "Travel receipt OCR & reconciliation", "出張領収書のOCR読取と経費精算"),
-            workspaceName: Self.t("数据分析台", "Analytics Hub", "データ分析ハブ"),
+            title: Self.t("差旅发票 OCR 识别与报销汇总", "差旅發票 OCR 辨識與報帳彙整", "Travel receipt OCR & reconciliation", "出張領収書のOCR読取と経費精算"),
+            workspaceName: Self.t("数据分析台", "資料分析中心", "Analytics Hub", "データ分析ハブ"),
             workspaceUri: "file:///Users/demo/Projects/data-analytics",
             status: "CASCADE_RUN_STATUS_IDLE",
-            duration: Self.t("9秒", "9s", "9秒"),
+            duration: Self.t("9秒", "9秒", "9s", "9秒"),
             messages: [
                 Self.userMsg(
                     id: "c06-u0",
                     step: 0,
-                    text: Self.t("帮我识别这两张出差报销发票图片，提取开票商户、发票号和含税金额，做成报销对账表。", "Extract merchants, receipt numbers, and totals from these two travel receipts into a clean expense table.", "この 2 枚の出張領収書を OCR 読み取りして、店舗名・伝票番号・税込金額を経費精算テーブルにまとめて。"),
+                    text: Self.t("帮我识别这两张出差报销发票图片，提取开票商户、发票号和含税金额，做成报销对账表。", "幫我辨識這兩張出差報帳發票圖片，擷取開立商戶、發票號碼與含稅金額，整理成報帳對帳表。", "Extract merchants, receipt numbers, and totals from these two travel receipts into a clean expense table.", "この 2 枚の出張領収書を OCR 読み取りして、店舗名・伝票番号・税込金額を経費精算テーブルにまとめて。"),
                     imageUrls: [
                         "file:///Users/demo/Documents/invoice_coffee.jpg",
                         "file:///Users/demo/Documents/invoice_taxi.jpg"
@@ -1773,7 +1877,7 @@ extension DemoGateway {
                     id: "c06-t1",
                     step: 1,
                     tools: ["read_file", "call_mcp_tool"],
-                    thinking: Self.t("调用本地 OCR 解析两张票据图片并核验票号、日期与价税合计字段。", "Running OCR extraction across both receipt photos and validating totals.", "2 枚の領収書画像を OCR 解析し、伝票番号と税込合計を突合します。"),
+                    thinking: Self.t("调用本地 OCR 解析两张票据图片并核验票号、日期与价税合计字段。", "呼叫本機 OCR 解析兩張票據圖片並核驗發票號碼、日期與含稅總計欄位。", "Running OCR extraction across both receipt photos and validating totals.", "2 枚の領収書画像を OCR 解析し、伝票番号と税込合計を突合します。"),
                     thinkingDuration: "3.1s",
                     toolDetails: [
                         ["name": "read_file", "summary": "invoice_coffee.jpg & invoice_taxi.jpg", "status": "done", "duration": "0.2s", "stepIndex": 1],
@@ -1795,6 +1899,16 @@ extension DemoGateway {
                         | 2 | 市内交通 / 出租 | 京B·82716 首都机场 → 国贸CBD | `NO.20261108-51904` | **¥116.00** | ✅ 已验真 |
 
                         **合计报销金额：¥274.00**。如需导出报销汇总 CSV，直接回复即可。
+                        """,
+                        """
+                        已完成 **2 張報帳發票** OCR 擷取與驗證（點按上方圖片可雙指縮放檢視原票細節）：
+
+                        | 序號 | 報帳類別 | 開立商戶 / 行程 | 發票號碼 | 含稅金額 | 驗證狀態 |
+                        | :---: | --- | --- | --- | ---: | :---: |
+                        | 1 | 業務交際 / 餐飲 | 星河精品咖啡（台北信義店） | `NO.20261108-88412` | **NT$750** | ✅ 已驗證 |
+                        | 2 | 交通費 / 計程車 | TDE-8271 桃園機場 → 信義區 | `NO.20261108-51904` | **NT$1,350** | ✅ 已驗證 |
+
+                        **合計報帳金額：NT$2,100**。如需匯出報帳彙整 CSV，直接回覆即可。
                         """,
                         """
                         Extracted & verified **2 travel receipts** (tap images above to zoom in):
@@ -1844,23 +1958,23 @@ extension DemoGateway {
         // 11. Pending Workflow Approval Interaction (4-button Workflow Gate)
         let c13WorkflowApproval = Conversation(
             id: "demo-0013-wf-approval",
-            title: Self.t("发布前自动化回归与灰度审批", "Pre-release canary pipeline approval", "リリース前カナリア検証ワークフロー承認"),
-            workspaceName: Self.t("部署脚本", "Deploy Scripts", "デプロイ管理"),
+            title: Self.t("发布前自动化回归与灰度审批", "發布前自動化迴歸與金絲雀審批", "Pre-release canary pipeline approval", "リリース前カナリア検証ワークフロー承認"),
+            workspaceName: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理"),
             workspaceUri: "file:///Users/demo/Projects/deploy-scripts",
             status: "CASCADE_RUN_STATUS_RUNNING",
-            duration: Self.t("等待审批", "Awaiting Approval", "承認待ち"),
+            duration: Self.t("等待审批", "等待審批", "Awaiting Approval", "承認待ち"),
             messages: [
                 Self.userMsg(
                     id: "c13-u0",
                     step: 0,
-                    text: Self.t("跑一下 `canary_rollout.py` 灰度发布流水线：先扫描过期 Redis 会话键，再切 10% 流量并做冒烟验证，正式执行前向我申请审批。", "Run `canary_rollout.py` to scan expired Redis session keys, shift 10% canary traffic, and execute smoke probes — ask for approval before running.", "`canary_rollout.py` のカナリア配信パイプラインを回したい。期限切れ Redis キー確認・10% 切替・スモーク検証の前に実行承認リクエストを送って。"),
+                    text: Self.t("跑一下 `canary_rollout.py` 灰度发布流水线：先扫描过期 Redis 会话键，再切 10% 流量并做冒烟验证，正式执行前向我申请审批。", "跑一下 `canary_rollout.py` 金絲雀發布管線：先掃描過期 Redis 工作階段鍵，再切 10% 流量並做冒煙驗證，正式執行前向我申請審批。", "Run `canary_rollout.py` to scan expired Redis session keys, shift 10% canary traffic, and execute smoke probes — ask for approval before running.", "`canary_rollout.py` のカナリア配信パイプラインを回したい。期限切れ Redis キー確認・10% 切替・スモーク検証の前に実行承認リクエストを送って。"),
                     timestamp: isoAgo(minutes: 8)
                 ),
                 Self.toolMsg(
                     id: "c13-t1",
                     step: 1,
                     tools: ["read_file", "run_command"],
-                    thinking: Self.t("读取 deploy/canary_rollout.py 验证并发上限与只读 preflight，并封装为 run_workflow 审批请求等待用户放行。", "Inspecting deploy/canary_rollout.py concurrency bounds and staging dry-run output before requesting run_workflow approval.", "`deploy/canary_rollout.py` の並列制限とドライラン結果を確認し、`run_workflow` の実行承認を申請します。"),
+                    thinking: Self.t("读取 deploy/canary_rollout.py 验证并发上限与只读 preflight，并封装为 run_workflow 审批请求等待用户放行。", "讀取 deploy/canary_rollout.py 驗證並行上限與唯讀 preflight，並封裝為 run_workflow 審批請求等待使用者核准。", "Inspecting deploy/canary_rollout.py concurrency bounds and staging dry-run output before requesting run_workflow approval.", "`deploy/canary_rollout.py` の並列制限とドライラン結果を確認し、`run_workflow` の実行承認を申請します。"),
                     thinkingDuration: "4.5s",
                     toolDetails: [
                         ["name": "read_file", "summary": "deploy/canary_rollout.py (L1-L46)", "status": "done", "duration": "0.2s", "stepIndex": 1],
@@ -1872,7 +1986,7 @@ extension DemoGateway {
                     step: 2,
                     model: "claude-opus-5-5-high",
                     modelName: "Claude Opus 5.5 (High)",
-                    text: Self.t("预检查完成：命中 `v1:session:tmp:*` 过期键 14,200 条，随后将执行 10% 灰度放量与 18 项冒烟断言。请在下方审批卡片中确认是否运行该工作流。", "Preflight complete: 14,200 expired `v1:session:tmp:*` keys matched, followed by 10% canary shift and 18 smoke checks. Approve or deny the workflow below.", "事前チェック完了：`v1:session:tmp:*` 配下の期限切れキー 14,200 件を確認後、10% カナリア配信と 18 項目のスモーク検証を実行します。下の承認カードから許可または拒否を選択してください。"),
+                    text: Self.t("预检查完成：命中 `v1:session:tmp:*` 过期键 14,200 条，随后将执行 10% 灰度放量与 18 项冒烟断言。请在下方审批卡片中确认是否运行该工作流。", "預先檢查完成：命中 `v1:session:tmp:*` 過期鍵 14,200 筆，接著將執行 10% 金絲雀切流與 18 項冒煙斷言。請在下方審批卡片中確認是否執行該工作流程。", "Preflight complete: 14,200 expired `v1:session:tmp:*` keys matched, followed by 10% canary shift and 18 smoke checks. Approve or deny the workflow below.", "事前チェック完了：`v1:session:tmp:*` 配下の期限切れキー 14,200 件を確認後、10% カナリア配信と 18 項目のスモーク検証を実行します。下の承認カードから許可または拒否を選択してください。"),
                     timestamp: isoAgo(minutes: 6)
                 )
             ],
@@ -1880,11 +1994,11 @@ extension DemoGateway {
                 "type": "workflow_approval",
                 "trajectoryId": "demo-0013-wf-approval",
                 "stepIndex": 2,
-                "title": Self.t("高危环境变更 · 请求执行工作流", "Production Change · Workflow Approval", "本番環境変更 · ワークフロー実行承認"),
-                "description": Self.t("将清理过期会话缓存前缀、切 10% 灰度流量并触发网关热重载。", "Cleans expired Redis session prefixes, shifts 10% canary traffic, and hot-reloads gateway.", "期限切れ Redis キャッシュを削除し、10% カナリア配信と本番ゲートウェイのホットリロードを実行します。"),
+                "title": Self.t("高危环境变更 · 请求执行工作流", "高風險環境變更 · 請求執行工作流程", "Production Change · Workflow Approval", "本番環境変更 · ワークフロー実行承認"),
+                "description": Self.t("将清理过期会话缓存前缀、切 10% 灰度流量并触发网关热重载。", "將清理過期工作階段快取前綴、切換 10% 金絲雀流量並觸發閘道熱重載。", "Cleans expired Redis session prefixes, shifts 10% canary traffic, and hot-reloads gateway.", "期限切れ Redis キャッシュを削除し、10% カナリア配信と本番ゲートウェイのホットリロードを実行します。"),
                 "commandLine": "python3 deploy/canary_rollout.py --traffic 10% --reload-gateway",
                 "workflowApproval": [
-                    "description": Self.t("生产网关灰度放量与缓存清理 · 预计影响 14,200 个过期键，活跃 SSE 连接零中断。", "Canary Rollout & Cache Cleanup · Affects 14,200 expired TTL keys; active SSE streams stay connected.", "本番カナリア配信＆キャッシュ掃除 · 対象 14,200 キー、稼働中 SSE 接続は維持されます。"),
+                    "description": Self.t("生产网关灰度放量与缓存清理 · 预计影响 14,200 个过期键，活跃 SSE 连接零中断。", "正式閘道金絲雀導流與快取清理 · 預計影響 14,200 個過期鍵，活躍 SSE 連線零中斷。", "Canary Rollout & Cache Cleanup · Affects 14,200 expired TTL keys; active SSE streams stay connected.", "本番カナリア配信＆キャッシュ掃除 · 対象 14,200 キー、稼働中 SSE 接続は維持されます。"),
                     "scriptPath": "deploy/canary_rollout.py",
                     "script": """
                     #!/usr/bin/env python3
@@ -1896,15 +2010,15 @@ extension DemoGateway {
                         run_command("bash scripts/prod_cleanup.sh --prefix 'v1:session:tmp:*' --reload-gateway")
                     """,
                     "estimatedPhases": [
-                        Self.t("Preflight 扫描 (14,200 keys)", "Preflight Scan (14,200 keys)", "事前スキャン (14,200 keys)"),
-                        Self.t("清理缓存并灰度切流", "Clean Cache & Canary Shift", "掃除＆カナリア切替")
+                        Self.t("Preflight 扫描 (14,200 keys)", "Preflight 掃描 (14,200 keys)", "Preflight Scan (14,200 keys)", "事前スキャン (14,200 keys)"),
+                        Self.t("清理缓存并灰度切流", "清理快取並金絲雀切流", "Clean Cache & Canary Shift", "掃除＆カナリア切替")
                     ],
                     "maxConcurrency": 2
                 ],
                 "options": [
-                    ["id": "1", "text": Self.t("允许本次执行", "Allow Once", "今回のみ許可")],
-                    ["id": "2", "text": Self.t("始终信任本工作流", "Always Trust Workflow", "このワークフローを常に許可")],
-                    ["id": "5", "text": Self.t("拒绝并中止", "Deny & Abort", "実行を拒否"), "isDeny": true]
+                    ["id": "1", "text": Self.t("允许本次执行", "允許本次執行", "Allow Once", "今回のみ許可")],
+                    ["id": "2", "text": Self.t("始终信任本工作流", "一律信任此工作流程", "Always Trust Workflow", "このワークフローを常に許可")],
+                    ["id": "5", "text": Self.t("拒绝并中止", "拒絕並中止", "Deny & Abort", "実行を拒否"), "isDeny": true]
                 ]
             ],
             canProceed: false,
@@ -1929,10 +2043,10 @@ extension DemoGateway {
 
         // 12. Running Background Tasks + Daemon Logs + Native Desktop-Parity Step Plan & Live Focus Timer
         let c14PlanItems: [[String: Any]] = [
-            ["key": "hmr", "title": Self.t("启动 Vite 5173 热更新守护进程", "Start Vite 5173 HMR dev daemon", "Vite 5173 HMR 常駐サーバーを起動"), "status": "done"],
-            ["key": "bind", "title": Self.t("验证局域网绑定与端口健康探针", "Verify LAN bind & port health probe", "LAN バインドとポート疎通を検証"), "status": "done"],
-            ["key": "race", "title": Self.t("执行 Go -race 并发竞态回归测试", "Run Go -race concurrency test suite", "Go -race 並行レース回帰テストを実行"), "status": "in_progress"],
-            ["key": "report", "title": Self.t("汇总测试报告并推送移动端提醒", "Summarize results & send mobile alert", "検証結果を集計しモバイル通知を送信"), "status": "pending"]
+            ["key": "hmr", "title": Self.t("启动 Vite 5173 热更新守护进程", "啟動 Vite 5173 熱重載常駐程式", "Start Vite 5173 HMR dev daemon", "Vite 5173 HMR 常駐サーバーを起動"), "status": "done"],
+            ["key": "bind", "title": Self.t("验证局域网绑定与端口健康探针", "驗證區域網路繫結與連接埠健康探針", "Verify LAN bind & port health probe", "LAN バインドとポート疎通を検証"), "status": "done"],
+            ["key": "race", "title": Self.t("执行 Go -race 并发竞态回归测试", "執行 Go -race 並行競態迴歸測試", "Run Go -race concurrency test suite", "Go -race 並行レース回帰テストを実行"), "status": "in_progress"],
+            ["key": "report", "title": Self.t("汇总测试报告并推送移动端提醒", "彙整測試報告並推播行動端提醒", "Summarize results & send mobile alert", "検証結果を集計しモバイル通知を送信"), "status": "pending"]
         ]
         let c14ActivePlan: [String: Any] = [
             "anchorStepIndex": 1,
@@ -1944,21 +2058,22 @@ extension DemoGateway {
         ]
         let c14FocusText = Self.t(
             "正在运行 ./internal/cockpit/... Go 竞态回归测试",
+            "正在執行 ./internal/cockpit/... Go 競態迴歸測試",
             "Running Go -race concurrency suite on ./internal/cockpit/...",
             "./internal/cockpit/... の Go -race 並行テストを実行中"
         )
         let c14Running = Conversation(
             id: "demo-0014-running",
-            title: Self.t("本地 HMR 守护进程与竞态测试", "Local HMR dev server & race suite", "ローカルHMR常駐サーバーとレース検証"),
-            workspaceName: Self.t("部署脚本", "Deploy Scripts", "デプロイ管理"),
+            title: Self.t("本地 HMR 守护进程与竞态测试", "本機 HMR 常駐程式與競態測試", "Local HMR dev server & race suite", "ローカルHMR常駐サーバーとレース検証"),
+            workspaceName: Self.t("部署脚本", "部署腳本", "Deploy Scripts", "デプロイ管理"),
             workspaceUri: "file:///Users/demo/Projects/deploy-scripts",
             status: "CASCADE_RUN_STATUS_RUNNING",
-            duration: Self.t("运行中", "Running", "実行中"),
+            duration: Self.t("运行中", "執行中", "Running", "実行中"),
             messages: [
                 Self.userMsg(
                     id: "c14-u0",
                     step: 0,
-                    text: Self.t("把 Vite 热更新守护进程和 Go `-race` 并发回归测试同时跑起来，我在外面随时看步骤进度和实时日志，不需要的话直接手机停掉。", "Start the Vite HMR dev server daemon and the Go `-race` test suite so I can track step progress, tail logs, and stop tasks individually from mobile.", "Vite の HMR 常駐サーバーと Go の `-race` 並行回帰テストを同時に走らせて。外出先からステップ進捗とライブログ確認・個別停止ができるようにしたい。"),
+                    text: Self.t("把 Vite 热更新守护进程和 Go `-race` 并发回归测试同时跑起来，我在外面随时看步骤进度和实时日志，不需要的话直接手机停掉。", "把 Vite 熱重載常駐程式與 Go `-race` 並行迴歸測試同時啟動，我在外面隨時看步驟進度與即時日誌，不需要的話直接從手機停掉。", "Start the Vite HMR dev server daemon and the Go `-race` test suite so I can track step progress, tail logs, and stop tasks individually from mobile.", "Vite の HMR 常駐サーバーと Go の `-race` 並行回帰テストを同時に走らせて。外出先からステップ進捗とライブログ確認・個別停止ができるようにしたい。"),
                     timestamp: isoAgo(minutes: 4)
                 ),
                 Self.stepPlanMsg(
@@ -1970,7 +2085,7 @@ extension DemoGateway {
                     id: "c14-t2",
                     step: 2,
                     tools: ["run_command", "manage_task"],
-                    thinking: Self.t("以 IsDaemon=true 拉起 Vite 5173 开发服务并确认端口就绪，现正持续监听 ./internal/cockpit/... 的 Go -race 并发测试输出。", "Started Vite HMR daemon on port 5173 and verified readiness; now streaming ./internal/cockpit/... Go -race test output.", "Vite HMR デーモンをポート 5173 で起動して疎通確認済み。現在 `./internal/cockpit/...` の Go -race テスト出力を監視中です。"),
+                    thinking: Self.t("以 IsDaemon=true 拉起 Vite 5173 开发服务并确认端口就绪，现正持续监听 ./internal/cockpit/... 的 Go -race 并发测试输出。", "以 IsDaemon=true 啟動 Vite 5173 開發伺服器並確認連接埠就緒，目前持續監聽 ./internal/cockpit/... 的 Go -race 並行測試輸出。", "Started Vite HMR daemon on port 5173 and verified readiness; now streaming ./internal/cockpit/... Go -race test output.", "Vite HMR デーモンをポート 5173 で起動して疎通確認済み。現在 `./internal/cockpit/...` の Go -race テスト出力を監視中です。"),
                     thinkingDuration: "2.3s",
                     toolDetails: [
                         ["name": "run_command", "summary": "npm run dev -- --host 0.0.0.0 --port 5173 (daemon)", "status": "done", "duration": "1.8s", "stepIndex": 1],
@@ -1989,7 +2104,7 @@ extension DemoGateway {
                     "stepIndex": 1,
                     "commandLine": "npm run dev -- --host 0.0.0.0 --port 5173",
                     "toolName": "run_command",
-                    "toolSummary": Self.t("Web 控制台 HMR 守护进程", "Web Console HMR Daemon", "Web コンソール HMR デーモン"),
+                    "toolSummary": Self.t("Web 控制台 HMR 守护进程", "Web 控制台 HMR 常駐程式", "Web Console HMR Daemon", "Web コンソール HMR デーモン"),
                     "toolAction": "running",
                     "startedAt": isoAgo(minutes: 6),
                     "isDaemon": true
@@ -1999,7 +2114,7 @@ extension DemoGateway {
                     "stepIndex": 2,
                     "commandLine": "go test -race -count=1 ./internal/cockpit/...",
                     "toolName": "run_command",
-                    "toolSummary": Self.t("Go 并发竞态测试", "Go Race-Detector Suite", "Go 並行レース検出テスト"),
+                    "toolSummary": Self.t("Go 并发竞态测试", "Go 並行競態測試", "Go Race-Detector Suite", "Go 並行レース検出テスト"),
                     "toolAction": "running",
                     "startedAt": isoAgo(minutes: 0.8),
                     "isDaemon": false
@@ -2028,29 +2143,29 @@ extension DemoGateway {
         // 13. Context Overflow + /compact rescue
         let c15Overflow = Conversation(
             id: "demo-0015-overflow",
-            title: Self.t("反欺诈规则全量日志字段对比", "Fraud rule schema drift audit", "不正検知ルール全量ログ差分監査"),
-            workspaceName: Self.t("风控引擎", "Risk Engine", "リスクエンジン"),
+            title: Self.t("反欺诈规则全量日志字段对比", "反詐欺規則全量日誌欄位對比", "Fraud rule schema drift audit", "不正検知ルール全量ログ差分監査"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_ERROR",
-            duration: Self.t("上下文已满", "Context Full", "コンテキスト満杯"),
+            duration: Self.t("上下文已满", "上下文已滿", "Context Full", "コンテキスト満杯"),
             messages: [
                 Self.userMsg(
                     id: "c15-u0",
                     step: 0,
-                    text: Self.t("把 `internal/rules/` 目录下 42 个反欺诈规则脚本和最近一周的压测 JSONL 全量读进来对比字段差异。", "Load all 42 fraud-rule scripts in `internal/rules/` alongside last week's load-test JSONL logs and compare schema drift.", "`internal/rules/` 配下の不正検知ルール 42 本と先週の負荷テスト JSONL ログを全量読み込んでスキーマ差分を比較して。"),
+                    text: Self.t("把 `internal/rules/` 目录下 42 个反欺诈规则脚本和最近一周的压测 JSONL 全量读进来对比字段差异。", "把 `internal/rules/` 目錄下 42 個反詐欺規則腳本與最近一週的壓測 JSONL 全量讀進來比對欄位差異。", "Load all 42 fraud-rule scripts in `internal/rules/` alongside last week's load-test JSONL logs and compare schema drift.", "`internal/rules/` 配下の不正検知ルール 42 本と先週の負荷テスト JSONL ログを全量読み込んでスキーマ差分を比較して。"),
                     timestamp: isoAgo(minutes: 130)
                 ),
                 Self.toolMsg(
                     id: "c15-t1",
                     step: 1,
                     tools: ["find_by_name", "read_file", "run_command"],
-                    thinking: Self.t("批量读取 42 份规则文件与 7 天 JSONL 采样日志，当前上下文 token 接近窗口上限。", "Loading 42 rule files and 7-day JSONL benchmark dumps; context utilization approaching hard ceiling.", "42 本のルール定義と 7 日分の JSONL ログを読み込んだ結果、コンテキスト上限に近づいています。"),
+                    thinking: Self.t("批量读取 42 份规则文件与 7 天 JSONL 采样日志，当前上下文 token 接近窗口上限。", "批次讀取 42 份規則檔案與 7 天 JSONL 採樣日誌，目前上下文 token 接近視窗上限。", "Loading 42 rule files and 7-day JSONL benchmark dumps; context utilization approaching hard ceiling.", "42 本のルール定義と 7 日分の JSONL ログを読み込んだ結果、コンテキスト上限に近づいています。"),
                     thinkingDuration: "6.2s"
                 ),
                 Self.errorMsg(
                     id: "c15-e2",
                     step: 2,
-                    text: Self.t("当前上下文已占用 **96.2% (192,400 / 200,000 tokens)**，触发 `context_overflow` 保护。建议发送 **`/compact`** 压缩早期工具调用日志，即可立刻释放约 70% 上下文继续分析。", "Context usage reached **96.2% (192,400 / 200,000 tokens)** (`context_overflow`). Send **`/compact`** below to compress verbose tool output and reclaim ~70% context immediately.", "コンテキスト使用率が **96.2%（192,400 / 200,000 tokens）** に達し `context_overflow` 保護が発動しました。下で **`/compact`** を送信すると冗長なツール出力を圧縮し、約 70% の枠を即座に解放して続行できます。"),
+                    text: Self.t("当前上下文已占用 **96.2% (192,400 / 200,000 tokens)**，触发 `context_overflow` 保护。建议发送 **`/compact`** 压缩早期工具调用日志，即可立刻释放约 70% 上下文继续分析。", "目前上下文已佔用 **96.2% (192,400 / 200,000 tokens)**，觸發 `context_overflow` 保護。建議傳送 **`/compact`** 壓縮早期工具呼叫日誌，即可立即釋放約 70% 上下文繼續分析。", "Context usage reached **96.2% (192,400 / 200,000 tokens)** (`context_overflow`). Send **`/compact`** below to compress verbose tool output and reclaim ~70% context immediately.", "コンテキスト使用率が **96.2%（192,400 / 200,000 tokens）** に達し `context_overflow` 保護が発動しました。下で **`/compact`** を送信すると冗長なツール出力を圧縮し、約 70% の枠を即座に解放して続行できます。"),
                     attempts: 1,
                     max: 1,
                     errorKind: "context_overflow",
@@ -2081,23 +2196,23 @@ extension DemoGateway {
         // 14. Code Blocks (diff / SQL / bash) + Pre-populated Local Draft
         let c07Python = Conversation(
             id: "demo-0007-python",
-            title: Self.t("交易流水特征管道向量化提速", "Vectorize 2M-row feature pipeline", "取引ログ200万件の特徴量パイプライン高速化"),
-            workspaceName: Self.t("风控引擎", "Risk Engine", "リスクエンジン"),
+            title: Self.t("交易流水特征管道向量化提速", "交易明細特徵管線向量化加速", "Vectorize 2M-row feature pipeline", "取引ログ200万件の特徴量パイプライン高速化"),
+            workspaceName: Self.t("风控引擎", "風控引擎", "Risk Engine", "リスクエンジン"),
             workspaceUri: "file:///Users/demo/Projects/risk-engine",
             status: "CASCADE_RUN_STATUS_IDLE",
-            duration: Self.t("11秒", "11s", "11秒"),
+            duration: Self.t("11秒", "11秒", "11s", "11秒"),
             messages: [
                 Self.userMsg(
                     id: "c07-u0",
                     step: 0,
-                    text: Self.t("我们的特征清洗脚本跑 200 万条流水要 18 分钟，帮我用批量 SQL 聚合 + NumPy 向量化改写一下。", "Our feature-prep script takes 18 minutes for 2M ledger rows. Rewrite it with set-based SQL + vectorized NumPy.", "200 万件の取引ログを処理する特徴量スクリプトが 18 分かかってます。SQL ウィンドウ集計＋NumPy ベクトル化で書き直して。"),
+                    text: Self.t("我们的特征清洗脚本跑 200 万条流水要 18 分钟，帮我用批量 SQL 聚合 + NumPy 向量化改写一下。", "我們的特徵清理腳本跑 200 萬筆交易明細要 18 分鐘，幫我用批次 SQL 聚合 + NumPy 向量化改寫一下。", "Our feature-prep script takes 18 minutes for 2M ledger rows. Rewrite it with set-based SQL + vectorized NumPy.", "200 万件の取引ログを処理する特徴量スクリプトが 18 分かかってます。SQL ウィンドウ集計＋NumPy ベクトル化で書き直して。"),
                     timestamp: isoAgo(minutes: 165)
                 ),
                 Self.toolMsg(
                     id: "c07-t1",
                     step: 1,
                     tools: ["read_file", "run_command", "edit_file"],
-                    thinking: Self.t("先跑 cProfile 确认 94% 耗时卡在逐行查库，改为单条窗口 SQL 下推加 NumPy 向量化衰减计算。", "Profiling confirms 94% wall time in row-by-row DB fetches; rewriting into window SQL + vectorized NumPy.", "cProfile で 94% が行単位 DB クエリと判明。ウィンドウ SQL 集約＋NumPy ベクトル化へ書き換えます。"),
+                    thinking: Self.t("先跑 cProfile 确认 94% 耗时卡在逐行查库，改为单条窗口 SQL 下推加 NumPy 向量化衰减计算。", "先跑 cProfile 確認 94% 耗時卡在逐筆查詢資料庫，改為單一視窗 SQL 下推加上 NumPy 向量化衰減計算。", "Profiling confirms 94% wall time in row-by-row DB fetches; rewriting into window SQL + vectorized NumPy.", "cProfile で 94% が行単位 DB クエリと判明。ウィンドウ SQL 集約＋NumPy ベクトル化へ書き換えます。"),
                     thinkingDuration: "4.3s",
                     toolDetails: [
                         ["name": "read_file", "summary": "pipelines/feature_prep.py (L1-L148)", "status": "done", "duration": "0.1s", "stepIndex": 1],
@@ -2115,6 +2230,28 @@ extension DemoGateway {
 
                         ```sql
                         -- 1. 下推到数据库做窗口预聚合
+                        SELECT user_id,
+                               COUNT(*) FILTER (WHERE amount > 5000) AS high_amt_cnt,
+                               AVG(amount) OVER (PARTITION BY user_id ORDER BY ts ROWS BETWEEN 20 PRECEDING AND CURRENT ROW) AS rolling_avg
+                        FROM txn_ledger
+                        WHERE ts >= NOW() - INTERVAL '30 days';
+                        ```
+
+                        ```diff
+                        - for row in rows:
+                        -     score += slow_python_decay(row.amount, row.days)
+                        + scores = np.exp(-0.08 * days_arr) * np.log1p(amounts_arr)
+                        ```
+
+                        ```bash
+                        pytest tests/test_feature_vectorized.py -v --benchmark-min-rounds=5
+                        ```
+                        """,
+                        """
+                        已定位瓶頸在於逐筆 Python `for` 迴圈查詢資料庫（200 萬次往返），改造後，端對端耗時由 **18 分鐘降至 42 秒**：
+
+                        ```sql
+                        -- 1. 下推至資料庫進行視窗預聚合
                         SELECT user_id,
                                COUNT(*) FILTER (WHERE amount > 5000) AS high_amt_cnt,
                                AVG(amount) OVER (PARTITION BY user_id ORDER BY ts ROWS BETWEEN 20 PRECEDING AND CURRENT ROW) AS rolling_avg
@@ -2204,16 +2341,16 @@ extension DemoGateway {
         // 15. Rich Rendering Showcase: Unread + Jupyter Notebook + LaTeX + Table (Pure Chat)
         let c16Notebook = Conversation(
             id: "demo-0016-notebook",
-            title: Self.t("多资产凯利仓位推导与回测脚本", "Multi-asset Kelly sizing & notebook", "マルチアセット・ケリー配分とノートブック"),
+            title: Self.t("多资产凯利仓位推导与回测脚本", "多資產凱利倉位推導與回測腳本", "Multi-asset Kelly sizing & notebook", "マルチアセット・ケリー配分とノートブック"),
             workspaceName: "Chat",
             workspaceUri: "",
             status: "CASCADE_RUN_STATUS_IDLE",
-            duration: Self.t("12秒", "12s", "12秒"),
+            duration: Self.t("12秒", "12秒", "12s", "12秒"),
             messages: [
                 Self.userMsg(
                     id: "c16-u0",
                     step: 0,
-                    text: Self.t("帮我推导一下带交易成本的凯利公式（Kelly Criterion）多资产扩展形式，并整理成一份可直接打开预览的 Jupyter Notebook。", "Derive the multi-asset Kelly Criterion with transaction costs and package it into a previewable Jupyter Notebook.", "取引コスト込みのマルチアセット版ケリー基準（Kelly Criterion）を導出して、そのままプレビューできる Jupyter Notebook にまとめて。"),
+                    text: Self.t("帮我推导一下带交易成本的凯利公式（Kelly Criterion）多资产扩展形式，并整理成一份可直接打开预览的 Jupyter Notebook。", "幫我推導一下含交易成本的凱利公式（Kelly Criterion）多資產擴展形式，並整理成一份可直接開啟預覽的 Jupyter Notebook。", "Derive the multi-asset Kelly Criterion with transaction costs and package it into a previewable Jupyter Notebook.", "取引コスト込みのマルチアセット版ケリー基準（Kelly Criterion）を導出して、そのままプレビューできる Jupyter Notebook にまとめて。"),
                     timestamp: isoAgo(minutes: 210)
                 ),
                 Self.agentMsg(
@@ -2242,6 +2379,28 @@ extension DemoGateway {
                         | Quarter Kelly | 11.2% | -7.4% | $\\gamma = 0.25$ |
 
                         完整分 Cell 回测脚本已写入：
+                        📓 [analytics.ipynb](file:///Users/demo/Documents/analytics.ipynb)
+                        """,
+                        """
+                        在存在滑價與單邊手續費率 $c$ 時，單資產最佳槓桿率 $f^*$ 滿足期望對數報酬最大化：
+
+                        $$
+                        f^* = \\frac{\\mu - r_f - c \\cdot \\tau}{\\sigma^2}
+                        $$
+
+                        拓展到共變異數矩陣為 $\\Sigma$ 的多資產組合，向量解為：
+
+                        $$
+                        \\mathbf{f}^* = \\gamma \\cdot \\Sigma^{-1}(\\boldsymbol{\\mu} - r_f \\mathbf{1} - \\mathbf{c})
+                        $$
+
+                        | 參數檔位 | 年化期望報酬 | 最大回撤估計 | 建議係數 |
+                        | --- | ---: | ---: | :---: |
+                        | Full Kelly | 24.8% | -34.2% | $\\gamma = 1.0$ |
+                        | Half Kelly（推薦） | 18.6% | -15.9% | $\\gamma = 0.5$ |
+                        | Quarter Kelly | 11.2% | -7.4% | $\\gamma = 0.25$ |
+
+                        完整分 Cell 回測腳本已寫入：
                         📓 [analytics.ipynb](file:///Users/demo/Documents/analytics.ipynb)
                         """,
                         """
@@ -2293,7 +2452,7 @@ extension DemoGateway {
                         [
                             "uri": "file:///Users/demo/Documents/analytics.ipynb",
                             "title": "analytics.ipynb",
-                            "summary": Self.t("多资产凯利公式分档回测 Jupyter Notebook", "Fractional Kelly multi-asset simulation notebook", "マルチアセット・ケリー配分シミュレーション Notebook"),
+                            "summary": Self.t("多资产凯利公式分档回测 Jupyter Notebook", "多資產凱利公式分檔回測 Jupyter Notebook", "Fractional Kelly multi-asset simulation notebook", "マルチアセット・ケリー配分シミュレーション Notebook"),
                             "userFacing": true
                         ]
                     ],
@@ -2324,23 +2483,23 @@ extension DemoGateway {
         // 16. CSS Safe-Area Bug Fix + Code Diff (Multigravity)
         let c08LoginStyle = Conversation(
             id: "demo-0008-login-style",
-            title: Self.t("修复 Web 登录页安全区与暗黑对比度", "Fix mobile safe-area & dark CSS", "Webログイン画面のSafe-Area・ダークCSS修正"),
+            title: Self.t("修复 Web 登录页安全区与暗黑对比度", "修復 Web 登入頁安全區與深色對比度", "Fix mobile safe-area & dark CSS", "Webログイン画面のSafe-Area・ダークCSS修正"),
             workspaceName: "Multigravity",
             workspaceUri: "file:///Users/demo/Projects/antigravity-mobile",
             status: "CASCADE_RUN_STATUS_IDLE",
-            duration: Self.t("6秒", "6s", "6秒"),
+            duration: Self.t("6秒", "6秒", "6s", "6秒"),
             messages: [
                 Self.userMsg(
                     id: "c08-u0",
                     step: 0,
-                    text: Self.t("iPhone 刘海屏 / 灵动岛机型打开 Web 登录页时，底部提交按钮被安全区遮挡，深色模式下输入框边框也太淡，帮忙修一下。", "On Dynamic Island iPhones, the web login CTA overlaps the home indicator and input borders fade out in Dark Mode.", "Dynamic Island 搭載の iPhone で Web ログイン画面を開くと、下部の送信ボタンがホームバーと重なり、ダークモードでは入力枠の線も薄すぎるので直して。"),
+                    text: Self.t("iPhone 刘海屏 / 灵动岛机型打开 Web 登录页时，底部提交按钮被安全区遮挡，深色模式下输入框边框也太淡，帮忙修一下。", "iPhone 瀏海螢幕 / 動態島機型開啟 Web 登入頁時，底部提交按鈕被安全區遮擋，深色模式下輸入框邊框也太淡，幫忙修一下。", "On Dynamic Island iPhones, the web login CTA overlaps the home indicator and input borders fade out in Dark Mode.", "Dynamic Island 搭載の iPhone で Web ログイン画面を開くと、下部の送信ボタンがホームバーと重なり、ダークモードでは入力枠の線も薄すぎるので直して。"),
                     timestamp: isoAgo(minutes: 280)
                 ),
                 Self.toolMsg(
                     id: "c08-t1",
                     step: 1,
                     tools: ["read_file", "edit_file"],
-                    thinking: Self.t("检查 web/src/styles/login.css 的视口高度与暗黑配色 token，替换为 100dvh 与 safe-area-inset-bottom。", "Inspecting login.css viewport height and dark-mode border contrast; switching to 100dvh and safe-area-inset-bottom.", "`login.css` のビューポート高とダークモード枠線を確認し、`100dvh` と `safe-area-inset-bottom` に修正します。"),
+                    thinking: Self.t("检查 web/src/styles/login.css 的视口高度与暗黑配色 token，替换为 100dvh 与 safe-area-inset-bottom。", "檢查 web/src/styles/login.css 的視埠高度與深色配色 token，替換為 100dvh 與 safe-area-inset-bottom。", "Inspecting login.css viewport height and dark-mode border contrast; switching to 100dvh and safe-area-inset-bottom.", "`login.css` のビューポート高とダークモード枠線を確認し、`100dvh` と `safe-area-inset-bottom` に修正します。"),
                     thinkingDuration: "1.9s",
                     toolDetails: [
                         ["name": "read_file", "summary": "web/src/styles/login.css (L1-L92)", "status": "done", "duration": "0.1s", "stepIndex": 1],
@@ -2358,6 +2517,12 @@ extension DemoGateway {
 
                         - **安全区适配**：底部操作栏改为 `padding-bottom: calc(20px + env(safe-area-inset-bottom))`，并开启 `100dvh` 视口高度避免软键盘顶起错位。
                         - **深色模式对比度**：增加 `@media (prefers-color-scheme: dark)` 输入框边框 `rgba(255, 255, 255, 0.22)`，聚焦态使用品牌蓝高光环。
+                        """,
+                        """
+                        已修復 `web/src/styles/login.css` 兩處樣式相容性問題：
+
+                        - **安全區版面調整**：底部操作列改為 `padding-bottom: calc(20px + env(safe-area-inset-bottom))`，並啟用 `100dvh` 視埠高度避免虛擬鍵盤頂起錯位。
+                        - **深色模式對比度**：新增 `@media (prefers-color-scheme: dark)` 輸入框邊框 `rgba(255, 255, 255, 0.22)`，聚焦態採用品牌藍高光環。
                         """,
                         """
                         Updated `web/src/styles/login.css` to fix both issues:
@@ -2414,16 +2579,16 @@ extension DemoGateway {
         // 17. Pure Chat: Weekend Travel Itinerary
         let c09Chat = Conversation(
             id: "demo-0009-chat",
-            title: Self.t("杭州西湖三日慢游行程", "3-day Lake Tahoe & Napa itinerary", "京都・宇治 2泊3日のんびり家族旅行プラン"),
+            title: Self.t("杭州西湖三日慢游行程", "日月潭與鹿谷茶鄉三日慢旅", "3-day Lake Tahoe & Napa itinerary", "京都・宇治 2泊3日のんびり家族旅行プラン"),
             workspaceName: "Chat",
             workspaceUri: "",
             status: "CASCADE_RUN_STATUS_IDLE",
-            duration: Self.t("4秒", "4s", "4秒"),
+            duration: Self.t("4秒", "4秒", "4s", "4秒"),
             messages: [
                 Self.userMsg(
                     id: "c09-u0",
                     step: 0,
-                    text: Self.t("下周末带爸妈去杭州玩三天两晚，不想太赶，想吃点地道的杭帮菜、逛逛西湖与茶园，帮我排一份舒适行程。", "Plan a relaxed 3-day weekend trip with parents around Lake Tahoe & Napa: easy scenic walks, local dining, and tea/vineyard stops without rushing.", "来週末に両親と京都へ 2 泊 3 日で行きます。歩き疲れすぎないペースで、京料理や静かなお寺、宇治茶を楽しめるゆったりプランを組んで。"),
+                    text: Self.t("下周末带爸妈去杭州玩三天两晚，不想太赶，想吃点地道的杭帮菜、逛逛西湖与茶园，帮我排一份舒适行程。", "下週末帶爸媽去南投日月潭玩三天兩夜，不想太趕，想吃在地料理、沿著湖畔散步再逛茶園，幫我排一份舒適行程。", "Plan a relaxed 3-day weekend trip with parents around Lake Tahoe & Napa: easy scenic walks, local dining, and tea/vineyard stops without rushing.", "来週末に両親と京都へ 2 泊 3 日で行きます。歩き疲れすぎないペースで、京料理や静かなお寺、宇治茶を楽しめるゆったりプランを組んで。"),
                     timestamp: isoAgo(minutes: 420)
                 ),
                 Self.agentMsg(
@@ -2450,6 +2615,25 @@ extension DemoGateway {
                         - **伴手礼**：知味观现烤鲜肉月饼、狮峰龙井散茶（按克买更鲜）。
 
                         **出行贴士**：带一把晴雨两用伞和防滑平底鞋；苏堤、灵隐景区步行石板路偏多，景区观光车按段招手即停，带长辈非常省力。
+                        """,
+                        """
+                        為你規劃了一份節奏舒緩、兼顧湖光山色與茶鄉清幽的 **日月潭與鹿谷茶鄉 3 天 2 夜舒適版行程**：
+
+                        ### Day 1 · 日月潭北岸慢步（住水社碼頭／向山附近）
+                        - **上午**：沿著向山自行車道與涵碧步道慢慢散步，坡度平緩、避開正午日曬（也可隨時搭環湖遊艇）。
+                        - **午餐**：水社老街在地邵族風味餐（總統魚、阿薩姆紅茶控肉、山蘇，建議 11:30 前入座）。
+                        - **下午**：向山遊客中心喝杯日月潭紅茶歇腳，傍晚在耶穌堂周邊欣賞湖面夕陽。
+
+                        ### Day 2 · 溪頭森呼吸與鹿谷茶香
+                        - **08:30**：趁清晨人少前往溪頭自然教育園區，走平坦的大學池林道約 2 小時即可。
+                        - **下午**：驅車前往**鹿谷凍頂茶區**，挑一家在地茶農茶坊現泡一壺高山烏龍、品嚐竹筍土雞鍋。
+                        - **晚上**：在妖怪村或溫泉會館悠閒散步泡湯，不必趕場打卡熱門景點。
+
+                        ### Day 3 · 車埕木業小鎮與返程
+                        - **上午**：走訪車埕老街、儲木池湖畔喝咖啡散步，逛木業展示館。
+                        - **伴手禮**：日月潭台茶 18 號紅玉紅茶、鹿谷手工茶梅與炭焙烏龍茶葉。
+
+                        **出行小叮嚀**：山區早晚溫差較大，建議攜帶輕薄防風外套與防滑平底鞋；步道以木棧道與柏油路為主，搭配環湖巴士或包車，帶長輩出遊相當輕鬆省力。
                         """,
                         """
                         Here is an unhurried **3-Day Lake Tahoe & Napa Weekend Itinerary** tailored for easy walking:
@@ -2539,7 +2723,7 @@ extension DemoGateway {
     static func seedDrafts() {
         CacheManager.shared.saveDraft(
             key: "demo-0007-python",
-            text: Self.t("另外如果把 pandas 预处理也换成 polars，内存峰值还能压低多少？", "How much lower would peak memory go if we also switch pandas preprocessing to Polars?", "ちなみに pandas の前処理も Polars に置き換えたら、ピークメモリはどれくらい下がる？")
+            text: Self.t("另外如果把 pandas 预处理也换成 polars，内存峰值还能压低多少？", "另外如果把 pandas 前處理也換成 Polars，記憶體峰值還能壓低多少？", "How much lower would peak memory go if we also switch pandas preprocessing to Polars?", "ちなみに pandas の前処理も Polars に置き換えたら、ピークメモリはどれくらい下がる？")
         )
         CacheManager.shared.setPinned(cascadeId: "demo-0017-cmd-approval", pinned: true)
         CacheManager.shared.setPinned(cascadeId: "demo-0001-upload", pinned: true)
@@ -2633,8 +2817,8 @@ extension DemoGateway {
     /// Activates `SwarmBannerView`, `SwarmPixelBeeView` (Hive), `SwarmGraphTabView`, and live board.
     private static func initialSwarmSnapshot(minutesAgo m: Double) -> [String: Any] {
         let cid = "demo-0012-swarm"
-        let title = Self.t("离线草稿冲突合并小队", "Offline Draft Merge Squad", "オフライン下書き競合マージ小隊")
-        let headline = Self.t("Go CAS 乐观锁 + iOS 三路合并并行攻坚", "Go CAS versioning + iOS 3-way draft merge", "Go 楽観ロック＋iOS 3-way マージ並列進行中")
+        let title = Self.t("离线草稿冲突合并小队", "離線草稿衝突合併小隊", "Offline Draft Merge Squad", "オフライン下書き競合マージ小隊")
+        let headline = Self.t("Go CAS 乐观锁 + iOS 三路合并并行攻坚", "Go CAS 樂觀鎖 + iOS 三路合併並行開發", "Go CAS versioning + iOS 3-way draft merge", "Go 楽観ロック＋iOS 3-way マージ並列進行中")
         return [
             "cascadeId": cid,
             "coordinatorId": cid,
@@ -2644,7 +2828,7 @@ extension DemoGateway {
                 "active": true,
                 "coordinatorId": cid,
                 "title": title,
-                "phase": Self.t("阶段 2/3 · 并行实现与验证", "Phase 2/3 · Parallel Build & Verify", "フェーズ 2/3 · 並列実装＆検証"),
+                "phase": Self.t("阶段 2/3 · 并行实现与验证", "階段 2/3 · 並行實作與驗證", "Phase 2/3 · Parallel Build & Verify", "フェーズ 2/3 · 並列実装＆検証"),
                 "headline": headline,
                 "workingCount": 2,
                 "totalMembers": 4,
@@ -2662,7 +2846,7 @@ extension DemoGateway {
                     "lastNudgedSeq": 6,
                     "killed": false,
                     "status": "waiting",
-                    "lastActivity": Self.t("等待 @ios-ui 合流后统一验收", "Waiting for @ios-ui patch before final merge", "@ios-ui の完了待ちで最終検証準備中"),
+                    "lastActivity": Self.t("等待 @ios-ui 合流后统一验收", "等待 @ios-ui 匯合後統一驗收", "Waiting for @ios-ui patch before final merge", "@ios-ui の完了待ちで最終検証準備中"),
                     "activityKind": "board",
                     "steps": 18,
                     "posts": 3,
@@ -2682,7 +2866,7 @@ extension DemoGateway {
                     "lastNudgedSeq": 5,
                     "killed": false,
                     "status": "working",
-                    "lastActivity": Self.t("运行 go test -race ./internal/proxy/...", "Running go test -race ./internal/proxy/...", "go test -race ./internal/proxy/... 実行中"),
+                    "lastActivity": Self.t("运行 go test -race ./internal/proxy/...", "執行 go test -race ./internal/proxy/...", "Running go test -race ./internal/proxy/...", "go test -race ./internal/proxy/... 実行中"),
                     "activityKind": "tool",
                     "steps": 14,
                     "posts": 2,
@@ -2703,7 +2887,7 @@ extension DemoGateway {
                     "lastNudgedSeq": 5,
                     "killed": false,
                     "status": "working",
-                    "lastActivity": Self.t("完善 DraftStore.mergeRemote 三路合并 UI", "Refining DraftStore.mergeRemote 3-way merge banner", "DraftStore.mergeRemote 3-way マージ UI を実装中"),
+                    "lastActivity": Self.t("完善 DraftStore.mergeRemote 三路合并 UI", "完善 DraftStore.mergeRemote 三路合併 UI", "Refining DraftStore.mergeRemote 3-way merge banner", "DraftStore.mergeRemote 3-way マージ UI を実装中"),
                     "activityKind": "edit",
                     "steps": 11,
                     "posts": 1,
@@ -2724,7 +2908,7 @@ extension DemoGateway {
                     "lastNudgedSeq": 6,
                     "killed": false,
                     "status": "waiting",
-                    "lastActivity": Self.t("Go 补丁交叉审校通过，待测 iOS 合并流", "Go CAS diff approved; ready to verify iOS merge", "Go 差分レビュー通過・iOS 側検証待機中"),
+                    "lastActivity": Self.t("Go 补丁交叉审校通过，待测 iOS 合并流", "Go 補丁交叉審查通過，待測 iOS 合併流程", "Go CAS diff approved; ready to verify iOS merge", "Go 差分レビュー通過・iOS 側検証待機中"),
                     "activityKind": "review",
                     "steps": 9,
                     "posts": 1,
@@ -2739,7 +2923,7 @@ extension DemoGateway {
                 [
                     "seq": 1,
                     "agent": "coordinator",
-                    "text": Self.t("@backend 负责在 `/api/v1/drafts` 加入 `version` 乐观锁与 409 快照；@ios-ui 负责 `DraftStore` 三路合并横幅；@verifier 负责双端交叉审计。", "@backend owns `/api/v1/drafts` optimistic `version` CAS + 409 snapshots; @ios-ui owns `DraftStore` 3-way merge banner; @verifier runs independent audit.", "@backend は `/api/v1/drafts` の `version` 楽観ロックと 409 スナップショット、@ios-ui は `DraftStore` 3-way マージ UI、@verifier は相互監査をお願いします。"),
+                    "text": Self.t("@backend 负责在 `/api/v1/drafts` 加入 `version` 乐观锁与 409 快照；@ios-ui 负责 `DraftStore` 三路合并横幅；@verifier 负责双端交叉审计。", "@backend 負責在 `/api/v1/drafts` 加入 `version` 樂觀鎖與 409 快照；@ios-ui 負責 `DraftStore` 三路合併橫幅；@verifier 負責雙端交叉稽核。", "@backend owns `/api/v1/drafts` optimistic `version` CAS + 409 snapshots; @ios-ui owns `DraftStore` 3-way merge banner; @verifier runs independent audit.", "@backend は `/api/v1/drafts` の `version` 楽観ロックと 409 スナップショット、@ios-ui は `DraftStore` 3-way マージ UI、@verifier は相互監査をお願いします。"),
                     "time": iso(Date().addingTimeInterval(-(m + 14) * 60)),
                     "channel": "board",
                     "mentions": ["backend", "ios-ui", "verifier"]
@@ -2747,7 +2931,7 @@ extension DemoGateway {
                 [
                     "seq": 2,
                     "agent": "backend",
-                    "text": Self.t("已完成 `drafts_cas.go` 版本自增校验与 `409 Conflict` 快照载荷，12 项单测全绿，请 @verifier 先行审校。", "Implemented `drafts_cas.go` CAS check & `409 Conflict` payload (12/12 tests green). Ready for @verifier review.", "`drafts_cas.go` の楽観ロックと `409 Conflict` 応答を実装（12/12 テスト通過）。@verifier 先行レビューお願いします。"),
+                    "text": Self.t("已完成 `drafts_cas.go` 版本自增校验与 `409 Conflict` 快照载荷，12 项单测全绿，请 @verifier 先行审校。", "已完成 `drafts_cas.go` 版本遞增驗證與 `409 Conflict` 快照內容，12 項單元測試全數通過，請 @verifier 先行審查。", "Implemented `drafts_cas.go` CAS check & `409 Conflict` payload (12/12 tests green). Ready for @verifier review.", "`drafts_cas.go` の楽観ロックと `409 Conflict` 応答を実装（12/12 テスト通過）。@verifier 先行レビューお願いします。"),
                     "time": iso(Date().addingTimeInterval(-(m + 10) * 60)),
                     "channel": "board",
                     "mentions": ["coordinator", "verifier"]
@@ -2755,7 +2939,7 @@ extension DemoGateway {
                 [
                     "seq": 3,
                     "agent": "ios-ui",
-                    "text": Self.t("已接入 `DraftStore.mergeRemote`，断网重连自动保留未发送长文草稿，正在补齐暗黑模式对比度细节。", "Wired `DraftStore.mergeRemote` so unsent long drafts survive disconnects; polishing dark-mode merge banner contrast.", "`DraftStore.mergeRemote` を接続し、切断復帰時も未送信長文を保持できるようにしました。ダークモード視認性を仕上げ中です。"),
+                    "text": Self.t("已接入 `DraftStore.mergeRemote`，断网重连自动保留未发送长文草稿，正在补齐暗黑模式对比度细节。", "已接入 `DraftStore.mergeRemote`，斷線重連自動保留未傳送長文草稿，正在微調深色模式對比度細節。", "Wired `DraftStore.mergeRemote` so unsent long drafts survive disconnects; polishing dark-mode merge banner contrast.", "`DraftStore.mergeRemote` を接続し、切断復帰時も未送信長文を保持できるようにしました。ダークモード視認性を仕上げ中です。"),
                     "time": iso(Date().addingTimeInterval(-(m + 7) * 60)),
                     "channel": "board",
                     "mentions": ["coordinator"]
@@ -2763,7 +2947,7 @@ extension DemoGateway {
                 [
                     "seq": 4,
                     "agent": "backend",
-                    "text": Self.t("正在补充 32 并发 goroutine 写入的 `-race` 压测，确保零脏读。", "Adding a 32-goroutine concurrent write `-race` stress test to rule out lost updates.", "32 goroutine 同時書き込みの `-race` ストレステストを追加検証中です。"),
+                    "text": Self.t("正在补充 32 并发 goroutine 写入的 `-race` 压测，确保零脏读。", "正在補充 32 並行 goroutine 寫入的 `-race` 壓測，確保零髒讀。", "Adding a 32-goroutine concurrent write `-race` stress test to rule out lost updates.", "32 goroutine 同時書き込みの `-race` ストレステストを追加検証中です。"),
                     "time": iso(Date().addingTimeInterval(-(m + 5) * 60)),
                     "channel": "board",
                     "mentions": ["coordinator"]
@@ -2771,7 +2955,7 @@ extension DemoGateway {
                 [
                     "seq": 5,
                     "agent": "coordinator",
-                    "text": Self.t("@verifier 收到，Go 压测与 @ios-ui 合并横幅就绪后合入 PR #418 跑全量回归。", "@verifier Copy that — once Go stress tests and @ios-ui banner land, we'll run full regression on PR #418.", "@verifier 了解です。Go 負荷テストと @ios-ui の改修が揃い次第 PR #418 で全体回帰を回します。"),
+                    "text": Self.t("@verifier 收到，Go 压测与 @ios-ui 合并横幅就绪后合入 PR #418 跑全量回归。", "@verifier 收到，Go 壓測與 @ios-ui 合併橫幅就緒後合併至 PR #418 執行全量迴歸。", "@verifier Copy that — once Go stress tests and @ios-ui banner land, we'll run full regression on PR #418.", "@verifier 了解です。Go 負荷テストと @ios-ui の改修が揃い次第 PR #418 で全体回帰を回します。"),
                     "time": iso(Date().addingTimeInterval(-(m + 3) * 60)),
                     "channel": "board",
                     "mentions": ["verifier", "ios-ui"]
@@ -2779,7 +2963,7 @@ extension DemoGateway {
                 [
                     "seq": 6,
                     "agent": "verifier",
-                    "text": Self.t("Go 乐观锁补丁审校通过 ✅ 无锁泄漏、边界条件完备；正在待命验收 iOS 侧增量 Diff。", "Go CAS patch verified ✅ Zero lock leaks and solid edge-case handling; standing by for iOS diff.", "Go 楽観ロック差分を承認 ✅ デッドロック・境界値とも問題なし。iOS 側の最終差分待ちです。"),
+                    "text": Self.t("Go 乐观锁补丁审校通过 ✅ 无锁泄漏、边界条件完备；正在待命验收 iOS 侧增量 Diff。", "Go 樂觀鎖補丁審查通過 ✅ 無鎖外洩、邊界條件完備；正在待命驗收 iOS 端增量 Diff。", "Go CAS patch verified ✅ Zero lock leaks and solid edge-case handling; standing by for iOS diff.", "Go 楽観ロック差分を承認 ✅ デッドロック・境界値とも問題なし。iOS 側の最終差分待ちです。"),
                     "time": iso(Date().addingTimeInterval(-m * 60)),
                     "channel": "board",
                     "mentions": ["coordinator"]
@@ -2791,21 +2975,21 @@ extension DemoGateway {
                     "line": headline
                 ],
                 "tasks": [
-                    "backend": Self.t("实现 /api/v1/drafts 乐观锁与 -race 并发验证", "Implement /api/v1/drafts CAS & -race stress tests", "/api/v1/drafts 楽観ロックと -race 負荷検証"),
-                    "ios-ui": Self.t("接入 DraftStore 三路合并与断连持久草稿", "Wire DraftStore 3-way merge & offline persistence", "DraftStore 3-way マージと下書き永続化"),
-                    "verifier": Self.t("双端交叉代码审计与 PR #418 门禁核验", "Cross-review backend + iOS patches for PR #418", "両端クロスレビューと PR #418 品質確認")
+                    "backend": Self.t("实现 /api/v1/drafts 乐观锁与 -race 并发验证", "實作 /api/v1/drafts 樂觀鎖與 -race 並行驗證", "Implement /api/v1/drafts CAS & -race stress tests", "/api/v1/drafts 楽観ロックと -race 負荷検証"),
+                    "ios-ui": Self.t("接入 DraftStore 三路合并与断连持久草稿", "接入 DraftStore 三路合併與斷線持久草稿", "Wire DraftStore 3-way merge & offline persistence", "DraftStore 3-way マージと下書き永続化"),
+                    "verifier": Self.t("双端交叉代码审计与 PR #418 门禁核验", "雙端交叉程式碼稽核與 PR #418 品質核驗", "Cross-review backend + iOS patches for PR #418", "両端クロスレビューと PR #418 品質確認")
                 ],
                 "threads": [
                     [
                         "id": "t-cas-protocol",
-                        "title": Self.t("协议与服务端 CAS", "Gateway CAS Protocol", "ゲートウェイ楽観ロック"),
-                        "goal": Self.t("防止多端同时编辑互相覆盖未发草稿", "Prevent cross-device draft overwrites", "複数端末間の下書き上書きを防止"),
+                        "title": Self.t("协议与服务端 CAS", "協定與伺服器端 CAS", "Gateway CAS Protocol", "ゲートウェイ楽観ロック"),
+                        "goal": Self.t("防止多端同时编辑互相覆盖未发草稿", "防止多裝置同時編輯互相覆寫未傳送草稿", "Prevent cross-device draft overwrites", "複数端末間の下書き上書きを防止"),
                         "tasks": ["backend", "verifier"]
                     ],
                     [
                         "id": "t-ios-merge",
-                        "title": Self.t("iOS 三路合并体验", "iOS 3-Way Merge UX", "iOS 3-way マージ UX"),
-                        "goal": Self.t("断网重连零丢字、轻触合并冲突", "Zero lost drafts on reconnect with 1-tap merge", "切断復帰時の消失ゼロとワンタップ統合"),
+                        "title": Self.t("iOS 三路合并体验", "iOS 三路合併體驗", "iOS 3-Way Merge UX", "iOS 3-way マージ UX"),
+                        "goal": Self.t("断网重连零丢字、轻触合并冲突", "斷線重連零遺失、輕觸合併衝突", "Zero lost drafts on reconnect with 1-tap merge", "切断復帰時の消失ゼロとワンタップ統合"),
                         "tasks": ["ios-ui", "verifier"]
                     ]
                 ]
@@ -2819,9 +3003,9 @@ extension DemoGateway {
                     "title": title,
                     "line": headline
                 ],
-                "running_summary": Self.t("2 名成员并行编码验证中，服务端 CAS 已过审", "2 workers actively building & verifying; Go CAS approved", "2 名が並列実装・検証中、Go CAS はレビュー承認済み"),
+                "running_summary": Self.t("2 名成员并行编码验证中，服务端 CAS 已过审", "2 名成員並行開發驗證中，伺服器端 CAS 已過審", "2 workers actively building & verifying; Go CAS approved", "2 名が並列実装・検証中、Go CAS はレビュー承認済み"),
                 "phase": [
-                    "label": Self.t("并行实现与验证", "Parallel Build & Verify", "並列実装＆検証"),
+                    "label": Self.t("并行实现与验证", "並行實作與驗證", "Parallel Build & Verify", "並列実装＆検証"),
                     "index": 2,
                     "total": 3
                 ],
@@ -2829,53 +3013,53 @@ extension DemoGateway {
                 "workstreams": [
                     [
                         "id": "ws-backend",
-                        "title": Self.t("Go CAS 乐观锁与并发压测", "Go CAS Locking & Race Tests", "Go 楽観ロック＆レーステスト"),
+                        "title": Self.t("Go CAS 乐观锁与并发压测", "Go CAS 樂觀鎖與並行壓測", "Go CAS Locking & Race Tests", "Go 楽観ロック＆レーステスト"),
                         "owners": ["backend"],
                         "state": "active",
-                        "note": Self.t("12/12 单元测试通过，正在跑 32 并发压测", "12/12 unit tests passing; running 32-goroutine race test", "12/12 単体テスト通過、32 並行テスト実行中")
+                        "note": Self.t("12/12 单元测试通过，正在跑 32 并发压测", "12/12 單元測試通過，正在執行 32 並行壓測", "12/12 unit tests passing; running 32-goroutine race test", "12/12 単体テスト通過、32 並行テスト実行中")
                     ],
                     [
                         "id": "ws-ios",
-                        "title": Self.t("iOS DraftStore 三路合并", "iOS DraftStore 3-Way Merge", "iOS DraftStore 3-way マージ"),
+                        "title": Self.t("iOS DraftStore 三路合并", "iOS DraftStore 三路合併", "iOS DraftStore 3-Way Merge", "iOS DraftStore 3-way マージ"),
                         "owners": ["ios-ui"],
                         "state": "active",
-                        "note": Self.t("合并逻辑已接入，正在优化暗黑对比度", "Merge wired; polishing dark-mode banner contrast", "マージ実装済み、ダークモード調整中")
+                        "note": Self.t("合并逻辑已接入，正在优化暗黑对比度", "合併邏輯已接入，正在優化深色模式對比度", "Merge wired; polishing dark-mode banner contrast", "マージ実装済み、ダークモード調整中")
                     ],
                     [
                         "id": "ws-verify",
-                        "title": Self.t("双端交叉审查与门禁", "Cross-Review & Gate Check", "クロスレビュー＆品質ゲート"),
+                        "title": Self.t("双端交叉审查与门禁", "雙端交叉審查與品質把關", "Cross-Review & Gate Check", "クロスレビュー＆品質ゲート"),
                         "owners": ["verifier"],
                         "state": "done",
-                        "note": Self.t("Go 补丁已审校通过", "Go patch verified clean", "Go パッチ監査完了")
+                        "note": Self.t("Go 补丁已审校通过", "Go 補丁已審查通過", "Go patch verified clean", "Go パッチ監査完了")
                     ]
                 ],
                 "threads": [
                     [
                         "id": "t-cas-protocol",
-                        "title": Self.t("协议与服务端 CAS", "Gateway CAS Protocol", "ゲートウェイ楽観ロック"),
-                        "goal": Self.t("乐观锁版本校验与 409 快照", "Optimistic versioning + 409 snapshots", "バージョン検証と 409 スナップショット"),
-                        "now": Self.t("运行 -race 并发测试", "Running -race stress suite", "-race 負荷テスト実行中"),
+                        "title": Self.t("协议与服务端 CAS", "協定與伺服器端 CAS", "Gateway CAS Protocol", "ゲートウェイ楽観ロック"),
+                        "goal": Self.t("乐观锁版本校验与 409 快照", "樂觀鎖版本驗證與 409 快照", "Optimistic versioning + 409 snapshots", "バージョン検証と 409 スナップショット"),
+                        "now": Self.t("运行 -race 并发测试", "執行 -race 並行測試", "Running -race stress suite", "-race 負荷テスト実行中"),
                         "state": "active",
                         "workstreams": ["ws-backend", "ws-verify"],
                         "attention": []
                     ],
                     [
                         "id": "t-ios-merge",
-                        "title": Self.t("iOS 三路合并体验", "iOS 3-Way Merge UX", "iOS 3-way マージ UX"),
-                        "goal": Self.t("本地持久化防闪退丢稿", "Crash-safe local draft persistence", "クラッシュ耐性のある下書き永続化"),
-                        "now": Self.t("完善暗黑模式冲突横幅", "Polishing dark-mode conflict banner", "ダークモード競合バナー仕上げ中"),
+                        "title": Self.t("iOS 三路合并体验", "iOS 三路合併體驗", "iOS 3-Way Merge UX", "iOS 3-way マージ UX"),
+                        "goal": Self.t("本地持久化防闪退丢稿", "本機持久化防止閃退遺失草稿", "Crash-safe local draft persistence", "クラッシュ耐性のある下書き永続化"),
+                        "now": Self.t("完善暗黑模式冲突横幅", "完善深色模式衝突橫幅", "Polishing dark-mode conflict banner", "ダークモード競合バナー仕上げ中"),
                         "state": "active",
                         "workstreams": ["ws-ios"],
                         "attention": []
                     ]
                 ],
                 "now": [
-                    "backend": Self.t("go test -race ./internal/proxy/...", "go test -race ./internal/proxy/...", "go test -race ./internal/proxy/..."),
-                    "ios-ui": Self.t("编辑 DraftStore.swift", "Editing DraftStore.swift", "DraftStore.swift を編集中")
+                    "backend": Self.t("go test -race ./internal/proxy/...", "go test -race ./internal/proxy/...", "go test -race ./internal/proxy/...", "go test -race ./internal/proxy/..."),
+                    "ios-ui": Self.t("编辑 DraftStore.swift", "編輯 DraftStore.swift", "Editing DraftStore.swift", "DraftStore.swift を編集中")
                 ],
                 "milestones": [
-                    ["id": "m1", "text": Self.t("服务端 /api/v1/drafts CAS 协议落地并通过交叉审计", "Server /api/v1/drafts CAS landed & cross-reviewed", "サーバー側 /api/v1/drafts CAS 実装＆監査通過")],
-                    ["id": "m2", "text": Self.t("iOS DraftStore 本地持久化与三路合并引擎接入", "iOS DraftStore persistence & 3-way merge wired", "iOS DraftStore 永続化と 3-way マージ接続完了")]
+                    ["id": "m1", "text": Self.t("服务端 /api/v1/drafts CAS 协议落地并通过交叉审计", "伺服器端 /api/v1/drafts CAS 協定落地並通過交叉稽核", "Server /api/v1/drafts CAS landed & cross-reviewed", "サーバー側 /api/v1/drafts CAS 実装＆監査通過")],
+                    ["id": "m2", "text": Self.t("iOS DraftStore 本地持久化与三路合并引擎接入", "iOS DraftStore 本機持久化與三路合併引擎接入", "iOS DraftStore persistence & 3-way merge wired", "iOS DraftStore 永続化と 3-way マージ接続完了")]
                 ],
                 "risks": []
             ]
@@ -2895,6 +3079,18 @@ extension DemoGateway {
             2026-Q3,华东区,356,2590,1374,+23.6%
             2026-Q3,华南区,271,2030,1334,+21.0%
             2026-Q3,华北区,209,1610,1298,+19.4%
+            """,
+            """
+            quarter,region,revenue_wan,orders,avg_ticket_ntd,yoy_growth
+            2026-Q1,北部區,240,1820,1318,+14.2%
+            2026-Q1,中部區,195,1510,1291,+11.8%
+            2026-Q1,南部區,162,1290,1255,+9.4%
+            2026-Q2,北部區,288,2140,1345,+20.0%
+            2026-Q2,中部區,224,1705,1313,+14.9%
+            2026-Q2,南部區,175,1380,1268,+8.0%
+            2026-Q3,北部區,356,2590,1374,+23.6%
+            2026-Q3,中部區,271,2030,1334,+21.0%
+            2026-Q3,南部區,209,1610,1298,+19.4%
             """,
             """
             quarter,region,revenue_k_usd,orders,avg_order_usd,yoy_growth
@@ -2939,6 +3135,21 @@ extension DemoGateway {
             ## Q4 重点动作
             - 启动华南区域实施团队扩编与自动化部署模板下沉。
             - 11 月底前输出年度续费分层折扣手册。
+            """,
+            """
+            # Q3 營運分析閉門會議紀錄
+
+            - **日期**：2026-10-12 14:00 - 15:30
+            - **與會人員**：張總（北部）、李總（中部）、陳敏（南部）、周敏（財務）
+
+            ## 核心結論
+            1. **北部大型企業續約率突破 94%**，企業客製化方案拉升客單價 4.2%。
+            2. **中部通路合作夥伴貢獻佔比提升至 38%**，但導入交付人力出現階段性排程吃緊。
+            3. **南部 Q3 末集中落地 2 家能源集團專案**，帶動 Q3 年增表現優於預期。
+
+            ## Q4 重點行動
+            - 啟動中部區域導入團隊擴編並普及自動化部署範本。
+            - 11 月底前輸出年度續約分級折扣手冊。
             """,
             """
             # Q3 Business Review Notes
@@ -3008,6 +3219,38 @@ extension DemoGateway {
             2. **灰度实测**：放量 10% 观察 30 分钟 Prometheus Web Vitals（`LCP < 1.2s`、`5xx < 0.1%`）后再推全量。
             """,
             """
+            # 官網邊緣快取與首頁 SSR 重構執行方案
+
+            > [!IMPORTANT]
+            > 本次改造保留舊版靜態資源包 100% 線上備援，所有金絲雀流量均透過 Edge Worker 依 Cookie 雜湊切流，偵測到 P95 LCP 超標或 5xx 升高可在 5 秒內自動熔斷回滾。
+
+            ## 一、線上實測基線與目標指標
+
+            | 觀測指標 | 目前基線（近 7 天 P75） | 目標驗收值 |
+            | --- | ---: | ---: |
+            | 首頁 LCP | `2.64 s` | **`< 1.20 s`** |
+            | 首屏關鍵 JS | `184 KB gzip` | **`< 95 KB gzip`** |
+            | 邊緣快取命中率 | `61.4%` | **`>= 92.0%`** |
+            | 異常回滾耗時 | 手動切流 ~8 min | **`< 5 s` 自動回退** |
+
+            ## 二、分模組改動清單
+
+            ### 1. Edge Worker 金絲雀路由層
+            - **[MODIFY] `worker/edge_router.ts`**：實作 `10% → 50% → 100%` 確定性金絲雀分桶配置，注入 `X-Mgy-Variant` 回應標頭便於觀測。
+            - **[NEW] `worker/circuit_breaker.ts`**：採樣邊緣 5xx 比率與 TTFB，超過門檻自動將流量切回靜態源站。
+
+            ### 2. Next.js 16 App Router 串流渲染
+            - **[MODIFY] `web/app/page.tsx`**：將 Hero 與即時特性比較拆分為獨立 Server Component，開啟 `revalidate = 60` 邊緣 ISR。
+            - **[MODIFY] `web/next.config.ts`**：剔除非首屏多語系套件與冗餘字體預載，壓縮核心套件至 `< 95 KB gzip`。
+
+            > [!CAUTION]
+            > 切流前務必核對 CDN 快取鍵包含 `Accept-Language`（`zh` / `en` / `ja`），避免跨語系 HTML 互相污染快取。
+
+            ## 三、Verification Plan（驗證與驗收）
+            1. **自動化迴歸**：執行 `pnpm build && pnpm test:e2e`，驗證各語系首屏零 Hydration Warning。
+            2. **金絲雀實測**：切流 10% 觀察 30 分鐘 Prometheus Web Vitals（`LCP < 1.2s`、`5xx < 0.1%`）後再推全量。
+            """,
+            """
             # Edge SSR & Canary Caching Implementation Plan
 
             > [!IMPORTANT]
@@ -3075,9 +3318,10 @@ extension DemoGateway {
     }
 
     private static var notebookJSON: String {
-        let heading = Self.t("# 带交易成本的多资产 Kelly 仓位模拟", "# Multi-Asset Kelly Allocation with Transaction Costs", "# 取引コスト込みマルチアセット・ケリー配分シミュレーション")
+        let heading = Self.t("# 带交易成本的多资产 Kelly 仓位模拟", "# 含交易成本的多資產 Kelly 倉位模擬", "# Multi-Asset Kelly Allocation with Transaction Costs", "# 取引コスト込みマルチアセット・ケリー配分シミュレーション")
         let desc = Self.t(
             "测试不同缩放因子 $\\\\gamma \\\\in \\\\{0.25, 0.5, 1.0\\\\}$ 下的净值曲线与最大回撤。",
+            "測試不同縮放因子 $\\\\gamma \\\\in \\\\{0.25, 0.5, 1.0\\\\}$ 下的淨值曲線與最大回撤。",
             "Simulate equity curves and max drawdown across fractional Kelly scalars $\\\\gamma \\\\in \\\\{0.25, 0.5, 1.0\\\\}$.",
             "スケーリング係数 $\\\\gamma \\\\in \\\\{0.25, 0.5, 1.0\\\\}$ ごとの資産推移と最大ドローダウンを比較。"
         )
@@ -3138,7 +3382,7 @@ extension DemoGateway {
                 .font: UIFont.boldSystemFont(ofSize: 28),
                 .foregroundColor: UIColor(white: 0.12, alpha: 1)
             ]
-            Self.t("2026 Q1 - Q3 各区域销售额趋势（万元）", "2026 Q1 - Q3 Regional Revenue ($K USD)", "2026 Q1 - Q3 エリア別売上推移（百万円）").draw(at: CGPoint(x: 48, y: 34), withAttributes: titleAttrs)
+            Self.t("2026 Q1 - Q3 各区域销售额趋势（万元）", "2026 Q1 - Q3 各區域銷售額趨勢（萬元）", "2026 Q1 - Q3 Regional Revenue ($K USD)", "2026 Q1 - Q3 エリア別売上推移（百万円）").draw(at: CGPoint(x: 48, y: 34), withAttributes: titleAttrs)
 
             let quarters = ["Q1", "Q2", "Q3"]
             let east: [CGFloat] = [240, 288, 356]
@@ -3186,7 +3430,7 @@ extension DemoGateway {
                 )
             }
 
-            let legends = [Self.t("华东区", "West", "関東"), Self.t("华南区", "East", "関西"), Self.t("华北区", "Central", "中部")]
+            let legends = [Self.t("华东区", "北部區", "West", "関東"), Self.t("华南区", "中部區", "East", "関西"), Self.t("华北区", "南部區", "Central", "中部")]
             for (idx, title) in legends.enumerated() {
                 let lx = 600 + CGFloat(idx) * 105
                 colors[idx].setFill()
@@ -3227,7 +3471,7 @@ extension DemoGateway {
                 at: CGPoint(x: 470, y: 54),
                 withAttributes: [.font: UIFont.monospacedSystemFont(ofSize: 16, weight: .semibold), .foregroundColor: UIColor.darkGray]
             )
-            Self.t("销方：\(shop)", "Merchant: \(shop)", "発行元：\(shop)").draw(
+            Self.t("销方：\(shop)", "開立商戶：\(shop)", "Merchant: \(shop)", "発行元：\(shop)").draw(
                 at: CGPoint(x: 48, y: 102),
                 withAttributes: [.font: UIFont.systemFont(ofSize: 20), .foregroundColor: UIColor.black]
             )
@@ -3247,7 +3491,7 @@ extension DemoGateway {
             cg.addLine(to: CGPoint(x: size.width - 48, y: 344))
             cg.strokePath()
 
-            Self.t("价税合计：\(total)", "Total (incl. tax): \(total)", "税込合計：\(total)").draw(
+            Self.t("价税合计：\(total)", "含稅總計：\(total)", "Total (incl. tax): \(total)", "税込合計：\(total)").draw(
                 at: CGPoint(x: 48, y: 372),
                 withAttributes: [.font: UIFont.boldSystemFont(ofSize: 26), .foregroundColor: UIColor(red: 0.72, green: 0.2, blue: 0.18, alpha: 1)]
             )
@@ -3258,7 +3502,7 @@ extension DemoGateway {
             let oval = UIBezierPath(ovalIn: stampRect)
             oval.lineWidth = 3
             oval.stroke()
-            Self.t("发票专用章", "VERIFIED", "領収済").draw(
+            Self.t("发票专用章", "發票專用章", "VERIFIED", "領収済").draw(
                 at: CGPoint(x: 536, y: 363),
                 withAttributes: [.font: UIFont.boldSystemFont(ofSize: 16), .foregroundColor: UIColor(red: 0.82, green: 0.18, blue: 0.18, alpha: 0.8)]
             )
@@ -3276,11 +3520,11 @@ extension DemoGateway {
             ctx.beginPage()
             UIColor(red: 0.10, green: 0.16, blue: 0.30, alpha: 1).setFill()
             ctx.cgContext.fill(CGRect(x: 0, y: 0, width: 612, height: 220))
-            Self.t("2026 Q3 季度销售经营分析报告", "2026 Q3 Sales Performance Report", "2026 Q3 四半期売上パフォーマンス報告書").draw(
+            Self.t("2026 Q3 季度销售经营分析报告", "2026 Q3 季度銷售營運分析報告", "2026 Q3 Sales Performance Report", "2026 Q3 四半期売上パフォーマンス報告書").draw(
                 at: CGPoint(x: 48, y: 78),
                 withAttributes: [.font: UIFont.boldSystemFont(ofSize: 28), .foregroundColor: UIColor.white]
             )
-            Self.t("编制部门：数据分析台  |  报告周期：2026.07 - 2026.09", "Prepared by Analytics Hub  |  Period: Jul – Sep 2026", "作成：データ分析ハブ  |  対象期間：2026.07 - 2026.09").draw(
+            Self.t("编制部门：数据分析台  |  报告周期：2026.07 - 2026.09", "編製部門：資料分析中心  |  報告週期：2026.07 - 2026.09", "Prepared by Analytics Hub  |  Period: Jul – Sep 2026", "作成：データ分析ハブ  |  対象期間：2026.07 - 2026.09").draw(
                 at: CGPoint(x: 48, y: 126),
                 withAttributes: [.font: UIFont.systemFont(ofSize: 15), .foregroundColor: UIColor(white: 0.86, alpha: 1)]
             )
@@ -3292,6 +3536,14 @@ extension DemoGateway {
                 • 华东大区大客户续约率达到 94%，拉动综合客单价提升 4.2%。
                 • 华南渠道合作伙伴贡献占比达到 38%，需于 Q4 扩充交付实施力量。
                 • 华北受能源集团项目集中验收带动，Q3 同比增长实现反超。
+                """,
+                """
+                執行摘要：
+
+                • 全公司 Q3 總體營收 836 萬元，較 Q2（687 萬）季增 +21.7%。
+                • 北部區域大型客戶續約率達 94%，帶動綜合客單價提升 4.2%。
+                • 中部通路合作夥伴貢獻佔比達 38%，需於 Q4 擴充交付導入人力。
+                • 南部受能源集團專案集中驗收帶動，Q3 年增表現反超預期。
                 """,
                 """
                 Executive Summary:
@@ -3316,7 +3568,7 @@ extension DemoGateway {
 
             // Page 2: Visual Chart
             ctx.beginPage()
-            Self.t("第二部分 · 区域业绩增长趋势图", "Section 2 · Regional Revenue Trend", "第 2 部 · エリア別売上成長トレンド").draw(
+            Self.t("第二部分 · 区域业绩增长趋势图", "第二部分 · 區域業績成長趨勢圖", "Section 2 · Regional Revenue Trend", "第 2 部 · エリア別売上成長トレンド").draw(
                 at: CGPoint(x: 48, y: 54),
                 withAttributes: [.font: UIFont.boldSystemFont(ofSize: 22), .foregroundColor: UIColor.black]
             )
@@ -3325,6 +3577,7 @@ extension DemoGateway {
             }
             Self.t(
                 "图表解读：三个大区均保持连续两个季度环比正增长，其中华东 Q3 单季营收达 356 万元，创历史新高；华南渠道放量显著。",
+                "圖表解讀：三大區域均維持連續兩季季增正成長，其中北部區 Q3 單季營收達 356 萬元，創歷史新高；中部通路成長顯著。",
                 "Takeaway: All three regions grew sequentially for two straight quarters, led by West Coast ($356K) at a new quarterly record.",
                 "ポイント：全 3 エリアが 2 四半期連続で増収を達成。特に関東エリアは Q3 単体で 356 百万円と過去最高を更新しました。"
             ).draw(
@@ -3334,7 +3587,7 @@ extension DemoGateway {
 
             // Page 3: Regional Breakdown
             ctx.beginPage()
-            Self.t("第三部分 · 各区域关键经营指标明细", "Section 3 · Regional KPI Breakdown", "第 3 部 · エリア別主要 KPI 詳細").draw(
+            Self.t("第三部分 · 各区域关键经营指标明细", "第三部分 · 各區域關鍵營運指標明細", "Section 3 · Regional KPI Breakdown", "第 3 部 · エリア別主要 KPI 詳細").draw(
                 at: CGPoint(x: 48, y: 54),
                 withAttributes: [.font: UIFont.boldSystemFont(ofSize: 22), .foregroundColor: UIColor.black]
             )
@@ -3343,6 +3596,11 @@ extension DemoGateway {
                 1. 华东区：Q3 营收 356 万，订单数 2,590 单，客单价 ¥1,374（最高）。
                 2. 华南区：Q3 营收 271 万，订单数 2,030 单，渠道贡献占比 38%。
                 3. 华北区：Q3 营收 209 万，订单数 1,610 单，同比增速回升至 +19.4%。
+                """,
+                """
+                1. 北部區：Q3 營收 356 萬，訂單數 2,590 筆，客單價 NT$1,374（最高）。
+                2. 中部區：Q3 營收 271 萬，訂單數 2,030 筆，通路貢獻佔比 38%。
+                3. 南部區：Q3 營收 209 萬，訂單數 1,610 筆，年增率回升至 +19.4%。
                 """,
                 """
                 1. West Coast: $356K Q3 revenue, 2,590 orders, $1,374 ACV (highest).
@@ -3361,7 +3619,7 @@ extension DemoGateway {
 
             // Page 4: Q4 Action Plan
             ctx.beginPage()
-            Self.t("第四部分 · Q4 行动建议与资源排期", "Section 4 · Q4 Action Plan", "第 4 部 · Q4 アクションプラン").draw(
+            Self.t("第四部分 · Q4 行动建议与资源排期", "第四部分 · Q4 行動建議與資源排程", "Section 4 · Q4 Action Plan", "第 4 部 · Q4 アクションプラン").draw(
                 at: CGPoint(x: 48, y: 54),
                 withAttributes: [.font: UIFont.boldSystemFont(ofSize: 22), .foregroundColor: UIColor.black]
             )
@@ -3370,6 +3628,11 @@ extension DemoGateway {
                 • 11 月 15 日前完成华南 4 名专职交付工程师补充，缓解伙伴排期压力。
                 • 11 月 30 日前发布《2027 年度大客户分层续约政策手册》。
                 • 引入自动化对账仪表盘，压缩月结数据分析耗时 50%。
+                """,
+                """
+                • 11 月 15 日前完成中部 4 名專職交付工程師擴編，緩解夥伴排程壓力。
+                • 11 月 30 日前發布《2027 年度大型客戶分級續約政策手冊》。
+                • 導入自動化對帳儀表板，壓縮月結資料分析耗時 50%。
                 """,
                 """
                 • Hire 4 dedicated solutions engineers in the East region by November 15.
