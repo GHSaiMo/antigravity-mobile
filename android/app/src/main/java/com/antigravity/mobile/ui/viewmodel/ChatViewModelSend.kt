@@ -536,7 +536,6 @@ internal fun ChatViewModel.sendMessage(
                             liveActivityManager?.endActivity(cascadeId = newCascadeId, finalStatus = finalStatus, title = resolvedTitle)
                             stopRunningFallbackPolling()
                         }
-                        _scrollToBottomTrigger.value++
                         notifyConversationUpdated()
                         saveSessionToCache()
                     }

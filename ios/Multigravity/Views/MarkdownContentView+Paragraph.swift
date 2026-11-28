@@ -8,15 +8,17 @@ struct MathAwareInlineTextView: View {
     let size: CGFloat
     let weight: Font.Weight
     let colorScheme: ColorScheme
+    let isStreaming: Bool
 
     @Environment(\.isShareExport) private var isShareExport
     @State private var inlineMathImages: [String: RenderedMathFormula] = [:]
 
-    init(text: String, size: CGFloat = 15, weight: Font.Weight = .regular, colorScheme: ColorScheme) {
+    init(text: String, size: CGFloat = 15, weight: Font.Weight = .regular, colorScheme: ColorScheme, isStreaming: Bool = false) {
         self.text = text
         self.size = size
         self.weight = weight
         self.colorScheme = colorScheme
+        self.isStreaming = isStreaming
     }
 
     var body: some View {
@@ -26,7 +28,7 @@ struct MathAwareInlineTextView: View {
         } else {
             let isDark = (colorScheme == .dark)
             let mathFontSize = size * 1.04
-            let taskKey = "\(text)|\(mathFontSize)|\(isDark)"
+            let taskKey = "\(text)|\(mathFontSize)|\(isDark)|\(isStreaming)"
             MarkdownContentView.renderRichText(
                 text,
                 size: size,
@@ -38,6 +40,7 @@ struct MathAwareInlineTextView: View {
                 if isShareExport { return }
                 var updated = inlineMathImages
                 var changed = false
+                var uncached: [(latex: String, isDisplay: Bool)] = []
                 for item in complexFormulas {
                     let key = KaTeXRenderEngine.cacheKey(
                         latex: item.latex,
@@ -54,17 +57,40 @@ struct MathAwareInlineTextView: View {
                     ) {
                         updated[key] = hit
                         changed = true
-                    } else if let rendered = await KaTeXRenderEngine.shared.render(
+                    } else {
+                        uncached.append(item)
+                    }
+                }
+                if changed {
+                    inlineMathImages = updated
+                }
+                guard !uncached.isEmpty else { return }
+                if isStreaming {
+                    // 流式末尾段落的未缓存公式防抖 200ms，避免每帧吐字反复启动 WebView 渲染导致行高跳动
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                    guard !Task.isCancelled else { return }
+                }
+                var didRenderNew = false
+                for item in uncached {
+                    guard !Task.isCancelled else { return }
+                    let key = KaTeXRenderEngine.cacheKey(
+                        latex: item.latex,
+                        displayMode: item.isDisplay,
+                        fontSize: mathFontSize,
+                        isDark: isDark
+                    )
+                    if updated[key] != nil { continue }
+                    if let rendered = await KaTeXRenderEngine.shared.render(
                         latex: item.latex,
                         displayMode: item.isDisplay,
                         fontSize: mathFontSize,
                         isDark: isDark
                     ) {
                         updated[key] = rendered
-                        changed = true
+                        didRenderNew = true
                     }
                 }
-                if changed {
+                if didRenderNew && !Task.isCancelled {
                     inlineMathImages = updated
                 }
             }
@@ -76,12 +102,13 @@ struct EquatableMarkdownParagraphView: View, Equatable {
     let text: String
     let size: CGFloat
     let colorScheme: ColorScheme
+    var isStreaming: Bool = false
 
     var body: some View {
         let cleanText = MarkdownContentView.replaceHtmlBreaks(in: text).trimmingCharacters(in: .whitespacesAndNewlines)
         let segments = MarkdownContentView.parsePlanSegments(cleanText)
         if segments.count <= 1 && (segments.first?.isPlanButton != true) {
-            MathAwareInlineTextView(text: cleanText, size: size, colorScheme: colorScheme)
+            MathAwareInlineTextView(text: cleanText, size: size, colorScheme: colorScheme, isStreaming: isStreaming)
                 .font(.system(size: size))
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -92,7 +119,7 @@ struct EquatableMarkdownParagraphView: View, Equatable {
                     case .text(_, let content):
                         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !trimmed.isEmpty {
-                            MathAwareInlineTextView(text: trimmed, size: size, colorScheme: colorScheme)
+                            MathAwareInlineTextView(text: trimmed, size: size, colorScheme: colorScheme, isStreaming: isStreaming)
                                 .font(.system(size: size))
                                 .lineSpacing(3)
                         }
@@ -109,8 +136,8 @@ extension MarkdownContentView {
     // MARK: - Plan Link Segmentation & Paragraph Flow
     
     @ViewBuilder
-    func paragraphView(text: String, size: CGFloat = 15) -> some View {
-        EquatableMarkdownParagraphView(text: text, size: size, colorScheme: colorScheme)
+    func paragraphView(text: String, size: CGFloat = 15, isStreaming: Bool = false) -> some View {
+        EquatableMarkdownParagraphView(text: text, size: size, colorScheme: colorScheme, isStreaming: isStreaming)
     }
     
     static let planRegex = try? NSRegularExpression(

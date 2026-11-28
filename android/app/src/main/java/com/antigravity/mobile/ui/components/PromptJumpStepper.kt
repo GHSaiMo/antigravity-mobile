@@ -52,36 +52,39 @@ fun PromptJumpStepper(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 上方圆钮：上一轮提问 (▲)
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .shadow(elevation = 4.dp, shape = CircleShape)
-                .clip(CircleShape)
-                .background(colors.surfaceVariant.copy(alpha = 0.88f))
-                .border(width = 0.5.dp, color = colors.border.copy(alpha = 0.18f), shape = CircleShape)
-                .combinedClickable(
-                    enabled = !isAtTop,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onJumpPrevious()
-                    }
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.KeyboardArrowUp,
-                contentDescription = "上一轮提问".loc,
+        // 上方圆钮：上一轮提问 (▲) —— 仅在多轮对话中显示，单轮长回复仅露出下方单枚回底圆钮
+        if (totalTurns >= 2) {
+            Box(
                 modifier = Modifier
-                    .size(20.dp)
-                    .alpha(if (isAtTop) 0.25f else 1.0f),
-                tint = colors.textPrimary
-            )
+                    .size(44.dp)
+                    .shadow(elevation = 4.dp, shape = CircleShape)
+                    .clip(CircleShape)
+                    .background(colors.surfaceVariant.copy(alpha = 0.88f))
+                    .border(width = 0.5.dp, color = colors.border.copy(alpha = 0.18f), shape = CircleShape)
+                    .combinedClickable(
+                        enabled = !isAtTop,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onJumpPrevious()
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowUp,
+                    contentDescription = "上一轮提问".loc,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .alpha(if (isAtTop) 0.25f else 1.0f),
+                    tint = colors.textPrimary
+                )
+            }
         }
 
         // 下方圆钮：自适应 下一轮提问 / ⏬ 直达最新
+        val showBottomIcon = totalTurns < 2 || isAtLastTurn
         Box(
             modifier = Modifier
                 .size(44.dp)
@@ -94,7 +97,11 @@ fun PromptJumpStepper(
                     indication = null,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onJumpNextOrBottom()
+                        if (totalTurns < 2) {
+                            onForceJumpBottom()
+                        } else {
+                            onJumpNextOrBottom()
+                        }
                     },
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -104,9 +111,9 @@ fun PromptJumpStepper(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = if (isAtLastTurn) Icons.Default.KeyboardDoubleArrowDown else Icons.Default.KeyboardArrowDown,
-                contentDescription = if (isAtLastTurn) "直达最新消息".loc else "下一轮提问".loc,
-                modifier = Modifier.size(if (isAtLastTurn) 19.dp else 20.dp),
+                imageVector = if (showBottomIcon) Icons.Default.KeyboardDoubleArrowDown else Icons.Default.KeyboardArrowDown,
+                contentDescription = if (showBottomIcon) "直达最新消息".loc else "下一轮提问".loc,
+                modifier = Modifier.size(if (showBottomIcon) 19.dp else 20.dp),
                 tint = colors.textPrimary
             )
         }

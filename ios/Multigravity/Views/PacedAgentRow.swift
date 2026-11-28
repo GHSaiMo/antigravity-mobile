@@ -1,12 +1,54 @@
 import SwiftUI
+import QuartzCore
+
+/// 对齐屏幕 VSync（60Hz）的时间驱动节拍器，替代不稳定的 `Task.sleep(33ms)`，
+/// 按真实经过时间 `dt` 积分推进字符，避免 120Hz ProMotion 屏幕上的拍点漂移与顿挫。
+@MainActor
+private final class PacedDisplayLinkDriver: NSObject {
+    private var displayLink: CADisplayLink?
+    private var lastTimestamp: CFTimeInterval = 0
+    var onTick: ((Double) -> Void)?
+
+    var isRunning: Bool {
+        displayLink != nil
+    }
+
+    func start() {
+        guard displayLink == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(handleFrame(_:)))
+        if #available(iOS 15.0, *) {
+            // 60Hz 文字步进配合 120Hz 平滑滚屏：在视觉丝滑与 SwiftUI diff 开销间取得最佳平衡
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        }
+        lastTimestamp = 0
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    func stop() {
+        displayLink?.invalidate()
+        displayLink = nil
+        lastTimestamp = 0
+    }
+
+    @objc private func handleFrame(_ link: CADisplayLink) {
+        let dt: Double
+        if lastTimestamp > 0 {
+            dt = min(max(link.timestamp - lastTimestamp, 1.0 / 120.0), 1.0 / 20.0)
+        } else {
+            dt = 1.0 / 60.0
+        }
+        lastTimestamp = link.timestamp
+        onTick?(dt)
+    }
+}
 
 /// 流式输出的“匀速播放”：网关推送的文本增量可能一次来很多（网络好时一帧几百字），
 /// 直接渲染会让内容疯狂上涨、自动跟随滚动飞快，什么都看不清。
-/// 这里把 Agent 消息文本的显示进度和网络到达速度解耦，按稳定的速度逐步追上目标文本：
+/// 这里把 Agent 消息文本的显示进度和网络到达速度解耦，按对齐 VSync 的时间积分速率逐步追上目标文本：
 /// 1. 内部按 O(1) UTF-8 偏移推进并自动对齐到完整 Unicode 字素与已到达的 Markdown 链接/行首标记边界，
 ///    绝不把已经到齐的 `[文件名](file:///...)` 故意切碎成 20 帧撑高又坍缩；
-/// 2. 当外层已挂载 `ChatScrollBottomPinner` 时，滚动跟随由 `UIScrollView.contentSize` KVO 同帧原子完成，
-///    不再每 33ms 盲目派发异步 `proxy.scrollTo`。
+/// 2. 当外层已挂载 `ChatScrollBottomPinner` 时，滚动跟随由 120Hz `CADisplayLink` 亚像素平滑单向追底完成。
 struct PacedAgentRow<Content: View>: View {
     let message: ChatMessage
     let isActive: Bool
@@ -18,11 +60,13 @@ struct PacedAgentRow<Content: View>: View {
     @State private var shownUTF8: Int = -1
     @State private var targetUTF8: Int = 0
     @State private var latestContent: String = ""
-    @State private var ticker: Task<Void, Never>?
+    @State private var byteCarry: Double = 0
+    @State private var driver = PacedDisplayLinkDriver()
 
-    private static var tickNanos: UInt64 { 33_000_000 }
-    /// 积压按此帧数追平：越大越平缓。
-    private static var catchUpTicks: Int { 18 }
+    /// 积压追平时间常数（秒）：越大越平缓；配合上下限速度曲线消除 250ms 网络分包导致的忽快忽慢。
+    private static var catchUpHorizonSeconds: Double { 0.44 }
+    private static var minBytesPerSecond: Double { 78.0 }
+    private static var maxBytesPerSecond: Double { 1600.0 }
 
     var body: some View {
         let full = message.content
@@ -37,10 +81,11 @@ struct PacedAgentRow<Content: View>: View {
             .onAppear { sync(full: full, totalUTF8: totalUTF8, initial: true) }
             .onChange(of: totalUTF8) { _, newTotal in sync(full: message.content, totalUTF8: newTotal, initial: false) }
             .onDisappear {
-                ticker?.cancel()
-                ticker = nil
+                driver.onTick = nil
+                driver.stop()
                 scrollHUD.isPacingActive = false
                 shownUTF8 = -1
+                byteCarry = 0
                 latestContent = ""
             }
     }
@@ -51,37 +96,59 @@ struct PacedAgentRow<Content: View>: View {
         if initial || shownUTF8 < 0 {
             // 首次出现（含历史加载、列表回收后重现）直接显示完整内容，只对之后的增长做节奏控制。
             shownUTF8 = totalUTF8
+            byteCarry = 0
             return
         }
         if totalUTF8 < shownUTF8 {
             shownUTF8 = totalUTF8
+            byteCarry = 0
             return
         }
-        guard shownUTF8 < totalUTF8, ticker == nil else { return }
+        guard shownUTF8 < totalUTF8 else { return }
+        guard !driver.isRunning else { return }
+
         scrollHUD.isPacingActive = true
-        ticker = Task { @MainActor in
-            defer {
-                ticker = nil
+        driver.onTick = { dt in
+            let currentFull = latestContent
+            let liveTarget = currentFull.utf8.count
+            targetUTF8 = liveTarget
+            let backlog = liveTarget - shownUTF8
+            if backlog <= 0 {
+                driver.stop()
+                driver.onTick = nil
                 scrollHUD.isPacingActive = false
+                byteCarry = 0
+                return
             }
-            while !Task.isCancelled {
-                let currentFull = latestContent
-                let liveTarget = currentFull.utf8.count
-                targetUTF8 = liveTarget
-                let backlog = liveTarget - shownUTF8
-                if backlog <= 0 { break }
-                // 最小步长 3 字节（约 1 个中文字符或 3 个英文字符），避免逐字节切片
-                let step = max(3, Int((Double(backlog) / Double(Self.catchUpTicks)).rounded(.up)))
-                let rawNext = min(shownUTF8 + step, liveTarget)
-                let snappedNext = Self.snapForwardPastCompleteSyntax(utf8Offset: rawNext, in: currentFull)
-                shownUTF8 = min(snappedNext, liveTarget)
+
+            let bytesPerSec = min(
+                max(Double(backlog) / Self.catchUpHorizonSeconds, Self.minBytesPerSecond),
+                Self.maxBytesPerSecond
+            )
+            byteCarry += bytesPerSec * dt
+            let stepBytes = Int(byteCarry.rounded(.down))
+            // 至少推进 3 字节（约 1 个完整中文字符），避免半字符原地空转
+            guard stepBytes >= 3 || backlog <= 3 else { return }
+            byteCarry = max(0, byteCarry - Double(stepBytes))
+
+            let effectiveStep = min(max(stepBytes, 3), backlog)
+            let rawNext = min(shownUTF8 + effectiveStep, liveTarget)
+            let snappedNext = Self.snapForwardPastCompleteSyntax(utf8Offset: rawNext, in: currentFull)
+            let finalNext = min(snappedNext, liveTarget)
+            if finalNext > shownUTF8 {
+                shownUTF8 = finalNext
                 if scrollHUD.underlyingScrollView == nil {
                     onGrow()
                 }
-                if shownUTF8 >= liveTarget { break }
-                try? await Task.sleep(nanoseconds: Self.tickNanos)
+            }
+            if shownUTF8 >= liveTarget {
+                driver.stop()
+                driver.onTick = nil
+                scrollHUD.isPacingActive = false
+                byteCarry = 0
             }
         }
+        driver.start()
     }
 
     /// O(1) 将 UTF-8 偏移对齐到不截断多字节字符与组合字素（如 Emoji ZWJ）的安全 `String.Index`。

@@ -5,7 +5,11 @@ let wsReconnectTimer = null;
 let wsReconnectAttempts = 0;
 let draftDebounceTimer = null;
 let userIsNearBottom = true;
+let autoFollowStream = true;
 let isUserTouching = false;
+let lastTouchClientY = null;
+let isProgrammaticScroll = false;
+let programmaticScrollTimer = null;
 let hasInitiallyAligned = false;
 let prevWasRunning = false;
 let currentCanProceed = false;
@@ -987,6 +991,27 @@ function hidePromptJumpStepperImmediately() {
   stepperEl.classList.add("hidden");
 }
 
+function markProgrammaticStreamScroll(durationMs = 280) {
+  isProgrammaticScroll = true;
+  if (programmaticScrollTimer) clearTimeout(programmaticScrollTimer);
+  programmaticScrollTimer = setTimeout(() => {
+    isProgrammaticScroll = false;
+    programmaticScrollTimer = null;
+  }, durationMs);
+}
+
+function interruptAutoFollow(streamEl) {
+  const wasFollowing = autoFollowStream;
+  autoFollowStream = false;
+  if (wasFollowing && streamEl) {
+    const dist = streamEl.scrollHeight - streamEl.scrollTop - streamEl.clientHeight;
+    if (dist > 24) {
+      updatePromptJumpStepper();
+      wakePromptJumpStepper();
+    }
+  }
+}
+
 function initPromptJumpStepper() {
   const stepperEl = document.getElementById("prompt-jump-stepper");
   if (!stepperEl || stepperEl.dataset.inited) return;
@@ -998,11 +1023,13 @@ function initPromptJumpStepper() {
 
   if (btnUp) {
     btnUp.addEventListener("click", () => {
+      autoFollowStream = false;
       wakePromptJumpStepper();
       const userRows = Array.from(streamEl.querySelectorAll(".message-row.user"));
       if (userRows.length < 2) return;
       const currentIdx = getVisibleTurnIndex(userRows, streamEl);
       const targetIdx = Math.max(0, currentIdx - 1);
+      markProgrammaticStreamScroll(450);
       userRows[targetIdx]?.scrollIntoView({ behavior: "smooth", block: "start" });
       setTimeout(() => updatePromptJumpStepperStateOnly(), 350);
     });
@@ -1012,18 +1039,31 @@ function initPromptJumpStepper() {
     let longPressTimer = null;
     let isLongPress = false;
 
+    const scrollSmoothToBottom = () => {
+      autoFollowStream = true;
+      userIsNearBottom = true;
+      markProgrammaticStreamScroll(450);
+      streamEl.scrollTo({ top: streamEl.scrollHeight, behavior: "smooth" });
+      setTimeout(() => updatePromptJumpStepper(), 380);
+    };
+
     const handleDownAction = () => {
       wakePromptJumpStepper();
       const userRows = Array.from(streamEl.querySelectorAll(".message-row.user"));
-      if (userRows.length < 2) return;
+      if (userRows.length < 2) {
+        scrollSmoothToBottom();
+        return;
+      }
       const currentIdx = getVisibleTurnIndex(userRows, streamEl);
       if (currentIdx < userRows.length - 1) {
+        autoFollowStream = false;
         const targetIdx = currentIdx + 1;
+        markProgrammaticStreamScroll(450);
         userRows[targetIdx]?.scrollIntoView({ behavior: "smooth", block: "start" });
+        setTimeout(() => updatePromptJumpStepperStateOnly(), 350);
       } else {
-        streamEl.scrollTo({ top: streamEl.scrollHeight, behavior: "smooth" });
+        scrollSmoothToBottom();
       }
-      setTimeout(() => updatePromptJumpStepperStateOnly(), 350);
     };
 
     btnDown.addEventListener("click", () => {
@@ -1036,8 +1076,7 @@ function initPromptJumpStepper() {
       longPressTimer = setTimeout(() => {
         isLongPress = true;
         wakePromptJumpStepper();
-        streamEl.scrollTo({ top: streamEl.scrollHeight, behavior: "smooth" });
-        setTimeout(() => updatePromptJumpStepperStateOnly(), 350);
+        scrollSmoothToBottom();
       }, 450);
     };
 
@@ -1074,14 +1113,16 @@ function getVisibleTurnIndex(userRows, streamEl, preReadScrollTop, preReadStream
 }
 
 function applyPromptJumpStepperButtons(currentIdx, totalTurns) {
+  const isSingleTurn = totalTurns < 2;
   const isAtTop = currentIdx <= 0;
-  const isAtLastTurn = currentIdx >= totalTurns - 1;
+  const isAtLastTurn = isSingleTurn || currentIdx >= totalTurns - 1;
 
   const btnUp = document.getElementById("pjs-btn-up");
   const iconDown = document.getElementById("pjs-icon-down");
   const iconBottom = document.getElementById("pjs-icon-bottom");
 
   if (btnUp) {
+    btnUp.classList.toggle("hidden", isSingleTurn);
     btnUp.disabled = isAtTop;
     btnUp.classList.toggle("disabled", isAtTop);
   }
@@ -1104,9 +1145,7 @@ function updatePromptJumpStepperStateOnly() {
 
   const userRows = streamEl.querySelectorAll(".message-row.user");
   const totalTurns = userRows.length;
-  if (totalTurns < 2) return;
-
-  const currentIdx = getVisibleTurnIndex(userRows, streamEl);
+  const currentIdx = totalTurns >= 2 ? getVisibleTurnIndex(userRows, streamEl) : 0;
   applyPromptJumpStepperButtons(currentIdx, totalTurns);
 }
 
@@ -1121,17 +1160,18 @@ function updatePromptJumpStepper() {
   // Read all layout metrics before mutating DOM classes
   const userRows = streamEl.querySelectorAll(".message-row.user");
   const totalTurns = userRows.length;
+  const hasAnyMessages = streamEl.querySelector(".message-row") !== null;
   const isInputFocused = chatInput && document.activeElement === chatInput;
   const scrollTop = streamEl.scrollTop;
   const dist = streamEl.scrollHeight - scrollTop - streamEl.clientHeight;
-  const isNearBottom = dist <= 120;
+  const isAtBottom = dist <= 24;
 
-  if (totalTurns < 2 || isNearBottom || isInputFocused) {
+  if (!hasAnyMessages || isAtBottom || isInputFocused) {
     hidePromptJumpStepperImmediately();
     return;
   }
 
-  const currentIdx = getVisibleTurnIndex(userRows, streamEl, scrollTop, streamEl.offsetTop);
+  const currentIdx = totalTurns >= 2 ? getVisibleTurnIndex(userRows, streamEl, scrollTop, streamEl.offsetTop) : 0;
   applyPromptJumpStepperButtons(currentIdx, totalTurns);
 }
 
@@ -1142,10 +1182,12 @@ function initScrollListener() {
 
   initPromptJumpStepper();
 
-  const updateNearBottom = () => {
+  const updateNearBottomAfterTouch = () => {
     const dist = streamEl.scrollHeight - streamEl.scrollTop - streamEl.clientHeight;
-    userIsNearBottom = dist <= 120;
-    if (userIsNearBottom) {
+    const isAtBottom = dist <= 24;
+    userIsNearBottom = isAtBottom;
+    if (isAtBottom) {
+      autoFollowStream = true;
       hidePromptJumpStepperImmediately();
     }
   };
@@ -1162,39 +1204,73 @@ function initScrollListener() {
       const streamOffsetTop = streamEl.offsetTop;
       const userRows = streamEl.querySelectorAll(".message-row.user");
       const totalTurns = userRows.length;
-      const nearBottom = dist <= 120;
-      const currentIdx = (!nearBottom && totalTurns >= 2)
+      const hasAnyMessages = streamEl.querySelector(".message-row") !== null;
+      const isAtBottom = dist <= 24;
+      const currentIdx = (!isAtBottom && totalTurns >= 2)
         ? getVisibleTurnIndex(userRows, streamEl, currentScrollTop, streamOffsetTop)
         : 0;
 
       const deltaY = currentScrollTop - pjsLastScrollTop;
       pjsLastScrollTop = currentScrollTop;
-      userIsNearBottom = nearBottom;
+
+      if (!isProgrammaticScroll) {
+        if (deltaY < -3) {
+          // 用户向上滚动（查看前文）：立即中断自动跟底
+          autoFollowStream = false;
+        } else if (deltaY > 3 && isAtBottom) {
+          // 用户主动下滑回到真正底部边缘：恢复自动跟底
+          autoFollowStream = true;
+        }
+      }
+      userIsNearBottom = isAtBottom;
 
       // Phase 2: Perform all DOM class/attribute writes after reads complete
-      if (totalTurns < 2 || nearBottom) {
+      if (!hasAnyMessages || isAtBottom) {
         hidePromptJumpStepperImmediately();
         return;
       }
-      if (deltaY < -4) {
-        // 往上滑（查看旧历史）-> 唤醒 100%，重置 3s 渐隐与 10s 全隐
-        wakePromptJumpStepper();
-      } else if (deltaY > 4) {
-        // 往下滑（看新消息）-> 立即渐隐至 30%，重置 10s 全隐
-        dimPromptJumpStepperOnScrollDown();
+      if (!isProgrammaticScroll) {
+        if (deltaY < -3) {
+          // 往上滑（查看旧历史）-> 唤醒 100%，重置 3s 渐隐与 10s 全隐
+          wakePromptJumpStepper();
+        } else if (deltaY > 3) {
+          // 往下滑（看新消息）-> 立即渐隐至 30%，重置 10s 全隐
+          dimPromptJumpStepperOnScrollDown();
+        }
       }
       applyPromptJumpStepperButtons(currentIdx, totalTurns);
     });
   }, { passive: true });
 
-  streamEl.addEventListener("touchstart", () => { isUserTouching = true; }, { passive: true });
+  // 桌面端滚轮上滚：毫秒级中断自动跟底（即便距底不足 120px）
+  streamEl.addEventListener("wheel", (e) => {
+    if (e.deltaY < -2) {
+      interruptAutoFollow(streamEl);
+    }
+  }, { passive: true });
+
+  streamEl.addEventListener("touchstart", (e) => {
+    isUserTouching = true;
+    lastTouchClientY = e.touches && e.touches.length > 0 ? e.touches[0].clientY : null;
+  }, { passive: true });
+  streamEl.addEventListener("touchmove", (e) => {
+    if (lastTouchClientY !== null && e.touches && e.touches.length > 0) {
+      const dy = e.touches[0].clientY - lastTouchClientY;
+      // 手指向下拖动内容 = 页面向上翻阅前文：立即中断自动跟底
+      if (dy > 6) {
+        interruptAutoFollow(streamEl);
+      }
+    }
+  }, { passive: true });
   streamEl.addEventListener("touchend", () => {
     isUserTouching = false;
-    updateNearBottom();
+    lastTouchClientY = null;
+    updateNearBottomAfterTouch();
   }, { passive: true });
   streamEl.addEventListener("touchcancel", () => {
     isUserTouching = false;
-    updateNearBottom();
+    lastTouchClientY = null;
+    updateNearBottomAfterTouch();
   }, { passive: true });
 
   const chatInput = document.getElementById("chat-input");
@@ -3446,8 +3522,7 @@ function renderMessages(steps, isRunning = false) {
     return buildActiveFocusRowHtml(activeFocusText || "Working", activeFocusStartedAt, "", "", false);
   };
 
-  const preDist = streamEl.scrollHeight - streamEl.scrollTop - streamEl.clientHeight;
-  const wasNearBottom = (userIsNearBottom || preDist <= 120) && !isUserTouching;
+  const shouldFollowBottom = autoFollowStream && !isUserTouching;
 
   let hasDOMChanges = false;
   const changedEls = [];
@@ -3663,7 +3738,9 @@ function renderMessages(steps, isRunning = false) {
   if (!hasInitiallyAligned) {
     hasInitiallyAligned = true;
     prevWasRunning = isRunning;
+    autoFollowStream = true;
     userIsNearBottom = true;
+    markProgrammaticStreamScroll(220);
     streamEl.scrollTop = streamEl.scrollHeight;
     return;
   }
@@ -3675,15 +3752,17 @@ function renderMessages(steps, isRunning = false) {
   if (justFinished) {
     LocalQueueManager.onAgentCompleted();
     if (typeof refreshActionAvailability === "function") refreshActionAvailability();
-    if (wasNearBottom) {
+    if (shouldFollowBottom) {
       userIsNearBottom = true;
+      markProgrammaticStreamScroll(220);
       streamEl.scrollTop = streamEl.scrollHeight;
     }
   }
 
-  // 3. Live streaming while running: pin to bottom ONLY if user was near bottom and not actively dragging
-  if (isRunning && hasDOMChanges && wasNearBottom) {
+  // 3. Live streaming while running: pin to bottom ONLY while autoFollowStream is engaged
+  if (isRunning && hasDOMChanges && shouldFollowBottom) {
     userIsNearBottom = true;
+    markProgrammaticStreamScroll(220);
     streamEl.scrollTop = streamEl.scrollHeight;
   }
 
@@ -4094,7 +4173,9 @@ const LocalQueueManager = {
           <div class="bubble">${textHtml}</div>
         </div>
       `);
+      autoFollowStream = true;
       userIsNearBottom = true;
+      markProgrammaticStreamScroll(220);
       streamEl.scrollTop = streamEl.scrollHeight;
     }
 

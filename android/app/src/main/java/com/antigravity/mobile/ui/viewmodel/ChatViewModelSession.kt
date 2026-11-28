@@ -631,7 +631,6 @@ internal fun ChatViewModel.initSession(
                         stopRunningFallbackPolling()
                     }
 
-                    _scrollToBottomTrigger.value++
                     notifyConversationUpdated()
                     saveSessionToCache()
                 }
@@ -918,10 +917,8 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                     stopRunningFallbackPolling()
                 }
 
-                if (msgs.size != previousMsgCount || isRunning) {
-                    _scrollToBottomTrigger.value++
-                }
-
+                // 不再在流式 WebSocket 每帧更新时强推 _scrollToBottomTrigger，
+                // 避免覆盖用户手动上滑中断自动跟底的锁定状态；增量跟底由 ChatScreen 在 !hasUserInteracted 时驱动。
                 notifyConversationUpdated()
                 saveSessionToCache()
             }

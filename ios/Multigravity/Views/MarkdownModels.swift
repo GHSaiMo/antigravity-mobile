@@ -390,7 +390,7 @@ enum StreamingMarkdownStabilizer {
         let lastLine = String(text[lastLineStart...])
         let trimmedLast = lastLine.trimmingCharacters(in: .whitespaces)
 
-        // 1. 行首仅有未写完的块级语法前缀（尚无正文）：暂隐该半截尾行，避免先出现一段原始 "##"/"-"/"1." 再变形跳动
+        // 1. 行首仅有未写完的块级语法前缀（尚无正文）：暂隐该半截尾行，避免先出现一段原始 "##"/"-"/"1."/"``"/"--" 再变形跳动
         if isBareBlockMarkerStub(trimmedLast) {
             if let nl = lastNewlineIdx {
                 return String(text[..<nl])
@@ -398,23 +398,45 @@ enum StreamingMarkdownStabilizer {
             return text
         }
 
-        // 2. 紧跟在已完成管道表格行后的未闭合表格行 `| ...`：暂缓至收尾 `|` 到达后再整行并入表格
-        if trimmedLast.hasPrefix("|") && !trimmedLast.hasSuffix("|"),
-           let nl = lastNewlineIdx,
-           previousNonEmptyLineIsPipeTable(in: text[..<nl]) {
-            return String(text[..<nl])
+        // 2. 未闭合管道表格行 `| ...`：包含紧跟已有表格行之后的后续行，以及刚吐到一半的第 1 行表头 / 分隔行，
+        //    暂缓至收尾 `|` 到达后再整行并入，避免先当普通段落撑高再变形或并表坍缩
+        if trimmedLast.hasPrefix("|") && !trimmedLast.hasSuffix("|") {
+            let pipeCount = trimmedLast.filter { $0 == "|" }.count
+            let isSeparatorStub = trimmedLast.allSatisfy { $0 == "|" || $0 == "-" || $0 == ":" || $0 == " " }
+            let afterPipeTable = lastNewlineIdx.map { previousNonEmptyLineIsPipeTable(in: text[..<$0]) } ?? false
+            if afterPipeTable || pipeCount >= 2 || isSeparatorStub {
+                if let nl = lastNewlineIdx {
+                    return String(text[..<nl])
+                }
+                return ""
+            }
         }
 
         // 3. 尾行末尾存在尚未闭合的 `[label](partial_url` 或 `![alt](partial_url`
-        if lastLine.contains("]("),
-           let stabilizedTail = stabilizeUnclosedTrailingLink(in: lastLine) {
+        var workingLastLine = lastLine
+        if workingLastLine.contains("]("),
+           let stabilizedTail = stabilizeUnclosedTrailingLink(in: workingLastLine) {
             let trimmedTail = stabilizedTail.trimmingCharacters(in: .whitespaces)
             if trimmedTail.isEmpty || isBareBlockMarkerStub(trimmedTail) {
                 if let nl = lastNewlineIdx {
                     return String(text[..<nl])
                 }
+                return ""
             }
-            return String(text[..<lastLineStart]) + stabilizedTail
+            workingLastLine = stabilizedTail
+        }
+
+        // 4. 尾行未闭合的行内样式（`` `code` ``、`**bold**`、`***bold-italic***`、`~~strike~~`）自动虚拟闭合：
+        //    让文字从第 1 个字符起就以最终的粗体/等宽字宽排版，闭合定界符到达时零重折行、零高度跳变。
+        let styleStabilized = stabilizeUnclosedInlineStyles(in: workingLastLine)
+        if styleStabilized != lastLine {
+            let trimmedResult = styleStabilized.trimmingCharacters(in: .whitespaces)
+            if trimmedResult.isEmpty || isBareBlockMarkerStub(trimmedResult) {
+                if let nl = lastNewlineIdx {
+                    return String(text[..<nl])
+                }
+            }
+            return String(text[..<lastLineStart]) + styleStabilized
         }
 
         return text
@@ -466,7 +488,10 @@ enum StreamingMarkdownStabilizer {
 
     private static func isBareBlockMarkerStub(_ trimmed: String) -> Bool {
         guard !trimmed.isEmpty, trimmed.count <= 10 else { return false }
-        if trimmed == "-" || trimmed == "*" || trimmed == "+" || trimmed == ">" || trimmed == "•" || trimmed == "|" {
+        if trimmed == "-" || trimmed == "--" || trimmed == "*" || trimmed == "**" || trimmed == "***"
+            || trimmed == "+" || trimmed == ">" || trimmed == "•" || trimmed == "|"
+            || trimmed == "`" || trimmed == "``" || trimmed == "~" || trimmed == "~~"
+            || trimmed == "_" || trimmed == "__" || trimmed == "$" {
             return true
         }
         if trimmed.allSatisfy({ $0 == "#" }) && trimmed.count <= 6 {
@@ -479,6 +504,159 @@ enum StreamingMarkdownStabilizer {
             }
         }
         return false
+    }
+
+    /// 扫描最后一行，为尚未闭合的行内代码（`` ` ``）以及 `***` / `**` / `~~` 自动补全虚拟闭合符
+    /// （或裁剪行尾刚吐出的孤立开标记），消除流式吐字闭合瞬间的字体宽度跳变与段落重新折行。
+    private static func stabilizeUnclosedInlineStyles(in line: String) -> String {
+        guard line.contains("`") || line.contains("*") || line.contains("~") else {
+            return line
+        }
+        let chars = Array(line)
+        let n = chars.count
+        var i = 0
+        var openTokens: [(token: String, startIndex: Int)] = []
+
+        while i < n {
+            let ch = chars[i]
+            if ch == "\\", i + 1 < n {
+                i += 2
+                continue
+            }
+
+            // 1. 行内代码反引号
+            if ch == "`" {
+                let tickStart = i
+                while i < n && chars[i] == "`" { i += 1 }
+                let tickLen = i - tickStart
+                var j = i
+                var closed = false
+                while j < n {
+                    if chars[j] == "`" {
+                        let cStart = j
+                        while j < n && chars[j] == "`" { j += 1 }
+                        if j - cStart == tickLen {
+                            i = j
+                            closed = true
+                            break
+                        }
+                    } else {
+                        j += 1
+                    }
+                }
+                if !closed {
+                    let afterTicks = String(chars[i..<n])
+                    let tickStr = String(repeating: "`", count: tickLen)
+                    var out: String
+                    if afterTicks.trimmingCharacters(in: .whitespaces).isEmpty {
+                        out = String(chars[0..<tickStart])
+                    } else {
+                        out = line + tickStr
+                    }
+                    // 同时补全在反引号之前已经打开的粗体/删除线
+                    for entry in openTokens.reversed() {
+                        out += entry.token
+                    }
+                    return out
+                }
+                continue
+            }
+
+            // 2. 跳过已闭合链接目标 `](...)`，避免把 URL 里的 `*`/`~` 当作样式标记
+            if ch == "]", i + 1 < n, chars[i + 1] == "(" {
+                var k = i + 2
+                var depth = 1
+                while k < n && depth > 0 {
+                    if chars[k] == "\\", k + 1 < n {
+                        k += 2
+                        continue
+                    }
+                    if chars[k] == "(" { depth += 1 }
+                    else if chars[k] == ")" { depth -= 1 }
+                    k += 1
+                }
+                if depth == 0 {
+                    i = k
+                    continue
+                }
+            }
+
+            // 3. 成对星号 `***` / `**`
+            if ch == "*" {
+                let runStart = i
+                while i < n && chars[i] == "*" { i += 1 }
+                let runLen = i - runStart
+                if runLen == 3 || runLen == 2 {
+                    let tok = String(repeating: "*", count: runLen)
+                    if let lastIdx = openTokens.lastIndex(where: { $0.token == tok }) {
+                        openTokens.remove(at: lastIdx)
+                    } else {
+                        openTokens.append((token: tok, startIndex: runStart))
+                    }
+                } else if runLen == 1 && i == n {
+                    // 行尾刚好停在单个 `*` 上：若前面存在未闭合 `**`（正在吐闭合的第二个 `*`），补 1 个 `*` 即可
+                    if let lastIdx = openTokens.lastIndex(where: { $0.token == "**" }) {
+                        openTokens.remove(at: lastIdx)
+                        var out = line + "*"
+                        for entry in openTokens.reversed() {
+                            out += entry.token
+                        }
+                        return out
+                    }
+                }
+                continue
+            }
+
+            // 4. 删除线 `~~`
+            if ch == "~" {
+                let runStart = i
+                while i < n && chars[i] == "~" { i += 1 }
+                let runLen = i - runStart
+                if runLen == 2 {
+                    if let lastIdx = openTokens.lastIndex(where: { $0.token == "~~" }) {
+                        openTokens.remove(at: lastIdx)
+                    } else {
+                        openTokens.append((token: "~~", startIndex: runStart))
+                    }
+                } else if runLen == 1 && i == n {
+                    if let lastIdx = openTokens.lastIndex(where: { $0.token == "~~" }) {
+                        openTokens.remove(at: lastIdx)
+                        var out = line + "~"
+                        for entry in openTokens.reversed() {
+                            out += entry.token
+                        }
+                        return out
+                    }
+                }
+                continue
+            }
+
+            i += 1
+        }
+
+        guard !openTokens.isEmpty else { return line }
+
+        // 若行尾刚好是刚吐出的孤立开标记（尚无后续内容），先去掉尾部孤立标记，避免闪出裸 `**` / `~~`
+        var trimmedLine = line
+        var remaining = openTokens
+        while let last = remaining.last {
+            let afterOpenStart = last.startIndex + last.token.count
+            if afterOpenStart <= n {
+                let tailSlice = String(chars[afterOpenStart..<n])
+                if tailSlice.trimmingCharacters(in: .whitespaces).isEmpty && trimmedLine.hasSuffix(last.token + tailSlice) {
+                    trimmedLine = String(trimmedLine.dropLast(last.token.count + tailSlice.count))
+                    remaining.removeLast()
+                    continue
+                }
+            }
+            break
+        }
+
+        var result = trimmedLine
+        for entry in remaining.reversed() {
+            result += entry.token
+        }
+        return result
     }
 
     private static func previousNonEmptyLineIsPipeTable(in prefix: Substring) -> Bool {

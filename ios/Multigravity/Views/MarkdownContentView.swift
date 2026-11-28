@@ -70,10 +70,13 @@ public struct MarkdownContentView: View {
         let activeFontScale = fontScale
         let bodyScale = activeFontScale.bodyScale * markdownFontScaleMultiplier
         let codeScale = activeFontScale.codeScale * markdownFontScaleMultiplier
+        let lastBlockID = isStreaming ? blocks.last?.id : nil
         VStack(alignment: .leading, spacing: markdownBlockSpacing) {
             ForEach(blocks) { block in
+                let isTailStreaming = (lastBlockID != nil && block.id == lastBlockID)
                 EquatableMarkdownBlock(
                     block: block,
+                    isStreamingTail: isTailStreaming,
                     bodyScale: bodyScale,
                     codeScale: codeScale,
                     colorScheme: colorScheme,
@@ -83,7 +86,7 @@ public struct MarkdownContentView: View {
                     currentCascadeId: currentCascadeId,
                     markdownAvailableWidth: markdownAvailableWidth
                 ) {
-                    renderBlock(block, bodyScale: bodyScale, codeScale: codeScale)
+                    renderBlock(block, isStreamingTail: isTailStreaming, bodyScale: bodyScale, codeScale: codeScale)
                 }
                 .equatable()
             }
@@ -96,13 +99,13 @@ public struct MarkdownContentView: View {
     }
 
     @ViewBuilder
-    private func renderBlock(_ block: MarkdownBlock, bodyScale: CGFloat, codeScale: CGFloat) -> some View {
+    private func renderBlock(_ block: MarkdownBlock, isStreamingTail: Bool, bodyScale: CGFloat, codeScale: CGFloat) -> some View {
         switch block {
         case .frontmatter(_, let rawContent, let lineCount):
             FrontmatterCollapseView(content: rawContent, lineCount: lineCount)
             
         case .heading(_, let level, let text):
-            headingView(level: level, text: text, bodyScale: bodyScale)
+            headingView(level: level, text: text, bodyScale: bodyScale, isStreaming: isStreamingTail)
             
         case .divider:
             Divider()
@@ -124,30 +127,30 @@ public struct MarkdownContentView: View {
             }
             
         case .mathBlock(_, let latex):
-            MathBlockView(latex: latex, bodyScale: bodyScale)
+            MathBlockView(latex: latex, bodyScale: bodyScale, isStreaming: isStreamingTail)
             
         case .table(_, let headers, let rows, let alignments):
             let columns = max(headers.count, rows.map(\.count).max() ?? 0)
             if isShareExport && (columns >= 4 || rows.count > 12) {
                 shareExportPlaceholder(String(localized: "表格（\(rows.count) 行 × \(columns) 列），请在 App 中查看"))
             } else {
-                tableView(headers: headers, rows: rows, alignments: alignments, bodyScale: bodyScale)
+                tableView(headers: headers, rows: rows, alignments: alignments, bodyScale: bodyScale, isStreaming: isStreamingTail)
             }
             
         case .list(_, let items, let indents):
-            listView(items: items, indents: indents, bodyScale: bodyScale)
+            listView(items: items, indents: indents, bodyScale: bodyScale, isStreaming: isStreamingTail)
             
         case .orderedList(_, let startIndex, let items):
-            orderedListView(startIndex: startIndex, items: items, bodyScale: bodyScale)
+            orderedListView(startIndex: startIndex, items: items, bodyScale: bodyScale, isStreaming: isStreamingTail)
             
         case .alert(_, let type, let alertContent):
-            alertView(type: type, content: alertContent)
+            alertView(type: type, content: alertContent, isStreaming: isStreamingTail)
             
         case .blockquote(_, let quoteContent):
-            blockquoteView(content: quoteContent)
+            blockquoteView(content: quoteContent, isStreaming: isStreamingTail)
             
         case .paragraph(_, let text):
-            paragraphView(text: text, size: 15 * bodyScale)
+            paragraphView(text: text, size: 15 * bodyScale, isStreaming: isStreamingTail)
             
         case .image(_, let alt, let url):
             markdownImageView(alt: alt, urlString: url)
@@ -182,6 +185,7 @@ public struct MarkdownContentView: View {
 /// 全部跳过 SwiftUI body 重求值与 AutoTableLayout 重测，仅重绘末尾正在增长的单个块。
 private struct EquatableMarkdownBlock<Content: View>: View, Equatable {
     let block: MarkdownBlock
+    let isStreamingTail: Bool
     let bodyScale: CGFloat
     let codeScale: CGFloat
     let colorScheme: ColorScheme
@@ -194,6 +198,7 @@ private struct EquatableMarkdownBlock<Content: View>: View, Equatable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.block == rhs.block
+            && lhs.isStreamingTail == rhs.isStreamingTail
             && lhs.bodyScale == rhs.bodyScale
             && lhs.codeScale == rhs.codeScale
             && lhs.colorScheme == rhs.colorScheme

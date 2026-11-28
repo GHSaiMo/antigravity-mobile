@@ -4,7 +4,7 @@ extension MarkdownContentView {
     // MARK: - Subviews
     
     @ViewBuilder
-    func headingView(level: Int, text: String, bodyScale: CGFloat? = nil) -> some View {
+    func headingView(level: Int, text: String, bodyScale: CGFloat? = nil, isStreaming: Bool = false) -> some View {
         let baseSize: CGFloat = {
             switch level {
             case 1: return 20
@@ -17,7 +17,7 @@ extension MarkdownContentView {
         let resolvedScale = bodyScale ?? ((isShareExport ? 1.0 : AppSettings.shared.fontSizeScale.bodyScale) * markdownFontScaleMultiplier)
         let size = baseSize * resolvedScale
         
-        MathAwareInlineTextView(text: text, size: size, weight: .bold, colorScheme: colorScheme)
+        MathAwareInlineTextView(text: text, size: size, weight: .bold, colorScheme: colorScheme, isStreaming: isStreaming)
             .font(.system(size: size, weight: .bold))
             .foregroundColor(.primary)
             .padding(.top, level <= 2 ? 6 : 2)
@@ -110,18 +110,18 @@ extension MarkdownContentView {
     }
     
     @ViewBuilder
-    func tableView(headers: [String], rows: [[String]], alignments: [TableColumnAlignment] = [], bodyScale: CGFloat? = nil) -> some View {
+    func tableView(headers: [String], rows: [[String]], alignments: [TableColumnAlignment] = [], bodyScale: CGFloat? = nil, isStreaming: Bool = false) -> some View {
         let columnCount = max(headers.count, rows.map(\.count).max() ?? 0)
         let bodyScale = bodyScale ?? ((isShareExport ? 1.0 : AppSettings.shared.fontSizeScale.bodyScale) * markdownFontScaleMultiplier)
         let cellFontSize = 13 * bodyScale
         
         if columnCount > 0 {
-            MarkdownAutoTable(columnCount: columnCount, hasHeader: !headers.isEmpty) {
+            MarkdownAutoTable(columnCount: columnCount, hasHeader: !headers.isEmpty, isStreaming: isStreaming) {
                 // Header row
                 if !headers.isEmpty {
                     ForEach(0..<columnCount, id: \.self) { colIdx in
                         let colAlignment = colIdx < alignments.count ? alignments[colIdx] : .leading
-                        MathAwareInlineTextView(text: colIdx < headers.count ? headers[colIdx] : "", size: cellFontSize, weight: .bold, colorScheme: colorScheme)
+                        MathAwareInlineTextView(text: colIdx < headers.count ? headers[colIdx] : "", size: cellFontSize, weight: .bold, colorScheme: colorScheme, isStreaming: isStreaming && rows.isEmpty)
                             .font(.system(size: cellFontSize, weight: .bold))
                             .foregroundColor(.primary)
                             .multilineTextAlignment(colAlignment.textAlignment)
@@ -142,9 +142,10 @@ extension MarkdownContentView {
                 
                 // Data rows
                 ForEach(Array(rows.enumerated()), id: \.offset) { rowIdx, row in
+                    let isTailRow = isStreaming && rowIdx == rows.count - 1
                     ForEach(0..<columnCount, id: \.self) { colIdx in
                         let colAlignment = colIdx < alignments.count ? alignments[colIdx] : .leading
-                        MathAwareInlineTextView(text: colIdx < row.count ? row[colIdx] : "", size: cellFontSize, colorScheme: colorScheme)
+                        MathAwareInlineTextView(text: colIdx < row.count ? row[colIdx] : "", size: cellFontSize, colorScheme: colorScheme, isStreaming: isTailRow)
                             .font(.system(size: cellFontSize))
                             .foregroundColor(.primary.opacity(0.9))
                             .multilineTextAlignment(colAlignment.textAlignment)
@@ -182,7 +183,7 @@ extension MarkdownContentView {
     }
     
     @ViewBuilder
-    func listView(items: [String], indents: [Int] = [], bodyScale: CGFloat? = nil) -> some View {
+    func listView(items: [String], indents: [Int] = [], bodyScale: CGFloat? = nil, isStreaming: Bool = false) -> some View {
         let bodyScale = bodyScale ?? ((isShareExport ? 1.0 : AppSettings.shared.fontSizeScale.bodyScale) * markdownFontScaleMultiplier)
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
@@ -201,9 +202,14 @@ extension MarkdownContentView {
                         .font(.system(size: (parsed.marker != nil ? 14.5 : (level >= 2 ? 11.5 : 14)) * bodyScale, weight: .bold))
                         .foregroundColor(parsed.isChecked ? .blue : .secondary)
                         .padding(.top, level >= 2 && parsed.marker == nil ? 3.5 : 2)
-                    EquatableMarkdownParagraphView(text: parsed.content, size: 15 * bodyScale, colorScheme: colorScheme)
-                        .equatable()
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    EquatableMarkdownParagraphView(
+                        text: parsed.content,
+                        size: 15 * bodyScale,
+                        colorScheme: colorScheme,
+                        isStreaming: isStreaming && idx == items.count - 1
+                    )
+                    .equatable()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.leading, CGFloat(level) * 14 * bodyScale)
             }
@@ -211,7 +217,7 @@ extension MarkdownContentView {
     }
     
     @ViewBuilder
-    func orderedListView(startIndex: Int, items: [String], bodyScale: CGFloat? = nil) -> some View {
+    func orderedListView(startIndex: Int, items: [String], bodyScale: CGFloat? = nil, isStreaming: Bool = false) -> some View {
         let bodyScale = bodyScale ?? ((isShareExport ? 1.0 : AppSettings.shared.fontSizeScale.bodyScale) * markdownFontScaleMultiplier)
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
@@ -222,16 +228,21 @@ extension MarkdownContentView {
                         .font(.system(size: 13.5 * bodyScale, weight: .semibold, design: .monospaced))
                         .foregroundColor(.secondary)
                         .padding(.top, 2)
-                    EquatableMarkdownParagraphView(text: displayContent, size: 15 * bodyScale, colorScheme: colorScheme)
-                        .equatable()
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    EquatableMarkdownParagraphView(
+                        text: displayContent,
+                        size: 15 * bodyScale,
+                        colorScheme: colorScheme,
+                        isStreaming: isStreaming && idx == items.count - 1
+                    )
+                    .equatable()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
     }
     
     @ViewBuilder
-    func alertView(type: MarkdownAlertType, content: String) -> some View {
+    func alertView(type: MarkdownAlertType, content: String, isStreaming: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: type.systemImage)
@@ -242,7 +253,7 @@ extension MarkdownContentView {
             .foregroundColor(type.accentColor)
             
             if !content.isEmpty {
-                MarkdownContentView(content: content, onImageTap: onImageTap)
+                MarkdownContentView(content: content, isStreaming: isStreaming, onImageTap: onImageTap)
                     .environment(\.markdownAvailableWidth, markdownAvailableWidth.map { max($0 - 22, 160) })
             }
         }
@@ -260,10 +271,10 @@ extension MarkdownContentView {
     }
     
     @ViewBuilder
-    func blockquoteView(content: String) -> some View {
+    func blockquoteView(content: String, isStreaming: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if !content.isEmpty {
-                MarkdownContentView(content: content, onImageTap: onImageTap)
+                MarkdownContentView(content: content, isStreaming: isStreaming, onImageTap: onImageTap)
                     .environment(\.markdownAvailableWidth, markdownAvailableWidth.map { max($0 - 22, 160) })
             }
         }
@@ -281,6 +292,31 @@ extension MarkdownContentView {
     }
 }
 
+/// 流式表格列宽单调锁：在表格逐行流式增长时记录各列已达到的最小稳定宽度，
+/// 防止新增一行超宽数据触发全表列宽回缩，导致上方已吐出的表头与旧行反复重新换行跳动。
+private final class StreamingTableWidthLock {
+    var lockedWidths: [CGFloat] = []
+
+    func apply(computed: [CGFloat], isStreaming: Bool) -> [CGFloat] {
+        guard isStreaming else {
+            lockedWidths.removeAll(keepingCapacity: true)
+            return computed
+        }
+        if lockedWidths.count != computed.count {
+            lockedWidths = computed
+            return computed
+        }
+        var merged = computed
+        for i in 0..<computed.count {
+            if lockedWidths[i] > merged[i] {
+                merged[i] = lockedWidths[i]
+            } else {
+                lockedWidths[i] = merged[i]
+            }
+        }
+        return merged
+    }
+}
 
 /// 表格：按内容自适应列宽并支持横向滚动，不强行压缩列宽。
 /// 短列保持单行完整显示；长文本列按舒适阅读宽度自动换行，总宽超出容器时交由外层横向滚动。
@@ -290,8 +326,10 @@ struct MarkdownAutoTable<Content: View>: View {
     @Environment(\.markdownAvailableWidth) private var envAvailableWidth
     let columnCount: Int
     let hasHeader: Bool
+    var isStreaming: Bool = false
     @ViewBuilder let content: () -> Content
     @State private var measuredWidth: CGFloat = 0
+    @State private var widthLock = StreamingTableWidthLock()
 
     private var effectiveWidth: CGFloat {
         measuredWidth > 0 ? measuredWidth : (envAvailableWidth ?? 0)
@@ -303,7 +341,9 @@ struct MarkdownAutoTable<Content: View>: View {
                 columnCount: columnCount,
                 hasHeader: hasHeader,
                 availableWidth: effectiveWidth,
-                isShareExport: isShareExport
+                isShareExport: isShareExport,
+                isStreaming: isStreaming,
+                widthLock: widthLock
             ) {
                 content()
             }
@@ -319,7 +359,8 @@ struct MarkdownAutoTable<Content: View>: View {
         } action: { newWidth in
             guard newWidth > 0 else { return }
             let current = measuredWidth > 0 ? measuredWidth : (envAvailableWidth ?? 0)
-            if abs(current - newWidth) > 1.5 {
+            let threshold: CGFloat = isStreaming ? 8.0 : 1.5
+            if abs(current - newWidth) > threshold {
                 measuredWidth = newWidth
             }
         }
@@ -331,6 +372,8 @@ private struct AutoTableLayout: Layout {
     let hasHeader: Bool
     let availableWidth: CGFloat
     let isShareExport: Bool
+    let isStreaming: Bool
+    let widthLock: StreamingTableWidthLock
 
     private func defaultCap(for column: Int, limit: CGFloat) -> CGFloat {
         switch columnCount {
@@ -358,7 +401,7 @@ private struct AutoTableLayout: Layout {
 
         let sumMax = maxW.reduce(0, +)
         if limit > 0 && sumMax <= limit {
-            return maxW
+            return widthLock.apply(computed: maxW, isStreaming: isStreaming)
         }
 
         var widths = (0..<columnCount).map { c -> CGFloat in
@@ -389,7 +432,7 @@ private struct AutoTableLayout: Layout {
             }
         }
 
-        return widths
+        return widthLock.apply(computed: widths, isStreaming: isStreaming)
     }
 
     private func containerLimit(for proposal: ProposedViewSize) -> CGFloat {

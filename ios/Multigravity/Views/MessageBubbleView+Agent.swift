@@ -73,9 +73,11 @@ extension MessageBubbleView {
             }
 
             if !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let shouldStabilizeBubbleWidth = isStreaming && (message.content.count >= 20 || message.content.contains("\n"))
                 MarkdownContentView(content: message.content, isStreaming: isStreaming, onImageTap: { url in
                     previewGallery = ImageGalleryData(url: url)
                 })
+                .frame(maxWidth: shouldStabilizeBubbleWidth ? .infinity : nil, alignment: .leading)
                 InlineGitHubPRPillsSection(content: message.content)
             }
             

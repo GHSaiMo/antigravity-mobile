@@ -84,6 +84,7 @@ extension ChatView {
             }
             if !animated && !useLazyMessagesStack {
                 if abs(sv.contentOffset.y - maxY) >= 0.5 {
+                    scrollHUD.markProgrammaticScroll()
                     CATransaction.begin()
                     CATransaction.setDisableActions(true)
                     sv.contentOffset = CGPoint(x: sv.contentOffset.x, y: maxY)
@@ -95,6 +96,7 @@ extension ChatView {
             return
         }
         
+        scrollHUD.markProgrammaticScroll()
         let target = "BOTTOM_ANCHOR"
         if animated {
             withAnimation(.easeOut(duration: 0.2)) {
@@ -106,13 +108,13 @@ extension ChatView {
     }
     
     func handleFloatingCardToggle(isExpanded: Bool) {
-        scrollHUD.hasUserInteracted = false
+        guard !scrollHUD.hasUserInteracted else { return }
         scrollHUD.isNearBottom = true
         cardToggleTrigger &+= 1
     }
     
     func performAdaptiveCardScroll(proxy: ScrollViewProxy) {
-        scrollHUD.hasUserInteracted = false
+        guard !scrollHUD.hasUserInteracted else { return }
         scrollHUD.isNearBottom = true
         guard scrollHUD.messagesContentHeight == 0 || currentViewportHeight == 0 || scrollHUD.messagesContentHeight > currentViewportHeight else {
             return
@@ -125,58 +127,31 @@ extension ChatView {
         
         // 2. 连续多阶段布局微调吸附，消除折叠卡片后的悬空留白，贴边回弹
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            guard !scrollHUD.hasUserInteracted else { return }
             withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
                 scrollToBottom(proxy: proxy, animated: false)
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
+            guard !scrollHUD.hasUserInteracted else { return }
             scrollToBottom(proxy: proxy, animated: false)
         }
     }
     
     func performAutoScrollToBottom(proxy: ScrollViewProxy, animated: Bool = true) {
+        scrollHUD.hasUserInteracted = false
         performAdaptiveCardScroll(proxy: proxy)
     }
     
-    /// 流式文本增长时的兜底跟随：正常情况下由 `ChatScrollBottomPinner` 在 `UIScrollView.contentSize`
-    /// 变化的同一个 CoreAnimation 帧内同步贴底（零延迟、零回弹）；此处仅在无法挂接底层 ScrollView 时回退。
+    /// 流式文本增长时的兜底跟随：正常情况下由 `ChatScrollBottomPinner` 的 `CADisplayLink` 平滑单向追底；
+    /// 此处仅在无法挂接底层 ScrollView 时回退，并严格遵守 `hasUserInteracted` 单一锁。
     func followStreamGrowth(proxy: ScrollViewProxy) {
         if scrollHUD.underlyingScrollView != nil { return }
-        guard hasInitiallyAligned, !scrollHUD.isUserDragging else { return }
-        guard scrollHUD.isNearBottom || !scrollHUD.hasUserInteracted else { return }
+        guard hasInitiallyAligned, !scrollHUD.isUserDragging, !scrollHUD.hasUserInteracted else { return }
         let now = Date()
         guard now.timeIntervalSince(scrollHUD.lastFollowScrollAt) >= 0.08 else { return }
         scrollHUD.lastFollowScrollAt = now
         scrollToBottom(proxy: proxy, animated: false)
-    }
-
-    /// 兜底校准：若 SwiftUI HostingScrollView 在布局结束后把偏移留在距底 (2, 140] 之间，同步对齐到底部。
-    func pinStreamBottomIfDrifted() {
-        guard hasInitiallyAligned,
-              !preserveScrollOnReturn,
-              !scrollHUD.hasUserInteracted,
-              !scrollHUD.isUserDragging,
-              !scrollHUD.isScrollMoving,
-              viewModel.isRunning || viewModel.isAwaitingResponse || scrollHUD.isPacingActive,
-              let sv = scrollHUD.underlyingScrollView,
-              !sv.isTracking,
-              !sv.isDragging,
-              !sv.isDecelerating,
-              sv.refreshControl?.isRefreshing != true else {
-            return
-        }
-        let boundsH = sv.bounds.height
-        guard boundsH > 0, sv.contentSize.height > 0 else { return }
-        let minY = -sv.adjustedContentInset.top
-        let maxY = max(minY, sv.contentSize.height - boundsH + sv.adjustedContentInset.bottom)
-        guard maxY > minY + 1 else { return }
-        let dist = maxY - sv.contentOffset.y
-        if dist > 2 && dist <= 140 {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            sv.contentOffset = CGPoint(x: sv.contentOffset.x, y: maxY)
-            CATransaction.commit()
-        }
     }
     
     /// 长会话里 LazyVStack 用估算高度滚到底，随后真实行高落定，偏移可能停在内容末尾之后导致底部留白。
@@ -266,7 +241,7 @@ extension ChatView {
             guard now.timeIntervalSince(scrollHUD.lastMidBlankHealAt) >= 1.2 else { return }
             scrollHUD.lastMidBlankHealAt = now
 
-            if !scrollHUD.hasUserInteracted || scrollHUD.isNearBottom {
+            if !scrollHUD.hasUserInteracted {
                 if let lastId = viewModel.messages.last?.id {
                     proxy.scrollTo(lastId, anchor: .bottom)
                 }

@@ -360,20 +360,27 @@ fun ChatScreen(
     // 这些状态用 rememberSaveable，才能在页面离开组合后随回退栈条目恢复。
     var hasInitiallyAligned by rememberSaveable(cascadeId) { mutableStateOf(false) }
     var hasUserInteracted by rememberSaveable(cascadeId) { mutableStateOf(false) }
+    var wasUserScrollingDown by remember(cascadeId) { mutableStateOf(false) }
     var preserveScrollOnReturn by rememberSaveable(cascadeId) { mutableStateOf(false) }
     var savedScrollIndex by rememberSaveable(cascadeId) { mutableIntStateOf(0) }
     var savedScrollOffset by rememberSaveable(cascadeId) { mutableIntStateOf(0) }
     var previousMessageCount by remember(cascadeId) { mutableIntStateOf(uiState.messages.size) }
     var lastTrigger by remember(cascadeId) { mutableIntStateOf(scrollToBottomTrigger) }
 
-    val isNearBottom by remember {
+    // 基于真实像素距底判定是否处于最底端，避免单条几千字超长回复时仅靠 item index 误判为“贴底”
+    val bottomTolerancePx = with(LocalDensity.current) { 24.dp.toPx() }
+    val isNearBottom by remember(bottomTolerancePx) {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
             val visibleItems = layoutInfo.visibleItemsInfo
-            if (visibleItems.isEmpty()) true
-            else {
-                val lastVisibleIndex = visibleItems.last().index
-                lastVisibleIndex >= layoutInfo.totalItemsCount - 2
+            val total = layoutInfo.totalItemsCount
+            if (visibleItems.isEmpty() || total == 0) {
+                true
+            } else {
+                val lastVisible = visibleItems.last()
+                val lastItemBottom = lastVisible.offset + lastVisible.size
+                val viewportEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+                lastVisible.index >= total - 1 && (lastItemBottom - viewportEnd) <= bottomTolerancePx
             }
         }
     }
@@ -393,14 +400,40 @@ fun ChatScreen(
     var lastFirstVisibleItemIndex by remember { mutableIntStateOf(0) }
     var lastFirstVisibleItemScrollOffset by remember { mutableIntStateOf(0) }
 
+    val latestMessagesEmpty by rememberUpdatedState(uiState.messages.isEmpty())
+    val latestInputFocused by rememberUpdatedState(isInputFocused)
+    // 毫秒级捕获用户手指滑动方向：一旦向上翻看前文（手指向下拉内容 available.y > 4），立即中断自动跟底
+    val userScrollInterruptConnection = remember(cascadeId) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
+            ): androidx.compose.ui.geometry.Offset {
+                if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) {
+                    if (available.y > 4f) {
+                        hasUserInteracted = true
+                        wasUserScrollingDown = false
+                        adaptiveScrollJob?.cancel()
+                        if (!latestInputFocused && !latestMessagesEmpty) {
+                            stepperAlphaTarget = 1.0f
+                        }
+                    } else if (available.y < -4f) {
+                        wasUserScrollingDown = true
+                    }
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+
     LaunchedEffect(
         listState.firstVisibleItemIndex,
         listState.firstVisibleItemScrollOffset,
         isNearBottom,
         isInputFocused,
-        turns.size
+        uiState.messages.isEmpty()
     ) {
-        if (isNearBottom || isInputFocused || turns.size < 2) {
+        if (isNearBottom || isInputFocused || uiState.messages.isEmpty()) {
             stepperAlphaTarget = 0f
             return@LaunchedEffect
         }
@@ -545,8 +578,13 @@ fun ChatScreen(
     }
 
     // 对齐 iOS performAdaptiveCardScroll：多阶段弹性阻尼自适应滚动与贴边回弹
-    fun performAdaptiveCardScroll() {
-        hasUserInteracted = false
+    fun performAdaptiveCardScroll(resetUserInteraction: Boolean = false) {
+        if (resetUserInteraction) {
+            hasUserInteracted = false
+            wasUserScrollingDown = false
+        } else if (hasUserInteracted) {
+            return
+        }
         adaptiveScrollJob?.cancel()
         adaptiveScrollJob = coroutineScope.launch {
             isProgrammaticScrolling = true
@@ -556,11 +594,12 @@ fun ChatScreen(
 
                 // 阶段 1: 立即使用弹性动画启动滚动，卡片展开向上弹起，卡片折叠直接贴着卡片边缘回弹
                 try {
-                    listState.animateScrollToItem(total - 1)
+                    if (!hasUserInteracted) listState.animateScrollToItem(total - 1)
                 } catch (_: Exception) {}
 
                 // 阶段 2: 80ms 连续多阶段布局微调吸附
                 delay(80)
+                if (hasUserInteracted) return@launch
                 try {
                     val t1 = listState.layoutInfo.totalItemsCount
                     if (t1 > 0) listState.animateScrollToItem(t1 - 1)
@@ -568,6 +607,7 @@ fun ChatScreen(
 
                 // 阶段 3: 200ms (80 + 120ms) 布局中间态贴边
                 delay(120)
+                if (hasUserInteracted) return@launch
                 try {
                     val t2 = listState.layoutInfo.totalItemsCount
                     if (t2 > 0) listState.animateScrollToItem(t2 - 1)
@@ -575,6 +615,7 @@ fun ChatScreen(
 
                 // 阶段 4: 360ms (200 + 160ms) 接近终态吸附
                 delay(160)
+                if (hasUserInteracted) return@launch
                 try {
                     val t3 = listState.layoutInfo.totalItemsCount
                     if (t3 > 0) listState.animateScrollToItem(t3 - 1)
@@ -582,6 +623,7 @@ fun ChatScreen(
 
                 // 阶段 5: 480ms (360 + 120ms) 消除折叠卡片后的悬空留白，终态贴边回弹
                 delay(120)
+                if (hasUserInteracted) return@launch
                 try {
                     val t4 = listState.layoutInfo.totalItemsCount
                     if (t4 > 0) listState.scrollToItem(t4 - 1)
@@ -594,8 +636,9 @@ fun ChatScreen(
     }
 
     fun handleFloatingCardToggle(isExpanded: Boolean) {
-        hasUserInteracted = false
-        performAdaptiveCardScroll()
+        if (!hasUserInteracted) {
+            performAdaptiveCardScroll(resetUserInteraction = false)
+        }
     }
 
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
@@ -1144,13 +1187,14 @@ fun ChatScreen(
         }
 
         if (isExplicitTrigger) {
-            performAdaptiveCardScroll()
+            performAdaptiveCardScroll(resetUserInteraction = true)
             return@LaunchedEffect
         }
 
         if (msgSizeChanged || shouldShowThinkingBubble) {
-            if (isNearBottom || !hasUserInteracted) {
+            if (!hasUserInteracted) {
                 delay(20)
+                if (hasUserInteracted) return@LaunchedEffect
                 val total = listState.layoutInfo.totalItemsCount
                 if (total > 0) {
                     isProgrammaticScrolling = true
@@ -1170,25 +1214,26 @@ fun ChatScreen(
         }
     }
 
-    // Phase 4: 对齐 iOS：任务或队列列表数量变化时触发自适应吸附滚动
+    // Phase 4: 对齐 iOS：任务或队列列表数量变化时触发自适应吸附滚动（仅在自动跟底态下执行）
     LaunchedEffect(uiState.runningTasks.size, uiState.queuedMessages.size) {
-        if (hasInitiallyAligned && !preserveScrollOnReturn && (isNearBottom || !hasUserInteracted)) {
-            performAdaptiveCardScroll()
+        if (hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted) {
+            performAdaptiveCardScroll(resetUserInteraction = false)
         }
     }
 
-    // Phase 5: 对齐 iOS isInputFocused：输入框获焦或键盘弹出时，会话内容自动往上顶，让用户可以看到会话的最底端
+    // Phase 5: 对齐 iOS isInputFocused：输入框获焦或键盘弹出时，仅在未手动翻看历史时贴底校准
     LaunchedEffect(isInputFocused, isImeVisible) {
         if (preserveScrollOnReturn) {
             // 从子页面返回时保持原位置，不做贴底
         } else if (isInputFocused || isImeVisible) {
-            hasUserInteracted = false
-            performAdaptiveCardScroll()
+            if (!hasUserInteracted) {
+                performAdaptiveCardScroll(resetUserInteraction = false)
+            }
         } else if (hasInitiallyAligned) {
             // 键盘完全收起并恢复完整视口高度后，做底部对齐校准，消除悬空留白
             delay(280)
-            if (isNearBottom || !hasUserInteracted) {
-                performAdaptiveCardScroll()
+            if (!hasUserInteracted) {
+                performAdaptiveCardScroll(resetUserInteraction = false)
             }
         }
     }
@@ -1203,20 +1248,24 @@ fun ChatScreen(
         }
     }
 
-    // Auto-dismiss keyboard when user manually scrolls through messages and track user manual scroll
+    // Auto-dismiss keyboard when user manually scrolls through messages
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress && !isProgrammaticScrolling) {
             // 仅在软键盘显示或输入框聚焦时收起软键盘，绝不在此处清除全局焦点，确保选中的文字选框 (SelectionContainer) 在移动屏幕时稳稳保留
             if (isImeVisible || isInputFocused) {
                 keyboardController?.hide()
             }
-            if (hasInitiallyAligned) {
-                if (isNearBottom) {
-                    hasUserInteracted = false
-                } else {
-                    hasUserInteracted = true
-                }
+            if (hasInitiallyAligned && !isNearBottom) {
+                hasUserInteracted = true
             }
+        }
+    }
+
+    // 仅当用户主动向下手动滑回真正最底端（<= 24dp）时，才恢复自动跟底
+    LaunchedEffect(isNearBottom, wasUserScrollingDown, listState.isScrollInProgress) {
+        if (hasInitiallyAligned && hasUserInteracted && isNearBottom && wasUserScrollingDown && !isProgrammaticScrolling) {
+            hasUserInteracted = false
+            wasUserScrollingDown = false
         }
     }
 
@@ -1935,6 +1984,7 @@ fun ChatScreen(
                                 state = listState,
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .nestedScroll(userScrollInterruptConnection)
                                     .alpha(listJumpAlpha),
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -2084,16 +2134,19 @@ fun ChatScreen(
                                         message = rawMsg,
                                         onGrow = if (isLastAgentStreaming) {
                                             {
-                                                if (hasInitiallyAligned && !preserveScrollOnReturn && !listState.isScrollInProgress && (isNearBottom || !hasUserInteracted)) {
+                                                if (hasInitiallyAligned && !preserveScrollOnReturn && !listState.isScrollInProgress && !hasUserInteracted) {
                                                     val now = android.os.SystemClock.uptimeMillis()
                                                     if (now - lastFollowScrollAtMs[0] >= 60L) {
                                                         lastFollowScrollAtMs[0] = now
                                                         coroutineScope.launch {
+                                                            if (hasUserInteracted || listState.isScrollInProgress) return@launch
                                                             val total = listState.layoutInfo.totalItemsCount
                                                             if (total > 0) {
                                                                 isProgrammaticScrolling = true
                                                                 try {
-                                                                    listState.scrollToItem(total - 1)
+                                                                    if (!hasUserInteracted) {
+                                                                        listState.scrollToItem(total - 1)
+                                                                    }
                                                                 } finally {
                                                                     delay(30)
                                                                     isProgrammaticScrolling = false
@@ -2273,6 +2326,8 @@ fun ChatScreen(
                             } else {
                                 activeTurnJumpJob?.cancel()
                                 lockedTurnIndex = null
+                                hasUserInteracted = false
+                                wasUserScrollingDown = false
                                 coroutineScope.launch {
                                     val total = listState.layoutInfo.totalItemsCount
                                     if (total > 0) {
@@ -2290,6 +2345,8 @@ fun ChatScreen(
                             stepperAlphaTarget = 1.0f
                             activeTurnJumpJob?.cancel()
                             lockedTurnIndex = null
+                            hasUserInteracted = false
+                            wasUserScrollingDown = false
                             coroutineScope.launch {
                                 val total = listState.layoutInfo.totalItemsCount
                                 if (total > 0) {

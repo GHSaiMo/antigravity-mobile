@@ -32,34 +32,41 @@ public struct PromptJumpStepperView: View {
     
     public var body: some View {
         VStack(spacing: 8) {
-            // 上方圆钮：上一轮提问
-            Button(action: {
-                guard !isAtTop else { return }
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                onJumpPrevious()
-            }) {
-                Image(systemName: "chevron.up")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(isAtTop ? Color.secondary.opacity(0.35) : Color.primary)
-                    .frame(width: 44, height: 44)
-                    .background(.ultraThinMaterial)
-                    .clipShape(Circle())
-                    .overlay(
-                        Circle()
-                            .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
-                    )
-                    .shadow(color: Color.black.opacity(0.14), radius: 5, x: 0, y: 2.5)
+            // 上方圆钮：上一轮提问（仅在多轮对话中显示；单轮长回复仅露出下方单枚回底圆钮，零视觉冗余）
+            if totalTurns >= 2 {
+                Button(action: {
+                    guard !isAtTop else { return }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onJumpPrevious()
+                }) {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(isAtTop ? Color.secondary.opacity(0.35) : Color.primary)
+                        .frame(width: 44, height: 44)
+                        .background(.ultraThinMaterial)
+                        .clipShape(Circle())
+                        .overlay(
+                            Circle()
+                                .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
+                        )
+                        .shadow(color: Color.black.opacity(0.14), radius: 5, x: 0, y: 2.5)
+                }
+                .buttonStyle(.plain)
+                .disabled(isAtTop)
             }
-            .buttonStyle(.plain)
-            .disabled(isAtTop)
             
             // 下方圆钮：自适应 下一轮提问 / ⏬ 直达最新
+            let showBottomIcon = totalTurns < 2 || isAtLastTurn
             Button(action: {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                onJumpNextOrBottom()
+                if totalTurns < 2 {
+                    onForceJumpBottom()
+                } else {
+                    onJumpNextOrBottom()
+                }
             }) {
-                Image(systemName: isAtLastTurn ? "chevron.down.2" : "chevron.down")
-                    .font(.system(size: isAtLastTurn ? 15 : 16, weight: .bold))
+                Image(systemName: showBottomIcon ? "chevron.down.2" : "chevron.down")
+                    .font(.system(size: showBottomIcon ? 15 : 16, weight: .bold))
                     .foregroundColor(Color.primary)
                     .frame(width: 44, height: 44)
                     .background(.ultraThinMaterial)

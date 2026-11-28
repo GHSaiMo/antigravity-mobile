@@ -7,6 +7,7 @@ import UIKit
 public struct MathBlockView: View {
     public let latex: String
     public let bodyScale: CGFloat
+    public let isStreaming: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isShareExport) private var isShareExport
@@ -16,9 +17,10 @@ public struct MathBlockView: View {
     @State private var rendered: RenderedMathFormula? = nil
     @State private var didAttemptRender = false
 
-    public init(latex: String, bodyScale: CGFloat = 1.0) {
+    public init(latex: String, bodyScale: CGFloat = 1.0, isStreaming: Bool = false) {
         self.latex = latex
         self.bodyScale = bodyScale
+        self.isStreaming = isStreaming
     }
 
     private var fontSize: CGFloat {
@@ -160,12 +162,18 @@ public struct MathBlockView: View {
                 didAttemptRender = true
                 return
             }
+            if isStreaming {
+                // 流式末尾公式块先防抖，避免每帧半截 LaTeX 反复启动 WebView 渲染导致高度来回跳变
+                try? await Task.sleep(nanoseconds: 260_000_000)
+                guard !Task.isCancelled else { return }
+            }
             let result = await KaTeXRenderEngine.shared.render(
                 latex: latex,
                 displayMode: true,
                 fontSize: fontSize,
                 isDark: effectiveIsDark
             )
+            guard !Task.isCancelled else { return }
             rendered = result
             didAttemptRender = true
         }
