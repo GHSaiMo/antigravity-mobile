@@ -272,9 +272,10 @@ fun LaunchpadShortcutConfiguratorSheet(
         LaunchpadShortcutsStore.refresh(context)
     }
 
-    fun t3(zh: String, en: String, ja: String): String = when (currentLang) {
+    fun t4(zh: String, zhHant: String, en: String, ja: String): String = when (currentLang) {
         L10n.AppLang.EN -> en
         L10n.AppLang.JA -> ja
+        L10n.AppLang.ZH_HANT -> zhHant
         L10n.AppLang.ZH -> zh
     }
 
@@ -287,31 +288,31 @@ fun LaunchpadShortcutConfiguratorSheet(
                     Triple(
                         "wf:${WorkflowStyleCatalog.normalizeIconKey(wf.icon)}",
                         launchpadSafeTemplateTint(wf.color),
-                        wf.title to wf.subtitle.ifBlank { t3("自定义 Workflow", "Custom Workflow", "カスタム Workflow") }
+                        wf.title to wf.subtitle.ifBlank { t4("自定义 Workflow", "自訂 Workflow", "Custom Workflow", "カスタム Workflow") }
                     )
                 } else {
                     val fallbackKey = if ((norm.svgKey ?: "").startsWith("wf:")) norm.svgKey!! else "wf:workflow"
                     Triple(
                         fallbackKey,
                         launchpadSafeTemplateTint(norm.tint ?: "indigo"),
-                        (norm.title ?: norm.ref) to (norm.subtitle ?: t3("Workflow 模板", "Workflow template", "Workflow テンプレート"))
+                        (norm.title ?: norm.ref) to (norm.subtitle ?: t4("Workflow 模板", "Workflow 範本", "Workflow template", "Workflow テンプレート"))
                     )
                 }
             }
             "slash", "skill" -> {
                 val core = LAUNCHPAD_CORE_SLASH_POOL.firstOrNull { it.name == norm.ref }
                 if (core != null) {
-                    Triple(core.svgKey, core.tint, t3(core.titleZh, core.titleEn, core.titleJa) to t3(core.subZh, core.subEn, core.subJa))
+                    Triple(core.svgKey, core.tint, t4(core.titleZh, core.titleZhHant, core.titleEn, core.titleJa) to t4(core.subZh, core.subZhHant, core.subEn, core.subJa))
                 } else {
                     val live = slashCommands.firstOrNull { it.name.equals(norm.ref, ignoreCase = true) }
                     if (live != null) {
-                        val sub = live.description.trim().ifEmpty { t3("已安装技能指令", "Installed skill", "スキルコマンド") }
+                        val sub = live.description.trim().ifEmpty { t4("已安装技能指令", "已安裝技能指令", "Installed skill", "スキルコマンド") }
                         Triple("slash_skill", LP_TEAL, "/${live.name}" to sub)
                     } else {
                         Triple(
                             norm.svgKey ?: "slash_skill",
                             launchpadTintByName(norm.tint ?: "teal"),
-                            (norm.title ?: "/${norm.ref}") to (norm.subtitle ?: t3("斜杠 / 技能", "Slash / Skill", "コマンド"))
+                            (norm.title ?: "/${norm.ref}") to (norm.subtitle ?: t4("斜杠 / 技能", "斜線 / 技能", "Slash / Skill", "コマンド"))
                         )
                     }
                 }
@@ -319,12 +320,12 @@ fun LaunchpadShortcutConfiguratorSheet(
             "prompt" -> {
                 val spec = LAUNCHPAD_ALL_PROMPT_POOL.firstOrNull { it.id == norm.ref }
                 if (spec != null) {
-                    Triple(spec.svgKey, spec.tint, t3(spec.titleZh, spec.titleEn, spec.titleJa) to t3(spec.subZh, spec.subEn, spec.subJa))
+                    Triple(spec.svgKey, spec.tint, t4(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa) to t4(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa))
                 } else {
                     Triple(
                         norm.svgKey ?: "prompt_draft",
                         launchpadTintByName(norm.tint ?: "blue"),
-                        (norm.title ?: norm.ref) to (norm.subtitle ?: t3("场景提示词模板", "Prompt template", "テンプレート"))
+                        (norm.title ?: norm.ref) to (norm.subtitle ?: t4("场景提示词模板", "場景提示詞範本", "Prompt template", "テンプレート"))
                     )
                 }
             }
@@ -342,12 +343,12 @@ fun LaunchpadShortcutConfiguratorSheet(
                     LaunchpadPinResult.ADDED -> {
                         haptic.light()
                         val count = LaunchpadShortcutsStore.state.value.items.size
-                        Toast.makeText(context, t3("已固定到 2×2 ($count/4)", "Pinned to 2×2 ($count/4)", "2×2 に固定 ($count/4)"), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, t4("已固定到 2×2 ($count/4)", "已釘選至 2×2 ($count/4)", "Pinned to 2×2 ($count/4)", "2×2 に固定 ($count/4)"), Toast.LENGTH_SHORT).show()
                     }
                     LaunchpadPinResult.ALREADY_PINNED -> Unit
                     LaunchpadPinResult.FULL -> {
                         haptic.medium()
-                        Toast.makeText(context, t3("已选满 4 项，请先在上方移除一项", "4/4 slots full — remove one above first", "4枠が満枠です。上から1つ削除してください"), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, t4("已选满 4 项，请先在上方移除一项", "已選滿 4 項，請先在上方移除一項", "4/4 slots full — remove one above first", "4枠が満枠です。上から1つ削除してください"), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -377,7 +378,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                         tint = launchpadSafeTemplateTint(tpl.color),
                         title = tpl.title,
                         subtitle = tpl.subtitle.ifBlank { tpl.templatePrompt },
-                        badge = if (tpl.inQuickMenu) t3("快选", "Quick", "クイック") else null
+                        badge = if (tpl.inQuickMenu) t4("快选", "快選", "Quick", "クイック") else null
                     )
                 }
 
@@ -386,19 +387,20 @@ fun LaunchpadShortcutConfiguratorSheet(
                 val coreItems = LAUNCHPAD_CORE_SLASH_POOL
                     .filter { spec ->
                         q.isEmpty() || spec.name.contains(q) || spec.titleZh.lowercase().contains(q) ||
-                            spec.titleEn.lowercase().contains(q) || spec.subZh.lowercase().contains(q)
+                            spec.titleZhHant.lowercase().contains(q) || spec.titleEn.lowercase().contains(q) ||
+                            spec.subZh.lowercase().contains(q) || spec.subZhHant.lowercase().contains(q)
                     }
                     .map { spec ->
                         val count = maxOf(gatewayByName[spec.name]?.usageCount ?: 0, localCounts[spec.name] ?: 0)
-                        val title = t3(spec.titleZh, spec.titleEn, spec.titleJa)
-                        val sub = t3(spec.subZh, spec.subEn, spec.subJa)
+                        val title = t4(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa)
+                        val sub = t4(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa)
                         CandidateEntry(
                             shortcut = LaunchpadShortcutItem("slash", spec.name, title, sub, spec.svgKey, spec.tintName),
                             svgKey = spec.svgKey,
                             tint = spec.tint,
                             title = title,
                             subtitle = sub,
-                            badge = if (count > 0) t3("用过 $count 次", "${count}×", "${count}回") else null
+                            badge = if (count > 0) t4("用过 $count 次", "用過 $count 次", "${count}×", "${count}回") else null
                         )
                     }
                 val extraSystem = slashCommands
@@ -414,8 +416,8 @@ fun LaunchpadShortcutConfiguratorSheet(
                             svgKey = "slash_skill",
                             tint = LP_BLUE,
                             title = "/${cmd.name}",
-                            subtitle = cmd.description.ifBlank { t3("系统斜杠指令", "System slash command", "システムコマンド") },
-                            badge = if (count > 0) t3("用过 $count 次", "${count}×", "${count}回") else null
+                            subtitle = cmd.description.ifBlank { t4("系统斜杠指令", "系統斜線指令", "System slash command", "システムコマンド") },
+                            badge = if (count > 0) t4("用过 $count 次", "用過 $count 次", "${count}×", "${count}回") else null
                         )
                     }
                 coreItems + extraSystem
@@ -442,20 +444,21 @@ fun LaunchpadShortcutConfiguratorSheet(
                             svgKey = "slash_skill",
                             tint = LP_TEAL,
                             title = "/${cmd.name}",
-                            subtitle = cmd.description.ifBlank { t3("已安装技能", "Installed skill", "スキル") },
-                            badge = if (count > 0) t3("用过 $count 次", "${count}×", "${count}回") else null
+                            subtitle = cmd.description.ifBlank { t4("已安装技能", "已安裝技能", "Installed skill", "スキル") },
+                            badge = if (count > 0) t4("用过 $count 次", "用過 $count 次", "${count}×", "${count}回") else null
                         )
                     }
             }
 
             ConfigPickerTab.PROMPT -> LAUNCHPAD_ALL_PROMPT_POOL
                 .filter { spec ->
-                    q.isEmpty() || spec.titleZh.lowercase().contains(q) || spec.titleEn.lowercase().contains(q) || spec.subZh.lowercase().contains(q)
+                    q.isEmpty() || spec.titleZh.lowercase().contains(q) || spec.titleZhHant.lowercase().contains(q) ||
+                        spec.titleEn.lowercase().contains(q) || spec.subZh.lowercase().contains(q) || spec.subZhHant.lowercase().contains(q)
                 }
                 .map { spec ->
-                    val title = t3(spec.titleZh, spec.titleEn, spec.titleJa)
-                    val sub = t3(spec.subZh, spec.subEn, spec.subJa)
-                    val groupBadge = if (spec.id.startsWith("pure_")) t3("纯对话", "Chat", "チャット") else t3("代码区", "Code", "コード")
+                    val title = t4(spec.titleZh, spec.titleZhHant, spec.titleEn, spec.titleJa)
+                    val sub = t4(spec.subZh, spec.subZhHant, spec.subEn, spec.subJa)
+                    val groupBadge = if (spec.id.startsWith("pure_")) t4("纯对话", "純對話", "Chat", "チャット") else t4("代码区", "程式碼區", "Code", "コード")
                     CandidateEntry(
                         shortcut = LaunchpadShortcutItem("prompt", spec.id, title, sub, spec.svgKey, spec.tintName),
                         svgKey = spec.svgKey,
@@ -487,14 +490,14 @@ fun LaunchpadShortcutConfiguratorSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = t3("自定义 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定"),
+                    text = t4("自定义 2×2 快捷指令", "自訂 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定"),
                     color = colors.textPrimary,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = onDismiss) {
-                    Text(t3("完成", "Done", "完了"), color = colors.accentIndigo, fontWeight = FontWeight.SemiBold)
+                    Text(t4("完成", "完成", "Done", "完了"), color = colors.accentIndigo, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -524,7 +527,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = t3("2×2 已满，点选下方槽位替换为：", "2×2 full — tap a slot below to replace with:", "満枠です。下の枠をタップして置換："),
+                            text = t4("2×2 已满，点选下方槽位替换为：", "2×2 已滿，點選下方槽位取代為：", "2×2 full — tap a slot below to replace with:", "満枠です。下の枠をタップして置換："),
                             color = colors.textSecondary,
                             fontSize = 11.5.sp
                         )
@@ -538,7 +541,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                         )
                     }
                     Text(
-                        text = t3("取消", "Cancel", "取消"),
+                        text = t4("取消", "取消", "Cancel", "取消"),
                         color = colors.textSecondary,
                         fontSize = 12.5.sp,
                         modifier = Modifier
@@ -555,7 +558,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = t3("当前已固定 (${storeState.items.size}/4)", "Pinned Slots (${storeState.items.size}/4)", "固定済み (${storeState.items.size}/4)"),
+                    text = t4("当前已固定 (${storeState.items.size}/4)", "目前已釘選 (${storeState.items.size}/4)", "Pinned Slots (${storeState.items.size}/4)", "固定済み (${storeState.items.size}/4)"),
                     color = colors.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -563,7 +566,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                 )
                 if (storeState.customized) {
                     Text(
-                        text = t3("恢复智能推荐", "Smart Default", "おすすめに戻す"),
+                        text = t4("恢复智能推荐", "還原智慧推薦", "Smart Default", "おすすめに戻す"),
                         color = colors.accentIndigo,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
@@ -653,7 +656,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Text(
-                                            text = if (isSwapMode) t3("点此替换", "Tap to replace", "タップで置換") else titleSub.second,
+                                            text = if (isSwapMode) t4("点此替换", "點此取代", "Tap to replace", "タップで置換") else titleSub.second,
                                             color = if (isSwapMode) LP_AMBER else colors.textSecondary,
                                             fontSize = 10.5.sp,
                                             maxLines = 1,
@@ -712,7 +715,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = t3("空位 ${idx + 1} · 自动补位", "Slot ${idx + 1} · Auto", "枠 ${idx + 1} · 自動"),
+                                        text = t4("空位 ${idx + 1} · 自动补位", "空位 ${idx + 1} · 自動補位", "Slot ${idx + 1} · Auto", "枠 ${idx + 1} · 自動"),
                                         color = colors.textSecondary,
                                         fontSize = 10.5.sp
                                     )
@@ -724,7 +727,7 @@ fun LaunchpadShortcutConfiguratorSheet(
             }
 
             Text(
-                text = t3("未填满的空位将自动用场景模板与随机斜杠补齐，配置跨端同步。", "Unfilled slots auto-fill with prompt templates & random slash commands, synced across devices.", "空き枠はテンプレートとランダムなコマンドで自動補完され、全端末に同期されます。"),
+                text = t4("未填满的空位将自动用场景模板与随机斜杠补齐，配置跨端同步。", "未填滿的空位將自動以場景範本與隨機斜線補齊，設定跨端同步。", "Unfilled slots auto-fill with prompt templates & random slash commands, synced across devices.", "空き枠はテンプレートとランダムなコマンドで自動補完され、全端末に同期されます。"),
                 color = colors.textSecondary,
                 fontSize = 11.5.sp
             )
@@ -742,9 +745,9 @@ fun LaunchpadShortcutConfiguratorSheet(
             ) {
                 val tabs = listOf(
                     ConfigPickerTab.WORKFLOW to "Workflow",
-                    ConfigPickerTab.SLASH to t3("斜杠", "Slash", "スラッシュ"),
-                    ConfigPickerTab.SKILL to t3("技能", "Skills", "スキル"),
-                    ConfigPickerTab.PROMPT to t3("模板", "Prompts", "テンプレート")
+                    ConfigPickerTab.SLASH to t4("斜杠", "斜線", "Slash", "スラッシュ"),
+                    ConfigPickerTab.SKILL to t4("技能", "技能", "Skills", "スキル"),
+                    ConfigPickerTab.PROMPT to t4("模板", "範本", "Prompts", "テンプレート")
                 )
                 tabs.forEach { (tab, label) ->
                     val selected = tab == activeTab
@@ -790,7 +793,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                 Box(modifier = Modifier.weight(1f)) {
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = t3("搜索指令、技能或模板...", "Search commands, skills or prompts...", "検索..."),
+                            text = t4("搜索指令、技能或模板...", "搜尋指令、技能或範本...", "Search commands, skills or prompts...", "検索..."),
                             color = colors.textSecondary,
                             fontSize = 13.5.sp
                         )
@@ -917,7 +920,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = t3("新建或编辑 Workflow 模板", "Create or edit Workflow templates", "Workflow テンプレートを管理"),
+                                text = t4("新建或编辑 Workflow 模板", "新增或編輯 Workflow 範本", "Create or edit Workflow templates", "Workflow テンプレートを管理"),
                                 color = colors.accentIndigo,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium

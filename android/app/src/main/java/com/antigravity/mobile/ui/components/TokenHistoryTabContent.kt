@@ -165,10 +165,15 @@ fun TokenHistoryTabContent(
                     sub = "IDE ${formatTokensCompact(summary.desktopTokens)} · CLI ${formatTokensCompact(summary.cliTokens)}",
                     modifier = Modifier.weight(1f)
                 )
-                val costSub = if (summary.monthlyRoiMultiple > 0.0 && summary.planTier.isNotBlank()) {
-                    String.format(Locale.US, "≈ ¥%.0f · %s %.1fx", summary.estimatedCostCny, summary.planTier, summary.monthlyRoiMultiple)
-                } else {
-                    String.format(Locale.US, "≈ ¥%.1f", summary.estimatedCostCny)
+                val showCny = com.antigravity.mobile.ui.util.L10n.isSimplifiedChinese
+                val costSub = when {
+                    showCny && summary.monthlyRoiMultiple > 0.0 && summary.planTier.isNotBlank() ->
+                        String.format(Locale.US, "≈ ¥%.0f · %s %.1fx", summary.estimatedCostCny, summary.planTier, summary.monthlyRoiMultiple)
+                    showCny ->
+                        String.format(Locale.US, "≈ ¥%.1f", summary.estimatedCostCny)
+                    summary.monthlyRoiMultiple > 0.0 && summary.planTier.isNotBlank() ->
+                        String.format(Locale.US, "%s %.1fx", summary.planTier, summary.monthlyRoiMultiple)
+                    else -> "USD"
                 }
                 TokenKpiCard(
                     label = "API 折算".loc,
@@ -180,7 +185,7 @@ fun TokenHistoryTabContent(
         }
 
         // Global Classic Book Equivalent Easter Egg
-        val bookEq = remember(tokenHistory) {
+        val bookEq = remember(tokenHistory, com.antigravity.mobile.ui.util.L10n.currentLang) {
             com.antigravity.mobile.data.model.TokenBookEquivalent.resolve(tokenHistory)
         }
         if (bookEq != null) {
@@ -369,7 +374,7 @@ private fun ModelUsageBreakdownSheet(
                             0 -> colors.accentBlue
                             1 -> Color(0xFF22C55E)
                             2 -> Color(0xFFF59E0B)
-                            else -> Color(0xFFA855F7)
+                            else -> Color(0xFF14B8A6)
                         }
                         val hasDetail = item.input > 0L || item.output > 0L || item.cacheRead > 0L || item.thinking > 0L
                         Column(

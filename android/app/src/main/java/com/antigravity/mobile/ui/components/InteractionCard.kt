@@ -162,6 +162,7 @@ fun InteractionCard(
 
     val submitWord = when (L10n.currentLang) {
         L10n.AppLang.ZH -> "提交"
+        L10n.AppLang.ZH_HANT -> "提交"
         L10n.AppLang.JA -> "送信"
         L10n.AppLang.EN -> "Submit"
     }

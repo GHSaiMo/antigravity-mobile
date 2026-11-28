@@ -196,7 +196,7 @@ fun TipsAndGesturesSubpageContent() {
             GuideRow(
                 icon = Icons.Default.Mic,
                 badgeColor = badgeColor(
-                    light = Color(0xFFEC4899), // 浅色模式恢复正常饱和度玫红
+                    light = Color(0xFFEF4444), // 浅色模式珊瑚红
                     dark = Color(0xFFA6616B) // 深色模式保持灰调干枯玫瑰
                 ),
                 title = "双模语音交互".loc,

@@ -452,28 +452,32 @@ fun ContextAuditSheet(
                             fun categoryColor(key: String): Color = when (key) {
                                 "tools" -> colors.accentOrange
                                 "conversation" -> colors.accentBlue
-                                "thinking" -> Color(0xFFA855F7)
+                                "thinking" -> colors.accentIndigo
                                 else -> Color(0xFF0EA5E9)
                             }
                             fun categoryLabel(key: String): String = when (key) {
                                 "tools" -> when (L10n.currentLang) {
                                     L10n.AppLang.EN -> "Tools & Output"
                                     L10n.AppLang.JA -> "ツール出力"
+                                    L10n.AppLang.ZH_HANT -> "工具與指令"
                                     L10n.AppLang.ZH -> "工具与命令"
                                 }
                                 "conversation" -> when (L10n.currentLang) {
                                     L10n.AppLang.EN -> "Conversation"
                                     L10n.AppLang.JA -> "会話履歴"
+                                    L10n.AppLang.ZH_HANT -> "對話正文"
                                     L10n.AppLang.ZH -> "对话正文"
                                 }
                                 "thinking" -> when (L10n.currentLang) {
                                     L10n.AppLang.EN -> "Thinking"
                                     L10n.AppLang.JA -> "思考プロセス"
+                                    L10n.AppLang.ZH_HANT -> "深度思考"
                                     L10n.AppLang.ZH -> "深度思考"
                                 }
                                 else -> when (L10n.currentLang) {
                                     L10n.AppLang.EN -> "System & Files"
                                     L10n.AppLang.JA -> "システム・添付"
+                                    L10n.AppLang.ZH_HANT -> "系統與附件"
                                     L10n.AppLang.ZH -> "系统与附件"
                                 }
                             }
@@ -541,6 +545,7 @@ fun ContextAuditSheet(
                                     text = when (L10n.currentLang) {
                                         L10n.AppLang.EN -> "Top 3 Heaviest Steps"
                                         L10n.AppLang.JA -> "消費量 Top 3 ステップ"
+                                        L10n.AppLang.ZH_HANT -> "佔用最高 Top 3"
                                         L10n.AppLang.ZH -> "占用最高 Top 3"
                                     },
                                     fontSize = 11.sp,
@@ -762,6 +767,11 @@ private fun formatIdleDurationText(minutes: Int): String {
             rem == 0 -> "$hours 時間"
             else -> "$hours 時間 $rem 分"
         }
+        L10n.AppLang.ZH_HANT -> when {
+            minutes < 60 -> "$minutes 分鐘"
+            rem == 0 -> "$hours 小時"
+            else -> "$hours 小時 $rem 分鐘"
+        }
         L10n.AppLang.ZH -> when {
             minutes < 60 -> "$minutes 分钟"
             rem == 0 -> "$hours 小时"
@@ -773,6 +783,7 @@ private fun formatIdleDurationText(minutes: Int): String {
 private fun formatCacheMissNotice(streak: Int, uncached: String): String = when (L10n.currentLang) {
     L10n.AppLang.EN -> "$streak consecutive cache misses ($uncached uncached input) may drain weekly quota faster. Consider compacting or starting a new session."
     L10n.AppLang.JA -> "直近 $streak ステップ連続でキャッシュ未命中（再計算 $uncached）。週間クォータを急消費する恐れがあります。圧縮または新規チャットをおすすめします。"
+    L10n.AppLang.ZH_HANT -> "近 $streak 步均未命中快取（累計重算 $uncached），可能正在加速消耗週額度，建議壓縮或開啟新對話。"
     L10n.AppLang.ZH -> "近 $streak 步均未命中缓存（累计重算 $uncached），可能正在加速消耗周额度，建议压缩或开启新会话。"
 }
 
@@ -781,6 +792,7 @@ private fun formatStaleCacheNotice(minutes: Int, usedText: String): String {
     return when (L10n.currentLang) {
         L10n.AppLang.EN -> "Idle for $idleText — prompt cache for ~$usedText context may have expired. Continuing may recompute full input; consider compacting or starting a new session."
         L10n.AppLang.JA -> "$idleText 間アイドル状態です。約 $usedText のキャッシュが失効している可能性があります。このまま続行すると入力を再計算するため、圧縮または新規チャットをおすすめします。"
+        L10n.AppLang.ZH_HANT -> "已閒置 $idleText，約 $usedText 上下文快取可能已失效；直接續聊將重算輸入額度，建議先壓縮或開啟新對話。"
         L10n.AppLang.ZH -> "已闲置 $idleText，约 $usedText 上下文缓存可能已失效；直接续聊将重算输入额度，建议先压缩或开启新会话。"
     }
 }
@@ -788,18 +800,21 @@ private fun formatStaleCacheNotice(minutes: Int, usedText: String): String {
 private fun formatSessionTotalsHeader(steps: Int): String = when (L10n.currentLang) {
     L10n.AppLang.EN -> if (steps > 0) "Session Total · $steps steps" else "Session Total"
     L10n.AppLang.JA -> if (steps > 0) "セッション累計 · $steps ステップ" else "セッション累計"
+    L10n.AppLang.ZH_HANT -> if (steps > 0) "本對話累計 · $steps 步" else "本對話累計"
     L10n.AppLang.ZH -> if (steps > 0) "本会话累计 · $steps 步" else "本会话累计"
 }
 
 private fun formatCompactionFullNotice(pct: Int): String = when (L10n.currentLang) {
     L10n.AppLang.EN -> "Context window is nearly full ($pct%) — auto-compaction or truncation may trigger at any time. Consider compacting now or starting a new session."
     L10n.AppLang.JA -> "コンテキスト上限間近（$pct%）です。自動圧縮や切り詰めが発生する恐れがあるため、今すぐ圧縮するか新規チャットをおすすめします。"
+    L10n.AppLang.ZH_HANT -> "上下文視窗已接近上限（$pct%），隨時可能觸發自動壓縮或截斷，建議先一鍵壓縮保留關鍵上下文，或開啟新對話。"
     L10n.AppLang.ZH -> "上下文窗口已接近上限（$pct%），随时可能触发自动压缩或截断，建议先一键压缩保留关键上下文，或开启新会话。"
 }
 
 private fun formatCompactionApproachingNotice(pct: Int): String = when (L10n.currentLang) {
     L10n.AppLang.EN -> "Context is at $pct%, approaching auto-compaction. Compacting before the next long step helps avoid redundant input cost."
     L10n.AppLang.JA -> "コンテキスト使用率が $pct% に達し、自動圧縮のしきい値に近づいています。長い作業の前に圧縮すると再入力コストを抑えられます。"
+    L10n.AppLang.ZH_HANT -> "上下文已用 $pct%，臨近自動壓縮閾值；繼續長任務前建議先一鍵壓縮，減少後續重複輸入消耗。"
     L10n.AppLang.ZH -> "上下文已用 $pct%，临近自动压缩阈值；继续长任务前建议先一键压缩，减少后续重复输入消耗。"
 }
 

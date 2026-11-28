@@ -832,6 +832,7 @@ private fun SuggestedReplyChip(
                         contentDescription = when (com.antigravity.mobile.ui.util.L10n.currentLang) {
                             com.antigravity.mobile.ui.util.L10n.AppLang.EN -> "Dismiss suggestion"
                             com.antigravity.mobile.ui.util.L10n.AppLang.JA -> "提案を閉じる"
+                            com.antigravity.mobile.ui.util.L10n.AppLang.ZH_HANT -> "關閉建議"
                             com.antigravity.mobile.ui.util.L10n.AppLang.ZH -> "关闭建议"
                         },
                         tint = Color.White,

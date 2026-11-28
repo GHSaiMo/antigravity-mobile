@@ -68,7 +68,7 @@ private data class FireworkBurst(
     companion object {
         private val colors = listOf(
             Color(0xFFFFD700), // Gold
-            Color(0xFFA855F7), // Purple
+            Color(0xFF6366F1), // Indigo
             Color(0xFF06B6D4), // Cyan
             Color(0xFFF43F5E), // Rose
             Color(0xFF10B981), // Emerald

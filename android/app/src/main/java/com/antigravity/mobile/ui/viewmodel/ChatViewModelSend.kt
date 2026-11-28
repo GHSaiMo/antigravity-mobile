@@ -280,7 +280,13 @@ internal fun ChatViewModel.sendMessage(
 
             fun isTimeoutOrDispatched(msg: String): Boolean {
                 val lower = msg.lowercase()
-                return msg.contains("超时") || lower.contains("timed out") || lower.contains("timeout") || msg.contains("送达服务器")
+                return msg.contains("超时") ||
+                    msg.contains("逾時") ||
+                    msg.contains("送达服务器") ||
+                    msg.contains("送達伺服器") ||
+                    msg.contains("タイムアウト") ||
+                    lower.contains("timed out") ||
+                    lower.contains("timeout")
             }
 
             var result = attemptSend()

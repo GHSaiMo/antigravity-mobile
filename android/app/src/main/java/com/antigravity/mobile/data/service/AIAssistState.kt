@@ -53,27 +53,39 @@ data class DeviceTitleTargetLanguage(
 
     companion object {
         fun current(): DeviceTitleTargetLanguage {
-            val appPref = L10n.getLanguagePreference()
+            val appPref = L10n.getLanguagePreference().trim().replace('_', '-').lowercase(Locale.ROOT)
             when (appPref) {
-                "en" -> return DeviceTitleTargetLanguage(Kind.ENGLISH, "en", "English")
-                "zh", "zh-CN" -> return DeviceTitleTargetLanguage(Kind.SIMPLIFIED_CHINESE, "zh-Hans", "Simplified Chinese")
-                "zh-Hant", "zh-TW", "zh-HK" -> return DeviceTitleTargetLanguage(Kind.TRADITIONAL_CHINESE, "zh-Hant", "Traditional Chinese")
-                "ja" -> return DeviceTitleTargetLanguage(Kind.JAPANESE, "ja", "Japanese")
+                "en", "en-us", "en-gb" -> return DeviceTitleTargetLanguage(Kind.ENGLISH, "en", "English")
+                "zh-hant", "zh-tw", "zh-hk", "zh-mo", "hant", "traditional" ->
+                    return DeviceTitleTargetLanguage(Kind.TRADITIONAL_CHINESE, "zh-Hant", "Traditional Chinese")
+                "zh", "zh-hans", "zh-cn", "zh-sg" ->
+                    return DeviceTitleTargetLanguage(Kind.SIMPLIFIED_CHINESE, "zh-Hans", "Simplified Chinese")
+                "ja", "ja-jp" -> return DeviceTitleTargetLanguage(Kind.JAPANESE, "ja", "Japanese")
             }
 
             val locale = Locale.getDefault()
             val rawTag = locale.toLanguageTag().replace('_', '-').trim()
             val lower = rawTag.lowercase(Locale.ROOT)
-            if (lower == "en" || lower.startsWith("en-")) {
+            val lang = locale.language.lowercase(Locale.ROOT)
+            val script = locale.script
+            val country = locale.country.uppercase(Locale.ROOT)
+            if (lang == "en" || lower == "en" || lower.startsWith("en-")) {
                 return DeviceTitleTargetLanguage(Kind.ENGLISH, "en", "English")
             }
-            if (lower.startsWith("zh-hant") || lower.startsWith("zh-tw") || lower.startsWith("zh-hk") || lower.startsWith("zh-mo")) {
-                return DeviceTitleTargetLanguage(Kind.TRADITIONAL_CHINESE, "zh-Hant", "Traditional Chinese")
+            if (lang == "zh") {
+                val isHant = script.equals("Hant", ignoreCase = true) ||
+                    country in setOf("TW", "HK", "MO") ||
+                    lower.startsWith("zh-hant") ||
+                    lower.startsWith("zh-tw") ||
+                    lower.startsWith("zh-hk") ||
+                    lower.startsWith("zh-mo")
+                return if (isHant) {
+                    DeviceTitleTargetLanguage(Kind.TRADITIONAL_CHINESE, "zh-Hant", "Traditional Chinese")
+                } else {
+                    DeviceTitleTargetLanguage(Kind.SIMPLIFIED_CHINESE, "zh-Hans", "Simplified Chinese")
+                }
             }
-            if (lower == "zh" || lower.startsWith("zh-")) {
-                return DeviceTitleTargetLanguage(Kind.SIMPLIFIED_CHINESE, "zh-Hans", "Simplified Chinese")
-            }
-            if (lower == "ja" || lower.startsWith("ja-")) {
+            if (lang == "ja" || lower == "ja" || lower.startsWith("ja-")) {
                 return DeviceTitleTargetLanguage(Kind.JAPANESE, "ja", "Japanese")
             }
 

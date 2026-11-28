@@ -291,7 +291,7 @@ private fun modelSliceColor(index: Int, isOther: Boolean, colors: AppColors): Co
         0 -> colors.accentBlue
         1 -> Color(0xFF22C55E)
         2 -> Color(0xFFF59E0B)
-        3 -> Color(0xFFA855F7)
+        3 -> Color(0xFF14B8A6)
         else -> colors.textMuted.copy(alpha = 0.48f)
     }
 }

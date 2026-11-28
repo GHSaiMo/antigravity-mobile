@@ -352,6 +352,128 @@ class L10nTest {
                 "周一、周三、周五 09:05",
                 com.antigravity.mobile.ui.components.AutomationCronHelper.humanSummary("5 9 * * 1,3,5")
             )
+            Locale.setDefault(Locale.TAIWAN)
+            assertEquals(
+                "週一、週三、週五 09:05",
+                com.antigravity.mobile.ui.components.AutomationCronHelper.humanSummary("5 9 * * 1,3,5")
+            )
+        } finally {
+            Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference("system")
+        }
+    }
+
+    @Test
+    fun testTraditionalChineseDetectionTerminologyAndComponents() {
+        val prevLocale = Locale.getDefault()
+        try {
+            // 1. System locale detection for Taiwan, Hong Kong, Macau, and script=Hant
+            L10n.setLanguagePreference("system")
+
+            Locale.setDefault(Locale.TAIWAN)
+            assertEquals(L10n.AppLang.ZH_HANT, L10n.currentLang)
+            assertTrue(L10n.isTraditionalChinese)
+            assertTrue(L10n.isChinese)
+            assertFalse(L10n.isSimplifiedChinese)
+
+            Locale.setDefault(Locale.forLanguageTag("zh-HK"))
+            assertEquals(L10n.AppLang.ZH_HANT, L10n.currentLang)
+
+            Locale.setDefault(Locale.forLanguageTag("zh-MO"))
+            assertEquals(L10n.AppLang.ZH_HANT, L10n.currentLang)
+
+            Locale.setDefault(Locale.forLanguageTag("zh-Hant"))
+            assertEquals(L10n.AppLang.ZH_HANT, L10n.currentLang)
+
+            Locale.setDefault(Locale.forLanguageTag("zh-Hant-SG"))
+            assertEquals(L10n.AppLang.ZH_HANT, L10n.currentLang)
+
+            Locale.setDefault(Locale.forLanguageTag("zh-Hans-TW"))
+            assertEquals(L10n.AppLang.ZH, L10n.currentLang)
+
+            // 2. Explicit preference "zh-Hant" even on en-US system locale
+            Locale.setDefault(Locale.US)
+            L10n.setLanguagePreference("zh-Hant")
+            assertEquals("zh-Hant", L10n.getLanguagePreference())
+            assertEquals(L10n.AppLang.ZH_HANT, L10n.currentLang)
+
+            val devLang = com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.current()
+            assertEquals(com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE, devLang.kind)
+            assertEquals("zh-Hant", devLang.bcp47Tag)
+            assertTrue(devLang.shouldShowSmartTranslation)
+
+            // 3. Taiwan/HK glossary authenticity checks (not naive char-by-char)
+            assertEquals("程式碼", "代码".loc)
+            assertEquals("專案", "项目".loc)
+            assertEquals("終端機", "终端".loc)
+            assertEquals("設定", "设置".loc)
+            assertEquals("檔案", "文件".loc)
+            assertEquals("資料夾", "目录".loc)
+            assertEquals("儲存", "保存".loc)
+            assertEquals("快取", "缓存".loc)
+            assertEquals("重新整理", "刷新".loc)
+            assertEquals("截圖", "截屏".loc)
+            assertEquals("推播通知", "推送通知".loc)
+            assertEquals("貼上", "粘贴".loc)
+            assertEquals("搜尋", "搜索".loc)
+            assertEquals("收合", "收起".loc)
+            assertEquals("傳送", "发送".loc)
+            assertEquals("裝置配對", "设备配对".loc)
+            assertEquals("對話清單", "会话列表".loc)
+            assertEquals("執行終端機指令", "运行终端命令".loc)
+            assertEquals("已複製 LaTeX 公式", "已复制 LaTeX 公式".loc)
+            assertFalse("No iOS mention in ZH_HANT alert sound text", "跟随 iOS 系统提示音".loc.contains("iOS"))
+
+            // 4. Pattern rules in Traditional Chinese
+            assertEquals("12 個檔案", "12 个文件".loc)
+            assertEquals("5 個背景任務執行中（2 個常駐）", "5 个后台任务运行中（2 个常驻）".loc)
+            assertEquals("7 次工具呼叫", "7 次工具调用".loc)
+            assertEquals("Live · 共 15 則訊息", "Live · 共 15 条消息".loc)
+            assertEquals("3 略過", "3 跳过".loc)
+            assertEquals("5小時勻速應剩 (游標位)", "5小时匀速应剩 (游标位)".loc)
+            assertEquals("正在檢視歷史快照 v3", "正在查看历史快照 v3".loc)
+
+            // 5. Voice troubleshoot prompt in ZH_HANT
+            val hantPrompt = VoiceCallManager.troubleshootPrompt(L10n.AppLang.ZH_HANT)
+            assertTrue(hantPrompt.contains("【任務】"))
+            assertTrue(hantPrompt.contains("網路"))
+            assertFalse(hantPrompt.contains("Clash"))
+
+            // 6. DesktopToolFormatter in ZH_HANT
+            assertEquals("已讀取", com.antigravity.mobile.ui.components.DesktopToolFormatter.localizedPrefix("Read", L10n.AppLang.ZH_HANT))
+            assertEquals("已建立", com.antigravity.mobile.ui.components.DesktopToolFormatter.localizedPrefix("Created", L10n.AppLang.ZH_HANT))
+            assertEquals("已執行", com.antigravity.mobile.ui.components.DesktopToolFormatter.localizedPrefix("Ran", L10n.AppLang.ZH_HANT))
+            assertEquals("3 筆結果", com.antigravity.mobile.ui.components.DesktopToolFormatter.resultsBadge(3, L10n.AppLang.ZH_HANT))
+
+            // 7. TokenBookEquivalent in ZH_HANT (authentic TW/HK titles)
+            val history = com.antigravity.mobile.data.model.TokenHistoryResponse(
+                summary = com.antigravity.mobile.data.model.TokenHistorySummary(
+                    last7dTokens = 500_000L,
+                    totalTokens = 500_000L
+                )
+            )
+            val bookEq = com.antigravity.mobile.data.model.TokenBookEquivalent.resolve(history, nowMs = 0L)
+            assertNotNull(bookEq)
+            assertEquals("《動物農莊》", bookEq!!.bookTitle)
+            assertTrue(bookEq.sentence.contains("近 7 日用量相當於"))
+
+            // 8. Release notes Traditional Chinese preference with fallback to Simplified Chinese
+            val multiNotes = """
+                ## 🇹🇼 繁體中文
+                - 新增繁體中文語系支援
+                ## 🇨🇳 简体中文
+                - 新增繁体中文支持
+                ## 🇺🇸 English
+                - Added Traditional Chinese support
+            """.trimIndent()
+            val hantNotes = com.antigravity.mobile.data.service.AppUpdateParser.formatReleaseNotes(
+                multiNotes,
+                preferChinese = false,
+                preferJapanese = false,
+                preferTraditionalChinese = true
+            )
+            assertTrue(hantNotes.contains("繁體中文語系支援"))
+            assertFalse(hantNotes.contains("English"))
         } finally {
             Locale.setDefault(prevLocale)
             L10n.setLanguagePreference("system")

@@ -43,7 +43,7 @@ val DarkAppleGreen = Color(0xFF30D158)
 val DarkAppleOrange = Color(0xFFFF9F0A)
 val DarkAppleRed = Color(0xFFFF453A)
 val DarkAppleYellow = Color(0xFFFFD60A)
-val DarkApplePurple = Color(0xFFBF5AF2)
+val DarkApplePurple = Color(0xFF6366F1)
 val DarkOrchestratorSlate = Color(0xFFCBD5E1)
 val DarkCodeBlockBg = Color(0xFF161B22)
 

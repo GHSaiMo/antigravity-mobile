@@ -91,6 +91,31 @@ class VoiceCallManager(private val context: Context) {
                 |- 修复后验证语音是否恢复
             """.trimMargin()
 
+            L10n.AppLang.ZH_HANT -> """
+                |【任務】排查「本機無法使用語音（Gemini Live）功能」的問題。
+                |
+                |【現象】
+                |- 即時語音通話無法建立或意外中斷，介面提示無法連線（如「Couldn't connect / Try again」）
+                |
+                |【請按順序排查】
+                |1. 登入與授權：
+                |   - 檢查目前登入狀態的 OAuth Scope 是否完整；舊登入狀態可能缺少語音所需權限
+                |   - 如需重新授權，先完全結束 Antigravity，將 jetski-standalone-oauth-token 檔案重新命名或移走，再重新啟動並登入以取得完整 Scope
+                |2. 網路、防火牆、VPN 與長連線：
+                |   - 語音依賴對 *.googleapis.com 的雙向串流長連線（HTTP/2 / gRPC bidi stream）
+                |   - 檢查目前網路、VPN、防火牆或代理是否攔截或中斷了 HTTP/2 與 gRPC 轉發
+                |   - 檢查日誌中是否出現 context canceled while waiting for connections 或連線逾時特徵
+                |3. 系統麥克風：
+                |   - 確認系統麥克風權限已授予桌面用戶端，且預設輸入裝置正常、未被其他程式佔用
+                |4. 閘道連線：
+                |   - 檢查本機閘道語音 WebSocket（/voice/ws）連線與日誌（mgy 輸出）
+                |
+                |【輸出要求】
+                |- 先給出根因判斷與證據（日誌或指令輸出），再給修復步驟
+                |- 能安全自動修復的直接修復；涉及改設定、重啟服務或重新登入的，先說明再執行
+                |- 修復後驗證語音是否恢復正常
+            """.trimMargin()
+
             L10n.AppLang.JA -> """
                 |【タスク】このPCでリアルタイム音声（Gemini Live）に接続できない・途中で切断される原因を調査してください。
                 |

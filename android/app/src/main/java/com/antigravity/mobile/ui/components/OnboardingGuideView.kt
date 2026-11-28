@@ -528,7 +528,7 @@ fun OnboardingGuideView(
                         .clip(RoundedCornerShape(10.dp))
                         .background(
                             Brush.horizontalGradient(
-                                listOf(colors.accentIndigo, Color(0xFF9333EA))
+                                listOf(colors.accentIndigo, Color(0xFF0A84FF))
                             )
                         ),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent)

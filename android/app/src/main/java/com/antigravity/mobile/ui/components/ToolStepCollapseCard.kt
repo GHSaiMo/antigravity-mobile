@@ -109,6 +109,7 @@ internal object DesktopToolFormatter {
         if (isRunning) {
             return when (lang) {
                 L10n.AppLang.ZH -> "思考中..."
+                L10n.AppLang.ZH_HANT -> "思考中..."
                 L10n.AppLang.JA -> "思考中..."
                 L10n.AppLang.EN -> "Thinking..."
             }
@@ -117,12 +118,14 @@ internal object DesktopToolFormatter {
         if (!dur.isNullOrBlank()) {
             return when (lang) {
                 L10n.AppLang.ZH -> "已思考 $dur"
+                L10n.AppLang.ZH_HANT -> "已思考 $dur"
                 L10n.AppLang.JA -> "$dur 思考"
                 L10n.AppLang.EN -> "Thought for $dur"
             }
         }
         return when (lang) {
             L10n.AppLang.ZH -> "思考过程"
+            L10n.AppLang.ZH_HANT -> "思考過程"
             L10n.AppLang.JA -> "思考プロセス"
             L10n.AppLang.EN -> "Thought Process"
         }
@@ -131,44 +134,51 @@ internal object DesktopToolFormatter {
     fun localizedPrefix(raw: String?, lang: L10n.AppLang = L10n.currentLang): String {
         val p = raw?.trim().orEmpty()
         if (p.isEmpty() || lang == L10n.AppLang.EN) return p
-        val zh = lang == L10n.AppLang.ZH
+        fun pick(zh: String, zhHant: String, ja: String): String = when (lang) {
+            L10n.AppLang.ZH -> zh
+            L10n.AppLang.ZH_HANT -> zhHant
+            L10n.AppLang.JA -> ja
+            L10n.AppLang.EN -> p
+        }
         return when (p.lowercase()) {
-            "analyzed" -> if (zh) "已分析" else "分析済み"
-            "analyzing" -> if (zh) "正在分析" else "分析中"
-            "read" -> if (zh) "已读取" else "読み取り済み"
-            "reading" -> if (zh) "正在读取" else "読み取り中"
-            "edited" -> if (zh) "已编辑" else "編集済み"
-            "editing" -> if (zh) "正在编辑" else "編集中"
-            "created" -> if (zh) "已创建" else "作成済み"
-            "creating" -> if (zh) "正在创建" else "作成中"
-            "deleted" -> if (zh) "已删除" else "削除済み"
-            "deleting" -> if (zh) "正在删除" else "削除中"
-            "ran" -> if (zh) "已运行" else "実行済み"
-            "running" -> if (zh) "正在运行" else "実行中"
-            "run" -> if (zh) "运行" else "実行"
-            "searched" -> if (zh) "已搜索" else "検索済み"
-            "searching" -> if (zh) "正在搜索" else "検索中"
-            "listed" -> if (zh) "已浏览" else "一覧取得済み"
-            "listing" -> if (zh) "正在浏览" else "一覧取得中"
-            "rejected" -> if (zh) "已拒绝" else "拒否済み"
-            "canceled" -> if (zh) "已取消" else "キャンセル済み"
-            "interrupted" -> if (zh) "已中断" else "中断"
-            "errored" -> if (zh) "执行出错" else "エラー"
-            "canceled edit to" -> if (zh) "已取消编辑" else "編集キャンセル"
-            "canceled creation of" -> if (zh) "已取消创建" else "作成キャンセル"
-            "canceled deletion of" -> if (zh) "已取消删除" else "削除キャンセル"
+            "analyzed" -> pick("已分析", "已分析", "分析済み")
+            "analyzing" -> pick("正在分析", "正在分析", "分析中")
+            "read" -> pick("已读取", "已讀取", "読み取り済み")
+            "reading" -> pick("正在读取", "正在讀取", "読み取り中")
+            "edited" -> pick("已编辑", "已編輯", "編集済み")
+            "editing" -> pick("正在编辑", "正在編輯", "編集中")
+            "created" -> pick("已创建", "已建立", "作成済み")
+            "creating" -> pick("正在创建", "正在建立", "作成中")
+            "deleted" -> pick("已删除", "已刪除", "削除済み")
+            "deleting" -> pick("正在删除", "正在刪除", "削除中")
+            "ran" -> pick("已运行", "已執行", "実行済み")
+            "running" -> pick("正在运行", "正在執行", "実行中")
+            "run" -> pick("运行", "執行", "実行")
+            "searched" -> pick("已搜索", "已搜尋", "検索済み")
+            "searching" -> pick("正在搜索", "正在搜尋", "検索中")
+            "listed" -> pick("已浏览", "已瀏覽", "一覧取得済み")
+            "listing" -> pick("正在浏览", "正在瀏覽", "一覧取得中")
+            "rejected" -> pick("已拒绝", "已拒絕", "拒否済み")
+            "canceled" -> pick("已取消", "已取消", "キャンセル済み")
+            "interrupted" -> pick("已中断", "已中斷", "中断")
+            "errored" -> pick("执行出错", "執行錯誤", "エラー")
+            "canceled edit to" -> pick("已取消编辑", "已取消編輯", "編集キャンセル")
+            "canceled creation of" -> pick("已取消创建", "已取消建立", "作成キャンセル")
+            "canceled deletion of" -> pick("已取消删除", "已取消刪除", "削除キャンセル")
             else -> p
         }
     }
 
     fun resultsBadge(count: Int, lang: L10n.AppLang = L10n.currentLang): String = when (lang) {
         L10n.AppLang.ZH -> "$count 条结果"
+        L10n.AppLang.ZH_HANT -> "$count 筆結果"
         L10n.AppLang.JA -> "$count 件"
         L10n.AppLang.EN -> if (count == 1) "1 result" else "$count results"
     }
 
     fun hiddenLinesText(count: Int, lang: L10n.AppLang = L10n.currentLang): String = when (lang) {
         L10n.AppLang.ZH -> "…（上方已省略 $count 行）"
+        L10n.AppLang.ZH_HANT -> "…（上方已省略 $count 行）"
         L10n.AppLang.JA -> "…（上部の $count 行を省略）"
         L10n.AppLang.EN -> "… ($count ${if (count == 1) "line" else "lines"} above hidden)"
     }
@@ -284,6 +294,7 @@ internal object DesktopToolFormatter {
             }
             return when (lang) {
                 L10n.AppLang.ZH -> "已完成"
+                L10n.AppLang.ZH_HANT -> "已完成"
                 L10n.AppLang.JA -> "完了"
                 L10n.AppLang.EN -> "Done"
             }
@@ -355,6 +366,11 @@ internal object DesktopToolFormatter {
                 artifacts > 0 -> "文档"
                 else -> ""
             }
+            L10n.AppLang.ZH_HANT -> when {
+                files > 0 -> "檔案"
+                artifacts > 0 -> "文件"
+                else -> ""
+            }
             L10n.AppLang.JA -> when {
                 files > 0 -> "ファイル"
                 artifacts > 0 -> "ドキュメント"
@@ -373,6 +389,7 @@ internal object DesktopToolFormatter {
             parts.add(
                 when (lang) {
                     L10n.AppLang.ZH -> if (noun.isEmpty()) "已探索" else "已浏览$noun"
+                    L10n.AppLang.ZH_HANT -> if (noun.isEmpty()) "已探索" else "已瀏覽$noun"
                     L10n.AppLang.JA -> if (noun.isEmpty()) "調査済み" else "${noun}を調査"
                     L10n.AppLang.EN -> if (noun.isEmpty()) "Explored" else "Explored $noun"
                 }
@@ -382,6 +399,7 @@ internal object DesktopToolFormatter {
             parts.add(
                 when (lang) {
                     L10n.AppLang.ZH -> if (parts.isEmpty()) "已运行命令" else "运行命令"
+                    L10n.AppLang.ZH_HANT -> if (parts.isEmpty()) "已執行指令" else "執行指令"
                     L10n.AppLang.JA -> "コマンドを実行"
                     L10n.AppLang.EN -> "${if (parts.isEmpty()) "Ran" else "ran"} ${if (terminalCount == 1) "command" else "commands"}"
                 }
@@ -395,6 +413,10 @@ internal object DesktopToolFormatter {
                         val verb = if (parts.isEmpty()) "已编辑" else "编辑"
                         if (noun.isEmpty()) "${verb}文件" else "$verb$noun"
                     }
+                    L10n.AppLang.ZH_HANT -> {
+                        val verb = if (parts.isEmpty()) "已編輯" else "編輯"
+                        if (noun.isEmpty()) "${verb}檔案" else "$verb$noun"
+                    }
                     L10n.AppLang.JA -> if (noun.isEmpty()) "ファイルを編集" else "${noun}を編集"
                     L10n.AppLang.EN -> {
                         val verb = if (parts.isEmpty()) "Edited" else "edited"
@@ -407,6 +429,7 @@ internal object DesktopToolFormatter {
         if (parts.isNotEmpty()) {
             val sep = when (lang) {
                 L10n.AppLang.ZH -> "、"
+                L10n.AppLang.ZH_HANT -> "、"
                 L10n.AppLang.JA -> "・"
                 L10n.AppLang.EN -> ", "
             }
@@ -415,6 +438,7 @@ internal object DesktopToolFormatter {
 
         return when (lang) {
             L10n.AppLang.ZH -> "已完成 $effectiveCount 项操作"
+            L10n.AppLang.ZH_HANT -> "已完成 $effectiveCount 項操作"
             L10n.AppLang.JA -> "$effectiveCount 件の操作を完了"
             L10n.AppLang.EN -> if (effectiveCount == 1) "Completed 1 action" else "Completed $effectiveCount actions"
         }
