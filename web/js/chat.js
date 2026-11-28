@@ -296,13 +296,13 @@ function renderInteractionCard(resetScroll = false) {
     container.innerHTML = `
       <div class="interaction-card workflow-approval-box">
         <div class="interaction-card-header" style="display: flex; align-items: center; gap: 8px;">
-          <div class="interaction-icon" style="color: #a855f7;">
+          <div class="interaction-icon" style="color: #6366f1;">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
           </div>
           <div class="interaction-title-group" style="flex: 1;">
             <div class="interaction-title" style="font-size: 14px; font-weight: bold; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
               <span>Workflow 安全审批</span>
-              <span class="badge" style="font-size: 10px; background: rgba(168, 85, 247, 0.2); color: #c084fc;">run_workflow</span>
+              <span class="badge" style="font-size: 10px; background: rgba(99, 102, 241, 0.2); color: #818cf8;">run_workflow</span>
             </div>
           </div>
         </div>
@@ -320,7 +320,7 @@ function renderInteractionCard(resetScroll = false) {
 
         ${script ? `
           <details style="background: rgba(0,0,0,0.3); border-radius: 8px; padding: 6px 10px; font-size: 12px;">
-            <summary style="cursor: pointer; color: #a855f7; font-weight: 500;">查看 Python 编排脚本 (${script.split('\n').length} 行)</summary>
+            <summary style="cursor: pointer; color: #6366f1; font-weight: 500;">查看 Python 编排脚本 (${script.split('\n').length} 行)</summary>
             <pre style="margin-top: 8px; max-height: 160px; overflow-y: auto; font-family: monospace; font-size: 11px; color: #cbd5e1; white-space: pre-wrap;"><code>${escapeHtml(script)}</code></pre>
           </details>
         ` : ''}
@@ -399,7 +399,7 @@ function renderInteractionCard(resetScroll = false) {
   } else if (isDownload) {
     iconSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
   } else if (isMcp) {
-    iconSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"></path><path d="M9 8V2"></path><path d="M15 8V2"></path><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"></path></svg>`;
+    iconSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"></path><path d="M9 8V2"></path><path d="M15 8V2"></path><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"></path></svg>`;
   } else if (isElicitation) {
     iconSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#06b6d4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>`;
   } else if (isPermission) {
@@ -432,7 +432,7 @@ function renderInteractionCard(resetScroll = false) {
           return `
             <div class="interaction-question-block" style="border: 1px solid var(--border-color, rgba(255,255,255,0.08)); border-radius: 8px; padding: 10px; background: rgba(0,0,0,0.15);">
               <div style="display: flex; align-items: flex-start; gap: 6px; margin-bottom: 8px;">
-                <span style="background: #9333ea; color: white; font-size: 10px; font-weight: bold; padding: 2px 5px; border-radius: 4px; font-family: monospace; flex-shrink: 0;">Q${qIdx + 1}</span>
+                <span style="background: #4f46e5; color: white; font-size: 10px; font-weight: bold; padding: 2px 5px; border-radius: 4px; font-family: monospace; flex-shrink: 0;">Q${qIdx + 1}</span>
                 <span style="font-size: 13px; font-weight: 600; color: var(--text-primary); line-height: 1.4; white-space: pre-wrap; word-break: break-word; flex: 1; min-width: 0;">${escapeHtml(q.question)}</span>
                 ${isQMulti ? multiSelectBadgeHtml : ''}
               </div>
@@ -532,7 +532,7 @@ function renderInteractionCard(resetScroll = false) {
   container.innerHTML = `
     <div class="interaction-card" style="display: flex; flex-direction: column; max-height: ${cardMaxHeight}; padding: 14px; border-radius: 12px; border: 1px solid ${cardBorderColor}; background: var(--bg-secondary, #1a1d24); box-shadow: 0 4px 16px rgba(0,0,0,0.25);">
       <div class="interaction-card-header" style="display: flex; align-items: ${isLongSingleQuestion || hasMultiQuestions ? 'center' : 'flex-start'}; gap: 8px; flex-shrink: 0; padding-bottom: ${isLongSingleQuestion ? '8px' : '6px'}; ${isLongSingleQuestion ? 'border-bottom: 1px solid var(--border-color, rgba(255,255,255,0.08));' : ''}">
-        <div class="interaction-icon" style="color: ${isHighRisk ? '#ef4444' : (hasMultiQuestions ? '#9333ea' : '#3b82f6')}; flex-shrink: 0; margin-top: ${isLongSingleQuestion || hasMultiQuestions ? '0' : '2px'};">${iconSvg}</div>
+        <div class="interaction-icon" style="color: ${isHighRisk ? '#ef4444' : (hasMultiQuestions ? '#4f46e5' : '#3b82f6')}; flex-shrink: 0; margin-top: ${isLongSingleQuestion || hasMultiQuestions ? '0' : '2px'};">${iconSvg}</div>
         <div class="interaction-title-group" style="flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;">
           <div class="interaction-title" style="font-size: 14px; font-weight: bold; color: var(--text-primary); line-height: 1.35; ${isLongSingleQuestion || hasMultiQuestions ? 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' : 'display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word;'}">
             ${escapeHtml(headerTitleText)}
@@ -3008,7 +3008,7 @@ function buildWorkflowCardHtml(workflow) {
   const isDone = status === "done" || status === "completed";
   const isError = status === "error" || status === "failed";
 
-  const badgeColor = isRunning ? "#a855f7" : (isDone ? "#22c55e" : (isError ? "#ef4444" : "var(--text-secondary)"));
+  const badgeColor = isRunning ? "#6366f1" : (isDone ? "#22c55e" : (isError ? "#ef4444" : "var(--text-secondary)"));
   const badgeText = isRunning ? "运行中" : (isDone ? "已完成" : (isError ? "执行异常" : "等待中"));
 
   let stepperHtml = "";
@@ -3045,7 +3045,7 @@ function buildWorkflowCardHtml(workflow) {
             <div class="workflow-subagent-mini-card">
               <div style="display: flex; justify-content: space-between; align-items: center;">
                 <span style="font-weight: 600; color: var(--text-primary);">${escapeHtml(saName)}</span>
-                <span style="font-size: 10px; color: ${sa.isRunning ? '#a855f7' : '#22c55e'};">${escapeHtml(saStatus)}</span>
+                <span style="font-size: 10px; color: ${sa.isRunning ? '#6366f1' : '#22c55e'};">${escapeHtml(saStatus)}</span>
               </div>
               ${sa.prompt ? `<div style="font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(sa.prompt)}</div>` : ''}
             </div>
@@ -5374,7 +5374,7 @@ function renderAuditSheetContent(meter) {
       const catMeta = {
         tools: { color: "#ff9500", label: p4("工具与命令", "工具與命令", "Tools & Output", "ツール出力") },
         conversation: { color: "#007aff", label: p4("对话正文", "對話正文", "Conversation", "会話履歴") },
-        thinking: { color: "#af52de", label: p4("深度思考", "深度思考", "Thinking", "思考プロセス") },
+        thinking: { color: "#6366f1", label: p4("深度思考", "深度思考", "Thinking", "思考プロセス") },
         system_attachments: { color: "#0ea5e9", label: p4("系统与附件", "系統與附件", "System & Files", "システム・添付") }
       };
       const fmtTok = (n) => (typeof formatTokensCompact === "function" ? formatTokensCompact(n) : String(n || 0));

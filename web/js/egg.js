@@ -4,7 +4,7 @@
 (function () {
   const TAPS_NEEDED = 10;
   const TAP_GAP_MS = 2000;
-  const COLORS = ["#FFD700", "#A855F7", "#06B6D4", "#F43F5E", "#10B981", "#FF9800", "#FFFFFF"];
+  const COLORS = ["#FFD700", "#6366F1", "#06B6D4", "#38BDF8", "#10B981", "#FF9800", "#FFFFFF"];
   let tapCount = 0;
   let lastTapAt = 0;
   let showing = false;

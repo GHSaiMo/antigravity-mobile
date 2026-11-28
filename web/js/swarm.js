@@ -158,7 +158,7 @@ const SwarmManager = (() => {
         badgeSpan.style.background = "#ef4444";
       } else {
         badgeSpan.textContent = `${swarmBrief.workingCount}/${swarmBrief.totalMembers}`;
-        badgeSpan.style.background = "#8b5cf6";
+        badgeSpan.style.background = "#6366f1";
       }
     }
   }

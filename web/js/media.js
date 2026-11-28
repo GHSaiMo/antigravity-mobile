@@ -1,5 +1,9 @@
 // --- Helpers ---
 
+function _mdT(str) {
+  return typeof t === "function" ? t(str) : str;
+}
+
 /** Validates that a URL uses a safe protocol scheme. Blocks javascript:, data:, vbscript: etc. */
 function isSafeURL(url) {
   if (!url) return false;
@@ -899,7 +903,7 @@ function resolveThumbnailRawUrl(originalPath) {
  * Extracts a readable filename from an image path/URI.
  */
 function extractImageFileName(rawPath) {
-  if (!rawPath) return "图片";
+  if (!rawPath) return _mdT("图片");
   let clean = String(rawPath).trim();
   if (clean.startsWith("MEDIA:")) clean = clean.slice(6).trim();
   clean = clean.replace(/^[`"'<(\[]+|[`>"')\]]+$/g, "");
@@ -908,7 +912,7 @@ function extractImageFileName(rawPath) {
   if (clean.includes("?")) clean = clean.split("?")[0];
   const parts = clean.split("/");
   const last = parts.pop() || "";
-  return last || "图片";
+  return last || _mdT("图片");
 }
 
 /**
@@ -961,6 +965,7 @@ function buildImageThumbnailCard(originalPath, thumbPath, altText) {
   const fallbackAttr = protectMdAttr(escapeHtml(fallbackThumbUrl));
   const titleAttr = protectMdAttr(escapeHtml(fileName));
   const altAttr = protectMdAttr(escapeHtml(alt));
+  const viewImgAria = protectMdAttr(escapeHtml(_mdT(`查看图片 ${fileName}`)));
 
   return compactHtmlTemplate(`
     <div class="image-thumb-card" 
@@ -972,7 +977,7 @@ function buildImageThumbnailCard(originalPath, thumbPath, altText) {
          data-alt="${altAttr}"
          tabindex="0"
          role="button"
-         aria-label="查看图片 ${titleAttr}">
+         aria-label="${viewImgAria}">
       <div class="image-thumb-media">
         <img src="${thumbAttr}" 
              data-fallback-src="${fallbackAttr}"
@@ -991,14 +996,14 @@ function buildImageThumbnailCard(originalPath, thumbPath, altText) {
             <circle cx="8.5" cy="8.5" r="1.5"></circle>
             <polyline points="21 15 16 10 5 21"></polyline>
           </svg>
-          <span>无法加载图片</span>
+          <span>${escapeHtml(_mdT("无法加载图片"))}</span>
         </div>
       </div>
       <div class="image-thumb-bar">
         <div class="image-thumb-meta">
           <span class="image-thumb-name" title="${titleAttr}">${escapeHtml(fileName)}</span>
           <span class="image-thumb-dimensions"></span>
-          <span class="image-thumb-badge hidden">长图</span>
+          <span class="image-thumb-badge hidden">${escapeHtml(_mdT("长图"))}</span>
         </div>
         <div class="image-thumb-zoom-pill">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -1007,7 +1012,7 @@ function buildImageThumbnailCard(originalPath, thumbPath, altText) {
             <line x1="11" y1="8" x2="11" y2="14"></line>
             <line x1="8" y1="11" x2="14" y2="11"></line>
           </svg>
-          <span>放大查看</span>
+          <span>${escapeHtml(_mdT("放大查看"))}</span>
         </div>
       </div>
     </div>
@@ -1047,7 +1052,7 @@ function buildAgentEmbedCard(src) {
   if (!src) return "";
   let clean = String(src).trim().replace(/^[`"'<(\[]+|[`>"')\]]+$/g, "");
   const fileName = extractImageFileName(clean);
-  const title = (fileName && fileName !== "interactive_preview.html" && fileName !== "widget.html") ? fileName : "交互预览";
+  const title = (fileName && fileName !== "interactive_preview.html" && fileName !== "widget.html") ? fileName : _mdT("交互预览");
   const ns = parseMcpEmbedNamespace(clean);
   const boundServer = ns && ns.serverName ? ns.serverName : "";
   const boundCascade = (typeof activeCascadeId !== "undefined" && activeCascadeId) ? activeCascadeId : "";
@@ -1071,13 +1076,13 @@ function buildAgentEmbedCard(src) {
           <span class="agent-embed-badge">INTERACTIVE</span>
         </div>
         <div class="agent-embed-actions">
-          <button class="agent-embed-action-btn" onclick="refreshAgentEmbedCard(this)" title="刷新交互组件" type="button">
+          <button class="agent-embed-action-btn" data-embed-action="refresh" onclick="refreshAgentEmbedCard(this)" title="${protectMdAttr(escapeHtml(_mdT("刷新交互组件")))}" type="button">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M23 4v6h-6"></path>
               <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
             </svg>
           </button>
-          <button class="agent-embed-action-btn" onclick="toggleFullscreenAgentEmbed(this)" title="全屏查看" type="button">
+          <button class="agent-embed-action-btn" data-embed-action="fullscreen" onclick="toggleFullscreenAgentEmbed(this)" title="${protectMdAttr(escapeHtml(_mdT("全屏查看")))}" type="button">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
             </svg>
@@ -1170,10 +1175,10 @@ window.buildAntigravityThemeCss = function(isDark, mode = "inline", includeConta
   --destructive: ${paletteDark ? "#f87171" : "#dc2626"};
   --destructive-foreground: #ffffff;
   --chart-1: ${paletteDark ? "#60a5fa" : "#2563eb"};
-  --chart-2: ${paletteDark ? "#a78bfa" : "#7c3aed"};
+  --chart-2: ${paletteDark ? "#818cf8" : "#4f46e5"};
   --chart-3: ${paletteDark ? "#2dd4bf" : "#0d9488"};
   --chart-4: ${paletteDark ? "#fb923c" : "#ea580c"};
-  --chart-5: ${paletteDark ? "#f472b6" : "#db2777"};
+  --chart-5: ${paletteDark ? "#38bdf8" : "#0284c7"};
   --chart-6: ${paletteDark ? "#facc15" : "#ca8a04"};${includeContainerTheme ? `\n  color-scheme: ${isDark ? "dark" : "light"};` : ""}
 }`;
   if (mode === "standalone") {
@@ -1315,7 +1320,7 @@ window.loadAgentEmbedContent = function(cardOrId, src, forceRefresh = false) {
     })
     .catch(err => {
       if (!card.isConnected) return;
-      frame.srcdoc = `<div style="padding:20px;color:#ef4444;font-family:sans-serif;font-size:12px;">加载交互组件失败: ${escapeHtml(err.message)}</div>`;
+      frame.srcdoc = `<div style="padding:20px;color:#ef4444;font-family:sans-serif;font-size:12px;">${escapeHtml(_mdT(`加载交互组件失败: ${err.message}`))}</div>`;
     });
 };
 
@@ -2299,7 +2304,7 @@ function renderMarkdown(md, options = {}) {
           const codeEscaped = escapeHtml(fmLines.join("\n"));
           blocks.push(`
             <details class="frontmatter-details" style="margin-bottom: 14px; background: rgba(120,120,128,0.08); border-radius: 8px; padding: 7px 12px; font-size: 12px; color: var(--color-text-secondary, #8e8e93);">
-              <summary style="cursor: pointer; font-weight: 500; user-select: none; outline: none;">⚙️ 已自动隐藏文档配置与样式 (${lineCount}行)</summary>
+              <summary style="cursor: pointer; font-weight: 500; user-select: none; outline: none;">${escapeHtml(_mdT(`⚙️ 已自动隐藏文档配置与样式 (${lineCount}行)`))}</summary>
               <pre style="margin-top: 8px; font-size: 11px; overflow-x: auto; font-family: ui-monospace, monospace; line-height: 1.4; color: var(--color-text-primary, #1c1c1e); background: rgba(0,0,0,0.03); padding: 8px; border-radius: 6px;"><code>${codeEscaped}</code></pre>
             </details>
           `);
@@ -2326,7 +2331,7 @@ function renderMarkdown(md, options = {}) {
           const codeEscaped = escapeHtml(fmLines.join("\n"));
           blocks.push(`
             <details class="frontmatter-details" style="margin-bottom: 14px; background: rgba(120,120,128,0.08); border-radius: 8px; padding: 7px 12px; font-size: 12px; color: var(--color-text-secondary, #8e8e93);">
-              <summary style="cursor: pointer; font-weight: 500; user-select: none; outline: none;">⚙️ 已自动隐藏 Marp 演示配置与样式 (${lineCount}行)</summary>
+              <summary style="cursor: pointer; font-weight: 500; user-select: none; outline: none;">${escapeHtml(_mdT(`⚙️ 已自动隐藏 Marp 演示配置与样式 (${lineCount}行)`))}</summary>
               <pre style="margin-top: 8px; font-size: 11px; overflow-x: auto; font-family: ui-monospace, monospace; line-height: 1.4; color: var(--color-text-primary, #1c1c1e); background: rgba(0,0,0,0.03); padding: 8px; border-radius: 6px;"><code>${codeEscaped}</code></pre>
             </details>
           `);
@@ -2355,10 +2360,10 @@ function renderMarkdown(md, options = {}) {
       blocks.push(`
         <div class="plugin-card-view" data-plugin-id="${escapeHtml(pluginId)}">
           <div class="plugin-card-header">
-            <span class="plugin-card-title">🧩 推荐插件：${escapeHtml(pluginId)}</span>
-            <button class="plugin-card-install-btn" type="button" data-action="install-plugin" data-plugin-id="${escapeHtml(pluginId)}">一键安装</button>
+            <span class="plugin-card-title">${escapeHtml(_mdT(`🧩 推荐插件：${pluginId}`))}</span>
+            <button class="plugin-card-install-btn" type="button" data-action="install-plugin" data-plugin-id="${escapeHtml(pluginId)}">${escapeHtml(_mdT("一键安装"))}</button>
           </div>
-          <div class="plugin-card-desc">来自 Antigravity 官方 / 社区插件市场。安装后自动为您续接对话。</div>
+          <div class="plugin-card-desc">${escapeHtml(_mdT("来自 Antigravity 官方 / 社区插件市场。安装后自动为您续接对话。"))}</div>
         </div>
       `);
       i++;
@@ -2381,7 +2386,7 @@ function renderMarkdown(md, options = {}) {
         const codeEscaped = escapeHtml(styleLines.join("\n"));
         blocks.push(`
           <details class="frontmatter-details" style="margin-bottom: 14px; background: rgba(120,120,128,0.08); border-radius: 8px; padding: 7px 12px; font-size: 12px; color: var(--color-text-secondary, #8e8e93);">
-            <summary style="cursor: pointer; font-weight: 500; user-select: none; outline: none;">⚙️ 已自动隐藏样式代码 (${styleLines.length}行)</summary>
+            <summary style="cursor: pointer; font-weight: 500; user-select: none; outline: none;">${escapeHtml(_mdT(`⚙️ 已自动隐藏样式代码 (${styleLines.length}行)`))}</summary>
             <pre style="margin-top: 8px; font-size: 11px; overflow-x: auto; font-family: ui-monospace, monospace; line-height: 1.4; color: var(--color-text-primary, #1c1c1e); background: rgba(0,0,0,0.03); padding: 8px; border-radius: 6px;"><code>${codeEscaped}</code></pre>
           </details>
         `);
@@ -2438,22 +2443,22 @@ function renderMarkdown(md, options = {}) {
               </span>
               <div class="mermaid-actions">
                 <div class="mermaid-toggle-group">
-                  <button class="mermaid-toggle-btn active" data-mode="diagram" onclick="toggleMermaidCard(this, 'diagram')" type="button">图表</button>
-                  <button class="mermaid-toggle-btn" data-mode="code" onclick="toggleMermaidCard(this, 'code')" type="button">代码</button>
+                  <button class="mermaid-toggle-btn active" data-mode="diagram" onclick="toggleMermaidCard(this, 'diagram')" type="button">${escapeHtml(_mdT("图表"))}</button>
+                  <button class="mermaid-toggle-btn" data-mode="code" onclick="toggleMermaidCard(this, 'code')" type="button">${escapeHtml(_mdT("代码"))}</button>
                 </div>
-                <button class="code-copy-btn" onclick="copyMermaidCode(this)" type="button" aria-label="复制代码">
+                <button class="code-copy-btn" onclick="copyMermaidCode(this)" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
                   </svg>
-                  <span>复制</span>
+                  <span>${escapeHtml(_mdT("复制"))}</span>
                 </button>
               </div>
             </div>
             <div class="mermaid-viewport">
               <div class="mermaid-diagram-wrap">
                 <div class="mermaid-render-target" data-processed="false" data-raw-code="${encodeURIComponent(rawCode)}">
-                  <span style="font-size:12px;color:var(--ios-tertiary-label);">正在渲染图表...</span>
+                  <span style="font-size:12px;color:var(--ios-tertiary-label);">${escapeHtml(_mdT("正在渲染图表..."))}</span>
                 </div>
               </div>
               <pre class="mermaid-code-wrap" style="display: none;"><code>${codeEscaped}</code></pre>
@@ -2474,12 +2479,12 @@ function renderMarkdown(md, options = {}) {
               ${langInfo.glyph ? `<span class="code-block-glyph">${langInfo.glyph}</span>` : ""}
               <span>${escapeHtml(langInfo.displayName)}</span>
             </span>
-            <button class="code-copy-btn" onclick="copyCode(this)" type="button" aria-label="复制代码">
+            <button class="code-copy-btn" onclick="copyCode(this)" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
               </svg>
-              <span>复制</span>
+              <span>${escapeHtml(_mdT("复制"))}</span>
             </button>
           </div>
           <pre class="code-block-pre"><code class="lang-${escapeHtml(safeLangClass)}">${codeHighlighted}</code></pre>
@@ -2525,7 +2530,7 @@ function renderMarkdown(md, options = {}) {
       if (foundEnd) {
         const rawDetails = detailLines.join("\n");
         const summaryMatch = rawDetails.match(/<summary\b[^>]*>([\s\S]*?)<\/summary>/i);
-        const summaryText = summaryMatch ? summaryMatch[1].trim() : "详情";
+        const summaryText = summaryMatch ? summaryMatch[1].trim() : _mdT("详情");
         const bodyRaw = rawDetails
           .replace(/^[\s\S]*?<details\b[^>]*>/i, "")
           .replace(/<summary\b[^>]*>[\s\S]*?<\/summary>/i, "")
@@ -2751,7 +2756,7 @@ window.copyCode = function(btn) {
     const span = btn.querySelector("span");
     if (span) {
       const orig = span.textContent;
-      span.textContent = "已复制";
+      span.textContent = _mdT("已复制");
       btn.classList.add("copied");
       setTimeout(() => {
         span.textContent = orig;
@@ -2771,7 +2776,7 @@ window.copyMermaidCode = function(btn) {
     const span = btn.querySelector("span");
     if (span) {
       const orig = span.textContent;
-      span.textContent = "已复制";
+      span.textContent = _mdT("已复制");
       btn.classList.add("copied");
       setTimeout(() => {
         span.textContent = orig;
@@ -2854,18 +2859,18 @@ function renderCarouselBlock(lines) {
             <circle cx="8.5" cy="8.5" r="1.5"></circle>
             <polyline points="21 15 16 10 5 21"></polyline>
           </svg>
-          <span class="carousel-title">照片轮播</span>
+          <span class="carousel-title">${escapeHtml(_mdT("照片轮播"))}</span>
           <span class="carousel-counter-badge"><span class="carousel-current-num">1</span> / ${total}</span>
         </div>
         <div class="carousel-nav-buttons">
-          <button class="carousel-nav-btn btn-prev" disabled onclick="navigateCarousel(this, -1)" type="button" aria-label="上一张">
+          <button class="carousel-nav-btn btn-prev" disabled onclick="navigateCarousel(this, -1)" type="button" aria-label="${escapeHtml(_mdT("上一张"))}">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="15 18 9 12 15 6"></polyline>
             </svg>
-            <span>上一张</span>
+            <span>${escapeHtml(_mdT("上一张"))}</span>
           </button>
-          <button class="carousel-nav-btn btn-next" ${total <= 1 ? "disabled" : ""} onclick="navigateCarousel(this, 1)" type="button" aria-label="下一张">
-            <span>下一张</span>
+          <button class="carousel-nav-btn btn-next" ${total <= 1 ? "disabled" : ""} onclick="navigateCarousel(this, 1)" type="button" aria-label="${escapeHtml(_mdT("下一张"))}">
+            <span>${escapeHtml(_mdT("下一张"))}</span>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="9 18 15 12 9 6"></polyline>
             </svg>
@@ -3218,7 +3223,7 @@ async function renderAllMermaidDiagrams(root = document) {
 
       target.innerHTML = `
         <div class="mermaid-error">
-          <div style="font-weight:600;margin-bottom:4px;">图表解析错误</div>
+          <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(_mdT("图表解析错误"))}</div>
           <div style="font-size:11px;opacity:0.85;">${escapeHtml(err.message || String(err))}</div>
         </div>
       `;
@@ -3242,6 +3247,40 @@ function fnv1aHash(str) {
 // Streaming O(delta) block-level memo: caches already-closed leading blocks of the active
 // streaming message without polluting global markdownCache with partial prefixes.
 let streamingMdMemo = { fullPrefix: "", prefixHtml: "" };
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("mgy:languagechange", () => {
+    markdownCache.clear();
+    streamingMdMemo = { fullPrefix: "", prefixHtml: "" };
+    if (typeof document === "undefined") return;
+    document.querySelectorAll('.mermaid-toggle-btn[data-mode="diagram"]').forEach((el) => { el.textContent = _mdT("图表"); });
+    document.querySelectorAll('.mermaid-toggle-btn[data-mode="code"]').forEach((el) => { el.textContent = _mdT("代码"); });
+    document.querySelectorAll(".code-copy-btn").forEach((btn) => {
+      btn.setAttribute("aria-label", _mdT("复制代码"));
+      const sp = btn.querySelector("span");
+      if (sp) sp.textContent = btn.classList.contains("copied") ? _mdT("已复制") : _mdT("复制");
+    });
+    document.querySelectorAll(".image-thumb-error span").forEach((el) => { el.textContent = _mdT("无法加载图片"); });
+    document.querySelectorAll(".image-thumb-badge").forEach((el) => { el.textContent = _mdT("长图"); });
+    document.querySelectorAll(".image-thumb-zoom-pill span").forEach((el) => { el.textContent = _mdT("放大查看"); });
+    document.querySelectorAll(".plugin-card-install-btn").forEach((el) => { el.textContent = _mdT("一键安装"); });
+    document.querySelectorAll(".plugin-card-desc").forEach((el) => { el.textContent = _mdT("来自 Antigravity 官方 / 社区插件市场。安装后自动为您续接对话。"); });
+    document.querySelectorAll(".carousel-title").forEach((el) => { el.textContent = _mdT("照片轮播"); });
+    document.querySelectorAll(".carousel-nav-btn.btn-prev").forEach((btn) => {
+      btn.setAttribute("aria-label", _mdT("上一张"));
+      const sp = btn.querySelector("span");
+      if (sp) sp.textContent = _mdT("上一张");
+    });
+    document.querySelectorAll(".carousel-nav-btn.btn-next").forEach((btn) => {
+      btn.setAttribute("aria-label", _mdT("下一张"));
+      const sp = btn.querySelector("span");
+      if (sp) sp.textContent = _mdT("下一张");
+    });
+    document.querySelectorAll('.agent-embed-action-btn[data-embed-action="refresh"]').forEach((btn) => { btn.title = _mdT("刷新交互组件"); });
+    document.querySelectorAll('.agent-embed-action-btn[data-embed-action="fullscreen"]').forEach((btn) => { btn.title = _mdT("全屏查看"); });
+    document.querySelectorAll(".mermaid-error > div:first-child").forEach((el) => { el.textContent = _mdT("图表解析错误"); });
+  });
+}
 
 function findLastSafeMarkdownSplit(chunk, isDocStart) {
   let pos = 0;
