@@ -21,7 +21,7 @@ val LightAppleGreen = Color(0xFF34C759)
 val LightAppleOrange = Color(0xFFFF9500)
 val LightAppleRed = Color(0xFFFF3B30)
 val LightAppleYellow = Color(0xFFFFCC00)
-val LightApplePurple = Color(0xFFAF52DE)
+val LightApplePurple = Color(0xFF4F46E5)
 val LightOrchestratorSlate = Color(0xFF334155)
 val LightCodeBlockBg = Color(0xFFF6F8FA)
 
@@ -185,7 +185,7 @@ val NordAppColors = AppColors(
     accentOrange = Color(0xFFD08770),
     accentRed = Color(0xFFBF616A),
     accentYellow = Color(0xFFEBCB8B),
-    accentPurple = Color(0xFFB48EAD),
+    accentPurple = Color(0xFF5E81AC),
     accentOrchestrator = Color(0xFF8FBCBB),
     codeBlockBg = Color(0xFF272C36),
     searchBarBg = Color(0xFF3B4252),

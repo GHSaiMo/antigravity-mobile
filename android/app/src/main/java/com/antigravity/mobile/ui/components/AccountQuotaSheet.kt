@@ -970,9 +970,9 @@ private fun AccountQuotaCard(
 }
 
 private fun carbonAuroraColors(isDark: Boolean): List<Color> = if (isDark) {
-    listOf(Color(0xFF4285F4), Color(0xFF9B72CF), Color(0xFFFF7597))
+    listOf(Color(0xFF38BDF8), Color(0xFF6366F1), Color(0xFF2DD4BF))
 } else {
-    listOf(Color(0xFF4285F4), Color(0xFF9B72CF), Color(0xFFF06292))
+    listOf(Color(0xFF0284C7), Color(0xFF4F46E5), Color(0xFF0D9488))
 }
 
 @Composable
@@ -1089,12 +1089,12 @@ private fun QuotaMetricCell(
         if (isPaceSupported) bucket?.calculatePaceForTitle(title, tier) else null
     }
     val argonAccent = if (colors.isDark) Color(0xFFFF9F0A) else Color(0xFFD97706)
-    val carbonAccent = if (colors.isDark) Color(0xFFC58AF9) else Color(0xFF7C3AED)
+    val carbonAccent = if (colors.isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
     val carbonAuroraColors = carbonAuroraColors(colors.isDark)
     val carbonTitleColors = if (colors.isDark) {
-        listOf(Color(0xFF8AB4F8), Color(0xFFC58AF9), Color(0xFFFF8BCB))
+        listOf(Color(0xFF60A5FA), Color(0xFF818CF8), Color(0xFF2DD4BF))
     } else {
-        listOf(Color(0xFF2563EB), Color(0xFF7C3AED), Color(0xFFDB2777))
+        listOf(Color(0xFF2563EB), Color(0xFF4F46E5), Color(0xFF0D9488))
     }
     val isDanger = percent < 20.0
     val color = when {
@@ -1113,9 +1113,9 @@ private fun QuotaMetricCell(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            Color(0xFF4285F4).copy(alpha = if (colors.isDark) 0.12f else 0.08f),
-                            Color(0xFF9B72CF).copy(alpha = if (colors.isDark) 0.10f else 0.07f),
-                            Color(0xFFF06292).copy(alpha = if (colors.isDark) 0.08f else 0.06f)
+                            Color(0xFF2563EB).copy(alpha = if (colors.isDark) 0.12f else 0.08f),
+                            Color(0xFF4F46E5).copy(alpha = if (colors.isDark) 0.10f else 0.07f),
+                            Color(0xFF0D9488).copy(alpha = if (colors.isDark) 0.08f else 0.06f)
                         )
                     )
                 )
@@ -1123,9 +1123,9 @@ private fun QuotaMetricCell(
                     1.dp,
                     Brush.linearGradient(
                         colors = listOf(
-                            Color(0xFF4285F4).copy(alpha = if (colors.isDark) 0.45f else 0.42f),
-                            Color(0xFF9B72CF).copy(alpha = if (colors.isDark) 0.42f else 0.38f),
-                            Color(0xFFF06292).copy(alpha = if (colors.isDark) 0.38f else 0.36f)
+                            Color(0xFF3B82F6).copy(alpha = if (colors.isDark) 0.45f else 0.42f),
+                            Color(0xFF6366F1).copy(alpha = if (colors.isDark) 0.42f else 0.38f),
+                            Color(0xFF14B8A6).copy(alpha = if (colors.isDark) 0.38f else 0.36f)
                         )
                     ),
                     cellShape
@@ -1245,7 +1245,7 @@ private fun QuotaMetricCell(
                     .clip(CircleShape)
                     .background(
                         when {
-                            isCarbon -> Color(0xFF9B72CF).copy(alpha = if (colors.isDark) 0.18f else 0.14f)
+                            isCarbon -> Color(0xFF6366F1).copy(alpha = if (colors.isDark) 0.18f else 0.14f)
                             isArgon -> Color(0xFFFF9F0A).copy(alpha = if (colors.isDark) 0.16f else 0.18f)
                             else -> colors.border.copy(alpha = 0.5f)
                         }

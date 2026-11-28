@@ -388,7 +388,7 @@ private fun SourceRatioSection(
                 .fillMaxWidth()
                 .height(6.dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background((if (colors.themeId.startsWith("default")) Color(0xFF8B5CF6) else colors.accentPurple).copy(alpha = 0.55f))
+                .background((if (colors.themeId.startsWith("default")) Color(0xFF14B8A6) else colors.accentIndigo).copy(alpha = 0.55f))
         ) {
             Box(
                 modifier = Modifier

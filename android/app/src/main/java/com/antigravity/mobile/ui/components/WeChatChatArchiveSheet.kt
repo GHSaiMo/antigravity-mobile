@@ -65,7 +65,7 @@ private val weChatAvatarPalette = listOf(
     Color(0xFF6467F0),
     Color(0xFFF4606C),
     Color(0xFF19B5FE),
-    Color(0xFFA06CD5),
+    Color(0xFF0D9488),
     Color(0xFF2AC993)
 )
 

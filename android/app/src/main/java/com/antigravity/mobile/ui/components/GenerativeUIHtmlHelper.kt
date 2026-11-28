@@ -99,10 +99,10 @@ internal object GenerativeUIHtmlHelper {
               --destructive: ${if (paletteDark) "#f87171" else "#dc2626"};
               --destructive-foreground: #ffffff;
               --chart-1: ${if (paletteDark) "#60a5fa" else "#2563eb"};
-              --chart-2: ${if (paletteDark) "#a78bfa" else "#7c3aed"};
+              --chart-2: ${if (paletteDark) "#818cf8" else "#4f46e5"};
               --chart-3: ${if (paletteDark) "#2dd4bf" else "#0d9488"};
               --chart-4: ${if (paletteDark) "#fb923c" else "#ea580c"};
-              --chart-5: ${if (paletteDark) "#f472b6" else "#db2777"};
+              --chart-5: ${if (paletteDark) "#38bdf8" else "#0284c7"};
               --chart-6: ${if (paletteDark) "#facc15" else "#ca8a04"};$colorSchemeLine
             }
         """.trimIndent()

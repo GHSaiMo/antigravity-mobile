@@ -174,7 +174,7 @@ internal object WorkflowStyleCatalog {
         WorkflowColorOption("indigo", "靛蓝".loc),
         WorkflowColorOption("green", "翠绿".loc),
         WorkflowColorOption("blue", "湛蓝".loc),
-        WorkflowColorOption("purple", "亮紫".loc),
+        WorkflowColorOption("purple", "石板灰".loc),
         WorkflowColorOption("orange", "活力橙".loc),
         WorkflowColorOption("red", "珊瑚红".loc),
         WorkflowColorOption("teal", "青碧".loc)
@@ -198,7 +198,7 @@ internal object WorkflowStyleCatalog {
     fun resolveColor(key: String, themeColors: AntigravityColors): Color = when (key) {
         "green" -> themeColors.accentGreen
         "blue" -> themeColors.accentBlue
-        "purple" -> themeColors.accentPurple
+        "purple" -> if (themeColors.isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
         "orange" -> themeColors.accentOrange
         "red" -> themeColors.accentRed
         "teal" -> Color(0xFF30B0C7)
