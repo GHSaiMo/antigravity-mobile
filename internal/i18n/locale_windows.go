@@ -45,17 +45,7 @@ func DetectSystemLanguage() string {
 
 	if procGetUserDefaultUILanguage.Find() == nil {
 		r, _, _ := procGetUserDefaultUILanguage.Call()
-		langID := uint16(r)
-		primaryLangID := langID & 0x03FF
-		// 0x04 = LANG_CHINESE, 0x11 = LANG_JAPANESE in Windows WinNls.h
-		switch primaryLangID {
-		case 0x04:
-			return LangZh
-		case 0x11:
-			return LangJa
-		default:
-			return LangEn
-		}
+		return windowsLangIDToLang(uint16(r))
 	}
 
 	if sawPosixFallback {

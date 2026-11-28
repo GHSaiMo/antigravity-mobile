@@ -38,7 +38,7 @@ func DetectNetworkAddresses() NetworkAddresses {
 		keywords := []string{
 			"utun", "tun", "tap", "wintun", "bridge", "vmenet", "anpi", "awdl", "llw",
 			"clash", "sing-box", "singbox", "tailscale", "zerotier", "vmware",
-			"virtual", "vbox", "vethernet", "hyper-v", "bluetooth", "蓝牙",
+			"virtual", "vbox", "vethernet", "hyper-v", "bluetooth", "蓝牙", "藍牙",
 			"docker", "wg", "wireguard", "npcap", "teredo",
 		}
 		for _, kw := range keywords {
@@ -52,7 +52,7 @@ func DetectNetworkAddresses() NetworkAddresses {
 	// isPhysicalNICName checks whether an interface looks like a primary physical network card.
 	isPhysicalNICName := func(name string) bool {
 		n := strings.ToLower(name)
-		for _, kw := range []string{"wlan", "wi-fi", "wifi", "以太网", "ethernet", "en0", "en1", "eth0", "eth1"} {
+		for _, kw := range []string{"wlan", "wi-fi", "wifi", "以太网", "乙太網路", "イーサネット", "ethernet", "en0", "en1", "eth0", "eth1"} {
 			if strings.Contains(n, kw) {
 				return true
 			}

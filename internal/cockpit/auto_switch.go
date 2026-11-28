@@ -418,6 +418,9 @@ func buildAutoSwitchAlert(lang, bucketKey, fromEmail, toEmail string, toRemPct f
 		case i18n.LangZh:
 			return fmt.Sprintf("已自动切换账号 · %s", bucketTitle),
 				fmt.Sprintf("%s 额度低于阈值，已在空闲时自动切至 %s（剩余 %.0f%%）。", fromEmail, toEmail, toRemPct)
+		case i18n.LangZhHant:
+			return fmt.Sprintf("已自動切換帳號 · %s", bucketTitle),
+				fmt.Sprintf("%s 額度低於閾值，已在閒置時自動切換至 %s（剩餘 %.0f%%）。", fromEmail, toEmail, toRemPct)
 		case i18n.LangJa:
 			return fmt.Sprintf("アカウント自動切替 · %s", bucketTitle),
 				fmt.Sprintf("%s の枠が閾値以下になったため、%s（残り %.0f%%）へ自動切替しました。", fromEmail, toEmail, toRemPct)

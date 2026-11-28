@@ -61,7 +61,7 @@ type Options struct {
 	Force          bool   // Reinstall even if already on the target/latest version.
 	TargetPath     string // Optional override for executable path (defaults to current binary).
 	Out            io.Writer
-	Lang           string                     // Optional UI language ("zh", "en", "ja"); empty falls back to gateway i18n.GetLang().
+	Lang           string                     // Optional UI language ("zh", "zh-Hant", "en", "ja"); empty falls back to gateway i18n.GetLang().
 	OnProgress     func(stage, detail string) // Optional stage callback ("checking", "downloading", "verifying", "replacing").
 
 	// Overridable fields for testing and platform simulation.
@@ -150,8 +150,9 @@ func assetCandidatesForLang(goos, goarch, lang string) ([]string, error) {
 		case "arm64":
 			return []string{"multigravity-linux-arm64.tar.gz"}, nil
 		default:
-			return nil, fmt.Errorf(i18n.T3For(l,
+			return nil, fmt.Errorf(i18n.T4For(l,
 				"暂不支持 Linux %s 架构的预编译包",
+				"暫不支援 Linux %s 架構的預編譯套件",
 				"prebuilt binary for Linux %s is not supported yet",
 				"Linux %s 向けのビルド済みパッケージは未対応です",
 			), goarch)
@@ -161,15 +162,17 @@ func assetCandidatesForLang(goos, goarch, lang string) ([]string, error) {
 		case "amd64", "arm64":
 			return []string{"multigravity-windows-amd64.zip"}, nil
 		default:
-			return nil, fmt.Errorf(i18n.T3For(l,
+			return nil, fmt.Errorf(i18n.T4For(l,
 				"暂不支持 Windows %s 架构的预编译包",
+				"暫不支援 Windows %s 架構的預編譯套件",
 				"prebuilt binary for Windows %s is not supported yet",
 				"Windows %s 向けのビルド済みパッケージは未対応です",
 			), goarch)
 		}
 	default:
-		return nil, fmt.Errorf(i18n.T3For(l,
+		return nil, fmt.Errorf(i18n.T4For(l,
 			"暂不支持 %s/%s 平台的自动更新",
+			"暫不支援 %s/%s 平台的自動更新",
 			"auto-update is not supported on %s/%s",
 			"%s/%s プラットフォームの自動更新は未対応です",
 		), goos, goarch)
@@ -253,8 +256,9 @@ func FetchLatestTag(ctx context.Context, opts Options) (string, error) {
 	}
 
 	l := i18n.ResolveLang(o.Lang)
-	return "", fmt.Errorf(i18n.T3For(l,
+	return "", fmt.Errorf(i18n.T4For(l,
 		"无法获取最新版本信息 (%s)",
+		"無法取得最新版本資訊 (%s)",
 		"failed to fetch latest release info (%s)",
 		"最新バージョン情報を取得できませんでした (%s)",
 	), strings.Join(errs, "; "))
@@ -417,8 +421,9 @@ func ResolveExecutablePath(override string) (string, error) {
 		var err error
 		exePath, err = os.Executable()
 		if err != nil {
-			return "", fmt.Errorf(i18n.T3(
+			return "", fmt.Errorf(i18n.T4(
 				"无法定位当前可执行文件路径: %w",
+				"無法定位目前執行檔路徑: %w",
 				"failed to locate current executable path: %w",
 				"現在の実行ファイルパスを特定できませんでした: %w",
 			), err)
@@ -460,7 +465,7 @@ func InspectSelfUpdateCapability(targetPathOverride, currentVersion string) Self
 	return InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, i18n.GetLang())
 }
 
-// InspectSelfUpdateCapabilityForLang checks self-update capability and formats Reason for lang ("zh"/"en"/"ja").
+// InspectSelfUpdateCapabilityForLang checks self-update capability and formats Reason for lang ("zh"/"zh-Hant"/"en"/"ja").
 func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang string) SelfUpdateCapability {
 	l := i18n.ResolveLang(lang)
 	if _, err := assetCandidatesForLang(runtime.GOOS, runtime.GOARCH, l); err != nil {
@@ -486,8 +491,9 @@ func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang
 	slashPath := filepath.ToSlash(targetPath)
 	if strings.Contains(slashPath, "/go-build") {
 		cap.CanUpdate = false
-		cap.Reason = i18n.T3For(l,
+		cap.Reason = i18n.T4For(l,
 			"当前为临时编译运行实例（go run），请在电脑端手动更新",
+			"目前為暫時編譯執行執行個體（go run），請在電腦端手動更新",
 			"Running from a temporary build (go run). Please update manually on your computer.",
 			"一時ビルド（go run）で実行中のため、PC側で手動更新してください。",
 		)
@@ -495,8 +501,9 @@ func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang
 	}
 	if strings.EqualFold(strings.TrimSpace(currentVersion), "dev") {
 		cap.CanUpdate = false
-		cap.Reason = i18n.T3For(l,
+		cap.Reason = i18n.T4For(l,
 			"当前为开发版构建，请在电脑端手动更新",
+			"目前為開發版建置，請在電腦端手動更新",
 			"Running a development build. Please update manually on your computer.",
 			"開発ビルドのため、PC側で手動更新してください。",
 		)
@@ -505,15 +512,17 @@ func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang
 	if err := checkDirWritable(targetDir); err != nil {
 		cap.CanUpdate = false
 		if runtime.GOOS != "windows" {
-			cap.Reason = i18n.Sprintf3For(l,
+			cap.Reason = i18n.Sprintf4For(l,
 				"目录 %s 无写入权限，请在电脑端执行 sudo mgy update",
+				"目錄 %s 無寫入權限，請在電腦端執行 sudo mgy update",
 				"Directory %s is not writable. Run `sudo mgy update` on your computer.",
 				"ディレクトリ %s に書き込み権限がありません。PCで `sudo mgy update` を実行してください。",
 				targetDir,
 			)
 		} else {
-			cap.Reason = i18n.Sprintf3For(l,
+			cap.Reason = i18n.Sprintf4For(l,
 				"目录 %s 无写入权限，请以管理员身份执行 mgy update",
+				"目錄 %s 無寫入權限，請以管理員身分執行 mgy update",
 				"Directory %s is not writable. Run `mgy update` as Administrator.",
 				"ディレクトリ %s に書き込み権限がありません。管理者権限で `mgy update` を実行してください。",
 				targetDir,
@@ -541,20 +550,23 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	if strings.TrimSpace(o.TargetVersion) != "" {
 		tag, err = EnsureTag(o.TargetVersion)
 		if err != nil {
-			return nil, fmt.Errorf(i18n.T3For(l,
+			return nil, fmt.Errorf(i18n.T4For(l,
 				"版本号格式无效: %w",
+				"版本號格式無效: %w",
 				"invalid version format: %w",
 				"バージョン形式が無効です: %w",
 			), err)
 		}
 	} else {
-		o.emitProgress("checking", i18n.T3For(l,
+		o.emitProgress("checking", i18n.T4For(l,
 			"正在检查 mgy 最新版本...",
+			"正在檢查 mgy 最新版本...",
 			"Checking for latest mgy version...",
 			"mgy の最新バージョンを確認中...",
 		))
-		fmt.Fprintf(o.Out, i18n.T3For(l,
+		fmt.Fprintf(o.Out, i18n.T4For(l,
 			"🔍 正在检查 Multigravity 最新版本 (当前: v%s)...\n",
+			"🔍 正在檢查 Multigravity 最新版本 (目前: v%s)...\n",
 			"🔍 Checking for latest Multigravity version (current: v%s)...\n",
 			"🔍 Multigravity の最新バージョンを確認中 (現在: v%s)...\n",
 		), curVer)
@@ -594,14 +606,16 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	// Fail fast before downloading if the install directory is not writable.
 	if err := checkDirWritable(targetDir); err != nil {
 		if o.GOOS != "windows" {
-			return nil, fmt.Errorf(i18n.T3For(l,
+			return nil, fmt.Errorf(i18n.T4For(l,
 				"目标目录 %s 无写入权限 (%v)，请检查权限或使用 sudo mgy update 重试",
+				"目標目錄 %s 無寫入權限 (%v)，請檢查權限或使用 sudo mgy update 重試",
 				"target directory %s is not writable (%v); check permissions or retry with sudo mgy update",
 				"対象ディレクトリ %s に書き込み権限がありません (%v)。権限を確認するか sudo mgy update を試してください",
 			), targetDir, err)
 		}
-		return nil, fmt.Errorf(i18n.T3For(l,
+		return nil, fmt.Errorf(i18n.T4For(l,
 			"目标目录 %s 无写入权限: %w",
+			"目標目錄 %s 無寫入權限: %w",
 			"target directory %s is not writable: %w",
 			"対象ディレクトリ %s に書き込み権限がありません: %w",
 		), targetDir, err)
@@ -616,20 +630,23 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	}
 
 	if strings.TrimSpace(o.TargetVersion) != "" {
-		fmt.Fprintf(o.Out, i18n.T3For(l,
+		fmt.Fprintf(o.Out, i18n.T4For(l,
 			"📦 准备安装目标版本: %s (当前: v%s)\n",
+			"📦 準備安裝目標版本: %s (目前: v%s)\n",
 			"📦 Preparing target version: %s (current: v%s)\n",
 			"📦 対象バージョンをインストール準備中: %s (現在: v%s)\n",
 		), tag, curVer)
 	} else if o.Force && res.UpToDate {
-		fmt.Fprintf(o.Out, i18n.T3For(l,
+		fmt.Fprintf(o.Out, i18n.T4For(l,
 			"🔄 强制重新安装当前版本: %s\n",
+			"🔄 強制重新安裝目前版本: %s\n",
 			"🔄 Reinstalling current version: %s\n",
 			"🔄 現在のバージョンを強制再インストール: %s\n",
 		), tag)
 	} else {
-		fmt.Fprintf(o.Out, i18n.T3For(l,
+		fmt.Fprintf(o.Out, i18n.T4For(l,
 			"🆕 发现新版本: %s (当前: v%s)\n",
+			"🆕 發現新版本: %s (目前: v%s)\n",
 			"🆕 New version available: %s (current: v%s)\n",
 			"🆕 新しいバージョンが見つかりました: %s (現在: v%s)\n",
 		), tag, curVer)
@@ -637,8 +654,9 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 
 	checksums, hasChecksums, checksumErr := FetchChecksums(ctx, tag, o)
 	if checksumErr != nil || !hasChecksums || len(checksums) == 0 {
-		return nil, fmt.Errorf(i18n.T3For(l,
+		return nil, fmt.Errorf(i18n.T4For(l,
 			"安全校验失败: 无法从 GitHub 官方 HTTPS 源获取版本 %s 的 checksums.txt (%v)，已中止未校验更新",
+			"安全驗證失敗: 無法從 GitHub 官方 HTTPS 來源取得版本 %s 的 checksums.txt (%v)，已中止未驗證更新",
 			"security verification failed: unable to fetch official checksums.txt for %s (%v); unverified update aborted",
 			"セキュリティ検証に失敗: GitHub 公式 HTTPS から %s の checksums.txt を取得できませんでした (%v)。更新を中止しました",
 		), tag, checksumErr)
@@ -646,8 +664,9 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 
 	tmpDir, err := os.MkdirTemp("", "mgy-update-*")
 	if err != nil {
-		return nil, fmt.Errorf(i18n.T3For(l,
+		return nil, fmt.Errorf(i18n.T4For(l,
 			"创建临时目录失败: %w",
+			"建立暫存目錄失敗: %w",
 			"failed to create temp directory: %w",
 			"一時ディレクトリの作成に失敗しました: %w",
 		), err)
@@ -658,8 +677,9 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	for _, asset := range assets {
 		expected, ok := checksums[asset]
 		if !ok || expected == "" {
-			lastErr = fmt.Errorf(i18n.T3For(l,
+			lastErr = fmt.Errorf(i18n.T4For(l,
 				"官方 checksums.txt 中缺少资产 %s 的 SHA-256 记录",
+				"官方 checksums.txt 中缺少檔案 %s 的 SHA-256 紀錄",
 				"official checksums.txt is missing SHA-256 entry for %s",
 				"公式 checksums.txt に %s の SHA-256 エントリがありません",
 			), asset)
@@ -671,24 +691,27 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 
 		for _, rawURL := range urls {
 			if o.HTTPClientFactory == nil && !strings.HasPrefix(strings.ToLower(rawURL), "https://") {
-				lastErr = fmt.Errorf(i18n.T3For(l,
+				lastErr = fmt.Errorf(i18n.T4For(l,
 					"拒绝非 HTTPS 下载源: %s",
+					"拒絕非 HTTPS 下載來源: %s",
 					"refusing non-HTTPS download source: %s",
 					"非 HTTPS のダウンロード元を拒否しました: %s",
 				), rawURL)
 				continue
 			}
-			sourceDesc := i18n.T3For(l, "加速镜像站", "mirror", "ミラー")
+			sourceDesc := i18n.T4For(l, "加速镜像站", "加速鏡像站", "mirror", "ミラー")
 			if rawURL == ghURL {
-				sourceDesc = i18n.T3For(l, "GitHub 官方源", "GitHub", "GitHub 公式")
+				sourceDesc = i18n.T4For(l, "GitHub 官方源", "GitHub 官方來源", "GitHub", "GitHub 公式")
 			}
-			fmt.Fprintf(o.Out, i18n.T3For(l,
+			fmt.Fprintf(o.Out, i18n.T4For(l,
 				"📥 尝试从%s下载 %s...\n",
+				"📥 嘗試從%s下載 %s...\n",
 				"📥 Downloading %s from %s...\n",
 				"📥 %s から %s をダウンロード中...\n",
 			), assetOrSourceFirst(l, sourceDesc, asset), assetOrSourceSecond(l, sourceDesc, asset))
-			o.emitProgress("downloading", i18n.Sprintf3For(l,
+			o.emitProgress("downloading", i18n.Sprintf4For(l,
 				"正在从%s下载 %s...",
+				"正在從%s下載 %s...",
 				"Downloading %s from %s...",
 				"%s から %s をダウンロード中...",
 				assetOrSourceFirst(l, sourceDesc, tag), assetOrSourceSecond(l, sourceDesc, tag),
@@ -699,8 +722,9 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 
 			gotHash, err := downloadFileWithSHA256(ctx, o, rawURL, archivePath)
 			if err != nil {
-				fmt.Fprintf(o.Out, i18n.T3For(l,
+				fmt.Fprintf(o.Out, i18n.T4For(l,
 					"⚠️  下载失败 (%v)，自动切换备用源...\n",
+					"⚠️  下載失敗 (%v)，自動切換備用來源...\n",
 					"⚠️  Download failed (%v), trying next source...\n",
 					"⚠️  ダウンロード失敗 (%v)、次のソースへ切り替えます...\n",
 				), err)
@@ -708,20 +732,23 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 				continue
 			}
 
-			o.emitProgress("verifying", i18n.T3For(l,
+			o.emitProgress("verifying", i18n.T4For(l,
 				"正在校验 SHA-256 与可执行文件...",
+				"正在驗證 SHA-256 與執行檔...",
 				"Verifying SHA-256 and binary...",
 				"SHA-256 とバイナリを検証中...",
 			))
 			if !strings.EqualFold(gotHash, expected) {
 				_ = os.Remove(archivePath)
-				lastErr = fmt.Errorf(i18n.T3For(l,
+				lastErr = fmt.Errorf(i18n.T4For(l,
 					"SHA-256 校验不匹配 (expected %s, got %s)",
+					"SHA-256 驗證不符 (expected %s, got %s)",
 					"SHA-256 mismatch (expected %s, got %s)",
 					"SHA-256 不一致 (expected %s, got %s)",
 				), expected, gotHash)
-				fmt.Fprintf(o.Out, i18n.T3For(l,
+				fmt.Fprintf(o.Out, i18n.T4For(l,
 					"⚠️  %v，丢弃该文件并切换备用源...\n",
+					"⚠️  %v，捨棄該檔案並切換備用來源...\n",
 					"⚠️  %v, discarding file and trying next source...\n",
 					"⚠️  %v、ファイルを破棄して次のソースを試します...\n",
 				), lastErr)
@@ -729,16 +756,18 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 			}
 			checksumVerified := true
 			checksumSkipped := false
-			fmt.Fprintf(o.Out, i18n.T3For(l,
+			fmt.Fprintf(o.Out, i18n.T4For(l,
 				"🔒 SHA-256 完整性校验通过 (%s...)\n",
+				"🔒 SHA-256 完整性驗證通過 (%s...)\n",
 				"🔒 SHA-256 verified (%s...)\n",
 				"🔒 SHA-256 検証完了 (%s...)\n",
 			), gotHash[:12])
 
 			stagedFile, err := os.CreateTemp(targetDir, ".mgy-update-*.tmp")
 			if err != nil {
-				return nil, fmt.Errorf(i18n.T3For(l,
+				return nil, fmt.Errorf(i18n.T4For(l,
 					"创建暂存文件失败: %w",
+					"建立暫存檔案失敗: %w",
 					"failed to create staging file: %w",
 					"一時ファイルの作成に失敗しました: %w",
 				), err)
@@ -755,8 +784,9 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 
 			if err := extractBinary(archivePath, stagedPath, o.GOOS); err != nil {
 				_ = os.Remove(stagedPath)
-				fmt.Fprintf(o.Out, i18n.T3For(l,
+				fmt.Fprintf(o.Out, i18n.T4For(l,
 					"⚠️  归档解压失败 (%v)，切换备用源...\n",
+					"⚠️  封存檔解壓縮失敗 (%v)，切換備用來源...\n",
 					"⚠️  Archive extraction failed (%v), trying next source...\n",
 					"⚠️  アーカイブ展開に失敗 (%v)、次のソースを試します...\n",
 				), err)
@@ -771,8 +801,9 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 			if !o.SkipVerifyExec {
 				if err := verifyBinaryExecutable(ctx, stagedPath); err != nil {
 					_ = os.Remove(stagedPath)
-					fmt.Fprintf(o.Out, i18n.T3For(l,
+					fmt.Fprintf(o.Out, i18n.T4For(l,
 						"⚠️  新版本二进制自检失败 (%v)，切换备用源...\n",
+						"⚠️  新版本執行檔自我檢查失敗 (%v)，切換備用來源...\n",
 						"⚠️  Binary self-check failed (%v), trying next source...\n",
 						"⚠️  バイナリ自己診断に失敗 (%v)、次のソースを試します...\n",
 					), err)
@@ -781,15 +812,17 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 				}
 			}
 
-			o.emitProgress("replacing", i18n.T3For(l,
+			o.emitProgress("replacing", i18n.T4For(l,
 				"正在替换网关程序...",
+				"正在替換閘道程式...",
 				"Replacing gateway binary...",
 				"ゲートウェイバイナリを置換中...",
 			))
 			if err := replaceBinary(stagedPath, targetPath, o.GOOS); err != nil {
 				_ = os.Remove(stagedPath)
-				return nil, fmt.Errorf(i18n.T3For(l,
+				return nil, fmt.Errorf(i18n.T4For(l,
 					"替换可执行文件失败: %w",
+					"替換執行檔失敗: %w",
 					"failed to replace binary: %w",
 					"実行ファイルの置換に失敗しました: %w",
 				), err)
@@ -804,8 +837,9 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		}
 	}
 
-	return nil, fmt.Errorf(i18n.T3For(l,
+	return nil, fmt.Errorf(i18n.T4For(l,
 		"所有下载源均失败 (%v)\n请检查网络连接或手动前往下载: %s/%s/releases/tag/%s",
+		"所有下載來源均失敗 (%v)\n請檢查網路連線或手動前往下載: %s/%s/releases/tag/%s",
 		"all download sources failed (%v)\nCheck network connectivity or download manually: %s/%s/releases/tag/%s",
 		"すべてのダウンロード元が失敗しました (%v)\nネットワークを確認するか手動でダウンロードしてください: %s/%s/releases/tag/%s",
 	), lastErr, o.GitHubBaseURL, o.Repo, tag)
@@ -923,8 +957,9 @@ func extractBinaryFromTarGz(archivePath, destPath, goos string) error {
 		}
 		return writeStagedBinary(destPath, tr)
 	}
-	return fmt.Errorf("%s", i18n.T3(
+	return fmt.Errorf("%s", i18n.T4(
 		"归档中未找到 mgy 可执行文件",
+		"封存檔中未找到 mgy 執行檔",
 		"mgy binary not found in archive",
 		"アーカイブ内に mgy バイナリが見つかりません",
 	))
@@ -952,8 +987,9 @@ func extractBinaryFromZip(archivePath, destPath, goos string) error {
 		_ = rc.Close()
 		return err
 	}
-	return fmt.Errorf("%s", i18n.T3(
+	return fmt.Errorf("%s", i18n.T4(
 		"zip 归档中未找到 mgy.exe 可执行文件",
+		"zip 封存檔中未找到 mgy.exe 執行檔",
 		"mgy.exe binary not found in zip archive",
 		"zip アーカイブ内に mgy.exe が見つかりません",
 	))
@@ -998,15 +1034,17 @@ func verifyBinaryExecutable(ctx context.Context, binPath string) error {
 	defer cancel()
 	out, err := procutil.HideWindow(exec.CommandContext(vctx, binPath, "version")).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf(i18n.T3(
+		return fmt.Errorf(i18n.T4(
 			"执行新版本 `mgy version` 失败: %w (%s)",
+			"執行新版本 `mgy version` 失敗: %w (%s)",
 			"failed to execute new `mgy version`: %w (%s)",
 			"新しい `mgy version` の実行に失敗しました: %w (%s)",
 		), err, strings.TrimSpace(string(out)))
 	}
 	if !strings.Contains(string(out), "Multigravity (mgy)") {
-		return fmt.Errorf(i18n.T3(
+		return fmt.Errorf(i18n.T4(
 			"新版本输出异常: %q",
+			"新版本輸出異常: %q",
 			"unexpected output from new binary: %q",
 			"新しいバイナリの出力が不正です: %q",
 		), strings.TrimSpace(string(out)))
@@ -1031,8 +1069,9 @@ func replaceBinary(stagedPath, targetPath, goos string) error {
 	if _, err := os.Stat(targetPath); err == nil {
 		hadExisting = true
 		if err := os.Rename(targetPath, oldPath); err != nil {
-			return fmt.Errorf(i18n.T3(
+			return fmt.Errorf(i18n.T4(
 				"无法备份旧版可执行文件: %w",
+				"無法備份舊版執行檔: %w",
 				"failed to back up previous binary: %w",
 				"旧バイナリのバックアップに失敗しました: %w",
 			), err)

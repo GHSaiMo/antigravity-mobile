@@ -634,6 +634,7 @@ func TestAlertTrilingualLocalization(t *testing.T) {
 		wantIdle   string
 	}{
 		{"zh", "⚠️ Gemini 5h 额度仅剩 18%", "🎁 Gemini 5h 额度已提前回满", "⚡ Gemini 周额度短时骤降 20%", "🔍 空闲期检测到 Gemini 5h 额度下降"},
+		{"zh-Hant", "⚠️ Gemini 5h 額度僅剩 18%", "🎁 Gemini 5h 額度已提前回滿", "⚡ Gemini 週額度短時驟降 20%", "🔍 閒置期間偵測到 Gemini 5h 額度下降"},
 		{"en", "⚠️ Gemini 5h quota down to 18%", "🎁 Gemini 5h refilled early", "⚡ Gemini Weekly quota dropped 20% rapidly", "🔍 Gemini 5h quota dropped while idle"},
 		{"ja", "⚠️ Gemini 5h クォータ残り 18%", "🎁 Gemini 5h 枠が早期回復", "⚡ Gemini 週間クォータが短時間で 20% 急減", "🔍 アイドル中に Gemini 5h クォータが減少"},
 	} {
@@ -762,6 +763,7 @@ func TestBonusResetCompactTitlesForLockScreen(t *testing.T) {
 		wantMulti  string
 	}{
 		{"zh", "🎁 Gemini 周额度已提前回满", "🎁 Antigravity 额度已提前回满"},
+		{"zh-Hant", "🎁 Gemini 週額度已提前回滿", "🎁 Antigravity 額度已提前回滿"},
 		{"en", "🎁 Gemini Weekly refilled early", "🎁 Antigravity refilled early"},
 		{"ja", "🎁 Gemini 週間枠が早期回復", "🎁 Antigravity 枠が早期回復"},
 	} {

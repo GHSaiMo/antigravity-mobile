@@ -16,6 +16,7 @@ import (
 	"antigravity-mobile/internal/auth"
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/e2ee"
+	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/proxy"
 	"antigravity-mobile/internal/relay"
@@ -754,6 +755,38 @@ func TestResolveCustomRelayResult(t *testing.T) {
 	}
 	if res2.Subdomain != "custom.example.org" || res2.URL != "https://custom.example.org" {
 		t.Fatalf("unexpected override result: %+v", res2)
+	}
+}
+
+func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
+	zhHantHTML := renderDesktopPairingHTML("zh-TW")
+	for _, want := range []string{
+		`<html lang="zh-Hant">`,
+		`data-lang="zh-Hant">繁體中文</button>`,
+		`需要配對此裝置`,
+		`區域網路`,
+		`電腦終端機`,
+		`var curLang = "zh-Hant";`,
+	} {
+		if !strings.Contains(zhHantHTML, want) {
+			t.Errorf("zh-TW pairing HTML missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{"局域网", "终端查看", "配对链接"} {
+		if strings.Contains(zhHantHTML, forbidden) {
+			t.Errorf("zh-TW pairing HTML leaked Simplified Chinese %q", forbidden)
+		}
+	}
+
+	for lang, wantHTML := range map[string]string{
+		i18n.LangZh: `<html lang="zh-CN">`,
+		i18n.LangEn: `<html lang="en">`,
+		i18n.LangJa: `<html lang="ja">`,
+	} {
+		got := renderDesktopPairingHTML(lang)
+		if !strings.Contains(got, wantHTML) {
+			t.Errorf("pairing HTML for %q missing %q", lang, wantHTML)
+		}
 	}
 }
 

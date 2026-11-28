@@ -184,7 +184,8 @@ func normalizeTitleTargetLang(rawCode, rawName string) (string, string) {
 	}
 	lower := strings.ToLower(code)
 	switch {
-	case strings.HasPrefix(lower, "zh-hant") || strings.HasPrefix(lower, "zh-tw") || strings.HasPrefix(lower, "zh-hk") || strings.HasPrefix(lower, "zh-mo"):
+	case strings.HasPrefix(lower, "zh-hant") || strings.HasPrefix(lower, "zh-tw") || strings.HasPrefix(lower, "zh-hk") || strings.HasPrefix(lower, "zh-mo") ||
+		lower == "hant" || lower == "traditional" || lower == "cht" || lower == "zh-cht" || lower == "zh-traditional":
 		return "zh-Hant", "Traditional Chinese"
 	case lower == "zh" || strings.HasPrefix(lower, "zh-hans") || strings.HasPrefix(lower, "zh-cn") || strings.HasPrefix(lower, "zh-sg"):
 		return "zh-Hans", "Simplified Chinese"
@@ -238,6 +239,10 @@ func isUntitledPlaceholderTitle(title string) bool {
 		t == "未命名会话" ||
 		t == "当前会话" ||
 		t == "当前对话" ||
+		t == "未命名會話" ||
+		t == "目前會話" ||
+		t == "未命名對話" ||
+		t == "目前對話" ||
 		t == "無題のセッション" ||
 		t == "現在のセッション" ||
 		t == "現在の会話" ||

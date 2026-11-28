@@ -409,41 +409,55 @@ func FormatPairingQRCode(primaryHost string, port int, code string, ssl bool, ex
 
 	qr, err := qrcode.New(uri, qrcode.Medium)
 	if err != nil {
-		fmt.Fprintf(&b, i18n.T("\n⚠️  无法生成配对二维码: %v\n🔗 配对链接: %s\n\n",
-			"\n⚠️  Failed to generate pairing QR code: %v\n🔗 Pairing URL: %s\n\n"), err, uri)
+		fmt.Fprintf(&b, i18n.T4(
+			"\n⚠️  无法生成配对二维码: %v\n🔗 配对链接: %s\n\n",
+			"\n⚠️  無法產生配對 QR Code: %v\n🔗 配對連結: %s\n\n",
+			"\n⚠️  Failed to generate pairing QR code: %v\n🔗 Pairing URL: %s\n\n",
+			"\n⚠️  ペアリング QR コードの生成に失敗しました: %v\n🔗 ペアリング URL: %s\n\n",
+		), err, uri)
 		return b.String()
 	}
 
-	b.WriteString(i18n.T(
+	b.WriteString(i18n.T4(
 		"\n  📱 Multigravity 客户端扫码一键配对 (5分钟内有效)\n",
+		"\n  📱 Multigravity 用戶端掃碼一鍵配對 (5 分鐘內有效)\n",
 		"\n  📱 Multigravity Mobile One-Tap Pairing (Valid for 5 mins)\n",
+		"\n  📱 Multigravity モバイルワンタップペアリング (5分間有効)\n",
 	))
 	qrStr := renderTerminalQRCode(qr)
 	b.WriteString(qrStr)
 	if !strings.HasSuffix(qrStr, "\n") {
 		b.WriteString("\n")
 	}
-	b.WriteString(i18n.T(
+	b.WriteString(i18n.T4(
 		"  请使用 Multigravity 手机客户端扫描上方二维码\n",
+		"  請使用 Multigravity 手機用戶端掃描上方 QR Code\n",
 		"  Scan the QR code above using Multigravity mobile app\n",
+		"  Multigravity モバイルアプリで上の QR コードをスキャンしてください\n",
 	))
 	if consoleHasLegacyCJKFont() {
-		b.WriteString(i18n.T(
+		b.WriteString(i18n.T4(
 			"  💡 若旧版控制台扫码困难，可执行 `mgy pair -c` 复制链接到手机，或改用 Windows Terminal\n",
+			"  💡 若舊版主控台掃碼困難，可執行 `mgy pair -c` 複製連結至手機，或改用 Windows Terminal\n",
 			"  💡 Tip: if scanning fails in legacy console, run `mgy pair -c` to copy the link or use Windows Terminal\n",
+			"  💡 ヒント: 従来のコンソールで読み取りにくい場合は `mgy pair -c` でリンクをコピーするか Windows Terminal をご利用ください\n",
 		))
 	}
 
 	if ssl || (strings.Contains(primaryHost, ".") && strings.ContainsAny(primaryHost, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")) {
 		if isRelayDomainLabel(primaryHost) {
-			b.WriteString(i18n.T(
+			b.WriteString(i18n.T4(
 				"  🔐 E2EE 端到端加密专属通道已就绪\n",
+				"  🔐 E2EE 端對端加密專屬通道已就緒\n",
 				"  🔐 E2EE exclusive HTTPS relay ready\n",
+				"  🔐 E2EE エンドツーエンド暗号化リレー準備完了\n",
 			))
 		} else {
-			b.WriteString(i18n.T(
+			b.WriteString(i18n.T4(
 				"  ☁️  Cloudflare 专属域名已就绪\n",
+				"  ☁️  Cloudflare 專屬網域已就緒\n",
 				"  ☁️  Cloudflare exclusive HTTPS domain ready\n",
+				"  ☁️  Cloudflare 専用 HTTPS ドメイン準備完了\n",
 			))
 		}
 	} else {
@@ -452,13 +466,13 @@ func FormatPairingQRCode(primaryHost string, port int, code string, ssl bool, ex
 			scheme = "https://"
 		}
 		if port != 80 && port != 443 && port != 0 {
-			fmt.Fprintf(&b, i18n.T("  🌐 访问地址: %s%s:%d\n", "  🌐 Access URL: %s%s:%d\n"), scheme, primaryHost, port)
+			fmt.Fprintf(&b, i18n.T4("  🌐 访问地址: %s%s:%d\n", "  🌐 存取位址: %s%s:%d\n", "  🌐 Access URL: %s%s:%d\n", "  🌐 アクセス URL: %s%s:%d\n"), scheme, primaryHost, port)
 		} else {
-			fmt.Fprintf(&b, i18n.T("  🌐 访问地址: %s%s\n", "  🌐 Access URL: %s%s\n"), scheme, primaryHost)
+			fmt.Fprintf(&b, i18n.T4("  🌐 访问地址: %s%s\n", "  🌐 存取位址: %s%s\n", "  🌐 Access URL: %s%s\n", "  🌐 アクセス URL: %s%s\n"), scheme, primaryHost)
 		}
 	}
 
-	fmt.Fprintf(&b, i18n.T("  🔗 配对 URI: %s\n\n", "  🔗 Pairing URI: %s\n\n"), uri)
+	fmt.Fprintf(&b, i18n.T4("  🔗 配对 URI: %s\n\n", "  🔗 配對 URI: %s\n\n", "  🔗 Pairing URI: %s\n\n", "  🔗 ペアリング URI: %s\n\n"), uri)
 	return b.String()
 }
 
@@ -496,29 +510,39 @@ func formatRawPairingQRCode(code string, uri string) string {
 	var b strings.Builder
 	qr, err := qrcode.New(uri, qrcode.Medium)
 	if err != nil {
-		fmt.Fprintf(&b, i18n.T("\n⚠️  无法生成配对二维码: %v\n🔗 配对链接: %s\n\n",
-			"\n⚠️  Failed to generate pairing QR code: %v\n🔗 Pairing URL: %s\n\n"), err, uri)
+		fmt.Fprintf(&b, i18n.T4(
+			"\n⚠️  无法生成配对二维码: %v\n🔗 配对链接: %s\n\n",
+			"\n⚠️  無法產生配對 QR Code: %v\n🔗 配對連結: %s\n\n",
+			"\n⚠️  Failed to generate pairing QR code: %v\n🔗 Pairing URL: %s\n\n",
+			"\n⚠️  ペアリング QR コードの生成に失敗しました: %v\n🔗 ペアリング URL: %s\n\n",
+		), err, uri)
 	} else {
-		b.WriteString(i18n.T(
+		b.WriteString(i18n.T4(
 			"\n  📱 Multigravity 客户端扫码一键配对 (5分钟内有效)\n",
+			"\n  📱 Multigravity 用戶端掃碼一鍵配對 (5 分鐘內有效)\n",
 			"\n  📱 Multigravity Mobile One-Tap Pairing (Valid for 5 mins)\n",
+			"\n  📱 Multigravity モバイルワンタップペアリング (5分間有効)\n",
 		))
 		if code != "" {
-			fmt.Fprintf(&b, i18n.T("  🔑 配对码: %s\n", "  🔑 Pairing Code: %s\n"), code)
+			fmt.Fprintf(&b, i18n.T4("  🔑 配对码: %s\n", "  🔑 配對碼: %s\n", "  🔑 Pairing Code: %s\n", "  🔑 ペアリングコード: %s\n"), code)
 		}
 		qrStr := renderTerminalQRCode(qr)
 		b.WriteString(qrStr)
 		if !strings.HasSuffix(qrStr, "\n") {
 			b.WriteString("\n")
 		}
-		b.WriteString(i18n.T(
+		b.WriteString(i18n.T4(
 			"  请使用 Multigravity 手机客户端扫描上方二维码\n",
+			"  請使用 Multigravity 手機用戶端掃描上方 QR Code\n",
 			"  Scan the QR code above using Multigravity mobile app\n",
+			"  Multigravity モバイルアプリで上の QR コードをスキャンしてください\n",
 		))
 		if consoleHasLegacyCJKFont() {
-			b.WriteString(i18n.T(
+			b.WriteString(i18n.T4(
 				"  💡 若旧版控制台扫码困难，可执行 `mgy pair -c` 复制链接到手机，或改用 Windows Terminal\n",
+				"  💡 若舊版主控台掃碼困難，可執行 `mgy pair -c` 複製連結至手機，或改用 Windows Terminal\n",
 				"  💡 Tip: if scanning fails in legacy console, run `mgy pair -c` to copy the link or use Windows Terminal\n",
+				"  💡 ヒント: 従来のコンソールで読み取りにくい場合は `mgy pair -c` でリンクをコピーするか Windows Terminal をご利用ください\n",
 			))
 		}
 
@@ -531,14 +555,18 @@ func formatRawPairingQRCode(code string, uri string) string {
 
 			if sVal || (strings.Contains(h, ".") && strings.ContainsAny(h, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")) {
 				if isRelayDomainLabel(h) {
-					b.WriteString(i18n.T(
+					b.WriteString(i18n.T4(
 						"  🔐 E2EE 端到端加密专属通道已就绪\n",
+						"  🔐 E2EE 端對端加密專屬通道已就緒\n",
 						"  🔐 E2EE exclusive HTTPS relay ready\n",
+						"  🔐 E2EE エンドツーエンド暗号化リレー準備完了\n",
 					))
 				} else {
-					b.WriteString(i18n.T(
+					b.WriteString(i18n.T4(
 						"  ☁️  Cloudflare 专属域名已就绪\n",
+						"  ☁️  Cloudflare 專屬網域已就緒\n",
 						"  ☁️  Cloudflare exclusive HTTPS domain ready\n",
+						"  ☁️  Cloudflare 専用 HTTPS ドメイン準備完了\n",
 					))
 				}
 			} else if h != "" {
@@ -547,13 +575,13 @@ func formatRawPairingQRCode(code string, uri string) string {
 					scheme = "https://"
 				}
 				if pVal != 80 && pVal != 443 && pVal != 0 {
-					fmt.Fprintf(&b, i18n.T("  🌐 访问地址: %s%s:%d\n", "  🌐 Access URL: %s%s:%d\n"), scheme, h, pVal)
+					fmt.Fprintf(&b, i18n.T4("  🌐 访问地址: %s%s:%d\n", "  🌐 存取位址: %s%s:%d\n", "  🌐 Access URL: %s%s:%d\n", "  🌐 アクセス URL: %s%s:%d\n"), scheme, h, pVal)
 				} else {
-					fmt.Fprintf(&b, i18n.T("  🌐 访问地址: %s%s\n", "  🌐 Access URL: %s%s\n"), scheme, h)
+					fmt.Fprintf(&b, i18n.T4("  🌐 访问地址: %s%s\n", "  🌐 存取位址: %s%s\n", "  🌐 Access URL: %s%s\n", "  🌐 アクセス URL: %s%s\n"), scheme, h)
 				}
 			}
 		}
-		fmt.Fprintf(&b, i18n.T("  🔗 配对 URI: %s\n\n", "  🔗 Pairing URI: %s\n\n"), uri)
+		fmt.Fprintf(&b, i18n.T4("  🔗 配对 URI: %s\n\n", "  🔗 配對 URI: %s\n\n", "  🔗 Pairing URI: %s\n\n", "  🔗 ペアリング URI: %s\n\n"), uri)
 	}
 	return b.String()
 }

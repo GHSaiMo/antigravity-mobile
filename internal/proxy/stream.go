@@ -345,7 +345,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	}
 	streamTitle := p.lookupCascadeTitle(cascadeID, curPort, curToken)
 	if streamTitle == "" {
-		streamTitle = i18n.T3For(streamUILang, "当前会话", "Current Session", "現在のセッション")
+		streamTitle = i18n.T4For(streamUILang, "当前会话", "目前對話", "Current Session", "現在のセッション")
 	}
 	p.SetActiveStream(cascadeID, streamTitle)
 	defer p.ClearActiveStream(cascadeID)

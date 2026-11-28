@@ -900,18 +900,8 @@ func (n *Notifier) NotifyFailed(cascadeID, title string, totalSteps int) error {
 
 // NotifyCockpitAlert sends a notification when Cockpit Tools fails to respond after launch retries.
 func (n *Notifier) NotifyCockpitAlert(title, message string) error {
-	if !n.IsEnabled() {
-		return nil
-	}
-
-	dedupKey := "cockpit:offline"
-	if !n.dedup.TryNotify(dedupKey, 1*time.Hour) {
-		return nil
-	}
-
 	rawTitle, rawMessage := title, message
-	redacted := n.Redacted()
-	buildCockpitCopy := func(lang string) (string, string) {
+	return n.notifyCockpitAlert(func(lang string, redacted bool) (string, string) {
 		if redacted {
 			return msgTitleCockpitOfflineFor(lang), msgRedactedCockpitBodyFor(lang)
 		}
@@ -924,6 +914,41 @@ func (n *Notifier) NotifyCockpitAlert(title, message string) error {
 			m = msgBodyCockpitOfflineFor(lang)
 		}
 		return t, m
+	})
+}
+
+// NotifyCockpitStatus sends a per-device localized notification when Cockpit Tools is offline or timing out.
+func (n *Notifier) NotifyCockpitStatus(port int, timedOut bool) error {
+	if port <= 0 {
+		port = 18081
+	}
+	return n.notifyCockpitAlert(func(lang string, redacted bool) (string, string) {
+		if redacted {
+			if timedOut {
+				return msgTitleCockpitTimeoutFor(lang), msgRedactedCockpitBodyFor(lang)
+			}
+			return msgTitleCockpitOfflineFor(lang), msgRedactedCockpitBodyFor(lang)
+		}
+		if timedOut {
+			return msgTitleCockpitTimeoutFor(lang), msgBodyCockpitTimeoutPortFor(lang, port)
+		}
+		return msgTitleCockpitOfflineFor(lang), msgBodyCockpitOfflinePortFor(lang, port)
+	})
+}
+
+func (n *Notifier) notifyCockpitAlert(build func(lang string, redacted bool) (string, string)) error {
+	if !n.IsEnabled() {
+		return nil
+	}
+
+	dedupKey := "cockpit:offline"
+	if !n.dedup.TryNotify(dedupKey, 1*time.Hour) {
+		return nil
+	}
+
+	redacted := n.Redacted()
+	buildCockpitCopy := func(lang string) (string, string) {
+		return build(lang, redacted)
 	}
 	notifTitle, notifBody := buildCockpitCopy("")
 

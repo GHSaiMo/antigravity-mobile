@@ -26,23 +26,27 @@ func runUpdateCmd(args []string) {
 	fs.SetOutput(os.Stderr)
 	fs.Usage = runUpdateHelp
 
-	checkOnly := fs.Bool("check", false, i18n.T3(
+	checkOnly := fs.Bool("check", false, i18n.T4(
 		"仅检查是否有新版本，不下载替换",
+		"僅檢查是否有新版本，不下載替換",
 		"Check for a newer version without downloading or replacing",
 		"新しいバージョンの有無のみ確認（ダウンロード・置換しない）",
 	))
-	force := fs.Bool("force", false, i18n.T3(
+	force := fs.Bool("force", false, i18n.T4(
 		"即使已是最新版本也强制重新下载安装",
+		"即使已是最新版本也強制重新下載安裝",
 		"Force re-download and reinstall even if already up to date",
 		"最新バージョンでも強制的に再ダウンロードしてインストール",
 	))
-	targetVersion := fs.String("version", "", i18n.T3(
+	targetVersion := fs.String("version", "", i18n.T4(
 		"指定要安装或回滚的版本号 (例如 v1.2.0)",
+		"指定要安裝或回復的版本號 (例如 v1.2.0)",
 		"Install or roll back to a specific version (e.g. v1.2.0)",
 		"インストールまたはロールバックするバージョンを指定（例: v1.2.0）",
 	))
-	port := fs.Int("port", defaultPort(), i18n.T3(
+	port := fs.Int("port", defaultPort(), i18n.T4(
 		"用于探测本地网关是否正在运行的端口",
+		"用於偵測本機閘道是否正在執行的連接埠",
 		"Port used to probe whether the local gateway is running",
 		"ローカルゲートウェイの稼働確認に使うポート",
 	))
@@ -81,63 +85,69 @@ func runUpdateCmd(args []string) {
 		Out:            os.Stdout,
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, i18n.T3("❌ 更新失败: %v\n", "❌ Update failed: %v\n", "❌ 更新に失敗しました: %v\n"), err)
+		fmt.Fprintf(os.Stderr, i18n.T4("❌ 更新失败: %v\n", "❌ 更新失敗: %v\n", "❌ Update failed: %v\n", "❌ 更新に失敗しました: %v\n"), err)
 		os.Exit(1)
 	}
 
 	if *checkOnly {
 		if res.UpToDate {
-			fmt.Printf(i18n.T3("✅ 当前已是最新版本: v%s\n", "✅ Already up to date: v%s\n", "✅ すでに最新バージョンです: v%s\n"), res.CurrentVersion)
+			fmt.Printf(i18n.T4("✅ 当前已是最新版本: v%s\n", "✅ 目前已是最新版本: v%s\n", "✅ Already up to date: v%s\n", "✅ すでに最新バージョンです: v%s\n"), res.CurrentVersion)
 		} else {
-			fmt.Printf(i18n.T3("🆕 发现新版本: v%s (当前: v%s)\n", "🆕 New version available: v%s (current: v%s)\n", "🆕 新しいバージョンが利用可能です: v%s（現在: v%s）\n"), res.LatestVersion, res.CurrentVersion)
-			fmt.Println(i18n.T3("💡 执行 `mgy update` 即可一键升级。", "💡 Run `mgy update` to upgrade.", "💡 `mgy update` を実行してアップグレードできます。"))
+			fmt.Printf(i18n.T4("🆕 发现新版本: v%s (当前: v%s)\n", "🆕 發現新版本: v%s (目前: v%s)\n", "🆕 New version available: v%s (current: v%s)\n", "🆕 新しいバージョンが利用可能です: v%s（現在: v%s）\n"), res.LatestVersion, res.CurrentVersion)
+			fmt.Println(i18n.T4("💡 执行 `mgy update` 即可一键升级。", "💡 執行 `mgy update` 即可一鍵升級。", "💡 Run `mgy update` to upgrade.", "💡 `mgy update` を実行してアップグレードできます。"))
 		}
 		return
 	}
 
 	if !res.Updated && res.UpToDate {
-		fmt.Printf(i18n.T3(
+		fmt.Printf(i18n.T4(
 			"✅ 当前已是最新版本: v%s (如需强制覆盖，可执行 `mgy update -force`)\n",
+			"✅ 目前已是最新版本: v%s (如需強制覆寫，可執行 `mgy update -force`)\n",
 			"✅ Already up to date: v%s (run `mgy update -force` to reinstall)\n",
 			"✅ すでに最新バージョンです: v%s（強制再インストールは `mgy update -force`）\n",
 		), res.CurrentVersion)
 		return
 	}
 
-	fmt.Printf(i18n.T3(
+	fmt.Printf(i18n.T4(
+		"\n✅ Multigravity (mgy) 已成功更新: v%s -> v%s\n",
 		"\n✅ Multigravity (mgy) 已成功更新: v%s -> v%s\n",
 		"\n✅ Multigravity (mgy) updated: v%s -> v%s\n",
 		"\n✅ Multigravity (mgy) を更新しました: v%s -> v%s\n",
 	), res.CurrentVersion, res.LatestVersion)
-	fmt.Printf(i18n.T3("📁 可执行文件: %s\n", "📁 Binary: %s\n", "📁 実行ファイル: %s\n"), res.TargetPath)
+	fmt.Printf(i18n.T4("📁 可执行文件: %s\n", "📁 執行檔: %s\n", "📁 Binary: %s\n", "📁 実行ファイル: %s\n"), res.TargetPath)
 	if res.ChecksumVerified {
-		fmt.Println(i18n.T3(
+		fmt.Println(i18n.T4(
 			"🔒 校验状态:   SHA-256 校验通过 + 二进制自检通过",
+			"🔒 驗證狀態:   SHA-256 驗證通過 + 執行檔自我檢查通過",
 			"🔒 Verification: SHA-256 verified + binary self-check passed",
 			"🔒 検証状態:   SHA-256 検証済み + バイナリ自己診断OK",
 		))
 	} else {
-		fmt.Println(i18n.T3(
+		fmt.Println(i18n.T4(
 			"🛡️  校验状态:   归档完整 + 二进制自检通过",
+			"🛡️  驗證狀態:   封存檔完整 + 執行檔自我檢查通過",
 			"🛡️  Verification: Archive intact + binary self-check passed",
 			"🛡️  検証状態:   アーカイブ検証済み + バイナリ自己診断OK",
 		))
 	}
 
 	if runningVer, ok := updater.ProbeRunningGatewayVersion(*port); ok {
-		svcRestartHint := i18n.T3("请重启网关以使新版本生效", "please restart the gateway to apply the new version", "新しいバージョンを有効にするためゲートウェイを再起動してください")
+		svcRestartHint := i18n.T4("请重启网关以使新版本生效", "請重新啟動閘道以套用新版本", "please restart the gateway to apply the new version", "新しいバージョンを有効にするためゲートウェイを再起動してください")
 		if service.IsInstalled(ctx) {
-			svcRestartHint = i18n.T3("可执行 `mgy service restart` 重启后台服务使新版本生效", "run `mgy service restart` to restart the background service", "`mgy service restart` でバックグラウンドサービスを再起動してください")
+			svcRestartHint = i18n.T4("可执行 `mgy service restart` 重启后台服务使新版本生效", "可執行 `mgy service restart` 重新啟動背景服務以套用新版本", "run `mgy service restart` to restart the background service", "`mgy service restart` でバックグラウンドサービスを再起動してください")
 		}
 		if runningVer != "" {
-			fmt.Printf(i18n.T3(
+			fmt.Printf(i18n.T4(
 				"💡 提示: 检测到本地网关仍在运行 (v%s, 端口 %d)，%s。\n",
+				"💡 提示: 偵測到本機閘道仍在執行 (v%s, 連接埠 %d)，%s。\n",
 				"💡 Tip: Local gateway is still running (v%s, port %d); %s.\n",
 				"💡 ヒント: ローカルゲートウェイが稼働中です (v%s, ポート %d)。%s。\n",
 			), updater.NormalizeVersion(runningVer), *port, svcRestartHint)
 		} else {
-			fmt.Printf(i18n.T3(
+			fmt.Printf(i18n.T4(
 				"💡 提示: 检测到本地网关仍在运行 (端口 %d)，%s。\n",
+				"💡 提示: 偵測到本機閘道仍在執行 (連接埠 %d)，%s。\n",
 				"💡 Tip: Local gateway is still running (port %d); %s.\n",
 				"💡 ヒント: ローカルゲートウェイが稼働中です (ポート %d)。%s。\n",
 			), *port, svcRestartHint)
@@ -146,7 +156,7 @@ func runUpdateCmd(args []string) {
 }
 
 func runUpdateHelp() {
-	fmt.Printf(i18n.T3(`Multigravity (mgy) %s - 检查并一键更新网关二进制
+	fmt.Printf(i18n.T4(`Multigravity (mgy) %s - 检查并一键更新网关二进制
 
 用法:
   mgy update [参数]
@@ -166,6 +176,26 @@ func runUpdateHelp() {
 环境变量:
   MULTIGRAVITY_REPO            自定义 GitHub 仓库 (默认: %s)
   MULTIGRAVITY_UPDATE_CHECK    设为 0/false 可关闭启动时的静默版本检查
+`, `Multigravity (mgy) %s - 檢查並一鍵更新閘道執行檔
+
+用法:
+  mgy update [參數]
+
+常用範例:
+  mgy update                  檢查並自動升級至最新正式版
+  mgy update -check           僅檢查是否有新版本，不執行下載替換
+  mgy update -force           強制重新下載並覆寫目前版本
+  mgy update -version v1.2.0  安裝或回復至指定版本
+
+參數說明:
+  -check              僅檢查更新
+  -force              強制重新安裝
+  -version <版本號>   指定目標版本 (如 v1.2.0 或 1.2.0)
+  -port <連接埠>      偵測本機執行中閘道的連接埠 (預設: %d)
+
+環境變數:
+  MULTIGRAVITY_REPO            自訂 GitHub 存放庫 (預設: %s)
+  MULTIGRAVITY_UPDATE_CHECK    設為 0/false 可關閉啟動時的靜默版本檢查
 `, `Multigravity (mgy) %s - Check and update the gateway binary
 
 Usage:

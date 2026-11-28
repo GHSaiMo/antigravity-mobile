@@ -358,7 +358,7 @@ func (p *Proxy) HandleMarketplace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "查询插件市场失败", "Failed to search marketplace", "マーケットプレイスの検索に失敗しました")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "查询插件市场失败", "搜尋外掛市集失敗", "Failed to search marketplace", "マーケットプレイスの検索に失敗しました")))
 			return
 		}
 		items, nextToken := parseMarketplaceCustomizations(body, installed)
@@ -386,7 +386,7 @@ func (p *Proxy) HandleMarketplace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "获取插件合集失败", "Failed to load plugin bundles", "プラグインバンドルの取得に失敗しました")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "获取插件合集失败", "取得外掛組合失敗", "Failed to load plugin bundles", "プラグインバンドルの取得に失敗しました")))
 			return
 		}
 		var up map[string]interface{}
@@ -418,12 +418,12 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			ID       string `json:"id"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		pid := firstNonEmpty(strings.TrimSpace(req.PluginID), strings.TrimSpace(req.ID))
 		if pid == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "缺少 pluginId", "Missing pluginId", "pluginId が指定されていません"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "缺少 pluginId", "缺少 pluginId", "Missing pluginId", "pluginId が指定されていません"))
 			return
 		}
 		body, status, err := p.callUpstreamRPC(ctx, "DeletePlugin", map[string]interface{}{
@@ -434,7 +434,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "卸载插件失败", "Failed to uninstall plugin", "プラグインのアンインストールに失敗しました")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "卸载插件失败", "解除安裝外掛失敗", "Failed to uninstall plugin", "プラグインのアンインストールに失敗しました")))
 			return
 		}
 		var up struct {
@@ -445,7 +445,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":       true,
 			"pluginId": pid,
-			"message":  firstNonEmpty(up.Message, i18n.T3For(uiLang, "插件已卸载", "Plugin uninstalled", "プラグインをアンインストールしました")),
+			"message":  firstNonEmpty(up.Message, i18n.T4For(uiLang, "插件已卸载", "外掛已解除安裝", "Plugin uninstalled", "プラグインをアンインストールしました")),
 		})
 
 	case "/gateway/plugins/auth/start":
@@ -457,11 +457,11 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			Mode       string `json:"mode"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		if strings.TrimSpace(req.Plugin) == "" && strings.TrimSpace(req.Provider) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "缺少 plugin 或 provider", "Missing plugin or provider", "plugin または provider が指定されていません"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "缺少 plugin 或 provider", "缺少 plugin 或 provider", "Missing plugin or provider", "plugin または provider が指定されていません"))
 			return
 		}
 		payload := map[string]interface{}{
@@ -483,7 +483,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "启动插件登录失败", "Failed to start plugin sign-in", "プラグインのサインイン開始に失敗しました")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "启动插件登录失败", "啟動外掛登入失敗", "Failed to start plugin sign-in", "プラグインのサインイン開始に失敗しました")))
 			return
 		}
 		var up struct {
@@ -507,7 +507,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			AccountID string `json:"accountId"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		payload := map[string]interface{}{
@@ -523,7 +523,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "退出插件账号失败", "Failed to sign out plugin account", "プラグインアカウントのサインアウトに失敗しました")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "退出插件账号失败", "登出外掛帳號失敗", "Failed to sign out plugin account", "プラグインアカウントのサインアウトに失敗しました")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -535,11 +535,11 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			AccountID string `json:"accountId"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		if strings.TrimSpace(req.AccountID) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "缺少 accountId", "Missing accountId", "accountId が指定されていません"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "缺少 accountId", "缺少 accountId", "Missing accountId", "accountId が指定されていません"))
 			return
 		}
 		body, status, err := p.callUpstreamRPC(ctx, "SetDefaultPluginAuthAccount", map[string]interface{}{
@@ -552,7 +552,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "切换默认账号失败", "Failed to set default account", "デフォルトアカウントの設定に失敗しました")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "切换默认账号失败", "切換預設帳號失敗", "Failed to set default account", "デフォルトアカウントの設定に失敗しました")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -565,7 +565,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			Label     string `json:"label"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		body, status, err := p.callUpstreamRPC(ctx, "SetPluginAuthAccountLabel", map[string]interface{}{
@@ -579,7 +579,7 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "修改账号备注失败", "Failed to update account label", "アカウントラベルの更新に失敗しました")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "修改账号备注失败", "更新帳號標籤失敗", "Failed to update account label", "アカウントラベルの更新に失敗しました")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -606,12 +606,12 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			Mode       string `json:"mode"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		srv := strings.TrimSpace(req.ServerName)
 		if srv == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "缺少 serverName", "Missing serverName", "serverName が指定されていません"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "缺少 serverName", "缺少 serverName", "Missing serverName", "serverName が指定されていません"))
 			return
 		}
 		payload := map[string]interface{}{"serverName": srv}
@@ -624,7 +624,7 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "启动 MCP OAuth 授权失败", "Failed to start MCP OAuth sign-in", "MCP OAuth 認証の開始に失敗しました")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "启动 MCP OAuth 授权失败", "啟動 MCP OAuth 授權失敗", "Failed to start MCP OAuth sign-in", "MCP OAuth 認証の開始に失敗しました")))
 			return
 		}
 		var up struct {
@@ -645,11 +645,11 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			AuthorizationCode string `json:"authorizationCode"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		if strings.TrimSpace(req.ServerName) == "" || strings.TrimSpace(req.AuthorizationCode) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "缺少 serverName 或 authorizationCode", "Missing serverName or authorizationCode", "serverName または authorizationCode が不足しています"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "缺少 serverName 或 authorizationCode", "缺少 serverName 或 authorizationCode", "Missing serverName or authorizationCode", "serverName または authorizationCode が不足しています"))
 			return
 		}
 		body, status, err := p.callUpstreamRPC(ctx, "CompleteMcpOAuth", map[string]interface{}{
@@ -661,7 +661,7 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "提交 MCP OAuth 授权码失败", "Failed to submit MCP OAuth code", "MCP OAuth 認証コードの送信に失敗しました")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "提交 MCP OAuth 授权码失败", "送出 MCP OAuth 授權碼失敗", "Failed to submit MCP OAuth code", "MCP OAuth 認証コードの送信に失敗しました")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -672,11 +672,11 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			Account    string `json:"account"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		if strings.TrimSpace(req.ServerName) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "缺少 serverName", "Missing serverName", "serverName が指定されていません"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "缺少 serverName", "缺少 serverName", "Missing serverName", "serverName が指定されていません"))
 			return
 		}
 		payload := map[string]interface{}{"serverName": strings.TrimSpace(req.ServerName)}
@@ -689,7 +689,7 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "断开 MCP OAuth 失败", "Failed to disconnect MCP OAuth", "MCP OAuth の切断に失敗しました")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "断开 MCP OAuth 失败", "中斷 MCP OAuth 連線失敗", "Failed to disconnect MCP OAuth", "MCP OAuth の切断に失敗しました")))
 			return
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
@@ -712,41 +712,41 @@ func (p *Proxy) validateLoopbackCallbackURLForLang(rawURL string, reqHost string
 	l := i18n.ResolveLang(lang)
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" || len(trimmed) > 8192 {
-		return nil, fmt.Errorf("%s", i18n.T3For(l, "回调链接为空或过长", "Callback URL is empty or too long", "コールバック URL が空か長すぎます"))
+		return nil, fmt.Errorf("%s", i18n.T4For(l, "回调链接为空或过长", "回呼連結為空或過長", "Callback URL is empty or too long", "コールバック URL が空か長すぎます"))
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
-		return nil, fmt.Errorf(i18n.T3For(l, "无法解析回调链接: %v", "Failed to parse callback URL: %v", "コールバック URL を解析できません: %v"), err)
+		return nil, fmt.Errorf(i18n.T4For(l, "无法解析回调链接: %v", "無法解析回呼連結: %v", "Failed to parse callback URL: %v", "コールバック URL を解析できません: %v"), err)
 	}
 	if u.Scheme != "http" {
-		return nil, fmt.Errorf("%s", i18n.T3For(l, "仅允许转发 http://127.0.0.1 或 http://localhost 本机回调链接", "Only http://127.0.0.1 or http://localhost loopback callbacks are allowed", "http://127.0.0.1 または http://localhost のローカルコールバックのみ許可されています"))
+		return nil, fmt.Errorf("%s", i18n.T4For(l, "仅允许转发 http://127.0.0.1 或 http://localhost 本机回调链接", "僅允許轉發 http://127.0.0.1 或 http://localhost 本機回呼連結", "Only http://127.0.0.1 or http://localhost loopback callbacks are allowed", "http://127.0.0.1 または http://localhost のローカルコールバックのみ許可されています"))
 	}
 	if u.User != nil {
-		return nil, fmt.Errorf("%s", i18n.T3For(l, "不允许包含凭据信息", "Credentials are not allowed in callback URL", "コールバック URL に認証情報を含めることはできません"))
+		return nil, fmt.Errorf("%s", i18n.T4For(l, "不允许包含凭据信息", "不允許包含憑證資訊", "Credentials are not allowed in callback URL", "コールバック URL に認証情報を含めることはできません"))
 	}
 	host := strings.ToLower(u.Hostname())
 	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
-		return nil, fmt.Errorf("%s", i18n.T3For(l, "出于安全限制，仅允许转发指向本机回环地址 (127.0.0.1 / localhost) 的 OAuth 回调", "For security, only OAuth callbacks to loopback addresses (127.0.0.1 / localhost) may be forwarded", "セキュリティ上の制限により、ループバックアドレス (127.0.0.1 / localhost) 宛の OAuth コールバックのみ転送できます"))
+		return nil, fmt.Errorf("%s", i18n.T4For(l, "出于安全限制，仅允许转发指向本机回环地址 (127.0.0.1 / localhost) 的 OAuth 回调", "出於安全限制，僅允許轉發指向本機迴環位址 (127.0.0.1 / localhost) 的 OAuth 回呼", "For security, only OAuth callbacks to loopback addresses (127.0.0.1 / localhost) may be forwarded", "セキュリティ上の制限により、ループバックアドレス (127.0.0.1 / localhost) 宛の OAuth コールバックのみ転送できます"))
 	}
 	portStr := u.Port()
 	if portStr == "" {
-		return nil, fmt.Errorf("%s", i18n.T3For(l, "回调链接必须包含明确端口", "Callback URL must specify an explicit port", "コールバック URL にはポート番号が必要です"))
+		return nil, fmt.Errorf("%s", i18n.T4For(l, "回调链接必须包含明确端口", "回呼連結必須包含明確連接埠", "Callback URL must specify an explicit port", "コールバック URL にはポート番号が必要です"))
 	}
 	portNum, err := strconv.Atoi(portStr)
 	if err != nil || portNum < 1024 || portNum > 65535 {
-		return nil, fmt.Errorf("%s", i18n.T3For(l, "回调端口超出允许范围 (1024-65535)", "Callback port out of allowed range (1024-65535)", "コールバックポートが許可範囲外です (1024-65535)"))
+		return nil, fmt.Errorf("%s", i18n.T4For(l, "回调端口超出允许范围 (1024-65535)", "回呼連接埠超出允許範圍 (1024-65535)", "Callback port out of allowed range (1024-65535)", "コールバックポートが許可範囲外です (1024-65535)"))
 	}
 	// Block forwarding to Antigravity language_server port or the gateway's own listening port.
 	if lsPort, _ := p.ActiveUpstream(); lsPort > 0 && portNum == lsPort {
-		return nil, fmt.Errorf("%s", i18n.T3For(l, "禁止向受保护内部服务端口转发", "Forwarding to protected internal service port is forbidden", "保護された内部サービスポートへの転送は禁止されています"))
+		return nil, fmt.Errorf("%s", i18n.T4For(l, "禁止向受保护内部服务端口转发", "禁止向受保護的內部服務連接埠轉發", "Forwarding to protected internal service port is forbidden", "保護された内部サービスポートへの転送は禁止されています"))
 	}
 	if _, reqPortStr, splitErr := net.SplitHostPort(reqHost); splitErr == nil {
 		if gwPort, perr := strconv.Atoi(reqPortStr); perr == nil && gwPort > 0 && portNum == gwPort {
-			return nil, fmt.Errorf("%s", i18n.T3For(l, "禁止向网关自身端口转发", "Forwarding to the gateway's own port is forbidden", "ゲートウェイ自身のポートへの転送は禁止されています"))
+			return nil, fmt.Errorf("%s", i18n.T4For(l, "禁止向网关自身端口转发", "禁止向閘道自身連接埠轉發", "Forwarding to the gateway's own port is forbidden", "ゲートウェイ自身のポートへの転送は禁止されています"))
 		}
 	}
 	if strings.Contains(u.Path, "..") {
-		return nil, fmt.Errorf("%s", i18n.T3For(l, "无效的回调路径", "Invalid callback path", "無効なコールバックパスです"))
+		return nil, fmt.Errorf("%s", i18n.T4For(l, "无效的回调路径", "無效的回呼路徑", "Invalid callback path", "無効なコールバックパスです"))
 	}
 	// Normalize host to 127.0.0.1 so DNS cannot be abused.
 	if host == "localhost" {
@@ -761,7 +761,7 @@ func (p *Proxy) handleLoopbackOAuthCallbackForward(w http.ResponseWriter, r *htt
 		CallbackURL string `json:"callbackUrl"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 		return
 	}
 	target, err := p.validateLoopbackCallbackURLForLang(req.CallbackURL, r.Host, uiLang)
@@ -784,7 +784,7 @@ func (p *Proxy) handleLoopbackOAuthCallbackForward(w http.ResponseWriter, r *htt
 	}
 	resp, err := client.Do(fwdReq)
 	if err != nil {
-		writeRPCError(w, http.StatusBadGateway, fmt.Sprintf(i18n.T3For(uiLang, "转发至本机 OAuth 监听端口失败: %v", "Failed to forward to local OAuth listener: %v", "ローカル OAuth リスナーへの転送に失敗しました: %v"), err))
+		writeRPCError(w, http.StatusBadGateway, fmt.Sprintf(i18n.T4For(uiLang, "转发至本机 OAuth 监听端口失败: %v", "轉發至本機 OAuth 監聽連接埠失敗: %v", "Failed to forward to local OAuth listener: %v", "ローカル OAuth リスナーへの転送に失敗しました: %v"), err))
 		return
 	}
 	defer resp.Body.Close()
@@ -792,8 +792,9 @@ func (p *Proxy) handleLoopbackOAuthCallbackForward(w http.ResponseWriter, r *htt
 	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 		"ok":         resp.StatusCode >= 200 && resp.StatusCode < 400,
 		"statusCode": resp.StatusCode,
-		"message": i18n.T3For(uiLang,
+		"message": i18n.T4For(uiLang,
 			"已将 OAuth 回调转发至电脑端监听端口，请刷新插件/MCP 登录状态",
+			"已將 OAuth 回呼轉發至電腦端監聽連接埠，請重新整理外掛/MCP 登入狀態",
 			"Forwarded OAuth callback to local listener; please refresh plugin/MCP sign-in status",
 			"OAuth コールバックをPCのリスナーへ転送しました。プラグイン/MCP のログイン状態を更新してください",
 		),

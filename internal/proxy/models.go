@@ -214,7 +214,7 @@ func isLeavingSoon(tag string) bool {
 // isIgnoredModelTag reports redundant display badges (such as "Notice") that shouldn't appear in pickers.
 func isIgnoredModelTag(tag string) bool {
 	t := strings.TrimSpace(tag)
-	return strings.EqualFold(t, "Notice") || strings.EqualFold(t, "提示")
+	return strings.EqualFold(t, "Notice") || strings.EqualFold(t, "提示") || t == "お知らせ"
 }
 
 // isRetiredEnum reports enums that language_server still lists but the gateway remaps elsewhere.

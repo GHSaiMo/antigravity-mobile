@@ -47,6 +47,7 @@ func (p *Proxy) HandleMcpManage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	uiLang := resolveRequestUILang(r)
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
@@ -57,11 +58,11 @@ func (p *Proxy) HandleMcpManage(w http.ResponseWriter, r *http.Request) {
 			Enabled    bool   `json:"enabled"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, "无效的请求体")
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		if strings.TrimSpace(req.ServerName) == "" {
-			writeRPCError(w, http.StatusBadRequest, "缺少 serverName")
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "缺少 serverName", "缺少 serverName", "Missing serverName", "serverName が指定されていません"))
 			return
 		}
 		body, status, err := p.callUpstreamRPC(ctx, "ToggleMcpServer", map[string]interface{}{
@@ -493,13 +494,14 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 			Enabled     *bool  `json:"enabled"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		cronExpr := firstNonEmpty(req.Cron, req.Schedule)
 		if strings.TrimSpace(cronExpr) == "" || strings.TrimSpace(req.Prompt) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang,
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang,
 				"请填写 Cron 表达式和执行提示词",
+				"請填寫 Cron 運算式與執行提示詞",
 				"Cron expression and prompt are required",
 				"Cron 式と実行プロンプトを入力してください",
 			))
@@ -590,16 +592,16 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 			Name      string `json:"name"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		reqID := strings.TrimSpace(firstNonEmpty(req.SidecarID, req.Name))
 		if reqID == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "缺少 sidecarId", "Missing sidecarId", "sidecarId が指定されていません"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "缺少 sidecarId", "缺少 sidecarId", "Missing sidecarId", "sidecarId が指定されていません"))
 			return
 		}
 		if !isSafeSidecarID(reqID) {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "非法的 sidecarId", "Invalid sidecarId", "不正な sidecarId です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "非法的 sidecarId", "無效的 sidecarId", "Invalid sidecarId", "不正な sidecarId です"))
 			return
 		}
 
@@ -651,6 +653,7 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	uiLang := resolveRequestUILang(r)
 	var req struct {
 		CascadeID string   `json:"cascadeId"`
 		RepoPath  string   `json:"repoPath"`
@@ -660,7 +663,7 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 		Path      string   `json:"path"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, "无效的请求体")
+		writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 		return
 	}
 
@@ -674,7 +677,7 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if repoRoot == "" {
-		writeRPCError(w, http.StatusBadRequest, "无法解析当前会话的 Git 仓库路径")
+		writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无法解析当前会话的 Git 仓库路径", "無法解析目前對話的 Git 存放庫路徑", "Unable to resolve Git repository path for this conversation", "この会話の Git リポジトリパスを解決できません"))
 		return
 	}
 	validRepoRoot, wsErr := validateWorkspaceDir(repoRoot, true)
@@ -699,7 +702,7 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 	case "/gateway/git/checkout":
 		branch := strings.TrimSpace(req.Branch)
 		if branch == "" || !validBranchNameRe.MatchString(branch) || strings.HasPrefix(branch, "-") {
-			writeRPCError(w, http.StatusBadRequest, "分支名不合法")
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "分支名不合法", "分支名稱無效", "Invalid branch name", "ブランチ名が無効です"))
 			return
 		}
 		args := []string{"-C", repoRoot, "checkout"}
@@ -727,7 +730,7 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 			targets = append(targets, req.Path)
 		}
 		if len(targets) == 0 {
-			writeRPCError(w, http.StatusBadRequest, "请指定要丢弃改动的文件路径")
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "请指定要丢弃改动的文件路径", "請指定要捨棄變更的檔案路徑", "Please specify file path(s) to discard", "変更を破棄するファイルパスを指定してください"))
 			return
 		}
 		// Best-effort upstream DiscardFileChanges alongside safe local git restore/clean.

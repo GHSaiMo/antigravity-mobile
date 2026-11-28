@@ -157,7 +157,7 @@ func main() {
 				runGatewayServer(args)
 				return
 			}
-			fmt.Fprintf(os.Stderr, i18n.T("❌ 未知子命令: %s\n\n", "❌ Unknown subcommand: %s\n\n"), args[0])
+			fmt.Fprintf(os.Stderr, i18n.T4("❌ 未知子命令: %s\n\n", "❌ 未知子指令: %s\n\n", "❌ Unknown subcommand: %s\n\n", "❌ 不明なサブコマンド: %s\n\n"), args[0])
 			runHelpCmd()
 			os.Exit(1)
 		}
@@ -261,7 +261,12 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	trustLAN := fs.Bool("trust-lan", config.GetTrustLAN(), i18n.T("是否信任局域网访问（允许免配对直接使用，默认: 需配对码）", "Trust LAN access without pairing code (default: false, pairing code required)"))
 	preventSleepDefault := !envDisabled("MGY_PREVENT_SLEEP") && !envDisabled("MULTIGRAVITY_PREVENT_SLEEP")
 	preventSleep := fs.Bool("prevent-sleep", preventSleepDefault, i18n.T("仅在有活跃 Antigravity 任务时自动阻止宿主机空闲休眠（默认开启，MGY_PREVENT_SLEEP=0 可关闭）", "Prevent host idle sleep only while Antigravity sessions are running (default: true, env: MGY_PREVENT_SLEEP=0 to disable)"))
-	langFlag := fs.String("lang", "", i18n.T("界面与终端语言 (zh/en/ja，默认自适应系统)", "Interface and terminal language (zh/en/ja, defaults to system locale)"))
+	langFlag := fs.String("lang", "", i18n.T4(
+		"界面与终端语言 (zh/zh-Hant/en/ja，默认自适应系统)",
+		"介面與終端機語言 (zh/zh-Hant/en/ja，預設自動偵測系統)",
+		"Interface and terminal language (zh/zh-Hant/en/ja, defaults to system locale)",
+		"表示およびターミナル言語 (zh/zh-Hant/en/ja、既定はシステムロケール自動検出)",
+	))
 	logFileFlag := fs.String("log-file", firstNonEmptyEnv("MULTIGRAVITY_LOG_FILE", "MGY_LOG_FILE"), i18n.T("将运行日志追加写入指定文件（自动按 10MB 轮转，适合后台服务模式）", "Append runtime logs to the specified file with automatic 10MB rotation (ideal for background service mode)"))
 
 	// Hub / Node cluster flags
@@ -727,23 +732,23 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 	if pushSummary == "" {
 		if hubCfg.Mode == modeNode {
-			pushSummary = i18n.T("转发至统一 Hub 推送", "Relayed via Multigravity Hub")
+			pushSummary = i18n.T4("转发至统一 Hub 推送", "轉發至統一 Hub 推播", "Relayed via Multigravity Hub", "統合 Hub 経由でプッシュ通知")
 		} else {
-			pushSummary = i18n.T("未配置 (支持 APNs / FCM)", "Not configured (Supports APNs / FCM)")
+			pushSummary = i18n.T4("未配置 (支持 APNs / FCM)", "未設定 (支援 APNs / FCM)", "Not configured (Supports APNs / FCM)", "未設定 (APNs / FCM 対応)")
 		}
 	}
 	if notifCfg.PushRedact {
-		pushSummary += i18n.T(" [隐私脱敏]", " [Redacted]")
+		pushSummary += i18n.T4(" [隐私脱敏]", " [隱私去識別化]", " [Redacted]", " [プライバシー保護]")
 	}
 
 	// 5. Web frontend handler
 	webHandler := web.Handler()
 
-	// Start Cockpit quota auto-refresher (every 10 minutes, with auto-launch self-healing & push alert)
-	var cockpitAlertFn func(title, body string)
+	// Start Cockpit quota auto-refresher (every 10 minutes, with auto-launch self-healing & per-device localized push alert)
+	var cockpitAlertFn func(port int, timedOut bool)
 	if notif != nil {
-		cockpitAlertFn = func(title, body string) {
-			_ = notif.NotifyCockpitAlert(title, body)
+		cockpitAlertFn = func(port int, timedOut bool) {
+			_ = notif.NotifyCockpitStatus(port, timedOut)
 		}
 	}
 
@@ -753,7 +758,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			slog.Info("[Cockpit] Note: EnsureCockpitAntigravityConfig", "err", err)
 		}
 
-		cockpit.StartQuotaAutoRefresher(watcherCtx, 10*time.Minute, cockpitAlertFn)
+		cockpit.StartQuotaAutoRefresherLocalized(watcherCtx, 10*time.Minute, cockpitAlertFn)
 	}
 
 	// Multi-bucket quota guardian: 5 buckets low-quota, official early bonus-reset, and rapid/idle anomaly alerts.
@@ -1578,8 +1583,80 @@ func runHelpCmd() {
   -ddns <域名/IP>         公网 DDNS 域名或固定 IP 地址
   -trust-lan=<true|false> 是否信任局域网免配对访问 (默认: false, 环境变量: MULTIGRAVITY_TRUST_LAN)
   -prevent-sleep=<bool>   仅在活跃任务期阻止宿主机空闲休眠 (默认: true, 环境变量: MGY_PREVENT_SLEEP)
-  -lang <zh|en|ja>        界面与终端语言 (默认: 自适应系统语言, 环境变量: MGY_LANG)
+  -lang <zh|zh-Hant|en|ja> 界面与终端语言 (默认: 自适应系统语言, 环境变量: MGY_LANG)
   -log-file <文件路径>    追加写入运行日志并自动按 10MB 轮转 (环境变量: MULTIGRAVITY_LOG_FILE)
+`, Version)
+	} else if i18n.IsZhHant() {
+		fmt.Printf(`Multigravity (mgy) %s - Antigravity 統一行動伴侶與遠端閘道
+
+用法:
+  mgy [子指令] [參數]
+
+常用子指令:
+  run (預設)        啟動閘道服務 (區域網路直連 + Cloudflare 專屬 HTTPS 通道)
+  hub               以統一 Hub 模式啟動或管理多機叢集 (支援 scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
+  node              以區域網路節點模式啟動 mgy 並接入 Hub (支援 -hub/-code/-secret/-name)
+  pair              向執行中的閘道申請配對 QR Code / 連結 (支援 -copy / -uri / -hub 6 位 Hub 接入碼)
+  cockpit           互動式設定 Cockpit 報表服務與安全 Token (支援 status/token/restart)
+  cloudflare (cf)   互動式設定 Cloudflare 專屬穿透通道與網域 (支援 status/reset/enable)
+  lan               互動式設定區域網路安全配對原則 (支援 status/trust/pair)
+  list              檢視所有已配對授權的行動裝置 (支援線上與離線檢視)
+  clear [all|id]    清除已配對的裝置授權 (支援: mgy clear all 或 mgy clear <device-id>)
+  service           安裝與管理開機自動接管背景服務 (install/uninstall/start/stop/restart/status/logs)
+  update            檢查並一鍵更新 mgy 閘道至最新正式版 (支援 -check/-force/-version)
+  version           檢視目前版本資訊
+  help              顯示說明資訊
+
+閘道執行參數 (用於 mgy 或 mgy run):
+  -port <連接埠>           HTTP/WebSocket 監聽連接埠 (預設: 58900, 環境變數: MULTIGRAVITY_PORT)
+  -host <主機/IP>          監聽位址 (預設: "" 全網卡 IPv4 監聽，配合 -ipv6 啟用雙堆疊；設為 127.0.0.1 僅限本機)
+  -ipv6                    啟用 IPv4/IPv6 雙堆疊監聽，供 IPv6 反代/DDNS/Tailscale 直連 (預設: false, 環境變數: MULTIGRAVITY_ENABLE_IPV6=1)
+  -tls-cert <憑證路徑>     可選原生 HTTPS 憑證檔案 PEM (與 -tls-key 配合啟用獨立 HTTPS 連接埠, 環境變數: MGY_TLS_CERT)
+  -tls-key <私鑰路徑>      可選原生 HTTPS 私鑰檔案 PEM (支援 ACME 憑證自動熱重新載入, 環境變數: MGY_TLS_KEY)
+  -tls-port <連接埠>       原生 HTTPS 獨立監聽連接埠 (預設: 58943, 環境變數: MGY_TLS_PORT)
+  -qr=<true|false>         啟動時是否列印配對 QR Code (預設: true)
+  -poll <秒數>             Antigravity 實例輪詢間隔 (預設: 5 秒)
+  -ddns <網域/IP>          公網 DDNS 網域或固定 IP 位址
+  -trust-lan=<true|false>  是否信任區域網路免配對存取 (預設: false, 環境變數: MULTIGRAVITY_TRUST_LAN)
+  -prevent-sleep=<bool>    僅在活躍任務期間防止主機閒置休眠 (預設: true, 環境變數: MGY_PREVENT_SLEEP)
+  -lang <zh|zh-Hant|en|ja> 介面與終端機語言 (預設: 自動偵測系統語言, 環境變數: MGY_LANG)
+  -log-file <檔案路徑>     附加寫入執行日誌並自動按 10MB 輪替 (環境變數: MULTIGRAVITY_LOG_FILE)
+`, Version)
+	} else if i18n.IsJa() {
+		fmt.Printf(`Multigravity (mgy) %s - Antigravity 統合モバイルゲートウェイ
+
+使い方:
+  mgy [サブコマンド] [オプション]
+
+主なサブコマンド:
+  run (既定)        ゲートウェイを起動 (LAN 直結 + Cloudflare 専用 HTTPS トンネル)
+  hub               統合 Hub モードでマルチホストを管理 (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
+  node              LAN ノードとして起動し Hub に接続 (-hub/-code/-secret/-name)
+  pair              ペアリング QR コード/リンクまたは 6 桁 Hub 確認コードを発行 (-copy / -uri / -hub)
+  cockpit           Cockpit レポートサービスとトークンを設定 (status/token/restart)
+  cloudflare (cf)   Cloudflare トンネルとドメインを設定 (status/reset/enable)
+  lan               LAN ペアリングセキュリティポリシーを設定 (status/trust/pair)
+  list              ペアリング済みモバイル端末一覧を表示 (オンライン・オフライン対応)
+  clear [all|id]    ペアリング済み端末の認可を取り消し (mgy clear all / mgy clear <device-id>)
+  service           自動起動バックグラウンドサービスを管理 (install/uninstall/start/stop/restart/status/logs)
+  update            mgy ゲートウェイを最新リリースへ更新 (-check/-force/-version)
+  version           現在のバージョンを表示
+  help              このヘルプを表示
+
+起動オプション (mgy / mgy run):
+  -port <番号>             HTTP/WebSocket 待受ポート (既定: 58900, 環境変数: MULTIGRAVITY_PORT)
+  -host <ホスト/IP>        待受アドレス (既定: "" 全 IPv4 インターフェース、-ipv6 でデュアルスタック; 127.0.0.1 でローカル限定)
+  -ipv6                    IPv4/IPv6 デュアルスタック待受を有効化 (既定: false, 環境変数: MULTIGRAVITY_ENABLE_IPV6=1)
+  -tls-cert <証明書パス>   ネイティブ HTTPS PEM 証明書 (MGY_TLS_CERT)
+  -tls-key <秘密鍵パス>    ネイティブ HTTPS PEM 秘密鍵 (ACME 自動リロード対応, MGY_TLS_KEY)
+  -tls-port <番号>         ネイティブ HTTPS 専用ポート (既定: 58943, 環境変数: MGY_TLS_PORT)
+  -qr=<true|false>         起動時にペアリング QR コードを表示 (既定: true)
+  -poll <秒数>             Antigravity インスタンス監視間隔 (既定: 5秒)
+  -ddns <ドメイン/IP>      公開 DDNS ドメインまたは固定 IP
+  -trust-lan=<true|false>  LAN アクセスをペアリング不要で信頼 (既定: false, 環境変数: MULTIGRAVITY_TRUST_LAN)
+  -prevent-sleep=<bool>    タスク実行中のみホストのスリープを防止 (既定: true, 環境変数: MGY_PREVENT_SLEEP)
+  -lang <zh|zh-Hant|en|ja> 表示およびターミナル言語 (既定: システムロケール自動検出, 環境変数: MGY_LANG)
+  -log-file <ファイルパス> 実行ログを追記出力し 10MB ごとに自動ローテーション (環境変数: MULTIGRAVITY_LOG_FILE)
 `, Version)
 	} else {
 		fmt.Printf(`Multigravity (mgy) %s - Unified Mobile Gateway for Antigravity
@@ -1603,19 +1680,19 @@ Common Subcommands:
   help              Show this help message
 
 Gateway Startup Flags (for mgy or mgy run):
-  -port <number>          HTTP/WebSocket listening port (default: 58900, env: MULTIGRAVITY_PORT)
-  -host <host/IP>         Listening address (default: "" binds all IPv4 interfaces, or dual-stack with -ipv6; 127.0.0.1 for local only)
-  -ipv6                   Enable IPv4/IPv6 dual-stack listening for IPv6 proxy/DDNS/Tailscale direct access (default: false, env: MULTIGRAVITY_ENABLE_IPV6=1)
-  -tls-cert <cert-path>   Optional native HTTPS PEM cert file (pair with -tls-key for dedicated HTTPS port, env: MGY_TLS_CERT)
-  -tls-key <key-path>     Optional native HTTPS PEM private key file (supports ACME auto-reload, env: MGY_TLS_KEY)
-  -tls-port <number>      Dedicated native HTTPS listening port (default: 58943, env: MGY_TLS_PORT)
-  -qr=<true|false>        Print pairing QR code on startup (default: true)
-  -poll <seconds>         Antigravity instance health check polling interval (default: 5s)
-  -ddns <domain/IP>       Public DDNS domain or fixed IP address
-  -trust-lan=<true|false> Trust LAN access without pairing code (default: false, env: MULTIGRAVITY_TRUST_LAN)
-  -prevent-sleep=<bool>   Prevent host idle sleep only while tasks run (default: true, env: MGY_PREVENT_SLEEP)
-  -lang <zh|en|ja>        Interface and terminal language (default: auto-detect system locale, env: MGY_LANG)
-  -log-file <file-path>   Append runtime logs with automatic 10MB rotation (env: MULTIGRAVITY_LOG_FILE)
+  -port <number>           HTTP/WebSocket listening port (default: 58900, env: MULTIGRAVITY_PORT)
+  -host <host/IP>          Listening address (default: "" binds all IPv4 interfaces, or dual-stack with -ipv6; 127.0.0.1 for local only)
+  -ipv6                    Enable IPv4/IPv6 dual-stack listening for IPv6 proxy/DDNS/Tailscale direct access (default: false, env: MULTIGRAVITY_ENABLE_IPV6=1)
+  -tls-cert <cert-path>    Optional native HTTPS PEM cert file (pair with -tls-key for dedicated HTTPS port, env: MGY_TLS_CERT)
+  -tls-key <key-path>      Optional native HTTPS PEM private key file (supports ACME auto-reload, env: MGY_TLS_KEY)
+  -tls-port <number>       Dedicated native HTTPS listening port (default: 58943, env: MGY_TLS_PORT)
+  -qr=<true|false>         Print pairing QR code on startup (default: true)
+  -poll <seconds>          Antigravity instance health check polling interval (default: 5s)
+  -ddns <domain/IP>        Public DDNS domain or fixed IP address
+  -trust-lan=<true|false>  Trust LAN access without pairing code (default: false, env: MULTIGRAVITY_TRUST_LAN)
+  -prevent-sleep=<bool>    Prevent host idle sleep only while tasks run (default: true, env: MGY_PREVENT_SLEEP)
+  -lang <zh|zh-Hant|en|ja> Interface and terminal language (default: auto-detect system locale, env: MGY_LANG)
+  -log-file <file-path>    Append runtime logs with automatic 10MB rotation (env: MULTIGRAVITY_LOG_FILE)
 `, Version)
 	}
 }
@@ -1684,9 +1761,11 @@ func runPairCmd(args []string) {
 		} else {
 			fmt.Println()
 			fmt.Println("  ==================================================================")
-			fmt.Print(i18n.Sprintf(
+			fmt.Print(i18n.Sprintf4(
 				"    🔐 Hub 局域网接入确认码 (%s)\n    确认码:  %s   (%d 秒内有效，限试 3 次)\n    在 Hub 端运行:  mgy hub pair %s -code %s\n",
+				"    🔐 Hub 區域網路連線確認碼 (%s)\n    確認碼:  %s   (%d 秒內有效，限試 3 次)\n    在 Hub 端執行:  mgy hub pair %s -code %s\n",
 				"    🔐 LAN Hub Confirmation Code (%s)\n    Code:  %s   (Valid %ds, max 3 tries)\n    Run on Hub:  mgy hub pair %s -code %s\n",
+				"    🔐 LAN Hub 確認コード (%s)\n    コード:  %s   (%d 秒間有効・最大 3 回)\n    Hub 側で実行:  mgy hub pair %s -code %s\n",
 				codeResp.NodeName, codeResp.FormattedCode, codeResp.ExpiresIn, target, codeResp.Code,
 			))
 			fmt.Println("  ==================================================================")
@@ -1694,9 +1773,19 @@ func runPairCmd(args []string) {
 		}
 		if shouldCopy {
 			if err := copyTextToClipboard(codeResp.Code); err != nil {
-				fmt.Fprintf(os.Stderr, i18n.T("  ⚠️  未能写入剪贴板: %v\n", "  ⚠️  Could not copy to clipboard: %v\n"), err)
+				fmt.Fprintf(os.Stderr, i18n.T4(
+					"  ⚠️  未能写入剪贴板: %v\n",
+					"  ⚠️  無法寫入剪貼簿: %v\n",
+					"  ⚠️  Could not copy to clipboard: %v\n",
+					"  ⚠️  クリップボードにコピーできませんでした: %v\n",
+				), err)
 			} else {
-				fmt.Fprint(os.Stdout, i18n.T("  ✅ Hub 确认码已复制到剪贴板。\n\n", "  ✅ Hub confirmation code copied to clipboard.\n\n"))
+				fmt.Fprint(os.Stdout, i18n.T4(
+					"  ✅ Hub 确认码已复制到剪贴板。\n\n",
+					"  ✅ Hub 確認碼已複製到剪貼簿。\n\n",
+					"  ✅ Hub confirmation code copied to clipboard.\n\n",
+					"  ✅ Hub 確認コードをクリップボードにコピーしました。\n\n",
+				))
 			}
 		}
 		return
@@ -1770,15 +1859,19 @@ func outputPairingSession(
 		statusWriter = errOut
 	}
 	if err := copyFn(uri); err != nil {
-		fmt.Fprintf(errOut, i18n.T(
+		fmt.Fprintf(errOut, i18n.T4(
 			"  ⚠️  未能写入剪贴板: %v（请手动复制上方配对 URI）\n\n",
+			"  ⚠️  無法寫入剪貼簿: %v（請手動複製上方配對 URI）\n\n",
 			"  ⚠️  Could not copy to clipboard: %v (please copy the Pairing URI manually)\n\n",
+			"  ⚠️  クリップボードにコピーできませんでした: %v（上のペアリング URI を手動でコピーしてください）\n\n",
 		), err)
 		return
 	}
-	fmt.Fprint(statusWriter, i18n.T(
+	fmt.Fprint(statusWriter, i18n.T4(
 		"  ✅ 配对链接已复制到剪贴板（5分钟内有效，一次性使用）\n\n",
+		"  ✅ 配對連結已複製到剪貼簿（5 分鐘內有效，一次性使用）\n\n",
 		"  ✅ Pairing URI copied to clipboard (valid for 5 mins, single-use)\n\n",
+		"  ✅ ペアリング URI をクリップボードにコピーしました（5分間有効・1回限り）\n\n",
 	))
 }
 
@@ -2601,7 +2694,7 @@ func buildRouterWithOptions(
 
 		// Embedded web files for mobile PWA
 		if path == "/style.css" || strings.HasPrefix(path, "/js/") || path == "/mermaid.min.js" ||
-			path == "/manifest.json" || path == "/manifest-en.json" || path == "/manifest-ja.json" || path == "/sw.js" || path == "/favicon.ico" || strings.HasPrefix(path, "/icons/") {
+			path == "/manifest.json" || path == "/manifest-en.json" || path == "/manifest-ja.json" || path == "/manifest-zh-hant.json" || path == "/sw.js" || path == "/favicon.ico" || strings.HasPrefix(path, "/icons/") {
 			webHandler.ServeHTTP(w, r)
 			return
 		}

@@ -178,8 +178,14 @@ func TestGetNativeLocale_PreservesNonZhJaEnWhileUIFallsBackToEn(t *testing.T) {
 	t.Setenv("MGY_LANG", "")
 	t.Setenv("LANG", "zh_TW.UTF-8")
 	Init("")
-	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangZh || gotNative != "zh-TW" {
-		t.Fatalf("LANG=zh_TW.UTF-8: ui=%q native=%q, want zh / zh-TW", gotUI, gotNative)
+	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangZhHant || gotNative != "zh-TW" {
+		t.Fatalf("LANG=zh_TW.UTF-8: ui=%q native=%q, want zh-Hant / zh-TW", gotUI, gotNative)
+	}
+
+	t.Setenv("LANG", "zh_HK.UTF-8")
+	Init("")
+	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangZhHant || gotNative != "zh-HK" {
+		t.Fatalf("LANG=zh_HK.UTF-8: ui=%q native=%q, want zh-Hant / zh-HK", gotUI, gotNative)
 	}
 
 	t.Setenv("LANG", "ja_JP.UTF-8")
@@ -208,6 +214,80 @@ func TestGetNativeLocale_PreservesNonZhJaEnWhileUIFallsBackToEn(t *testing.T) {
 	} {
 		if got := CleanLocaleTag(tc.in); got != tc.want {
 			t.Errorf("CleanLocaleTag(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestTraditionalChineseWireContract(t *testing.T) {
+	t.Cleanup(func() { SetLang(LangEn) })
+
+	zhHantCases := []string{
+		"zh-Hant", "zh-hant", "zh_Hant", "zh-Hant-TW", "zh_Hant_TW.UTF-8",
+		"zh-Hant-HK", "zh-Hant-MO", "zh-TW", "zh-tw", "zh_tw", "zh_TW.UTF-8",
+		"zh-HK", "zh-hk", "zh_hk", "zh_HK.UTF-8", "zh-MO", "zh-mo", "zh_mo",
+		"hant", "Hant", "traditional", "Traditional", "zh-traditional", "cht", "zh-cht",
+	}
+	for _, raw := range zhHantCases {
+		if got := NormalizeLang(raw); got != LangZhHant {
+			t.Errorf("NormalizeLang(%q) = %q, want %q", raw, got, LangZhHant)
+		}
+		if got := ResolveLang(raw); got != LangZhHant {
+			t.Errorf("ResolveLang(%q) = %q, want %q", raw, got, LangZhHant)
+		}
+	}
+
+	zhHansCases := []string{
+		"zh", "zh-Hans", "zh-hans", "zh-Hans-CN", "zh-Hans-HK", "zh-CN", "zh_CN.UTF-8",
+		"zh-SG", "zh_SG", "hans", "cn", "chinese", "simplified", "chs",
+	}
+	for _, raw := range zhHansCases {
+		if got := NormalizeLang(raw); got != LangZh {
+			t.Errorf("NormalizeLang(%q) = %q, want %q", raw, got, LangZh)
+		}
+	}
+
+	// Bare "tw" (ISO 639-1 Twi) must NOT match Traditional Chinese.
+	if got := NormalizeLang("tw"); got != "" {
+		t.Errorf("NormalizeLang(\"tw\") = %q, want empty", got)
+	}
+	if got := ResolveLang("tw"); got != LangEn {
+		t.Errorf("ResolveLang(\"tw\") = %q, want %q", got, LangEn)
+	}
+
+	SetLang(LangZhHant)
+	if !IsZhHant() || IsZh() || IsEn() || IsJa() {
+		t.Fatalf("expected IsZhHant only, got lang=%q", GetLang())
+	}
+	if got := T4("设置", "設定", "Settings", "設定"); got != "設定" {
+		t.Fatalf("T4(zh-Hant) = %q, want 設定", got)
+	}
+	if got := Sprintf4("端口 %d", "連接埠 %d", "Port %d", "ポート %d", 58900); got != "連接埠 58900" {
+		t.Fatalf("Sprintf4(zh-Hant) = %q, want 連接埠 58900", got)
+	}
+	// Missing zh-Hant string falls back to English, never Simplified Chinese.
+	if got := T4For("zh-TW", "简体", "", "English", "日本語"); got != "English" {
+		t.Fatalf("T4For(zh-TW) empty zhHant = %q, want English", got)
+	}
+
+	// Windows LANGID mapping distinguishes zh-Hant (TW/HK/MO/Hant neutral) from zh-Hans (CN/SG).
+	winCases := []struct {
+		id   uint16
+		want string
+	}{
+		{0x0404, LangZhHant}, // zh-TW
+		{0x0C04, LangZhHant}, // zh-HK
+		{0x1404, LangZhHant}, // zh-MO
+		{0x7C04, LangZhHant}, // zh-Hant neutral
+		{0x0804, LangZh},     // zh-CN
+		{0x1004, LangZh},     // zh-SG
+		{0x0004, LangZh},     // zh-Hans neutral
+		{0x0411, LangJa},     // ja-JP
+		{0x0409, LangEn},     // en-US
+		{0x040C, LangEn},     // fr-FR
+	}
+	for _, tc := range winCases {
+		if got := windowsLangIDToLang(tc.id); got != tc.want {
+			t.Errorf("windowsLangIDToLang(0x%04X) = %q, want %q", tc.id, got, tc.want)
 		}
 	}
 }

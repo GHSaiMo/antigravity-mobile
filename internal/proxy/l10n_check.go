@@ -17,8 +17,8 @@ func localizeMainJSChecked(data []byte) []byte {
 func localizeMainJSCheckedForLang(data []byte, lang string) []byte {
 	norm := i18n.NormalizeLang(lang)
 	out := LocalizeMainJSForLang(data, norm)
-	if norm == i18n.LangZh && len(data) > 0 && bytes.Equal(out, data) {
-		slog.Warn(fmt.Sprintf("[L10n] WARNING: no localization rule matched main.js (%d bytes); upstream IDE bundle may have changed and l10n rules need regeneration", len(data)))
+	if (norm == i18n.LangZh || norm == i18n.LangZhHant) && len(data) > 0 && bytes.Equal(out, data) {
+		slog.Warn(fmt.Sprintf("[L10n] WARNING: no localization rule matched main.js (%d bytes, lang=%s); upstream IDE bundle may have changed and l10n rules need regeneration", len(data), norm))
 	}
 	return out
 }
