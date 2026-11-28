@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/notifier"
 	"antigravity-mobile/internal/proxy"
@@ -1006,5 +1007,55 @@ func TestHub_AIAssistPrefsBroadcastAndWSAcceptLanguage(t *testing.T) {
 	mu.Unlock()
 	if wsal != "fr-FR,fr;q=0.9" {
 		t.Fatalf("WS bridge did not forward Accept-Language: got %q", wsal)
+	}
+}
+
+func TestNodePushRelaySender_FourLanguages(t *testing.T) {
+	var got NodeEventPayload
+	hubSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/hub/internal/event" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer hubSrv.Close()
+
+	agent, err := NewNodeAgent(NodeAgentOptions{
+		DataDir:          t.TempDir(),
+		NodeName:         "Node-TW",
+		HubURL:           hubSrv.URL,
+		HubSecret:        "test-hub-secret",
+		DisableDiscovery: true,
+	})
+	if err != nil {
+		t.Fatalf("NewNodeAgent: %v", err)
+	}
+
+	sender := &nodePushRelaySender{agent: agent}
+	err = sender.Send(context.Background(), notifier.PushPayload{
+		CascadeID: "cid-4lang",
+		Title:     "Task Complete",
+		Body:      "Done",
+		Localize: func(lang string) (string, string) {
+			return i18n.T4For(lang, "任务完成", "任務完成", "Task Complete", "タスク完了"),
+				i18n.T4For(lang, "请查看终端输出", "請檢視終端機輸出", "Check terminal output", "ターミナル出力を確認してください")
+		},
+	})
+	if err != nil {
+		t.Fatalf("nodePushRelaySender.Send failed: %v", err)
+	}
+
+	for _, wantLang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa} {
+		if _, ok := got.Localized[wantLang]; !ok {
+			t.Fatalf("missing language %q in relayed event Localized map: %+v", wantLang, got.Localized)
+		}
+	}
+	if pair := got.Localized[i18n.LangZhHant]; pair[0] != "任務完成" || pair[1] != "請檢視終端機輸出" {
+		t.Fatalf("unexpected zh-Hant localized relay payload: %+v", pair)
 	}
 }

@@ -37,6 +37,19 @@ func desktopPairingCopyFor(lang string) desktopPairingCopy {
 			errHttpPrefix: "配对失败 (HTTP ",
 			errExpired:    "配对失败，请检查配对码是否过期",
 		}
+	case i18n.LangZhHant:
+		return desktopPairingCopy{
+			htmlLang:      "zh-Hant",
+			pageTitle:     "Multigravity - 裝置配對",
+			heading:       "需要配對此裝置",
+			desc:          `閘道已開啟區域網路 / 公網存取驗證。請輸入配對碼或配對連結（<code>agy://pair?...&amp;code=...</code>）後繼續使用桌面工作台。`,
+			placeholder:   "配對碼 / 配對連結",
+			submit:        "配對並進入",
+			hint:          "配對碼可在執行閘道的電腦終端機檢視（QR Code 下方），或在已配對的手機用戶端中產生。",
+			errEmpty:      "請輸入有效的配對碼或配對連結",
+			errHttpPrefix: "配對失敗 (HTTP ",
+			errExpired:    "配對失敗，請檢查配對碼是否過期",
+		}
 	case i18n.LangJa:
 		return desktopPairingCopy{
 			htmlLang:      "ja",
@@ -84,7 +97,7 @@ func renderDesktopPairingHTML(lang string) string {
   @media (prefers-color-scheme: dark) { :root { --bg:#131313; --card:#1e1e20; --fg:#f5f5f7; --sub:#98989f; --line:#38383a; --err:#ff6961; } }
   * { box-sizing: border-box; }
   body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--bg); color:var(--fg);
-         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif; }
+         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","PingFang SC","Hiragino Sans","Microsoft JhengHei","Microsoft YaHei",sans-serif; }
   .card { width:min(440px,92vw); background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px; position:relative; }
   .lang-bar { display:flex; justify-content:flex-end; gap:8px; margin:-8px 0 12px; font-size:12px; }
   .lang-bar button { width:auto; margin:0; padding:3px 8px; font-size:12px; font-weight:500; border-radius:6px; background:transparent; color:var(--sub); border:1px solid transparent; cursor:pointer; }
@@ -106,6 +119,7 @@ func renderDesktopPairingHTML(lang string) string {
     <button type="button" data-lang="en">English</button>
     <button type="button" data-lang="ja">日本語</button>
     <button type="button" data-lang="zh">简体中文</button>
+    <button type="button" data-lang="zh-Hant">繁體中文</button>
   </div>
   <h1>%s</h1>
   <p>%s</p>

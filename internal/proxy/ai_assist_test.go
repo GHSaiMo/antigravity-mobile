@@ -795,6 +795,8 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 		wantName string
 	}{
 		{"zh-CN,zh;q=0.9", "zh-Hans", "Simplified Chinese"},
+		{"zh-TW,zh-Hant;q=0.9", "zh-Hant", "Traditional Chinese"},
+		{"zh-HK,zh;q=0.9", "zh-Hant", "Traditional Chinese"},
 		{"ja-JP,ja;q=0.9", "ja", "Japanese"},
 		{"en-US,en;q=0.9", "en", "English"},
 		{"fr-FR,fr;q=0.9,en;q=0.8", "fr-FR", "French"},
@@ -897,7 +899,7 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 	if cleanedFr != strings.Trim(frenchLong, "«»") {
 		t.Fatalf("expected 104-rune French title accepted with guillemets trimmed, got %q", cleanedFr)
 	}
-	if cleanTranslatedTitleOutput("無題のセッション") != "" || cleanTranslatedTitleOutput("Current Session") != "" {
+	if cleanTranslatedTitleOutput("無題のセッション") != "" || cleanTranslatedTitleOutput("Current Session") != "" || cleanTranslatedTitleOutput("未命名對話") != "" || cleanTranslatedTitleOutput("目前會話") != "" {
 		t.Fatal("expected localized untitled placeholders rejected by cleanTranslatedTitleOutput")
 	}
 

@@ -49,6 +49,15 @@ func TestPushDeviceStore_LanguagePersistence(t *testing.T) {
 		t.Fatalf("expected reloaded Lang=ja, got %+v", targets)
 	}
 
+	// Traditional Chinese locale tags (zh-TW / zh-HK / zh-Hant) must persist as canonical "zh-Hant".
+	if err := reloaded.UpdateLanguage("dev-ja", "zh-TW"); err != nil {
+		t.Fatalf("UpdateLanguage(zh-TW): %v", err)
+	}
+	targets = reloaded.ListAlertTargets()
+	if len(targets) != 1 || targets[0].Lang != i18n.LangZhHant {
+		t.Fatalf("expected zh-TW to persist as Lang=zh-Hant, got %+v", targets)
+	}
+
 	// Unsupported explicit locale (e.g. ko-KR) must persist as "en" (never remain empty / leak zh).
 	if err := reloaded.UpdateLanguage("dev-ja", "ko-KR"); err != nil {
 		t.Fatalf("UpdateLanguage(ko-KR): %v", err)
@@ -84,11 +93,14 @@ func TestAPNsPerDeviceLanguageRouting(t *testing.T) {
 
 	store, _ := NewPushDeviceStore("")
 	tokJa := sampleHexToken("11aa")
+	tokZhHant := sampleHexToken("11bb")
 	tokEn := sampleHexToken("22bb")
 	tokLegacy := sampleHexToken("33cc")
 
 	_ = store.UpsertAlertToken("dev-ja", "ios", tokJa, "production", nil, nil)
 	_ = store.UpdateLanguage("dev-ja", "ja")
+	_ = store.UpsertAlertToken("dev-zh-hant", "ios", tokZhHant, "production", nil, nil)
+	_ = store.UpdateLanguage("dev-zh-hant", "zh-Hant-TW")
 	_ = store.UpsertAlertToken("dev-en", "ios", tokEn, "production", nil, nil)
 	_ = store.UpdateLanguage("dev-en", "en-US")
 	_ = store.UpsertAlertToken("dev-legacy", "ios", tokLegacy, "production", nil, nil)
@@ -107,11 +119,14 @@ func TestAPNsPerDeviceLanguageRouting(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(byToken) != 3 {
-		t.Fatalf("expected 3 device alerts, got %d", len(byToken))
+	if len(byToken) != 4 {
+		t.Fatalf("expected 4 device alerts, got %d", len(byToken))
 	}
 	if !strings.Contains(byToken[tokJa].Title, "コマンド実行の確認") || !strings.Contains(byToken[tokJa].Body, "Agent がコマンド実行を要求") {
 		t.Errorf("expected Japanese APNs alert for ja device, got title=%q body=%q", byToken[tokJa].Title, byToken[tokJa].Body)
+	}
+	if !strings.Contains(byToken[tokZhHant].Title, "確認執行終端機指令") || !strings.Contains(byToken[tokZhHant].Body, "Agent 申請執行指令") {
+		t.Errorf("expected Traditional Chinese APNs alert for zh-Hant device, got title=%q body=%q", byToken[tokZhHant].Title, byToken[tokZhHant].Body)
 	}
 	if hasHanRune(byToken[tokEn].Title) || hasHanRune(byToken[tokEn].Body) || !strings.Contains(byToken[tokEn].Title, "Confirm Terminal Command") {
 		t.Errorf("expected English APNs alert with zero Han chars for en device, got title=%q body=%q", byToken[tokEn].Title, byToken[tokEn].Body)
@@ -180,11 +195,12 @@ func TestLiveActivityBuildContentStateAndEndLocalization(t *testing.T) {
 	now := time.Date(2026, 11, 25, 1, 0, 0, 0, time.UTC)
 
 	cases := []struct {
-		name    string
-		details *proxy.TrajectoryDetails
-		wantEn  string
-		wantJa  string
-		wantZh  string
+		name       string
+		details    *proxy.TrajectoryDetails
+		wantEn     string
+		wantJa     string
+		wantZh     string
+		wantZhHant string
 	}{
 		{
 			name: "pending_approval_no_target",
@@ -194,9 +210,10 @@ func TestLiveActivityBuildContentStateAndEndLocalization(t *testing.T) {
 				Status:             "CASCADE_RUN_STATUS_RUNNING",
 				PendingInteraction: &proxy.PendingInteraction{Type: "permission", StepIndex: 1},
 			},
-			wantEn: "Waiting for approval",
-			wantJa: "承認待ちです",
-			wantZh: "等待用户审批操作",
+			wantEn:     "Waiting for approval",
+			wantJa:     "承認待ちです",
+			wantZh:     "等待用户审批操作",
+			wantZhHant: "等待使用者審批操作",
 		},
 		{
 			name: "pending_approval_with_target",
@@ -206,9 +223,10 @@ func TestLiveActivityBuildContentStateAndEndLocalization(t *testing.T) {
 				Status:             "CASCADE_RUN_STATUS_RUNNING",
 				PendingInteraction: &proxy.PendingInteraction{Type: "run_command", Target: "go test", StepIndex: 2},
 			},
-			wantEn: "Approval: go test",
-			wantJa: "承認待ち: go test",
-			wantZh: "待审批: go test",
+			wantEn:     "Approval: go test",
+			wantJa:     "承認待ち: go test",
+			wantZh:     "待审批: go test",
+			wantZhHant: "待審批: go test",
 		},
 		{
 			name: "can_proceed",
@@ -219,9 +237,10 @@ func TestLiveActivityBuildContentStateAndEndLocalization(t *testing.T) {
 				CanProceed: true,
 				TotalSteps: 3,
 			},
-			wantEn: "Plan ready — tap Proceed",
-			wantJa: "計画を確認して Proceed",
-			wantZh: "方案待确认，可点击 Proceed",
+			wantEn:     "Plan ready — tap Proceed",
+			wantJa:     "計画を確認して Proceed",
+			wantZh:     "方案待确认，可点击 Proceed",
+			wantZhHant: "方案待確認，可點擊 Proceed",
 		},
 		{
 			name: "running_step_n",
@@ -231,9 +250,10 @@ func TestLiveActivityBuildContentStateAndEndLocalization(t *testing.T) {
 				Status:     "CASCADE_RUN_STATUS_RUNNING",
 				TotalSteps: 7,
 			},
-			wantEn: "Running step 7...",
-			wantJa: "ステップ 7 を実行中...",
-			wantZh: "正在执行第 7 步...",
+			wantEn:     "Running step 7...",
+			wantJa:     "ステップ 7 を実行中...",
+			wantZh:     "正在执行第 7 步...",
+			wantZhHant: "正在執行第 7 步...",
 		},
 		{
 			name: "working_fallback",
@@ -242,9 +262,10 @@ func TestLiveActivityBuildContentStateAndEndLocalization(t *testing.T) {
 				Title:     "Session",
 				Status:    "CASCADE_RUN_STATUS_RUNNING",
 			},
-			wantEn: "Agent is working...",
-			wantJa: "Agent が実行中...",
-			wantZh: "Agent 正在执行...",
+			wantEn:     "Agent is working...",
+			wantJa:     "Agent が実行中...",
+			wantZh:     "Agent 正在执行...",
+			wantZhHant: "Agent 正在執行...",
 		},
 		{
 			name: "unnamed_background_task",
@@ -254,9 +275,10 @@ func TestLiveActivityBuildContentStateAndEndLocalization(t *testing.T) {
 				Status:       "CASCADE_RUN_STATUS_RUNNING",
 				RunningTasks: []proxy.RunningTaskItem{{ID: "t1"}},
 			},
-			wantEn: "Background Task",
-			wantJa: "バックグラウンドタスク",
-			wantZh: "后台任务",
+			wantEn:     "Background Task",
+			wantJa:     "バックグラウンドタスク",
+			wantZh:     "后台任务",
+			wantZhHant: "背景任務",
 		},
 	}
 
@@ -273,6 +295,10 @@ func TestLiveActivityBuildContentStateAndEndLocalization(t *testing.T) {
 			zhState := BuildContentStateForLang(tc.details, now, i18n.LangZh)
 			if zhState.LatestAction != tc.wantZh {
 				t.Errorf("ZH LatestAction = %q, want %q", zhState.LatestAction, tc.wantZh)
+			}
+			zhHantState := BuildContentStateForLang(tc.details, now, i18n.LangZhHant)
+			if zhHantState.LatestAction != tc.wantZhHant {
+				t.Errorf("ZH-HANT LatestAction = %q, want %q", zhHantState.LatestAction, tc.wantZhHant)
 			}
 		})
 	}
@@ -299,9 +325,12 @@ func TestLiveActivityBuildContentStateAndEndLocalization(t *testing.T) {
 
 	store, _ := NewPushDeviceStore("")
 	tokJa := sampleHexToken("7711")
+	tokZhHant := sampleHexToken("7722")
 	tokEn := sampleHexToken("8822")
 	_ = store.UpsertLiveActivityToken("dev-ja", "ios", "cid-la", tokJa, "production")
 	_ = store.UpdateLanguage("dev-ja", "ja")
+	_ = store.UpsertLiveActivityToken("dev-zh-hant", "ios", "cid-la", tokZhHant, "production")
+	_ = store.UpdateLanguage("dev-zh-hant", "zh-TW")
 	_ = store.UpsertLiveActivityToken("dev-en", "ios", "cid-la", tokEn, "production")
 	_ = store.UpdateLanguage("dev-en", "en")
 
@@ -319,21 +348,83 @@ func TestLiveActivityBuildContentStateAndEndLocalization(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	var sawJaUpdate, sawEnUpdate, sawJaEnd, sawEnEnd bool
+	var sawJaUpdate, sawZhHantUpdate, sawEnUpdate, sawJaEnd, sawZhHantEnd, sawEnEnd bool
 	for _, r := range reqs {
 		switch {
 		case r.Event == "update" && r.PushToken == tokJa:
 			sawJaUpdate = r.ContentState.LatestAction == "ステップ 4 を実行中..."
+		case r.Event == "update" && r.PushToken == tokZhHant:
+			sawZhHantUpdate = r.ContentState.LatestAction == "正在執行第 4 步..."
 		case r.Event == "update" && r.PushToken == tokEn:
 			sawEnUpdate = r.ContentState.LatestAction == "Running step 4..." && !hasHanRune(r.ContentState.LatestAction)
 		case r.Event == "end" && r.PushToken == tokJa:
 			sawJaEnd = r.ContentState.LatestAction == "タスク完了"
+		case r.Event == "end" && r.PushToken == tokZhHant:
+			sawZhHantEnd = r.ContentState.LatestAction == "任務已完成"
 		case r.Event == "end" && r.PushToken == tokEn:
 			sawEnEnd = r.ContentState.LatestAction == "Task completed" && !hasHanRune(r.ContentState.LatestAction)
 		}
 	}
-	if !sawJaUpdate || !sawEnUpdate || !sawJaEnd || !sawEnEnd {
-		t.Fatalf("expected localized Live Activity updates & ends, got jaUp=%v enUp=%v jaEnd=%v enEnd=%v reqs=%+v",
-			sawJaUpdate, sawEnUpdate, sawJaEnd, sawEnEnd, reqs)
+	if !sawJaUpdate || !sawZhHantUpdate || !sawEnUpdate || !sawJaEnd || !sawZhHantEnd || !sawEnEnd {
+		t.Fatalf("expected localized Live Activity updates & ends, got jaUp=%v zhHantUp=%v enUp=%v jaEnd=%v zhHantEnd=%v enEnd=%v reqs=%+v",
+			sawJaUpdate, sawZhHantUpdate, sawEnUpdate, sawJaEnd, sawZhHantEnd, sawEnEnd, reqs)
+	}
+}
+
+func TestNotifyCockpitStatus_FourLanguages(t *testing.T) {
+	prevLang := i18n.GetLang()
+	i18n.SetLang(i18n.LangZh)
+	defer i18n.SetLang(prevLang)
+
+	var (
+		mu      sync.Mutex
+		byToken = make(map[string]APNsRelayAlertRequest)
+	)
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req APNsRelayAlertRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		byToken[req.DeviceToken] = req
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(APNsRelayResponse{OK: true, Status: 200})
+	}))
+	defer relay.Close()
+
+	store, _ := NewPushDeviceStore("")
+	tokZh := sampleHexToken("aa01")
+	tokZhHant := sampleHexToken("aa02")
+	tokEn := sampleHexToken("aa03")
+	tokJa := sampleHexToken("aa04")
+	_ = store.UpsertAlertToken("d-zh", "ios", tokZh, "production", nil, nil)
+	_ = store.UpdateLanguage("d-zh", "zh-CN")
+	_ = store.UpsertAlertToken("d-zh-hant", "ios", tokZhHant, "production", nil, nil)
+	_ = store.UpdateLanguage("d-zh-hant", "zh-HK")
+	_ = store.UpsertAlertToken("d-en", "ios", tokEn, "production", nil, nil)
+	_ = store.UpdateLanguage("d-en", "fr-FR")
+	_ = store.UpsertAlertToken("d-ja", "ios", tokJa, "production", nil, nil)
+	_ = store.UpdateLanguage("d-ja", "ja-JP")
+
+	apns := NewAPNsRelayClient(relay.URL, store)
+	notif := NewNotifier(config.NotificationConfig{Enabled: false})
+	notif.AttachAPNsClient(apns, true)
+
+	if err := notif.NotifyCockpitStatus(18082, true); err != nil {
+		t.Fatalf("NotifyCockpitStatus failed: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !strings.Contains(byToken[tokZh].Title, "座舱助手响应超时") || !strings.Contains(byToken[tokZh].Body, "18082") {
+		t.Errorf("zh cockpit timeout mismatch: %+v", byToken[tokZh])
+	}
+	if !strings.Contains(byToken[tokZhHant].Title, "座艙助手回應逾時") || !strings.Contains(byToken[tokZhHant].Body, "帳號額度自動重新整理已暫停") {
+		t.Errorf("zh-Hant cockpit timeout mismatch: %+v", byToken[tokZhHant])
+	}
+	if hasHanRune(byToken[tokEn].Title) || hasHanRune(byToken[tokEn].Body) || !strings.Contains(byToken[tokEn].Title, "Timed Out") {
+		t.Errorf("en cockpit timeout leaked Han or wrong title: %+v", byToken[tokEn])
+	}
+	if !strings.Contains(byToken[tokJa].Title, "タイムアウト") || !strings.Contains(byToken[tokJa].Body, "18082") {
+		t.Errorf("ja cockpit timeout mismatch: %+v", byToken[tokJa])
 	}
 }

@@ -129,6 +129,43 @@ Node 启动参数 (mgy node):
 `)
 		return
 	}
+	if i18n.IsZhHant() {
+		fmt.Printf(`Multigravity Hub 多機聚合模式 (mgy hub / mgy node)
+
+用法:
+  mgy hub [參數]                            啟動統一 Hub 閘道（啟動時自動掃描區域網路 mgy 裝置）
+  mgy hub scan [-port N]                    主動掃描區域網路中執行中的普通 mgy 與節點裝置
+  mgy hub pair <名稱|IP|URL> [-code 6位碼]  向區域網路普通 mgy 發起二次配對碼連線（首次需輸入 6 位確認碼）
+  mgy hub status [-port N]                  檢視 Hub 叢集狀態、加入碼與所有已連線/待配對裝置
+  mgy hub nodes [-port N]                   同 status，列出已連線節點與區域網路發現的待配對裝置
+  mgy hub add <url> [-name 名稱]            手動新增靜態區域網路節點
+  mgy hub remove <id|名稱>                  從 Hub 移除指定節點
+  mgy hub filter <all|local|節點>           切換行動端顯示的節點檢視（立即同步重新整理）
+  mgy hub secret                            檢視叢集共享金鑰與免互動加入指令
+
+  被連線主機管理 (在普通 mgy 機器上執行):
+  mgy pair -hub [-port N]                   簽發 6 位區域網路 Hub 確認碼（適合背景/tmux 執行情境）
+  mgy hub links [-port N]                   檢視已授權連線至本機的 Hub 清單
+  mgy hub unlink <hub_id|名稱> [-port N]    撤銷指定 Hub 對本機的連線授權
+
+  mgy node [參數]                           以純子節點模式啟動 mgy 並連線至 Hub（預設關閉自身公網通道與 QR Code）
+
+Hub 啟動參數 (mgy hub):
+  -headless                 無頭模式（不要求本機執行 Antigravity，適合 NAS / 常駐主機）
+  -name <名稱>              Hub 顯示名稱（預設取本機主機名稱）
+  -secret <金鑰>            叢集共享金鑰（區域網路同金鑰 mgy node 自動免密加入，環境變數: MGY_HUB_SECRET）
+  -nodes <清單>             逗號分隔靜態節點清單，如 M1=http://192.168.50.12:58900,M2=http://192.168.50.13:58900
+  -discovery-port <連接埠>  區域網路 UDP 探索連接埠（預設: 58901）
+  -no-discovery             關閉區域網路 UDP 廣播探索（環境變數: MGY_DISABLE_DISCOVERY=1）
+
+Node 啟動參數 (mgy node):
+  -hub <URL>                Hub 區域網路位址，如 http://192.168.50.10:58900（同金鑰時可省略自動探索）
+  -code <加入碼>            Hub 啟動看板列印的 6 位加入碼
+  -secret <金鑰>            與 Hub 一致的叢集共享金鑰（環境變數: MGY_HUB_SECRET）
+  -name <名稱>              節點顯示名稱，對話與專案將自動標註為 [名稱]（預設取主機名稱）
+`)
+		return
+	}
 	fmt.Printf(`Multigravity Hub Multi-Host Aggregation (mgy hub / mgy node)
 
 Usage:

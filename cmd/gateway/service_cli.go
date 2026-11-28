@@ -43,8 +43,9 @@ func runServiceCmd(args []string) {
 	case "help", "-h", "--help":
 		runServiceHelp()
 	default:
-		fmt.Fprint(os.Stderr, i18n.Sprintf3(
+		fmt.Fprint(os.Stderr, i18n.Sprintf4(
 			"❌ 未知 service 子命令: %s\n\n",
+			"❌ 未知 service 子指令: %s\n\n",
 			"❌ Unknown service subcommand: %s\n\n",
 			"❌ 不明な service サブコマンド: %s\n\n",
 			args[0],
@@ -57,8 +58,9 @@ func runServiceCmd(args []string) {
 func newServiceManagerOrExit() service.Manager {
 	mgr, err := service.NewManager()
 	if err != nil {
-		fmt.Fprint(os.Stderr, i18n.Sprintf3(
+		fmt.Fprint(os.Stderr, i18n.Sprintf4(
 			"❌ 当前系统不支持原生后台服务管理: %v\n",
+			"❌ 目前系統不支援原生背景服務管理: %v\n",
 			"❌ Native background service management is unavailable on this OS: %v\n",
 			"❌ この OS ではネイティブバックグラウンドサービス管理を利用できません: %v\n",
 			err,
@@ -70,29 +72,33 @@ func newServiceManagerOrExit() service.Manager {
 
 func printServiceError(action string, err error) {
 	if errors.Is(err, service.ErrNotInstalled) {
-		fmt.Fprintln(os.Stderr, i18n.T3(
+		fmt.Fprintln(os.Stderr, i18n.T4(
 			"⚠️  尚未安装 Multigravity 后台自启服务。请先执行: mgy service install",
+			"⚠️  尚未安裝 Multigravity 背景自動啟動服務。請先執行: mgy service install",
 			"⚠️  Multigravity background service is not installed yet. Run: mgy service install",
 			"⚠️  Multigravity バックグラウンドサービスは未登録です。先に実行してください: mgy service install",
 		))
 		os.Exit(1)
 	}
 	if errors.Is(err, service.ErrElevationRequired) {
-		fmt.Fprintln(os.Stderr, i18n.T3(
+		fmt.Fprintln(os.Stderr, i18n.T4(
 			"❌ 权限不足：Windows 注册/管理开机自启任务需要「管理员权限」。",
+			"❌ 權限不足：Windows 註冊/管理開機自動啟動任務需要「管理員權限」。",
 			"❌ Administrator privileges required to register or manage the Windows startup task.",
 			"❌ 権限不足：Windows の自動起動タスクを登録・管理するには管理者権限が必要です。",
 		))
-		fmt.Fprintln(os.Stderr, i18n.T3(
+		fmt.Fprintln(os.Stderr, i18n.T4(
 			"💡 请右键「Windows 终端 / PowerShell」选择「以管理员身份运行」，或直接执行以下提权命令：",
+			"💡 請右鍵「Windows 終端機 / PowerShell」選擇「以系統管理員身分執行」，或直接執行以下提權指令：",
 			"💡 Open PowerShell as Administrator, or run this one-liner to elevate:",
 			"💡 管理者として PowerShell を開くか、以下のコマンドで昇格実行してください：",
 		))
 		fmt.Fprintf(os.Stderr, "   Start-Process powershell -Verb RunAs -ArgumentList \"-NoExit\",\"-Command\",\"mgy service %s\"\n", action)
 		os.Exit(1)
 	}
-	fmt.Fprint(os.Stderr, i18n.Sprintf3(
+	fmt.Fprint(os.Stderr, i18n.Sprintf4(
 		"❌ 执行 `mgy service %s` 失败: %v\n",
+		"❌ 執行 `mgy service %s` 失敗: %v\n",
 		"❌ Failed to run `mgy service %s`: %v\n",
 		"❌ `mgy service %s` の実行に失敗しました: %v\n",
 		action, err,
@@ -105,17 +111,17 @@ func runServiceInstall(args []string) {
 	fs.SetOutput(os.Stderr)
 	fs.Usage = runServiceHelp
 
-	modeFlag := fs.String("mode", "run", i18n.T("运行模式: run / hub / node", "Gateway mode: run / hub / node"))
-	portFlag := fs.Int("port", 0, i18n.T("固定监听端口（默认 0，启动时动态读取 ~/.multigravity/.env）", "Fixed listen port (default 0: read dynamically from ~/.multigravity/.env)"))
-	hostFlag := fs.String("host", "", i18n.T("固定监听地址（默认留空动态读取 .env）", "Fixed bind host (default empty: read dynamically from .env)"))
-	ipv6Flag := fs.Bool("ipv6", false, i18n.T("启用 IPv4/IPv6 双栈监听（默认留空由 .env MULTIGRAVITY_ENABLE_IPV6 决定）", "Enable IPv4/IPv6 dual-stack listening (default omitted: read dynamically from .env MULTIGRAVITY_ENABLE_IPV6)"))
-	headlessFlag := fs.Bool("headless", false, i18n.T("无头 Hub 模式（仅 -mode hub 时生效）", "Headless Hub mode (only for -mode hub)"))
-	nameFlag := fs.String("name", "", i18n.T("Hub 或 Node 显示名称", "Hub or Node display name"))
-	hubURLFlag := fs.String("hub", "", i18n.T("Node 模式目标 Hub 地址", "Target Hub URL for node mode"))
-	noDiscFlag := fs.Bool("no-discovery", false, i18n.T("关闭局域网 UDP 自动发现", "Disable LAN UDP auto-discovery"))
-	logonOnlyFlag := fs.Bool("logon-only", false, i18n.T("仅 Windows：改为登录后静默启动（Interactive + conhost --headless），而非开机前 S4U", "Windows only: run silently on user logon (Interactive + conhost --headless) instead of S4U boot trigger"))
-	noStartFlag := fs.Bool("no-start", false, i18n.T("仅注册开机自启，不立即启动服务", "Register auto-start without starting immediately"))
-	binaryFlag := fs.String("binary", "", i18n.T("自定义 mgy 可执行文件路径（默认自动识别当前二进制）", "Custom path to mgy binary (defaults to current executable)"))
+	modeFlag := fs.String("mode", "run", i18n.T4("运行模式: run / hub / node", "執行模式: run / hub / node", "Gateway mode: run / hub / node", "動作モード: run / hub / node"))
+	portFlag := fs.Int("port", 0, i18n.T4("固定监听端口（默认 0，启动时动态读取 ~/.multigravity/.env）", "固定監聽連接埠（預設 0，啟動時動態讀取 ~/.multigravity/.env）", "Fixed listen port (default 0: read dynamically from ~/.multigravity/.env)", "固定待受ポート（既定 0: 起動時に ~/.multigravity/.env から動的読込）"))
+	hostFlag := fs.String("host", "", i18n.T4("固定监听地址（默认留空动态读取 .env）", "固定監聽位址（預設留空動態讀取 .env）", "Fixed bind host (default empty: read dynamically from .env)", "固定バインドアドレス（既定空欄: .env から動的読込）"))
+	ipv6Flag := fs.Bool("ipv6", false, i18n.T4("启用 IPv4/IPv6 双栈监听（默认留空由 .env MULTIGRAVITY_ENABLE_IPV6 决定）", "啟用 IPv4/IPv6 雙堆疊監聽（預設留空由 .env MULTIGRAVITY_ENABLE_IPV6 決定）", "Enable IPv4/IPv6 dual-stack listening (default omitted: read dynamically from .env MULTIGRAVITY_ENABLE_IPV6)", "IPv4/IPv6 デュアルスタック待受を有効化（既定は .env の MULTIGRAVITY_ENABLE_IPV6 に従う）"))
+	headlessFlag := fs.Bool("headless", false, i18n.T4("无头 Hub 模式（仅 -mode hub 时生效）", "無頭 Hub 模式（僅 -mode hub 時生效）", "Headless Hub mode (only for -mode hub)", "ヘッドレス Hub モード（-mode hub 時のみ有効）"))
+	nameFlag := fs.String("name", "", i18n.T4("Hub 或 Node 显示名称", "Hub 或 Node 顯示名稱", "Hub or Node display name", "Hub または Node の表示名"))
+	hubURLFlag := fs.String("hub", "", i18n.T4("Node 模式目标 Hub 地址", "Node 模式目標 Hub 位址", "Target Hub URL for node mode", "Node モード接続先 Hub URL"))
+	noDiscFlag := fs.Bool("no-discovery", false, i18n.T4("关闭局域网 UDP 自动发现", "關閉區域網路 UDP 自動探索", "Disable LAN UDP auto-discovery", "LAN UDP 自動検出を無効化"))
+	logonOnlyFlag := fs.Bool("logon-only", false, i18n.T4("仅 Windows：改为登录后静默启动（Interactive + conhost --headless），而非开机前 S4U", "僅 Windows：改為登入後靜默啟動（Interactive + conhost --headless），而非開機前 S4U", "Windows only: run silently on user logon (Interactive + conhost --headless) instead of S4U boot trigger", "Windows 専用: ログオン時ヘッドレス起動（Interactive + conhost --headless）に切替"))
+	noStartFlag := fs.Bool("no-start", false, i18n.T4("仅注册开机自启，不立即启动服务", "僅註冊開機自動啟動，不立即啟動服務", "Register auto-start without starting immediately", "自動起動の登録のみ行い即時起動しない"))
+	binaryFlag := fs.String("binary", "", i18n.T4("自定义 mgy 可执行文件路径（默认自动识别当前二进制）", "自訂 mgy 執行檔路徑（預設自動識別目前執行檔）", "Custom path to mgy binary (defaults to current executable)", "カスタム mgy 実行ファイルパス（既定は現在のバイナリ）"))
 
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -126,8 +132,9 @@ func runServiceInstall(args []string) {
 
 	binPath, err := service.ResolveBinaryPath(*binaryFlag)
 	if err != nil {
-		fmt.Fprint(os.Stderr, i18n.Sprintf3(
+		fmt.Fprint(os.Stderr, i18n.Sprintf4(
 			"❌ 无法定位 mgy 可执行文件: %v\n",
+			"❌ 無法定位 mgy 執行檔: %v\n",
 			"❌ Failed to locate mgy binary: %v\n",
 			"❌ mgy 実行ファイルを特定できませんでした: %v\n",
 			err,
@@ -162,20 +169,21 @@ func runServiceInstall(args []string) {
 	}
 
 	fmt.Println()
-	fmt.Println(i18n.T3(
+	fmt.Println(i18n.T4(
 		"✅ Multigravity (mgy) 开机自动接管服务已安装就绪！",
+		"✅ Multigravity (mgy) 開機自動接管服務已安裝就緒！",
 		"✅ Multigravity (mgy) auto-start background service installed!",
 		"✅ Multigravity (mgy) の自動起動バックグラウンドサービスを登録しました！",
 	))
 	fmt.Println("--------------------------------------------------")
-	fmt.Printf("  %-14s %s\n", i18n.T3("托管引擎:", "Backend:", "バックエンド:"), res.Backend)
-	fmt.Printf("  %-14s %s\n", i18n.T3("服务名称:", "Service:", "サービス名:"), res.Name)
-	fmt.Printf("  %-14s %s\n", i18n.T3("配置位置:", "Config:", "設定先:"), res.ConfigPath)
-	fmt.Printf("  %-14s %s\n", i18n.T3("执行程序:", "Binary:", "バイナリ:"), res.BinaryPath)
-	fmt.Printf("  %-14s %s\n", i18n.T3("启动参数:", "Args:", "引数:"), strings.Join(res.Args, " "))
-	fmt.Printf("  %-14s %s\n", i18n.T3("日志文件:", "Log file:", "ログファイル:"), res.LogPath)
+	fmt.Printf("  %-14s %s\n", i18n.T4("托管引擎:", "託管引擎:", "Backend:", "バックエンド:"), res.Backend)
+	fmt.Printf("  %-14s %s\n", i18n.T4("服务名称:", "服務名稱:", "Service:", "サービス名:"), res.Name)
+	fmt.Printf("  %-14s %s\n", i18n.T4("配置位置:", "設定位置:", "Config:", "設定先:"), res.ConfigPath)
+	fmt.Printf("  %-14s %s\n", i18n.T4("执行程序:", "執行程式:", "Binary:", "バイナリ:"), res.BinaryPath)
+	fmt.Printf("  %-14s %s\n", i18n.T4("启动参数:", "啟動參數:", "Args:", "引数:"), strings.Join(res.Args, " "))
+	fmt.Printf("  %-14s %s\n", i18n.T4("日志文件:", "日誌檔案:", "Log file:", "ログファイル:"), res.LogPath)
 	if res.Note != "" {
-		fmt.Printf("  %-14s %s\n", i18n.T3("提示:", "Note:", "補足:"), res.Note)
+		fmt.Printf("  %-14s %s\n", i18n.T4("提示:", "提示:", "Note:", "補足:"), res.Note)
 	}
 	fmt.Println("--------------------------------------------------")
 
@@ -186,23 +194,26 @@ func runServiceInstall(args []string) {
 		}
 		healthy := waitForGatewayHealth(probePort, 3*time.Second)
 		if healthy {
-			fmt.Print(i18n.Sprintf3(
+			fmt.Print(i18n.Sprintf4(
 				"🚀 后台网关已启动并响应健康检查 (http://127.0.0.1:%d)\n",
+				"🚀 背景閘道已啟動並回應健康檢查 (http://127.0.0.1:%d)\n",
 				"🚀 Background gateway is running and healthy (http://127.0.0.1:%d)\n",
 				"🚀 バックグラウンドゲートウェイが起動し正常応答しています (http://127.0.0.1:%d)\n",
 				probePort,
 			))
 		} else {
-			fmt.Println(i18n.T3(
+			fmt.Println(i18n.T4(
 				"⏳ 已触发后台启动，可稍后运行 `mgy service status` 或 `mgy service logs` 查看状态。",
+				"⏳ 已觸發背景啟動，可稍後執行 `mgy service status` 或 `mgy service logs` 檢視狀態。",
 				"⏳ Background start triggered; run `mgy service status` or `mgy service logs` to inspect.",
 				"⏳ バックグラウンド起動を開始しました。`mgy service status` または `mgy service logs` で確認できます。",
 			))
 		}
 	}
 
-	fmt.Println(i18n.T3(
+	fmt.Println(i18n.T4(
 		"💡 常用管理: `mgy pair` 随时获取扫码配对码 · `mgy service status` 查状态 · `mgy service logs -f` 看日志 · `mgy service uninstall` 取消接管",
+		"💡 常用管理: `mgy pair` 隨時取得掃碼配對碼 · `mgy service status` 查狀態 · `mgy service logs -f` 看日誌 · `mgy service uninstall` 取消接管",
 		"💡 Quick tips: `mgy pair` to pair devices · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` to remove",
 		"💡 操作ヒント: `mgy pair` でペアリング · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` で解除",
 	))
@@ -223,15 +234,17 @@ func runServiceUninstall(args []string) {
 		printServiceError("uninstall", err)
 	}
 	if !removed {
-		fmt.Println(i18n.T3(
+		fmt.Println(i18n.T4(
 			"ℹ️  未检测到已安装的 Multigravity 后台自启服务，无需卸载。",
+			"ℹ️  未偵測到已安裝的 Multigravity 背景自動啟動服務，無需解除安裝。",
 			"ℹ️  Multigravity background service is not installed; nothing to remove.",
 			"ℹ️  Multigravity バックグラウンドサービスは登録されていません。",
 		))
 		return
 	}
-	fmt.Print(i18n.Sprintf3(
+	fmt.Print(i18n.Sprintf4(
 		"✅ 已停止并移除后台自启服务 (%s: %s)\n",
+		"✅ 已停止並移除背景自動啟動服務 (%s: %s)\n",
 		"✅ Stopped and removed background service (%s: %s)\n",
 		"✅ バックグラウンドサービスを停止・削除しました (%s: %s)\n",
 		mgr.BackendName(), mgr.ServiceName(),
@@ -262,11 +275,11 @@ func runServiceAction(action string, args []string) {
 
 	switch action {
 	case "start":
-		fmt.Println(i18n.T3("✅ 已启动 Multigravity 后台服务。", "✅ Started Multigravity background service.", "✅ Multigravity バックグラウンドサービスを起動しました。"))
+		fmt.Println(i18n.T4("✅ 已启动 Multigravity 后台服务。", "✅ 已啟動 Multigravity 背景服務。", "✅ Started Multigravity background service.", "✅ Multigravity バックグラウンドサービスを起動しました。"))
 	case "stop":
-		fmt.Println(i18n.T3("⏹️  已停止 Multigravity 后台服务。", "⏹️  Stopped Multigravity background service.", "⏹️  Multigravity バックグラウンドサービスを停止しました。"))
+		fmt.Println(i18n.T4("⏹️  已停止 Multigravity 后台服务。", "⏹️  已停止 Multigravity 背景服務。", "⏹️  Stopped Multigravity background service.", "⏹️  Multigravity バックグラウンドサービスを停止しました。"))
 	case "restart":
-		fmt.Println(i18n.T3("🔄 已重启 Multigravity 后台服务。", "🔄 Restarted Multigravity background service.", "🔄 Multigravity バックグラウンドサービスを再起動しました。"))
+		fmt.Println(i18n.T4("🔄 已重启 Multigravity 后台服务。", "🔄 已重新啟動 Multigravity 背景服務。", "🔄 Restarted Multigravity background service.", "🔄 Multigravity バックグラウンドサービスを再起動しました。"))
 	}
 }
 
@@ -278,7 +291,7 @@ func runServiceStatus(args []string) {
 	fs := flag.NewFlagSet("service status", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	fs.Usage = runServiceHelp
-	portFlag := fs.Int("port", defaultPort(), i18n.T("健康检查探测端口", "Port for local health probe"))
+	portFlag := fs.Int("port", defaultPort(), i18n.T4("健康检查探测端口", "健康檢查偵測連接埠", "Port for local health probe", "ヘルスチェック用ポート"))
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return
@@ -298,56 +311,59 @@ func runServiceStatus(args []string) {
 	healthy, liveVer := service.ProbeHealth(*portFlag)
 
 	fmt.Println()
-	fmt.Println(i18n.T3(
+	fmt.Println(i18n.T4(
 		"🛡️  Multigravity (mgy) 后台自启服务状态",
+		"🛡️  Multigravity (mgy) 背景自動啟動服務狀態",
 		"🛡️  Multigravity (mgy) Background Service Status",
 		"🛡️  Multigravity (mgy) バックグラウンドサービス状態",
 	))
 	fmt.Println("--------------------------------------------------")
-	fmt.Printf("  %-14s %s\n", i18n.T3("托管引擎:", "Backend:", "バックエンド:"), st.Backend)
-	fmt.Printf("  %-14s %s\n", i18n.T3("服务名称:", "Service:", "サービス名:"), st.Name)
+	fmt.Printf("  %-14s %s\n", i18n.T4("托管引擎:", "託管引擎:", "Backend:", "バックエンド:"), st.Backend)
+	fmt.Printf("  %-14s %s\n", i18n.T4("服务名称:", "服務名稱:", "Service:", "サービス名:"), st.Name)
 	if st.Installed {
-		fmt.Printf("  %-14s %s\n", i18n.T3("安装状态:", "Installed:", "登録状態:"), i18n.T3("✅ 已注册开机自启", "✅ Installed (auto-start enabled)", "✅ 登録済み（自動起動有効）"))
+		fmt.Printf("  %-14s %s\n", i18n.T4("安装状态:", "安裝狀態:", "Installed:", "登録状態:"), i18n.T4("✅ 已注册开机自启", "✅ 已註冊開機自動啟動", "✅ Installed (auto-start enabled)", "✅ 登録済み（自動起動有効）"))
 	} else {
-		fmt.Printf("  %-14s %s\n", i18n.T3("安装状态:", "Installed:", "登録状態:"), i18n.T3("⚪ 未安装", "⚪ Not installed", "⚪ 未登録"))
+		fmt.Printf("  %-14s %s\n", i18n.T4("安装状态:", "安裝狀態:", "Installed:", "登録状態:"), i18n.T4("⚪ 未安装", "⚪ 未安裝", "⚪ Not installed", "⚪ 未登録"))
 	}
 	if st.Running {
 		pidText := ""
 		if st.PID > 0 {
 			pidText = fmt.Sprintf(" (PID %d)", st.PID)
 		}
-		fmt.Printf("  %-14s %s%s\n", i18n.T3("运行状态:", "Running:", "稼働状態:"), i18n.T3("🟢 运行中", "🟢 Running", "🟢 実行中"), pidText)
+		fmt.Printf("  %-14s %s%s\n", i18n.T4("运行状态:", "執行狀態:", "Running:", "稼働状態:"), i18n.T4("🟢 运行中", "🟢 執行中", "🟢 Running", "🟢 実行中"), pidText)
 	} else {
-		fmt.Printf("  %-14s %s (%s)\n", i18n.T3("运行状态:", "Running:", "稼働状態:"), i18n.T3("🔴 未运行", "🔴 Stopped", "🔴 停止中"), st.State)
+		fmt.Printf("  %-14s %s (%s)\n", i18n.T4("运行状态:", "執行狀態:", "Running:", "稼働状態:"), i18n.T4("🔴 未运行", "🔴 未執行", "🔴 Stopped", "🔴 停止中"), st.State)
 	}
 	if healthy {
 		verText := ""
 		if liveVer != "" {
 			verText = " v" + strings.TrimPrefix(liveVer, "v")
 		}
-		fmt.Printf("  %-14s %s (127.0.0.1:%d%s)\n", i18n.T3("网关探活:", "Gateway:", "ゲートウェイ:"), i18n.T3("🟢 在线", "🟢 Healthy", "🟢 正常"), *portFlag, verText)
+		fmt.Printf("  %-14s %s (127.0.0.1:%d%s)\n", i18n.T4("网关探活:", "閘道探活:", "Gateway:", "ゲートウェイ:"), i18n.T4("🟢 在线", "🟢 線上", "🟢 Healthy", "🟢 正常"), *portFlag, verText)
 	} else {
-		fmt.Printf("  %-14s %s (127.0.0.1:%d)\n", i18n.T3("网关探活:", "Gateway:", "ゲートウェイ:"), i18n.T3("⚪ 未响应", "⚪ Unreachable", "⚪ 未応答"), *portFlag)
+		fmt.Printf("  %-14s %s (127.0.0.1:%d)\n", i18n.T4("网关探活:", "閘道探活:", "Gateway:", "ゲートウェイ:"), i18n.T4("⚪ 未响应", "⚪ 未回應", "⚪ Unreachable", "⚪ 未応答"), *portFlag)
 	}
 	if st.Detail != "" {
-		fmt.Printf("  %-14s %s\n", i18n.T3("策略详情:", "Policy:", "設定詳細:"), st.Detail)
+		fmt.Printf("  %-14s %s\n", i18n.T4("策略详情:", "原則詳情:", "Policy:", "設定詳細:"), st.Detail)
 	}
 	if st.BinaryPath != "" {
-		fmt.Printf("  %-14s %s\n", i18n.T3("执行程序:", "Binary:", "バイナリ:"), st.BinaryPath)
+		fmt.Printf("  %-14s %s\n", i18n.T4("执行程序:", "執行程式:", "Binary:", "バイナリ:"), st.BinaryPath)
 	}
-	fmt.Printf("  %-14s %s\n", i18n.T3("配置位置:", "Config:", "設定先:"), st.ConfigPath)
-	fmt.Printf("  %-14s %s\n", i18n.T3("日志文件:", "Log file:", "ログファイル:"), st.LogPath)
+	fmt.Printf("  %-14s %s\n", i18n.T4("配置位置:", "設定位置:", "Config:", "設定先:"), st.ConfigPath)
+	fmt.Printf("  %-14s %s\n", i18n.T4("日志文件:", "日誌檔案:", "Log file:", "ログファイル:"), st.LogPath)
 	fmt.Println("--------------------------------------------------")
 	if !st.Installed {
 		if runtime.GOOS == "windows" {
-			fmt.Println(i18n.T3(
+			fmt.Println(i18n.T4(
 				"💡 提示: 以管理员身份运行 PowerShell 执行 `mgy service install` 即可开启开机无黑框后台接管。",
+				"💡 提示: 以系統管理員身分執行 PowerShell 並輸入 `mgy service install`，即可開啟開機無黑框背景接管。",
 				"💡 Tip: Run `mgy service install` in an Administrator PowerShell to enable headless startup takeover.",
 				"💡 ヒント: 管理者 PowerShell で `mgy service install` を実行すると自動起動を登録できます。",
 			))
 		} else {
-			fmt.Println(i18n.T3(
+			fmt.Println(i18n.T4(
 				"💡 提示: 执行 `mgy service install` 即可注册开机自动接管后台守护服务。",
+				"💡 提示: 執行 `mgy service install` 即可註冊開機自動接管背景守護服務。",
 				"💡 Tip: Run `mgy service install` to register the native auto-start background daemon.",
 				"💡 ヒント: `mgy service install` で自動起動バックグラウンドサービスを登録できます。",
 			))
@@ -365,8 +381,8 @@ func runServiceLogs(args []string) {
 	fs.SetOutput(os.Stderr)
 	fs.Usage = runServiceHelp
 
-	linesFlag := fs.Int("n", 80, i18n.T("显示末尾日志行数", "Number of trailing log lines to show"))
-	followFlag := fs.Bool("f", false, i18n.T("持续实时跟踪日志输出 (Ctrl+C 退出)", "Follow live log output (Ctrl+C to exit)"))
+	linesFlag := fs.Int("n", 80, i18n.T4("显示末尾日志行数", "顯示末尾日誌行數", "Number of trailing log lines to show", "表示する末尾ログ行数"))
+	followFlag := fs.Bool("f", false, i18n.T4("持续实时跟踪日志输出 (Ctrl+C 退出)", "持續即時追蹤日誌輸出 (Ctrl+C 結束)", "Follow live log output (Ctrl+C to exit)", "ログ出力をリアルタイム追従 (Ctrl+C で終了)"))
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return
@@ -377,8 +393,9 @@ func runServiceLogs(args []string) {
 	mgr := newServiceManagerOrExit()
 	logPath := mgr.LogPath()
 	if _, err := os.Stat(logPath); os.IsNotExist(err) {
-		fmt.Fprint(os.Stderr, i18n.Sprintf3(
+		fmt.Fprint(os.Stderr, i18n.Sprintf4(
 			"ℹ️  尚未找到服务日志文件: %s\n   请先启动后台服务（mgy service install / start）。\n",
+			"ℹ️  尚未找到服務日誌檔案: %s\n   請先啟動背景服務（mgy service install / start）。\n",
 			"ℹ️  Service log file not found yet: %s\n   Start the background service first (mgy service install / start).\n",
 			"ℹ️  サービスログファイルがまだありません: %s\n   先にサービスを起動してください (mgy service install / start)。\n",
 			logPath,
@@ -469,6 +486,48 @@ install 可选参数:
   mgy service logs -f                      # 实时查看后台日志
   mgy service restart                      # 升级后重启后台服务
   mgy service uninstall                    # 取消开机自动接管
+`)
+	} else if i18n.IsZhHant() {
+		fmt.Print(`🛡️  Multigravity (mgy) - 開機自動接管與背景守護服務管理
+
+支援平台原生託管引擎:
+  • Windows: 工作排程器 (Task Scheduler，預設 S4U 無黑框開機自動啟動 + 最高權限 + 異常自動重啟)
+  • macOS:   launchd (~/Library/LaunchAgents/com.multigravity.gateway.plist，RunAtLoad + KeepAlive)
+  • Linux:   systemd --user (~/.config/systemd/user/mgy.service，Restart=always)
+
+用法:
+  mgy service [子指令] [參數]
+
+子指令:
+  install [參數]    安裝並立即啟動開機自動接管背景服務 (別名: enable)
+  uninstall         停止並徹底移除開機自動啟動服務 (別名: remove / disable)
+  start             啟動已安裝的背景服務
+  stop              停止背景服務
+  restart           重新啟動背景服務 (更新 mgy 或修改 .env 後推薦使用)
+  status            檢視背景服務註冊與即時探活狀態 (預設子指令)
+  logs [-n 80] [-f] 檢視背景服務日誌 (-f 即時追蹤)
+  help              顯示此說明資訊
+
+install 可選參數:
+  -mode <run|hub|node>  執行模式 (預設: run)
+  -port <連接埠>        固定監聽連接埠 (預設留空動態讀取 ~/.multigravity/.env)
+  -host <主機/IP>       固定監聽位址 (預設留空動態讀取 .env)
+  -ipv6                 啟用 IPv4/IPv6 雙堆疊監聽 (預設動態讀取 .env)
+  -headless             無頭 Hub 模式 (僅 -mode hub)
+  -name <名稱>          Hub / Node 顯示名稱
+  -hub <URL>            Node 模式目標 Hub 位址
+  -no-discovery         關閉區域網路 UDP 自動探索
+  -logon-only           僅 Windows：改為登入後靜默啟動 (Interactive + conhost --headless)
+  -no-start             僅註冊開機自動啟動，不立即啟動
+  -binary <路徑>        指定自訂 mgy 執行檔路徑
+
+範例:
+  mgy service install                      # 一鍵註冊並啟動常規背景閘道
+  mgy service install -mode hub -headless  # 在伺服器/NAS 上註冊無頭 Hub 守護服務
+  mgy service status                       # 檢視守護與探活狀態
+  mgy service logs -f                      # 即時檢視背景日誌
+  mgy service restart                      # 升級後重新啟動背景服務
+  mgy service uninstall                    # 取消開機自動接管
 `)
 	} else if i18n.IsJa() {
 		fmt.Print(`🛡️  Multigravity (mgy) - 自動起動バックグラウンドサービス管理

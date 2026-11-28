@@ -141,6 +141,26 @@ func runLanHelp() {
   mgy lan pair (或 off) 切换为局域网标准安全配对 (需配对码)
   mgy lan help          显示此帮助信息
 `)
+	} else if i18n.IsZhHant() {
+		fmt.Print(`🌐 Multigravity (mgy) - 區域網路存取與配對安全策略設定
+
+用法:
+  mgy lan               互動式選擇並切換區域網路安全策略 (Trust LAN / Standard Pair)
+  mgy lan status        檢視目前區域網路 IP 與配對策略狀態
+  mgy lan trust (或 on) 切換為區域網路免配對信任放行
+  mgy lan pair (或 off) 切換為區域網路標準安全配對 (需配對碼)
+  mgy lan help          顯示此說明資訊
+`)
+	} else if i18n.IsJa() {
+		fmt.Print(`🌐 Multigravity (mgy) - LAN アクセス＆ペアリングセキュリティ設定
+
+使い方:
+  mgy lan               対話形式で LAN セキュリティポリシーを切り替え (Trust LAN / Standard Pair)
+  mgy lan status        現在の LAN IP とペアリングポリシー状態を表示
+  mgy lan trust (or on) LAN 内のペアリング不要アクセスを許可
+  mgy lan pair (or off) 標準の安全なペアリング必須モードに切り替え
+  mgy lan help          このヘルプを表示
+`)
 	} else {
 		fmt.Print(`🌐 Multigravity (mgy) - LAN Access & Pairing Security Policy
 

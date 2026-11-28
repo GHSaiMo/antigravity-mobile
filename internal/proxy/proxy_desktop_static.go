@@ -424,6 +424,11 @@ func desktopConnectingSplashHTML(lang string) []byte {
 		title = "Multigravity 启动中..."
 		heading = "正在连接 Multigravity 智能体服务..."
 		sub = "language_server 启动后将自动载入工作台"
+	case i18n.LangZhHant:
+		htmlLang = "zh-Hant"
+		title = "Multigravity 啟動中..."
+		heading = "正在連線至 Multigravity 智能體服務..."
+		sub = "language_server 啟動後將自動載入工作台"
 	case i18n.LangJa:
 		htmlLang = "ja"
 		title = "Multigravity を起動中..."
@@ -478,6 +483,50 @@ func desktopTextInterceptorJS(lang string) string {
           "Unpin": "取消置顶",
           "Delete": "删除",
           "Rename": "重命名"
+        };
+        const origCreateText = document.createTextNode.bind(document);
+        document.createTextNode = function(text) {
+          if (typeof text === 'string') {
+            const tr = text.trim();
+            if (dict[tr]) {
+              text = text.replace(tr, dict[tr]);
+            }
+          }
+          return origCreateText(text);
+        };
+        const origSetAttr = Element.prototype.setAttribute;
+        Element.prototype.setAttribute = function(name, val) {
+          if (typeof val === 'string' && (name === 'placeholder' || name === 'title' || name === 'aria-label')) {
+            const tr = val.trim();
+            if (dict[tr]) {
+              val = val.replace(tr, dict[tr]);
+            }
+          }
+          return origSetAttr.call(this, name, val);
+        };
+      })();`
+	case i18n.LangZhHant:
+		return `      // High-performance O(1) text node and attribute interceptor for dynamic Traditional Chinese strings
+      (() => {
+        const dict = {
+          "Ask anything, @ to mention, / for actions": "輸入任意內容，@ 提及，/ 觸發指令",
+          "Ask anything, @ to mention": "輸入任意內容，@ 提及",
+          ", / for actions": "，/ 觸發指令",
+          "No Model Selected": "未選擇模型",
+          "No Models Available": "無可用模型",
+          "No models are available for your current project or organization.": "目前專案或組織暫無可用模型。",
+          "No Project": "無專案",
+          "Main Agent": "主智能體",
+          "Conversations": "所有對話",
+          "Workspaces": "工作區",
+          "New Conversation": "新增對話",
+          "New Workspace": "新增工作區",
+          "Thinking...": "思考中...",
+          "No conversations yet": "暫無對話",
+          "Pin": "釘選",
+          "Unpin": "取消釘選",
+          "Delete": "刪除",
+          "Rename": "重新命名"
         };
         const origCreateText = document.createTextNode.bind(document);
         document.createTextNode = function(text) {
@@ -556,6 +605,9 @@ func desktopLangSwitcherJS(lang, pref string) string {
 	case i18n.LangZh:
 		autoLabel = "自动"
 		ariaLabel = "界面语言"
+	case i18n.LangZhHant:
+		autoLabel = "自動"
+		ariaLabel = "介面語言"
 	case i18n.LangJa:
 		autoLabel = "自動"
 		ariaLabel = "表示言語"
@@ -565,7 +617,7 @@ func desktopLangSwitcherJS(lang, pref string) string {
         const currentPref = %q;
         const autoLabel = %q;
         const ariaLabel = %q;
-        const settingsRe = /^(Settings|系统设置|設定)$/;
+        const settingsRe = /^(Settings|系统设置|系統設定|設定)$/;
         function mountLangControl() {
           if (document.getElementById("mgy-desktop-lang-select")) return true;
           const btns = document.querySelectorAll(".bg-sidebar button");
@@ -592,12 +644,13 @@ func desktopLangSwitcherJS(lang, pref string) string {
           sel.id = "mgy-desktop-lang-select";
           sel.setAttribute("aria-label", ariaLabel);
           sel.title = ariaLabel;
-          sel.style.cssText = "flex:0 0 auto;background:transparent;color:inherit;opacity:0.72;border:none;border-radius:6px;padding:4px 4px;font-size:12px;cursor:pointer;outline:none;max-width:78px;";
+          sel.style.cssText = "flex:0 0 auto;background:transparent;color:inherit;opacity:0.72;border:none;border-radius:6px;padding:4px 4px;font-size:12px;cursor:pointer;outline:none;max-width:86px;";
           const opts = [
             ["auto", autoLabel],
             ["en", "English"],
             ["ja", "日本語"],
-            ["zh", "简体中文"]
+            ["zh", "简体中文"],
+            ["zh-Hant", "繁體中文"]
           ];
           opts.forEach(([v, l]) => {
             const o = document.createElement("option");
@@ -763,6 +816,9 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	case i18n.LangZh:
 		htmlLang = "zh-CN"
 		manifestHref = "/manifest.json"
+	case i18n.LangZhHant:
+		htmlLang = "zh-Hant"
+		manifestHref = "/manifest-zh-hant.json"
 	case i18n.LangJa:
 		htmlLang = "ja"
 		manifestHref = "/manifest-ja.json"

@@ -8,22 +8,23 @@ import (
 )
 
 var transitionalPatterns = []*regexp.Regexp{
-	// 1. 正在 + 动词开头的过程句（例如：正在调用 ego-browser 刷新雪球有效会话...）
-	regexp.MustCompile(`^正在(调用|执行|等待|运行|刷新|重试|拉取|扫描|分析|处理|构建|打包|推送|生成|验证|检查|排查|爬取|抓取|测试|准备|发起|请求|下载|查询|编译|部署|同步)`),
+	// 1. 正在 + 动词开头的过程句（简/繁体均支持）
+	regexp.MustCompile(`^正在(调用|呼叫|执行|執行|等待|运行|執行中|刷新|重新整理|重试|重試|拉取|扫描|掃描|分析|处理|處理|构建|建置|打包|推送|推播|生成|產生|验证|驗證|检查|檢查|排查|爬取|抓取|测试|測試|准备|準備|发起|發起|请求|請求|下载|下載|查询|查詢|编译|編譯|部署|同步)`),
 
-	// 2. 含有在后台运行/启动等过渡描述
-	regexp.MustCompile(`(已在后台|正在后台|在后台执行|在后台运行|已启动后台|已派发后台|已派出子代理|已调用子代理|已启动任务|已发起任务)`),
+	// 2. 含有在后台/背景运行或启动等过渡描述
+	regexp.MustCompile(`(已在后台|已在背景|正在后台|正在背景|在后台执行|在背景執行|在后台运行|在背景執行|已启动后台|已啟動背景|已派发后台|已派發背景|已派出子代理|已调用子代理|已呼叫子代理|已启动任务|已啟動任務|已发起任务|已發起任務)`),
 
 	// 3. 正在等待...完成/返回/结果
-	regexp.MustCompile(`正在等待.*(完成|返回|结果|汇报|响应|结束|就绪|回复)`),
+	regexp.MustCompile(`正在等待.*(完成|返回|回傳|结果|結果|汇报|回報|响应|回應|结束|結束|就绪|就緒|回复|回覆)`),
 
 	// 4. 等待...完成后汇报
-	regexp.MustCompile(`(测试|执行|扫描|构建|抓取|任务|操作)?完成后将(自动)?(汇报|播报|通知|更新|输出|返回|同步)`),
-	regexp.MustCompile(`稍后(将|会)(自动)?(汇报|播报|通知|更新|输出|返回|同步)`),
-	regexp.MustCompile(`等待.*(返回|完成|执行结果|执行完毕)`),
+	regexp.MustCompile(`(测试|測試|执行|執行|扫描|掃描|构建|建置|抓取|任务|任務|操作)?完成[后後]将(自动)?(汇报|回報|播报|播報|通知|更新|输出|輸出|返回|回傳|同步)`),
+	regexp.MustCompile(`(测试|測試|执行|執行|扫描|掃描|构建|建置|抓取|任务|任務|操作)?完成後將(自動)?(回報|播報|通知|更新|輸出|回傳|同步)`),
+	regexp.MustCompile(`稍[后後](将|將|会|會)(自动|自動)?(汇报|回報|播报|播報|通知|更新|输出|輸出|返回|回傳|同步)`),
+	regexp.MustCompile(`等待.*(返回|回傳|完成|执行结果|執行結果|执行完毕|執行完畢)`),
 
 	// 5. 结尾带有省略号且处于进行时的短句
-	regexp.MustCompile(`^(正在|请稍[候后]|等待中|处理中).*(\.{3}|…)$`),
+	regexp.MustCompile(`^(正在|请稍[候后]|請稍[候後]|等待中|处理中|處理中).*(\.{3}|…)$`),
 
 	// 6. English transitional patterns
 	regexp.MustCompile(`(?i)^(i have|i've) (launched|started|executed|initiated|spawned|dispatched) .* (wait|standing by|once it finishes|once completed|results)`),
@@ -45,9 +46,12 @@ func IsTransitionalProgressMessage(text string) bool {
 	// Final reports with code fences, markdown tables, or explicit completion statements
 	// are deliverables, not intermediate transitional sentences
 	if strings.Contains(t, "```") || strings.Contains(t, "| ---") ||
-		strings.Contains(t, "执行完毕") || strings.Contains(t, "更新完毕") || strings.Contains(t, "执行完成") ||
-		strings.Contains(t, "已完成") || strings.Contains(t, "处理完毕") || strings.Contains(t, "全部成功") ||
-		strings.Contains(t, "顺利完成") || strings.Contains(t, "已顺利执行完毕") || strings.Contains(t, "已成功") {
+		strings.Contains(t, "执行完毕") || strings.Contains(t, "執行完畢") ||
+		strings.Contains(t, "更新完毕") || strings.Contains(t, "更新完畢") ||
+		strings.Contains(t, "执行完成") || strings.Contains(t, "執行完成") ||
+		strings.Contains(t, "已完成") || strings.Contains(t, "处理完毕") || strings.Contains(t, "處理完畢") ||
+		strings.Contains(t, "全部成功") || strings.Contains(t, "顺利完成") || strings.Contains(t, "順利完成") ||
+		strings.Contains(t, "已顺利执行完毕") || strings.Contains(t, "已順利執行完畢") || strings.Contains(t, "已成功") {
 		return false
 	}
 

@@ -34,6 +34,10 @@ func TestBuildAutoSwitchAlert_FourLocales(t *testing.T) {
 	if !strings.Contains(zhTitle, "已自动切换账号") || !strings.Contains(zhBody, "b@example.com") {
 		t.Fatalf("unexpected zh localize: %q / %q", zhTitle, zhBody)
 	}
+	zhHantTitle, zhHantBody := alert.Localize("zh-TW")
+	if !strings.Contains(zhHantTitle, "已自動切換帳號") || !strings.Contains(zhHantBody, "額度低於閾值") || !strings.Contains(zhHantBody, "b@example.com") {
+		t.Fatalf("unexpected zh-Hant localize: %q / %q", zhHantTitle, zhHantBody)
+	}
 	jaTitle, jaBody := alert.Localize("ja-JP")
 	if !strings.Contains(jaTitle, "アカウント自動切替") || !strings.Contains(jaBody, "自動切替") {
 		t.Fatalf("unexpected ja localize: %q / %q", jaTitle, jaBody)

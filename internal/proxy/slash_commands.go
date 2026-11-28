@@ -255,18 +255,20 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 		switch out[i].Name {
 		case "workflow":
 			if out[i].Kind == "system" && out[i].DefinitionPath == "" {
-				out[i].Title = i18n.T3For(l, "Workflow", "Workflow", "Workflow")
-				out[i].Description = i18n.T3For(l,
+				out[i].Title = i18n.T4For(l, "Workflow", "Workflow", "Workflow", "Workflow")
+				out[i].Description = i18n.T4For(l,
 					"编排 Python 多智能体工作流，并行执行多阶段任务",
+					"編排 Python 多智能體工作流，並行執行多階段任務",
 					"Orchestrate a Python multi-agent workflow for parallel staged tasks",
 					"Python マルチエージェントワークフローで複数タスクを並列実行",
 				)
 			}
 		case "btw":
 			if out[i].Kind == "system" && out[i].DefinitionPath == "" {
-				out[i].Title = i18n.T3For(l, "旁路快问", "Side Question", "サイド質問")
-				out[i].Description = i18n.T3For(l,
+				out[i].Title = i18n.T4For(l, "旁路快问", "旁路快問", "Side Question", "サイド質問")
+				out[i].Description = i18n.T4For(l,
 					"基于当前上下文分支快问，不打断主对话",
+					"基於目前上下文分支快問，不中斷主對話",
 					"Ask a quick side question from current context without interrupting the main chat",
 					"現在のコンテキストからメイン会話を止めずに分岐質問",
 				)
@@ -374,7 +376,7 @@ func (p *Proxy) expandSlashCommands(ctx context.Context, rawMap map[string]inter
 
 	_, infoByName, err := p.slashCommandsSnapshot(ctx, false)
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", i18n.T3("斜杠命令列表不可用", "slash commands unavailable", "スラッシュコマンド一覧を利用できません"), err)
+		return false, fmt.Errorf("%s: %w", i18n.T4("斜杠命令列表不可用", "斜線指令清單不可用", "slash commands unavailable", "スラッシュコマンド一覧を利用できません"), err)
 	}
 	refreshed := false
 	for _, it := range items {

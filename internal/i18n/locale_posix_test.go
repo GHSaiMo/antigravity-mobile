@@ -27,6 +27,20 @@ func TestDetectSystemLanguagePosixNeutralFallback(t *testing.T) {
 			want:      LangZh,
 		},
 		{
+			name:      "macOS LANG=C.UTF-8 defers to zh-Hant-TW AppleLanguages",
+			env:       map[string]string{"LANG": "C.UTF-8"},
+			isDarwin:  true,
+			macLocale: "zh-Hant-TW",
+			want:      LangZhHant,
+		},
+		{
+			name:      "macOS LANG=C.UTF-8 defers to zh-Hant-HK AppleLanguages",
+			env:       map[string]string{"LANG": "C.UTF-8"},
+			isDarwin:  true,
+			macLocale: "zh-Hant-HK",
+			want:      LangZhHant,
+		},
+		{
 			name:      "macOS LANG=C.UTF-8 defers to ja-JP AppleLanguages",
 			env:       map[string]string{"LANG": "C.UTF-8"},
 			isDarwin:  true,
@@ -98,6 +112,12 @@ func TestDetectSystemLanguagePosixNeutralFallback(t *testing.T) {
 			env:      map[string]string{"LANG": "C.UTF-8", "LANGUAGE": "zh_CN:zh"},
 			isDarwin: false,
 			want:     LangZh,
+		},
+		{
+			name:     "Linux LANG=C.UTF-8 defers to LANGUAGE=zh_TW:zh",
+			env:      map[string]string{"LANG": "C.UTF-8", "LANGUAGE": "zh_TW:zh"},
+			isDarwin: false,
+			want:     LangZhHant,
 		},
 		{
 			name:     "Linux LANGUAGE skips neutral C prefix",

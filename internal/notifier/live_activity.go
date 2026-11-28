@@ -288,6 +288,10 @@ func isLiveActivityUntitledTitle(title string) bool {
 	return t == "" ||
 		t == MsgUntitledSession ||
 		t == "当前会话" ||
+		t == "未命名會話" ||
+		t == "目前會話" ||
+		t == "未命名對話" ||
+		t == "目前對話" ||
 		t == "無題のセッション" ||
 		t == "現在のセッション" ||
 		strings.EqualFold(t, "Untitled") ||
@@ -300,7 +304,7 @@ func hasActiveProceed(details *proxy.TrajectoryDetails) bool {
 	return details != nil && details.CanProceed && !details.ProceedDismissed
 }
 
-// BuildContentStateForLang builds a compact (< 1.5 KB) LiveActivityContentState localized for lang ("zh"/"en"/"ja").
+// BuildContentStateForLang builds a compact (< 1.5 KB) LiveActivityContentState localized for lang ("zh"/"zh-Hant"/"en"/"ja").
 func BuildContentStateForLang(details *proxy.TrajectoryDetails, now time.Time, lang string) LiveActivityContentState {
 	resolvedLang := i18n.ResolveLang(lang)
 	title := strings.TrimSpace(SanitizePushText(details.Title))
@@ -459,10 +463,10 @@ func buildRedactedLatestActionForLang(details *proxy.TrajectoryDetails, blocking
 		if pi.ApprovalPreview != nil && pi.ApprovalPreview.RiskLevel == "high" && pi.Type != "ask_question" {
 			return msgRedactedLiveActivityHighRiskFor(resolvedLang)
 		}
-		return i18n.T3For(resolvedLang, "等待用户审批操作", "Waiting for approval", "承認待ちです")
+		return i18n.T4For(resolvedLang, "等待用户审批操作", "等待使用者審批操作", "Waiting for approval", "承認待ちです")
 	}
 	if hasActiveProceed(details) {
-		return i18n.T3For(resolvedLang, "方案待确认，可点击 Proceed", "Plan ready — tap Proceed", "計画を確認して Proceed")
+		return i18n.T4For(resolvedLang, "方案待确认，可点击 Proceed", "方案待確認，可點擊 Proceed", "Plan ready — tap Proceed", "計画を確認して Proceed")
 	}
 	if details.ActivePlan != nil && details.ActivePlan.TotalCount > 0 {
 		return fmt.Sprintf("%d/%d", details.ActivePlan.DoneCount, details.ActivePlan.TotalCount)
@@ -471,9 +475,9 @@ func buildRedactedLatestActionForLang(details *proxy.TrajectoryDetails, blocking
 		return msgRedactedLiveActivityRunningTasksFor(resolvedLang, blockingCount)
 	}
 	if details.TotalSteps > 0 {
-		return i18n.Sprintf3For(resolvedLang, "正在执行第 %d 步...", "Running step %d...", "ステップ %d を実行中...", details.TotalSteps)
+		return i18n.Sprintf4For(resolvedLang, "正在执行第 %d 步...", "正在執行第 %d 步...", "Running step %d...", "ステップ %d を実行中...", details.TotalSteps)
 	}
-	return i18n.T3For(resolvedLang, "Agent 正在执行...", "Agent is working...", "Agent が実行中...")
+	return i18n.T4For(resolvedLang, "Agent 正在执行...", "Agent 正在執行...", "Agent is working...", "Agent が実行中...")
 }
 
 func buildLatestActionSummaryForLang(details *proxy.TrajectoryDetails, activeTaskTitle, lang string) string {
@@ -485,12 +489,12 @@ func buildLatestActionSummaryForLang(details *proxy.TrajectoryDetails, activeTas
 			summary = strings.TrimSpace(SanitizePushText(pi.Title))
 		}
 		if summary == "" {
-			return i18n.T3For(resolvedLang, "等待用户审批操作", "Waiting for approval", "承認待ちです")
+			return i18n.T4For(resolvedLang, "等待用户审批操作", "等待使用者審批操作", "Waiting for approval", "承認待ちです")
 		}
-		return i18n.Sprintf3For(resolvedLang, "待审批: %s", "Approval: %s", "承認待ち: %s", truncateString(summary, 80))
+		return i18n.Sprintf4For(resolvedLang, "待审批: %s", "待審批: %s", "Approval: %s", "承認待ち: %s", truncateString(summary, 80))
 	}
 	if hasActiveProceed(details) {
-		return i18n.T3For(resolvedLang, "方案待确认，可点击 Proceed", "Plan ready — tap Proceed", "計画を確認して Proceed")
+		return i18n.T4For(resolvedLang, "方案待确认，可点击 Proceed", "方案待確認，可點擊 Proceed", "Plan ready — tap Proceed", "計画を確認して Proceed")
 	}
 	if activeTaskTitle != "" {
 		return activeTaskTitle
@@ -516,9 +520,9 @@ func buildLatestActionSummaryForLang(details *proxy.TrajectoryDetails, activeTas
 		}
 	}
 	if details.TotalSteps > 0 {
-		return i18n.Sprintf3For(resolvedLang, "正在执行第 %d 步...", "Running step %d...", "ステップ %d を実行中...", details.TotalSteps)
+		return i18n.Sprintf4For(resolvedLang, "正在执行第 %d 步...", "正在執行第 %d 步...", "Running step %d...", "ステップ %d を実行中...", details.TotalSteps)
 	}
-	return i18n.T3For(resolvedLang, "Agent 正在执行...", "Agent is working...", "Agent が実行中...")
+	return i18n.T4For(resolvedLang, "Agent 正在执行...", "Agent 正在執行...", "Agent is working...", "Agent が実行中...")
 }
 
 func buildPlanOrFocusSummary(details *proxy.TrajectoryDetails) string {
@@ -857,15 +861,15 @@ func (d *LiveActivityDispatcher) EndSessionImmediate(ctx context.Context, cascad
 func liveActivityEndSummary(lang, finalStatus string, quiet bool) string {
 	resolved := i18n.ResolveLang(lang)
 	if quiet {
-		return i18n.T3For(resolved, "已让位给需要处理的会话", "Yielded to a session needing attention", "対応が必要なセッションに切替え")
+		return i18n.T4For(resolved, "已让位给需要处理的会话", "已讓位給需要處理的對話", "Yielded to a session needing attention", "対応が必要なセッションに切替え")
 	}
 	switch finalStatus {
 	case "FAILED":
-		return i18n.T3For(resolved, "执行遇到错误", "Execution error", "実行エラー")
+		return i18n.T4For(resolved, "执行遇到错误", "執行遇到錯誤", "Execution error", "実行エラー")
 	case "CANCELLED":
-		return i18n.T3For(resolved, "任务已终止", "Task stopped", "タスク停止")
+		return i18n.T4For(resolved, "任务已终止", "任務已終止", "Task stopped", "タスク停止")
 	default:
-		return i18n.T3For(resolved, "任务已完成", "Task completed", "タスク完了")
+		return i18n.T4For(resolved, "任务已完成", "任務已完成", "Task completed", "タスク完了")
 	}
 }
 

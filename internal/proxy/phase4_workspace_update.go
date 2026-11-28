@@ -32,18 +32,18 @@ func readSafeChangelogFileForLang(rawPath, lang string) (string, error) {
 	l := i18n.ResolveLang(lang)
 	clean := filepath.Clean(strings.TrimSpace(rawPath))
 	if clean == "" || !filepath.IsAbs(clean) || strings.ContainsRune(clean, 0) {
-		return "", fmt.Errorf("%s", i18n.T3For(l, "无效的更新日志路径", "Invalid changelog path", "無効な更新履歴パスです"))
+		return "", fmt.Errorf("%s", i18n.T4For(l, "无效的更新日志路径", "無效的更新日誌路徑", "Invalid changelog path", "無効な更新履歴パスです"))
 	}
 	fi, err := os.Lstat(clean)
 	if err != nil {
 		return "", err
 	}
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("%s", i18n.T3For(l, "更新日志路径不是常规文件", "Changelog path is not a regular file", "更新履歴のパスは通常ファイルではありません"))
+		return "", fmt.Errorf("%s", i18n.T4For(l, "更新日志路径不是常规文件", "更新日誌路徑不是一般檔案", "Changelog path is not a regular file", "更新履歴のパスは通常ファイルではありません"))
 	}
 	ext := strings.ToLower(filepath.Ext(clean))
 	if ext != ".md" && ext != ".txt" && ext != ".markdown" && ext != "" {
-		return "", fmt.Errorf("%s", i18n.T3For(l, "不支持的更新日志文件格式", "Unsupported changelog file format", "未対応の更新履歴ファイル形式です"))
+		return "", fmt.Errorf("%s", i18n.T4For(l, "不支持的更新日志文件格式", "不支援的更新日誌檔案格式", "Unsupported changelog file format", "未対応の更新履歴ファイル形式です"))
 	}
 	f, err := os.Open(clean)
 	if err != nil {
@@ -83,7 +83,7 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "检查桌面端更新失败", "Failed to check desktop update", "デスクトップ版の更新確認に失敗しました")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "检查桌面端更新失败", "檢查桌面端更新失敗", "Failed to check desktop update", "デスクトップ版の更新確認に失敗しました")))
 			return
 		}
 		var up struct {
@@ -146,7 +146,7 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "获取更新日志失败", "Failed to load changelog", "更新履歴の取得に失敗しました")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "获取更新日志失败", "取得更新日誌失敗", "Failed to load changelog", "更新履歴の取得に失敗しました")))
 			return
 		}
 		var up struct {
@@ -175,11 +175,11 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			Confirm bool `json:"confirm"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		if !req.Confirm {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "请确认后再执行桌面端更新重启", "Please confirm before updating and restarting Desktop", "デスクトップ版の更新と再起動の前に確認してください"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "请确认后再执行桌面端更新重启", "請確認後再執行桌面端更新與重新啟動", "Please confirm before updating and restarting Desktop", "デスクトップ版の更新と再起動の前に確認してください"))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
@@ -190,7 +190,7 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "触发桌面端更新失败", "Failed to trigger desktop update", "デスクトップ版の更新開始に失敗しました")))
+			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "触发桌面端更新失败", "觸發桌面端更新失敗", "Failed to trigger desktop update", "デスクトップ版の更新開始に失敗しました")))
 			return
 		}
 		var up struct {
@@ -201,8 +201,9 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":           true,
 			"notifiedHost": up.NotifiedHost || up.Accepted,
-			"message": i18n.T3For(uiLang,
+			"message": i18n.T4For(uiLang,
 				"已通知桌面端应用更新并重启",
+				"已通知桌面端套用更新並重新啟動",
 				"Notified Desktop to apply the update and restart",
 				"デスクトップ版に更新の適用と再起動を通知しました",
 			),
@@ -254,7 +255,7 @@ func (p *Proxy) resolveWorkspaceTargetForLang(ctx context.Context, cascadeID, wo
 	}
 	cid := strings.TrimSpace(cascadeID)
 	if cid == "" || !cascadeIDRe.MatchString(cid) {
-		return "", "", fmt.Errorf("%s", i18n.T3For(l, "缺少有效的工作区或会话 ID", "Missing valid workspace or conversation ID", "有効なワークスペースまたは会話 ID が指定されていません"))
+		return "", "", fmt.Errorf("%s", i18n.T4For(l, "缺少有效的工作区或会话 ID", "缺少有效的工作區或對話 ID", "Missing valid workspace or conversation ID", "有効なワークスペースまたは会話 ID が指定されていません"))
 	}
 	port, token := p.ActiveUpstream()
 	if port <= 0 {
@@ -279,7 +280,7 @@ func (p *Proxy) resolveWorkspaceTargetForLang(ctx context.Context, cascadeID, wo
 			}
 		}
 	}
-	return "", "", fmt.Errorf("%s", i18n.T3For(l, "该会话没有关联本地工作区", "This conversation has no associated local workspace", "この会話にはローカルワークスペースが関連付けられていません"))
+	return "", "", fmt.Errorf("%s", i18n.T4For(l, "该会话没有关联本地工作区", "此對話未關聯本機工作區", "This conversation has no associated local workspace", "この会話にはローカルワークスペースが関連付けられていません"))
 }
 
 func shouldSkipSearchDir(name string) bool {
@@ -470,7 +471,7 @@ func (p *Proxy) HandleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 			LinesContext    int    `json:"linesContext"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		query := strings.TrimSpace(req.Query)
@@ -576,7 +577,7 @@ func (p *Proxy) HandleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 			IncludeDirectories bool   `json:"includeDirectories"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
 		wsURI, localDir, err := p.resolveWorkspaceTargetForLang(ctx, req.CascadeID, req.WorkspaceURI, uiLang)
@@ -736,7 +737,7 @@ func (p *Proxy) HandleArtifactSnapshots(w http.ResponseWriter, r *http.Request) 
 		filterName = strings.TrimSpace(q.Get("artifactName"))
 	}
 	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
-		writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "缺少有效的 cascadeId", "Missing valid cascadeId", "有効な cascadeId が指定されていません"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "缺少有效的 cascadeId", "缺少有效的 cascadeId", "Missing valid cascadeId", "有効な cascadeId が指定されていません"))
 		return
 	}
 
@@ -750,7 +751,7 @@ func (p *Proxy) HandleArtifactSnapshots(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if status != http.StatusOK {
-		writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "获取文档历史版本失败", "Failed to load artifact history", "ドキュメント履歴の取得に失敗しました")))
+		writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "获取文档历史版本失败", "取得文件歷史版本失敗", "Failed to load artifact history", "ドキュメント履歴の取得に失敗しました")))
 		return
 	}
 
@@ -767,7 +768,7 @@ func (p *Proxy) HandleArtifactSnapshots(w http.ResponseWriter, r *http.Request) 
 		} `json:"artifactSnapshots"`
 	}
 	if err := json.Unmarshal(body, &up); err != nil {
-		writeRPCError(w, http.StatusBadGateway, i18n.T3For(uiLang, "解析文档快照失败", "Failed to parse artifact snapshots", "ドキュメントスナップショットの解析に失敗しました"))
+		writeRPCError(w, http.StatusBadGateway, i18n.T4For(uiLang, "解析文档快照失败", "解析文件快照失敗", "Failed to parse artifact snapshots", "ドキュメントスナップショットの解析に失敗しました"))
 		return
 	}
 
@@ -834,12 +835,12 @@ func (p *Proxy) HandleWorktreePR(w http.ResponseWriter, r *http.Request) {
 		CommitMessage string `json:"commitMessage"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 128*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 		return
 	}
 	cid := strings.TrimSpace(req.CascadeID)
 	if cid == "" || !cascadeIDRe.MatchString(cid) {
-		writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "缺少有效的 cascadeId", "Missing valid cascadeId", "有効な cascadeId が指定されていません"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "缺少有效的 cascadeId", "缺少有效的 cascadeId", "Missing valid cascadeId", "有効な cascadeId が指定されていません"))
 		return
 	}
 	port, token := p.ActiveUpstream()
@@ -873,7 +874,7 @@ func (p *Proxy) HandleWorktreePR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if status != http.StatusOK {
-		writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T3For(uiLang, "创建或更新 Worktree PR 失败", "Failed to create or update Worktree PR", "Worktree PR の作成・更新に失敗しました")))
+		writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "创建或更新 Worktree PR 失败", "建立或更新 Worktree PR 失敗", "Failed to create or update Worktree PR", "Worktree PR の作成・更新に失敗しました")))
 		return
 	}
 	var up struct {
@@ -903,7 +904,7 @@ func (p *Proxy) HandleStarCascade(w http.ResponseWriter, r *http.Request) {
 		Starred   *bool  `json:"starred"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T3For(uiLang, "无效的请求体", "Invalid request body", "リクエストボディが無効です"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 		return
 	}
 	cid := strings.TrimSpace(req.CascadeID)

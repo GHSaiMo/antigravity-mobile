@@ -32,6 +32,17 @@ func TestResolveDesktopLangPrecedence(t *testing.T) {
 		t.Fatalf("Accept-Language ja highest weight: got %q, want ja", got)
 	}
 
+	reqZhTW := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqZhTW.Header.Set("Accept-Language", "zh-TW,zh-Hant;q=0.9,en-US;q=0.7")
+	if got := ResolveDesktopLang(reqZhTW); got != i18n.LangZhHant {
+		t.Fatalf("Accept-Language zh-TW highest weight: got %q, want zh-Hant", got)
+	}
+
+	reqZhHK := httptest.NewRequest(http.MethodGet, "/?lang=zh-HK", nil)
+	if got := ResolveDesktopLang(reqZhHK); got != i18n.LangZhHant {
+		t.Fatalf("?lang=zh-HK: got %q, want zh-Hant", got)
+	}
+
 	reqFr := httptest.NewRequest(http.MethodGet, "/", nil)
 	reqFr.Header.Set("Accept-Language", "fr-FR,fr;q=0.9")
 	if got := ResolveDesktopLang(reqFr); got != i18n.LangEn {
@@ -95,6 +106,15 @@ func TestLocalizeMainJSForLang_Trilingual(t *testing.T) {
 		t.Fatalf("JA bundle leaked Chinese strings: %s", string(jaOut))
 	}
 
+	// Traditional Chinese: authentic Taiwan/HK strings applied, zero Simplified Chinese leakage
+	zhHantOut := LocalizeMainJSForLang(sample, i18n.LangZhHant)
+	if !bytes.Contains(zhHantOut, []byte(`"新增對話"`)) || !bytes.Contains(zhHantOut, []byte(`text: "系統設定"`)) || !bytes.Contains(zhHantOut, []byte(`"這部電腦"`)) {
+		t.Fatalf("ZH-HANT bundle missing expected Traditional Chinese translations: %s", string(zhHantOut))
+	}
+	if bytes.Contains(zhHantOut, []byte(`新建会话`)) || bytes.Contains(zhHantOut, []byte(`系统设置`)) {
+		t.Fatalf("ZH-HANT bundle leaked Simplified Chinese strings: %s", string(zhHantOut))
+	}
+
 	// Chinese: existing behavior preserved
 	zhOut := LocalizeMainJSForLang(sample, i18n.LangZh)
 	if !bytes.Contains(zhOut, []byte(`"新建会话"`)) || !bytes.Contains(zhOut, []byte(`text: "系统设置"`)) {
@@ -122,6 +142,14 @@ func TestLocalizeRPCResponseForLang(t *testing.T) {
 	jaOut := LocalizeRPCResponseForLang(path, body, i18n.LangJa)
 	if !strings.Contains(string(jaOut), "Gemini モデル") || !strings.Contains(string(jaOut), "2日 4時間後に完全リセットされます。") {
 		t.Fatalf("JA RPC response mismatch: %s", string(jaOut))
+	}
+
+	zhHantOut := LocalizeRPCResponseForLang(path, body, i18n.LangZhHant)
+	if !strings.Contains(string(zhHantOut), "Gemini 模型群") || !strings.Contains(string(zhHantOut), "每週額度") || !strings.Contains(string(zhHantOut), "2 天 4 小時 後完全重新整理。") {
+		t.Fatalf("ZH-HANT RPC response mismatch: %s", string(zhHantOut))
+	}
+	if strings.Contains(string(zhHantOut), "每周额度") || strings.Contains(string(zhHantOut), "完全刷新") {
+		t.Fatalf("ZH-HANT RPC response leaked Simplified Chinese: %s", string(zhHantOut))
 	}
 
 	zhOut := LocalizeRPCResponseForLang(path, body, i18n.LangZh)
