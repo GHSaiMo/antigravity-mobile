@@ -157,7 +157,7 @@ data class TokenBookEquivalent(
                         unit = book.unitJa,
                         bookTitle = book.titleJa,
                         authorOrigin = book.originJa,
-                        sentence = "${period}トークン消費は${book.titleJa} $formattedCount ${book.unitJa}分に相当"
+                        sentence = "${period}トークン消費は${book.titleJa} ${formattedCount}${book.unitJa}分に相当"
                     )
                 }
                 L10n.AppLang.ZH_HANT -> {

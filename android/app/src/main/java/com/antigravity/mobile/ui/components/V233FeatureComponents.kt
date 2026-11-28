@@ -118,7 +118,7 @@ fun GitHubPRPillBadge(
     modifier: Modifier = Modifier
 ) {
     val (label, color) = when (item.state.uppercase()) {
-        "MERGED" -> "MERGED" to Color(0xFF8957E5)
+        "MERGED" -> "MERGED" to Color(0xFF6366F1)
         "DRAFT" -> "DRAFT" to Color(0xFF6B7280)
         "CLOSED" -> "CLOSED" to Color(0xFFEF4444)
         else -> "OPEN" to Color(0xFF22C55E)

@@ -120,7 +120,7 @@ fun SubagentDetailBottomSheet(
                             val isHighTier = rawLower.contains("pro") || rawLower.contains("neon") || rawLower.contains("opus") || rawLower.contains("carbon")
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = if (isHighTier) Color(0xFF9C27B0) else colors.accentBlue
+                                color = if (isHighTier) colors.accentIndigo else colors.accentBlue
                             ) {
                                 Text(
                                     text = badge,

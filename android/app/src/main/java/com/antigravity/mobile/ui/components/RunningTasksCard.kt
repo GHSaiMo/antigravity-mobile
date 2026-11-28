@@ -521,7 +521,7 @@ private fun highlightCommand(command: String, accentColor: Color, defaultTextCol
                     }
                 }
                 part in listOf("&&", "||", "|", ";") -> {
-                    withStyle(SpanStyle(color = Color(0xFFBA68C8))) {
+                    withStyle(SpanStyle(color = Color(0xFF38BDF8))) {
                         append(part)
                     }
                     isFirstWord = true

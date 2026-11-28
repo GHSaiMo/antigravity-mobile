@@ -399,7 +399,7 @@ object KaTeXRenderEngine {
       padding: 0;
       background: transparent !important;
       overflow: hidden;
-      font-family: "Noto Sans CJK SC", "Noto Sans", Roboto, sans-serif;
+      font-family: "Noto Sans CJK TC", "Noto Sans CJK SC", "Noto Sans", Roboto, sans-serif;
     }
     #stage {
       position: fixed;
@@ -437,7 +437,6 @@ object KaTeXRenderEngine {
 <body>
   <div id="stage"><span id="formula"></span><span id="baseline-probe"></span></div>
   <script>
-    let __fontsWarmed = false;
     window.__renderFormula = async function(reqId, latex, displayMode, fontSizePx, textColorHex) {
       try {
         if (typeof katex === 'undefined') {
@@ -460,18 +459,25 @@ object KaTeXRenderEngine {
           maxSize: 50,
           maxExpand: 300
         });
-        if (!__fontsWarmed && document.fonts && document.fonts.ready) {
+        void formulaEl.offsetWidth;
+        if (document.fonts && document.fonts.ready) {
           try { await document.fonts.ready; } catch (_) {}
-          __fontsWarmed = true;
         }
         await new Promise(function(resolve) {
-          requestAnimationFrame(resolve);
+          requestAnimationFrame(function() {
+            requestAnimationFrame(resolve);
+          });
         });
+        if (document.fonts && document.fonts.ready) {
+          try { await document.fonts.ready; } catch (_) {}
+        }
         const stageRect = stage.getBoundingClientRect();
+        const katexEl = formulaEl.querySelector('.katex-html') || formulaEl;
         const formulaRect = formulaEl.getBoundingClientRect();
+        const katexRect = katexEl.getBoundingClientRect();
         const probeRect = probe.getBoundingClientRect();
-        const w = Math.ceil(Math.max(stageRect.width, formulaRect.right + 1));
-        const h = Math.ceil(Math.max(stageRect.height, formulaRect.bottom + 1));
+        const w = Math.ceil(Math.max(stageRect.width, formulaRect.right, katexRect.right) + 4);
+        const h = Math.ceil(Math.max(stageRect.height, formulaRect.bottom, katexRect.bottom) + 2);
         const baselineFromBottom = Math.max(0, h - probeRect.bottom);
         KaTeXBridge.onRendered(reqId, true, w, h, baselineFromBottom);
       } catch (e) {
