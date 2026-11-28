@@ -358,10 +358,35 @@ struct AttachmentPickerSheet: View {
     @State private var showAlbumDrawer = false
     @State private var showFileImporter = false
     @State private var hasConfirmedSelection = false
+    @State private var slideSession: PhotoSlideSelectionSession? = nil
+    @State private var lastSlideEndTime: CFTimeInterval = 0
     private let imageManager = PHCachingImageManager()
+
+    private struct PhotoSlideSelectionSession {
+        let anchorIndex: Int
+        let isSelecting: Bool
+        let baselineSelected: [String]
+        let baselineAssetMap: [String: PHAsset]
+        var lastTargetIndex: Int?
+        var hitLimitNotified: Bool
+    }
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 4)
     private let gridTopAnchorId = "attachment_grid_top"
+
+    private var leadingTileCount: Int {
+        var count = 0
+        if photos.isShowingRecents {
+            count += 3 // fileTile, recordAudioTile, cameraTile
+            if VNDocumentCameraViewController.isSupported {
+                count += 1 // documentScannerTile
+            }
+        }
+        if !photos.hasAccess {
+            count += 1
+        }
+        return count
+    }
 
     var body: some View {
         // Same structure as NewConversationSheet (NavigationStack + inline title) so the title
@@ -478,6 +503,25 @@ struct AttachmentPickerSheet: View {
                                     }
                                 }
                             }
+                            .background {
+                                PhotoGridSlideSelectBridge(
+                                    isEnabled: photos.hasAccess && photos.assetCount > 0 && !showAlbumDrawer,
+                                    albumId: photos.selectedAlbumId,
+                                    leadingTileCount: leadingTileCount,
+                                    assetCount: photos.assetCount,
+                                    columnCount: 4,
+                                    spacing: 6,
+                                    onBegin: { anchorIndex in
+                                        beginSlideSelection(at: anchorIndex)
+                                    },
+                                    onUpdate: { targetIndex in
+                                        updateSlideSelection(to: targetIndex)
+                                    },
+                                    onEnd: {
+                                        endSlideSelection()
+                                    }
+                                )
+                            }
                             .padding(.horizontal, 12)
                             .padding(.top, 8)
                             .padding(.bottom, selected.isEmpty ? 16 : 84)
@@ -527,6 +571,7 @@ struct AttachmentPickerSheet: View {
     }
 
     private func toggleSelection(for asset: PHAsset) {
+        guard slideSession == nil, CACurrentMediaTime() - lastSlideEndTime > 0.12 else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if let order = selected.firstIndex(of: asset.localIdentifier) {
             selected.remove(at: order)
@@ -537,6 +582,84 @@ struct AttachmentPickerSheet: View {
         } else {
             UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
         }
+    }
+
+    private func beginSlideSelection(at anchorIndex: Int) {
+        guard let anchorAsset = photos.asset(at: anchorIndex) else { return }
+        let isSelecting = !selected.contains(anchorAsset.localIdentifier)
+        slideSession = PhotoSlideSelectionSession(
+            anchorIndex: anchorIndex,
+            isSelecting: isSelecting,
+            baselineSelected: selected,
+            baselineAssetMap: selectedAssetMap,
+            lastTargetIndex: nil,
+            hitLimitNotified: false
+        )
+        updateSlideSelection(to: anchorIndex)
+    }
+
+    private func updateSlideSelection(to targetIndex: Int) {
+        guard var session = slideSession else { return }
+        let clampedTarget = min(max(targetIndex, 0), max(0, photos.assetCount - 1))
+        guard session.lastTargetIndex != clampedTarget else { return }
+        session.lastTargetIndex = clampedTarget
+
+        let step = clampedTarget >= session.anchorIndex ? 1 : -1
+        let orderedIndices = stride(from: session.anchorIndex, through: clampedTarget, by: step)
+
+        var nextSelected = session.baselineSelected
+        var nextAssetMap = session.baselineAssetMap
+        var didHitLimit = false
+
+        if session.isSelecting {
+            var existing = Set(nextSelected)
+            for idx in orderedIndices {
+                guard let asset = photos.asset(at: idx) else { continue }
+                let id = asset.localIdentifier
+                if existing.contains(id) { continue }
+                if nextSelected.count < remainingImageSlots {
+                    nextSelected.append(id)
+                    existing.insert(id)
+                    nextAssetMap[id] = asset
+                } else {
+                    didHitLimit = true
+                    break
+                }
+            }
+        } else {
+            var removeIds = Set<String>()
+            for idx in orderedIndices {
+                if let asset = photos.asset(at: idx) {
+                    removeIds.insert(asset.localIdentifier)
+                }
+            }
+            nextSelected = session.baselineSelected.filter { !removeIds.contains($0) }
+            nextAssetMap = session.baselineAssetMap.filter { !removeIds.contains($0.key) }
+        }
+
+        let didChange = nextSelected != selected
+        if didChange {
+            selected = nextSelected
+            selectedAssetMap = nextAssetMap
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+
+        if didHitLimit {
+            if !session.hitLimitNotified {
+                session.hitLimitNotified = true
+                UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+            }
+        } else if nextSelected.count < remainingImageSlots {
+            session.hitLimitNotified = false
+        }
+
+        slideSession = session
+    }
+
+    private func endSlideSelection() {
+        guard slideSession != nil else { return }
+        slideSession = nil
+        lastSlideEndTime = CACurrentMediaTime()
     }
 
     private func albumDrawerList(
@@ -790,6 +913,426 @@ struct AttachmentPickerSheet: View {
         var top = scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController
         while let presented = top?.presentedViewController { top = presented }
         return top
+    }
+}
+
+/// Bridges a horizontal-initiated pan gesture onto the enclosing SwiftUI `UIScrollView`
+/// so users can swipe sideways on any photo cell to enter multi-selection mode, then sweep
+/// in any direction (with automatic edge scrolling) without conflicting with vertical scrolling
+/// or sheet pull-down dismissal.
+private struct PhotoGridSlideSelectBridge: UIViewRepresentable {
+    let isEnabled: Bool
+    let albumId: String
+    let leadingTileCount: Int
+    let assetCount: Int
+    let columnCount: Int
+    let spacing: CGFloat
+    let onBegin: (Int) -> Void
+    let onUpdate: (Int) -> Void
+    let onEnd: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(
+            isEnabled: isEnabled,
+            albumId: albumId,
+            leadingTileCount: leadingTileCount,
+            assetCount: assetCount,
+            columnCount: columnCount,
+            spacing: spacing,
+            onBegin: onBegin,
+            onUpdate: onUpdate,
+            onEnd: onEnd
+        )
+    }
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        view.coordinator = context.coordinator
+        context.coordinator.anchorView = view
+        return view
+    }
+
+    func updateUIView(_ uiView: AnchorView, context: Context) {
+        let coordinator = context.coordinator
+        let contextChanged = coordinator.albumId != albumId || coordinator.assetCount != assetCount
+        coordinator.isEnabled = isEnabled
+        coordinator.albumId = albumId
+        coordinator.leadingTileCount = leadingTileCount
+        coordinator.assetCount = assetCount
+        coordinator.columnCount = columnCount
+        coordinator.spacing = spacing
+        coordinator.onBegin = onBegin
+        coordinator.onUpdate = onUpdate
+        coordinator.onEnd = onEnd
+        coordinator.anchorView = uiView
+
+        if coordinator.scrollView == nil {
+            uiView.attachIfNeeded()
+        }
+        if !isEnabled || contextChanged {
+            coordinator.cancelActiveSlide()
+        }
+    }
+
+    static func dismantleUIView(_ uiView: AnchorView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class AnchorView: UIView {
+        weak var coordinator: Coordinator?
+
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            attachIfNeeded()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            attachIfNeeded()
+        }
+
+        func attachIfNeeded() {
+            guard window != nil else { return }
+            var cursor = superview
+            while let current = cursor {
+                if let sv = current as? UIScrollView {
+                    coordinator?.attach(to: sv, anchorView: self)
+                    return
+                }
+                cursor = current.superview
+            }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isEnabled: Bool
+        var albumId: String
+        var leadingTileCount: Int
+        var assetCount: Int
+        var columnCount: Int
+        var spacing: CGFloat
+        var onBegin: (Int) -> Void
+        var onUpdate: (Int) -> Void
+        var onEnd: () -> Void
+
+        weak var scrollView: UIScrollView?
+        weak var anchorView: UIView?
+        private var slidePanGesture: UIPanGestureRecognizer?
+
+        private var pendingAnchorIndex: Int?
+        private var activeAnchorIndex: Int?
+        private var isSlideActive = false
+
+        private var displayLink: CADisplayLink?
+        private var autoScrollSpeed: CGFloat = 0
+        private var lastTickTimestamp: CFTimeInterval = 0
+
+        init(
+            isEnabled: Bool,
+            albumId: String,
+            leadingTileCount: Int,
+            assetCount: Int,
+            columnCount: Int,
+            spacing: CGFloat,
+            onBegin: @escaping (Int) -> Void,
+            onUpdate: @escaping (Int) -> Void,
+            onEnd: @escaping () -> Void
+        ) {
+            self.isEnabled = isEnabled
+            self.albumId = albumId
+            self.leadingTileCount = leadingTileCount
+            self.assetCount = assetCount
+            self.columnCount = columnCount
+            self.spacing = spacing
+            self.onBegin = onBegin
+            self.onUpdate = onUpdate
+            self.onEnd = onEnd
+        }
+
+        func attach(to sv: UIScrollView, anchorView: UIView) {
+            self.anchorView = anchorView
+            guard scrollView !== sv else { return }
+            detach()
+            scrollView = sv
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handleSlidePan(_:)))
+            pan.maximumNumberOfTouches = 1
+            pan.cancelsTouchesInView = true
+            pan.delegate = self
+            sv.addGestureRecognizer(pan)
+            slidePanGesture = pan
+        }
+
+        func detach() {
+            cancelActiveSlide()
+            if let sv = scrollView, let pan = slidePanGesture {
+                sv.removeGestureRecognizer(pan)
+            }
+            slidePanGesture?.delegate = nil
+            slidePanGesture = nil
+            scrollView = nil
+            anchorView = nil
+        }
+
+        func cancelActiveSlide() {
+            stopAutoScroll()
+            pendingAnchorIndex = nil
+            activeAnchorIndex = nil
+            if isSlideActive {
+                isSlideActive = false
+                if let pan = slidePanGesture, pan.isEnabled {
+                    pan.isEnabled = false
+                    pan.isEnabled = true
+                }
+                onEnd()
+            }
+        }
+
+        // MARK: - Grid Hit Testing
+
+        private func strictPhotoIndex(at point: CGPoint, in anchor: UIView) -> Int? {
+            guard assetCount > 0, columnCount > 0 else { return nil }
+            let gridWidth = anchor.bounds.width
+            guard gridWidth > 0 else { return nil }
+            let cellSide = (gridWidth - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount)
+            let pitch = cellSide + spacing
+            guard cellSide > 0, pitch > 0 else { return nil }
+            guard point.x >= 0, point.x <= gridWidth, point.y >= 0 else { return nil }
+
+            let col = min(columnCount - 1, max(0, Int(floor(point.x / pitch))))
+            let row = Int(floor(point.y / pitch))
+            let totalSlots = leadingTileCount + assetCount
+            let maxRow = (totalSlots - 1) / columnCount
+            guard row >= 0, row <= maxRow else { return nil }
+
+            let slot = row * columnCount + col
+            let photoIndex = slot - leadingTileCount
+            guard photoIndex >= 0, photoIndex < assetCount else { return nil }
+            return photoIndex
+        }
+
+        private func clampedPhotoIndex(at point: CGPoint, in anchor: UIView) -> Int? {
+            guard assetCount > 0, columnCount > 0 else { return nil }
+            let gridWidth = anchor.bounds.width
+            guard gridWidth > 0 else { return nil }
+            let cellSide = (gridWidth - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount)
+            let pitch = cellSide + spacing
+            guard cellSide > 0, pitch > 0 else { return nil }
+
+            let col = min(columnCount - 1, max(0, Int(floor(point.x / pitch))))
+            let row = max(0, Int(floor(point.y / pitch)))
+            let slot = row * columnCount + col
+            let rawPhotoIndex = slot - leadingTileCount
+            return min(assetCount - 1, max(0, rawPhotoIndex))
+        }
+
+        // MARK: - UIGestureRecognizerDelegate
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard gestureRecognizer === slidePanGesture else { return true }
+            guard isEnabled, assetCount > 0,
+                  let sv = scrollView,
+                  let anchor = anchorView,
+                  !sv.isDecelerating else {
+                pendingAnchorIndex = nil
+                return false
+            }
+            let point = touch.location(in: anchor)
+            guard let index = strictPhotoIndex(at: point, in: anchor) else {
+                pendingAnchorIndex = nil
+                return false
+            }
+            pendingAnchorIndex = index
+            return true
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === slidePanGesture,
+                  let pan = slidePanGesture,
+                  let sv = scrollView,
+                  let anchor = anchorView else {
+                return true
+            }
+            guard isEnabled, assetCount > 0 else { return false }
+
+            let translation = pan.translation(in: sv)
+            let velocity = pan.velocity(in: sv)
+            let tx = abs(translation.x)
+            let ty = abs(translation.y)
+            let vx = abs(velocity.x)
+            let vy = abs(velocity.y)
+
+            let horizontalByTranslation = tx > 0.5 && tx > ty * 1.15
+            let horizontalByVelocity = tx <= 0.5 && vx > 20 && vx > vy * 1.15
+            guard horizontalByTranslation || horizontalByVelocity else {
+                pendingAnchorIndex = nil
+                return false
+            }
+
+            let resolvedAnchor: Int?
+            if let pending = pendingAnchorIndex, pending >= 0, pending < assetCount {
+                resolvedAnchor = pending
+            } else {
+                let current = pan.location(in: anchor)
+                let start = CGPoint(x: current.x - translation.x, y: current.y - translation.y)
+                resolvedAnchor = strictPhotoIndex(at: start, in: anchor)
+            }
+            guard let anchorIdx = resolvedAnchor else {
+                pendingAnchorIndex = nil
+                return false
+            }
+
+            activeAnchorIndex = anchorIdx
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            // Never scroll the grid or drag the sheet concurrently during slide-selection.
+            if otherGestureRecognizer is UIPanGestureRecognizer {
+                return false
+            }
+            // Allow SwiftUI's internal touch/responder recognizers (e.g. UIKitResponderGestureRecognizer
+            // on iOS 26/27) so our pan gesture is never blocked from beginning.
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            guard gestureRecognizer === slidePanGesture else { return false }
+            // When horizontal slide-select begins on a photo cell, beat the enclosing ScrollView pan
+            // and sheet pull-down pan. Vertical drags fail slidePanGesture immediately in
+            // gestureRecognizerShouldBegin so vertical scrolling remains instantaneous.
+            if otherGestureRecognizer === scrollView?.panGestureRecognizer {
+                return true
+            }
+            if otherGestureRecognizer is UIPanGestureRecognizer {
+                return true
+            }
+            return false
+        }
+
+        // MARK: - Pan Handling & Edge Auto-Scroll
+
+        @objc private func handleSlidePan(_ pan: UIPanGestureRecognizer) {
+            switch pan.state {
+            case .began:
+                guard let anchorIdx = activeAnchorIndex, let anchor = anchorView else {
+                    cancelActiveSlide()
+                    return
+                }
+                isSlideActive = true
+                onBegin(anchorIdx)
+                let currentPoint = pan.location(in: anchor)
+                if let currentIdx = clampedPhotoIndex(at: currentPoint, in: anchor) {
+                    onUpdate(currentIdx)
+                }
+                updateAutoScroll(for: pan)
+
+            case .changed:
+                guard isSlideActive, let anchor = anchorView else { return }
+                let currentPoint = pan.location(in: anchor)
+                if let currentIdx = clampedPhotoIndex(at: currentPoint, in: anchor) {
+                    onUpdate(currentIdx)
+                }
+                updateAutoScroll(for: pan)
+
+            case .ended, .cancelled, .failed:
+                finishSlideIfActive()
+
+            default:
+                break
+            }
+        }
+
+        private func finishSlideIfActive() {
+            stopAutoScroll()
+            pendingAnchorIndex = nil
+            activeAnchorIndex = nil
+            if isSlideActive {
+                isSlideActive = false
+                onEnd()
+            }
+        }
+
+        private func updateAutoScroll(for pan: UIPanGestureRecognizer) {
+            guard isSlideActive, let sv = scrollView else {
+                stopAutoScroll()
+                return
+            }
+            let visibleY = pan.location(in: sv).y - sv.contentOffset.y
+            let topEdge = sv.adjustedContentInset.top
+            let bottomEdge = sv.bounds.height - sv.adjustedContentInset.bottom
+            let topZone: CGFloat = 68
+            let bottomZone: CGFloat = 88
+
+            if visibleY < topEdge + topZone {
+                let t = min(1, max(0, (topEdge + topZone - visibleY) / topZone))
+                autoScrollSpeed = -(140 + 420 * t * t)
+                startAutoScrollIfNeeded()
+            } else if visibleY > bottomEdge - bottomZone {
+                let t = min(1, max(0, (visibleY - (bottomEdge - bottomZone)) / bottomZone))
+                autoScrollSpeed = 140 + 420 * t * t
+                startAutoScrollIfNeeded()
+            } else {
+                stopAutoScroll()
+            }
+        }
+
+        private func startAutoScrollIfNeeded() {
+            guard displayLink == nil else { return }
+            lastTickTimestamp = 0
+            let link = CADisplayLink(target: self, selector: #selector(handleAutoScrollTick(_:)))
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+        }
+
+        private func stopAutoScroll() {
+            autoScrollSpeed = 0
+            lastTickTimestamp = 0
+            displayLink?.invalidate()
+            displayLink = nil
+        }
+
+        @objc private func handleAutoScrollTick(_ link: CADisplayLink) {
+            guard isSlideActive,
+                  let sv = scrollView,
+                  let anchor = anchorView,
+                  let pan = slidePanGesture,
+                  pan.state == .began || pan.state == .changed,
+                  autoScrollSpeed != 0 else {
+                stopAutoScroll()
+                return
+            }
+
+            if lastTickTimestamp == 0 {
+                lastTickTimestamp = link.timestamp
+                return
+            }
+            let dt = min(max(link.timestamp - lastTickTimestamp, 0), 1.0 / 20.0)
+            lastTickTimestamp = link.timestamp
+
+            let minOffsetY = -sv.adjustedContentInset.top
+            let maxOffsetY = max(
+                minOffsetY,
+                sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom
+            )
+            let currentY = sv.contentOffset.y
+            let nextY = min(maxOffsetY, max(minOffsetY, currentY + autoScrollSpeed * CGFloat(dt)))
+            guard abs(nextY - currentY) > 0.01 else { return }
+
+            sv.contentOffset = CGPoint(x: sv.contentOffset.x, y: nextY)
+            let pointInAnchor = pan.location(in: anchor)
+            if let currentIdx = clampedPhotoIndex(at: pointInAnchor, in: anchor) {
+                onUpdate(currentIdx)
+            }
+        }
     }
 }
 

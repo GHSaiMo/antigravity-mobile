@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,6 +23,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +46,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -68,17 +73,23 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,8 +102,12 @@ import coil.request.ImageRequest
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.hypot
 
 private const val ALBUM_ID_RECENTS = "__recents__"
 private const val ALBUM_ID_FAVORITES = "__favorites__"
@@ -108,6 +123,14 @@ private data class PhotoAlbumItem(
 private data class PhotoLibrarySnapshot(
     val albums: List<PhotoAlbumItem>,
     val photosByAlbum: Map<String, List<Uri>>
+)
+
+private class PhotoSlideSelectionSession(
+    val anchorIndex: Int,
+    val isSelecting: Boolean,
+    val baselineSelected: List<Uri>,
+    var lastTargetIndex: Int? = null,
+    var hitLimitNotified: Boolean = false
 )
 
 // Ask for photo access automatically only once per process; after that the grid shows an explicit tile.
@@ -382,6 +405,207 @@ fun AttachmentPickerSheet(
     val currentAlbumTitle = currentAlbum?.title ?: "最近项目".loc
     val currentPhotos = library.photosByAlbum[currentAlbum?.id ?: ALBUM_ID_RECENTS].orEmpty()
     val canSwitchAlbum = hasAccess && library.albums.size > 1
+    val leadingItemCount = remember(isShowingRecents, isDocumentScannerSupported, hasAccess) {
+        var count = 0
+        if (isShowingRecents) {
+            count += 3 // files, record, camera
+            if (isDocumentScannerSupported) count += 1
+        }
+        if (!hasAccess) count += 1
+        count
+    }
+
+    val density = LocalDensity.current
+    val horizontalPaddingPx = with(density) { 12.dp.toPx() }
+    val spacingPx = with(density) { 6.dp.toPx() }
+    val autoScrollEdgeZonePx = with(density) { 68.dp.toPx() }
+    val autoScrollMinSpeedPxPerSec = with(density) { 140.dp.toPx() }
+    val autoScrollExtraSpeedPxPerSec = with(density) { 420.dp.toPx() }
+
+    val latestPhotos by rememberUpdatedState(currentPhotos)
+    val latestLeadingItemCount by rememberUpdatedState(leadingItemCount)
+    val latestRemainingImageSlots by rememberUpdatedState(remainingImageSlots)
+    val latestShowAlbumDrawer by rememberUpdatedState(showAlbumDrawer)
+    val latestHasAccess by rememberUpdatedState(hasAccess)
+
+    var slideSession by remember { mutableStateOf<PhotoSlideSelectionSession?>(null) }
+    var activeSlidePointer by remember { mutableStateOf<Offset?>(null) }
+    var lastSlideEndUptimeMs by remember { mutableStateOf(0L) }
+
+    fun computeXOrigin(layoutInfo: LazyGridLayoutInfo): Float {
+        val col0 = layoutInfo.visibleItemsInfo.firstOrNull { it.column == 0 } ?: return horizontalPaddingPx
+        return if (col0.offset.x == 0) horizontalPaddingPx else 0f
+    }
+
+    fun strictPhotoIndexAt(position: Offset): Int? {
+        val photos = latestPhotos
+        if (photos.isEmpty()) return null
+        val layoutInfo = gridState.layoutInfo
+        val visible = layoutInfo.visibleItemsInfo
+        if (visible.isEmpty()) return null
+        val xOrigin = computeXOrigin(layoutInfo)
+        val yOrigin = layoutInfo.beforeContentPadding.toFloat()
+        val halfGap = spacingPx * 0.5f
+        val hit = visible.firstOrNull { item ->
+            val left = item.offset.x + xOrigin - halfGap
+            val right = item.offset.x + xOrigin + item.size.width + halfGap
+            val top = item.offset.y + yOrigin - halfGap
+            val bottom = item.offset.y + yOrigin + item.size.height + halfGap
+            position.x in left..right && position.y in top..bottom
+        } ?: return null
+        val photoIdx = hit.index - latestLeadingItemCount
+        return photoIdx.takeIf { it in photos.indices }
+    }
+
+    fun clampedPhotoIndexAt(position: Offset): Int? {
+        val photos = latestPhotos
+        if (photos.isEmpty()) return null
+        val layoutInfo = gridState.layoutInfo
+        val visible = layoutInfo.visibleItemsInfo
+        if (visible.isEmpty()) return null
+        val xOrigin = computeXOrigin(layoutInfo)
+        val yOrigin = layoutInfo.beforeContentPadding.toFloat()
+        val halfGap = spacingPx * 0.5f
+
+        val direct = visible.firstOrNull { item ->
+            val left = item.offset.x + xOrigin - halfGap
+            val right = item.offset.x + xOrigin + item.size.width + halfGap
+            val top = item.offset.y + yOrigin - halfGap
+            val bottom = item.offset.y + yOrigin + item.size.height + halfGap
+            position.x in left..right && position.y in top..bottom
+        }
+        if (direct != null) {
+            return (direct.index - latestLeadingItemCount).coerceIn(0, photos.lastIndex)
+        }
+
+        val ref = visible.firstOrNull { it.size.width > 0 && it.size.height > 0 } ?: return null
+        val colPitch = ref.size.width + spacingPx
+        val rowPitch = ref.size.height + spacingPx
+        val refRow = ref.index / 4
+        val gridTopY = (ref.offset.y + yOrigin) - refRow * rowPitch
+
+        val col = floor((position.x - xOrigin) / colPitch).toInt().coerceIn(0, 3)
+        val row = floor((position.y - gridTopY) / rowPitch).toInt().coerceAtLeast(0)
+        val slot = row * 4 + col
+        return (slot - latestLeadingItemCount).coerceIn(0, photos.lastIndex)
+    }
+
+    fun updateSlideSelection(targetIndex: Int) {
+        val session = slideSession ?: return
+        val photos = latestPhotos
+        if (photos.isEmpty()) return
+        val clampedTarget = targetIndex.coerceIn(0, photos.lastIndex)
+        if (session.lastTargetIndex == clampedTarget) return
+        session.lastTargetIndex = clampedTarget
+
+        val orderedIndices = if (clampedTarget >= session.anchorIndex) {
+            session.anchorIndex..clampedTarget
+        } else {
+            session.anchorIndex downTo clampedTarget
+        }
+
+        val nextSelected: List<Uri>
+        var didHitLimit = false
+
+        if (session.isSelecting) {
+            val result = ArrayList<Uri>(session.baselineSelected.size + abs(clampedTarget - session.anchorIndex) + 1)
+            result.addAll(session.baselineSelected)
+            val existing = HashSet<Uri>(result)
+            val limit = latestRemainingImageSlots
+            for (idx in orderedIndices) {
+                val uri = photos.getOrNull(idx) ?: continue
+                if (existing.contains(uri)) continue
+                if (result.size < limit) {
+                    result.add(uri)
+                    existing.add(uri)
+                } else {
+                    didHitLimit = true
+                    break
+                }
+            }
+            nextSelected = result
+        } else {
+            val removeSet = HashSet<Uri>()
+            for (idx in orderedIndices) {
+                photos.getOrNull(idx)?.let { removeSet.add(it) }
+            }
+            nextSelected = session.baselineSelected.filter { !removeSet.contains(it) }
+        }
+
+        val changed = nextSelected.size != selected.size ||
+            nextSelected.indices.any { nextSelected[it] != selected[it] }
+        if (changed) {
+            selected.clear()
+            selected.addAll(nextSelected)
+            haptic.light()
+        }
+
+        if (didHitLimit) {
+            if (!session.hitLimitNotified) {
+                session.hitLimitNotified = true
+                haptic.heavy()
+            }
+        } else if (nextSelected.size < latestRemainingImageSlots) {
+            session.hitLimitNotified = false
+        }
+    }
+
+    fun beginSlideSelection(anchorIndex: Int) {
+        val anchorUri = latestPhotos.getOrNull(anchorIndex) ?: return
+        val isSelecting = !selected.contains(anchorUri)
+        slideSession = PhotoSlideSelectionSession(
+            anchorIndex = anchorIndex,
+            isSelecting = isSelecting,
+            baselineSelected = selected.toList()
+        )
+        updateSlideSelection(anchorIndex)
+    }
+
+    fun endSlideSelection() {
+        if (slideSession != null) {
+            slideSession = null
+            activeSlidePointer = null
+            lastSlideEndUptimeMs = SystemClock.uptimeMillis()
+        }
+    }
+
+    LaunchedEffect(slideSession != null) {
+        if (slideSession == null) return@LaunchedEffect
+        var lastFrameNanos = 0L
+        while (isActive && slideSession != null) {
+            val frameNanos = withFrameNanos { it }
+            if (lastFrameNanos == 0L) {
+                lastFrameNanos = frameNanos
+                continue
+            }
+            val dtSec = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 1f / 20f)
+            lastFrameNanos = frameNanos
+
+            val pointer = activeSlidePointer ?: continue
+            val viewportHeight = gridState.layoutInfo.viewportSize.height.toFloat()
+            if (viewportHeight <= 0f) continue
+
+            val speedPxPerSec = when {
+                pointer.y < autoScrollEdgeZonePx -> {
+                    val t = ((autoScrollEdgeZonePx - pointer.y) / autoScrollEdgeZonePx).coerceIn(0f, 1f)
+                    -(autoScrollMinSpeedPxPerSec + autoScrollExtraSpeedPxPerSec * t * t)
+                }
+                pointer.y > viewportHeight - autoScrollEdgeZonePx -> {
+                    val t = ((pointer.y - (viewportHeight - autoScrollEdgeZonePx)) / autoScrollEdgeZonePx).coerceIn(0f, 1f)
+                    autoScrollMinSpeedPxPerSec + autoScrollExtraSpeedPxPerSec * t * t
+                }
+                else -> 0f
+            }
+
+            if (speedPxPerSec != 0f) {
+                val scrolled = gridState.scrollBy(speedPxPerSec * dtSec)
+                if (abs(scrolled) > 0.01f) {
+                    clampedPhotoIndexAt(pointer)?.let { updateSlideSelection(it) }
+                }
+            }
+        }
+    }
+
     val chevronRotation by animateFloatAsState(
         targetValue = if (showAlbumDrawer) 180f else 0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
@@ -547,7 +771,62 @@ fun AttachmentPickerSheet(
                             columns = GridCells.Fixed(4),
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxWidth(),
+                                .fillMaxWidth()
+                                .pointerInput(currentAlbum?.id, hasAccess) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(
+                                            requireUnconsumed = false,
+                                            pass = PointerEventPass.Initial
+                                        )
+                                        if (!latestHasAccess || latestShowAlbumDrawer || latestPhotos.isEmpty()) {
+                                            return@awaitEachGesture
+                                        }
+                                        val anchorIndex = strictPhotoIndexAt(down.position)
+                                            ?: return@awaitEachGesture
+                                        val touchSlop = viewConfiguration.touchSlop
+                                        var slideActive = false
+                                        try {
+                                            while (true) {
+                                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                    ?: break
+                                                if (!change.pressed || latestShowAlbumDrawer || !latestHasAccess) {
+                                                    if (slideActive && !change.pressed) {
+                                                        change.consume()
+                                                    }
+                                                    break
+                                                }
+                                                if (!slideActive) {
+                                                    val dx = change.position.x - down.position.x
+                                                    val dy = change.position.y - down.position.y
+                                                    if (hypot(dx, dy) < touchSlop) continue
+                                                    if (abs(dx) > abs(dy) * 1.15f) {
+                                                        slideActive = true
+                                                        change.consume()
+                                                        activeSlidePointer = change.position
+                                                        beginSlideSelection(anchorIndex)
+                                                        clampedPhotoIndexAt(change.position)?.let {
+                                                            updateSlideSelection(it)
+                                                        }
+                                                    } else {
+                                                        // Vertical scroll or sheet drag: yield immediately.
+                                                        break
+                                                    }
+                                                } else {
+                                                    change.consume()
+                                                    activeSlidePointer = change.position
+                                                    clampedPhotoIndexAt(change.position)?.let {
+                                                        updateSlideSelection(it)
+                                                    }
+                                                }
+                                            }
+                                        } finally {
+                                            if (slideActive) {
+                                                endSlideSelection()
+                                            }
+                                        }
+                                    }
+                                },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -701,11 +980,17 @@ fun AttachmentPickerSheet(
                                 }
                                 TileFrame(
                                     modifier = Modifier.clickable {
-                                        haptic.light()
+                                        if (slideSession != null || SystemClock.uptimeMillis() - lastSlideEndUptimeMs < 120L) {
+                                            return@clickable
+                                        }
                                         if (isSelected) {
+                                            haptic.light()
                                             selected.remove(uri)
                                         } else if (selected.size < remainingImageSlots) {
+                                            haptic.light()
                                             selected.add(uri)
+                                        } else {
+                                            haptic.heavy()
                                         }
                                     }
                                 ) {
