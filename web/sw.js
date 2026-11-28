@@ -1,35 +1,36 @@
-const CACHE_NAME = "antigravity-mobile-v93";
+const CACHE_NAME = "antigravity-mobile-v94";
 const ASSETS = [
   "/",
   "/index.html",
   "/js/vendor/katex/katex.min.css?v=1",
   "/js/vendor/katex/katex.min.js?v=1",
   "/js/vendor/katex/mhchem.min.js?v=1",
-  "/style.css?v=76",
-  "/js/i18n.js?v=16",
+  "/style.css?v=77",
+  "/js/i18n.js?v=17",
   "/js/e2ee.js?v=1",
   "/js/core.js?v=45",
-  "/js/nav.js?v=57",
+  "/js/nav.js?v=58",
   "/js/wechat_archive.js?v=1",
-  "/js/chat.js?v=50",
+  "/js/chat.js?v=51",
   "/js/actions.js?v=44",
   "/js/media.js?v=42",
-  "/js/cockpit.js?v=40",
+  "/js/cockpit.js?v=41",
   "/js/scan.js?v=2",
   "/js/msgmenu.js?v=7",
   "/js/slash.js?v=5",
   "/js/workflows.js?v=2",
   "/js/changes.js?v=3",
-  "/js/git.js?v=7",
+  "/js/git.js?v=8",
   "/js/models.js?v=4",
   "/js/subagents.js?v=6",
   "/js/swarm.js?v=7",
   "/js/egg.js?v=1",
-  "/js/phase3.js?v=13",
+  "/js/phase3.js?v=14",
   "/js/v233.js?v=10",
   "/js/phase4.js?v=3",
-  "/js/init.js?v=53",
+  "/js/init.js?v=54",
   "/manifest.json",
+  "/manifest-zh-hant.json",
   "/manifest-en.json",
   "/manifest-ja.json",
   "/favicon.ico?v=4",
@@ -88,7 +89,15 @@ self.addEventListener("fetch", (event) => {
           const cache = await caches.open(CACHE_NAME);
           const cached = await cache.match("/index.html", { ignoreSearch: true });
           if (cached) return cached;
-          return new Response("离线模式：无法连接到网关", {
+          const navLang = String((self.navigator && self.navigator.language) || "").toLowerCase().replace(/_/g, "-");
+          const offlineMsg = (navLang.startsWith("zh-hant") || navLang.startsWith("zh-tw") || navLang.startsWith("zh-hk") || navLang.startsWith("zh-mo"))
+            ? "離線模式：無法連線至閘道"
+            : (navLang.startsWith("zh")
+                ? "离线模式：无法连接到网关"
+                : (navLang.startsWith("ja")
+                    ? "オフラインモード：ゲートウェイに接続できません"
+                    : "Offline: unable to connect to gateway"));
+          return new Response(offlineMsg, {
             status: 503,
             headers: { "Content-Type": "text/html; charset=utf-8" }
           });

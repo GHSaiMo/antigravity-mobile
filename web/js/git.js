@@ -316,11 +316,13 @@ async function openGitBranchPicker() {
     const branches = Array.isArray(data.branches) ? data.branches : [];
     const cur = data.current || gitState.status?.branch || "";
     const listText = branches.slice(0, 15).map((b, i) => `${i + 1}. ${b === cur ? "* " : "  "}${b}`).join("\n");
-    const branchPrompt = window.I18n?.isZh?.()
-      ? `当前分支: ${cur}\n\n可选分支:\n${listText}\n\n输入序号或分支名切换，或输入 +新分支名 创建并切换：`
-      : (window.I18n?.isJa?.()
-          ? `現在のブランチ: ${cur}\n\n選択可能なブランチ:\n${listText}\n\n番号またはブランチ名を入力して切替、+新ブランチ名 で作成して切替：`
-          : `Current branch: ${cur}\n\nAvailable branches:\n${listText}\n\nEnter a number or branch name to switch, or +new-branch to create & switch:`);
+    const branchPrompt = window.I18n?.isZhHant?.()
+      ? `目前分支: ${cur}\n\n可選分支:\n${listText}\n\n輸入序號或分支名稱切換，或輸入 +新分支名稱 建立並切換：`
+      : (window.I18n?.isZhHans?.()
+          ? `当前分支: ${cur}\n\n可选分支:\n${listText}\n\n输入序号或分支名切换，或输入 +新分支名 创建并切换：`
+          : (window.I18n?.isJa?.()
+              ? `現在のブランチ: ${cur}\n\n選択可能なブランチ:\n${listText}\n\n番号またはブランチ名を入力して切替、+新ブランチ名 で作成して切替：`
+              : `Current branch: ${cur}\n\nAvailable branches:\n${listText}\n\nEnter a number or branch name to switch, or +new-branch to create & switch:`));
     const raw = prompt(branchPrompt);
     if (!raw || !raw.trim()) return;
     let trimmed = raw.trim();

@@ -669,6 +669,9 @@ window.addEventListener("mgy:languagechange", () => {
   if (currentTrajectories) {
     renderConversationList(currentTrajectories, { forceReorder: false });
   }
+  if (typeof window.refreshNewChatLaunchpad === "function") {
+    window.refreshNewChatLaunchpad();
+  }
 });
 
 function formatConvPrBadge(info) {
@@ -932,11 +935,13 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
   const wsName = item.workspaceName || wsUri.split("/").filter(Boolean).pop() || "Chat";
   const timeStr = formatRelativeTime(item.lastModifiedTime);
   const stepCount = item.stepCount || 0;
-  const stepLabel = (window.I18n && window.I18n.isZh && window.I18n.isZh())
-    ? "步骤"
-    : ((window.I18n && window.I18n.isJa && window.I18n.isJa())
-        ? "ステップ"
-        : (stepCount === 1 ? "step" : "steps"));
+  const stepLabel = (window.I18n && window.I18n.isZhHant && window.I18n.isZhHant())
+    ? "步驟"
+    : ((window.I18n && window.I18n.isZhHans && window.I18n.isZhHans())
+        ? "步骤"
+        : ((window.I18n && window.I18n.isJa && window.I18n.isJa())
+            ? "ステップ"
+            : (stepCount === 1 ? "step" : "steps")));
 
   const idEsc = escapeHtml(item.id || "");
   const isSideQuestion = Boolean(item.isSideQuestion);
@@ -2411,37 +2416,37 @@ function _renderLaunchpadSvg(key, size = 14) {
 }
 
 const _LP_CORE_SLASH_POOL = [
-  { name: "plan", svg: "slash_plan", tintName: "blue", tint: "#3b82f6", zh: "/plan 方案规划", en: "/plan Architect", ja: "/plan 実装計画", sZh: "先出步骤与风险，确认再动手", sEn: "Align steps & risks before editing", sJa: "手順とリスクを固めてから着手", fallbackIcon: "ballot" },
-  { name: "grill-me", svg: "slash_grill", tintName: "indigo", tint: "#6366f1", zh: "/grill-me 追问对齐", en: "/grill-me Clarify", ja: "/grill-me 深掘り", sZh: "逐轮反向提问，拆清模糊想法", sEn: "Interactive Q&A to sharpen ideas", sJa: "逆質問で曖昧な要件を明確化", fallbackIcon: "forum" },
-  { name: "boost", svg: "slash_boost", tintName: "amber", tint: "#f59e0b", zh: "/boost 深度攻坚", en: "/boost Deep Think", ja: "/boost 徹底推論", sZh: "多视角深度推理与严格验证", sEn: "Deep multi-angle reasoning & checks", sJa: "多角的な深い推論と厳格検証", fallbackIcon: "bolt" },
-  { name: "goal", svg: "slash_goal", tintName: "emerald", tint: "#22c55e", zh: "/goal 自律闭环", en: "/goal Autonomous", ja: "/goal 自律達成", sZh: "持续迭代自检，达标才收工", sEn: "Iterate & self-verify until done", sJa: "目標達成まで自律検証を継続", fallbackIcon: "timer" },
-  { name: "teamwork", svg: "slash_teamwork", tintName: "cyan", tint: "#06b6d4", zh: "/teamwork 团队协作", en: "/teamwork Agents", ja: "/teamwork 連携", sZh: "多角色子 Agent 分工推进大任务", sEn: "Coordinate specialist subagents", sJa: "複数エージェントで分担推進", fallbackIcon: "graph_2" },
-  { name: "swarm", svg: "slash_swarm", tintName: "amber", tint: "#f59e0b", zh: "/swarm 蜂群并发", en: "/swarm Parallel", ja: "/swarm 並列群", sZh: "共享消息板多 Agent 协同攻坚", sEn: "Shared board for parallel workers", sJa: "共有ボードで並列エージェント実行", fallbackIcon: "hub" },
-  { name: "workflow", svg: "slash_workflow", tintName: "teal", tint: "#14b8a6", zh: "/workflow 编排流程", en: "/workflow Pipeline", ja: "/workflow 編成", sZh: "并行或流水线批量执行多阶段任务", sEn: "Orchestrate staged agent pipelines", sJa: "多段階ワークフローを一括編成", fallbackIcon: "graph_2" },
-  { name: "learn", svg: "slash_learn", tintName: "amber", tint: "#f59e0b", zh: "/learn 沉淀经验", en: "/learn Persist", ja: "/learn 知見定着", sZh: "将踩坑与规范固化，后续自动生效", sEn: "Save lessons & rules for future chats", sJa: "学びやルールを今後の会話に定着", fallbackIcon: "lightbulb_2" },
-  { name: "automation", svg: "slash_automation", tintName: "blue", tint: "#3b82f6", zh: "/automation 定时任务", en: "/automation Cron", ja: "/automation 定期", sZh: "创建周期巡检或定时提醒任务", sEn: "Create recurring background schedules", sJa: "定期巡回やリマインドを自動化", fallbackIcon: "schedule" }
+  { name: "plan", svg: "slash_plan", tintName: "blue", tint: "#3b82f6", zh: "/plan 方案规划", zhHant: "/plan 方案規劃", en: "/plan Architect", ja: "/plan 実装計画", sZh: "先出步骤与风险，确认再动手", sZhHant: "先列出步驟與風險，確認後再動手", sEn: "Align steps & risks before editing", sJa: "手順とリスクを固めてから着手", fallbackIcon: "ballot" },
+  { name: "grill-me", svg: "slash_grill", tintName: "indigo", tint: "#6366f1", zh: "/grill-me 追问对齐", zhHant: "/grill-me 追問對齊", en: "/grill-me Clarify", ja: "/grill-me 深掘り", sZh: "逐轮反向提问，拆清模糊想法", sZhHant: "逐輪反向提問，釐清模糊想法", sEn: "Interactive Q&A to sharpen ideas", sJa: "逆質問で曖昧な要件を明確化", fallbackIcon: "forum" },
+  { name: "boost", svg: "slash_boost", tintName: "amber", tint: "#f59e0b", zh: "/boost 深度攻坚", zhHant: "/boost 深度攻堅", en: "/boost Deep Think", ja: "/boost 徹底推論", sZh: "多视角深度推理与严格验证", sZhHant: "多視角深度推理與嚴格驗證", sEn: "Deep multi-angle reasoning & checks", sJa: "多角的な深い推論と厳格検証", fallbackIcon: "bolt" },
+  { name: "goal", svg: "slash_goal", tintName: "emerald", tint: "#22c55e", zh: "/goal 自律闭环", zhHant: "/goal 自律閉環", en: "/goal Autonomous", ja: "/goal 自律達成", sZh: "持续迭代自检，达标才收工", sZhHant: "持續迭代自檢，達標才收工", sEn: "Iterate & self-verify until done", sJa: "目標達成まで自律検証を継続", fallbackIcon: "timer" },
+  { name: "teamwork", svg: "slash_teamwork", tintName: "cyan", tint: "#06b6d4", zh: "/teamwork 团队协作", zhHant: "/teamwork 團隊協作", en: "/teamwork Agents", ja: "/teamwork 連携", sZh: "多角色子 Agent 分工推进大任务", sZhHant: "多角色子 Agent 分工推進大任務", sEn: "Coordinate specialist subagents", sJa: "複数エージェントで分担推進", fallbackIcon: "graph_2" },
+  { name: "swarm", svg: "slash_swarm", tintName: "amber", tint: "#f59e0b", zh: "/swarm 蜂群并发", zhHant: "/swarm 蜂群併發", en: "/swarm Parallel", ja: "/swarm 並列群", sZh: "共享消息板多 Agent 协同攻坚", sZhHant: "共享訊息板多 Agent 協同攻堅", sEn: "Shared board for parallel workers", sJa: "共有ボードで並列エージェント実行", fallbackIcon: "hub" },
+  { name: "workflow", svg: "slash_workflow", tintName: "teal", tint: "#14b8a6", zh: "/workflow 编排流程", zhHant: "/workflow 編排流程", en: "/workflow Pipeline", ja: "/workflow 編成", sZh: "并行或流水线批量执行多阶段任务", sZhHant: "並行或流水線批次執行多階段任務", sEn: "Orchestrate staged agent pipelines", sJa: "多段階ワークフローを一括編成", fallbackIcon: "graph_2" },
+  { name: "learn", svg: "slash_learn", tintName: "amber", tint: "#f59e0b", zh: "/learn 沉淀经验", zhHant: "/learn 沉澱經驗", en: "/learn Persist", ja: "/learn 知見定着", sZh: "将踩坑与规范固化，后续自动生效", sZhHant: "將踩坑與規範固化，後續自動生效", sEn: "Save lessons & rules for future chats", sJa: "学びやルールを今後の会話に定着", fallbackIcon: "lightbulb_2" },
+  { name: "automation", svg: "slash_automation", tintName: "blue", tint: "#3b82f6", zh: "/automation 定时任务", zhHant: "/automation 排程任務", en: "/automation Cron", ja: "/automation 定期", sZh: "创建周期巡检或定时提醒任务", sZhHant: "建立週期巡檢或定時提醒任務", sEn: "Create recurring background schedules", sJa: "定期巡回やリマインドを自動化", fallbackIcon: "schedule" }
 ];
 
 const _LP_PURE_PROMPT_POOL = [
-  { id: "pure_fact_check", svg: "prompt_fact_check", tintName: "blue", tint: "#3b82f6", zh: "联网核查资讯", en: "Web Fact-Check", ja: "最新情報を検証", sZh: "交叉验证最新进展与来源", sEn: "Verify latest updates & sources", sJa: "信頼できる情報源で事実確認", pZh: "请帮我联网核查以下消息的最新进展，并附上权威来源交叉印证：", pEn: "Please verify the latest updates and cross-check reliable sources for: ", pJa: "以下の件の最新状況と信頼できる情報源を突き合わせて確認してください：" },
-  { id: "pure_draft", svg: "prompt_draft", tintName: "teal", tint: "#14b8a6", zh: "起草与润色", en: "Draft & Polish", ja: "下書き・推敲", sZh: "文章 / 公告 / 邮件 / 提纲", sEn: "Articles, notes, emails & outlines", sJa: "記事・お知らせ・メール・構成案", pZh: "帮我起草并润色一段清晰自然的内容，主题是：", pEn: "Help me draft and polish a clear, natural piece about: ", pJa: "次のテーマについて自然で分かりやすい文章を作成・推敲してください：" },
-  { id: "pure_compare", svg: "prompt_compare", tintName: "amber", tint: "#f59e0b", zh: "多维方案对比", en: "Compare Options", ja: "多角的に比較", sZh: "权衡利弊、成本与风险", sEn: "Weigh pros, cons, cost & risk", sJa: "利点・コスト・リスクを比較整理", pZh: "请从利弊、成本与风险角度对比以下方案，并给出建议：", pEn: "Please compare these options across pros, cons, cost, and risk, then recommend one: ", pJa: "以下の案をメリット・コスト・リスクの観点で比較し、推奨案を示してください：" },
-  { id: "pure_digest", svg: "prompt_digest", tintName: "indigo", tint: "#6366f1", zh: "长文精读提炼", en: "Distill Long Text", ja: "長文の要点抽出", sZh: "抓核心结论与关键数据", sEn: "Extract key takeaways & figures", sJa: "核心結論と重要データを整理", pZh: "请帮我精读下面内容，提炼核心结论、关键数据与潜在漏洞：", pEn: "Please read the following closely and extract key conclusions, data, and blind spots: ", pJa: "以下の内容を精読し、核心結論・主要データ・見落としを抽出してください：" },
-  { id: "pure_research", svg: "prompt_research", tintName: "cyan", tint: "#06b6d4", zh: "深度专题调研", en: "Topic Deep Dive", ja: "テーマ徹底調査", sZh: "梳理来龙去脉与现状趋势", sEn: "Map background, status & trends", sJa: "背景・現状・今後の動向を整理", pZh: "请帮我做一次系统的专题调研，梳理背景、现状与关键趋势：", pEn: "Please run a structured deep dive covering background, current state, and key trends on: ", pJa: "次のテーマについて背景・現状・主要トレンドを体系的に調査してください：" },
-  { id: "pure_brainstorm", svg: "prompt_brainstorm", tintName: "emerald", tint: "#22c55e", zh: "拆解模糊想法", en: "Shape Rough Ideas", ja: "アイデア具体化", sZh: "把灵感变成可执行清单", sEn: "Turn sparks into action checklists", sJa: "着想を実行可能な手順へ分解", pZh: "我有一个初步想法，请帮我拆解关键问题并整理成行动清单：", pEn: "I have a rough idea—help me break down the key questions into an actionable checklist: ", pJa: "まだ曖昧なアイデアがあります。論点を分解し実行リストに整理してください：" },
-  { id: "pure_translate", svg: "prompt_translate", tintName: "blue", tint: "#3b82f6", zh: "地道翻译润色", en: "Natural Translation", ja: "自然な翻訳推敲", sZh: "保留原意与语境的自然表达", sEn: "Idiomatic phrasing with exact nuance", sJa: "ニュアンスを保った自然な表現", pZh: "请将下面内容地道地翻译并润色，保持自然专业语气：", pEn: "Please translate and polish the following naturally while preserving nuance and tone: ", pJa: "以下の内容を元の意図と専門的なトーンを保って自然に翻訳・推敲してください：" },
-  { id: "pure_notes", svg: "prompt_notes", tintName: "teal", tint: "#14b8a6", zh: "零散记录整理", en: "Organize Notes", ja: "メモを構造化", sZh: "转成结构化纪要与待办", sEn: "Structure minutes, decisions & TODOs", sJa: "議事録・決定事項・TODO化", pZh: "请把以下零散记录整理成结构化纪要，列出结论与下一步待办：", pEn: "Please turn these rough notes into structured minutes with decisions and next actions: ", pJa: "以下の断片メモを構造化し、結論と次のアクション一覧にまとめてください：" }
+  { id: "pure_fact_check", svg: "prompt_fact_check", tintName: "blue", tint: "#3b82f6", zh: "联网核查资讯", zhHant: "連網核查資訊", en: "Web Fact-Check", ja: "最新情報を検証", sZh: "交叉验证最新进展与来源", sZhHant: "交叉驗證最新進展與來源", sEn: "Verify latest updates & sources", sJa: "信頼できる情報源で事実確認", pZh: "请帮我联网核查以下消息的最新进展，并附上权威来源交叉印证：", pZhHant: "請幫我連網核查以下消息的最新進展，並附上權威來源交叉印證：", pEn: "Please verify the latest updates and cross-check reliable sources for: ", pJa: "以下の件の最新状況と信頼できる情報源を突き合わせて確認してください：" },
+  { id: "pure_draft", svg: "prompt_draft", tintName: "teal", tint: "#14b8a6", zh: "起草与润色", zhHant: "起草與潤飾", en: "Draft & Polish", ja: "下書き・推敲", sZh: "文章 / 公告 / 邮件 / 提纲", sZhHant: "文章 / 公告 / 郵件 / 大綱", sEn: "Articles, notes, emails & outlines", sJa: "記事・お知らせ・メール・構成案", pZh: "帮我起草并润色一段清晰自然的内容，主题是：", pZhHant: "幫我起草並潤飾一段清晰自然的內容，主題是：", pEn: "Help me draft and polish a clear, natural piece about: ", pJa: "次のテーマについて自然で分かりやすい文章を作成・推敲してください：" },
+  { id: "pure_compare", svg: "prompt_compare", tintName: "amber", tint: "#f59e0b", zh: "多维方案对比", zhHant: "多維方案對比", en: "Compare Options", ja: "多角的に比較", sZh: "权衡利弊、成本与风险", sZhHant: "權衡利弊、成本與風險", sEn: "Weigh pros, cons, cost & risk", sJa: "利点・コスト・リスクを比較整理", pZh: "请从利弊、成本与风险角度对比以下方案，并给出建议：", pZhHant: "請從利弊、成本與風險角度對比以下方案，並給出建議：", pEn: "Please compare these options across pros, cons, cost, and risk, then recommend one: ", pJa: "以下の案をメリット・コスト・リスクの観点で比較し、推奨案を示してください：" },
+  { id: "pure_digest", svg: "prompt_digest", tintName: "indigo", tint: "#6366f1", zh: "长文精读提炼", zhHant: "長文精讀提煉", en: "Distill Long Text", ja: "長文の要点抽出", sZh: "抓核心结论与关键数据", sZhHant: "抓核心結論與關鍵數據", sEn: "Extract key takeaways & figures", sJa: "核心結論と重要データを整理", pZh: "请帮我精读下面内容，提炼核心结论、关键数据与潜在漏洞：", pZhHant: "請幫我精讀下面內容，提煉核心結論、關鍵數據與潛在漏洞：", pEn: "Please read the following closely and extract key conclusions, data, and blind spots: ", pJa: "以下の内容を精読し、核心結論・主要データ・見落としを抽出してください：" },
+  { id: "pure_research", svg: "prompt_research", tintName: "cyan", tint: "#06b6d4", zh: "深度专题调研", zhHant: "深度專題調研", en: "Topic Deep Dive", ja: "テーマ徹底調査", sZh: "梳理来龙去脉与现状趋势", sZhHant: "梳理來龍去脈與現狀趨勢", sEn: "Map background, status & trends", sJa: "背景・現状・今後の動向を整理", pZh: "请帮我做一次系统的专题调研，梳理背景、现状与关键趋势：", pZhHant: "請幫我做一次系統性的專題調研，梳理背景、現狀與關鍵趨勢：", pEn: "Please run a structured deep dive covering background, current state, and key trends on: ", pJa: "次のテーマについて背景・現状・主要トレンドを体系的に調査してください：" },
+  { id: "pure_brainstorm", svg: "prompt_brainstorm", tintName: "emerald", tint: "#22c55e", zh: "拆解模糊想法", zhHant: "拆解模糊想法", en: "Shape Rough Ideas", ja: "アイデア具体化", sZh: "把灵感变成可执行清单", sZhHant: "把靈感變成可執行清單", sEn: "Turn sparks into action checklists", sJa: "着想を実行可能な手順へ分解", pZh: "我有一个初步想法，请帮我拆解关键问题并整理成行动清单：", pZhHant: "我有一個初步想法，請幫我拆解關鍵問題並整理成行動清單：", pEn: "I have a rough idea—help me break down the key questions into an actionable checklist: ", pJa: "まだ曖昧なアイデアがあります。論点を分解し実行リストに整理してください：" },
+  { id: "pure_translate", svg: "prompt_translate", tintName: "blue", tint: "#3b82f6", zh: "地道翻译润色", zhHant: "道地翻譯潤飾", en: "Natural Translation", ja: "自然な翻訳推敲", sZh: "保留原意与语境的自然表达", sZhHant: "保留原意與語境的自然表達", sEn: "Idiomatic phrasing with exact nuance", sJa: "ニュアンスを保った自然な表現", pZh: "请将下面内容地道地翻译并润色，保持自然专业语气：", pZhHant: "請將下面內容道地地翻譯並潤飾，保持自然專業語氣：", pEn: "Please translate and polish the following naturally while preserving nuance and tone: ", pJa: "以下の内容を元の意図と専門的なトーンを保って自然に翻訳・推敲してください：" },
+  { id: "pure_notes", svg: "prompt_notes", tintName: "teal", tint: "#14b8a6", zh: "零散记录整理", zhHant: "零散紀錄整理", en: "Organize Notes", ja: "メモを構造化", sZh: "转成结构化纪要与待办", sZhHant: "轉成結構化紀要與待辦", sEn: "Structure minutes, decisions & TODOs", sJa: "議事録・決定事項・TODO化", pZh: "请把以下零散记录整理成结构化纪要，列出结论与下一步待办：", pZhHant: "請把以下零散紀錄整理成結構化紀要，列出結論與下一步待辦：", pEn: "Please turn these rough notes into structured minutes with decisions and next actions: ", pJa: "以下の断片メモを構造化し、結論と次のアクション一覧にまとめてください：" }
 ];
 
 const _LP_WS_PROMPT_POOL = [
-  { id: "ws_git_diff", svg: "prompt_git_diff", tintName: "amber", tint: "#f59e0b", requiresDirty: true, zh: "审查未提交改动", en: "Review Dirty Diff", ja: "未コミット変更確認", sZh: "检查 git diff 风险与优化", sEn: "Inspect git diff risks & fixes", sJa: "git diff のリスクと改善確認", pZh: "请先检查当前未提交的改动，指出潜在风险并给出优化建议", pEn: "Please review the current uncommitted changes, highlight potential risks, and suggest improvements", pJa: "現在の未コミット変更を確認し、潜在リスクと改善案を教えてください" },
-  { id: "ws_arch", svg: "prompt_arch", tintName: "indigo", tint: "#6366f1", zh: "梳理项目架构", en: "Map Architecture", ja: "構成を把握", sZh: "快速定位核心模块与入口", sEn: "Find core modules & entry points", sJa: "主要モジュールと入口を整理", pZh: "请先梳理这个工作区的整体架构、核心模块分工与关键入口文件", pEn: "Please map out the overall architecture, core modules, and key entry points of this workspace", pJa: "このワークスペースの全体構造、主要モジュール、エントリポイントを整理してください" },
-  { id: "ws_bug", svg: "prompt_bug", tintName: "coral", tint: "#ef4444", zh: "定位排查 Bug", en: "Debug Root Cause", ja: "バグ原因調査", sZh: "结合代码与日志追查根因", sEn: "Trace root cause from code & logs", sJa: "コードとログから根本原因特定", pZh: "请帮我排查并定位以下问题的根因，先分析再给修复方案：", pEn: "Please investigate and find the root cause of this issue before proposing a fix: ", pJa: "以下の問題の根本原因を分析し、修正案を提示してください：" },
-  { id: "ws_refactor", svg: "prompt_refactor", tintName: "teal", tint: "#14b8a6", zh: "代码优化重构", en: "Refactor & Polish", ja: "最適化・改善", sZh: "提升可读性、性能与稳定性", sEn: "Improve clarity, speed & stability", sJa: "可読性・性能・安定性を改善", pZh: "请分析当前模块可优化的设计点，给出轻量低侵入的重构方案：", pEn: "Please identify improvements in the current module and propose a low-impact refactor: ", pJa: "現在のモジュールの改善点を分析し、低侵襲なリファクタ案を提案してください：" },
-  { id: "ws_tests", svg: "prompt_tests", tintName: "emerald", tint: "#22c55e", zh: "补全单元测试", en: "Add Unit Tests", ja: "単体テスト追加", sZh: "覆盖核心路径与边界条件", sEn: "Cover core flows & edge cases", sJa: "主要経路と境界ケースを網羅", pZh: "请为以下模块补充单元测试，重点覆盖异常分支与边界情况：", pEn: "Please add high-value unit tests focusing on edge cases and error paths for: ", pJa: "以下のモジュールに異常系・境界条件を重視した単体テストを追加してください：" },
-  { id: "ws_git_log", svg: "prompt_git_log", tintName: "cyan", tint: "#06b6d4", zh: "速览近期提交", en: "Summarize Commits", ja: "直近コミット要約", sZh: "总结最近变更与影响范围", sEn: "Recap recent git log & blast radius", sJa: "最近の変更点と影響範囲を把握", pZh: "请结合最近的 git log 梳理近期核心改动，并评估影响范围：", pEn: "Please summarize recent key commits from git log and assess their impact area: ", pJa: "最近の git log から主な変更点を要約し、影響範囲を評価してください：" },
-  { id: "ws_security", svg: "prompt_security", tintName: "amber", tint: "#f59e0b", zh: "安全隐患体检", en: "Security Checkup", ja: "セキュリティ点検", sZh: "排查权限、输入与异常兜底", sEn: "Audit auth, inputs & error handling", sJa: "権限・入力検証・例外処理を確認", pZh: "请对当前工作区关键链路做一次轻量安全与健壮性检查：", pEn: "Please perform a lightweight security and resilience audit on the critical paths here: ", pJa: "このワークスペースの重要経路について軽量なセキュリティ・堅牢性チェックを行ってください：" },
-  { id: "ws_changelog", svg: "prompt_changelog", tintName: "blue", tint: "#3b82f6", zh: "生成变更说明", en: "Draft Changelog", ja: "変更履歴を作成", sZh: "整理发版日志或 PR 描述", sEn: "Write release notes or PR summary", sJa: "リリースノートや PR 概要を整形", pZh: "请基于当前分支近期改动，整理一份简洁清晰的变更说明：", pEn: "Please draft clear, concise release notes or a PR summary from recent branch changes: ", pJa: "現在のブランチの直近変更から簡潔な変更履歴・PR説明を作成してください：" }
+  { id: "ws_git_diff", svg: "prompt_git_diff", tintName: "amber", tint: "#f59e0b", requiresDirty: true, zh: "审查未提交改动", zhHant: "審查未提交改動", en: "Review Dirty Diff", ja: "未コミット変更確認", sZh: "检查 git diff 风险与优化", sZhHant: "檢查 git diff 風險與最佳化", sEn: "Inspect git diff risks & fixes", sJa: "git diff のリスクと改善確認", pZh: "请先检查当前未提交的改动，指出潜在风险并给出优化建议", pZhHant: "請先檢查目前未提交的改動，指出潛在風險並給出最佳化建議", pEn: "Please review the current uncommitted changes, highlight potential risks, and suggest improvements", pJa: "現在の未コミット変更を確認し、潜在リスクと改善案を教えてください" },
+  { id: "ws_arch", svg: "prompt_arch", tintName: "indigo", tint: "#6366f1", zh: "梳理项目架构", zhHant: "梳理專案架構", en: "Map Architecture", ja: "構成を把握", sZh: "快速定位核心模块与入口", sZhHant: "快速定位核心模組與入口", sEn: "Find core modules & entry points", sJa: "主要モジュールと入口を整理", pZh: "请先梳理这个工作区的整体架构、核心模块分工与关键入口文件", pZhHant: "請先梳理這個工作區的整體架構、核心模組分工與關鍵入口檔案", pEn: "Please map out the overall architecture, core modules, and key entry points of this workspace", pJa: "このワークスペースの全体構造、主要モジュール、エントリポイントを整理してください" },
+  { id: "ws_bug", svg: "prompt_bug", tintName: "coral", tint: "#ef4444", zh: "定位排查 Bug", zhHant: "定位排查 Bug", en: "Debug Root Cause", ja: "バグ原因調査", sZh: "结合代码与日志追查根因", sZhHant: "結合程式碼與日誌追查根因", sEn: "Trace root cause from code & logs", sJa: "コードとログから根本原因特定", pZh: "请帮我排查并定位以下问题的根因，先分析再给修复方案：", pZhHant: "請幫我排查並定位以下問題的根因，先分析再給修復方案：", pEn: "Please investigate and find the root cause of this issue before proposing a fix: ", pJa: "以下の問題の根本原因を分析し、修正案を提示してください：" },
+  { id: "ws_refactor", svg: "prompt_refactor", tintName: "teal", tint: "#14b8a6", zh: "代码优化重构", zhHant: "程式碼最佳化重構", en: "Refactor & Polish", ja: "最適化・改善", sZh: "提升可读性、性能与稳定性", sZhHant: "提升可讀性、效能與穩定性", sEn: "Improve clarity, speed & stability", sJa: "可読性・性能・安定性を改善", pZh: "请分析当前模块可优化的设计点，给出轻量低侵入的重构方案：", pZhHant: "請分析目前模組可最佳化的設計點，給出輕量低侵入的重構方案：", pEn: "Please identify improvements in the current module and propose a low-impact refactor: ", pJa: "現在のモジュールの改善点を分析し、低侵襲なリファクタ案を提案してください：" },
+  { id: "ws_tests", svg: "prompt_tests", tintName: "emerald", tint: "#22c55e", zh: "补全单元测试", zhHant: "補全單元測試", en: "Add Unit Tests", ja: "単体テスト追加", sZh: "覆盖核心路径与边界条件", sZhHant: "涵蓋核心路徑與邊界條件", sEn: "Cover core flows & edge cases", sJa: "主要経路と境界ケースを網羅", pZh: "请为以下模块补充单元测试，重点覆盖异常分支与边界情况：", pZhHant: "請為以下模組補充單元測試，重點涵蓋異常分支與邊界情況：", pEn: "Please add high-value unit tests focusing on edge cases and error paths for: ", pJa: "以下のモジュールに異常系・境界条件を重視した単体テストを追加してください：" },
+  { id: "ws_git_log", svg: "prompt_git_log", tintName: "cyan", tint: "#06b6d4", zh: "速览近期提交", zhHant: "速覽近期提交", en: "Summarize Commits", ja: "直近コミット要約", sZh: "总结最近变更与影响范围", sZhHant: "總結最近變更與影響範圍", sEn: "Recap recent git log & blast radius", sJa: "最近の変更点と影響範囲を把握", pZh: "请结合最近的 git log 梳理近期核心改动，并评估影响范围：", pZhHant: "請結合最近的 git log 梳理近期核心改動，並評估影響範圍：", pEn: "Please summarize recent key commits from git log and assess their impact area: ", pJa: "最近の git log から主な変更点を要約し、影響範囲を評価してください：" },
+  { id: "ws_security", svg: "prompt_security", tintName: "amber", tint: "#f59e0b", zh: "安全隐患体检", zhHant: "安全隱患體檢", en: "Security Checkup", ja: "セキュリティ点検", sZh: "排查权限、输入与异常兜底", sZhHant: "排查權限、輸入與異常兜底", sEn: "Audit auth, inputs & error handling", sJa: "権限・入力検証・例外処理を確認", pZh: "请对当前工作区关键链路做一次轻量安全与健壮性检查：", pZhHant: "請對目前工作區關鍵鏈路做一次輕量安全與健壯性檢查：", pEn: "Please perform a lightweight security and resilience audit on the critical paths here: ", pJa: "このワークスペースの重要経路について軽量なセキュリティ・堅牢性チェックを行ってください：" },
+  { id: "ws_changelog", svg: "prompt_changelog", tintName: "blue", tint: "#3b82f6", zh: "生成变更说明", zhHant: "產生變更說明", en: "Draft Changelog", ja: "変更履歴を作成", sZh: "整理发版日志或 PR 描述", sZhHant: "整理發版日誌或 PR 描述", sEn: "Write release notes or PR summary", sJa: "リリースノートや PR 概要を整形", pZh: "请基于当前分支近期改动，整理一份简洁清晰的变更说明：", pZhHant: "請基於目前分支近期改動，整理一份簡潔清晰的變更說明：", pEn: "Please draft clear, concise release notes or a PR summary from recent branch changes: ", pJa: "現在のブランチの直近変更から簡潔な変更履歴・PR説明を作成してください：" }
 ];
 
 const _LP_ALL_PROMPTS = _LP_PURE_PROMPT_POOL.concat(_LP_WS_PROMPT_POOL);
@@ -2533,11 +2538,17 @@ function _showLaunchpadToast(message) {
   }, 1900);
 }
 
-function _buildLaunchpadData(isPure, dirtyCount) {
-  const isEnLang = typeof isEn === "function" && isEn();
-  const isJaLang = typeof isJa === "function" && isJa();
-  const pick3 = (zh, en, ja) => (isEnLang ? en : (isJaLang ? ja : zh));
+function _lpPick(zhHans, zhHant, en, ja) {
+  if (window.I18n && typeof window.I18n.pick === "function") {
+    return window.I18n.pick(zhHans, zhHant, en, ja);
+  }
+  if (window.I18n && typeof window.I18n.isZhHant === "function" && window.I18n.isZhHant()) return zhHant;
+  if (typeof isEn === "function" && isEn()) return en;
+  if (typeof isJa === "function" && isJa()) return ja;
+  return zhHans;
+}
 
+function _buildLaunchpadData(isPure, dirtyCount) {
   const gatewayCommands = (typeof slashState !== "undefined" && Array.isArray(slashState.commands)) ? slashState.commands : [];
   const gatewayByName = new Map();
   gatewayCommands.forEach((c) => {
@@ -2550,8 +2561,8 @@ function _buildLaunchpadData(isPure, dirtyCount) {
 
   const makeCoreCard = (spec) => {
     const live = gatewayByName.get(spec.name);
-    const title = pick3(spec.zh, spec.en, spec.ja);
-    const sub = pick3(spec.sZh, spec.sEn, spec.sJa);
+    const title = _lpPick(spec.zh, spec.zhHant, spec.en, spec.ja);
+    const sub = _lpPick(spec.sZh, spec.sZhHant, spec.sEn, spec.sJa);
     return {
       svg: spec.svg,
       tint: spec.tint,
@@ -2575,7 +2586,7 @@ function _buildLaunchpadData(isPure, dirtyCount) {
       svg: "slash_skill",
       tint: "#14b8a6",
       title: `/${opt.name}`,
-      sub: desc || pick3("高频常用技能指令", "Frequently used skill", "よく使うスキルコマンド"),
+      sub: desc || _lpPick("高频常用技能指令", "高頻常用技能指令", "Frequently used skill", "よく使うスキルコマンド"),
       slashName: opt.name,
       slashFallback: opt,
       shortcutItem: { kind, ref: opt.name, title: `/${opt.name}`, subtitle: desc, svgKey: "slash_skill", tint: "teal" }
@@ -2584,16 +2595,16 @@ function _buildLaunchpadData(isPure, dirtyCount) {
 
   const makePromptCard = (spec) => {
     const title = (spec.id === "ws_git_diff" && dirtyCount > 0)
-      ? pick3(`审查 ${dirtyCount} 个改动`, `Review ${dirtyCount} changes`, `変更 ${dirtyCount} 件を確認`)
-      : pick3(spec.zh, spec.en, spec.ja);
-    const sub = pick3(spec.sZh, spec.sEn, spec.sJa);
+      ? _lpPick(`审查 ${dirtyCount} 个改动`, `審查 ${dirtyCount} 個改動`, `Review ${dirtyCount} changes`, `変更 ${dirtyCount} 件を確認`)
+      : _lpPick(spec.zh, spec.zhHant, spec.en, spec.ja);
+    const sub = _lpPick(spec.sZh, spec.sZhHant, spec.sEn, spec.sJa);
     return {
       svg: spec.svg,
       tint: spec.tint,
       title,
       sub,
-      prompt: pick3(spec.pZh, spec.pEn, spec.pJa),
-      shortcutItem: { kind: "prompt", ref: spec.id, title: pick3(spec.zh, spec.en, spec.ja), subtitle: sub, svgKey: spec.svg, tint: spec.tintName }
+      prompt: _lpPick(spec.pZh, spec.pZhHant, spec.pEn, spec.pJa),
+      shortcutItem: { kind: "prompt", ref: spec.id, title: _lpPick(spec.zh, spec.zhHant, spec.en, spec.ja), subtitle: sub, svgKey: spec.svg, tint: spec.tintName }
     };
   };
 
@@ -2612,8 +2623,8 @@ function _buildLaunchpadData(isPure, dirtyCount) {
         focusCards.push({
           svg: wfIconKey,
           tint: _lpTintColor(tpl.color),
-          title: tpl.title || pick3("自定义快捷模板", "Custom quick template", "カスタムショートカット"),
-          sub: tpl.subtitle || pick3("自定义快捷模板", "Custom quick template", "カスタムショートカット"),
+          title: tpl.title || _lpPick("自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット"),
+          sub: tpl.subtitle || _lpPick("自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット"),
           prompt: tpl.templatePrompt || "",
           shortcutItem: item
         });
@@ -2631,7 +2642,7 @@ function _buildLaunchpadData(isPure, dirtyCount) {
             svg: item.svgKey || "slash_skill",
             tint: _lpTintColor(item.tint || "teal"),
             title: item.title || `/${lower}`,
-            sub: item.subtitle || pick3("自定义斜杠指令", "Custom slash command", "カスタムコマンド"),
+            sub: item.subtitle || _lpPick("自定义斜杠指令", "自訂斜線指令", "Custom slash command", "カスタムコマンド"),
             slashName: lower,
             slashFallback: { name: lower, title: item.title || `/${lower}`, description: item.subtitle || "", icon: "terminal", kind: item.kind === "slash" ? "system" : "skill" },
             shortcutItem: item
@@ -2688,10 +2699,6 @@ function _buildLaunchpadData(isPure, dirtyCount) {
 }
 
 function _openLaunchpadConfiguratorModal(pendingItem = null) {
-  const isEnLang = typeof isEn === "function" && isEn();
-  const isJaLang = typeof isJa === "function" && isJa();
-  const pick3 = (zh, en, ja) => (isEnLang ? en : (isJaLang ? ja : zh));
-
   let overlay = document.getElementById("lp-config-modal");
   if (!overlay) {
     overlay = document.createElement("div");
@@ -2730,13 +2737,13 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
     }
     if (norm.kind === "slash" || norm.kind === "skill") {
       const core = _LP_CORE_SLASH_POOL.find((s) => s.name === norm.ref);
-      if (core) return { svg: core.svg, tint: core.tint, title: pick3(core.zh, core.en, core.ja), sub: pick3(core.sZh, core.sEn, core.sJa) };
+      if (core) return { svg: core.svg, tint: core.tint, title: _lpPick(core.zh, core.zhHant, core.en, core.ja), sub: _lpPick(core.sZh, core.sZhHant, core.sEn, core.sJa) };
       const live = gatewayByName.get(norm.ref);
-      if (live) return { svg: "slash_skill", tint: "#14b8a6", title: `/${live.name}`, sub: live.description || pick3("已安装技能", "Installed skill", "スキル") };
+      if (live) return { svg: "slash_skill", tint: "#14b8a6", title: `/${live.name}`, sub: live.description || _lpPick("已安装技能", "已安裝技能", "Installed skill", "スキル") };
       return { svg: norm.svgKey || "slash_skill", tint: _lpTintColor(norm.tint || "teal"), title: norm.title || `/${norm.ref}`, sub: norm.subtitle || "" };
     }
     const spec = _LP_ALL_PROMPTS.find((p) => p.id === norm.ref);
-    if (spec) return { svg: spec.svg, tint: spec.tint, title: pick3(spec.zh, spec.en, spec.ja), sub: pick3(spec.sZh, spec.sEn, spec.sJa) };
+    if (spec) return { svg: spec.svg, tint: spec.tint, title: _lpPick(spec.zh, spec.zhHant, spec.en, spec.ja), sub: _lpPick(spec.sZh, spec.sZhHant, spec.sEn, spec.sJa) };
     return { svg: norm.svgKey || "prompt_draft", tint: _lpTintColor(norm.tint || "blue"), title: norm.title || norm.ref, sub: norm.subtitle || "" };
   }
 
@@ -2753,25 +2760,25 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
             tint: _lpTintColor(tpl.color),
             title: tpl.title,
             sub: tpl.subtitle || tpl.templatePrompt || "",
-            badge: tpl.inQuickMenu ? pick3("快选", "Quick", "クイック") : ""
+            badge: tpl.inQuickMenu ? _lpPick("快选", "快選", "Quick", "クイック") : ""
           };
         });
     }
     if (activeTab === "slash") {
       const coreNames = new Set(_LP_CORE_SLASH_POOL.map((s) => s.name));
       const list = _LP_CORE_SLASH_POOL
-        .filter((s) => !q || s.name.includes(q) || s.zh.toLowerCase().includes(q) || s.en.toLowerCase().includes(q) || s.sZh.toLowerCase().includes(q))
+        .filter((s) => !q || s.name.includes(q) || s.zh.toLowerCase().includes(q) || s.zhHant.toLowerCase().includes(q) || s.en.toLowerCase().includes(q) || s.ja.toLowerCase().includes(q) || s.sZh.toLowerCase().includes(q) || s.sZhHant.toLowerCase().includes(q) || s.sEn.toLowerCase().includes(q) || s.sJa.toLowerCase().includes(q))
         .map((s) => {
           const count = Math.max(Number(gatewayByName.get(s.name)?.usageCount) || 0, Number(localCounts[s.name]) || 0);
-          const title = pick3(s.zh, s.en, s.ja);
-          const sub = pick3(s.sZh, s.sEn, s.sJa);
+          const title = _lpPick(s.zh, s.zhHant, s.en, s.ja);
+          const sub = _lpPick(s.sZh, s.sZhHant, s.sEn, s.sJa);
           return {
             item: { kind: "slash", ref: s.name, title, subtitle: sub, svgKey: s.svg, tint: s.tintName },
             svg: s.svg,
             tint: s.tint,
             title,
             sub,
-            badge: count > 0 ? pick3(`用过 ${count} 次`, `${count}×`, `${count}回`) : ""
+            badge: count > 0 ? _lpPick(`用过 ${count} 次`, `用過 ${count} 次`, `${count}×`, `${count}回`) : ""
           };
         });
       gatewayCommands.forEach((cmd) => {
@@ -2784,8 +2791,8 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
           svg: "slash_skill",
           tint: "#3b82f6",
           title: `/${cmd.name}`,
-          sub: cmd.description || pick3("系统斜杠指令", "System slash command", "システムコマンド"),
-          badge: count > 0 ? pick3(`用过 ${count} 次`, `${count}×`, `${count}回`) : ""
+          sub: cmd.description || _lpPick("系统斜杠指令", "系統斜線指令", "System slash command", "システムコマンド"),
+          badge: count > 0 ? _lpPick(`用过 ${count} 次`, `用過 ${count} 次`, `${count}×`, `${count}回`) : ""
         });
       });
       return list;
@@ -2812,23 +2819,23 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
             svg: "slash_skill",
             tint: "#14b8a6",
             title: `/${cmd.name}`,
-            sub: cmd.description || pick3("已安装技能", "Installed skill", "スキル"),
-            badge: count > 0 ? pick3(`用过 ${count} 次`, `${count}×`, `${count}回`) : ""
+            sub: cmd.description || _lpPick("已安装技能", "已安裝技能", "Installed skill", "スキル"),
+            badge: count > 0 ? _lpPick(`用过 ${count} 次`, `用過 ${count} 次`, `${count}×`, `${count}回`) : ""
           };
         });
     }
     return _LP_ALL_PROMPTS
-      .filter((p) => !q || p.zh.toLowerCase().includes(q) || p.en.toLowerCase().includes(q) || p.sZh.toLowerCase().includes(q))
+      .filter((p) => !q || p.zh.toLowerCase().includes(q) || p.zhHant.toLowerCase().includes(q) || p.en.toLowerCase().includes(q) || p.ja.toLowerCase().includes(q) || p.sZh.toLowerCase().includes(q) || p.sZhHant.toLowerCase().includes(q) || p.sEn.toLowerCase().includes(q) || p.sJa.toLowerCase().includes(q))
       .map((p) => {
-        const title = pick3(p.zh, p.en, p.ja);
-        const sub = pick3(p.sZh, p.sEn, p.sJa);
+        const title = _lpPick(p.zh, p.zhHant, p.en, p.ja);
+        const sub = _lpPick(p.sZh, p.sZhHant, p.sEn, p.sJa);
         return {
           item: { kind: "prompt", ref: p.id, title, subtitle: sub, svgKey: p.svg, tint: p.tintName },
           svg: p.svg,
           tint: p.tint,
           title,
           sub,
-          badge: p.id.startsWith("pure_") ? pick3("纯对话", "Chat", "チャット") : pick3("代码区", "Code", "コード")
+          badge: p.id.startsWith("pure_") ? _lpPick("纯对话", "純對話", "Chat", "チャット") : _lpPick("代码区", "程式碼區", "Code", "コード")
         };
       });
   }
@@ -2838,35 +2845,36 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
     const candidates = buildCandidates();
     const isSwap = !!activePending;
     const pendingInfo = activePending ? resolveDisplay(activePending) : null;
+    const removeAria = _lpPick("移除", "移除", "Remove", "削除");
 
     overlay.innerHTML = `
       <div class="lp-config-sheet">
         <div class="lp-config-header">
-          <div class="lp-config-title">${escapeHtml(pick3("自定义 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定"))}</div>
-          <button type="button" class="lp-config-done" data-lpc="close">${escapeHtml(pick3("完成", "Done", "完了"))}</button>
+          <div class="lp-config-title">${escapeHtml(_lpPick("自定义 2×2 快捷指令", "自訂 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定"))}</div>
+          <button type="button" class="lp-config-done" data-lpc="close">${escapeHtml(_lpPick("完成", "完成", "Done", "完了"))}</button>
         </div>
         <div class="lp-config-body">
           ${pendingInfo ? `
             <div class="lp-config-swap-banner">
               <span class="launchpad-card-icon-badge" style="color:${pendingInfo.tint};background:${pendingInfo.tint}22">${_renderLaunchpadSvg(pendingInfo.svg, 14)}</span>
               <div class="lp-swap-text">
-                <div class="lp-swap-sub">${escapeHtml(pick3("2×2 已满，点击下方槽位替换为：", "2×2 full — click a slot below to replace with:", "満枠です。下の枠をクリックして置換："))}</div>
+                <div class="lp-swap-sub">${escapeHtml(_lpPick("2×2 已满，点击下方槽位替换为：", "2×2 已滿，點擊下方槽位替換為：", "2×2 full — click a slot below to replace with:", "満枠です。下の枠をクリックして置換："))}</div>
                 <div class="lp-swap-name">${escapeHtml(pendingInfo.title)}</div>
               </div>
-              <button type="button" class="lp-swap-cancel" data-lpc="cancel-swap">${escapeHtml(pick3("取消", "Cancel", "取消"))}</button>
+              <button type="button" class="lp-swap-cancel" data-lpc="cancel-swap">${escapeHtml(_lpPick("取消", "取消", "Cancel", "取消"))}</button>
             </div>
           ` : ""}
 
           <div class="lp-config-section-head">
-            <span>${escapeHtml(pick3(`当前已固定 (${st.items.length}/4)`, `Pinned Slots (${st.items.length}/4)`, `固定済み (${st.items.length}/4)`))}</span>
-            ${st.customized ? `<button type="button" class="lp-config-reset" data-lpc="reset">${escapeHtml(pick3("恢复智能推荐", "Smart Default", "おすすめに戻す"))}</button>` : ""}
+            <span>${escapeHtml(_lpPick(`当前已固定 (${st.items.length}/4)`, `目前已固定 (${st.items.length}/4)`, `Pinned Slots (${st.items.length}/4)`, `固定済み (${st.items.length}/4)`))}</span>
+            ${st.customized ? `<button type="button" class="lp-config-reset" data-lpc="reset">${escapeHtml(_lpPick("恢复智能推荐", "恢復智慧推薦", "Smart Default", "おすすめに戻す"))}</button>` : ""}
           </div>
 
           <div class="lp-slots-grid">
             ${[0, 1, 2, 3].map((idx) => {
               const item = st.items[idx];
               if (!item) {
-                return `<div class="lp-slot-empty"><span>+</span><span>${escapeHtml(pick3(`空位 ${idx + 1} · 自动补位`, `Slot ${idx + 1} · Auto`, `枠 ${idx + 1} · 自動`))}</span></div>`;
+                return `<div class="lp-slot-empty"><span>+</span><span>${escapeHtml(_lpPick(`空位 ${idx + 1} · 自动补位`, `空位 ${idx + 1} · 自動補位`, `Slot ${idx + 1} · Auto`, `枠 ${idx + 1} · 自動`))}</span></div>`;
               }
               const info = resolveDisplay(item);
               return `
@@ -2874,10 +2882,10 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
                   <div class="lp-slot-top">
                     <span class="launchpad-card-icon-badge" style="color:${info.tint};background:${info.tint}22">${_renderLaunchpadSvg(info.svg, 12.5)}</span>
                     <span class="lp-slot-title">${escapeHtml(info.title)}</span>
-                    ${!isSwap ? `<button type="button" class="lp-slot-del" data-lpc-del="${idx}" aria-label="Remove">×</button>` : ""}
+                    ${!isSwap ? `<button type="button" class="lp-slot-del" data-lpc-del="${idx}" aria-label="${escapeHtml(removeAria)}">×</button>` : ""}
                   </div>
                   <div class="lp-slot-bottom">
-                    <span class="lp-slot-sub ${isSwap ? "amber" : ""}">${escapeHtml(isSwap ? pick3("点此替换", "Click to replace", "クリックで置換") : info.sub)}</span>
+                    <span class="lp-slot-sub ${isSwap ? "amber" : ""}">${escapeHtml(isSwap ? _lpPick("点此替换", "點此替換", "Click to replace", "クリックで置換") : info.sub)}</span>
                     ${(!isSwap && st.items.length > 1) ? `
                       <span class="lp-slot-arrows">
                         ${idx > 0 ? `<button type="button" class="lp-slot-move" data-lpc-move="${idx}:${idx - 1}">‹</button>` : ""}
@@ -2893,15 +2901,15 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
           <div class="lp-config-tabs">
             ${[
               ["workflow", "Workflow"],
-              ["slash", pick3("斜杠", "Slash", "スラッシュ")],
-              ["skill", pick3("技能", "Skills", "スキル")],
-              ["prompt", pick3("模板", "Prompts", "テンプレート")]
+              ["slash", _lpPick("斜杠", "斜線", "Slash", "スラッシュ")],
+              ["skill", _lpPick("技能", "技能", "Skills", "スキル")],
+              ["prompt", _lpPick("模板", "範本", "Prompts", "テンプレート")]
             ].map(([k, lbl]) => `
               <button type="button" class="lp-config-tab ${activeTab === k ? "active" : ""}" data-lpc-tab="${k}">${escapeHtml(lbl)}</button>
             `).join("")}
           </div>
 
-          <input type="text" class="lp-config-search" id="lp-config-search-input" value="${escapeHtml(searchQuery)}" placeholder="${escapeHtml(pick3("搜索指令、技能或模板...", "Search commands, skills or prompts...", "検索..."))}" />
+          <input type="text" class="lp-config-search" id="lp-config-search-input" value="${escapeHtml(searchQuery)}" placeholder="${escapeHtml(_lpPick("搜索指令、技能或模板...", "搜尋指令、技能或範本...", "Search commands, skills or prompts...", "検索..."))}" />
 
           <div class="lp-candidate-list">
             ${candidates.map((c, i) => {
@@ -2921,7 +2929,7 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
               `;
             }).join("")}
             ${activeTab === "workflow" ? `
-              <button type="button" class="lp-manage-wf-btn" data-lpc="open-wf">${escapeHtml(pick3("新建或编辑 Workflow 模板", "Create or edit Workflow templates", "Workflow テンプレートを管理"))}</button>
+              <button type="button" class="lp-manage-wf-btn" data-lpc="open-wf">${escapeHtml(_lpPick("新建或编辑 Workflow 模板", "新建或編輯 Workflow 範本", "Create or edit Workflow templates", "Workflow テンプレートを管理"))}</button>
             ` : ""}
           </div>
         </div>
@@ -2935,7 +2943,7 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
     });
     overlay.querySelector('[data-lpc="reset"]')?.addEventListener("click", () => {
       window.LaunchpadShortcutsStore.reset();
-      _showLaunchpadToast(pick3("已恢复智能推荐", "Reset to smart defaults", "おすすめに戻しました"));
+      _showLaunchpadToast(_lpPick("已恢复智能推荐", "已恢復智慧推薦", "Reset to smart defaults", "おすすめに戻しました"));
       renderModal();
     });
     overlay.querySelector('[data-lpc="open-wf"]')?.addEventListener("click", () => {
@@ -2963,7 +2971,7 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
           const idx = parseInt(slotEl.getAttribute("data-lpc-slot"), 10);
           window.LaunchpadShortcutsStore.replaceAt(idx, activePending);
           activePending = null;
-          _showLaunchpadToast(pick3(`已替换槽位 ${idx + 1}`, `Replaced slot ${idx + 1}`, `枠 ${idx + 1} を置換しました`));
+          _showLaunchpadToast(_lpPick(`已替换槽位 ${idx + 1}`, `已替換槽位 ${idx + 1}`, `Replaced slot ${idx + 1}`, `枠 ${idx + 1} を置換しました`));
           renderModal();
         });
       });
@@ -2998,10 +3006,10 @@ function _openLaunchpadConfiguratorModal(pendingItem = null) {
         }
         const res = window.LaunchpadShortcutsStore.pin(c.item);
         if (res.status === "added") {
-          _showLaunchpadToast(pick3(`已固定到 2×2 (${res.count}/4)`, `Pinned to 2×2 (${res.count}/4)`, `2×2 に固定 (${res.count}/4)`));
+          _showLaunchpadToast(_lpPick(`已固定到 2×2 (${res.count}/4)`, `已固定到 2×2 (${res.count}/4)`, `Pinned to 2×2 (${res.count}/4)`, `2×2 に固定 (${res.count}/4)`));
           renderModal();
         } else if (res.status === "full") {
-          _showLaunchpadToast(pick3("已选满 4 项，请先移除一项", "4/4 slots full — remove one first", "4枠満枠です。1つ削除してください"));
+          _showLaunchpadToast(_lpPick("已选满 4 项，请先移除一项", "已選滿 4 項，請先移除一項", "4/4 slots full — remove one first", "4枠満枠です。1つ削除してください"));
         }
       });
     });
@@ -3081,15 +3089,12 @@ window.renderNewChatLaunchpad = function (streamEl, draft) {
   const isMobile = _isMobileTouchLayout();
   const isFocusState = isMobile ? _launchpadKeyboardFocused : !_launchpadDesktopExploreMode;
 
-  const isEnLang = typeof isEn === "function" && isEn();
-  const isJaLang = typeof isJa === "function" && isJa();
-  const pick3 = (zh, en, ja) => (isEnLang ? en : (isJaLang ? ja : zh));
-
-  const switchLabel = pick3("切换", "Switch", "切替");
-  const pickWsLabel = pick3("选工作区", "Workspace", "選択");
-  const cleanLabel = pick3("干净", "Clean", "クリーン");
-  const pureDesc = pick3("纯对话模式 · 不关联代码工作区", "Pure chat · No workspace linked", "チャット専用 · ワークスペース未連携");
-  const dirtyLabel = pick3(`${dirtyCount} 改动`, `${dirtyCount} dirty`, `${dirtyCount} 変更`);
+  const switchLabel = _lpPick("切换", "切換", "Switch", "切替");
+  const pickWsLabel = _lpPick("选工作区", "選工作區", "Workspace", "選択");
+  const cleanLabel = _lpPick("干净", "乾淨", "Clean", "クリーン");
+  const pureDesc = _lpPick("纯对话模式 · 不关联代码工作区", "純對話模式 · 不關聯程式碼工作區", "Pure chat · No workspace linked", "チャット専用 · ワークスペース未連携");
+  const dirtyLabel = _lpPick(`${dirtyCount} 改动`, `${dirtyCount} 改動`, `${dirtyCount} dirty`, `${dirtyCount} 変更`);
+  const pinnedAria = _lpPick("已固定", "已固定", "Pinned", "固定済み");
 
   const { focusCards, exploreSlashCards, explorePromptCards, shortcutState } = _buildLaunchpadData(isPure, dirtyCount);
 
@@ -3115,11 +3120,11 @@ window.renderNewChatLaunchpad = function (streamEl, draft) {
   const renderCardHtml = (c, poolKey, idx, allowPinBadge) => {
     const pinned = allowPinBadge && c.shortcutItem && window.LaunchpadShortcutsStore.isPinned(c.shortcutItem.kind, c.shortcutItem.ref);
     return `
-      <button type="button" class="launchpad-card ${pinned ? "is-pinned" : ""}" data-lp-pool="${poolKey}" data-lp-idx="${idx}" title="${allowPinBadge ? escapeHtml(pick3("单击试用 · 右键或长按固定到 2×2", "Click to use · Right-click or long-press to pin", "クリックで使用・長押し/右クリックで固定")) : ""}">
+      <button type="button" class="launchpad-card ${pinned ? "is-pinned" : ""}" data-lp-pool="${poolKey}" data-lp-idx="${idx}" title="${allowPinBadge ? escapeHtml(_lpPick("单击试用 · 右键或长按固定到 2×2", "單擊試用 · 右鍵或長按固定到 2×2", "Click to use · Right-click or long-press to pin", "クリックで使用・長押し/右クリックで固定")) : ""}">
         <div class="launchpad-card-title">
           <span class="launchpad-card-icon-badge" style="color:${c.tint};background:${c.tint}21">${_renderLaunchpadSvg(c.svg, 13.5)}</span>
           <span class="launchpad-card-title-text">${escapeHtml(c.title)}</span>
-          ${pinned ? `<span class="lp-card-pin-dot" aria-label="Pinned">📌</span>` : ""}
+          ${pinned ? `<span class="lp-card-pin-dot" aria-label="${escapeHtml(pinnedAria)}">📌</span>` : ""}
         </div>
         <div class="launchpad-card-sub">${escapeHtml(c.sub)}</div>
       </button>
@@ -3132,11 +3137,11 @@ window.renderNewChatLaunchpad = function (streamEl, draft) {
       <div class="launchpad-body launchpad-body-focus">
         <div class="launchpad-section">
           <div class="launchpad-section-head">
-            <div class="launchpad-section-title">${escapeHtml(pick3("快捷起手", "Quick Start", "クイック起動"))}</div>
+            <div class="launchpad-section-title">${escapeHtml(_lpPick("快捷起手", "快捷起手", "Quick Start", "クイック起動"))}</div>
             <div class="launchpad-head-actions">
-              ${!isMobile ? `<button type="button" class="launchpad-mode-pill" data-lp-action="toggle-mode">${escapeHtml(pick3("探索与配置", "Explore & Edit", "探索と設定"))}</button>` : `
+              ${!isMobile ? `<button type="button" class="launchpad-mode-pill" data-lp-action="toggle-mode">${escapeHtml(_lpPick("探索与配置", "探索與設定", "Explore & Edit", "探索と設定"))}</button>` : `
                 <button type="button" class="launchpad-explore-pill" data-lp-action="enter-explore">
-                  <span>${escapeHtml(pick3("探索与配置 ›", "Explore & Edit ›", "探索と設定 ›"))}</span>
+                  <span>${escapeHtml(_lpPick("探索与配置 ›", "探索與設定 ›", "Explore & Edit ›", "探索と設定 ›"))}</span>
                 </button>
               `}
             </div>
@@ -3149,8 +3154,8 @@ window.renderNewChatLaunchpad = function (streamEl, draft) {
     `;
   } else {
     const configSub = shortcutState.customized
-      ? pick3(`已固定 ${shortcutState.items.length}/4 项 · 右键/长按下方卡片亦可一键添加`, `${shortcutState.items.length}/4 pinned · Right-click/long-press cards below to pin`, `${shortcutState.items.length}/4 固定済み · 下のカード長押しで追加`)
-      : pick3("当前为随机推荐 · 右键/长按下方卡片可一键固定", "Random discovery · Right-click/long-press any card below to pin", "ランダム表示中 · カード長押しで固定可能");
+      ? _lpPick(`已固定 ${shortcutState.items.length}/4 项 · 右键/长按下方卡片亦可一键添加`, `已固定 ${shortcutState.items.length}/4 項 · 右鍵/長按下方卡片亦可一鍵加入`, `${shortcutState.items.length}/4 pinned · Right-click/long-press cards below to pin`, `${shortcutState.items.length}/4 固定済み · 下のカード長押しで追加`)
+      : _lpPick("当前为随机推荐 · 右键/长按下方卡片可一键固定", "目前為隨機推薦 · 右鍵/長按下方卡片可一鍵固定", "Random discovery · Right-click/long-press any card below to pin", "ランダム表示中 · カード長押しで固定可能");
 
     bodyHtml = `
       <div class="launchpad-body launchpad-body-explore">
@@ -3158,20 +3163,20 @@ window.renderNewChatLaunchpad = function (streamEl, draft) {
           <button type="button" class="launchpad-config-entry" data-lp-action="open-config">
             <span class="lp-cfg-icon">⊞</span>
             <span class="lp-cfg-text">
-              <span class="lp-cfg-title">${escapeHtml(pick3("自定义 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定"))}</span>
+              <span class="lp-cfg-title">${escapeHtml(_lpPick("自定义 2×2 快捷指令", "自訂 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定"))}</span>
               <span class="lp-cfg-sub">${escapeHtml(configSub)}</span>
             </span>
             <span class="lp-chevron">›</span>
           </button>
-          ${!isMobile ? `<button type="button" class="launchpad-mode-pill" data-lp-action="toggle-mode">${escapeHtml(pick3("快捷 2×2", "Quick 2×2", "2×2"))}</button>` : ""}
+          ${!isMobile ? `<button type="button" class="launchpad-mode-pill" data-lp-action="toggle-mode">${escapeHtml(_lpPick("快捷 2×2", "快捷 2×2", "Quick 2×2", "2×2"))}</button>` : ""}
         </div>
 
         <div class="launchpad-section">
           <div class="launchpad-section-head">
-            <div class="launchpad-section-title">${escapeHtml(pick3("探索斜杠指令", "Discover Slash Commands", "スラッシュコマンド探索"))}</div>
+            <div class="launchpad-section-title">${escapeHtml(_lpPick("探索斜杠指令", "探索斜線指令", "Discover Slash Commands", "スラッシュコマンド探索"))}</div>
             <button type="button" class="launchpad-shuffle-btn" data-lp-action="shuffle">
               ${_renderLaunchpadSvg("shuffle_refresh", 13)}
-              <span>${escapeHtml(pick3("换一批", "Shuffle", "入れ替え"))}</span>
+              <span>${escapeHtml(_lpPick("换一批", "換一批", "Shuffle", "入れ替え"))}</span>
             </button>
           </div>
           <div class="launchpad-grid">
@@ -3181,7 +3186,7 @@ window.renderNewChatLaunchpad = function (streamEl, draft) {
 
         <div class="launchpad-section">
           <div class="launchpad-section-head">
-            <div class="launchpad-section-title">${escapeHtml(isPure ? pick3("纯对话任务表达", "Chat Prompt Ideas", "チャット向けプロンプト例") : pick3("代码工作区任务表达", "Workspace Prompt Ideas", "開発ワークスペース向け例"))}</div>
+            <div class="launchpad-section-title">${escapeHtml(isPure ? _lpPick("纯对话任务表达", "純對話任務表達", "Chat Prompt Ideas", "チャット向けプロンプト例") : _lpPick("代码工作区任务表达", "程式碼工作區任務表達", "Workspace Prompt Ideas", "開発ワークスペース向け例"))}</div>
           </div>
           <div class="launchpad-grid">
             ${explorePromptCards.map((c, idx) => renderCardHtml(c, "prompt", idx, true)).join("")}
@@ -3234,13 +3239,13 @@ window.renderNewChatLaunchpad = function (streamEl, draft) {
     if (window.LaunchpadShortcutsStore.isPinned(item.kind, item.ref)) {
       if (typeof triggerHaptic === "function") triggerHaptic("light");
       window.LaunchpadShortcutsStore.unpin(item.kind, item.ref);
-      _showLaunchpadToast(pick3("已从 2×2 移除", "Removed from 2×2", "2×2 から削除しました"));
+      _showLaunchpadToast(_lpPick("已从 2×2 移除", "已從 2×2 移除", "Removed from 2×2", "2×2 から削除しました"));
       return;
     }
     const res = window.LaunchpadShortcutsStore.pin(item);
     if (res.status === "added") {
       if (typeof triggerHaptic === "function") triggerHaptic("medium");
-      _showLaunchpadToast(pick3(`已固定到新建页 2×2 (${res.count}/4)`, `Pinned to 2×2 (${res.count}/4)`, `2×2 に固定 (${res.count}/4)`));
+      _showLaunchpadToast(_lpPick(`已固定到新建页 2×2 (${res.count}/4)`, `已固定到新建頁 2×2 (${res.count}/4)`, `Pinned to 2×2 (${res.count}/4)`, `2×2 に固定 (${res.count}/4)`));
     } else if (res.status === "full") {
       if (typeof triggerHaptic === "function") triggerHaptic("medium");
       _openLaunchpadConfiguratorModal(item);
@@ -3323,8 +3328,9 @@ window.renderNewChatLaunchpad = function (streamEl, draft) {
     if (typeof openNewSheet === "function") openNewSheet();
   });
   streamEl.querySelector('[data-lp-action="dirty"]')?.addEventListener("click", () => {
-    const reviewPrompt = pick3(
+    const reviewPrompt = _lpPick(
       "请先检查当前未提交的改动，指出潜在风险并给出优化建议",
+      "請先檢查目前未提交的改動，指出潛在風險並給出最佳化建議",
       "Please review the current uncommitted changes, highlight potential risks, and suggest improvements",
       "未コミットの変更点を確認し、潜在リスクと改善案を教えてください"
     );

@@ -293,7 +293,7 @@ function initApp() {
     });
   }
 
-  // Language Selector in Settings (supports system / zh-CN / en / ja)
+  // Language Selector in Settings (supports system / zh-CN / zh-Hant / en / ja)
   const langSelect = document.getElementById("settings-language-select");
   if (langSelect && window.I18n) {
     langSelect.value = window.I18n.getPreference ? window.I18n.getPreference() : "system";
@@ -409,6 +409,9 @@ function initApp() {
     if (langSelect && window.I18n?.getPreference) {
       langSelect.value = window.I18n.getPreference();
     }
+    if (btnNewEl) {
+      btnNewEl.title = typeof t === "function" ? t("轻点新建会话，长按或右键直达纯对话") : "轻点新建会话，长按或右键直达纯对话";
+    }
     if (typeof syncAlertPrefsUI === "function") {
       syncAlertPrefsUI();
     }
@@ -425,6 +428,9 @@ function initApp() {
       if (typeof renderQuotaSheet === "function") {
         renderQuotaSheet(currentCockpitQuotas);
       }
+    }
+    if (typeof currentTokenHistory !== "undefined" && currentTokenHistory && typeof renderTokenHistory === "function") {
+      renderTokenHistory(currentTokenHistory);
     }
     if (typeof currentContextMeter !== "undefined" && currentContextMeter && typeof renderAuditSheetContent === "function") {
       const auditSheet = document.getElementById("sheet-audit");
@@ -493,7 +499,9 @@ function initApp() {
   };
 
   const syncAlertPrefsUI = (errorText = "") => {
-    const lang = window.I18n?.isZh?.() ? "zh" : (window.I18n?.isJa?.() ? "ja" : "en");
+    const p4 = (zhHans, zhHant, en, ja) => window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : en)));
     const isCacheMissLive = String(currentAlertPrefs.cache_miss_mode || "shadow").toLowerCase() === "live";
     const cacheMissRow = document.getElementById("settings-alert-cache-miss-row");
     if (cacheMissRow) {
@@ -513,41 +521,42 @@ function initApp() {
     const summaryEl = document.getElementById("settings-alerts-summary");
     if (summaryEl) {
       if (enabled === visibleAlertKeys.length) {
-        summaryEl.textContent = lang === "en" ? "All On" : lang === "ja" ? "すべてオン" : "全部开启";
+        summaryEl.textContent = p4("全部开启", "全部開啟", "All On", "すべてオン");
       } else if (enabled === 0) {
-        summaryEl.textContent = lang === "en" ? "All Off" : lang === "ja" ? "すべてオフ" : "全部关闭";
+        summaryEl.textContent = p4("全部关闭", "全部關閉", "All Off", "すべてオフ");
       } else {
-        summaryEl.textContent = lang === "en" ? `${enabled}/${visibleAlertKeys.length} On` : lang === "ja" ? `${enabled}/${visibleAlertKeys.length} オン` : `已开 ${enabled}/${visibleAlertKeys.length}`;
+        summaryEl.textContent = p4(`已开 ${enabled}/${visibleAlertKeys.length}`, `已開 ${enabled}/${visibleAlertKeys.length}`, `${enabled}/${visibleAlertKeys.length} On`, `${enabled}/${visibleAlertKeys.length} オン`);
       }
     }
     const stallDesc = document.getElementById("settings-alert-stall-desc");
     if (stallDesc) {
       const mins = Number(currentAlertPrefs.stall_minutes) > 0 ? Number(currentAlertPrefs.stall_minutes) : 8;
-      stallDesc.textContent =
-        lang === "en"
-          ? `Notify after ${mins} min with no new output or step progress`
-          : lang === "ja"
-            ? `${mins} 分間新しい出力や進行がない場合に通知`
-            : `连续 ${mins} 分钟无新输出或步骤推进时提醒`;
+      stallDesc.textContent = p4(
+        `连续 ${mins} 分钟无新输出或步骤推进时提醒`,
+        `連續 ${mins} 分鐘無新輸出或步驟推進時提醒`,
+        `Notify after ${mins} min with no new output or step progress`,
+        `${mins} 分間新しい出力や進行がない場合に通知`
+      );
     }
     const cacheMissDesc = document.getElementById("settings-alert-cache-miss-desc");
     if (cacheMissDesc) {
-      cacheMissDesc.textContent =
-        lang === "en"
-          ? "Notify after 3 consecutive large-context cache misses"
-          : lang === "ja"
-            ? "大コンテキストで3ステップ連続キャッシュ未命中時に通知"
-            : "长任务连续 3 步大上下文未命中缓存时提醒";
+      cacheMissDesc.textContent = p4(
+        "长任务连续 3 步大上下文未命中缓存时提醒",
+        "長任務連續 3 步大上下文未命中快取時提醒",
+        "Notify after 3 consecutive large-context cache misses",
+        "大コンテキストで3ステップ連続キャッシュ未命中時に通知"
+      );
     }
     const footerEl = document.getElementById("settings-alerts-footer");
     if (footerEl) {
       footerEl.textContent =
         errorText ||
-        (lang === "en"
-          ? "Toggles sync live to your local gateway across paired devices."
-          : lang === "ja"
-            ? "設定はローカルゲートウェイへ即時同期され、全端末に反映されます。"
-            : "开关实时同步至本机网关并跨设备生效。");
+        p4(
+          "开关实时同步至本机网关并跨设备生效。",
+          "開關即時同步至本機閘道並跨裝置生效。",
+          "Toggles sync live to your local gateway across paired devices.",
+          "設定はローカルゲートウェイへ即時同期され、全端末に反映されます。"
+        );
     }
   };
 
@@ -576,12 +585,9 @@ function initApp() {
         });
         if (!resp || !resp.ok) {
           currentAlertPrefs = prev;
-          const lang = window.I18n?.isZh?.() ? "zh" : (window.I18n?.isJa?.() ? "ja" : "en");
-          const errMsg = lang === "ja"
-            ? "同期に失敗しました。接続を確認してください。"
-            : lang === "en"
-              ? "Sync failed. Check gateway connection."
-              : "同步失败，请检查网关连接";
+          const errMsg = window.I18n?.pick
+            ? window.I18n.pick("同步失败，请检查网关连接", "同步失敗，請檢查閘道連線", "Sync failed. Check gateway connection.", "同期に失敗しました。接続を確認してください。")
+            : (typeof t === "function" ? t("同步失败，请检查网关连接") : "同步失败，请检查网关连接");
           syncAlertPrefsUI(errMsg);
           return;
         }
@@ -626,6 +632,7 @@ function initApp() {
   function resolveWebTitleTargetLanguage() {
     const pref = window.I18n?.getPreference?.() || localStorage.getItem("antigravity_language") || "system";
     if (pref === "en") return { kind: "en", bcp47: "en", englishName: "English", isEnglish: true };
+    if (pref === "zh-Hant") return { kind: "zh-Hant", bcp47: "zh-Hant", englishName: "Traditional Chinese", isEnglish: false };
     if (pref === "zh-CN") return { kind: "zh-Hans", bcp47: "zh-Hans", englishName: "Simplified Chinese", isEnglish: false };
     if (pref === "ja") return { kind: "ja", bcp47: "ja", englishName: "Japanese", isEnglish: false };
 
@@ -666,7 +673,9 @@ function initApp() {
     const p = aiAssistState.prefs;
     const showSmartTranslation = !dev.isEnglish;
 
-    const uiLang = window.I18n?.isZh?.() ? "zh" : (window.I18n?.isJa?.() ? "ja" : "en");
+    const p4 = (zhHans, zhHant, en, ja) => window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : en)));
     const summaryEl = document.getElementById("settings-ai-assist-summary");
     if (summaryEl) {
       const titleOn = showSmartTranslation && Boolean(p.titleTranslateEnabled);
@@ -675,19 +684,19 @@ function initApp() {
       const nextOn = Boolean(p.nextPromptEnabled);
       const rehydrateOn = Boolean(p.postCompactRehydrateEnabled);
       const count = [titleOn, stepOn, focusOn, nextOn, rehydrateOn].filter(Boolean).length;
-      let label = uiLang === "en" ? "Off" : (uiLang === "ja" ? "オフ" : "已关闭");
+      let label = p4("已关闭", "已關閉", "Off", "オフ");
       if (count >= 2) {
-        label = uiLang === "en" ? `${count} Enabled` : (uiLang === "ja" ? `${count} 件有効` : `已开启 ${count} 项`);
+        label = p4(`已开启 ${count} 项`, `已開啟 ${count} 項`, `${count} Enabled`, `${count} 件有効`);
       } else if (titleOn) {
-        label = uiLang === "en" ? "Title Translation" : (uiLang === "ja" ? "タイトル翻訳" : "标题翻译");
+        label = p4("标题翻译", "標題翻譯", "Title Translation", "タイトル翻訳");
       } else if (stepOn) {
-        label = uiLang === "en" ? "Step Translation" : (uiLang === "ja" ? "ステップ翻訳" : "步骤翻译");
+        label = p4("步骤翻译", "步驟翻譯", "Step Translation", "ステップ翻訳");
       } else if (focusOn) {
-        label = uiLang === "en" ? "Status Translation" : (uiLang === "ja" ? "ステータス翻訳" : "状态翻译");
+        label = p4("状态翻译", "狀態翻譯", "Status Translation", "ステータス翻訳");
       } else if (nextOn) {
-        label = uiLang === "en" ? "Prompt Suggestions" : (uiLang === "ja" ? "プロンプト提案" : "提示词建议");
+        label = p4("提示词建议", "提示詞建議", "Prompt Suggestions", "プロンプト提案");
       } else if (rehydrateOn) {
-        label = uiLang === "en" ? "Context Rehydration" : (uiLang === "ja" ? "圧縮後コンテキスト復元" : "压缩后回灌");
+        label = p4("压缩后回灌", "壓縮後回填", "Context Rehydration", "圧縮後コンテキスト復元");
       }
       summaryEl.textContent = label;
     }
@@ -706,15 +715,23 @@ function initApp() {
       const focusDesc = document.getElementById("settings-ai-focus-desc");
       const footer = document.getElementById("settings-ai-translation-footer");
 
-      if (dev.kind === "zh-Hans" || dev.kind === "zh-Hant") {
-        const langLabel = dev.kind === "zh-Hant" ? "繁体中文" : "简体中文";
+      if (dev.kind === "zh-Hant") {
+        if (hdr) hdr.textContent = "智慧翻譯";
+        if (titleLbl) titleLbl.textContent = "對話標題翻譯";
+        if (titleDesc) titleDesc.textContent = "新對話產生英文標題後自動翻譯為繁體中文並覆蓋";
+        if (stepLbl) stepLbl.textContent = "步驟清單即時翻譯";
+        if (stepDesc) stepDesc.textContent = "將英文待辦步驟翻譯為繁體中文（含動態島）";
+        if (focusLbl) focusLbl.textContent = "即時狀態列翻譯";
+        if (focusDesc) focusDesc.textContent = "將執行中的英文狀態摘要翻譯為繁體中文（含動態島）";
+        if (footer) footer.textContent = "標題翻譯僅覆蓋開啟後的新對話，不更動既有對話；步驟與狀態僅在用戶端與動態島顯示譯文，不修改電腦端原始紀錄。";
+      } else if (dev.kind === "zh-Hans") {
         if (hdr) hdr.textContent = "智能翻译";
         if (titleLbl) titleLbl.textContent = "会话标题翻译";
-        if (titleDesc) titleDesc.textContent = `新会话生成英文标题后自动翻译为${langLabel}并覆盖`;
+        if (titleDesc) titleDesc.textContent = "新会话生成英文标题后自动翻译为简体中文并覆盖";
         if (stepLbl) stepLbl.textContent = "步骤清单实时翻译";
-        if (stepDesc) stepDesc.textContent = `将英文待办步骤翻译为${langLabel}（含灵动岛）`;
+        if (stepDesc) stepDesc.textContent = "将英文待办步骤翻译为简体中文（含灵动岛）";
         if (focusLbl) focusLbl.textContent = "实时状态行翻译";
-        if (focusDesc) focusDesc.textContent = `将执行中的英文状态摘要翻译为${langLabel}（含灵动岛）`;
+        if (focusDesc) focusDesc.textContent = "将执行中的英文状态摘要翻译为简体中文（含灵动岛）";
         if (footer) footer.textContent = "标题翻译仅覆盖开启后的新会话，不改动已有会话；步骤与状态仅在客户端与灵动岛展示译文，不修改桌面端原始记录。";
       } else if (dev.kind === "ja") {
         if (hdr) hdr.textContent = "スマート翻訳";
@@ -766,13 +783,19 @@ function initApp() {
     const rehydrateDesc = document.getElementById("settings-ai-rehydrate-desc");
     if (rehydrateDesc) {
       if (p.postCompactRehydrateEnabled && aiAssistState.rehydrateHookInstalled) {
-        rehydrateDesc.textContent = uiLang === "en"
-          ? "PreInvocation hook installed in hooks.json"
-          : (uiLang === "ja" ? "hooks.json に登録済み" : "已在本机 hooks.json 注册生效");
+        rehydrateDesc.textContent = p4(
+          "已在本机 hooks.json 注册生效",
+          "已在本機 hooks.json 註冊生效",
+          "PreInvocation hook installed in hooks.json",
+          "hooks.json に登録済み"
+        );
       } else {
-        rehydrateDesc.textContent = uiLang === "en"
-          ? "Preserve recent intent & edited files after compaction"
-          : (uiLang === "ja" ? "圧縮後の文脈欠落を防ぐネイティブフック" : "压缩后保留近期上下文与编辑文件要点");
+        rehydrateDesc.textContent = p4(
+          "压缩后保留近期上下文与编辑文件要点",
+          "壓縮後保留近期上下文與編輯檔案要點",
+          "Preserve recent intent & edited files after compaction",
+          "圧縮後の文脈欠落を防ぐネイティブフック"
+        );
       }
     }
 
@@ -784,13 +807,19 @@ function initApp() {
       if (syncErrorText) {
         engFooter.textContent = syncErrorText;
       } else if (!aiAssistState.available) {
-        engFooter.textContent = uiLang === "en"
-          ? "This Antigravity version does not support native GetModelResponse."
-          : (uiLang === "ja" ? "現在の Antigravity バージョンでは GetModelResponse に対応していません。" : "当前 Antigravity 版本不支持原生 GetModelResponse 接口。");
+        engFooter.textContent = p4(
+          "当前 Antigravity 版本不支持原生 GetModelResponse 接口。",
+          "目前 Antigravity 版本不支援原生 GetModelResponse 介面。",
+          "This Antigravity version does not support native GetModelResponse.",
+          "現在の Antigravity バージョンでは GetModelResponse に対応していません。"
+        );
       } else {
-        engFooter.textContent = uiLang === "en"
-          ? "Runs statelessly via local Antigravity native RPC without creating extra sessions. Syncs across devices."
-          : (uiLang === "ja" ? "ローカルの Antigravity ネイティブ API でステートレス実行され、追加会話は作成されません。設定は全端末に同期されます。" : "通过本机 Antigravity 原生接口无状态执行，不产生额外会话，微量共享当前账号 Gemini 额度，开关跨设备同步至网关。");
+        engFooter.textContent = p4(
+          "通过本机 Antigravity 原生接口无状态执行，不产生额外会话，微量共享当前账号 Gemini 额度，开关跨设备同步至网关。",
+          "透過本機 Antigravity 原生介面無狀態執行，不產生額外對話，微量共享目前帳號 Gemini 額度，開關跨裝置同步至閘道。",
+          "Runs statelessly via local Antigravity native RPC without creating extra sessions. Syncs across devices.",
+          "ローカルの Antigravity ネイティブ API でステートレス実行され、追加会話は作成されません。設定は全端末に同期されます。"
+        );
       }
     }
   }
