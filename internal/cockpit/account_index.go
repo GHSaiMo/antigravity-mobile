@@ -387,6 +387,16 @@ func readCurrentAccountEmail(dataDir string) string {
 	return strings.ToLower(strings.TrimSpace(doc.Email))
 }
 
+// CurrentAccountEmailHint returns the active account email recorded in Cockpit's
+// current_account.json when present, or "" if unavailable.
+func CurrentAccountEmailHint() string {
+	dataDir, err := GetCockpitDataDir()
+	if err != nil || strings.TrimSpace(dataDir) == "" {
+		return ""
+	}
+	return readCurrentAccountEmail(dataDir)
+}
+
 func resolveCurrentAccountID(accounts []indexedAccount, email string) string {
 	if email == "" {
 		return ""

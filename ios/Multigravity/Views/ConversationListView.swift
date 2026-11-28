@@ -4508,7 +4508,7 @@ private struct ToolbarNewChatControl: UIViewRepresentable {
         let button = UIButton(type: .system)
         let config = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
         button.setImage(UIImage(systemName: "plus", withConfiguration: config), for: .normal)
-        button.tintColor = .label
+        button.tintColor = .systemIndigo
         button.accessibilityLabel = accessibilityLabel
         button.accessibilityHint = String(localized: "轻点新建会话，长按直接发起纯对话")
         button.addTarget(context.coordinator, action: #selector(Coordinator.handleTap), for: .touchUpInside)
@@ -4523,6 +4523,7 @@ private struct ToolbarNewChatControl: UIViewRepresentable {
     func updateUIView(_ uiView: UIButton, context: Context) {
         context.coordinator.onTap = onTap
         context.coordinator.onLongPress = onLongPress
+        uiView.tintColor = .systemIndigo
         uiView.accessibilityLabel = accessibilityLabel
     }
 

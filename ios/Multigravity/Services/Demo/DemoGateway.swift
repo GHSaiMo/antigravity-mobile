@@ -599,6 +599,10 @@ final class DemoGateway: @unchecked Sendable {
             ModelOption(id: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)", provider: "orchestrator", enum: "MODEL_PLACEHOLDER_M667", supportsImages: true, thinking: true, tag: "New"),
             ModelOption(id: "gemini-pro-orchestrator-argon", name: "Orchestrator (Argon)", provider: "orchestrator", enum: "MODEL_PLACEHOLDER_M681", supportsImages: true, thinking: true, tag: "New")
         ]
+        lock.lock()
+        let activeEmail = currentDemoAccountEmailLocked()
+        let prefsResp = resolveDemoModelPreferencesLocked(accountEmail: activeEmail)
+        lock.unlock()
         let response = ModelsResponse(
             models: options,
             defaults: [
@@ -606,7 +610,9 @@ final class DemoGateway: @unchecked Sendable {
                 "claude": "claude-opus-5-5-high",
                 "orchestrator": "gemini-pro-orchestrator-neon"
             ],
-            live: true
+            live: true,
+            accountEmail: activeEmail.isEmpty ? nil : activeEmail,
+            modelPreferences: prefsResp
         )
         return (try? JSONEncoder().encode(response)) ?? Data("{\"models\":[],\"defaults\":{},\"live\":true}".utf8)
     }
@@ -2227,6 +2233,103 @@ final class DemoGateway: @unchecked Sendable {
         let resp = LaunchpadShortcutsResponse(customized: false, items: [], updatedAt: Self.iso(Date()))
         lock.unlock()
         return (try? JSONEncoder().encode(resp)) ?? Data("{\"customized\":false,\"items\":[]}".utf8)
+    }
+
+    private struct DemoModelPrefEntry {
+        var favoriteModel1: String
+        var favoriteModel2: String
+        var updatedAt: String
+    }
+
+    private static var demoModelPrefsByAccount: [String: DemoModelPrefEntry] = [:]
+    private static var demoModelPrefsDefault: DemoModelPrefEntry? = nil
+
+    private func currentDemoAccountEmailLocked() -> String {
+        if let acc = accounts.first(where: { $0.id == activeAccountId }) ?? accounts.first {
+            return acc.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
+        return ""
+    }
+
+    private func resolveDemoModelPreferencesLocked(accountEmail: String) -> ModelPreferencesResponse {
+        let key = accountEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !key.isEmpty, let entry = Self.demoModelPrefsByAccount[key] {
+            return ModelPreferencesResponse(
+                account: key,
+                favoriteModel1: entry.favoriteModel1,
+                favoriteModel2: entry.favoriteModel2,
+                updatedAt: entry.updatedAt,
+                customized: true,
+                source: "account"
+            )
+        }
+        if let def = Self.demoModelPrefsDefault {
+            return ModelPreferencesResponse(
+                account: key.isEmpty ? nil : key,
+                favoriteModel1: def.favoriteModel1,
+                favoriteModel2: def.favoriteModel2,
+                updatedAt: def.updatedAt,
+                customized: true,
+                source: "default"
+            )
+        }
+        return ModelPreferencesResponse(account: key.isEmpty ? nil : key, customized: false)
+    }
+
+    func modelPreferencesPayload() -> Data {
+        lock.lock()
+        let email = currentDemoAccountEmailLocked()
+        let resp = resolveDemoModelPreferencesLocked(accountEmail: email)
+        lock.unlock()
+        return (try? JSONEncoder().encode(resp)) ?? Data("{\"customized\":false}".utf8)
+    }
+
+    func saveModelPreferences(data: Data) -> Data {
+        struct Payload: Decodable {
+            let favoriteModel1: String?
+            let favoriteModel2: String?
+            let ifUnset: Bool?
+        }
+        lock.lock()
+        let email = currentDemoAccountEmailLocked()
+        if let decoded = try? JSONDecoder().decode(Payload.self, from: data) {
+            if decoded.ifUnset == true {
+                let existing = resolveDemoModelPreferencesLocked(accountEmail: email)
+                if existing.customized {
+                    lock.unlock()
+                    return (try? JSONEncoder().encode(existing)) ?? Data("{\"customized\":false}".utf8)
+                }
+            }
+            let prev = (!email.isEmpty ? Self.demoModelPrefsByAccount[email] : nil) ?? Self.demoModelPrefsDefault
+            let f1 = decoded.favoriteModel1?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let f2 = decoded.favoriteModel2?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let entry = DemoModelPrefEntry(
+                favoriteModel1: f1.isEmpty ? (prev?.favoriteModel1 ?? "") : f1,
+                favoriteModel2: f2.isEmpty ? (prev?.favoriteModel2 ?? "") : f2,
+                updatedAt: Self.iso(Date())
+            )
+            if !email.isEmpty {
+                Self.demoModelPrefsByAccount[email] = entry
+            }
+            Self.demoModelPrefsDefault = entry
+        }
+        let resp = resolveDemoModelPreferencesLocked(accountEmail: email)
+        lock.unlock()
+        return (try? JSONEncoder().encode(resp)) ?? Data("{\"customized\":false}".utf8)
+    }
+
+    func resetModelPreferences() -> Data {
+        lock.lock()
+        let email = currentDemoAccountEmailLocked()
+        if !email.isEmpty {
+            Self.demoModelPrefsByAccount.removeValue(forKey: email)
+        }
+        if Self.demoModelPrefsByAccount.isEmpty {
+            Self.demoModelPrefsDefault = nil
+        }
+        let resp = resolveDemoModelPreferencesLocked(accountEmail: email)
+        lock.unlock()
+        return (try? JSONEncoder().encode(resp)) ?? Data("{\"customized\":false}".utf8)
     }
 
     static func defaultDemoWorkflowTemplates() -> [WorkflowTemplateRecord] {

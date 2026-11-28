@@ -180,11 +180,27 @@ public struct SettingsSheet: View {
                 ) {
                     favoriteModelPicker(
                         title: String(localized: "首选模型"),
-                        selection: $settings.favoriteModel1
+                        selection: $settings.favoriteModel1,
+                        onSelect: { selectedID in
+                            modelCatalog.saveFavoriteModels(
+                                favorite1: selectedID,
+                                favorite2: settings.favoriteModel2,
+                                settings: settings,
+                                baseURL: settings.serverURL
+                            )
+                        }
                     )
                     favoriteModelPicker(
                         title: String(localized: "次选模型"),
-                        selection: $settings.favoriteModel2
+                        selection: $settings.favoriteModel2,
+                        onSelect: { selectedID in
+                            modelCatalog.saveFavoriteModels(
+                                favorite1: settings.favoriteModel1,
+                                favorite2: selectedID,
+                                settings: settings,
+                                baseURL: settings.serverURL
+                            )
+                        }
                     )
                 }
                 
@@ -1138,7 +1154,8 @@ extension SettingsSheet {
     fileprivate func favoriteModelPicker(
         title: String,
         subtitle: String? = nil,
-        selection: Binding<String>
+        selection: Binding<String>,
+        onSelect: ((String) -> Void)? = nil
     ) -> some View {
         let all = modelCatalog.allOptions
         let groups: [(key: String, items: [ModelOption])] = ["gemini", "claude", "orchestrator", "other"].compactMap { key in
@@ -1177,7 +1194,11 @@ extension SettingsSheet {
             Menu {
                 if !all.contains(where: { $0.id == selection.wrappedValue }) {
                     Button {
-                        selection.wrappedValue = selection.wrappedValue
+                        if let onSelect {
+                            onSelect(selection.wrappedValue)
+                        } else {
+                            selection.wrappedValue = selection.wrappedValue
+                        }
                     } label: {
                         Label(modelCatalog.resolvedDisplayName(forID: selection.wrappedValue), systemImage: "checkmark")
                     }
@@ -1187,7 +1208,11 @@ extension SettingsSheet {
                         ForEach(group.items) { option in
                             let label = ModelDefaultsLogic.formatPickerLabel(name: option.name, tag: option.tag)
                             Button {
-                                selection.wrappedValue = option.id
+                                if let onSelect {
+                                    onSelect(option.id)
+                                } else {
+                                    selection.wrappedValue = option.id
+                                }
                             } label: {
                                 if selection.wrappedValue == option.id {
                                     Label(label, systemImage: "checkmark")

@@ -783,10 +783,12 @@ public final class ConversationListViewModel {
         globalBackgroundTasks = []
         lastCompatRefresh = .distantPast
         lastQuotaFetchTime = .distantPast
+        lastObservedAccountEmail = nil
         lastTokenHistoryFetchTime = .distantPast
         lastTokenHistorySessionKey = nil
         lastResumeTime = .distantPast
         lastNotifiedRouteURL = normalizedCurrentRouteURL()
+        ModelCatalogStore.shared.resetForGatewaySwitch()
 
         reloadFromCache()
         if settings.isPaired {
@@ -985,7 +987,22 @@ public final class ConversationListViewModel {
     }
     
     private var lastQuotaFetchTime: Date = .distantPast
+    private var lastObservedAccountEmail: String? = nil
     private let quotaRefreshInterval: TimeInterval = 300 // 5 minutes
+
+    @MainActor
+    private func observeQuotaAccountChange(_ response: CockpitQuotaResponse?, baseURL: URL) {
+        let email = response?.currentAccount?.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        guard !email.isEmpty else { return }
+        let prev = lastObservedAccountEmail
+        lastObservedAccountEmail = email
+        if let prev, prev != email {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await ModelCatalogStore.shared.refresh(settings: self.settings, baseURL: baseURL, force: true)
+            }
+        }
+    }
     
     @MainActor
     public func fetchQuotas(force: Bool = false) async {
@@ -1002,6 +1019,7 @@ public final class ConversationListViewModel {
             self.quotaResponse = fetched
             self.lastQuotaFetchTime = now
             publishQuotaToWidget()
+            observeQuotaAccountChange(fetched, baseURL: url)
         } catch {
             // Silently ignore quota fetch error to not disturb chat list
         }

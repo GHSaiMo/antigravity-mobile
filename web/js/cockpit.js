@@ -67,6 +67,18 @@ function resolveAccountQuotaDisplay(acc, preferredKey) {
   return null;
 }
 
+let lastObservedCockpitEmail = "";
+
+function observeCockpitAccountChange(data) {
+  const email = String(data?.current_account?.email || "").trim().toLowerCase();
+  if (!email) return;
+  const prev = lastObservedCockpitEmail;
+  lastObservedCockpitEmail = email;
+  if (prev && prev !== email && typeof loadModelCatalog === "function") {
+    loadModelCatalog(true);
+  }
+}
+
 async function fetchCockpitQuotas(isManual = false) {
   const refreshBtn = document.getElementById("btn-quota-refresh");
   const refreshIcon = refreshBtn ? refreshBtn.querySelector(".refresh-icon") : null;
@@ -82,6 +94,7 @@ async function fetchCockpitQuotas(isManual = false) {
         const directData = await refreshResp.json().catch(() => null);
         if (directData && directData.updated_at > initialUpdatedAt) {
           currentCockpitQuotas = directData;
+          observeCockpitAccountChange(directData);
           renderQuotaStatusBar(directData);
           renderQuotaSheet(directData);
           return;
@@ -96,6 +109,7 @@ async function fetchCockpitQuotas(isManual = false) {
           const pData = await pResp.json().catch(() => null);
           if (pData && pData.updated_at > initialUpdatedAt) {
             currentCockpitQuotas = pData;
+            observeCockpitAccountChange(pData);
             renderQuotaStatusBar(pData);
             renderQuotaSheet(pData);
             return;
@@ -107,6 +121,7 @@ async function fetchCockpitQuotas(isManual = false) {
     if (!resp.ok) throw new Error("HTTP " + resp.status);
     const data = await resp.json();
     currentCockpitQuotas = data;
+    observeCockpitAccountChange(data);
     renderQuotaStatusBar(data);
     renderQuotaSheet(data);
   } catch (err) {

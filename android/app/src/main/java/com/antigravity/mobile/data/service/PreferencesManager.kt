@@ -633,25 +633,52 @@ class PreferencesManager(context: Context) {
     private val _modelCatalogFlow = MutableStateFlow(cachedModelCatalog)
     val modelCatalogFlow: StateFlow<ModelsResponse?> = _modelCatalogFlow.asStateFlow()
 
-    fun updateModelCatalog(catalog: ModelsResponse) {
+    fun updateModelCatalog(catalog: ModelsResponse, allowAdoptRemote: Boolean = true) {
         _modelCatalogFlow.value = catalog
         runCatching { draftJson.encodeToString(catalog) }.getOrNull()?.let { encoded ->
             prefs.edit().putString(scopedKey(KEY_CACHED_MODEL_CATALOG), encoded).apply()
         }
+        if (!allowAdoptRemote) return
+        val remote = catalog.modelPreferences
+        val candidate1 = if (remote?.customized == true && remote.favoriteModel1.isNotBlank()) {
+            remote.favoriteModel1.trim()
+        } else {
+            favoriteModel1
+        }
+        val candidate2 = if (remote?.customized == true && remote.favoriteModel2.isNotBlank()) {
+            remote.favoriteModel2.trim()
+        } else {
+            favoriteModel2
+        }
         val fav1 = ModelDefaults.validatedFavorite(
-            saved = favoriteModel1,
+            saved = candidate1,
             fallback = ModelDefaults.FALLBACK_GEMINI,
             avoid = null,
             catalog = catalog
         )
         if (fav1 != favoriteModel1) favoriteModel1 = fav1
         val fav2 = ModelDefaults.validatedFavorite(
-            saved = favoriteModel2,
+            saved = candidate2,
             fallback = ModelDefaults.FALLBACK_CLAUDE,
             avoid = fav1,
             catalog = catalog
         )
         if (fav2 != favoriteModel2) favoriteModel2 = fav2
+    }
+
+    /** 升级过渡：网关尚无任何已保存常用模型，但本机已有用户自定义的首选/次选模型时返回 true，供一次性静默迁移（ifUnset）。 */
+    fun shouldSeedModelPreferencesToGateway(catalog: ModelsResponse): Boolean {
+        val remote = catalog.modelPreferences ?: return false
+        if (!catalog.live || remote.customized) return false
+        val default1 = catalog.defaults["gemini"] ?: ModelDefaults.FALLBACK_GEMINI
+        val default2 = catalog.defaults["claude"] ?: ModelDefaults.FALLBACK_CLAUDE
+        val cur1 = favoriteModel1
+        val cur2 = favoriteModel2
+        val isCustom1 = !cur1.equals(ModelDefaults.FALLBACK_GEMINI, ignoreCase = true) &&
+            !cur1.equals(default1, ignoreCase = true)
+        val isCustom2 = !cur2.equals(ModelDefaults.FALLBACK_CLAUDE, ignoreCase = true) &&
+            !cur2.equals(default2, ignoreCase = true)
+        return isCustom1 || isCustom2
     }
 
     fun updateDesktopActiveModel(model: String?, name: String? = null) {

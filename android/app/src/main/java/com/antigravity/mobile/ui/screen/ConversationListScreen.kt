@@ -1202,7 +1202,8 @@ fun ConversationListScreen(
                 onNavigateToPair()
             },
             onDismiss = { showSettingsSheet = false },
-            onLoadModels = { viewModel.loadModelCatalog(force = true) }
+            onLoadModels = { viewModel.loadModelCatalog(force = true) },
+            onSaveFavoriteModels = { f1, f2 -> viewModel.saveFavoriteModels(f1, f2) }
         )
     }
 

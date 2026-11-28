@@ -151,7 +151,8 @@ fun SettingsSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onCreateAutomationWithPrompt: (() -> Unit)? = null,
-    onLoadModels: suspend () -> Result<ModelsResponse> = { Result.failure(IllegalStateException("未提供模型目录".loc)) }
+    onLoadModels: suspend () -> Result<ModelsResponse> = { Result.failure(IllegalStateException("未提供模型目录".loc)) },
+    onSaveFavoriteModels: ((String, String) -> Unit)? = null
 ) {
     var showUnpairAlert by remember { mutableStateOf(false) }
     var showClearCacheAlert by remember { mutableStateOf(false) }
@@ -320,7 +321,8 @@ fun SettingsSheet(
                                 onPromptUnpair = { showUnpairAlert = true },
                                 onPromptClearCache = { showClearCacheAlert = true },
                                 onOpenMcpSkills = { showMcpSkillsSheet = true },
-                                onLoadModels = onLoadModels
+                                onLoadModels = onLoadModels,
+                                onSaveFavoriteModels = onSaveFavoriteModels
                             )
                         }
                     }
@@ -637,7 +639,8 @@ private fun MainSettingsContent(
     onPromptUnpair: () -> Unit,
     onPromptClearCache: () -> Unit,
     onOpenMcpSkills: () -> Unit,
-    onLoadModels: suspend () -> Result<ModelsResponse>
+    onLoadModels: suspend () -> Result<ModelsResponse>,
+    onSaveFavoriteModels: ((String, String) -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val localContext = LocalContext.current
@@ -1030,7 +1033,11 @@ private fun MainSettingsContent(
         }
 
         // MARK: - 3. 模型
-        DefaultModelSection(prefs = prefs, onLoadModels = onLoadModels)
+        DefaultModelSection(
+            prefs = prefs,
+            onLoadModels = onLoadModels,
+            onSaveFavoriteModels = onSaveFavoriteModels
+        )
 
         // MARK: - 4. 扩展与能力（Agent 权限模式 + MCP 工具与技能看板）
         val permPrefs = remember { localContext.getSharedPreferences("antigravity_tips", android.content.Context.MODE_PRIVATE) }
@@ -2294,7 +2301,8 @@ private fun SettingsMenuPickerRow(
 @Composable
 private fun DefaultModelSection(
     prefs: PreferencesManager,
-    onLoadModels: suspend () -> Result<ModelsResponse>
+    onLoadModels: suspend () -> Result<ModelsResponse>,
+    onSaveFavoriteModels: ((String, String) -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val catalog by prefs.modelCatalogFlow.collectAsState()
@@ -2307,8 +2315,7 @@ private fun DefaultModelSection(
 
     LaunchedEffect(Unit) {
         onLoadModels()
-            .onSuccess { c ->
-                prefs.updateModelCatalog(c)
+            .onSuccess {
                 loadState = "ok"
             }
             .onFailure {
@@ -2334,14 +2341,26 @@ private fun DefaultModelSection(
                 label = "首选模型".loc,
                 selectedId = favorite1,
                 options = allOptions,
-                onSelect = { prefs.favoriteModel1 = it }
+                onSelect = { selected ->
+                    if (onSaveFavoriteModels != null) {
+                        onSaveFavoriteModels(selected, favorite2)
+                    } else {
+                        prefs.favoriteModel1 = selected
+                    }
+                }
             )
             HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
             FavoriteModelPickerRow(
                 label = "次选模型".loc,
                 selectedId = favorite2,
                 options = allOptions,
-                onSelect = { prefs.favoriteModel2 = it }
+                onSelect = { selected ->
+                    if (onSaveFavoriteModels != null) {
+                        onSaveFavoriteModels(favorite1, selected)
+                    } else {
+                        prefs.favoriteModel2 = selected
+                    }
+                }
             )
         }
     }

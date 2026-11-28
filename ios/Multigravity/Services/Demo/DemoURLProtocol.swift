@@ -97,6 +97,12 @@ private enum DemoRouter {
             return json(gw.statusPayload())
         case ("GET", "/gateway/models"):
             return rawJSON(gw.modelsPayload())
+        case ("GET", "/gateway/model-preferences"):
+            return rawJSON(gw.modelPreferencesPayload())
+        case ("PUT", "/gateway/model-preferences"), ("POST", "/gateway/model-preferences"):
+            return rawJSON(gw.saveModelPreferences(data: body))
+        case ("DELETE", "/gateway/model-preferences"):
+            return rawJSON(gw.resetModelPreferences())
         case ("POST", "/gateway/slash-commands"):
             return json(gw.slashCommandsPayload())
         case ("GET", "/gateway/projects"):

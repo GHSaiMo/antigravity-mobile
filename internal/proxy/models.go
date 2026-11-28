@@ -55,6 +55,10 @@ type ModelsResponse struct {
 	// DesktopActiveModel is the canonical model ID currently selected in the desktop Antigravity client.
 	DesktopActiveModel     string `json:"desktopActiveModel,omitempty"`
 	DesktopActiveModelName string `json:"desktopActiveModelName,omitempty"`
+	// AccountEmail is the currently active Antigravity account email (normalized lowercase), when known.
+	AccountEmail string `json:"accountEmail,omitempty"`
+	// ModelPreferences carries the gateway-persisted favorite primary/secondary models for the active account.
+	ModelPreferences *ModelPreferencesResponse `json:"modelPreferences,omitempty"`
 }
 
 // 兜底默认值候选（按优先级排列）：实时列表里存在时才会被采用。
@@ -1368,7 +1372,8 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if port, token := p.ActiveUpstream(); port != 0 && liveModels.beginRefresh(r.URL.Query().Get("refresh") == "1") {
+	forceRefresh := r.URL.Query().Get("refresh") == "1"
+	if port, token := p.ActiveUpstream(); port != 0 && liveModels.beginRefresh(forceRefresh) {
 		ctx, cancel := context.WithTimeout(r.Context(), liveModelsTimeout)
 		if err := p.refreshLiveModels(ctx, port, token); err != nil {
 			slog.Warn("[Models] refresh failed, serving cached/fallback list", "err", err)
@@ -1378,6 +1383,11 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 	}
 	res, _ := liveModels.snapshot()
 	res.DesktopActiveModel, res.DesktopActiveModelName = readDesktopSelectedModel()
+	activeEmail := p.resolveActiveAccountEmail(forceRefresh)
+	res.AccountEmail = activeEmail
+	if prefs, err := loadModelPreferencesForAccount(activeEmail); err == nil {
+		res.ModelPreferences = &prefs
+	}
 	data, err := json.Marshal(res)
 	if err != nil {
 		writeJSONError(w, err.Error(), http.StatusInternalServerError)

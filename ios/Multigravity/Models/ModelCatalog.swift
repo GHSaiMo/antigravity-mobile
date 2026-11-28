@@ -196,6 +196,43 @@ public struct ModelFamily: Identifiable, Hashable, Sendable {
     }
 }
 
+public struct ModelPreferencesResponse: Codable, Sendable, Equatable {
+    public var account: String?
+    public var favoriteModel1: String?
+    public var favoriteModel2: String?
+    public var updatedAt: String?
+    public var customized: Bool
+    public var source: String?
+
+    public init(
+        account: String? = nil,
+        favoriteModel1: String? = nil,
+        favoriteModel2: String? = nil,
+        updatedAt: String? = nil,
+        customized: Bool = false,
+        source: String? = nil
+    ) {
+        self.account = account
+        self.favoriteModel1 = favoriteModel1
+        self.favoriteModel2 = favoriteModel2
+        self.updatedAt = updatedAt
+        self.customized = customized
+        self.source = source
+    }
+}
+
+public struct ModelPreferencesUpdateRequest: Encodable, Sendable {
+    public var favoriteModel1: String
+    public var favoriteModel2: String
+    public var ifUnset: Bool?
+
+    public init(favoriteModel1: String, favoriteModel2: String, ifUnset: Bool? = nil) {
+        self.favoriteModel1 = favoriteModel1
+        self.favoriteModel2 = favoriteModel2
+        self.ifUnset = ifUnset
+    }
+}
+
 public struct ModelsResponse: Codable, Sendable {
     public var models: [ModelOption]
     /// 网关建议的各厂商默认模型（provider -> model id）。
@@ -205,6 +242,10 @@ public struct ModelsResponse: Codable, Sendable {
     /// 桌面端 Antigravity 客户端当前选中的模型 id 与展示名。
     public var desktopActiveModel: String?
     public var desktopActiveModelName: String?
+    /// 当前登录的 Antigravity 账号邮箱（小写归一化）。
+    public var accountEmail: String?
+    /// 网关按账号持久化的首选/次选常用模型配置。
+    public var modelPreferences: ModelPreferencesResponse?
 
     public var isLive: Bool { live ?? false }
 
@@ -213,13 +254,17 @@ public struct ModelsResponse: Codable, Sendable {
         defaults: [String: String],
         live: Bool? = nil,
         desktopActiveModel: String? = nil,
-        desktopActiveModelName: String? = nil
+        desktopActiveModelName: String? = nil,
+        accountEmail: String? = nil,
+        modelPreferences: ModelPreferencesResponse? = nil
     ) {
         self.models = models
         self.defaults = defaults
         self.live = live
         self.desktopActiveModel = desktopActiveModel
         self.desktopActiveModelName = desktopActiveModelName
+        self.accountEmail = accountEmail
+        self.modelPreferences = modelPreferences
     }
 }
 
@@ -978,6 +1023,8 @@ public final class ModelCatalogStore {
     public private(set) var loadFailed = false
     private var lastRefreshedAt: Date = .distantPast
     private var lastRefreshedBaseURL: String? = nil
+    private var lastMutationGeneration: UInt64 = 0
+    private var syncTask: Task<Void, Never>? = nil
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: Self.storageKey),
@@ -1095,8 +1142,108 @@ public final class ModelCatalogStore {
         }
     }
 
+    /// 切换多主机网关时重置目录刷新状态，避免沿用上一台电脑的模型与账号偏好缓存。
+    public func resetForGatewaySwitch() {
+        syncTask?.cancel()
+        syncTask = nil
+        lastRefreshedAt = .distantPast
+        lastRefreshedBaseURL = nil
+        catalog = nil
+    }
+
+    /// 用户在设置页主动修改首选/次选模型：立即更新本地配置，并按 Last-Write-Wins 通过网关按当前账号持久化保存。
+    public func saveFavoriteModels(
+        favorite1: String,
+        favorite2: String,
+        settings: AppSettings,
+        baseURL: URL?,
+        apiClient: APIClient = .shared
+    ) {
+        let fav1 = favorite1.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fav2 = favorite2.trimmingCharacters(in: .whitespacesAndNewlines)
+        let oldFav1 = settings.favoriteModel1
+        if !fav1.isEmpty {
+            settings.favoriteModel1 = fav1
+            if settings.activeModel == oldFav1 {
+                settings.activeModel = fav1
+            }
+        }
+        if !fav2.isEmpty {
+            settings.favoriteModel2 = fav2
+        }
+
+        lastMutationGeneration &+= 1
+        let gen = lastMutationGeneration
+        let startEpoch = GatewayRuntimeState.shared.epoch
+
+        if var existing = catalog {
+            existing.modelPreferences = ModelPreferencesResponse(
+                account: existing.accountEmail ?? existing.modelPreferences?.account,
+                favoriteModel1: settings.favoriteModel1,
+                favoriteModel2: settings.favoriteModel2,
+                updatedAt: ISO8601DateFormatter().string(from: Date()),
+                customized: true,
+                source: (existing.accountEmail?.isEmpty == false) ? "account" : "default"
+            )
+            catalog = existing
+            if let data = try? JSONEncoder().encode(existing) {
+                UserDefaults.standard.set(data, forKey: Self.storageKey)
+            }
+        }
+
+        guard let baseURL else { return }
+        let targetFav1 = settings.favoriteModel1
+        let targetFav2 = settings.favoriteModel2
+        syncTask?.cancel()
+        syncTask = Task { @MainActor [weak self] in
+            do {
+                let saved = try await apiClient.saveModelPreferences(
+                    favoriteModel1: targetFav1,
+                    favoriteModel2: targetFav2,
+                    ifUnset: false,
+                    baseURL: baseURL
+                )
+                guard let self,
+                      self.lastMutationGeneration == gen,
+                      GatewayRuntimeState.shared.epoch == startEpoch else { return }
+                if var existing = self.catalog {
+                    existing.modelPreferences = saved
+                    if let acc = saved.account, !acc.isEmpty {
+                        existing.accountEmail = acc
+                    }
+                    self.catalog = existing
+                    if let data = try? JSONEncoder().encode(existing) {
+                        UserDefaults.standard.set(data, forKey: Self.storageKey)
+                    }
+                }
+            } catch {
+                // 离线或旧版本网关 404 时静默保留本地配置
+            }
+        }
+    }
+
+    private func shouldSeedLegacyPreferences(
+        fav1: String,
+        fav2: String,
+        catalog: ModelsResponse
+    ) -> Bool {
+        guard catalog.isLive,
+              let remote = catalog.modelPreferences,
+              !remote.customized else {
+            return false
+        }
+        let default1 = catalog.defaults["gemini"] ?? ModelDefaultsLogic.fallbackGemini
+        let default2 = catalog.defaults["claude"] ?? ModelDefaultsLogic.fallbackClaude
+        let isCustom1 = fav1.caseInsensitiveCompare(ModelDefaultsLogic.fallbackGemini) != .orderedSame
+            && fav1.caseInsensitiveCompare(default1) != .orderedSame
+        let isCustom2 = fav2.caseInsensitiveCompare(ModelDefaultsLogic.fallbackClaude) != .orderedSame
+            && fav2.caseInsensitiveCompare(default2) != .orderedSame
+        return isCustom1 || isCustom2
+    }
+
     /// 仅在目录缺失、宿主机地址变更或超过 maxAge 时刷新，避免页面切换重复打网关。
-    public func refreshIfNeeded(settings: AppSettings, baseURL: URL, maxAge: TimeInterval = 180) async {
+    /// 非强制刷新命中网关 5 分钟内存缓存（零上游 RPC），20 秒窗口可让跨设备模型设置近实时同步。
+    public func refreshIfNeeded(settings: AppSettings, baseURL: URL, maxAge: TimeInterval = 20) async {
         if isLoading { return }
         let sameHost = lastRefreshedBaseURL == baseURL.absoluteString
         if sameHost, let cat = catalog, cat.isLive, Date().timeIntervalSince(lastRefreshedAt) < maxAge {
@@ -1105,35 +1252,77 @@ public final class ModelCatalogStore {
         await refresh(settings: settings, baseURL: baseURL, force: false)
     }
 
-    /// 从网关刷新目录；成功后同步校验设置里的默认模型与当前激活模型。
+    /// 从网关刷新目录；成功后同步当前账号的跨端首选/次选模型并校验可用性。
     public func refresh(apiClient: APIClient = .shared, settings: AppSettings, baseURL: URL, force: Bool = false) async {
         isLoading = true
         loadFailed = false
+        let startGen = lastMutationGeneration
+        let startEpoch = GatewayRuntimeState.shared.epoch
         defer { isLoading = false }
         do {
             let fresh = try await apiClient.fetchModels(baseURL: baseURL, refresh: force)
+            guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
             catalog = fresh
             lastRefreshedAt = Date()
             lastRefreshedBaseURL = baseURL.absoluteString
             if let data = try? JSONEncoder().encode(fresh) {
                 UserDefaults.standard.set(data, forKey: Self.storageKey)
             }
+            guard startGen == lastMutationGeneration else { return }
+
+            let oldFav1 = settings.favoriteModel1
+            let candidateFav1: String
+            let candidateFav2: String
+            if let remote = fresh.modelPreferences, remote.customized {
+                let r1 = remote.favoriteModel1?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let r2 = remote.favoriteModel2?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                candidateFav1 = r1.isEmpty ? settings.favoriteModel1 : r1
+                candidateFav2 = r2.isEmpty ? settings.favoriteModel2 : r2
+            } else {
+                candidateFav1 = settings.favoriteModel1
+                candidateFav2 = settings.favoriteModel2
+            }
+
             let validatedFav1 = ModelDefaultsLogic.validatedFavorite(
-                saved: settings.favoriteModel1,
+                saved: candidateFav1,
                 fallback: ModelDefaultsLogic.fallbackGemini,
                 avoid: nil,
                 catalog: fresh
             )
             let validatedFav2 = ModelDefaultsLogic.validatedFavorite(
-                saved: settings.favoriteModel2,
+                saved: candidateFav2,
                 fallback: ModelDefaultsLogic.fallbackClaude,
                 avoid: validatedFav1,
                 catalog: fresh
             )
             settings.favoriteModel1 = validatedFav1
             settings.favoriteModel2 = validatedFav2
-            if fresh.isLive && !fresh.models.contains(where: { $0.id == settings.activeModel }) {
+            if fresh.isLive && (!fresh.models.contains(where: { $0.id == settings.activeModel }) || settings.activeModel == oldFav1) {
                 settings.activeModel = validatedFav1
+            }
+
+            // 升级过渡：网关尚无任何已保存配置，但本机已有用户自定义的首选/次选模型时，一次性静默迁移到网关（ifUnset 不覆盖）。
+            if shouldSeedLegacyPreferences(fav1: validatedFav1, fav2: validatedFav2, catalog: fresh) {
+                Task { @MainActor [weak self] in
+                    guard let self,
+                          self.lastMutationGeneration == startGen,
+                          GatewayRuntimeState.shared.epoch == startEpoch else { return }
+                    if let saved = try? await apiClient.saveModelPreferences(
+                        favoriteModel1: validatedFav1,
+                        favoriteModel2: validatedFav2,
+                        ifUnset: true,
+                        baseURL: baseURL
+                    ),
+                       self.lastMutationGeneration == startGen,
+                       GatewayRuntimeState.shared.epoch == startEpoch,
+                       var existing = self.catalog {
+                        existing.modelPreferences = saved
+                        self.catalog = existing
+                        if let data = try? JSONEncoder().encode(existing) {
+                            UserDefaults.standard.set(data, forKey: Self.storageKey)
+                        }
+                    }
+                }
             }
         } catch {
             loadFailed = true

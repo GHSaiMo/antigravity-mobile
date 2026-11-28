@@ -41,8 +41,8 @@ private const val REORDER_COOLDOWN_MS = 8_000L
 /** Auto-refresh interval for Token History tab (1 hour). */
 private const val TOKEN_HISTORY_REFRESH_INTERVAL_MS = 60L * 60L * 1000L
 
-/** Auto-refresh interval for /gateway/models catalog (3 minutes, matching iOS ModelCatalogStore). */
-private const val MODEL_CATALOG_REFRESH_INTERVAL_MS = 3L * 60L * 1000L
+/** Auto-refresh interval for /gateway/models catalog (20s; gateway caches upstream models 5m so non-forced GET is instant and keeps cross-device model prefs synced). */
+private const val MODEL_CATALOG_REFRESH_INTERVAL_MS = 20_000L
 
 sealed interface ConversationListUiState {
     data object Loading : ConversationListUiState
@@ -160,6 +160,9 @@ class ConversationListViewModel(
     private var lastModelCatalogFetchAtMs: Long = 0L
     private var lastModelCatalogBaseUrl: String? = null
     @Volatile private var isLoadingModelCatalog: Boolean = false
+    @Volatile private var modelPrefsMutationGen: Long = 0L
+    private var modelPrefsSyncJob: kotlinx.coroutines.Job? = null
+    private var lastObservedAccountEmail: String? = null
 
     private val _projects = MutableStateFlow<List<ProjectItem>>(loadInitialProjects())
     val projects: StateFlow<List<ProjectItem>> = _projects.asStateFlow()
@@ -218,8 +221,16 @@ class ConversationListViewModel(
 
     init {
         viewModelScope.launch {
-            _quotaData.collect {
-                com.antigravity.mobile.data.service.ModelPickerQuotaCache.account.value = it?.currentAccount
+            _quotaData.collect { resp ->
+                com.antigravity.mobile.data.service.ModelPickerQuotaCache.account.value = resp?.currentAccount
+                val email = resp?.currentAccount?.email?.trim()?.lowercase().orEmpty()
+                if (email.isNotEmpty()) {
+                    val prev = lastObservedAccountEmail
+                    lastObservedAccountEmail = email
+                    if (prev != null && prev != email) {
+                        loadModelCatalog(force = true)
+                    }
+                }
             }
         }
         rawConversations = loadInitialConversations()
@@ -471,6 +482,9 @@ class ConversationListViewModel(
         lastTokenHistorySessionKey = null
         lastModelCatalogFetchAtMs = 0L
         lastModelCatalogBaseUrl = null
+        lastObservedAccountEmail = null
+        modelPrefsSyncJob?.cancel()
+        modelPrefsSyncJob = null
         lastReorderAtMs = 0L
         lastNotifiedRouteUrl = apiClient.currentBaseUrl
 
@@ -1136,9 +1150,45 @@ class ConversationListViewModel(
         }
     }
 
-    /** 设置页「默认模型」、下拉刷新与切号刷新用：向网关取可选模型目录并缓存/校验默认值。 */
+    /** 用户在设置页主动修改首选/次选模型：立即更新本地并按 Last-Write-Wins 通过网关按当前账号持久化保存。 */
+    fun saveFavoriteModels(favorite1: String, favorite2: String) {
+        val fav1 = favorite1.trim()
+        val fav2 = favorite2.trim()
+        if (fav1.isNotEmpty()) prefs.favoriteModel1 = fav1
+        if (fav2.isNotEmpty()) prefs.favoriteModel2 = fav2
+        val gen = ++modelPrefsMutationGen
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        val targetFav1 = prefs.favoriteModel1
+        val targetFav2 = prefs.favoriteModel2
+        modelPrefsSyncJob?.cancel()
+        modelPrefsSyncJob = viewModelScope.launch {
+            apiClient.saveModelPreferences(
+                favoriteModel1 = targetFav1,
+                favoriteModel2 = targetFav2,
+                ifUnset = false
+            ).onSuccess { saved ->
+                if (modelPrefsMutationGen != gen ||
+                    com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch
+                ) return@onSuccess
+                val cur = prefs.modelCatalogFlow.value ?: prefs.cachedModelCatalog
+                if (cur != null) {
+                    prefs.updateModelCatalog(
+                        cur.copy(
+                            accountEmail = saved.account.ifBlank { cur.accountEmail },
+                            modelPreferences = saved
+                        ),
+                        allowAdoptRemote = false
+                    )
+                }
+            }
+        }
+    }
+
+    /** 设置页「默认模型」、下拉刷新与切号刷新用：向网关取可选模型目录并同步跨端账号偏好。 */
     suspend fun loadModelCatalog(force: Boolean = false): Result<com.antigravity.mobile.data.model.ModelsResponse> {
         isLoadingModelCatalog = true
+        val startGen = modelPrefsMutationGen
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
         return try {
             val attemptedBase = apiClient.currentBaseUrl
             val firstResult = apiClient.getModels(refresh = force)
@@ -1147,10 +1197,25 @@ class ConversationListViewModel(
             } else {
                 firstResult
             }
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
+                return result
+            }
             result.onSuccess { catalog ->
-                prefs.updateModelCatalog(catalog)
+                val allowAdopt = (startGen == modelPrefsMutationGen)
+                prefs.updateModelCatalog(catalog, allowAdoptRemote = allowAdopt)
                 lastModelCatalogFetchAtMs = System.currentTimeMillis()
                 lastModelCatalogBaseUrl = apiClient.currentBaseUrl
+                if (allowAdopt && prefs.shouldSeedModelPreferencesToGateway(catalog)) {
+                    val seedFav1 = prefs.favoriteModel1
+                    val seedFav2 = prefs.favoriteModel2
+                    viewModelScope.launch {
+                        apiClient.saveModelPreferences(
+                            favoriteModel1 = seedFav1,
+                            favoriteModel2 = seedFav2,
+                            ifUnset = true
+                        )
+                    }
+                }
             }
         } finally {
             isLoadingModelCatalog = false
@@ -1470,6 +1535,9 @@ class ConversationListViewModel(
             lastTokenHistorySessionKey = null
             lastModelCatalogFetchAtMs = 0L
             lastModelCatalogBaseUrl = null
+            lastObservedAccountEmail = null
+            modelPrefsSyncJob?.cancel()
+            modelPrefsSyncJob = null
             onAllRemoved()
             return
         }
@@ -1509,6 +1577,9 @@ class ConversationListViewModel(
         lastTokenHistorySessionKey = null
         lastModelCatalogFetchAtMs = 0L
         lastModelCatalogBaseUrl = null
+        lastObservedAccountEmail = null
+        modelPrefsSyncJob?.cancel()
+        modelPrefsSyncJob = null
         onComplete()
     }
 

@@ -72,6 +72,8 @@ const MODEL_STATIC_NAMES = {
 };
 
 let modelCatalog = { models: [], defaults: {}, live: false };
+let modelPrefsMutationGen = 0;
+let lastWebModelCatalogSyncAt = 0;
 
 function isClaudeModel(id) {
   const lower = String(id || "").toLowerCase();
@@ -496,14 +498,62 @@ function resolveActiveModel(raw, current) {
   return value;
 }
 
-function applyModelCatalog(data) {
+async function saveFavoriteModelsToGateway(fav1, fav2, ifUnset = false) {
+  try {
+    const resp = await fetch("/gateway/model-preferences", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        favoriteModel1: String(fav1 || "").trim(),
+        favoriteModel2: String(fav2 || "").trim(),
+        ifUnset: Boolean(ifUnset)
+      })
+    });
+    if (!resp.ok) return null;
+    return await resp.json().catch(() => null);
+  } catch (_) {
+    return null;
+  }
+}
+
+function shouldSeedWebModelPreferences(fav1, fav2, data) {
+  if (!data || data.live !== true || !data.modelPreferences || data.modelPreferences.customized) {
+    return false;
+  }
+  const def1 = (data.defaults && data.defaults.gemini) || MODEL_FALLBACK.gemini;
+  const def2 = (data.defaults && data.defaults.claude) || MODEL_FALLBACK.claude;
+  const norm = (s) => String(s || "").trim().toLowerCase();
+  const isCustom1 = norm(fav1) !== norm(MODEL_FALLBACK.gemini) && norm(fav1) !== norm(def1);
+  const isCustom2 = norm(fav2) !== norm(MODEL_FALLBACK.claude) && norm(fav2) !== norm(def2);
+  return isCustom1 || isCustom2;
+}
+
+function applyModelCatalog(data, opts = {}) {
   if (!data || !Array.isArray(data.models) || data.models.length === 0) return;
-  modelCatalog = { models: data.models, defaults: data.defaults || {}, live: data.live === true };
-  if (modelCatalog.live) {
-    const f1 = validatedFavoriteModel(getFavoriteModelSafeRaw(1), MODEL_FALLBACK.gemini, null);
+  const fromCache = Boolean(opts.fromCache);
+  const adoptRemote = opts.adoptRemote !== false;
+  modelCatalog = {
+    models: data.models,
+    defaults: data.defaults || {},
+    live: data.live === true,
+    accountEmail: data.accountEmail || "",
+    modelPreferences: data.modelPreferences || null
+  };
+  if (adoptRemote) {
+    const oldFav1 = getFavoriteModelSafeRaw(1);
+    const remote = !fromCache ? data.modelPreferences : null;
+    const raw1 = (remote && remote.customized && remote.favoriteModel1) ? remote.favoriteModel1 : oldFav1;
+    const raw2 = (remote && remote.customized && remote.favoriteModel2) ? remote.favoriteModel2 : getFavoriteModelSafeRaw(2);
+    const f1 = modelCatalog.live ? validatedFavoriteModel(raw1, MODEL_FALLBACK.gemini, null) : raw1;
     setFavoriteModel(1, f1);
-    const f2 = validatedFavoriteModel(getFavoriteModelSafeRaw(2), MODEL_FALLBACK.claude, f1);
+    const f2 = modelCatalog.live ? validatedFavoriteModel(raw2, MODEL_FALLBACK.claude, f1) : raw2;
     setFavoriteModel(2, f2);
+    if (typeof activeModel !== "undefined" && (!activeModel || activeModel === oldFav1)) {
+      activeModel = f1;
+    }
+    if (!fromCache && shouldSeedWebModelPreferences(f1, f2, data)) {
+      saveFavoriteModelsToGateway(f1, f2, true);
+    }
   }
   if (typeof updateModelSwitchUI === "function") updateModelSwitchUI();
   renderFavoriteModelSettings();
@@ -513,14 +563,16 @@ async function loadModelCatalog(force = false) {
   if (!force) {
     try {
       const cached = JSON.parse(localStorage.getItem(MODEL_CATALOG_KEY) || "null");
-      if (cached) applyModelCatalog(cached);
+      if (cached) applyModelCatalog(cached, { fromCache: true, adoptRemote: false });
     } catch (_) {}
   }
+  const startGen = modelPrefsMutationGen;
   try {
     const resp = await fetch(force ? "/gateway/models?refresh=1" : "/gateway/models");
     if (!resp.ok) return;
     const data = await resp.json();
-    applyModelCatalog(data);
+    lastWebModelCatalogSyncAt = Date.now();
+    applyModelCatalog(data, { fromCache: false, adoptRemote: startGen === modelPrefsMutationGen });
     try {
       localStorage.setItem(MODEL_CATALOG_KEY, JSON.stringify(data));
     } catch (_) {}
@@ -571,10 +623,23 @@ function renderFavoriteModelSettings() {
 function initModelSettings() {
   for (const slot of [1, 2]) {
     document.getElementById(`settings-favorite-${slot}`)?.addEventListener("change", (e) => {
+      const prevFav1 = getFavoriteModel(1);
+      modelPrefsMutationGen += 1;
       setFavoriteModel(slot, e.target.value);
+      const nextFav1 = getFavoriteModel(1);
+      const nextFav2 = getFavoriteModel(2);
+      if (slot === 1 && typeof activeModel !== "undefined" && (!activeModel || activeModel === prevFav1)) {
+        activeModel = nextFav1;
+      }
+      saveFavoriteModelsToGateway(nextFav1, nextFav2, false);
       if (typeof updateModelSwitchUI === "function") updateModelSwitchUI();
     });
   }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && Date.now() - lastWebModelCatalogSyncAt >= 15000) {
+      loadModelCatalog(false);
+    }
+  });
   document.getElementById("btn-refresh-models")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     const label = btn.querySelector("span");

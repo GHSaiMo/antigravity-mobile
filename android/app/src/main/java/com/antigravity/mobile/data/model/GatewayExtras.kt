@@ -388,6 +388,23 @@ data class ModelFamily(
 }
 
 @Serializable
+data class ModelPreferencesResponse(
+    val account: String = "",
+    val favoriteModel1: String = "",
+    val favoriteModel2: String = "",
+    val updatedAt: String = "",
+    val customized: Boolean = false,
+    val source: String = ""
+)
+
+@Serializable
+data class ModelPreferencesUpdateRequest(
+    val favoriteModel1: String,
+    val favoriteModel2: String,
+    val ifUnset: Boolean = false
+)
+
+@Serializable
 data class ModelsResponse(
     val models: List<ModelOption> = emptyList(),
     /** 网关建议的各厂商默认模型（provider -> model id）。 */
@@ -396,7 +413,11 @@ data class ModelsResponse(
     val live: Boolean = false,
     /** 桌面端 Antigravity 客户端当前选中的模型 id 与展示名。 */
     val desktopActiveModel: String? = null,
-    val desktopActiveModelName: String? = null
+    val desktopActiveModelName: String? = null,
+    /** 当前登录的 Antigravity 账号邮箱（小写归一化）。 */
+    val accountEmail: String? = null,
+    /** 网关按账号持久化的首选/次选常用模型配置。 */
+    val modelPreferences: ModelPreferencesResponse? = null
 )
 
 /** 默认模型与当前会话模型的解析规则（纯函数，便于单测）。 */

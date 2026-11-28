@@ -1316,6 +1316,7 @@ function openSettingsSheet() {
   window.V233?.openSettingsSubpage?.(null);
   checkGatewayStatus();
   updateAuthUI();
+  if (typeof loadModelCatalog === "function") loadModelCatalog(false);
   const sheet = document.getElementById("sheet-settings");
   if (sheet) sheet.classList.remove("hidden");
 }

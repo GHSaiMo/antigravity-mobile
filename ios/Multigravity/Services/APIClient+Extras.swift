@@ -565,4 +565,37 @@ extension APIClient {
             failurePrefix: String(localized: "重置快捷指令配置失败")
         )
     }
+
+    /// 获取当前账号跨端保存的首选/次选常用模型（GET /gateway/model-preferences）。
+    public func fetchModelPreferences(baseURL: URL) async throws -> ModelPreferencesResponse {
+        try await gatewayJSONRequest(
+            method: "GET",
+            path: "gateway/model-preferences",
+            baseURL: baseURL,
+            failurePrefix: String(localized: "获取常用模型配置失败")
+        )
+    }
+
+    /// 跨端持久化保存当前账号的首选/次选常用模型（PUT /gateway/model-preferences）。
+    public func saveModelPreferences(
+        favoriteModel1: String,
+        favoriteModel2: String,
+        ifUnset: Bool = false,
+        baseURL: URL
+    ) async throws -> ModelPreferencesResponse {
+        let body = try JSONEncoder().encode(
+            ModelPreferencesUpdateRequest(
+                favoriteModel1: favoriteModel1,
+                favoriteModel2: favoriteModel2,
+                ifUnset: ifUnset ? true : nil
+            )
+        )
+        return try await gatewayJSONRequest(
+            method: "PUT",
+            path: "gateway/model-preferences",
+            bodyData: body,
+            baseURL: baseURL,
+            failurePrefix: String(localized: "保存常用模型配置失败")
+        )
+    }
 }

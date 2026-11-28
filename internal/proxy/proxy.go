@@ -398,6 +398,13 @@ func (p *Proxy) SetTestUpstream(port int, token string) {
 	})
 }
 
+// invalidateUserStatusCache forces the next GetActiveUserStatus call to query upstream.
+func (p *Proxy) invalidateUserStatusCache() {
+	p.userStatusMu.Lock()
+	p.cachedUserAt = time.Time{}
+	p.userStatusMu.Unlock()
+}
+
 // GetActiveUserStatus queries the running Antigravity instance for the currently logged-in user email and name.
 func (p *Proxy) GetActiveUserStatus() (email string, name string, err error) {
 	port, token := p.ActiveUpstream()
@@ -826,6 +833,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/gateway/models" {
 		p.HandleModels(w, r)
+		return
+	}
+	if r.URL.Path == "/gateway/model-preferences" {
+		p.HandleModelPreferences(w, r)
 		return
 	}
 	if r.URL.Path == "/gateway/cascade/changes" {
