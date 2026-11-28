@@ -12428,12 +12428,14 @@ dialog::backdrop {
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .launchpad-explore-pill:hover { color: var(--ios-label); }
 .lp-chevron { color: var(--ios-tertiary-label); font-size: 14px; font-weight: 600; flex-shrink: 0; }
 .lp-ws-icon { font-size: 13.5px; flex-shrink: 0; }
-.lp-ws-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lp-ws-pure { color: var(--ios-secondary-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.lp-ws-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-ws-pure { color: var(--ios-secondary-label); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 .lp-ws-branch {
   font-size: 11px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -12466,6 +12468,7 @@ dialog::backdrop {
   font-weight: 600;
   cursor: pointer;
   padding: 2px 4px;
+  white-space: nowrap;
   flex-shrink: 0;
 }
 .launchpad-config-row {
@@ -12508,7 +12511,14 @@ dialog::backdrop {
   flex-direction: column;
   gap: 1.5px;
 }
-.lp-cfg-title { font-size: 13.5px; font-weight: 600; color: var(--ios-label); }
+.lp-cfg-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ios-label);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .lp-cfg-sub {
   font-size: 11px;
   color: var(--ios-secondary-label);
@@ -12516,7 +12526,7 @@ dialog::backdrop {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.launchpad-head-actions { display: flex; align-items: center; gap: 6px; }
+.launchpad-head-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .launchpad-mode-pill {
   border: none;
   border-radius: 999px;
@@ -12537,7 +12547,16 @@ dialog::backdrop {
   justify-content: space-between;
   gap: 8px;
 }
-.launchpad-section-title { font-size: 12.5px; font-weight: 500; color: var(--ios-secondary-label); padding-left: 2px; }
+.launchpad-section-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ios-secondary-label);
+  padding-left: 2px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .launchpad-shuffle-btn {
   display: inline-flex;
   align-items: center;
@@ -12550,6 +12569,8 @@ dialog::backdrop {
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.15s ease, color 0.15s ease;
 }
 .launchpad-shuffle-btn:hover { background: var(--ios-secondary-bg); color: var(--ios-label); }
@@ -12558,6 +12579,7 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  min-width: 0;
   gap: 6.5px;
   padding: 13.5px 13px;
   border-radius: 14px;
@@ -12634,10 +12656,19 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 14px 16px;
   border-bottom: 0.7px solid var(--ios-separator-subtle);
 }
-.lp-config-title { font-size: 16px; font-weight: 600; color: var(--ios-label); }
+.lp-config-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ios-label);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .lp-config-done {
   border: none;
   background: transparent;
@@ -12645,6 +12676,8 @@ dialog::backdrop {
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .lp-config-body {
   padding: 14px 16px 18px;
@@ -12665,11 +12698,12 @@ dialog::backdrop {
 .lp-swap-text { flex: 1; min-width: 0; }
 .lp-swap-sub { font-size: 11px; color: var(--ios-secondary-label); }
 .lp-swap-name { font-size: 13px; font-weight: 600; color: var(--ios-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lp-swap-cancel { border: none; background: transparent; color: var(--ios-secondary-label); font-size: 12px; cursor: pointer; }
+.lp-swap-cancel { border: none; background: transparent; color: var(--ios-secondary-label); font-size: 12px; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
 .lp-config-section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 13px;
   font-weight: 600;
   color: var(--ios-label);
@@ -12681,6 +12715,8 @@ dialog::backdrop {
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .lp-slots-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .lp-slot-card {
@@ -12713,6 +12749,7 @@ dialog::backdrop {
 }
 .lp-slot-empty {
   height: 58px;
+  padding: 0 6px;
   border-radius: 12px;
   border: 1px dashed var(--ios-separator-subtle);
   display: flex;
@@ -12722,10 +12759,18 @@ dialog::backdrop {
   gap: 2px;
   font-size: 11px;
   color: var(--ios-secondary-label);
+  min-width: 0;
+  text-align: center;
+}
+.lp-slot-empty span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .lp-config-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
   border-radius: 10px;
@@ -12740,6 +12785,10 @@ dialog::backdrop {
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .lp-config-tab.active {
   background: rgba(99, 102, 241, 0.16);
@@ -12818,12 +12867,16 @@ dialog::backdrop {
   left: 50%;
   bottom: 84px;
   transform: translateX(-50%) translateY(14px);
+  max-width: calc(100vw - 32px);
   padding: 8.5px 15px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.88);
   color: #fff;
   font-size: 12.5px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   z-index: 1500;
   opacity: 0;
   pointer-events: none;
@@ -12854,5 +12907,5 @@ dialog::backdrop {
   flex-shrink: 0;
 }
 .token-book-body { min-width: 0; flex: 1; }
-.token-book-sentence { font-size: 13px; font-weight: 600; color: var(--ios-label); line-height: 1.35; }
-.token-book-origin { font-size: 11px; color: var(--ios-secondary-label); margin-top: 2px; }
+.token-book-sentence { font-size: 13px; font-weight: 600; color: var(--ios-label); line-height: 1.35; overflow-wrap: anywhere; }
+.token-book-origin { font-size: 11px; color: var(--ios-secondary-label); margin-top: 2px; overflow-wrap: anywhere; }
