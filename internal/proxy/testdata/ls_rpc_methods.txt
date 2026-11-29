@@ -1,5 +1,5 @@
 # language_server RPC baseline
-# generated: 2026-11-24 ide_version: 2.35.0 count: 336
+# generated: 2026-11-30 ide_version: 2.36.0 count: 370
 AcknowledgeCascadeCodeEdit
 AcknowledgeCodeActionStep
 AddEnvironmentToProject
@@ -17,6 +17,7 @@ CaptureScreenshot
 CheckDevToolsActivePort
 CheckoutCommit
 CheckoutWorktree
+ClaimBankedQuotaReset
 CloneGitHubRepo
 CloseTerminal
 CogCommit
@@ -33,11 +34,13 @@ CreateDebugBundle
 CreateDirectory
 CreateMagicProject
 CreateProject
+CreateRemoteAgent
 CreateScratchProjectFolder
 CreateTerminal
 CreateTrajectoryShare
 CreateTrigger
 CreateWorktree
+DeleteAgent
 DeleteAgentMessage
 DeleteAllUserData
 DeleteCascadeMemory
@@ -47,10 +50,12 @@ DeleteMediaArtifact
 DeletePlugin
 DeleteProject
 DeleteQueuedUserInputStep
+DeleteRemoteSkill
 DeleteSkill
 DeleteTrigger
 DeleteWorktree
 DetectBattleModeAutoTrigger
+DisableAgent
 DiscardFileChanges
 DisconnectMcpOAuth
 DisconnectRemotePlugin
@@ -58,6 +63,7 @@ DownloadBuildWithGooglePlugin
 DumpFlightRecorder
 DumpPprof
 EliminateBattleModeArm
+EnableAgent
 EndAudioSession
 EndBattleMode
 EndNarration
@@ -76,6 +82,8 @@ FulfillAgentBrowserRequest
 GenerateCommitMessage
 GenerateEnvironmentName
 GenerateSkillInstallationCL
+GetAgent
+GetAgentConfig
 GetAgentScripts
 GetAgentTeamMetadata
 GetAllCascadeTrajectories
@@ -110,10 +118,12 @@ GetCommandModelConfigs
 GetCommitDetails
 GetContribVariants
 GetConversationMetadata
+GetConversationSidecarLogs
 GetCustomizationStates
 GetDebugDiagnostics
 GetDefaultProjectDir
 GetDefinition
+GetFeedPost
 GetGerritChangeStatus
 GetGitHubPullRequests
 GetGoogleChatLinkInfo
@@ -136,6 +146,7 @@ GetMendelFlags
 GetModelResponse
 GetModelStatuses
 GetOnboardingPersonas
+GetOperation
 GetPermissionSettings
 GetPlugin
 GetProfileData
@@ -196,11 +207,20 @@ JjSquash
 JjSync
 JjUpload
 LaunchMcpApp
+ListAgentBlueprints
+ListAgentConversations
+ListAgentCoordinationMessages
+ListAgentFiles
 ListAgentRemoteSessionMessages
 ListAgentRemoteSessions
+ListAgentSidecars
+ListAgentTriggers
+ListAgentWorkspacePermissions
+ListAvailableModels
 ListAvailableResources
 ListBackgroundTasks
 ListContextProviders
+ListConversationSidecars
 ListCustomizationPathsByFile
 ListEnvironments
 ListGobRepos
@@ -212,6 +232,7 @@ ListPluginAuthProviders
 ListPluginPermissionGrants
 ListProfiles
 ListProjects
+ListRemoteAgentIdentities
 ListRemoteAgents
 ListRemotePlugins
 ListResourceProviders
@@ -222,10 +243,12 @@ ListTriggers
 LoadSharedTrajectory
 LoadTrajectory
 Login
+ManageConversationSidecar
 ManageSidecar
 OpenUrl
 ProjectUpdatesStream
 ProvideCompletionFeedback
+ReadAgentFile
 ReadDir
 ReadFile
 ReadProject
@@ -244,6 +267,7 @@ RefreshMcpServers
 RegisterGdmUser
 RegisterInteraction
 RemoveTrackedWorkspace
+RenewTriggerCredentials
 RepoAmend
 RepoCommit
 RepoSync
@@ -263,6 +287,7 @@ RunTrigger
 SaveAgentScriptCommandSpec
 SaveMediaAsArtifact
 ScanSkillsConfigFile
+SearchAgentRemoteSessionMessages
 SearchCode
 SearchContext
 SearchConversations
@@ -282,6 +307,8 @@ SendStepsToBackground
 SendTerminalInput
 SendUserCascadeMessage
 SetAgentRemoteSessionMessageReaction
+SetAgentTriggerPaused
+SetAgentWorkspacePermissions
 SetBrowserOpenConversation
 SetCloudCodeURL
 SetDefaultPluginAuthAccount
@@ -315,10 +342,16 @@ SubmitLoginAuthCode
 SubscribeToAgentBrowserRequests
 SubscribeToMcpServerStates
 SubscribeToPlugins
+SubscribeToRemoteControlLocations
 SubscribeToSidecars
 SwitchLoginToAuthCode
+SyncAgentEnvironment
 ToggleMcpServer
+UpdateAgent
 UpdateAgentBrowserSubscription
+UpdateAgentConfig
+UpdateAgentRemoteSession
+UpdateAgentRemoteSessionViewerState
 UpdateConversationAnnotations
 UpdateCustomization
 UpdateCustomizationPathsFile
@@ -326,6 +359,7 @@ UpdatePRForWorktree
 UpdatePermissionSettings
 UpdateProject
 UpdateTrigger
+UploadRemoteSkill
 UploadToDrive
 ValidateProject
 ValidateTerminalSetupScript

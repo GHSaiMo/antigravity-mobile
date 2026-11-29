@@ -643,7 +643,8 @@ func buildRehydrationMessage(sourcePath string, cpStep int, input rehydrateHookI
 		}
 	}
 
-	// Build allowed file roots: workspacePaths + artifactDirectoryPath + global skills dir
+	// Build allowed file roots: workspacePaths + artifactDirectoryPath + global skills dirs.
+	// Antigravity 2.36.0 discovers custom skills in ~/.agents/skills with ~/.gemini taking precedence.
 	wsRoots := append([]string(nil), input.WorkspacePaths...)
 	if input.Cwd != "" {
 		wsRoots = append(wsRoots, input.Cwd)
@@ -652,8 +653,13 @@ func buildRehydrationMessage(sourcePath string, cpStep int, input rehydrateHookI
 	if input.ArtifactDirectoryPath != "" {
 		specRoots = append(specRoots, input.ArtifactDirectoryPath)
 	}
-	if home, hErr := os.UserHomeDir(); hErr == nil && home != "" {
-		specRoots = append(specRoots, filepath.Join(home, ".gemini", "config", "skills"))
+	home, hErr := os.UserHomeDir()
+	if hErr == nil && home != "" {
+		specRoots = append(specRoots,
+			filepath.Join(home, ".gemini", "config", "skills"),
+			filepath.Join(home, ".agents", "skills"),
+		)
+		specFiles = dedupeGlobalSkillSpecFiles(specFiles, home)
 	}
 
 	var sb strings.Builder
@@ -846,4 +852,57 @@ func RunRehydrateHook(r io.Reader, w io.Writer) error {
 	}
 	_, err = w.Write(append(enc, '\n'))
 	return err
+}
+
+// dedupeGlobalSkillSpecFiles enforces Antigravity 2.36.0 custom skill precedence:
+// when a skill with the same directory name exists under both ~/.gemini/config/skills
+// and ~/.agents/skills, the ~/.gemini copy takes precedence and the duplicate is omitted.
+func dedupeGlobalSkillSpecFiles(specFiles []string, home string) []string {
+	if len(specFiles) <= 1 || home == "" {
+		return specFiles
+	}
+	geminiSkillsRoot := filepath.Join(home, ".gemini", "config", "skills")
+	agentsSkillsRoot := filepath.Join(home, ".agents", "skills")
+
+	skillNameUnder := func(rawPath, root string) (string, bool) {
+		if strings.ToUpper(filepath.Base(rawPath)) != "SKILL.MD" {
+			return "", false
+		}
+		realPath, ok := isPathWithinRoots(rawPath, []string{root})
+		if !ok {
+			return "", false
+		}
+		realRoot := root
+		if evalRoot, err := filepath.EvalSymlinks(root); err == nil {
+			realRoot = evalRoot
+		}
+		rel, err := filepath.Rel(realRoot, realPath)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			return "", false
+		}
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		if len(parts) < 2 || parts[0] == "" || parts[0] == "." {
+			return "", false
+		}
+		return strings.ToLower(parts[0]), true
+	}
+
+	geminiSkills := make(map[string]bool)
+	for _, p := range specFiles {
+		if name, ok := skillNameUnder(p, geminiSkillsRoot); ok {
+			geminiSkills[name] = true
+		}
+	}
+	if len(geminiSkills) == 0 {
+		return specFiles
+	}
+
+	out := make([]string, 0, len(specFiles))
+	for _, p := range specFiles {
+		if name, ok := skillNameUnder(p, agentsSkillsRoot); ok && geminiSkills[name] {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }

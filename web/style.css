@@ -11245,7 +11245,7 @@ dialog::backdrop {
 }
 
 .step-plan-icon.skipped {
-  opacity: 0.45;
+  opacity: 0.6;
 }
 
 .step-plan-icon.pending {

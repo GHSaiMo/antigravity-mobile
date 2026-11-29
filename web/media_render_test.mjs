@@ -306,3 +306,34 @@ test("inline math protects currency strings and code spans, and falls back grace
   assert.ok(fallbackFrac.includes("(a+b) / (c+d)"), `expected parenthesized fraction fallback, got: ${fallbackFrac}`);
   assert.ok(fallbackFrac.includes("1 / 2"));
 });
+
+test("KaTeX strips \\label commands and ignores unformatted shell variables", () => {
+  const katexMedia = loadMediaRuntimeWithKatex();
+
+  const labeledBlock = katexMedia.renderMarkdown("$$\nE = mc^2 \\label{eq:einstein}\n$$");
+  assert.match(labeledBlock, /<div class="math-display-block katex-rendered"><span class="katex-display">/);
+  assert.ok(!labeledBlock.includes("katex-error"), `\\label must not fail KaTeX rendering, got: ${labeledBlock}`);
+
+  const labeledInline = katexMedia.renderMarkdown("公式 $a^2 + b^2 = c^2 \\label {eq:pyth}$ 成立。");
+  assert.match(labeledInline, /<span class="math-inline katex-inline"><span class="katex">/);
+
+  const shellCases = [
+    "echo $HOME/$USER",
+    "PATH=$HOME/bin:$PATH",
+    "export ${API_KEY}:${BASE_URL}",
+    "sed 's/$OLD/$NEW/g'",
+    "检查$HOME与$PATH环境变量",
+    'echo "$foo:$bar"',
+    "awk '{print $1,$NF}'",
+    "echo $a=$b",
+  ];
+  for (const sample of shellCases) {
+    const html = katexMedia.renderMarkdown(sample);
+    assert.ok(!html.includes("katex"), `shell variables must not render as KaTeX (${sample}), got: ${html}`);
+    assert.ok(!html.includes("math-inline"), `shell variables must not become math-inline (${sample}), got: ${html}`);
+  }
+
+  const mixed = katexMedia.renderMarkdown("检查$HOME与$PATH，第 $n$th 项满足 $x_1 + x_2 = \\frac{a+b}{c+d}$。");
+  assert.ok(mixed.includes("$HOME与$PATH"), `shell variables in mixed sentence must stay literal, got: ${mixed}`);
+  assert.match(mixed, /<span class="math-inline katex-inline"><span class="katex">/);
+});

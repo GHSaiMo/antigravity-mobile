@@ -391,6 +391,14 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			return
 		}
 
+		// Antigravity 2.36.0 parity: reject corrupt or truncated inline images before forwarding
+		// upstream so a bad image cannot poison subsequent turns in the conversation.
+		if imgErr := validateInlineMediaImages(rawMap); imgErr != nil {
+			slog.Warn("[Proxy] SendUserCascadeMessage rejected invalid inline image", "cascadeId", shortCascadeID(cascadeID), "err", imgErr)
+			writeJSONError(w, imgErr.Error(), http.StatusBadRequest)
+			return
+		}
+
 		// If items is missing or empty, synthesize from "text" before slash-command expansion
 		// so legacy text-only payloads like {"text":"/compact"} also get upgraded cleanly.
 		if items, ok := rawMap["items"].([]interface{}); !ok || len(items) == 0 {

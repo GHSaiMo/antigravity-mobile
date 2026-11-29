@@ -79,7 +79,7 @@ object KaTeXRenderEngine {
     private val pendingMeasures = ConcurrentHashMap<Long, CompletableDeferred<MeasureResult>>()
 
     fun cacheKey(latex: String, displayMode: Boolean, fontSizeSp: Float, isDark: Boolean): String {
-        val normalized = latex.trim()
+        val normalized = MathSymbolProcessor.sanitizeForKaTeX(latex)
         val bucketFont = (fontSizeSp * 2f).roundToInt() / 2f
         val monochrome = !MathSymbolProcessor.hasExplicitColor(normalized)
         val themeTag = if (monochrome) "M" else if (isDark) "D" else "L"
@@ -100,7 +100,7 @@ object KaTeXRenderEngine {
         density: Float,
         isDark: Boolean
     ): RenderedMathFormula? {
-        val normalized = latex.trim()
+        val normalized = MathSymbolProcessor.sanitizeForKaTeX(latex)
         if (normalized.isEmpty()) return null
 
         val key = cacheKey(normalized, displayMode, fontSizeSp, isDark)

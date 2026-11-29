@@ -425,6 +425,14 @@ func (p *Proxy) HandleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Antigravity 2.36.0 parity: validate uploaded image integrity before committing to inbox
+	// so corrupt or truncated images cannot enter a conversation and break subsequent turns.
+	if imgErr := validateUploadedImageFile(tmpPath, name, mimeForName(name)); imgErr != nil {
+		slog.Warn("[Attachments] rejected invalid uploaded image", "name", name, "size", n, "err", imgErr)
+		writeAttachmentError(w, http.StatusBadRequest, "invalid_image", imgErr.Error())
+		return
+	}
+
 	sum := hex.EncodeToString(hasher.Sum(nil))
 	id := sum[:attachmentIDLen]
 

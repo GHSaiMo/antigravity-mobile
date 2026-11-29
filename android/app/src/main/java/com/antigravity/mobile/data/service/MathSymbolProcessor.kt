@@ -431,7 +431,14 @@ object MathSymbolProcessor {
     private val boxedRegex = Regex("""\\boxed\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}""")
     private val mathEnvRegex = Regex("""\\(?:begin|end)\{(?:aligned|align\*?|matrix|bmatrix|pmatrix|vmatrix|Vmatrix|Bmatrix|cases|split|gather\*?|multline\*?|array|equation\*?|subequations)\}(?:\{[^{}]*\})?""")
     private val mathTagRegex = Regex("""\\tag\*?\{([^{}]*)\}""")
-    private val mathLabelRegex = Regex("""\\label\{([^{}]*)\}""")
+    private val mathLabelRegex = Regex("""[ \t]*\\label\s*\{([^{}]*)\}""")
+
+    /** Strips KaTeX-unsupported equation metadata such as `\label{...}` before KaTeX rendering. */
+    fun sanitizeForKaTeX(latex: String): String {
+        val trimmed = latex.trim()
+        if (trimmed.isEmpty() || !trimmed.contains("\\label")) return trimmed
+        return mathLabelRegex.replace(trimmed, "").trim()
+    }
     private val negatedOpRegex = Regex("""\\not\s*(\\(?:in|equiv|sim|approx|cong|subset|subseteq|supset|supseteq|parallel|mid)\b|=)""")
     private val bareOperatorLimitsRegex = Regex("""(\b(?:lim sup|lim inf|arg max|arg min|lim|max|min|sup|inf)|[∑∏∐∫∬∭∮∯∰⋃⋂⨁⨂⨀⨆⨄⋁⋀])\s*(?:_\{([^{}]+)\}|_([0-9a-zA-Z]))?(?:\s*(?:\^\{([^{}]+)\}|\^([0-9a-zA-Z+\-*⊤∘′∗])))?""")
 
@@ -1089,7 +1096,8 @@ object MathSymbolProcessor {
             return (count % 2) == 1
         }
 
-        fun isLikelyCurrency(inner: String, nextChar: Char?): Boolean {
+        fun isLikelyCurrencyOrShellVar(inner: String, afterCloseIdx: Int): Boolean {
+            val nextChar = if (afterCloseIdx < n) text[afterCloseIdx] else null
             if (nextChar != null && nextChar in '0'..'9') return true
             if (inner.isNotEmpty() && inner[0] in '0'..'9') {
                 val hasSpace = inner.contains(' ') || inner.contains('\t')
@@ -1099,6 +1107,52 @@ object MathSymbolProcessor {
                         ch == '*' || ch == '/' || ch == '×' || ch == '÷' || ch == '±'
                 }
                 if (hasSpace && !hasMathSignal) return true
+            }
+            if (nextChar == '{' || nextChar == '_') return true
+            val hasLatexCommand = inner.contains('\\')
+            if (nextChar != null && ((nextChar in 'a'..'z') || (nextChar in 'A'..'Z'))) {
+                var k = afterCloseIdx
+                while (k < n) {
+                    val c = text[k]
+                    if ((c in 'a'..'z') || (c in 'A'..'Z') || (c in '0'..'9') || c == '_') {
+                        k++
+                    } else {
+                        break
+                    }
+                }
+                val lowerToken = text.substring(afterCloseIdx, k).lowercase()
+                val isEnglishMathSuffix = lowerToken == "s" || lowerToken == "th" || lowerToken == "st" || lowerToken == "nd" || lowerToken == "rd"
+                if (!hasLatexCommand && !isEnglishMathSuffix) return true
+            }
+            if (!hasLatexCommand) {
+                val last = inner.lastOrNull()
+                if (last == '/' || last == ':' || last == '=' || last == '"' || last == '\'') return true
+                // ${VAR}/... parameter expansion form
+                if (inner.startsWith("{")) {
+                    val closeBrace = inner.indexOf('}')
+                    if (closeBrace > 1 && closeBrace + 1 < inner.length) {
+                        val first = inner[1]
+                        if ((first in 'a'..'z') || (first in 'A'..'Z') || first == '_') return true
+                    }
+                }
+                // Leading uppercase env var (e.g. $HOME/bin or $HOME与$PATH) without math operators
+                var envEnd = 0
+                while (envEnd < inner.length) {
+                    val c = inner[envEnd]
+                    val valid = if (envEnd == 0) {
+                        (c in 'A'..'Z') || c == '_'
+                    } else {
+                        (c in 'A'..'Z') || (c in '0'..'9') || c == '_'
+                    }
+                    if (!valid) break
+                    envEnd++
+                }
+                if (envEnd >= 2 && envEnd < inner.length) {
+                    val sep = inner[envEnd]
+                    val isEnvSep = sep.isWhitespace() || sep == '/' || sep == ':' || sep == ',' || sep == ';' || sep == '=' || sep == '"' || sep == '\'' || sep.code > 127
+                    val hasMathOp = inner.any { it == '^' || it == '<' || it == '>' || it == '+' || it == '×' || it == '÷' || it == '±' }
+                    if (isEnvSep && !hasMathOp) return true
+                }
             }
             return false
         }
@@ -1215,8 +1269,7 @@ object MathSymbolProcessor {
                             if (j + 1 < n && text[j + 1] == '$') break
                             if (j > i + 1 && !text[j - 1].isWhitespace()) {
                                 val candidate = text.substring(i + 1, j)
-                                val afterClose = if (j + 1 < n) text[j + 1] else null
-                                if (!isLikelyCurrency(candidate, afterClose)) {
+                                if (!isLikelyCurrencyOrShellVar(candidate, j + 1)) {
                                     closeIdx = j
                                 }
                             }

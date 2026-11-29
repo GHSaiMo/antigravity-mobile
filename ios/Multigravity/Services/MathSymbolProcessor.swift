@@ -604,7 +604,18 @@ public enum MathSymbolProcessor: Sendable {
         pattern: #"\\(?:begin|end)\{(?:aligned|align\*?|matrix|bmatrix|pmatrix|vmatrix|Vmatrix|Bmatrix|cases|split|gather\*?|multline\*?|array|equation\*?|subequations)\}(?:\{[^{}]*\})?"#
     )
     private static let mathTagRegex = try? NSRegularExpression(pattern: #"\\tag\*?\{([^{}]*)\}"#)
-    private static let mathLabelRegex = try? NSRegularExpression(pattern: #"\\label\{([^{}]*)\}"#)
+    private static let mathLabelRegex = try? NSRegularExpression(pattern: #"[ \t]*\\label\s*\{([^{}]*)\}"#)
+
+    /// Strips KaTeX-unsupported equation metadata such as `\label{...}` before passing LaTeX to KaTeX.
+    public static func sanitizeForKaTeX(_ latex: String) -> String {
+        let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.contains("\\label"), let regex = mathLabelRegex else {
+            return trimmed
+        }
+        return regex
+            .stringByReplacingMatches(in: trimmed, range: NSRange(location: 0, length: (trimmed as NSString).length), withTemplate: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     private static let negatedOpRegex = try? NSRegularExpression(
         pattern: #"\\not\s*(\\(?:in|equiv|sim|approx|cong|subset|subseteq|supset|supseteq|parallel|mid)\b|=)"#
     )
@@ -1389,7 +1400,8 @@ public enum MathSymbolProcessor: Sendable {
             return (count % 2) == 1
         }
         
-        func isLikelyCurrency(_ inner: String, nextChar: Character?) -> Bool {
+        func isLikelyCurrencyOrShellVar(_ inner: String, afterCloseIdx: Int) -> Bool {
+            let nextChar: Character? = (afterCloseIdx < n) ? chars[afterCloseIdx] : nil
             if let nc = nextChar, nc.isASCII && nc.isNumber { return true }
             if let first = inner.first, first.isASCII && first.isNumber {
                 let hasSpace = inner.contains(" ") || inner.contains("\t")
@@ -1399,6 +1411,54 @@ public enum MathSymbolProcessor: Sendable {
                     ch == "*" || ch == "/" || ch == "×" || ch == "÷" || ch == "±"
                 }
                 if hasSpace && !hasMathSignal { return true }
+            }
+            if nextChar == "{" || nextChar == "_" { return true }
+            let hasLatexCommand = inner.contains("\\")
+            if let nc = nextChar, nc.isASCII && nc.isLetter {
+                var k = afterCloseIdx
+                while k < n && chars[k].isASCII && (chars[k].isLetter || chars[k].isNumber || chars[k] == "_") {
+                    k += 1
+                }
+                let token = String(chars[afterCloseIdx..<k])
+                let lowerToken = token.lowercased()
+                let isEnglishMathSuffix = lowerToken == "s" || lowerToken == "th" || lowerToken == "st" || lowerToken == "nd" || lowerToken == "rd"
+                if !hasLatexCommand && !isEnglishMathSuffix {
+                    return true
+                }
+            }
+            if !hasLatexCommand {
+                if let last = inner.last, last == "/" || last == ":" || last == "=" || last == "\"" || last == "'" {
+                    return true
+                }
+                // ${VAR}/... parameter expansion form
+                if inner.hasPrefix("{"), let closeBrace = inner.firstIndex(of: "}") {
+                    let afterBrace = inner.index(after: closeBrace)
+                    if afterBrace < inner.endIndex {
+                        let namePart = String(inner[inner.index(after: inner.startIndex)..<closeBrace])
+                        if let first = namePart.first, first.isASCII && (first.isLetter || first == "_") {
+                            return true
+                        }
+                    }
+                }
+                // Leading uppercase env var (e.g. $HOME/bin or $HOME与$PATH) without math operators
+                let innerChars = Array(inner)
+                var envEnd = 0
+                while envEnd < innerChars.count {
+                    let c = innerChars[envEnd]
+                    let valid = envEnd == 0
+                        ? (c.isASCII && (c.isUppercase || c == "_"))
+                        : (c.isASCII && (c.isUppercase || c.isNumber || c == "_"))
+                    if !valid { break }
+                    envEnd += 1
+                }
+                if envEnd >= 2 && envEnd < innerChars.count {
+                    let sep = innerChars[envEnd]
+                    let isEnvSep = sep.isWhitespace || sep == "/" || sep == ":" || sep == "," || sep == ";" || sep == "=" || sep == "\"" || sep == "'" || !sep.isASCII
+                    let hasMathOp = inner.contains { $0 == "^" || $0 == "<" || $0 == ">" || $0 == "+" || $0 == "×" || $0 == "÷" || $0 == "±" }
+                    if isEnvSep && !hasMathOp {
+                        return true
+                    }
+                }
             }
             return false
         }
@@ -1525,8 +1585,7 @@ public enum MathSymbolProcessor: Sendable {
                             if j + 1 < n && chars[j + 1] == "$" { break }
                             if j > i + 1 && !chars[j - 1].isWhitespace {
                                 let candidate = String(chars[(i + 1)..<j])
-                                let afterClose: Character? = (j + 1 < n) ? chars[j + 1] : nil
-                                if !isLikelyCurrency(candidate, nextChar: afterClose) {
+                                if !isLikelyCurrencyOrShellVar(candidate, afterCloseIdx: j + 1) {
                                     closeIdx = j
                                 }
                             }

@@ -623,8 +623,12 @@ function processBareLatexSymbols(text) {
 const katexRenderCache = new Map();
 const KATEX_CACHE_LIMIT = 400;
 
+function sanitizeLatexForKatex(latex) {
+  return String(latex || "").replace(/[ \t]*\\label\s*\{[^{}]*\}/g, "").trim();
+}
+
 function renderKatexMarkup(latex, displayMode) {
-  const raw = String(latex || "").trim();
+  const raw = sanitizeLatexForKatex(latex);
   if (!raw) return null;
   const katexObj = typeof katex !== "undefined"
     ? katex
@@ -691,10 +695,27 @@ function isEscapedAt(str, idx) {
   return (backslashes % 2) === 1;
 }
 
-function isLikelyCurrencyMath(inner, nextChar) {
+function isLikelyCurrencyOrShellMath(inner, text, afterCloseIdx) {
+  const nextChar = afterCloseIdx < text.length ? text[afterCloseIdx] : "";
   if (nextChar && nextChar >= "0" && nextChar <= "9") return true;
   if (/^\d[\d,.]*\s+/.test(inner) && !/[\\^_{}=<>+\-*/×÷±∑∫]/.test(inner)) {
     return true;
+  }
+  if (nextChar === "{" || nextChar === "_") return true;
+  const hasLatexCommand = inner.includes("\\");
+  if (nextChar && /[A-Za-z]/.test(nextChar)) {
+    let k = afterCloseIdx;
+    while (k < text.length && /[A-Za-z0-9_]/.test(text[k])) k++;
+    const lowerToken = text.slice(afterCloseIdx, k).toLowerCase();
+    const isEnglishMathSuffix = lowerToken === "s" || lowerToken === "th" || lowerToken === "st" || lowerToken === "nd" || lowerToken === "rd";
+    if (!hasLatexCommand && !isEnglishMathSuffix) return true;
+  }
+  if (!hasLatexCommand) {
+    if (/[/:="']$/.test(inner)) return true;
+    if (/^\{[A-Za-z_][A-Za-z0-9_]*[^}]*\}.+/.test(inner)) return true;
+    if (/^[A-Z_][A-Z0-9_]{1,}(?:[\s/:,;="']|[^\x00-\x7F])/.test(inner) && !/[\^<>+×÷±]/.test(inner)) {
+      return true;
+    }
   }
   return false;
 }
@@ -785,8 +806,7 @@ function extractInlineMathSpans(text, onMath) {
             if (j + 1 < len && text[j + 1] === "$") break;
             if (j > i + 1 && !/\s/.test(text[j - 1])) {
               const candidate = text.slice(i + 1, j);
-              const afterClose = j + 1 < len ? text[j + 1] : "";
-              if (!isLikelyCurrencyMath(candidate, afterClose)) {
+              if (!isLikelyCurrencyOrShellMath(candidate, text, j + 1)) {
                 closeIdx = j;
               }
             }

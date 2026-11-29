@@ -76,4 +76,44 @@ class MathSymbolProcessorTest {
         assertTrue(mathBlocks[1].latex.contains("\\mathcal{L}(\\theta)"))
         assertTrue(mathBlocks[2].latex.contains("\\begin{bmatrix}"))
     }
+
+    @Test
+    fun `sanitizeForKaTeX strips unsupported label commands`() {
+        assertEquals(
+            "E = mc^2",
+            MathSymbolProcessor.sanitizeForKaTeX("E = mc^2 \\label{eq:energy}")
+        )
+        assertEquals(
+            "\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}",
+            MathSymbolProcessor.sanitizeForKaTeX("\\begin{aligned} a &= b \\label {eq:1} \\\\ c &= d \\end{aligned}")
+        )
+    }
+
+    @Test
+    fun `shell variables are not mistaken for inline math while genuine math stays intact`() {
+        val shellCases = listOf(
+            "echo \$HOME/\$USER",
+            "PATH=\$HOME/bin:\$PATH",
+            "export \${API_KEY}:\${BASE_URL}",
+            "sed 's/\$OLD/\$NEW/g'",
+            "检查\$HOME与\$PATH环境变量",
+            "echo \"\$foo:\$bar\"",
+            "awk '{print \$1,\$NF}'",
+            "echo \$a=\$b"
+        )
+        for (line in shellCases) {
+            val segments = MathSymbolProcessor.splitInlineMathPreservingCodeSpans(line)
+            assertTrue(
+                "Shell variables must not be parsed as math: $line -> $segments",
+                segments.none { it is MathSymbolProcessor.InlineMathSegment.Math }
+            )
+            assertEquals(line, MathSymbolProcessor.process(line))
+        }
+
+        val mixed = "设置\$HOME与\$PATH后，第 \$n\$th 项满足 \$x_1 + x_2 = \\frac{a+b}{c+d}\$，且 \$x\$s 成立。"
+        val mathSegs = MathSymbolProcessor.splitInlineMathPreservingCodeSpans(mixed)
+            .filterIsInstance<MathSymbolProcessor.InlineMathSegment.Math>()
+            .map { it.latex }
+        assertEquals(listOf("n", "x_1 + x_2 = \\frac{a+b}{c+d}", "x"), mathSegs)
+    }
 }

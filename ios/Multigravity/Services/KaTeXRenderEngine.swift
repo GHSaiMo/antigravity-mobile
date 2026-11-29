@@ -66,7 +66,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
     }
 
     nonisolated public static func cacheKey(latex: String, displayMode: Bool, fontSize: CGFloat, isDark: Bool) -> String {
-        let normalizedLatex = latex.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedLatex = MathSymbolProcessor.sanitizeForKaTeX(latex)
         let bucketFont = (fontSize * 2).rounded() / 2
         let monochrome = !MathSymbolProcessor.hasExplicitColor(normalizedLatex)
         let themeTag = monochrome ? "M" : (isDark ? "D" : "L")
@@ -75,7 +75,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
     }
 
     nonisolated private func makeCacheKey(latex: String, displayMode: Bool, fontSize: CGFloat, isDark: Bool) -> (key: String, isMonochrome: Bool, colorHex: String) {
-        let normalizedLatex = latex.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedLatex = MathSymbolProcessor.sanitizeForKaTeX(latex)
         let monochrome = !MathSymbolProcessor.hasExplicitColor(normalizedLatex)
         let colorHex = monochrome ? "#000000" : (isDark ? "#F2F2F7" : "#1C1C1E")
         let key = Self.cacheKey(latex: normalizedLatex, displayMode: displayMode, fontSize: fontSize, isDark: isDark)
@@ -91,7 +91,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
     /// Renders LaTeX using the offline bundled KaTeX engine, returning nil on syntax error so callers
     /// can cleanly fall back to Unicode typography.
     public func render(latex: String, displayMode: Bool, fontSize: CGFloat, isDark: Bool) async -> RenderedMathFormula? {
-        let normalizedLatex = latex.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedLatex = MathSymbolProcessor.sanitizeForKaTeX(latex)
         guard !normalizedLatex.isEmpty else { return nil }
 
         let info = makeCacheKey(latex: normalizedLatex, displayMode: displayMode, fontSize: fontSize, isDark: isDark)

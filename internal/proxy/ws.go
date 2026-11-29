@@ -608,9 +608,15 @@ func (p *Proxy) handleVoiceHealth(w http.ResponseWriter, r *http.Request) {
 	rp.ServeHTTP(w, r)
 }
 
+var (
+	voiceUpstreamCloseGrace    = 150 * time.Millisecond
+	voicePostCloseRefreshDelays = []time.Duration{600 * time.Millisecond, 1800 * time.Millisecond}
+)
+
 // HandleVoiceWebSocket proxies full-duplex binary Protobuf voice streams (/voice/ws)
 // between mobile/web clients and the upstream Antigravity language_server.
 func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
+	cascadeID := strings.TrimSpace(r.URL.Query().Get("conversation_id"))
 	port, token := p.ActiveUpstream()
 	if cur := p.insp.Current(); cur != nil && cur.IsHealthy && cur.Port > 0 {
 		port = cur.Port
@@ -725,6 +731,8 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	upstreamDone := make(chan struct{})
+
 	// Pump: Client -> Upstream (16kHz PCM16LE mic_audio & settings_update binary frames)
 	go func() {
 		defer wg.Done()
@@ -732,12 +740,24 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 		for {
 			msgType, data, err := clientConn.ReadMessage()
 			if err != nil {
-				if ce, ok := err.(*websocket.CloseError); ok {
-					_ = upstreamConn.WriteControl(
-						websocket.CloseMessage,
-						websocket.FormatCloseMessage(ce.Code, ce.Text),
-						time.Now().Add(time.Second),
-					)
+				closeCode := websocket.CloseNormalClosure
+				closeText := "User hang up"
+				if ce, ok := err.(*websocket.CloseError); ok && ce.Code >= 1000 && ce.Code < 5000 && ce.Code != websocket.CloseNoStatusReceived && ce.Code != websocket.CloseAbnormalClosure {
+					closeCode = ce.Code
+					closeText = ce.Text
+				}
+				// Always forward a clean Close frame upstream and allow a brief grace window so
+				// Antigravity 2.36.0+ can persist spoken voice context into the local conversation.
+				_ = upstreamConn.WriteControl(
+					websocket.CloseMessage,
+					websocket.FormatCloseMessage(closeCode, closeText),
+					time.Now().Add(time.Second),
+				)
+				if voiceUpstreamCloseGrace > 0 {
+					select {
+					case <-upstreamDone:
+					case <-time.After(voiceUpstreamCloseGrace):
+					}
 				}
 				break
 			}
@@ -751,6 +771,7 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Pump: Upstream -> Client (24kHz PCM16LE voice_audio, status, transcripts, clear_audio)
 	go func() {
+		defer close(upstreamDone)
 		defer wg.Done()
 		defer closeBoth()
 		for {
@@ -774,4 +795,28 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	wg.Wait()
+
+	// Antigravity 2.36.0 carries spoken context from ended voice calls into the local conversation.
+	// Invalidate trajectory cache and wake connected streams immediately + shortly after hangup so
+	// mobile/web clients observe the persisted voice context without manual refresh.
+	if cascadeID != "" {
+		ClearTrajectoryCache(cascadeID)
+		MarkCascadeMutated(cascadeID, 6*time.Second)
+		p.notifyStreamTouch(cascadeID)
+		delays := append([]time.Duration(nil), voicePostCloseRefreshDelays...)
+		if len(delays) > 0 {
+			go func(cid string, waitList []time.Duration) {
+				var prev time.Duration
+				for _, d := range waitList {
+					step := d - prev
+					if step > 0 {
+						time.Sleep(step)
+					}
+					prev = d
+					ClearTrajectoryCache(cid)
+					p.notifyStreamTouch(cid)
+				}
+			}(cascadeID, delays)
+		}
+	}
 }

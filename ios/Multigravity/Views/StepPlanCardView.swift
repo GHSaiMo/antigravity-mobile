@@ -340,9 +340,9 @@ public struct StepPlanCardView: View {
                     .foregroundColor(.secondary)
             }
         case "skipped":
-            Image(systemName: "circle")
+            Image(systemName: "circle.dashed")
                 .font(.system(size: 14.5, weight: .regular))
-                .foregroundColor(.secondary.opacity(0.45))
+                .foregroundColor(.secondary.opacity(0.6))
         default:
             Image(systemName: "circle")
                 .font(.system(size: 14.5, weight: .regular))
