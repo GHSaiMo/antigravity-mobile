@@ -531,7 +531,8 @@ public struct ActiveFocusToolRowView: View {
                     thinkingDuration: thinkingDuration,
                     thinkingBlocks: thinkingBlocks,
                     toolDetails: toolDetails,
-                    fallbackTools: fallbackTools
+                    fallbackTools: fallbackTools,
+                    isParentExpanded: isExpanded && hasDetails
                 )
             }
             .zIndex(1)

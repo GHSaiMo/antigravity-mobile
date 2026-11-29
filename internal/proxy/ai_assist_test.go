@@ -932,3 +932,51 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 		}
 	}
 }
+
+func TestAIAssistOnDemandStepDetailTranslate_CacheAndGate(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+
+	p := &Proxy{}
+	calls := 0
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		calls++
+		return `[{"i":0,"t":"用户提示表明当前正在处理邮件。"},{"i":1,"t":"查询可用模型与权限配置"}]`, nil
+	}
+
+	reqPayload := `{"targetLang":"zh-Hans","items":[{"id":"p0","kind":"thought","text":"User prompt indicates emails are currently being handled."},{"id":"t1","kind":"tool_title","text":"Query available models and permissions"},{"id":"zh0","kind":"thought","text":"这段已经是中文，不需要重复调用翻译模型。"}]}`
+
+	// 1. Disabled by default -> 0 model calls when force=false
+	recOff := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recOff, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(reqPayload)))
+	if calls != 0 {
+		t.Fatalf("expected 0 model calls when stepDetailTranslateEnabled=false, got %d", calls)
+	}
+
+	// 2. Enable stepDetailTranslateEnabled -> translates English items in 1 batch call, skips Chinese item
+	on := true
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{StepDetailTranslateEnabled: &on})
+
+	recOn := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recOn, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(reqPayload)))
+	if recOn.Code != http.StatusOK || calls != 1 {
+		t.Fatalf("expected HTTP 200 and 1 batch call, got code=%d calls=%d body=%s", recOn.Code, calls, recOn.Body.String())
+	}
+	var trResp AIAssistTranslateResponse
+	if err := json.Unmarshal(recOn.Body.Bytes(), &trResp); err != nil {
+		t.Fatalf("unmarshal translate response: %v", err)
+	}
+	if trResp.Translations["p0"] == "" || trResp.Translations["t1"] == "" {
+		t.Fatalf("expected translations for p0 and t1, got %+v", trResp.Translations)
+	}
+	if _, hasZh := trResp.Translations["zh0"]; hasZh {
+		t.Fatalf("expected Chinese item zh0 skipped, got %+v", trResp.Translations)
+	}
+
+	// 3. Re-expanding same items hits SHA-256 cache -> 0 additional model calls
+	recCached := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recCached, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(reqPayload)))
+	if calls != 1 {
+		t.Fatalf("expected cached hit with 0 extra calls (total 1), got %d", calls)
+	}
+}

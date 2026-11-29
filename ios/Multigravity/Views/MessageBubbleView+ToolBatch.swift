@@ -499,19 +499,25 @@ public struct DesktopToolTimelineListView: View {
     public let thinkingBlocks: [ThinkingBlockItem]?
     public let toolDetails: [ToolDetailItem]?
     public let fallbackTools: [String]
+    public let isParentExpanded: Bool
+
+    @State private var translatedToolTitles: [String: String] = [:]
+    @State private var toolTranslateTask: Task<Void, Never>? = nil
 
     public init(
         thinking: String? = nil,
         thinkingDuration: String? = nil,
         thinkingBlocks: [ThinkingBlockItem]? = nil,
         toolDetails: [ToolDetailItem]? = nil,
-        fallbackTools: [String] = []
+        fallbackTools: [String] = [],
+        isParentExpanded: Bool = true
     ) {
         self.thinking = thinking
         self.thinkingDuration = thinkingDuration
         self.thinkingBlocks = thinkingBlocks
         self.toolDetails = toolDetails
         self.fallbackTools = fallbackTools
+        self.isParentExpanded = isParentExpanded
     }
 
     private var entries: [DesktopTimelineEntry] {
@@ -529,6 +535,15 @@ public struct DesktopToolTimelineListView: View {
         return !hasTools
     }
 
+    private var toolTitlesSignature: String {
+        guard let details = toolDetails, !details.isEmpty else { return "" }
+        return details.compactMap { item -> String? in
+            let norm = DesktopToolSummaryFormatter.normalizedLegacyFields(for: item)
+            guard norm.fileName == nil, !norm.title.isEmpty else { return nil }
+            return norm.title
+        }.joined(separator: "\u{1F}")
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(entries) { entry in
@@ -538,10 +553,15 @@ public struct DesktopToolTimelineListView: View {
                         text: text,
                         duration: duration,
                         isRunning: isRunning,
-                        initiallyExpanded: isThinkingOnly
+                        initiallyExpanded: isThinkingOnly,
+                        isParentExpanded: isParentExpanded
                     )
                 case .tool(_, _, let detail):
-                    DesktopToolStepRowView(detail: detail)
+                    DesktopToolStepRowView(
+                        detail: detail,
+                        isParentExpanded: isParentExpanded,
+                        translatedHeaderTitle: translatedTitle(for: detail)
+                    )
                 case .fallbackTool(_, let name):
                     HStack(spacing: 6) {
                         Text(ToolLocalization.localizedName(for: name))
@@ -557,22 +577,109 @@ public struct DesktopToolTimelineListView: View {
         }
         .padding(.leading, 12)
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .onAppear {
+            triggerToolTitlesTranslationIfNeeded()
+        }
+        .onChange(of: isParentExpanded) { _, expanded in
+            if expanded {
+                triggerToolTitlesTranslationIfNeeded()
+            } else {
+                toolTranslateTask?.cancel()
+            }
+        }
+        .onChange(of: toolTitlesSignature) { _, _ in
+            if isParentExpanded {
+                triggerToolTitlesTranslationIfNeeded()
+            }
+        }
+        .onChange(of: AIAssistManager.shared.prefs.stepDetailTranslateEnabled) { _, enabled in
+            if enabled && isParentExpanded {
+                triggerToolTitlesTranslationIfNeeded()
+            }
+        }
+    }
+
+    private func translatedTitle(for detail: ToolDetailItem) -> String? {
+        let norm = DesktopToolSummaryFormatter.normalizedLegacyFields(for: detail)
+        guard norm.fileName == nil, !norm.title.isEmpty else { return nil }
+        let key = norm.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let local = translatedToolTitles[key] {
+            return local
+        }
+        return AIAssistManager.shared.cachedStepDetailTranslation(kind: "tool_title", text: key)
+    }
+
+    private func triggerToolTitlesTranslationIfNeeded() {
+        let assist = AIAssistManager.shared
+        guard isParentExpanded,
+              assist.shouldShowSmartTranslation,
+              assist.isAvailable,
+              assist.prefs.stepDetailTranslateEnabled,
+              let details = toolDetails, !details.isEmpty else {
+            return
+        }
+
+        var uniqueTitles: [String] = []
+        var seen = Set<String>()
+        for item in details {
+            let norm = DesktopToolSummaryFormatter.normalizedLegacyFields(for: item)
+            guard norm.fileName == nil else { continue }
+            let clean = norm.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty,
+                  AIAssistManager.needsStepDetailTranslation(clean),
+                  assist.cachedStepDetailTranslation(kind: "tool_title", text: clean) == nil,
+                  translatedToolTitles[clean] == nil,
+                  seen.insert(clean).inserted else {
+                continue
+            }
+            uniqueTitles.append(clean)
+        }
+        guard !uniqueTitles.isEmpty else { return }
+
+        toolTranslateTask?.cancel()
+        toolTranslateTask = Task { @MainActor in
+            // 轻微防抖 280ms 合并同一轮连续刷新的多个工具摘要，避免逐条发请求
+            try? await Task.sleep(nanoseconds: 280_000_000)
+            guard !Task.isCancelled, isParentExpanded else { return }
+            let batch = uniqueTitles.enumerated().map { idx, t in
+                (id: "tt_\(idx)", kind: "tool_title", text: t)
+            }
+            let map = await assist.translateStepDetailsOnDemand(items: batch, force: false)
+            guard !Task.isCancelled, !map.isEmpty else { return }
+            for (idx, orig) in uniqueTitles.enumerated() {
+                if let tr = map["tt_\(idx)"] {
+                    translatedToolTitles[orig] = tr
+                }
+            }
+        }
     }
 }
 
-// MARK: - Borderless Thinking Step Row (Matches Desktop `rTc`)
+// MARK: - Borderless Thinking Step Row (Matches Desktop `rTc`, with Lazy On-Expand Translation)
 
 private struct DesktopThinkingStepRowView: View {
     let text: String
     let duration: String?
     let isRunning: Bool
+    let isParentExpanded: Bool
     @State private var isExpanded: Bool
     @State private var shimmerOn: Bool = false
+    @State private var translatedByParagraph: [String: String] = [:]
+    @State private var isTranslating: Bool = false
+    @State private var showOriginal: Bool = false
+    @State private var translateTask: Task<Void, Never>? = nil
 
-    init(text: String, duration: String?, isRunning: Bool, initiallyExpanded: Bool = false) {
+    init(
+        text: String,
+        duration: String?,
+        isRunning: Bool,
+        initiallyExpanded: Bool = false,
+        isParentExpanded: Bool = true
+    ) {
         self.text = text
         self.duration = duration
         self.isRunning = isRunning
+        self.isParentExpanded = isParentExpanded
         self._isExpanded = State(initialValue: initiallyExpanded)
     }
 
@@ -580,46 +687,126 @@ private struct DesktopThinkingStepRowView: View {
         DesktopToolSummaryFormatter.thinkingTitle(duration: duration, isRunning: isRunning)
     }
 
+    private var paragraphs: [String] {
+        text.components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    private var canOfferTranslation: Bool {
+        let assist = AIAssistManager.shared
+        return assist.shouldShowSmartTranslation
+            && assist.isAvailable
+            && AIAssistManager.needsStepDetailTranslation(text)
+    }
+
+    private var hasAnyTranslation: Bool {
+        let assist = AIAssistManager.shared
+        return paragraphs.contains { p in
+            translatedByParagraph[p] != nil || assist.cachedStepDetailTranslation(kind: "thought", text: p) != nil
+        }
+    }
+
+    private var displayedText: String {
+        guard !showOriginal else { return text }
+        let assist = AIAssistManager.shared
+        let parts = paragraphs
+        guard !parts.isEmpty else { return text }
+        var anyTranslated = false
+        let mapped = parts.map { p -> String in
+            if let tr = translatedByParagraph[p] ?? assist.cachedStepDetailTranslation(kind: "thought", text: p) {
+                anyTranslated = true
+                return tr
+            }
+            return p
+        }
+        return anyTranslated ? mapped.joined(separator: "\n\n") : text
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
-                    isExpanded.toggle()
+            HStack(spacing: 6) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
+                        isExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(titleText)
+                            .font(.system(size: 12.5, weight: .regular))
+                            .foregroundColor(.secondary)
+                            .opacity(isRunning && shimmerOn ? 0.55 : 1.0)
+                            .animation(
+                                isRunning ? .easeInOut(duration: 1.2).repeatForever(autoreverses: true) : .default,
+                                value: shimmerOn
+                            )
+                            .lineLimit(1)
+
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundColor(.secondary.opacity(0.65))
+                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 4)
+                    .contentShape(Rectangle())
                 }
-            } label: {
-                HStack(spacing: 5) {
-                    Text(titleText)
-                        .font(.system(size: 12.5, weight: .regular))
-                        .foregroundColor(.secondary)
-                        .opacity(isRunning && shimmerOn ? 0.55 : 1.0)
-                        .animation(
-                            isRunning ? .easeInOut(duration: 1.2).repeatForever(autoreverses: true) : .default,
-                            value: shimmerOn
+                .buttonStyle(.plain)
+
+                if isExpanded && canOfferTranslation {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        if hasAnyTranslation {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                showOriginal.toggle()
+                            }
+                        } else if !isTranslating {
+                            scheduleTranslation(forceManual: true, immediate: true)
+                        }
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            if isTranslating {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .scaleEffect(0.72)
+                                Text(String(localized: "翻译中"))
+                                    .font(.system(size: 10.5, weight: .medium))
+                            } else if hasAnyTranslation {
+                                Image(systemName: "character.bubble.fill")
+                                    .font(.system(size: 9.5))
+                                Text(showOriginal ? String(localized: "看译文") : String(localized: "原文"))
+                                    .font(.system(size: 10.5, weight: .medium))
+                            } else {
+                                Image(systemName: "character.bubble")
+                                    .font(.system(size: 9.5))
+                                Text(String(localized: "翻译"))
+                                    .font(.system(size: 10.5, weight: .medium))
+                            }
+                        }
+                        .foregroundColor(hasAnyTranslation && !showOriginal ? .indigo : .secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            Capsule()
+                                .fill(hasAnyTranslation && !showOriginal ? Color.indigo.opacity(0.12) : Color(uiColor: .tertiarySystemFill))
                         )
-                        .lineLimit(1)
-
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundColor(.secondary.opacity(0.65))
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-
-                    Spacer(minLength: 0)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 4)
                 }
-                .padding(.vertical, 4)
-                .padding(.horizontal, 4)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
 
             AccordionRevealContainer(isExpanded: isExpanded, topSpacing: 2) {
                 HStack(alignment: .top, spacing: 8) {
                     Rectangle()
-                        .fill(Color.secondary.opacity(0.24))
+                        .fill((hasAnyTranslation && !showOriginal) ? Color.indigo.opacity(0.45) : Color.secondary.opacity(0.24))
                         .frame(width: 1.5)
                         .padding(.vertical, 2)
 
-                    Text(text)
+                    Text(displayedText)
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
                         .lineSpacing(3)
@@ -634,6 +821,112 @@ private struct DesktopThinkingStepRowView: View {
         }
         .onAppear {
             if isRunning { shimmerOn = true }
+            if isParentExpanded && isExpanded {
+                scheduleTranslation(forceManual: false, immediate: !isRunning)
+            }
+        }
+        .onDisappear {
+            translateTask?.cancel()
+        }
+        .onChange(of: isExpanded) { _, expanded in
+            if expanded && isParentExpanded {
+                scheduleTranslation(forceManual: false, immediate: !isRunning)
+            } else if !expanded {
+                translateTask?.cancel()
+            }
+        }
+        .onChange(of: isParentExpanded) { _, parentExpanded in
+            if parentExpanded && isExpanded {
+                scheduleTranslation(forceManual: false, immediate: !isRunning)
+            } else if !parentExpanded {
+                translateTask?.cancel()
+            }
+        }
+        .onChange(of: isRunning) { wasRunning, nowRunning in
+            // 思考流式输出刚结束时，将最后一段一次性补齐翻译
+            if wasRunning && !nowRunning && isParentExpanded && isExpanded {
+                scheduleTranslation(forceManual: false, immediate: true)
+            }
+        }
+        .onChange(of: text) { _, _ in
+            guard isParentExpanded && isExpanded else { return }
+            // 流式过程中仅按需翻译已封口段落并对末尾段做 1.8s 静默防抖，杜绝 Token 爆炸
+            scheduleTranslation(forceManual: false, immediate: !isRunning)
+        }
+        .onChange(of: AIAssistManager.shared.prefs.stepDetailTranslateEnabled) { _, enabled in
+            if enabled && isParentExpanded && isExpanded {
+                scheduleTranslation(forceManual: false, immediate: !isRunning)
+            }
+        }
+    }
+
+    private func scheduleTranslation(forceManual: Bool, immediate: Bool) {
+        let assist = AIAssistManager.shared
+        guard assist.shouldShowSmartTranslation, assist.isAvailable else { return }
+        if !forceManual && !assist.prefs.stepDetailTranslateEnabled {
+            return
+        }
+
+        let allParas = paragraphs
+        guard !allParas.isEmpty else { return }
+
+        translateTask?.cancel()
+        translateTask = Task { @MainActor in
+            // 1. 流式思考进行中时：前面已经遇到 `\n\n` 封口的段落内容不再变化，可立即单次翻译并永久命中缓存；
+            //    正在输出的最后一段等待 1.8s 无新 token 或流结束后再翻译，避免每个字符 delta 重复请求。
+            if isRunning && !forceManual {
+                let sealedParas = Array(allParas.dropLast())
+                let uncachedSealed = sealedParas.filter { p in
+                    AIAssistManager.needsStepDetailTranslation(p)
+                        && translatedByParagraph[p] == nil
+                        && assist.cachedStepDetailTranslation(kind: "thought", text: p) == nil
+                }
+                if !uncachedSealed.isEmpty {
+                    isTranslating = true
+                    let items = uncachedSealed.enumerated().map { idx, p in
+                        (id: "sp_\(idx)", kind: "thought", text: p)
+                    }
+                    let res = await assist.translateStepDetailsOnDemand(items: items, force: false)
+                    isTranslating = false
+                    guard !Task.isCancelled else { return }
+                    for (idx, p) in uncachedSealed.enumerated() {
+                        if let tr = res["sp_\(idx)"] {
+                            translatedByParagraph[p] = tr
+                        }
+                    }
+                }
+
+                // 对正在流式追加的末尾段落静默等待 1.8s，若期间有新字符到达会被新 Task 自动 cancel
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                guard !Task.isCancelled, isParentExpanded, isExpanded else { return }
+            } else if !immediate {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled, isParentExpanded, isExpanded else { return }
+            }
+
+            let latestParas = paragraphs
+            let uncached = latestParas.filter { p in
+                AIAssistManager.needsStepDetailTranslation(p)
+                    && translatedByParagraph[p] == nil
+                    && assist.cachedStepDetailTranslation(kind: "thought", text: p) == nil
+            }
+            guard !uncached.isEmpty else { return }
+
+            isTranslating = true
+            let items = uncached.enumerated().map { idx, p in
+                (id: "p_\(idx)", kind: "thought", text: p)
+            }
+            let res = await assist.translateStepDetailsOnDemand(items: items, force: forceManual)
+            isTranslating = false
+            guard !Task.isCancelled else { return }
+            if !res.isEmpty {
+                showOriginal = false
+                for (idx, p) in uncached.enumerated() {
+                    if let tr = res["p_\(idx)"] {
+                        translatedByParagraph[p] = tr
+                    }
+                }
+            }
         }
     }
 }
@@ -643,8 +936,13 @@ private struct DesktopThinkingStepRowView: View {
 private struct DesktopToolStepRowView: View {
     @Environment(\.openURL) private var openURL
     let detail: ToolDetailItem
+    var isParentExpanded: Bool = true
+    var translatedHeaderTitle: String? = nil
     @State private var isExpanded: Bool = false
     @State private var shimmerOn: Bool = false
+    @State private var translatedMarkdown: String? = nil
+    @State private var isTranslatingBody: Bool = false
+    @State private var showOriginalBody: Bool = false
 
     private var norm: (
         kind: String,
@@ -726,14 +1024,52 @@ private struct DesktopToolStepRowView: View {
                             )
                         }
                         if let md = detail.markdown?.trimmingCharacters(in: .whitespacesAndNewlines), !md.isEmpty {
-                            Text(md)
-                                .font(.system(size: 12))
-                                .foregroundColor(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
-                                .padding(.leading, 8)
-                                .padding(.vertical, 4)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            let resolvedMd = showOriginalBody ? md : (translatedMarkdown ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "tool_body", text: md) ?? md)
+                            let hasBodyTr = translatedMarkdown != nil || AIAssistManager.shared.cachedStepDetailTranslation(kind: "tool_body", text: md) != nil
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                if AIAssistManager.shared.shouldShowSmartTranslation && AIAssistManager.shared.isAvailable && AIAssistManager.needsStepDetailTranslation(md) {
+                                    HStack {
+                                        Spacer()
+                                        Button {
+                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                            if hasBodyTr {
+                                                showOriginalBody.toggle()
+                                            } else if !isTranslatingBody {
+                                                translateMarkdownBody(md, force: true)
+                                            }
+                                        } label: {
+                                            HStack(spacing: 3) {
+                                                if isTranslatingBody {
+                                                    ProgressView().controlSize(.mini).scaleEffect(0.7)
+                                                    Text(String(localized: "翻译中"))
+                                                } else if hasBodyTr {
+                                                    Image(systemName: "character.bubble.fill")
+                                                    Text(showOriginalBody ? String(localized: "看译文") : String(localized: "原文"))
+                                                } else {
+                                                    Image(systemName: "character.bubble")
+                                                    Text(String(localized: "翻译"))
+                                                }
+                                            }
+                                            .font(.system(size: 10.5, weight: .medium))
+                                            .foregroundColor(hasBodyTr && !showOriginalBody ? .indigo : .secondary)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(Color(uiColor: .tertiarySystemFill)))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+
+                                Text(resolvedMd)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
+                                    .padding(.leading, 8)
+                                    .padding(.vertical, 4)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
                         if let err = detail.errorText?.trimmingCharacters(in: .whitespacesAndNewlines), !err.isEmpty {
                             HStack(alignment: .top, spacing: 6) {
@@ -770,6 +1106,31 @@ private struct DesktopToolStepRowView: View {
         }
         .onAppear {
             if isRunning { shimmerOn = true }
+        }
+        .onChange(of: isExpanded) { _, expanded in
+            if expanded, isParentExpanded, AIAssistManager.shared.prefs.stepDetailTranslateEnabled,
+               let md = detail.markdown?.trimmingCharacters(in: .whitespacesAndNewlines), !md.isEmpty {
+                translateMarkdownBody(md, force: false)
+            }
+        }
+    }
+
+    private func translateMarkdownBody(_ md: String, force: Bool) {
+        guard AIAssistManager.needsStepDetailTranslation(md),
+              AIAssistManager.shared.cachedStepDetailTranslation(kind: "tool_body", text: md) == nil else {
+            return
+        }
+        isTranslatingBody = true
+        Task { @MainActor in
+            let res = await AIAssistManager.shared.translateStepDetailsOnDemand(
+                items: [(id: "md", kind: "tool_body", text: md)],
+                force: force
+            )
+            isTranslatingBody = false
+            if let tr = res["md"] {
+                translatedMarkdown = tr
+                showOriginalBody = false
+            }
         }
     }
 
@@ -809,7 +1170,7 @@ private struct DesktopToolStepRowView: View {
                     .fixedSize()
                 }
             } else if !n.title.isEmpty {
-                Text(n.title)
+                Text(translatedHeaderTitle ?? n.title)
                     .font(.system(size: 12.5, weight: .regular))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
@@ -1057,7 +1418,8 @@ extension MessageBubbleView {
                         thinkingDuration: thinkingDuration,
                         thinkingBlocks: thinkingBlocks,
                         toolDetails: toolDetails,
-                        fallbackTools: resolvedTools
+                        fallbackTools: resolvedTools,
+                        isParentExpanded: isExpanded
                     )
                 }
                 .zIndex(1)
