@@ -14,6 +14,7 @@ final class ChatScrollHUDState {
     @ObservationIgnored var isUserDragging: Bool = false
     @ObservationIgnored var isScrollMoving: Bool = false
     @ObservationIgnored var lastRowMaterialized: Bool = false
+    @ObservationIgnored var isBottomAnchorMaterialized: Bool = false
     @ObservationIgnored var materializedMessageIds: Set<String> = []
     @ObservationIgnored var isPacingActive: Bool = false
 
