@@ -19,6 +19,7 @@ func TestDecodeUpstreamTrajectoryStreaming_ParityWithJSONUnmarshal(t *testing.T)
 	payload := `{
 		"unknownTopBefore": {"nested": [1, true, null, {"deep": "value"}]},
 		"status": "CASCADE_RUN_STATUS_IDLE",
+		"numTotalSteps": 42,
 		"trajectory": {
 			"unknownTrajBefore": [10, 20, {"k": "v"}],
 			"trajectoryId": "traj-parity-1",
@@ -386,5 +387,247 @@ func TestFetchAllTrajectoriesUpstream_ExceedsCapReturnsExplicitError(t *testing.
 	_, err := p.fetchAllTrajectoriesUpstream(context.Background(), port, token)
 	if err == nil || !strings.Contains(err.Error(), "exceeds") {
 		t.Fatalf("expected explicit safety limit error, got: %v", err)
+	}
+}
+
+func TestFetchUpstreamTrajectory_TruncatedStepsPagedViaGetCascadeTrajectorySteps(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	origRaw := maxRawTrajectoryCacheBytes
+	t.Cleanup(func() { maxRawTrajectoryCacheBytes = origRaw })
+
+	for _, tc := range []struct {
+		name     string
+		rawLimit int64
+	}{
+		{name: "streaming_path_over_raw_limit", rawLimit: 64},
+		{name: "buffered_path_under_raw_limit", rawLimit: 8 * 1024 * 1024},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			maxRawTrajectoryCacheBytes = tc.rawLimit
+			cid := "cid-truncated-" + tc.name
+			ClearTrajectoryCache(cid)
+			t.Cleanup(func() { ClearTrajectoryCache(cid) })
+
+			var stepOffsets []int
+			var getTrajCalls atomic.Int32
+
+			p, _ := newMockTLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+					getTrajCalls.Add(1)
+					// Upstream returns only first 2 of 6 steps (simulating huge viewFile.mediaData cutoff).
+					_, _ = w.Write([]byte(`{
+						"status": "CASCADE_RUN_STATUS_IDLE",
+						"numTotalSteps": 6,
+						"futureDesktopField": {"keep": true},
+						"trajectory": {
+							"trajectoryId": "traj-trunc-1",
+							"cascadeId": "` + cid + `",
+							"steps": [
+								{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","metadata":{"createdAt":"2026-11-29T10:00:00Z"},"userInput":{"userResponse":"第一轮指令"}},
+								{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","metadata":{"createdAt":"2026-11-29T10:01:00Z"},"plannerResponse":{"response":"第一轮回复"}}
+							]
+						}
+					}`))
+				case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectorySteps"):
+					var req struct {
+						CascadeID  string `json:"cascadeId"`
+						StepOffset int    `json:"stepOffset"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+						http.Error(w, err.Error(), http.StatusBadRequest)
+						return
+					}
+					stepOffsets = append(stepOffsets, req.StepOffset)
+					switch req.StepOffset {
+					case 2:
+						// Page 1 returns steps 2..3 (2 more steps, still short of 6).
+						_, _ = w.Write([]byte(`{
+							"steps": [
+								{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","metadata":{"createdAt":"2026-11-29T11:00:00Z"},"userInput":{"userResponse":"第二轮指令"}},
+								{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","metadata":{"createdAt":"2026-11-29T11:01:00Z"},"plannerResponse":{"response":"第二轮回复"}}
+							]
+						}`))
+					case 4:
+						// Page 2 returns steps 4..5 (final 2 steps).
+						_, _ = w.Write([]byte(`{
+							"steps": [
+								{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","metadata":{"createdAt":"2026-11-29T12:00:00Z"},"userInput":{"userResponse":"提交推送"}},
+								{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","metadata":{"createdAt":"2026-11-29T12:01:00Z"},"plannerResponse":{"response":"已完成提交推送。"}}
+							]
+						}`))
+					default:
+						_, _ = w.Write([]byte(`{"steps":[]}`))
+					}
+				case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectoryGeneratorMetadata"):
+					_, _ = w.Write([]byte(`{"generatorMetadata":[]}`))
+				default:
+					http.NotFound(w, r)
+				}
+			})
+
+			msgRec := httptest.NewRecorder()
+			msgReq := httptest.NewRequest(http.MethodGet, "/gateway/cascade/messages?cascadeId="+cid+"&limit=15", nil)
+			p.handleCascadeMessages(msgRec, msgReq)
+			if msgRec.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d: %s", msgRec.Code, msgRec.Body.String())
+			}
+
+			var resp CascadeMessagesResponse
+			if err := json.Unmarshal(msgRec.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("decode messages failed: %v", err)
+			}
+			if resp.TotalSteps != 6 {
+				t.Fatalf("expected totalSteps=6, got %d", resp.TotalSteps)
+			}
+			if len(resp.TurnOutline) != 3 {
+				t.Fatalf("expected 3 turns in turnOutline, got %d: %+v", len(resp.TurnOutline), resp.TurnOutline)
+			}
+			if len(resp.Messages) != 6 {
+				t.Fatalf("expected 6 messages, got %d", len(resp.Messages))
+			}
+			if last := resp.Messages[len(resp.Messages)-1]; last.Text != "已完成提交推送。" || last.StepIndex == nil || *last.StepIndex != 5 {
+				t.Fatalf("unexpected final message: %+v", last)
+			}
+			if !reflect.DeepEqual(stepOffsets, []int{2, 4}) {
+				t.Fatalf("expected GetCascadeTrajectorySteps offsets [2 4], got %v", stepOffsets)
+			}
+
+			// Desktop raw RPC must NOT receive stale truncated rawJSON when steps were stitched.
+			port, token := p.ActiveUpstream()
+			callsBefore := getTrajCalls.Load()
+			rpcRec := httptest.NewRecorder()
+			rpcReq := httptest.NewRequest(http.MethodPost, "/exa.language_server_pb.LanguageServerService/GetCascadeTrajectory", bytes.NewBufferString(`{"cascadeId":"`+cid+`"}`))
+			p.handleGetCascadeTrajectoryRPC(rpcRec, rpcReq, port, token)
+			if rpcRec.Code != http.StatusOK {
+				t.Fatalf("expected 200 from raw GetCascadeTrajectory RPC, got %d", rpcRec.Code)
+			}
+			if getTrajCalls.Load() <= callsBefore {
+				t.Fatalf("expected stitched trajectory to stream raw from upstream for desktop RPC")
+			}
+		})
+	}
+}
+
+func TestFetchUpstreamTrajectory_TruncatedSteps_ProdUIFallbackOnOversizedPage(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	const cid = "cid-trunc-produi-fallback"
+	ClearTrajectoryCache(cid)
+	t.Cleanup(func() { ClearTrajectoryCache(cid) })
+
+	var seenVerbosities []string
+	p, _ := newMockTLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			_, _ = w.Write([]byte(`{
+				"status": "CASCADE_RUN_STATUS_IDLE",
+				"numTotalSteps": 3,
+				"trajectory": {
+					"cascadeId": "` + cid + `",
+					"steps": [
+						{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"userResponse":"第一轮"}}
+					]
+				}
+			}`))
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectorySteps"):
+			var req struct {
+				StepOffset          int    `json:"stepOffset"`
+				TrajectoryVerbosity string `json:"trajectoryVerbosity"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			seenVerbosities = append(seenVerbosities, req.TrajectoryVerbosity)
+			if req.TrajectoryVerbosity == "" {
+				// Simulate default verbosity returning 0 steps because step[1] exceeds upstream's per-RPC byte cap.
+				_, _ = w.Write([]byte(`{"steps":[]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{
+				"steps": [
+					{"type":"CORTEX_STEP_TYPE_VIEW_FILE","status":"CORTEX_STEP_STATUS_DONE","viewFile":{"absolutePathUri":"file:///tmp/huge.mp4"}},
+					{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"通过 PROD_UI 兜底恢复的最终回复"}}
+				]
+			}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	port, token := p.ActiveUpstream()
+	rawResp, err := p.fetchUpstreamTrajectory(cid, port, token)
+	if err != nil {
+		t.Fatalf("fetchUpstreamTrajectory failed: %v", err)
+	}
+	if len(rawResp.Trajectory.Steps) != 3 {
+		t.Fatalf("expected 3 stitched steps, got %d", len(rawResp.Trajectory.Steps))
+	}
+	if got := rawResp.Trajectory.Steps[2].PlannerResponse.Response; got != "通过 PROD_UI 兜底恢复的最终回复" {
+		t.Fatalf("unexpected final step response: %q", got)
+	}
+	wantVerbs := []string{"", "CLIENT_TRAJECTORY_VERBOSITY_PROD_UI"}
+	if !reflect.DeepEqual(seenVerbosities, wantVerbs) {
+		t.Fatalf("expected verbosity sequence %v, got %v", wantVerbs, seenVerbosities)
+	}
+}
+
+func TestFetchUpstreamTrajectory_TruncatedSteps_FailureDoesNotPinStaleCache(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	const cid = "cid-trunc-transient-fail"
+	ClearTrajectoryCache(cid)
+	t.Cleanup(func() { ClearTrajectoryCache(cid) })
+
+	var failSteps atomic.Bool
+	failSteps.Store(true)
+
+	p, _ := newMockTLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			_, _ = w.Write([]byte(`{
+				"status": "CASCADE_RUN_STATUS_IDLE",
+				"numTotalSteps": 3,
+				"trajectory": {
+					"cascadeId": "` + cid + `",
+					"summary": "Transient Test",
+					"steps": [
+						{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"userResponse":"第一轮"}}
+					]
+				}
+			}`))
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectorySteps"):
+			if failSteps.Load() {
+				http.Error(w, "temporary upstream error", http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write([]byte(`{
+				"steps": [
+					{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"userResponse":"第二轮"}},
+					{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"恢复成功"}}
+				]
+			}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	port, token := p.ActiveUpstream()
+	// First call: tail fetch fails -> degrades gracefully to 1 partial step, does NOT pin in 60s idle cache.
+	partial, err := p.fetchUpstreamTrajectory(cid, port, token)
+	if err != nil {
+		t.Fatalf("expected graceful partial degradation, got error: %v", err)
+	}
+	if len(partial.Trajectory.Steps) != 1 {
+		t.Fatalf("expected 1 partial step on failure, got %d", len(partial.Trajectory.Steps))
+	}
+
+	// Second call immediately after recovery: must NOT hit a pinned 60s cache and must return all 3 steps.
+	failSteps.Store(false)
+	full, err := p.fetchUpstreamTrajectory(cid, port, token)
+	if err != nil {
+		t.Fatalf("second fetchUpstreamTrajectory failed: %v", err)
+	}
+	if len(full.Trajectory.Steps) != 3 {
+		t.Fatalf("expected 3 steps immediately after recovery (no stale cache pin), got %d", len(full.Trajectory.Steps))
 	}
 }

@@ -1684,7 +1684,7 @@ func (h *Hub) refreshCascadeIndexQuick(ctx context.Context) {
 
 func isReadOnlyHubRPC(path string) bool {
 	for _, suffix := range []string{
-		"/GetAllCascadeTrajectories", "/GetCascadeTrajectory", "/GetCascadeNuxes",
+		"/GetAllCascadeTrajectories", "/GetCascadeTrajectory", "/GetCascadeTrajectorySteps", "/GetCascadeNuxes",
 		"/GetAuthStatus", "/ReadProjects", "/SearchConversations",
 		"/ListBackgroundTasks",
 		"/gateway/status", "/gateway/projects", "/gateway/models",

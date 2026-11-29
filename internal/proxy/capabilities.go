@@ -77,6 +77,7 @@ var Features = []Feature{
 	{ID: "mcp_oauth", RPCs: []string{"StartMcpOAuthSignIn", "CompleteMcpOAuth", "DisconnectMcpOAuth"}},
 	{ID: "automations", RPCs: []string{"GetSidecars", "GetSidecarEvents", "ManageSidecar", "ResolveSidecarConfig"}},
 	{ID: "context_meter", RPCs: []string{"GetCascadeTrajectoryGeneratorMetadata"}},
+	{ID: "trajectory_steps", RPCs: []string{"GetCascadeTrajectorySteps"}}, // 长会话单包被上游截断时按 stepOffset 分页补齐，缺失不影响常规会话
 	{ID: "live_summaries", RPCs: []string{"JetboxSubscribeToSummaries"}}, // 网关自带轮询兜底，缺失不影响列表功能
 	{ID: "context_mentions", RPCs: []string{"GetMatchingContextScopeItems"}},
 	{ID: "worktree_fork", RPCs: []string{"ForkConversation", "CreateWorktree", "CheckoutWorktree", "GetWorktreeDiff", "DeleteWorktree", "CloneGitHubRepo"}},

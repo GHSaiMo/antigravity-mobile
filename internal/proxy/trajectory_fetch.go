@@ -632,6 +632,10 @@ func decodeUpstreamTrajectoryStreaming(r io.Reader, out *upstreamTrajectoryResp)
 			if err := dec.Decode(&out.Status); err != nil {
 				return err
 			}
+		case "numTotalSteps":
+			if err := dec.Decode(&out.NumTotalSteps); err != nil {
+				return err
+			}
 		case "pendingAgentMessages":
 			if err := dec.Decode(&out.PendingAgentMessages); err != nil {
 				return err
@@ -644,6 +648,10 @@ func decodeUpstreamTrajectoryStreaming(r io.Reader, out *upstreamTrajectoryResp)
 			switch strings.ToLower(key) {
 			case "status":
 				if err := dec.Decode(&out.Status); err != nil {
+					return err
+				}
+			case "numtotalsteps":
+				if err := dec.Decode(&out.NumTotalSteps); err != nil {
 					return err
 				}
 			case "pendingagentmessages":
@@ -895,19 +903,226 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 		_, _ = io.Copy(io.Discard, io.LimitReader(reader, 4096))
 	}
 
-	defaultTrajCache.trajCacheMu.Lock()
-	if defaultTrajCache.cascadeGenLocked(cascadeID) == gen {
-		defaultTrajCache.trajCache[cascadeID] = &trajectoryCacheEntry{
-			fetchedAt: time.Now(),
-			port:      port,
-			data:      &data,
-			rawJSON:   preservedRaw,
+	cacheComplete := true
+	if data.NumTotalSteps > len(data.Trajectory.Steps) {
+		fetchedTail, tailErr := p.fetchRemainingTrajectorySteps(ctx, cascadeID, port, token, &data, maxBytes)
+		if fetchedTail {
+			// Tail steps were stitched in-memory, so preservedRaw no longer matches data.Trajectory.Steps.
+			preservedRaw = nil
 		}
-		defaultTrajCache.evictTrajCacheLocked()
+		if tailErr != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			slog.Warn("[Proxy] Failed to page remaining trajectory steps; returning partial snapshot without caching",
+				"cascadeId", shortCascadeID(cascadeID),
+				"gotSteps", len(data.Trajectory.Steps),
+				"numTotalSteps", data.NumTotalSteps,
+				"err", tailErr)
+			cacheComplete = false
+		} else if data.NumTotalSteps > len(data.Trajectory.Steps) {
+			// Upstream returned fewer steps than announced even after paging (e.g. concurrent revert or page cap);
+			// avoid pinning a truncated snapshot in trajCache for 60s.
+			preservedRaw = nil
+			cacheComplete = false
+		}
 	}
-	defaultTrajCache.trajCacheMu.Unlock()
+
+	if cacheComplete {
+		defaultTrajCache.trajCacheMu.Lock()
+		if defaultTrajCache.cascadeGenLocked(cascadeID) == gen {
+			defaultTrajCache.trajCache[cascadeID] = &trajectoryCacheEntry{
+				fetchedAt: time.Now(),
+				port:      port,
+				data:      &data,
+				rawJSON:   preservedRaw,
+			}
+			defaultTrajCache.evictTrajCacheLocked()
+		}
+		defaultTrajCache.trajCacheMu.Unlock()
+	}
 
 	return &data, nil
+}
+
+const maxTrajectoryStepPages = 64
+
+// decodeUpstreamTrajectoryStepsStreaming decodes a GetCascadeTrajectorySteps JSON payload
+// incrementally, compacting inline media per step without buffering huge responses in memory.
+func decodeUpstreamTrajectoryStepsStreaming(r io.Reader) ([]TrajectoryStep, error) {
+	dec := json.NewDecoder(r)
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	if tok == nil {
+		return nil, nil
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return nil, fmt.Errorf("expected top-level JSON object, got %v", tok)
+	}
+
+	var steps []TrajectoryStep
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return nil, fmt.Errorf("expected JSON object key, got %v", keyTok)
+		}
+		if key == "steps" || strings.EqualFold(key, "steps") {
+			arrTok, err := dec.Token()
+			if err != nil {
+				return nil, err
+			}
+			if arrTok == nil {
+				continue
+			}
+			if d, ok := arrTok.(json.Delim); !ok || d != '[' {
+				return nil, fmt.Errorf("expected steps JSON array, got %v", arrTok)
+			}
+			for dec.More() {
+				var step TrajectoryStep
+				if err := dec.Decode(&step); err != nil {
+					return nil, err
+				}
+				compactTrajectoryStepMedia(&step)
+				steps = append(steps, step)
+			}
+			endArr, err := dec.Token()
+			if err != nil {
+				return nil, err
+			}
+			if d, ok := endArr.(json.Delim); !ok || d != ']' {
+				return nil, fmt.Errorf("expected closing ']' for steps, got %v", endArr)
+			}
+		} else {
+			if err := skipJSONValue(dec); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	endTok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	if delim, ok := endTok.(json.Delim); !ok || delim != '}' {
+		return nil, fmt.Errorf("expected closing '}', got %v", endTok)
+	}
+	return steps, nil
+}
+
+func (p *Proxy) fetchUpstreamTrajectoryStepsPage(
+	ctx context.Context,
+	cascadeID string,
+	stepOffset int,
+	port int,
+	token string,
+	maxBytes int64,
+	trajectoryVerbosity string,
+) ([]TrajectoryStep, error) {
+	buf := GetSmallBuffer()
+	defer PutSmallBuffer(buf)
+	buf.WriteString(`{"cascadeId":`)
+	buf.WriteString(strconv.Quote(cascadeID))
+	buf.WriteString(`,"stepOffset":`)
+	buf.WriteString(strconv.Itoa(stepOffset))
+	if trajectoryVerbosity != "" {
+		buf.WriteString(`,"trajectoryVerbosity":`)
+		buf.WriteString(strconv.Quote(trajectoryVerbosity))
+	}
+	buf.WriteString(`}`)
+
+	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeTrajectorySteps", port)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, buf)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	if token != "" {
+		req.Header.Set("x-codeium-csrf-token", token)
+	}
+
+	resp, err := p.trajectoryHTTPClient().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		return nil, fmt.Errorf("GetCascadeTrajectorySteps(offset=%d) returned %d: %s", stepOffset, resp.StatusCode, string(b))
+	}
+
+	var reader io.Reader = resp.Body
+	if strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+		gzReader, err := GetGzipReader(resp.Body)
+		if err != nil {
+			return nil, fmt.Errorf("gzip reader failed: %w", err)
+		}
+		defer PutGzipReader(gzReader)
+		reader = gzReader
+	}
+
+	cr := &limitedCountingReader{r: reader, limit: maxBytes}
+	steps, err := decodeUpstreamTrajectoryStepsStreaming(cr)
+	if err != nil {
+		if cr.exceeded || errors.Is(err, errUpstreamTrajectoryTooLarge) {
+			return nil, fmt.Errorf("%w (%s)", errUpstreamTrajectoryTooLarge, formatByteLimit(maxBytes))
+		}
+		return nil, fmt.Errorf("failed to decode GetCascadeTrajectorySteps(offset=%d): %w", stepOffset, err)
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(reader, 4096))
+	return steps, nil
+}
+
+// fetchRemainingTrajectorySteps pages in trailing steps omitted when upstream GetCascadeTrajectory
+// truncates trajectory.steps due to its per-RPC payload budget (e.g. sessions containing large
+// viewFile.mediaData videos or screenshots where len(steps) < numTotalSteps).
+func (p *Proxy) fetchRemainingTrajectorySteps(
+	ctx context.Context,
+	cascadeID string,
+	port int,
+	token string,
+	data *upstreamTrajectoryResp,
+	maxBytes int64,
+) (fetched bool, err error) {
+	for page := 0; page < maxTrajectoryStepPages && len(data.Trajectory.Steps) < data.NumTotalSteps; page++ {
+		offset := len(data.Trajectory.Steps)
+		pageSteps, pageErr := p.fetchUpstreamTrajectoryStepsPage(ctx, cascadeID, offset, port, token, maxBytes, "")
+		if pageErr != nil || len(pageSteps) == 0 {
+			if ctx.Err() != nil {
+				return fetched, ctx.Err()
+			}
+			// If a single step embeds an oversized media blob causing default verbosity to fail or
+			// yield 0 steps, retry this page once with PROD_UI verbosity (strips viewFile.mediaData)
+			// so subsequent turns remain visible on mobile clients.
+			fbSteps, fbErr := p.fetchUpstreamTrajectoryStepsPage(ctx, cascadeID, offset, port, token, maxBytes, "CLIENT_TRAJECTORY_VERBOSITY_PROD_UI")
+			if fbErr == nil && len(fbSteps) > 0 {
+				slog.Warn("[Proxy] GetCascadeTrajectorySteps fell back to PROD_UI verbosity for oversized page",
+					"cascadeId", shortCascadeID(cascadeID),
+					"offset", offset,
+					"steps", len(fbSteps),
+					"origErr", pageErr)
+				pageSteps = fbSteps
+				pageErr = nil
+			} else if pageErr != nil {
+				return fetched, pageErr
+			} else {
+				break
+			}
+		}
+		data.Trajectory.Steps = append(data.Trajectory.Steps, pageSteps...)
+		fetched = true
+	}
+	if len(data.Trajectory.Steps) > data.NumTotalSteps {
+		data.NumTotalSteps = len(data.Trajectory.Steps)
+	}
+	return fetched, nil
 }
 
 // ParseTrajectoryDetailsCached returns a shallow copy of cached TrajectoryDetails if rawResp
