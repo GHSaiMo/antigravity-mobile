@@ -2,6 +2,7 @@ package com.antigravity.mobile.ui.components
 
 import com.antigravity.mobile.ui.util.loc
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -9,6 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LiveHelp
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.StopCircle
@@ -20,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,6 +40,8 @@ import com.antigravity.mobile.data.service.skipBrowserSubagent
 import com.antigravity.mobile.data.service.whitelistBrowserUrl
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.rememberHaptic
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -51,9 +57,12 @@ fun SubagentDetailBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val colors = AntigravityTheme.colors
+    val context = LocalContext.current
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()
     var isStopping by remember { mutableStateOf(false) }
+    var didCopySessionId by remember { mutableStateOf(false) }
+    var copyResetJob by remember { mutableStateOf<Job?>(null) }
     val isRunning = subagent.isRunning
     val isBrowser = (subagent.typeName ?: "").contains("browser", ignoreCase = true)
     var messageInput by remember { mutableStateOf("") }
@@ -265,19 +274,65 @@ fun SubagentDetailBottomSheet(
                             }
                         }
                         HorizontalDivider(color = colors.border.copy(alpha = 0.3f))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("会话 ID".loc, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(end = 8.dp))
-                            Text(
-                                text = subagent.conversationId.ifBlank { "未生成".loc },
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
+                        val trimmedConvId = subagent.conversationId.trim()
+                        if (trimmedConvId.isEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("会话 ID".loc, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(end = 8.dp))
+                                Text(
+                                    text = "未生成".loc,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Conversation ID", trimmedConvId))
+                                        haptic.light()
+                                        didCopySessionId = true
+                                        copyResetJob?.cancel()
+                                        copyResetJob = scope.launch {
+                                            delay(1500L)
+                                            didCopySessionId = false
+                                        }
+                                    }
+                                    .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("会话 ID".loc, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(end = 8.dp))
+                                Row(
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text(
+                                        text = trimmedConvId,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Icon(
+                                        imageVector = if (didCopySessionId) Icons.Default.Check else Icons.Default.ContentCopy,
+                                        contentDescription = "复制会话 ID".loc,
+                                        tint = if (didCopySessionId) colors.accentGreen else colors.textSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

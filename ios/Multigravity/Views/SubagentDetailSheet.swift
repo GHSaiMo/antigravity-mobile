@@ -16,6 +16,8 @@ public struct SubagentDetailSheet: View {
     @State private var isBrowserActionBusy: Bool = false
     @State private var browserFeedback: String? = nil
     @State private var showBrowserViewer: Bool = false
+    @State private var didCopySessionId: Bool = false
+    @State private var copyResetTask: Task<Void, Never>? = nil
 
     private var isBrowserSubagent: Bool {
         let roleLower = (subagent.role ?? "").lowercased()
@@ -154,15 +156,40 @@ public struct SubagentDetailSheet: View {
                                 }
                             }
                             Divider()
-                            HStack {
-                                Text("会话 ID")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                                Spacer()
-                                Text(subagent.conversationId.isEmpty ? String(localized: "未生成") : subagent.conversationId)
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundColor(.primary)
-                                    .lineLimit(1)
+                            let trimmedConvId = subagent.conversationId.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if trimmedConvId.isEmpty {
+                                HStack {
+                                    Text("会话 ID")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(.secondary)
+                                    Spacer()
+                                    Text("未生成")
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                }
+                            } else {
+                                Button {
+                                    copySubagentSessionId(trimmedConvId)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text("会话 ID")
+                                            .font(.system(size: 12))
+                                            .foregroundColor(.secondary)
+                                        Spacer(minLength: 8)
+                                        Text(trimmedConvId)
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundColor(.primary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Image(systemName: didCopySessionId ? "checkmark" : "doc.on.doc")
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundColor(didCopySessionId ? .green : .secondary)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(String(localized: "复制会话 ID"))
                             }
                         }
                         .padding(10)
@@ -334,6 +361,24 @@ public struct SubagentDetailSheet: View {
         .task {
             if isBrowserSubagent && !subagent.conversationId.isEmpty {
                 await loadBrowserSnapshot()
+            }
+        }
+    }
+
+    private func copySubagentSessionId(_ id: String) {
+        UIPasteboard.general.string = id
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        copyResetTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.18)) {
+            didCopySessionId = true
+        }
+        copyResetTask = Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    didCopySessionId = false
+                }
             }
         }
     }

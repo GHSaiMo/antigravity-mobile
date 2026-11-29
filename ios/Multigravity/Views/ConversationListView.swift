@@ -63,10 +63,32 @@ public struct ConversationListView: View {
     @State private var showGatewayRenameAlert = false
     @State private var gatewayToRemove: GatewayProfile? = nil
     @State private var showGatewayRemoveAlert = false
+    @State private var copyToastMessage: String? = nil
+    @State private var copyToastTask: Task<Void, Never>? = nil
     
     public init() {
         _ = SwipeActionAdjuster.activateOnce
         ShareInbox.shared.cleanupStale()
+    }
+
+    private func copyConversationId(_ id: String) {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        UIPasteboard.general.string = trimmed
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        copyToastTask?.cancel()
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            copyToastMessage = String(localized: "已复制会话 ID")
+        }
+        copyToastTask = Task {
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    copyToastMessage = nil
+                }
+            }
+        }
     }
     
     private func handleEasterEggTap() {
@@ -185,6 +207,33 @@ public struct ConversationListView: View {
                 .zIndex(600)
             }
 
+            if let toastText = copyToastMessage, gatewaySwitcher.switchBannerText == nil {
+                VStack {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.green)
+                        Text(toastText)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
+                    )
+                    .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
+                    .padding(.top, 10)
+                    Spacer()
+                }
+                .allowsHitTesting(false)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(601)
+            }
+
             if showWorkspaceFilterTip && navigationPath.isEmpty && firstCardWorkspaceIconRect.width > 0 && firstCardWorkspaceIconRect.minY > 60 {
                 let containerW = layoutGeometry.width > 0 ? layoutGeometry.width : 390
                 let anchorX = max(14, min(firstCardWorkspaceIconRect.minX - 6, max(14, containerW - 210)))
@@ -236,6 +285,7 @@ public struct ConversationListView: View {
         }
         .coordinateSpace(name: "homeListRoot")
         .animation(.spring(response: 0.28, dampingFraction: 0.85), value: gatewaySwitcher.switchBannerText)
+        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: copyToastMessage)
         .onGeometryChange(for: AdaptiveLayoutGeometry.self) { proxy in
             AdaptiveLayoutGeometry.measure(from: proxy)
         } action: { newGeometry in
@@ -1882,6 +1932,9 @@ public struct ConversationListView: View {
                                     conversationToArchive = item
                                     showArchiveConfirm = true
                                 },
+                                onCopyId: {
+                                    copyConversationId(item.id)
+                                },
                                 onDelete: {
                                     conversationToDelete = item
                                     showDeleteConfirm = true
@@ -2700,6 +2753,10 @@ public struct ConversationListView: View {
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                                     showArchiveConfirm = true
                                 }
+                            },
+                            onCopyId: {
+                                swipedBranchChildId = nil
+                                copyConversationId(child.id)
                             },
                             onDelete: {
                                 swipedBranchChildId = nil
@@ -4197,7 +4254,7 @@ private struct SharePendingDeliveryPillV27: View {
 }
 #endif
 
-/// Row interactions: long-press native context menu with Rename, Star, Archive, and Delete.
+/// Row interactions: long-press native context menu with Rename, Star, Archive, Copy Session ID, and Delete.
 private struct RowActions: ViewModifier {
     let isSplit: Bool
     let item: ConversationItem
@@ -4205,6 +4262,7 @@ private struct RowActions: ViewModifier {
     let onRename: () -> Void
     let onToggleStar: () -> Void
     let onArchive: () -> Void
+    let onCopyId: () -> Void
     let onDelete: () -> Void
     
     func body(content: Content) -> some View {
@@ -4240,6 +4298,13 @@ private struct RowActions: ViewModifier {
                         item.isArchived ? String(localized: "取消归档") : String(localized: "归档"),
                         systemImage: item.isArchived ? "tray.and.arrow.up" : "archivebox"
                     )
+                }
+                if !item.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button {
+                        onCopyId()
+                    } label: {
+                        Label("复制会话 ID", systemImage: "doc.on.doc")
+                    }
                 }
             }
             Button(role: .destructive) {
@@ -4531,6 +4596,7 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
     let onRename: () -> Void
     let onToggleStar: () -> Void
     let onArchive: () -> Void
+    let onCopyId: () -> Void
     let onDelete: () -> Void
     let isSplit: Bool
     @ViewBuilder let statusBadge: () -> StatusBadge
@@ -4709,6 +4775,7 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
                 onRename: onRename,
                 onToggleStar: onToggleStar,
                 onArchive: onArchive,
+                onCopyId: onCopyId,
                 onDelete: onDelete
             ))
             .contentShape(.hoverEffect, cardShape)

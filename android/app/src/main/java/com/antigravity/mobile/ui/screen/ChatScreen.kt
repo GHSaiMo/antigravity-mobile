@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LinearScale
@@ -1681,6 +1682,31 @@ fun ChatScreen(
                                     showBtwSheet = true
                                 }
                             )
+                            val effectiveCascadeId = uiState.cascadeId.ifBlank { cascadeId }.trim()
+                            val isCopyableSession = effectiveCascadeId.isNotEmpty() &&
+                                !effectiveCascadeId.startsWith("local_draft_") &&
+                                !effectiveCascadeId.startsWith("draft_")
+                            if (isCopyableSession) {
+                                DropdownMenuItem(
+                                    text = { Text("复制会话 ID".loc) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = "复制会话 ID".loc,
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        showPermissionMenu = false
+                                        pendingTurboModeConfirm = false
+                                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Conversation ID", effectiveCascadeId))
+                                        haptic.light()
+                                        phase3Notice = "已复制会话 ID".loc
+                                    }
+                                )
+                            }
                             HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
                             val curSessionMode = uiState.effectiveConversationPermissionMode
                             val hasSessionOverride = uiState.isConversationPermissionOverridden

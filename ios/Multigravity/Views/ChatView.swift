@@ -77,6 +77,8 @@ public struct ChatView: View {
     @State var shownModelTipThisVisit = false
     @State var showToolsPermissionTip = false
     @State var toolsPermissionTipTask: Task<Void, Never>? = nil
+    @State var copyToastMessage: String? = nil
+    @State var copyToastTask: Task<Void, Never>? = nil
     
     var hasPendingInitialLaunchAction: Bool {
         initialLaunchAction != nil && !hasConsumedLaunchAction
@@ -362,7 +364,32 @@ public struct ChatView: View {
                     .zIndex(450)
                 }
             }
+
+            if let toastText = copyToastMessage {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.green)
+                    Text(toastText)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
+                )
+                .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
+                .padding(.top, 10)
+                .allowsHitTesting(false)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(600)
+            }
         }
+        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: copyToastMessage)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notif in
             let docked = ChatBottomBarLayout.isKeyboardDocked(from: notif)
             if isDockedKeyboardVisible != docked {
@@ -481,6 +508,14 @@ public struct ChatView: View {
                 } label: {
                     Label("旁路快问", systemImage: "questionmark.bubble")
                 }
+                if !viewModel.isDraftConversation && !viewModel.cascadeId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button {
+                        markChatToolsPermissionTipSeen()
+                        copyCurrentCascadeId()
+                    } label: {
+                        Label("复制会话 ID", systemImage: "doc.on.doc")
+                    }
+                }
                 Button {
                     markChatToolsPermissionTipSeen()
                     showMcpSkillsSheet = true
@@ -503,6 +538,26 @@ public struct ChatView: View {
             .accessibilityLabel(viewModel.hasAnyBackgroundTasks ? String(localized: "打开后台任务与工具看板") : String(localized: "打开已连接工具与技能看板"))
             .accessibilityValue(viewModel.conversationPermissionLabel)
             .accessibilityHint(String(localized: "短按打开工具与任务看板，长按切换当前对话审核模式"))
+        }
+    }
+
+    private func copyCurrentCascadeId() {
+        let cid = viewModel.cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !viewModel.isDraftConversation, !cid.isEmpty else { return }
+        UIPasteboard.general.string = cid
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        copyToastTask?.cancel()
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            copyToastMessage = String(localized: "已复制会话 ID")
+        }
+        copyToastTask = Task {
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    copyToastMessage = nil
+                }
+            }
         }
     }
 

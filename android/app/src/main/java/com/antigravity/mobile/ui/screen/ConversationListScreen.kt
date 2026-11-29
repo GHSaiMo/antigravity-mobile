@@ -209,6 +209,14 @@ fun ConversationListScreen(
     val activeGatewayId by (gwStore?.activeProfileIdFlow ?: emptyActiveIdFlow).collectAsStateWithLifecycle()
     val gatewaySummaries by (gwStore?.summariesFlow ?: emptySummariesFlow).collectAsStateWithLifecycle()
     val switchBannerText by GatewaySwitcher.switchBannerText.collectAsStateWithLifecycle()
+    var copyToastMessage by remember { mutableStateOf<String?>(null) }
+    var copyToastToken by remember { mutableIntStateOf(0) }
+    LaunchedEffect(copyToastToken) {
+        if (copyToastToken > 0) {
+            kotlinx.coroutines.delay(1600L)
+            copyToastMessage = null
+        }
+    }
     val gatewayPickerState = remember { GatewaySlidePickerState() }
     val composeHaptic = LocalHapticFeedback.current
     var inlineTitleBounds by remember { mutableStateOf(Rect.Zero) }
@@ -1212,6 +1220,48 @@ fun ConversationListScreen(
                 }
             }
         }
+
+        // 5. Subtle 1.6s copy confirmation toast banner at top
+        AnimatedVisibility(
+            visible = !copyToastMessage.isNullOrBlank() && switchBannerText.isNullOrBlank(),
+            enter = slideInVertically { -it } + fadeIn(),
+            exit = slideOutVertically { -it } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 10.dp)
+                .zIndex(601f)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = colors.surface.copy(alpha = 0.94f),
+                shadowElevation = 8.dp,
+                tonalElevation = 2.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .border(0.8.dp, colors.border.copy(alpha = 0.85f), CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = colors.accentGreen,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = copyToastMessage.orEmpty(),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 
     // Rename Gateway Dialog
@@ -1504,6 +1554,30 @@ fun ConversationListScreen(
                     ) {
                         Icon(Icons.Default.Inventory2, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                         Text(if (item.isArchived) "取消归档".loc else "归档会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                    }
+                    if (!item.isDraft && item.id.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val targetId = item.id.trim()
+                                    longPressedItem = null
+                                    if (targetId.isNotEmpty()) {
+                                        val cm = screenContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Conversation ID", targetId))
+                                        haptic.light()
+                                        copyToastMessage = "已复制会话 ID".loc
+                                        copyToastToken++
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                            Text("复制会话 ID".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
                     }
                     Row(
                         modifier = Modifier
