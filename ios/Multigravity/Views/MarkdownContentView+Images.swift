@@ -420,7 +420,19 @@ public struct MarkdownVideoPreviewCard: View {
             } label: {
                 Label("播放视频", systemImage: "play.circle")
             }
-            ShareLink(item: sanitizedShareURL, preview: SharePreview(displayTitle)) {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                let shareURL = sanitizedShareURL
+                let shareTitle = displayTitle
+                let thumb = posterImage
+                DispatchQueue.main.async {
+                    NativeSharePresenter.shareURL(
+                        shareURL,
+                        title: shareTitle,
+                        icon: thumb
+                    )
+                }
+            } label: {
                 Label("分享视频", systemImage: "square.and.arrow.up")
             }
         }

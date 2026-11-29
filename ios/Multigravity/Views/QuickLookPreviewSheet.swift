@@ -1275,3 +1275,158 @@ public final class ImageActivityItemSource: NSObject, UIActivityItemSource {
         return metadata
     }
 }
+
+// MARK: - Native URL Activity Item Sources (WeChat & Third-Party Share Extension Compatible)
+
+/// 直接返回原生 `NSURL` 的分享数据源。
+/// 避免 SwiftUI `ShareLink` 通过 `CoreTransferable` 将 `public.url` 封装成 `NSData`（bplist00）
+/// 导致微信等使用 `loadItem(forTypeIdentifier: "public.url")` 校验 `NSURL` 的分享扩展报错
+/// 「不支持的分享类型，无法分享到微信」。
+public final class URLActivityItemSource: NSObject, UIActivityItemSource {
+    public let url: URL
+    public let title: String?
+    public let subject: String?
+    private let iconThumbnail: UIImage?
+
+    public init(
+        url: URL,
+        title: String? = nil,
+        subject: String? = nil,
+        icon: UIImage? = nil
+    ) {
+        self.url = url
+        self.title = title
+        self.subject = subject
+        self.iconThumbnail = icon.map { Self.makeIconThumbnail($0) }
+        super.init()
+    }
+
+    public func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        return url
+    }
+
+    public func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        itemForActivityType activityType: UIActivity.ActivityType?
+    ) -> Any? {
+        return url
+    }
+
+    public func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        subjectForActivityType activityType: UIActivity.ActivityType?
+    ) -> String {
+        return subject ?? title ?? ""
+    }
+
+    public func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.originalURL = url
+        metadata.url = url
+        if let title, !title.isEmpty {
+            metadata.title = title
+        }
+        if let iconThumbnail {
+            metadata.iconProvider = NSItemProvider(object: iconThumbnail)
+        }
+        return metadata
+    }
+
+    private static func makeIconThumbnail(_ image: UIImage, maxDimension: CGFloat = 128) -> UIImage {
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return image }
+        let longest = max(size.width, size.height)
+        if longest <= maxDimension {
+            return image
+        }
+        let scale = maxDimension / longest
+        let targetSize = CGSize(width: round(size.width * scale), height: round(size.height * scale))
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: targetSize, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+    }
+}
+
+/// 附带推荐文案的分享数据源：对微信/QQ/企业微信、拷贝、隔空投送、阅读列表返回 `nil`，
+/// 保证目标端收到单个纯净原生 `NSURL`（微信将自动抓取网页 OG 元数据展示卡片）；
+/// 对信息、邮件、备忘录、社交应用等仍保留推荐文案。
+public final class ShareMessageActivityItemSource: NSObject, UIActivityItemSource {
+    public let message: String
+
+    public init(message: String) {
+        self.message = message
+        super.init()
+    }
+
+    public func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        return message
+    }
+
+    public func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        itemForActivityType activityType: UIActivity.ActivityType?
+    ) -> Any? {
+        if let activityType {
+            let raw = activityType.rawValue.lowercased()
+            if raw.contains("tencent")
+                || raw.contains("xin")
+                || activityType == .copyToPasteboard
+                || activityType == .airDrop
+                || activityType == .addToReadingList {
+                return nil
+            }
+        }
+        return message
+    }
+}
+
+public enum NativeSharePresenter {
+    @MainActor
+    public static func shareURL(
+        _ url: URL,
+        title: String? = nil,
+        subject: String? = nil,
+        message: String? = nil,
+        icon: UIImage? = nil,
+        from presenter: UIViewController? = nil,
+        sourceView: UIView? = nil
+    ) {
+        guard let host = presenter ?? topViewController() else { return }
+        var items: [Any] = [
+            URLActivityItemSource(url: url, title: title, subject: subject, icon: icon)
+        ]
+        if let message, !message.isEmpty {
+            items.append(ShareMessageActivityItemSource(message: message))
+        }
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        if let popover = controller.popoverPresentationController {
+            let anchor = sourceView ?? host.view
+            popover.sourceView = anchor
+            popover.sourceRect = CGRect(
+                x: anchor?.bounds.midX ?? 0,
+                y: anchor?.bounds.midY ?? 0,
+                width: 0,
+                height: 0
+            )
+            popover.permittedArrowDirections = []
+        }
+        host.present(controller, animated: true)
+    }
+
+    @MainActor
+    private static func topViewController() -> UIViewController? {
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first(where: { $0.activationState == .foregroundActive })
+            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        var top = scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController
+            ?? scene?.windows.first?.rootViewController
+        while let presented = top?.presentedViewController, !presented.isBeingDismissed {
+            top = presented
+        }
+        return top
+    }
+}

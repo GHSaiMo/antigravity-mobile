@@ -520,12 +520,16 @@ public struct SettingsSheet: View {
                         }
                     }
                     if let shareURL = appShareURL {
-                        ShareLink(
-                            item: shareURL,
-                            subject: Text("Multigravity"),
-                            message: Text(appShareMessage),
-                            preview: SharePreview("Multigravity")
-                        ) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            NativeSharePresenter.shareURL(
+                                shareURL,
+                                title: "Multigravity",
+                                subject: "Multigravity",
+                                message: appShareMessage,
+                                icon: UIImage(named: "AppLogo")
+                            )
+                        } label: {
                             HStack {
                                 Text("分享此应用")
                                     .foregroundColor(.primary)
@@ -810,8 +814,10 @@ public struct SettingsSheet: View {
 
     private var appShareURL: URL? {
         switch AppUILanguage.current {
-        case .zhHans, .zhHant:
+        case .zhHans:
             return URL(string: "https://multigravity.app/zh.html")
+        case .zhHant:
+            return URL(string: "https://multigravity.app/zh-hant.html")
         case .ja:
             return URL(string: "https://multigravity.app/ja.html")
         case .en:
