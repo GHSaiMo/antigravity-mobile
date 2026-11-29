@@ -29,15 +29,16 @@ const (
 // Note: API keys are intentionally omitted from AIAssistPrefs JSON responses so secrets
 // are never echoed back in cleartext; clients inspect HasCustomAPIKey / MaskedAPIKey / SavedKeySlots instead.
 type AIAssistPrefs struct {
-	TitleTranslateEnabled       bool   `json:"titleTranslateEnabled"`
-	TitleTranslateEnabledAt     string `json:"titleTranslateEnabledAt,omitempty"` // RFC3339 timestamp; only conversations created after enabling are auto-translated
-	TitleTranslateLang          string `json:"titleTranslateLang,omitempty"`      // BCP-47 tag (e.g. "zh-Hans", "ja", "pt-BR"), empty = auto
-	TitleTranslateLangName      string `json:"titleTranslateLangName,omitempty"`  // English display name (e.g. "Simplified Chinese", "Portuguese")
-	StepPlanTranslateEnabled    bool   `json:"stepPlanTranslateEnabled"`
-	FocusTranslateEnabled       bool   `json:"focusTranslateEnabled"`
-	StepDetailTranslateEnabled  bool   `json:"stepDetailTranslateEnabled"`
-	NextPromptEnabled           bool   `json:"nextPromptEnabled"`
-	PostCompactRehydrateEnabled bool   `json:"postCompactRehydrateEnabled"`
+	TitleTranslateEnabled        bool   `json:"titleTranslateEnabled"`
+	TitleTranslateEnabledAt      string `json:"titleTranslateEnabledAt,omitempty"` // RFC3339 timestamp; only conversations created after enabling are auto-translated
+	TitleTranslateLang           string `json:"titleTranslateLang,omitempty"`      // BCP-47 tag (e.g. "zh-Hans", "ja", "pt-BR"), empty = auto
+	TitleTranslateLangName       string `json:"titleTranslateLangName,omitempty"`  // English display name (e.g. "Simplified Chinese", "Portuguese")
+	ChapterTitleTranslateEnabled bool   `json:"chapterTitleTranslateEnabled"`
+	StepPlanTranslateEnabled     bool   `json:"stepPlanTranslateEnabled"`
+	FocusTranslateEnabled        bool   `json:"focusTranslateEnabled"`
+	StepDetailTranslateEnabled   bool   `json:"stepDetailTranslateEnabled"`
+	NextPromptEnabled            bool   `json:"nextPromptEnabled"`
+	PostCompactRehydrateEnabled  bool   `json:"postCompactRehydrateEnabled"`
 
 	EngineMode    string `json:"engineMode,omitempty"`    // "builtin" (default), "gemini", "openai", "anthropic"
 	CustomBaseURL string `json:"customBaseUrl,omitempty"` // Optional custom endpoint URL
@@ -46,14 +47,15 @@ type AIAssistPrefs struct {
 
 // AIAssistPrefsPatch supports partial updates from mobile/web settings clients.
 type AIAssistPrefsPatch struct {
-	TitleTranslateEnabled       *bool   `json:"titleTranslateEnabled,omitempty"`
-	TitleTranslateLang          *string `json:"titleTranslateLang,omitempty"`
-	TitleTranslateLangName      *string `json:"titleTranslateLangName,omitempty"`
-	StepPlanTranslateEnabled    *bool   `json:"stepPlanTranslateEnabled,omitempty"`
-	FocusTranslateEnabled       *bool   `json:"focusTranslateEnabled,omitempty"`
-	StepDetailTranslateEnabled  *bool   `json:"stepDetailTranslateEnabled,omitempty"`
-	NextPromptEnabled           *bool   `json:"nextPromptEnabled,omitempty"`
-	PostCompactRehydrateEnabled *bool   `json:"postCompactRehydrateEnabled,omitempty"`
+	TitleTranslateEnabled        *bool   `json:"titleTranslateEnabled,omitempty"`
+	TitleTranslateLang           *string `json:"titleTranslateLang,omitempty"`
+	TitleTranslateLangName       *string `json:"titleTranslateLangName,omitempty"`
+	ChapterTitleTranslateEnabled *bool   `json:"chapterTitleTranslateEnabled,omitempty"`
+	StepPlanTranslateEnabled     *bool   `json:"stepPlanTranslateEnabled,omitempty"`
+	FocusTranslateEnabled        *bool   `json:"focusTranslateEnabled,omitempty"`
+	StepDetailTranslateEnabled   *bool   `json:"stepDetailTranslateEnabled,omitempty"`
+	NextPromptEnabled            *bool   `json:"nextPromptEnabled,omitempty"`
+	PostCompactRehydrateEnabled  *bool   `json:"postCompactRehydrateEnabled,omitempty"`
 
 	EngineMode     *string `json:"engineMode,omitempty"`
 	CustomBaseURL  *string `json:"customBaseUrl,omitempty"`
@@ -214,16 +216,17 @@ func defaultAIAssistPrefs() AIAssistPrefs {
 		mode = ""
 	}
 	return AIAssistPrefs{
-		TitleTranslateEnabled:       titleEnabled,
-		TitleTranslateEnabledAt:     enabledAt,
-		StepPlanTranslateEnabled:    envBoolDefaultFalse("MGY_AI_STEP_PLAN_TRANSLATE"),
-		FocusTranslateEnabled:       envBoolDefaultFalse("MGY_AI_FOCUS_TRANSLATE"),
-		StepDetailTranslateEnabled:  envBoolDefaultFalse("MGY_AI_STEP_DETAIL_TRANSLATE"),
-		NextPromptEnabled:           envBoolDefaultFalse("MGY_AI_NEXT_PROMPT"),
-		PostCompactRehydrateEnabled: envBoolDefaultFalse("MGY_POST_COMPACT_REHYDRATE"),
-		EngineMode:                  mode,
-		CustomBaseURL:               strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_BASE_URL")),
-		CustomModel:                 strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_MODEL")),
+		TitleTranslateEnabled:        titleEnabled,
+		TitleTranslateEnabledAt:      enabledAt,
+		ChapterTitleTranslateEnabled: envBoolDefaultFalse("MGY_AI_CHAPTER_TITLE_TRANSLATE"),
+		StepPlanTranslateEnabled:     envBoolDefaultFalse("MGY_AI_STEP_PLAN_TRANSLATE"),
+		FocusTranslateEnabled:        envBoolDefaultFalse("MGY_AI_FOCUS_TRANSLATE"),
+		StepDetailTranslateEnabled:   envBoolDefaultFalse("MGY_AI_STEP_DETAIL_TRANSLATE"),
+		NextPromptEnabled:            envBoolDefaultFalse("MGY_AI_NEXT_PROMPT"),
+		PostCompactRehydrateEnabled:  envBoolDefaultFalse("MGY_POST_COMPACT_REHYDRATE"),
+		EngineMode:                   mode,
+		CustomBaseURL:                strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_BASE_URL")),
+		CustomModel:                  strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_MODEL")),
 	}
 }
 
@@ -357,6 +360,9 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, envSupp
 		if len(name) <= 64 {
 			dst.TitleTranslateLangName = name
 		}
+	}
+	if patch.ChapterTitleTranslateEnabled != nil {
+		dst.ChapterTitleTranslateEnabled = *patch.ChapterTitleTranslateEnabled
 	}
 	if patch.StepPlanTranslateEnabled != nil {
 		dst.StepPlanTranslateEnabled = *patch.StepPlanTranslateEnabled
@@ -625,9 +631,11 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		// Only wake background translation streams after connection test passes (or when test was not requested).
 		if prev.TitleTranslateLang != updated.TitleTranslateLang || (engineChanged && testPassed) {
 			p.clearTitleTranslateBackoff()
+			p.clearLiveTextTranslateBackoff()
 		}
 		if prev.StepPlanTranslateEnabled != updated.StepPlanTranslateEnabled ||
 			prev.FocusTranslateEnabled != updated.FocusTranslateEnabled ||
+			prev.ChapterTitleTranslateEnabled != updated.ChapterTitleTranslateEnabled ||
 			prev.TitleTranslateLang != updated.TitleTranslateLang ||
 			(engineChanged && testPassed) {
 			p.liveTextTranslator.BumpPrefsVersion()

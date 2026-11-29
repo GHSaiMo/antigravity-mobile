@@ -65,6 +65,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     public var titleTranslateEnabled: Bool
     public var titleTranslateLang: String?
     public var titleTranslateLangName: String?
+    public var chapterTitleTranslateEnabled: Bool
     public var stepPlanTranslateEnabled: Bool
     public var focusTranslateEnabled: Bool
     public var stepDetailTranslateEnabled: Bool
@@ -78,6 +79,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         titleTranslateEnabled: false,
         titleTranslateLang: nil,
         titleTranslateLangName: nil,
+        chapterTitleTranslateEnabled: false,
         stepPlanTranslateEnabled: false,
         focusTranslateEnabled: false,
         stepDetailTranslateEnabled: false,
@@ -92,6 +94,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         titleTranslateEnabled: Bool = false,
         titleTranslateLang: String? = nil,
         titleTranslateLangName: String? = nil,
+        chapterTitleTranslateEnabled: Bool = false,
         stepPlanTranslateEnabled: Bool = false,
         focusTranslateEnabled: Bool = false,
         stepDetailTranslateEnabled: Bool = false,
@@ -104,6 +107,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.titleTranslateEnabled = titleTranslateEnabled
         self.titleTranslateLang = titleTranslateLang
         self.titleTranslateLangName = titleTranslateLangName
+        self.chapterTitleTranslateEnabled = chapterTitleTranslateEnabled
         self.stepPlanTranslateEnabled = stepPlanTranslateEnabled
         self.focusTranslateEnabled = focusTranslateEnabled
         self.stepDetailTranslateEnabled = stepDetailTranslateEnabled
@@ -116,6 +120,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case titleTranslateEnabled, titleTranslateLang, titleTranslateLangName
+        case chapterTitleTranslateEnabled
         case stepPlanTranslateEnabled, focusTranslateEnabled, stepDetailTranslateEnabled
         case nextPromptEnabled, postCompactRehydrateEnabled
         case engineMode, customBaseUrl, customModel
@@ -126,6 +131,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.titleTranslateEnabled = try c.decodeIfPresent(Bool.self, forKey: .titleTranslateEnabled) ?? false
         self.titleTranslateLang = try c.decodeIfPresent(String.self, forKey: .titleTranslateLang)
         self.titleTranslateLangName = try c.decodeIfPresent(String.self, forKey: .titleTranslateLangName)
+        self.chapterTitleTranslateEnabled = try c.decodeIfPresent(Bool.self, forKey: .chapterTitleTranslateEnabled) ?? false
         self.stepPlanTranslateEnabled = try c.decodeIfPresent(Bool.self, forKey: .stepPlanTranslateEnabled) ?? false
         self.focusTranslateEnabled = try c.decodeIfPresent(Bool.self, forKey: .focusTranslateEnabled) ?? false
         self.stepDetailTranslateEnabled = try c.decodeIfPresent(Bool.self, forKey: .stepDetailTranslateEnabled) ?? false
@@ -134,6 +140,11 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.engineMode = try c.decodeIfPresent(String.self, forKey: .engineMode)
         self.customBaseUrl = try c.decodeIfPresent(String.self, forKey: .customBaseUrl)
         self.customModel = try c.decodeIfPresent(String.self, forKey: .customModel)
+    }
+
+    /// Unified "实时状态翻译" toggle combining live focus status + step plan checklist.
+    public var liveStatusTranslateEnabled: Bool {
+        focusTranslateEnabled || stepPlanTranslateEnabled
     }
 
     public var resolvedEngineMode: AIAssistEngineMode {
@@ -435,26 +446,26 @@ public final class AIAssistManager {
     public var summaryText: String {
         let showTrans = shouldShowSmartTranslation
         let titleOn = showTrans && prefs.titleTranslateEnabled
-        let stepOn = showTrans && prefs.stepPlanTranslateEnabled
-        let focusOn = showTrans && prefs.focusTranslateEnabled
+        let chapterOn = showTrans && prefs.chapterTitleTranslateEnabled
+        let liveStatusOn = showTrans && prefs.liveStatusTranslateEnabled
         let detailOn = showTrans && prefs.stepDetailTranslateEnabled
         let nextOn = prefs.nextPromptEnabled
         let rehydrateOn = prefs.postCompactRehydrateEnabled
-        let count = [titleOn, stepOn, focusOn, detailOn, nextOn, rehydrateOn].filter { $0 }.count
+        let count = [titleOn, chapterOn, liveStatusOn, detailOn, nextOn, rehydrateOn].filter { $0 }.count
         if count >= 2 {
             return String(localized: "已开启 \(count) 项")
         }
         if titleOn {
             return String(localized: "标题翻译")
         }
-        if stepOn {
-            return String(localized: "步骤翻译")
+        if chapterOn {
+            return String(localized: "导轨翻译")
         }
-        if focusOn {
+        if liveStatusOn {
             return String(localized: "状态翻译")
         }
         if detailOn {
-            return String(localized: "展开翻译")
+            return String(localized: "步骤翻译")
         }
         if nextOn {
             return String(localized: "提示词建议")
@@ -644,11 +655,30 @@ public final class AIAssistManager {
         await patchPrefs(optimistic: next, previous: prev, body: body)
     }
 
-    public func setStepPlanTranslateEnabled(_ enabled: Bool) async {
+    public func setChapterTitleTranslateEnabled(_ enabled: Bool) async {
         let prev = prefs
         let dev = deviceLanguage
-        var body: [String: Any] = ["stepPlanTranslateEnabled": enabled]
+        var body: [String: Any] = ["chapterTitleTranslateEnabled": enabled]
         var next = prefs
+        next.chapterTitleTranslateEnabled = enabled
+        if enabled && !dev.isEnglish {
+            body["titleTranslateLang"] = dev.bcp47Tag
+            body["titleTranslateLangName"] = dev.englishDisplayName
+            next.titleTranslateLang = dev.bcp47Tag
+            next.titleTranslateLangName = dev.englishDisplayName
+        }
+        await patchPrefs(optimistic: next, previous: prev, body: body)
+    }
+
+    public func setLiveStatusTranslateEnabled(_ enabled: Bool) async {
+        let prev = prefs
+        let dev = deviceLanguage
+        var body: [String: Any] = [
+            "focusTranslateEnabled": enabled,
+            "stepPlanTranslateEnabled": enabled,
+        ]
+        var next = prefs
+        next.focusTranslateEnabled = enabled
         next.stepPlanTranslateEnabled = enabled
         if enabled && !dev.isEnglish {
             body["titleTranslateLang"] = dev.bcp47Tag
@@ -659,19 +689,12 @@ public final class AIAssistManager {
         await patchPrefs(optimistic: next, previous: prev, body: body)
     }
 
+    public func setStepPlanTranslateEnabled(_ enabled: Bool) async {
+        await setLiveStatusTranslateEnabled(enabled)
+    }
+
     public func setFocusTranslateEnabled(_ enabled: Bool) async {
-        let prev = prefs
-        let dev = deviceLanguage
-        var body: [String: Any] = ["focusTranslateEnabled": enabled]
-        var next = prefs
-        next.focusTranslateEnabled = enabled
-        if enabled && !dev.isEnglish {
-            body["titleTranslateLang"] = dev.bcp47Tag
-            body["titleTranslateLangName"] = dev.englishDisplayName
-            next.titleTranslateLang = dev.bcp47Tag
-            next.titleTranslateLangName = dev.englishDisplayName
-        }
-        await patchPrefs(optimistic: next, previous: prev, body: body)
+        await setLiveStatusTranslateEnabled(enabled)
     }
 
     public func setStepDetailTranslateEnabled(_ enabled: Bool) async {

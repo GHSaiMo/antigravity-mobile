@@ -219,5 +219,8 @@ func (p *Proxy) HandleCascadeChapters(w http.ResponseWriter, r *http.Request) {
 		writeGitJSON(w, CascadeChaptersResponse{Chapters: []CascadeChapterTitle{}})
 		return
 	}
+	if resp != nil && len(resp.Chapters) > 0 {
+		resp.Chapters = p.TranslateChapterTitles(r.Context(), resp.Chapters, extractRequestLangHint(r))
+	}
 	writeGitJSON(w, resp)
 }

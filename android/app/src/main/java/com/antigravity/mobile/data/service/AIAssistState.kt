@@ -16,6 +16,7 @@ data class AIAssistPrefsPayload(
     val titleTranslateEnabled: Boolean = false,
     val titleTranslateLang: String = "",
     val titleTranslateLangName: String = "",
+    val chapterTitleTranslateEnabled: Boolean = false,
     val stepPlanTranslateEnabled: Boolean = false,
     val focusTranslateEnabled: Boolean = false,
     val stepDetailTranslateEnabled: Boolean = false,
@@ -24,7 +25,11 @@ data class AIAssistPrefsPayload(
     val engineMode: String = "",
     val customBaseUrl: String = "",
     val customModel: String = ""
-)
+) {
+    /** Unified "实时状态翻译" toggle combining live focus status + step plan checklist. */
+    val liveStatusTranslateEnabled: Boolean
+        get() = focusTranslateEnabled || stepPlanTranslateEnabled
+}
 
 @Serializable
 data class AIAssistEndpointPreset(

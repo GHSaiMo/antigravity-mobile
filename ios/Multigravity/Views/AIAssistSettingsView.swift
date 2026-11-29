@@ -46,94 +46,94 @@ struct AIAssistSettingsView: View {
         }
     }
 
-    private var stepPlanToggleLabel: String {
+    private var chapterToggleLabel: String {
         switch devLang.kind {
         case .simplifiedChinese:
-            return "步骤清单实时翻译"
+            return "导轨标题翻译"
         case .traditionalChinese:
-            return "步驟清單即時翻譯"
+            return "導軌標題翻譯"
         case .japanese:
-            return "ステップ一覧を自動翻訳"
+            return "アウトライン見出しの翻訳"
         default:
-            return "Translate Step Checklist"
+            return "Outline Chapter Translation"
         }
     }
 
-    private var stepPlanToggleSubtitle: String {
+    private var chapterToggleSubtitle: String {
         switch devLang.kind {
         case .simplifiedChinese:
-            return "将英文待办步骤翻译为简体中文（含灵动岛）"
+            return "打开对话大纲时将英文章节标题翻译为简体中文"
         case .traditionalChinese:
-            return "將英文待辦步驟翻譯為繁體中文（含動態島）"
+            return "開啟對話大綱時將英文章節標題翻譯為繁體中文"
         case .japanese:
-            return "英語のタスクリストを日本語に翻訳（Dynamic Island 含む）"
+            return "会話アウトラインを開いた時に英語の見出しを日本語に翻訳"
         default:
-            return "Translate English checklist steps into \(devLang.englishDisplayName) (incl. Live Activity)"
+            return "Translate English chapter titles into \(devLang.englishDisplayName) when opening the outline"
         }
     }
 
-    private var focusToggleLabel: String {
+    private var liveStatusToggleLabel: String {
         switch devLang.kind {
         case .simplifiedChinese:
-            return "实时状态行翻译"
+            return "实时状态翻译"
         case .traditionalChinese:
-            return "即時狀態行翻譯"
+            return "即時狀態翻譯"
         case .japanese:
-            return "リアルタイム状況を自動翻訳"
+            return "リアルタイム状況の翻訳"
         default:
-            return "Translate Live Status Line"
+            return "Live Status Translation"
         }
     }
 
-    private var focusToggleSubtitle: String {
+    private var liveStatusToggleSubtitle: String {
         switch devLang.kind {
         case .simplifiedChinese:
-            return "将执行中的英文状态摘要翻译为简体中文（含灵动岛）"
+            return "将执行中的英文状态摘要与步骤清单翻译为简体中文（含灵动岛）"
         case .traditionalChinese:
-            return "將執行中的英文狀態摘要翻譯為繁體中文（含動態島）"
+            return "將執行中的英文狀態摘要與步驟清單翻譯為繁體中文（含動態島）"
         case .japanese:
-            return "実行中の英語ステータスを日本語に翻訳（Dynamic Island 含む）"
+            return "実行中の英語ステータスとステップ一覧を日本語に翻訳（Dynamic Island 含む）"
         default:
-            return "Translate live working status into \(devLang.englishDisplayName) (incl. Live Activity)"
+            return "Translate live working status and step checklists into \(devLang.englishDisplayName) (incl. Live Activity)"
         }
     }
 
     private var stepDetailToggleLabel: String {
         switch devLang.kind {
         case .simplifiedChinese:
-            return "展开步骤与思考时按需翻译"
+            return "执行步骤翻译"
         case .traditionalChinese:
-            return "展開步驟與思考時按需翻譯"
+            return "執行步驟翻譯"
         case .japanese:
-            return "展開した思考・ステップをオンデマンド翻訳"
+            return "実行ステップの翻訳"
         default:
-            return "Translate Expanded Thoughts & Steps"
+            return "Execution Step Translation"
         }
     }
 
     private var stepDetailToggleSubtitle: String {
         switch devLang.kind {
         case .simplifiedChinese:
-            return "仅在您手动展开执行步骤或思考过程时才触发翻译，避免后台 Token 爆炸"
+            return "展开执行步骤与思考过程时将英文内容翻译为简体中文"
         case .traditionalChinese:
-            return "僅在您手動展開執行步驟或思考過程時才觸發翻譯，避免背景 Token 爆炸"
+            return "展開執行步驟與思考過程時將英文內容翻譯為繁體中文"
         case .japanese:
-            return "ステップや思考プロセスを手動で展開した時のみ翻訳を実行し、トークン浪費を防止"
+            return "実行ステップや思考プロセスを展開した時に英語内容を日本語に翻訳"
         default:
-            return "Only translates when you actively expand a step or thought block to prevent token waste"
+            return "Translate English details into \(devLang.englishDisplayName) when expanding steps and thoughts"
         }
     }
 
     private var translationSectionFooter: String {
         switch devLang.kind {
         case .simplifiedChinese:
-            return "标题翻译仅覆盖开启后的新会话，不改动已有会话；步骤与状态仅在客户端与灵动岛展示译文，不修改桌面端原始记录。"
+            return "会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端与灵动岛展示译文，不修改桌面端原始记录。"
         case .traditionalChinese:
-            return "標題翻譯僅覆蓋開啟後的新對話，不改動已有對話；步驟與狀態僅在用戶端與動態島顯示譯文，不修改桌面端原始記錄。"
+            return "對話標題翻譯僅覆蓋開啟後的新對話，不改動已有對話；其餘翻譯僅在用戶端與動態島顯示譯文，不修改桌面端原始記錄。"
         case .japanese:
-            return "タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。ステップ・状況は表示のみ翻訳され、元の記録は保持されます。"
+            return "会話タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。その他の翻訳は表示のみで、元の記録は保持されます。"
         default:
-            return "Title translation overwrites new conversations going forward without modifying existing ones. Step and status translations are display-only."
+            return "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only."
         }
     }
 
@@ -162,15 +162,15 @@ struct AIAssistSettingsView: View {
                     .disabled(settings.isDemoMode || !manager.isAvailable)
 
                     Toggle(isOn: Binding(
-                        get: { manager.prefs.stepPlanTranslateEnabled },
+                        get: { manager.prefs.chapterTitleTranslateEnabled },
                         set: { newVal in
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            Task { await manager.setStepPlanTranslateEnabled(newVal) }
+                            Task { await manager.setChapterTitleTranslateEnabled(newVal) }
                         }
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(stepPlanToggleLabel)
-                            Text(stepPlanToggleSubtitle)
+                            Text(chapterToggleLabel)
+                            Text(chapterToggleSubtitle)
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -178,15 +178,15 @@ struct AIAssistSettingsView: View {
                     .disabled(settings.isDemoMode || !manager.isAvailable)
 
                     Toggle(isOn: Binding(
-                        get: { manager.prefs.focusTranslateEnabled },
+                        get: { manager.prefs.liveStatusTranslateEnabled },
                         set: { newVal in
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            Task { await manager.setFocusTranslateEnabled(newVal) }
+                            Task { await manager.setLiveStatusTranslateEnabled(newVal) }
                         }
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(focusToggleLabel)
-                            Text(focusToggleSubtitle)
+                            Text(liveStatusToggleLabel)
+                            Text(liveStatusToggleSubtitle)
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }

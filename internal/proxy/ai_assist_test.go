@@ -35,7 +35,7 @@ func TestAIAssistPrefs_DefaultsAndPersistence(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("unmarshal GET prefs: %v", err)
 	}
-	if got.Prefs.TitleTranslateEnabled || got.Prefs.StepPlanTranslateEnabled || got.Prefs.FocusTranslateEnabled || got.Prefs.NextPromptEnabled {
+	if got.Prefs.TitleTranslateEnabled || got.Prefs.ChapterTitleTranslateEnabled || got.Prefs.StepPlanTranslateEnabled || got.Prefs.FocusTranslateEnabled || got.Prefs.NextPromptEnabled {
 		t.Fatalf("expected opt-in defaults false, got %+v", got.Prefs)
 	}
 	if got.ModelID == "" || got.ModelName == "" {
@@ -43,7 +43,7 @@ func TestAIAssistPrefs_DefaultsAndPersistence(t *testing.T) {
 	}
 
 	// POST partial patch (also verifies deprecated legacy nextPromptTapAction field is ignored cleanly)
-	patchBody := `{"titleTranslateEnabled":true,"titleTranslateLang":"pt-BR","titleTranslateLangName":"Portuguese","stepPlanTranslateEnabled":true,"focusTranslateEnabled":true,"nextPromptEnabled":true,"nextPromptTapAction":"send"}`
+	patchBody := `{"titleTranslateEnabled":true,"titleTranslateLang":"pt-BR","titleTranslateLangName":"Portuguese","chapterTitleTranslateEnabled":true,"stepPlanTranslateEnabled":true,"focusTranslateEnabled":true,"nextPromptEnabled":true,"nextPromptTapAction":"send"}`
 	req2 := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(patchBody))
 	rec2 := httptest.NewRecorder()
 	p.HandleAIAssistPrefs(rec2, req2)
@@ -54,7 +54,7 @@ func TestAIAssistPrefs_DefaultsAndPersistence(t *testing.T) {
 	// Reload from a fresh Proxy instance pointing at the same data dir
 	p2 := NewProxy(inspector.NewInspector(time.Second))
 	reloaded := p2.AIAssistPrefs()
-	if !reloaded.TitleTranslateEnabled || !reloaded.StepPlanTranslateEnabled || !reloaded.FocusTranslateEnabled || !reloaded.NextPromptEnabled {
+	if !reloaded.TitleTranslateEnabled || !reloaded.ChapterTitleTranslateEnabled || !reloaded.StepPlanTranslateEnabled || !reloaded.FocusTranslateEnabled || !reloaded.NextPromptEnabled {
 		t.Fatalf("expected persisted enabled flags, got %+v", reloaded)
 	}
 	if reloaded.TitleTranslateEnabledAt == "" {

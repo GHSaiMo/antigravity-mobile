@@ -784,6 +784,7 @@ function initApp() {
       titleTranslateEnabled: false,
       titleTranslateLang: "",
       titleTranslateLangName: "",
+      chapterTitleTranslateEnabled: false,
       stepPlanTranslateEnabled: false,
       focusTranslateEnabled: false,
       stepDetailTranslateEnabled: false,
@@ -1453,23 +1454,23 @@ function initApp() {
     const summaryEl = document.getElementById("settings-ai-assist-summary");
     if (summaryEl) {
       const titleOn = showSmartTranslation && Boolean(p.titleTranslateEnabled);
-      const stepOn = showSmartTranslation && Boolean(p.stepPlanTranslateEnabled);
-      const focusOn = showSmartTranslation && Boolean(p.focusTranslateEnabled);
+      const chapterOn = showSmartTranslation && Boolean(p.chapterTitleTranslateEnabled);
+      const liveStatusOn = showSmartTranslation && Boolean(p.focusTranslateEnabled || p.stepPlanTranslateEnabled);
       const detailOn = showSmartTranslation && Boolean(p.stepDetailTranslateEnabled);
       const nextOn = Boolean(p.nextPromptEnabled);
       const rehydrateOn = Boolean(p.postCompactRehydrateEnabled);
-      const count = [titleOn, stepOn, focusOn, detailOn, nextOn, rehydrateOn].filter(Boolean).length;
+      const count = [titleOn, chapterOn, liveStatusOn, detailOn, nextOn, rehydrateOn].filter(Boolean).length;
       let label = p4("已关闭", "已關閉", "Off", "オフ");
       if (count >= 2) {
         label = p4(`已开启 ${count} 项`, `已開啟 ${count} 項`, `${count} Enabled`, `${count} 件有効`);
       } else if (titleOn) {
         label = p4("标题翻译", "標題翻譯", "Title Translation", "タイトル翻訳");
-      } else if (stepOn) {
-        label = p4("步骤翻译", "步驟翻譯", "Step Translation", "ステップ翻訳");
-      } else if (focusOn) {
+      } else if (chapterOn) {
+        label = p4("导轨翻译", "導軌翻譯", "Outline Translation", "アウトライン翻訳");
+      } else if (liveStatusOn) {
         label = p4("状态翻译", "狀態翻譯", "Status Translation", "ステータス翻訳");
       } else if (detailOn) {
-        label = p4("展开翻译", "展開翻譯", "On-Expand Translate", "展開時翻訳");
+        label = p4("步骤翻译", "步驟翻譯", "Step Translation", "ステップ翻訳");
       } else if (nextOn) {
         label = p4("提示词建议", "提示詞建議", "Prompt Suggestions", "プロンプト提案");
       } else if (rehydrateOn) {
@@ -1488,10 +1489,10 @@ function initApp() {
       const hdr = document.getElementById("ai-assist-translation-header");
       const titleLbl = document.getElementById("settings-ai-title-label");
       const titleDesc = document.getElementById("settings-ai-title-desc");
-      const stepLbl = document.getElementById("settings-ai-step-plan-label");
-      const stepDesc = document.getElementById("settings-ai-step-plan-desc");
-      const focusLbl = document.getElementById("settings-ai-focus-label");
-      const focusDesc = document.getElementById("settings-ai-focus-desc");
+      const chapterLbl = document.getElementById("settings-ai-chapter-title-label");
+      const chapterDesc = document.getElementById("settings-ai-chapter-title-desc");
+      const liveStatusLbl = document.getElementById("settings-ai-live-status-label");
+      const liveStatusDesc = document.getElementById("settings-ai-live-status-desc");
       const detailLbl = document.getElementById("settings-ai-step-detail-label");
       const detailDesc = document.getElementById("settings-ai-step-detail-desc");
       const footer = document.getElementById("settings-ai-translation-footer");
@@ -1500,47 +1501,47 @@ function initApp() {
         if (hdr) hdr.textContent = "智慧翻譯";
         if (titleLbl) titleLbl.textContent = "對話標題翻譯";
         if (titleDesc) titleDesc.textContent = "新對話產生英文標題後自動翻譯為繁體中文並覆蓋";
-        if (stepLbl) stepLbl.textContent = "步驟清單即時翻譯";
-        if (stepDesc) stepDesc.textContent = "將英文待辦步驟翻譯為繁體中文（含動態島）";
-        if (focusLbl) focusLbl.textContent = "即時狀態列翻譯";
-        if (focusDesc) focusDesc.textContent = "將執行中的英文狀態摘要翻譯為繁體中文（含動態島）";
-        if (detailLbl) detailLbl.textContent = "展開步驟與思考時按需翻譯";
-        if (detailDesc) detailDesc.textContent = "僅在您手動展開執行步驟或思考過程時才觸發翻譯，避免背景 Token 爆炸";
-        if (footer) footer.textContent = "標題翻譯僅覆蓋開啟後的新對話，不更動既有對話；步驟與狀態僅在用戶端與動態島顯示譯文，不修改電腦端原始紀錄。";
+        if (chapterLbl) chapterLbl.textContent = "導軌標題翻譯";
+        if (chapterDesc) chapterDesc.textContent = "開啟對話大綱時將英文章節標題翻譯為繁體中文";
+        if (liveStatusLbl) liveStatusLbl.textContent = "即時狀態翻譯";
+        if (liveStatusDesc) liveStatusDesc.textContent = "將執行中的英文狀態摘要與步驟清單翻譯為繁體中文（含動態島）";
+        if (detailLbl) detailLbl.textContent = "執行步驟翻譯";
+        if (detailDesc) detailDesc.textContent = "展開執行步驟與思考過程時將英文內容翻譯為繁體中文";
+        if (footer) footer.textContent = "對話標題翻譯僅覆蓋開啟後的新對話，不更動既有對話；其餘翻譯僅在用戶端與動態島顯示譯文，不修改電腦端原始紀錄。";
       } else if (dev.kind === "zh-Hans") {
         if (hdr) hdr.textContent = "智能翻译";
         if (titleLbl) titleLbl.textContent = "会话标题翻译";
         if (titleDesc) titleDesc.textContent = "新会话生成英文标题后自动翻译为简体中文并覆盖";
-        if (stepLbl) stepLbl.textContent = "步骤清单实时翻译";
-        if (stepDesc) stepDesc.textContent = "将英文待办步骤翻译为简体中文（含灵动岛）";
-        if (focusLbl) focusLbl.textContent = "实时状态行翻译";
-        if (focusDesc) focusDesc.textContent = "将执行中的英文状态摘要翻译为简体中文（含灵动岛）";
-        if (detailLbl) detailLbl.textContent = "展开步骤与思考时按需翻译";
-        if (detailDesc) detailDesc.textContent = "仅在您手动展开执行步骤或思考过程时才触发翻译，避免后台 Token 爆炸";
-        if (footer) footer.textContent = "标题翻译仅覆盖开启后的新会话，不改动已有会话；步骤与状态仅在客户端与灵动岛展示译文，不修改桌面端原始记录。";
+        if (chapterLbl) chapterLbl.textContent = "导轨标题翻译";
+        if (chapterDesc) chapterDesc.textContent = "打开对话大纲时将英文章节标题翻译为简体中文";
+        if (liveStatusLbl) liveStatusLbl.textContent = "实时状态翻译";
+        if (liveStatusDesc) liveStatusDesc.textContent = "将执行中的英文状态摘要与步骤清单翻译为简体中文（含灵动岛）";
+        if (detailLbl) detailLbl.textContent = "执行步骤翻译";
+        if (detailDesc) detailDesc.textContent = "展开执行步骤与思考过程时将英文内容翻译为简体中文";
+        if (footer) footer.textContent = "会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端与灵动岛展示译文，不修改桌面端原始记录。";
       } else if (dev.kind === "ja") {
         if (hdr) hdr.textContent = "スマート翻訳";
         if (titleLbl) titleLbl.textContent = "会話タイトルの翻訳";
         if (titleDesc) titleDesc.textContent = "新しい会話の英語タイトルを日本語に自動翻訳して上書き";
-        if (stepLbl) stepLbl.textContent = "ステップ一覧を自動翻訳";
-        if (stepDesc) stepDesc.textContent = "英語のタスクリストを日本語に翻訳（Dynamic Island 含む）";
-        if (focusLbl) focusLbl.textContent = "リアルタイム状況を自動翻訳";
-        if (focusDesc) focusDesc.textContent = "実行中の英語ステータスを日本語に翻訳（Dynamic Island 含む）";
-        if (detailLbl) detailLbl.textContent = "展開した思考・ステップをオンデマンド翻訳";
-        if (detailDesc) detailDesc.textContent = "ステップや思考プロセスを手動で展開した時のみ翻訳を実行し、トークン浪費を防止";
-        if (footer) footer.textContent = "タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。ステップ・状況は表示のみ翻訳され、元の記録は保持されます。";
+        if (chapterLbl) chapterLbl.textContent = "アウトライン見出しの翻訳";
+        if (chapterDesc) chapterDesc.textContent = "会話アウトラインを開いた時に英語の見出しを日本語に翻訳";
+        if (liveStatusLbl) liveStatusLbl.textContent = "リアルタイム状況の翻訳";
+        if (liveStatusDesc) liveStatusDesc.textContent = "実行中の英語ステータスとステップ一覧を日本語に翻訳（Dynamic Island 含む）";
+        if (detailLbl) detailLbl.textContent = "実行ステップの翻訳";
+        if (detailDesc) detailDesc.textContent = "実行ステップや思考プロセスを展開した時に英語内容を日本語に翻訳";
+        if (footer) footer.textContent = "会話タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。その他の翻訳は表示のみで、元の記録は保持されます。";
       } else {
         const targetName = dev.englishName;
         if (hdr) hdr.textContent = "Smart Translation";
         if (titleLbl) titleLbl.textContent = "Conversation Title Translation";
         if (titleDesc) titleDesc.textContent = `Auto-translate new English titles into ${targetName}`;
-        if (stepLbl) stepLbl.textContent = "Translate Step Checklist";
-        if (stepDesc) stepDesc.textContent = `Translate English checklist steps into ${targetName} (incl. Live Activity)`;
-        if (focusLbl) focusLbl.textContent = "Translate Live Status Line";
-        if (focusDesc) focusDesc.textContent = `Translate live working status into ${targetName} (incl. Live Activity)`;
-        if (detailLbl) detailLbl.textContent = "Translate Expanded Thoughts & Steps";
-        if (detailDesc) detailDesc.textContent = "Only translates when you actively expand a step or thought block to prevent token waste";
-        if (footer) footer.textContent = "Title translation overwrites new conversations going forward without modifying existing ones. Step and status translations are display-only.";
+        if (chapterLbl) chapterLbl.textContent = "Outline Chapter Translation";
+        if (chapterDesc) chapterDesc.textContent = `Translate English chapter titles into ${targetName} when opening the outline`;
+        if (liveStatusLbl) liveStatusLbl.textContent = "Live Status Translation";
+        if (liveStatusDesc) liveStatusDesc.textContent = `Translate live working status and step checklists into ${targetName} (incl. Live Activity)`;
+        if (detailLbl) detailLbl.textContent = "Execution Step Translation";
+        if (detailDesc) detailDesc.textContent = `Translate English details into ${targetName} when expanding steps and thoughts`;
+        if (footer) footer.textContent = "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only.";
       }
     }
 
@@ -1549,15 +1550,15 @@ function initApp() {
       chkTitle.checked = Boolean(p.titleTranslateEnabled);
       chkTitle.disabled = !aiAssistState.available;
     }
-    const chkStepPlan = document.getElementById("settings-ai-step-plan-translate");
-    if (chkStepPlan) {
-      chkStepPlan.checked = Boolean(p.stepPlanTranslateEnabled);
-      chkStepPlan.disabled = !aiAssistState.available;
+    const chkChapterTitle = document.getElementById("settings-ai-chapter-title-translate");
+    if (chkChapterTitle) {
+      chkChapterTitle.checked = Boolean(p.chapterTitleTranslateEnabled);
+      chkChapterTitle.disabled = !aiAssistState.available;
     }
-    const chkFocus = document.getElementById("settings-ai-focus-translate");
-    if (chkFocus) {
-      chkFocus.checked = Boolean(p.focusTranslateEnabled);
-      chkFocus.disabled = !aiAssistState.available;
+    const chkLiveStatus = document.getElementById("settings-ai-live-status-translate");
+    if (chkLiveStatus) {
+      chkLiveStatus.checked = Boolean(p.focusTranslateEnabled || p.stepPlanTranslateEnabled);
+      chkLiveStatus.disabled = !aiAssistState.available;
     }
     const chkStepDetail = document.getElementById("settings-ai-step-detail-translate");
     if (chkStepDetail) {
@@ -2205,20 +2206,20 @@ function initApp() {
     }
     window.AIAssist.patch(patch);
   });
-  document.getElementById("settings-ai-step-plan-translate")?.addEventListener("change", (e) => {
+  document.getElementById("settings-ai-chapter-title-translate")?.addEventListener("change", (e) => {
     const enabled = Boolean(e.target.checked);
     const dev = resolveWebTitleTargetLanguage();
-    const patch = { stepPlanTranslateEnabled: enabled };
+    const patch = { chapterTitleTranslateEnabled: enabled };
     if (enabled && !dev.isEnglish) {
       patch.titleTranslateLang = dev.bcp47;
       patch.titleTranslateLangName = dev.englishName;
     }
     window.AIAssist.patch(patch);
   });
-  document.getElementById("settings-ai-focus-translate")?.addEventListener("change", (e) => {
+  document.getElementById("settings-ai-live-status-translate")?.addEventListener("change", (e) => {
     const enabled = Boolean(e.target.checked);
     const dev = resolveWebTitleTargetLanguage();
-    const patch = { focusTranslateEnabled: enabled };
+    const patch = { focusTranslateEnabled: enabled, stepPlanTranslateEnabled: enabled };
     if (enabled && !dev.isEnglish) {
       patch.titleTranslateLang = dev.bcp47;
       patch.titleTranslateLangName = dev.englishName;

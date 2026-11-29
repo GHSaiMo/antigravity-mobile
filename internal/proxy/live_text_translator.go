@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -21,22 +22,27 @@ import (
 )
 
 const (
-	liveTextCacheMaxEntries       = 1000
-	liveTextFailBackoff           = 5 * time.Minute
-	liveTextBatchTimeout          = 15 * time.Second
-	liveTextSingleTimeout         = 12 * time.Second
-	liveTextLiveActivityWaitCap   = 1500 * time.Millisecond
-	liveTextDiskFlushDebounce     = 2 * time.Second
-	liveTextMaxStepBatchItems     = 24
-	liveTextMaxStepOutputRunes    = 160
-	liveTextMaxFocusOutputRunes   = 200
-	liveTextMaxInputRunes         = 240
-	liveTextRecentPlansToSchedule = 2
+	liveTextCacheMaxEntries         = 1000
+	liveTextFailBackoff             = 5 * time.Minute
+	liveTextBatchTimeout            = 15 * time.Second
+	liveTextSingleTimeout           = 12 * time.Second
+	liveTextChapterTranslateTimeout = 6 * time.Second
+	liveTextChapterFallbackTimeout  = 4 * time.Second
+	liveTextLiveActivityWaitCap     = 1500 * time.Millisecond
+	liveTextDiskFlushDebounce       = 2 * time.Second
+	liveTextMaxStepBatchItems       = 24
+	liveTextMaxChapterBatchItems    = 32
+	liveTextMaxStepOutputRunes      = 160
+	liveTextMaxFocusOutputRunes     = 200
+	liveTextMaxChapterOutputRunes   = 160
+	liveTextMaxInputRunes           = 240
+	liveTextRecentPlansToSchedule   = 2
 )
 
 const (
-	liveTextKindStep  = "step"
-	liveTextKindFocus = "focus"
+	liveTextKindStep    = "step"
+	liveTextKindFocus   = "focus"
+	liveTextKindChapter = "chapter"
 )
 
 type liveTextCacheEntry struct {
@@ -168,6 +174,16 @@ func (lt *liveTextTranslatorState) putLocked(cacheKey, translated string) {
 func (lt *liveTextTranslatorState) BumpPrefsVersion() {
 	lt.mu.Lock()
 	lt.prefsVersion++
+	lt.mu.Unlock()
+}
+
+func (p *Proxy) clearLiveTextTranslateBackoff() {
+	if p == nil {
+		return
+	}
+	lt := &p.liveTextTranslator
+	lt.mu.Lock()
+	lt.failBackoff = make(map[string]time.Time)
 	lt.mu.Unlock()
 }
 
@@ -936,4 +952,240 @@ func (p *Proxy) EnsureLiveTextTranslatedForLiveActivity(ctx context.Context, det
 			details.ActivePlan = updatedPlan
 		}
 	}
+}
+
+func buildChapterTitleBatchTranslatePrompt(items []string, targetLang, targetLangName string) string {
+	type promptItem struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	}
+	arr := make([]promptItem, len(items))
+	for i, text := range items {
+		arr[i] = promptItem{
+			ID:   strconv.Itoa(i + 1),
+			Text: redactSensitiveForAI(text),
+		}
+	}
+	rawJSON, _ := json.Marshal(arr)
+	return fmt.Sprintf(`You are a precise UI translator. Translate EVERY conversation outline chapter title in the Input JSON into concise, natural %s (%s) for a mobile outline navigator.
+Rules:
+- You MUST translate all non-%s words into %s. Do NOT leave English titles untranslated.
+- Keep only specific proper nouns, code identifiers, filenames, model names, product/project names, acronyms, and technical terms as-is (e.g. Antigravity, Multigravity, iOS, Android, Web, API, RPC, Git, Xcode, Docker, mgy).
+- Only return a title unchanged if it is ALREADY written in %s.
+- Keep each translated title concise and clean (no numbering, no quotes, no trailing period).
+- Return ONLY a valid JSON object mapping each id string to its translated title. No markdown code fences, no commentary.
+
+Input JSON:
+%s`, targetLangName, targetLang, targetLangName, targetLangName, targetLangName, string(rawJSON))
+}
+
+// TranslateChapterTitles translates AI-generated conversation outline chapter titles on demand
+// when ChapterTitleTranslateEnabled is enabled and the resolved client language is non-English.
+// Results are persisted in live_text_translations.json (kind="chapter") so subsequent opens
+// return immediately with zero model calls. Any timeout or model error degrades seamlessly to
+// the original chapter title without mutating desktop Antigravity state.
+func (p *Proxy) TranslateChapterTitles(ctx context.Context, chapters []CascadeChapterTitle, fallbackLang string) []CascadeChapterTitle {
+	if p == nil || len(chapters) == 0 {
+		return chapters
+	}
+	prefs := p.AIAssistPrefs()
+	if !prefs.ChapterTitleTranslateEnabled || !p.IsAIAssistAvailable() {
+		return chapters
+	}
+	targetLang, targetLangName, ok := resolveLiveTranslateTargetLang(prefs, fallbackLang)
+	if !ok {
+		return chapters
+	}
+
+	out := make([]CascadeChapterTitle, len(chapters))
+	copy(out, chapters)
+
+	type pendingChapterSlot struct {
+		key     string
+		orig    string
+		indices []int
+	}
+	type waitChapterItem struct {
+		chapIdx int
+		key     string
+	}
+
+	var pending []pendingChapterSlot
+	pendingByKey := make(map[string]int)
+	var waitChs []chan struct{}
+	var waitItems []waitChapterItem
+	batchDone := make(chan struct{})
+
+	now := time.Now()
+	lt := &p.liveTextTranslator
+	lt.mu.Lock()
+	lt.ensureLoadedLocked()
+	for i := range out {
+		orig := strings.TrimSpace(out[i].Title)
+		if !liveTextNeedsTranslation(orig, targetLang) {
+			continue
+		}
+		key := makeLiveTextCacheKey(liveTextKindChapter, targetLang, orig)
+		if entry, cached := lt.cache[key]; cached && strings.TrimSpace(entry.Translated) != "" {
+			out[i].Title = entry.Translated
+			continue
+		}
+		if retryAt, backedOff := lt.failBackoff[key]; backedOff && now.Before(retryAt) {
+			continue
+		}
+		if existingPos, exists := pendingByKey[key]; exists {
+			pending[existingPos].indices = append(pending[existingPos].indices, i)
+			continue
+		}
+		if ch, busy := lt.inFlight[key]; busy {
+			waitChs = append(waitChs, ch)
+			waitItems = append(waitItems, waitChapterItem{chapIdx: i, key: key})
+			continue
+		}
+		if len(pending) >= liveTextMaxChapterBatchItems {
+			continue
+		}
+		lt.inFlight[key] = batchDone
+		pendingByKey[key] = len(pending)
+		pending = append(pending, pendingChapterSlot{
+			key:     key,
+			orig:    orig,
+			indices: []int{i},
+		})
+	}
+	lt.mu.Unlock()
+
+	if len(pending) > 0 {
+		func() {
+			defer func() {
+				lt.mu.Lock()
+				for _, slot := range pending {
+					if lt.inFlight[slot.key] == batchDone {
+						delete(lt.inFlight, slot.key)
+					}
+				}
+				lt.mu.Unlock()
+				close(batchDone)
+			}()
+
+			texts := make([]string, len(pending))
+			for i, slot := range pending {
+				texts[i] = slot.orig
+			}
+
+			primaryCtx, primaryCancel := context.WithTimeout(ctx, liveTextChapterTranslateTimeout)
+			rawResp, usedModel, primaryErr := p.CallLSModelResponse(primaryCtx, buildChapterTitleBatchTranslatePrompt(texts, targetLang, targetLangName), nil)
+			primaryCancel()
+
+			// Never poison failBackoff when caller canceled/disconnected.
+			if ctx.Err() != nil || errors.Is(primaryErr, context.Canceled) {
+				return
+			}
+
+			accepted := make(map[int]string, len(pending))
+			extractBatch := func(resp string, indices []int) {
+				parsed, parseErr := parseBatchTitleJSON(resp)
+				if parseErr != nil {
+					trimmedRaw := strings.TrimSpace(resp)
+					if len(indices) == 1 && !strings.HasPrefix(trimmedRaw, "{") && !strings.HasPrefix(trimmedRaw, "[") {
+						idx := indices[0]
+						if cleaned := cleanLiveTranslatedOutput(resp, liveTextMaxChapterOutputRunes); isTranslationAcceptable(pending[idx].orig, cleaned, targetLang) {
+							accepted[idx] = cleaned
+						}
+					}
+					return
+				}
+				for pos, idx := range indices {
+					val, ok := parsed[strconv.Itoa(pos+1)]
+					if !ok {
+						continue
+					}
+					if cleaned := cleanLiveTranslatedOutput(val, liveTextMaxChapterOutputRunes); isTranslationAcceptable(pending[idx].orig, cleaned, targetLang) {
+						accepted[idx] = cleaned
+					}
+				}
+			}
+
+			if primaryErr == nil {
+				allIdx := make([]int, len(pending))
+				for i := range pending {
+					allIdx[i] = i
+				}
+				extractBatch(rawResp, allIdx)
+			} else {
+				slog.Debug("[LiveTextTranslate] chapter batch failed", "count", len(pending), "err", primaryErr)
+			}
+
+			if len(accepted) < len(pending) && ctx.Err() == nil {
+				var missingIdx []int
+				var missingTexts []string
+				for i, slot := range pending {
+					if _, ok := accepted[i]; !ok {
+						missingIdx = append(missingIdx, i)
+						missingTexts = append(missingTexts, slot.orig)
+					}
+				}
+				if fbModel := p.ResolveAIAssistFallbackModel(ctx, usedModel.Enum); fbModel != nil {
+					fbCtx, fbCancel := context.WithTimeout(ctx, liveTextChapterFallbackTimeout)
+					fbResp, _, fbErr := p.CallLSModelResponse(fbCtx, buildChapterTitleBatchTranslatePrompt(missingTexts, targetLang, targetLangName), fbModel)
+					fbCancel()
+
+					if ctx.Err() != nil || errors.Is(fbErr, context.Canceled) {
+						if len(accepted) > 0 {
+							lt.mu.Lock()
+							for idx, tr := range accepted {
+								slot := pending[idx]
+								lt.putLocked(slot.key, tr)
+								for _, chapIdx := range slot.indices {
+									out[chapIdx].Title = tr
+								}
+							}
+							lt.mu.Unlock()
+						}
+						return
+					}
+					if fbErr == nil {
+						extractBatch(fbResp, missingIdx)
+					}
+				}
+			}
+
+			lt.mu.Lock()
+			backoffUntil := time.Now().Add(liveTextFailBackoff)
+			for i, slot := range pending {
+				if cleaned, ok := accepted[i]; ok && cleaned != "" {
+					lt.putLocked(slot.key, cleaned)
+					for _, chapIdx := range slot.indices {
+						out[chapIdx].Title = cleaned
+					}
+				} else {
+					lt.failBackoff[slot.key] = backoffUntil
+				}
+			}
+			lt.mu.Unlock()
+		}()
+	}
+
+	if len(waitChs) > 0 {
+		waitCtx, waitCancel := context.WithTimeout(ctx, liveTextChapterTranslateTimeout)
+	waitLoop:
+		for _, ch := range waitChs {
+			select {
+			case <-ch:
+			case <-waitCtx.Done():
+				break waitLoop
+			}
+		}
+		waitCancel()
+
+		lt.mu.Lock()
+		for _, wi := range waitItems {
+			if entry, cached := lt.cache[wi.key]; cached && strings.TrimSpace(entry.Translated) != "" {
+				out[wi.chapIdx].Title = entry.Translated
+			}
+		}
+		lt.mu.Unlock()
+	}
+
+	return out
 }
