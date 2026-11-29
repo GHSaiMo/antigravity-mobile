@@ -1160,8 +1160,9 @@
     openConvContextMenu(id, title) {
       if (!id) return;
       const item = typeof currentTrajectories === "object" ? currentTrajectories[id] : null;
-      const isPinned = Boolean(item?.annotations?.pinned);
-      const isArchived = Boolean(item?.annotations?.archived);
+      const isSideQuestion = Boolean(item?.isSideQuestion);
+      const isPinned = !isSideQuestion && Boolean(item?.annotations?.pinned);
+      const isArchived = !isSideQuestion && Boolean(item?.annotations?.archived);
 
       let overlay = document.getElementById("p4-conv-menu-overlay");
       if (!overlay) {
@@ -1170,16 +1171,19 @@
         overlay.className = "ios-actionsheet-overlay hidden";
         document.body.appendChild(overlay);
       }
+      const primaryActionButtons = isSideQuestion
+        ? ""
+        : `
+            <button type="button" class="ios-actionsheet-btn" id="p4-cm-rename">${_esc(_t("重命名会话"))}</button>
+            <button type="button" class="ios-actionsheet-btn" id="p4-cm-pin">${_esc(isPinned ? _t("取消置顶") : _t("置顶会话"))}</button>
+            <button type="button" class="ios-actionsheet-btn" id="p4-cm-archive">${_esc(isArchived ? _t("取消归档") : _t("归档会话"))}</button>`;
       overlay.innerHTML = `
         <div class="ios-actionsheet-backdrop" id="p4-conv-menu-backdrop"></div>
         <div class="ios-actionsheet-container">
           <div class="ios-actionsheet-group">
             <div class="ios-actionsheet-header">
               <span class="actionsheet-title">${_esc(title || _t("会话操作"))}</span>
-            </div>
-            <button type="button" class="ios-actionsheet-btn" id="p4-cm-rename">${_esc(_t("重命名会话"))}</button>
-            <button type="button" class="ios-actionsheet-btn" id="p4-cm-pin">${_esc(isPinned ? _t("取消置顶") : _t("置顶会话"))}</button>
-            <button type="button" class="ios-actionsheet-btn" id="p4-cm-archive">${_esc(isArchived ? _t("取消归档") : _t("归档会话"))}</button>
+            </div>${primaryActionButtons}
             <button type="button" class="ios-actionsheet-btn destructive" id="p4-cm-delete">${_esc(_t("删除会话"))}</button>
           </div>
           <div class="ios-actionsheet-group">
@@ -1209,7 +1213,7 @@
     },
 
     async togglePinConversation(id, pinned) {
-      if (!id) return;
+      if (!id || currentTrajectories?.[id]?.isSideQuestion) return;
       const prev = currentTrajectories?.[id]?.annotations?.pinned;
       if (currentTrajectories && currentTrajectories[id]) {
         if (!currentTrajectories[id].annotations) currentTrajectories[id].annotations = {};

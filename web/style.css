@@ -10800,6 +10800,10 @@ dialog::backdrop {
   padding: 10px 12px;
 }
 
+.conv-card-wrapper.is-side-question:not(.is-branch-embedded) .conv-card-actions {
+  width: 68px;
+}
+
 .conv-card-wrapper.is-branch-embedded {
   border-radius: 10px;
   content-visibility: visible;
@@ -10807,17 +10811,15 @@ dialog::backdrop {
 }
 
 .conv-card-wrapper.is-branch-embedded .conv-card-actions {
-  width: 96px;
-  gap: 8px;
+  width: 52px;
+  gap: 0;
   border-radius: 10px;
 }
 
-.conv-card-wrapper.is-branch-embedded .conv-card-archive-btn,
 .conv-card-wrapper.is-branch-embedded .conv-card-delete-btn {
   width: 30px;
   height: 30px;
 }
-.conv-card-wrapper.is-branch-embedded .conv-card-archive-btn svg,
 .conv-card-wrapper.is-branch-embedded .conv-card-delete-btn svg {
   width: 14px;
   height: 14px;

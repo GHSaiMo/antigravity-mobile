@@ -1038,6 +1038,8 @@ class ConversationListViewModel(
     }
 
     fun togglePinConversation(cascadeId: String) {
+        val current = rawConversations.find { it.id == cascadeId }
+        if (current?.isSideQuestion == true) return
         val willPin = prefs.togglePin(cascadeId)
         rawConversations = rawConversations.map { item ->
             if (item.id == cascadeId) item.copy(isPinned = willPin) else item
@@ -1078,7 +1080,7 @@ class ConversationListViewModel(
 
     fun toggleArchiveConversation(cascadeId: String) {
         val current = rawConversations.find { it.id == cascadeId } ?: return
-        if (current.isDraft) return
+        if (current.isDraft || current.isSideQuestion) return
         val willArchive = !current.isArchived
         rawConversations = rawConversations.map { item ->
             if (item.id == cascadeId) item.copy(isArchived = willArchive, isUnread = if (willArchive) false else item.isUnread) else item
@@ -1108,6 +1110,7 @@ class ConversationListViewModel(
         if (trimmed.isBlank()) return
 
         val originalItem = rawConversations.find { it.id == cascadeId }
+        if (originalItem?.isDraft == true || originalItem?.isSideQuestion == true) return
         val originalTitle = originalItem?.title ?: ""
         if (trimmed == originalTitle) return
 

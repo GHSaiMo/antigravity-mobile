@@ -530,7 +530,9 @@ class ApiClient(
                     if (summary.isSubagent) return@mapNotNull null
                     val localViewTime = prefs.getLastViewTime(id)
                     val serverPinned = summary.annotations?.pinned
-                    val isPinned = if (serverPinned != null) {
+                    val isPinned = if (summary.isSideQuestion == true) {
+                        false
+                    } else if (serverPinned != null) {
                         if (serverPinned != localPinnedIds.contains(id)) {
                             prefs.setPinned(id, serverPinned)
                         }

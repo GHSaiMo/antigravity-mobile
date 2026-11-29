@@ -1238,6 +1238,7 @@ public final class ConversationListViewModel {
     
     @MainActor
     public func togglePin(item: ConversationItem) {
+        guard !item.isSideQuestion else { return }
         let newPinned = cacheManager.togglePin(cascadeId: item.id)
         if let idx = conversations.firstIndex(where: { $0.id == item.id }) {
             var updated = conversations
@@ -1276,7 +1277,7 @@ public final class ConversationListViewModel {
 
     @MainActor
     public func toggleArchive(item: ConversationItem) {
-        guard !item.isDraft else { return }
+        guard !item.isDraft && !item.isSideQuestion else { return }
         let willArchive = !item.isArchived
         if willArchive {
             ActivityManager.shared.endActivity(for: item.id, finalStatus: "COMPLETED", dismissalPolicy: .immediate)
@@ -1408,7 +1409,7 @@ public final class ConversationListViewModel {
     
     @MainActor
     public func renameConversation(item: ConversationItem, newTitle: String) async {
-        guard !item.isDraft else { return }
+        guard !item.isDraft && !item.isSideQuestion else { return }
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         guard trimmed != item.title else { return }

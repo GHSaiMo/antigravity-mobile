@@ -770,7 +770,7 @@ function applyConversationReorderBuffer(sortedItems, forceReorder = false) {
     if (item) preserved.push(item);
   }
   const added = sortedItems.filter((item) => !prevIdSet.has(item.id));
-  const isPinned = (item) => Boolean(item.annotations?.pinned);
+  const isPinned = (item) => !item.isSideQuestion && Boolean(item.annotations?.pinned);
   const buffered = isCreatedSort
     ? [
         ...added.filter(isConversationNeedsAction),
@@ -919,7 +919,7 @@ function isConversationUnread(item) {
   // 运行中或等待操作时不显示未读蓝点，优先展示状态标签
   if (item.status === "CASCADE_RUN_STATUS_RUNNING") return false;
   if (item.needsInput) return false;
-  if (item.annotations?.archived) return false;
+  if (!item.isSideQuestion && item.annotations?.archived) return false;
   if (item.annotations?.markedAsUnread) return true;
 
   const lastMod = item.lastModifiedTime ? new Date(item.lastModifiedTime).getTime() : 0;
@@ -1098,7 +1098,8 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
           ? `<span class="badge badge-draft">DRAFT</span>`
           : unreadDotHtml)));
   const title = formatConversationTitle(item.annotations, item.summary, typeof t === "function" ? t("未命名会话") : "未命名会话");
-  const isPinned = Boolean(item.annotations?.pinned);
+  const isSideQuestion = Boolean(item.isSideQuestion);
+  const isPinned = !isSideQuestion && Boolean(item.annotations?.pinned);
   const pinIconHtml = isPinned
     ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" class="conv-pin-icon" title="${typeof t === "function" ? t("已置顶") : "已置顶"}" style="color: #f59e0b; margin-right: 4px; flex-shrink: 0;"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>`
     : "";
@@ -1115,21 +1116,24 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
             : (stepCount === 1 ? "step" : "steps")));
 
   const idEsc = escapeHtml(item.id || "");
-  const isSideQuestion = Boolean(item.isSideQuestion);
-  const isArchived = Boolean(item.annotations?.archived);
+  const isArchived = !isSideQuestion && Boolean(item.annotations?.archived);
   const archiveLabel = isArchived
     ? (typeof t === "function" ? t("取消归档") : "取消归档")
     : (typeof t === "function" ? t("归档会话") : "归档会话");
 
-  const actionsHtml = `
-    <div class="conv-card-actions">
-      <button class="conv-card-archive-btn${isArchived ? " is-unarchive" : ""}" type="button" aria-label="${archiveLabel}" title="${archiveLabel}" data-id="${idEsc}" data-archived="${isArchived ? "1" : "0"}">
+  const archiveBtnHtml = isSideQuestion
+    ? ""
+    : `<button class="conv-card-archive-btn${isArchived ? " is-unarchive" : ""}" type="button" aria-label="${archiveLabel}" title="${archiveLabel}" data-id="${idEsc}" data-archived="${isArchived ? "1" : "0"}">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="21 8 21 21 3 21 3 8"></polyline>
           <rect x="1" y="3" width="22" height="5"></rect>
           <line x1="10" y1="12" x2="14" y2="12"></line>
         </svg>
-      </button>
+      </button>`;
+
+  const actionsHtml = `
+    <div class="conv-card-actions">
+      ${archiveBtnHtml}
       <button class="conv-card-delete-btn" type="button" aria-label="${typeof t === "function" ? t("删除会话") : "删除会话"}" data-id="${idEsc}">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="3 6 5 6 21 6"></polyline>
@@ -1150,7 +1154,6 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
       <div class="${wrapperClasses}" data-id="${idEsc}">
         ${actionsHtml}
         <div class="conv-card conv-branch-embedded-card" data-id="${idEsc}" data-title="${escapeHtml(title)}">
-          ${pinIconHtml}
           <span class="conv-branch-compact-title" data-i18n-skip="1">${escapeHtml(title)}</span>
           <span class="conv-branch-compact-right">
             ${timeStr ? `<span class="conv-branch-compact-time">${escapeHtml(timeStr)}</span>` : ""}
@@ -1278,7 +1281,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
     .filter(([, info]) => !isSubagentSummary(info))
     .map(([id, info]) => ({ id, ...info }));
 
-  const archivedCount = allNonSubagents.filter((it) => Boolean(it.annotations?.archived)).length;
+  const archivedCount = allNonSubagents.filter((it) => !it.isSideQuestion && Boolean(it.annotations?.archived)).length;
   if (showArchivedOnly && archivedCount === 0) {
     showArchivedOnly = false;
   }
@@ -1286,15 +1289,15 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
   const sortOrder = getConversationSortOrder();
   const sortedAll = allNonSubagents
     .filter((it) => {
-      if (showArchivedOnly) return Boolean(it.annotations?.archived);
-      return !it.annotations?.archived;
+      if (showArchivedOnly) return !it.isSideQuestion && Boolean(it.annotations?.archived);
+      return Boolean(it.isSideQuestion) || !it.annotations?.archived;
     })
     .sort((a, b) => {
       const aAction = isConversationNeedsAction(a);
       const bAction = isConversationNeedsAction(b);
       if (aAction !== bAction) return aAction ? -1 : 1;
-      const aPinned = Boolean(a.annotations?.pinned);
-      const bPinned = Boolean(b.annotations?.pinned);
+      const aPinned = !a.isSideQuestion && Boolean(a.annotations?.pinned);
+      const bPinned = !b.isSideQuestion && Boolean(b.annotations?.pinned);
       if (aPinned !== bPinned) return aPinned ? -1 : 1;
       if (sortOrder === "created") {
         const diffCreated = getConversationCreatedMs(b) - getConversationCreatedMs(a);
@@ -1427,7 +1430,7 @@ function initConversationCardDelegation() {
         const title = card.getAttribute("data-title") || "会话";
         if (window.Phase4?.openConvContextMenu) {
           window.Phase4.openConvContextMenu(id, title);
-        } else {
+        } else if (!wrapper.classList.contains("is-side-question") && !currentTrajectories?.[id]?.isSideQuestion) {
           openRenameAlert(id, title);
         }
       }
@@ -1477,7 +1480,9 @@ function initConversationCardDelegation() {
       card.classList.add("swiping");
       wrapper.classList.add("swiping");
 
-      const swipeMax = wrapper.classList.contains("is-branch-embedded") ? 96 : 128;
+      const isEmbeddedBranch = wrapper.classList.contains("is-branch-embedded");
+      const isSideCard = wrapper.classList.contains("is-side-question");
+      const swipeMax = isEmbeddedBranch ? 52 : (isSideCard ? 68 : 128);
       const isAlreadySwiped = card.classList.contains("swiped");
       const baseOffset = isAlreadySwiped ? -swipeMax : 0;
       let newX = baseOffset + dx;
@@ -1516,8 +1521,10 @@ function initConversationCardDelegation() {
 
     if (isDragging && isHorizontal) {
       const dx = currentX - startX;
-      const swipeMax = wrapper.classList.contains("is-branch-embedded") ? 96 : 128;
-      const openThreshold = wrapper.classList.contains("is-branch-embedded") ? -36 : -44;
+      const isEmbeddedBranch = wrapper.classList.contains("is-branch-embedded");
+      const isSideCard = wrapper.classList.contains("is-side-question");
+      const swipeMax = isEmbeddedBranch ? 52 : (isSideCard ? 68 : 128);
+      const openThreshold = isEmbeddedBranch ? -24 : (isSideCard ? -32 : -44);
       const isAlreadySwiped = card.classList.contains("swiped");
       if (isAlreadySwiped) {
         if (dx > 25) {
@@ -1655,7 +1662,7 @@ function initConversationCardDelegation() {
     const title = card.getAttribute("data-title") || "会话";
     if (window.Phase4?.openConvContextMenu) {
       window.Phase4.openConvContextMenu(id, title);
-    } else {
+    } else if (!wrapper?.classList.contains("is-side-question") && !currentTrajectories?.[id]?.isSideQuestion) {
       openRenameAlert(id, title);
     }
   });
@@ -1681,6 +1688,7 @@ let pendingArchiveCascadeId = null;
 let pendingArchiveTargetState = true;
 
 function openArchiveActionSheet(id, willArchive) {
+  if (!id || currentTrajectories?.[id]?.isSideQuestion) return;
   closeOtherCards();
   pendingArchiveCascadeId = id;
   pendingArchiveTargetState = !!willArchive;
@@ -1728,7 +1736,7 @@ async function confirmArchiveConversation() {
 }
 
 async function toggleArchiveConversation(id, archived) {
-  if (!id) return;
+  if (!id || currentTrajectories?.[id]?.isSideQuestion) return;
   closeOtherCards();
   const prev = currentTrajectories?.[id]?.annotations?.archived;
   if (currentTrajectories && currentTrajectories[id]) {
@@ -1792,6 +1800,7 @@ async function confirmDeleteConversation() {
 let pendingRenameCascadeId = null;
 
 function openRenameAlert(id, currentTitle) {
+  if (!id || currentTrajectories?.[id]?.isSideQuestion) return;
   pendingRenameCascadeId = id;
   const overlay = document.getElementById("alert-rename");
   const input = document.getElementById("input-rename-title");
@@ -1817,7 +1826,7 @@ async function submitRenameConversation() {
   const newTitle = input?.value?.trim();
   closeRenameAlert();
 
-  if (!id || !newTitle) return;
+  if (!id || !newTitle || currentTrajectories?.[id]?.isSideQuestion) return;
 
   if (currentTrajectories[id]) {
     if (!currentTrajectories[id].annotations) currentTrajectories[id].annotations = {};

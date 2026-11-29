@@ -226,9 +226,13 @@ data class ConversationItem(
             val resolvedCreatedTime = summary.createdTime?.takeIf { it.isNotBlank() }
                 ?: summary.trajectoryMetadata?.createdAt?.takeIf { it.isNotBlank() }
 
+            val isSideQ = summary.isSideQuestion == true
+            val effectiveArchived = !isSideQ && summary.annotations?.archived == true
+            val effectivePinned = !isSideQ && isPinned
+
             // Unread calculation
             var unread = false
-            if (status != ConversationStatus.RUNNING && status != ConversationStatus.ACTION && summary.annotations?.archived != true) {
+            if (status != ConversationStatus.RUNNING && status != ConversationStatus.ACTION && !effectiveArchived) {
                 if (summary.annotations?.markedAsUnread == true) {
                     unread = true
                 } else if (!resolvedTime.isNullOrBlank()) {
@@ -255,8 +259,8 @@ data class ConversationItem(
                 isUnread = unread,
                 parentConversationId = parentId,
                 nestingDepth = depth,
-                isPinned = isPinned,
-                isArchived = summary.annotations?.archived == true,
+                isPinned = effectivePinned,
+                isArchived = effectiveArchived,
                 isStarred = summary.annotations?.starred == true,
                 hasRunningTasks = hasRunningTasks,
                 hasRunningSubagents = hasRunningSubagents,
@@ -265,7 +269,7 @@ data class ConversationItem(
                 swarmTotalMembers = swarmTotalMembers,
                 currentBranch = summary.currentBranch,
                 pullRequest = summary.pullRequest,
-                isSideQuestion = summary.isSideQuestion == true,
+                isSideQuestion = isSideQ,
                 branchParentId = summary.branchParentId,
                 branchParentTitle = summary.branchParentTitle,
                 forkStepIndex = summary.forkStepIndex

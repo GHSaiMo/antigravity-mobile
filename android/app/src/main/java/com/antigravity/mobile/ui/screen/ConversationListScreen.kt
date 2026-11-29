@@ -745,11 +745,15 @@ fun ConversationListScreen(
                             },
                             onPin = { item ->
                                 swipedConversationId = null
-                                pinningItem = item
+                                if (!item.isSideQuestion) {
+                                    pinningItem = item
+                                }
                             },
                             onArchive = { item ->
                                 swipedConversationId = null
-                                archivingItem = item
+                                if (!item.isDraft && !item.isSideQuestion) {
+                                    archivingItem = item
+                                }
                             },
                             swipedConversationId = swipedConversationId,
                             showWeeklyPaceCursor = showWeeklyPaceCursor,
@@ -1500,60 +1504,62 @@ fun ConversationListScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                val target = item
-                                longPressedItem = null
-                                renamingItem = target
-                                renameText = target.title
-                            }
-                            .padding(horizontal = 8.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(Icons.Default.Edit, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
-                        Text("重命名会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                val target = item
-                                longPressedItem = null
-                                haptic.light()
-                                viewModel.togglePinConversation(target.id)
-                            }
-                            .padding(horizontal = 8.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PushPin,
-                            contentDescription = null,
-                            tint = if (item.isPinned) colors.accentOrange else colors.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(if (item.isPinned) "取消置顶".loc else "置顶会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                val target = item
-                                longPressedItem = null
-                                archivingItem = target
-                            }
-                            .padding(horizontal = 8.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(Icons.Default.Inventory2, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
-                        Text(if (item.isArchived) "取消归档".loc else "归档会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                    if (!item.isSideQuestion) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val target = item
+                                    longPressedItem = null
+                                    renamingItem = target
+                                    renameText = target.title
+                                }
+                                .padding(horizontal = 8.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                            Text("重命名会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val target = item
+                                    longPressedItem = null
+                                    haptic.light()
+                                    viewModel.togglePinConversation(target.id)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PushPin,
+                                contentDescription = null,
+                                tint = if (item.isPinned) colors.accentOrange else colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(if (item.isPinned) "取消置顶".loc else "置顶会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val target = item
+                                    longPressedItem = null
+                                    archivingItem = target
+                                }
+                                .padding(horizontal = 8.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.Inventory2, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                            Text(if (item.isArchived) "取消归档".loc else "归档会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
                     }
                     if (!item.isDraft && item.id.isNotBlank()) {
                         Row(
@@ -2375,14 +2381,6 @@ private fun ConversationListContent(
                             onDeleteChild = { child ->
                                 onSwipedConversationIdChange(null)
                                 onDelete(child)
-                            },
-                            onPinChild = { child ->
-                                onSwipedConversationIdChange(null)
-                                onPin(child)
-                            },
-                            onArchiveChild = { child ->
-                                onSwipedConversationIdChange(null)
-                                onArchive(child)
                             }
                         )
                     }
@@ -2805,8 +2803,6 @@ private fun BranchGroupDrawer(
     onSelectChild: (ConversationItem) -> Unit,
     onLongClickChild: (ConversationItem) -> Unit,
     onDeleteChild: (ConversationItem) -> Unit,
-    onPinChild: (ConversationItem) -> Unit,
-    onArchiveChild: (ConversationItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
@@ -3101,9 +3097,7 @@ private fun BranchGroupDrawer(
                                 onClick = { onSelectChild(child) },
                                 onWorkspaceTap = { onSelectChild(child) },
                                 onLongClick = { onLongClickChild(child) },
-                                onDelete = { onDeleteChild(child) },
-                                onPin = { onPinChild(child) },
-                                onArchive = { onArchiveChild(child) }
+                                onDelete = { onDeleteChild(child) }
                             )
                         }
                     }
@@ -3151,23 +3145,25 @@ private fun SwipeableConversationCard(
     onWorkspaceIconBoundsChanged: ((Rect) -> Unit)? = null,
     onLongClick: () -> Unit,
     onDelete: () -> Unit,
-    onPin: () -> Unit,
+    onPin: () -> Unit = {},
     onArchive: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
-    val leadingWidthDp = if (isEmbeddedBranchChild) 54.dp else 72.dp
+    val canPin = !conversation.isSideQuestion
+    val canArchive = !conversation.isDraft && !conversation.isSideQuestion
+    val leadingWidthDp = if (!canPin) 0.dp else if (isEmbeddedBranchChild) 54.dp else 72.dp
     val trailingWidthDp = if (isEmbeddedBranchChild) {
-        if (conversation.isDraft) 54.dp else 96.dp
+        if (canArchive) 96.dp else 54.dp
     } else {
-        if (conversation.isDraft) 72.dp else 124.dp
+        if (canArchive) 124.dp else 72.dp
     }
     val actionCircleSize = if (isEmbeddedBranchChild) 30.dp else 40.dp
     val actionIconSize = if (isEmbeddedBranchChild) 15.dp else 20.dp
     val clipShape = RoundedCornerShape(if (isEmbeddedBranchChild) 10.dp else 14.dp)
-    val maxLeftRevealPx = with(density) { leadingWidthDp.toPx() }
+    val maxLeftRevealPx = if (canPin) with(density) { leadingWidthDp.toPx() } else 0f
     val maxRightRevealPx = with(density) { trailingWidthDp.toPx() }
     val offsetX = remember { Animatable(0f) }
     val haptic = com.antigravity.mobile.ui.util.rememberHaptic()
@@ -3185,7 +3181,7 @@ private fun SwipeableConversationCard(
         contentAlignment = Alignment.Center
     ) {
         // Background Left: iOS-style circular orange pin button (only composed while swiping right)
-        if (offsetX.value > 0.5f) {
+        if (canPin && offsetX.value > 0.5f) {
             Box(
                 modifier = Modifier.matchParentSize(),
                 contentAlignment = Alignment.CenterStart
@@ -3236,7 +3232,7 @@ private fun SwipeableConversationCard(
                     horizontalArrangement = Arrangement.spacedBy(if (isEmbeddedBranchChild) 8.dp else 10.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (!conversation.isDraft) {
+                    if (canArchive) {
                         Box(
                             modifier = Modifier
                                 .size(actionCircleSize)
@@ -3310,7 +3306,7 @@ private fun SwipeableConversationCard(
                                     haptic.light()
                                     -maxRightRevealPx
                                 }
-                                velocity > 500f || offsetX.value > maxLeftRevealPx / 2 -> {
+                                canPin && (velocity > 500f || offsetX.value > maxLeftRevealPx / 2) -> {
                                     haptic.light()
                                     maxLeftRevealPx
                                 }
@@ -3409,14 +3405,6 @@ fun ConversationCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    if (conversation.isPinned) {
-                        Icon(
-                            imageVector = Icons.Default.PushPin,
-                            contentDescription = "置顶".loc,
-                            tint = colors.accentOrange,
-                            modifier = Modifier.size(11.dp)
-                        )
-                    }
                     Text(
                         text = conversation.displayTitle,
                         color = colors.textPrimary,

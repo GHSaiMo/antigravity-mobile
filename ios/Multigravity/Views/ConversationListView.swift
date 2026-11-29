@@ -1926,16 +1926,16 @@ public struct ConversationListView: View {
                             .modifier(RowActions(
                                 isSplit: usesSplitLayout,
                                 item: item,
-                                onTogglePin: {
+                                onTogglePin: item.isSideQuestion ? nil : {
                                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                     viewModel.togglePin(item: item)
                                 },
-                                onRename: {
+                                onRename: item.isSideQuestion ? nil : {
                                     conversationToRename = item
                                     renameText = item.title
                                     showRenameAlert = true
                                 },
-                                onArchive: {
+                                onArchive: item.isSideQuestion ? nil : {
                                     conversationToArchive = item
                                     showArchiveConfirm = true
                                 },
@@ -1958,16 +1958,18 @@ public struct ConversationListView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                     .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        Button {
-                            UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
-                            conversationToPin = item
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                                showPinConfirm = true
+                        if !item.isSideQuestion {
+                            Button {
+                                UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
+                                conversationToPin = item
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                                    showPinConfirm = true
+                                }
+                            } label: {
+                                Image(uiImage: Self.pinActionImage(isPinned: item.isPinned))
                             }
-                        } label: {
-                            Image(uiImage: Self.pinActionImage(isPinned: item.isPinned))
+                            .tint(.clear)
                         }
-                        .tint(.clear)
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button {
@@ -1981,7 +1983,7 @@ public struct ConversationListView: View {
                         }
                         .tint(.clear)
 
-                        if !item.isDraft {
+                        if !item.isDraft && !item.isSideQuestion {
                             Button {
                                 UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
                                 conversationToArchive = item
@@ -2740,26 +2742,6 @@ public struct ConversationListView: View {
                                     swipedBranchChildId = nil
                                 } else {
                                     openConversation(child)
-                                }
-                            },
-                            onPin: {
-                                swipedBranchChildId = nil
-                                conversationToPin = child
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                                    showPinConfirm = true
-                                }
-                            },
-                            onRename: {
-                                swipedBranchChildId = nil
-                                conversationToRename = child
-                                renameText = child.title
-                                showRenameAlert = true
-                            },
-                            onArchive: {
-                                swipedBranchChildId = nil
-                                conversationToArchive = child
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                                    showArchiveConfirm = true
                                 }
                             },
                             onCopyId: {
@@ -4260,14 +4242,14 @@ private struct RowActions: ViewModifier {
     let isSplit: Bool
     let item: ConversationItem
     var onTogglePin: (() -> Void)? = nil
-    let onRename: () -> Void
-    let onArchive: () -> Void
+    var onRename: (() -> Void)? = nil
+    var onArchive: (() -> Void)? = nil
     let onCopyId: () -> Void
     let onDelete: () -> Void
     
     func body(content: Content) -> some View {
         content.contextMenu {
-            if let onTogglePin {
+            if !item.isSideQuestion, let onTogglePin {
                 Button {
                     onTogglePin()
                 } label: {
@@ -4278,18 +4260,22 @@ private struct RowActions: ViewModifier {
                 }
             }
             if !item.isDraft {
-                Button {
-                    onRename()
-                } label: {
-                    Label("重命名", systemImage: "pencil")
+                if !item.isSideQuestion, let onRename {
+                    Button {
+                        onRename()
+                    } label: {
+                        Label("重命名", systemImage: "pencil")
+                    }
                 }
-                Button {
-                    onArchive()
-                } label: {
-                    Label(
-                        item.isArchived ? String(localized: "取消归档") : String(localized: "归档"),
-                        systemImage: item.isArchived ? "tray.and.arrow.up" : "archivebox"
-                    )
+                if !item.isSideQuestion, let onArchive {
+                    Button {
+                        onArchive()
+                    } label: {
+                        Label(
+                            item.isArchived ? String(localized: "取消归档") : String(localized: "归档"),
+                            systemImage: item.isArchived ? "tray.and.arrow.up" : "archivebox"
+                        )
+                    }
                 }
                 if !item.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Button {
@@ -4525,12 +4511,13 @@ private struct BranchInternalTreeConnector: Shape {
 
 /// Direction-gated UIKit pan recognizer for embedded swipe cards inside SwiftUI List so vertical scrolling stays 100% native.
 private struct HorizontalSwipePanGesture: UIGestureRecognizerRepresentable {
+    var canSwipeRight: () -> Bool = { true }
     var onBegan: () -> Void
     var onChanged: (CGFloat) -> Void
     var onEnded: (CGFloat, CGFloat) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
-        Coordinator()
+        Coordinator(canSwipeRight: canSwipeRight)
     }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
@@ -4539,6 +4526,10 @@ private struct HorizontalSwipePanGesture: UIGestureRecognizerRepresentable {
         pan.cancelsTouchesInView = true
         pan.delegate = context.coordinator
         return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.canSwipeRight = canSwipeRight
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
@@ -4557,6 +4548,12 @@ private struct HorizontalSwipePanGesture: UIGestureRecognizerRepresentable {
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var canSwipeRight: () -> Bool
+
+        init(canSwipeRight: @escaping () -> Bool) {
+            self.canSwipeRight = canSwipeRight
+        }
+
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let view = pan.view else {
                 return false
@@ -4565,15 +4562,25 @@ private struct HorizontalSwipePanGesture: UIGestureRecognizerRepresentable {
             let trans = pan.translation(in: view)
             let absVX = abs(vel.x)
             let absVY = abs(vel.y)
+            let isHorizontal: Bool
+            let isRightward: Bool
             if absVX > 10 || absVY > 10 {
-                return absVX > absVY * 1.4
+                isHorizontal = absVX > absVY * 1.4
+                isRightward = vel.x > 0
+            } else {
+                isHorizontal = abs(trans.x) > abs(trans.y) * 1.4 && abs(trans.x) > 4
+                isRightward = trans.x > 0
             }
-            return abs(trans.x) > abs(trans.y) * 1.4 && abs(trans.x) > 4
+            guard isHorizontal else { return false }
+            if isRightward && !canSwipeRight() {
+                return false
+            }
+            return true
         }
     }
 }
 
-/// Embedded child conversation card inside the recessed branch drawer with full Tap, Long-Press Context Menu, and Horizontal Swipe actions.
+/// Embedded child side-question card inside the recessed branch drawer with Tap, Long-Press Context Menu (Copy ID / Delete), and trailing Delete swipe.
 private struct BranchChildSwipeRow<StatusBadge: View>: View {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -4584,9 +4591,6 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
     let onSwipeStateChanged: (Bool) -> Void
     let onWillBeginSwipe: () -> Void
     let onTap: () -> Void
-    let onPin: () -> Void
-    let onRename: () -> Void
-    let onArchive: () -> Void
     let onCopyId: () -> Void
     let onDelete: () -> Void
     let isSplit: Bool
@@ -4595,8 +4599,7 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
     @State private var offsetX: CGFloat = 0
     @State private var dragStartOffset: CGFloat = 0
 
-    private let maxLeadingReveal: CGFloat = 52
-    private var maxTrailingReveal: CGFloat { item.isDraft ? 52 : 94 }
+    private let maxTrailingReveal: CGFloat = 52
 
     var body: some View {
         let cardShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -4608,71 +4611,27 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
             : Color.black.opacity(0.065)
 
         ZStack {
-            if offsetX > 0.5 {
-                HStack(spacing: 0) {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        closeSwipe()
-                        onPin()
-                    } label: {
-                        Image(systemName: item.isPinned ? "pin.slash.fill" : "pin.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 30, height: 30)
-                            .background(item.isPinned ? Color.secondary : Color.orange)
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .frame(width: maxLeadingReveal)
-                    Spacer(minLength: 0)
-                }
-            }
-
             if offsetX < -0.5 {
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    HStack(spacing: 8) {
-                        if !item.isDraft {
-                            Button {
-                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                closeSwipe()
-                                onArchive()
-                            } label: {
-                                Image(systemName: item.isArchived ? "tray.and.arrow.up.fill" : "archivebox.fill")
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundColor(.white)
-                                    .frame(width: 30, height: 30)
-                                    .background(item.isArchived ? Color.indigo : Color(red: 0.39, green: 0.45, blue: 0.55))
-                                    .clipShape(Circle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-
-                        Button {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            closeSwipe()
-                            onDelete()
-                        } label: {
-                            Image(systemName: "trash.fill")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundColor(.white)
-                                .frame(width: 30, height: 30)
-                                .background(Color.red)
-                                .clipShape(Circle())
-                        }
-                        .buttonStyle(.plain)
+                    Button {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        closeSwipe()
+                        onDelete()
+                    } label: {
+                        Image(systemName: "trash.fill")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 30, height: 30)
+                            .background(Color.red)
+                            .clipShape(Circle())
                     }
+                    .buttonStyle(.plain)
                     .frame(width: maxTrailingReveal)
                 }
             }
 
             HStack(alignment: .center, spacing: 5) {
-                if item.isPinned {
-                    Image(systemName: "pin.fill")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .foregroundColor(.orange)
-                }
-
                 Text(item.title)
                     .font(.system(size: 13.5, weight: .medium))
                     .lineLimit(1)
@@ -4721,14 +4680,15 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
             }
             .gesture(
                 HorizontalSwipePanGesture(
+                    canSwipeRight: { offsetX < -0.5 },
                     onBegan: {
                         onWillBeginSwipe()
                         dragStartOffset = offsetX
                     },
                     onChanged: { tx in
                         let raw = dragStartOffset + tx
-                        if raw > maxLeadingReveal {
-                            offsetX = maxLeadingReveal + (raw - maxLeadingReveal) * 0.22
+                        if raw > 0 {
+                            offsetX = 0
                         } else if raw < -maxTrailingReveal {
                             offsetX = -maxTrailingReveal + (raw + maxTrailingReveal) * 0.22
                         } else {
@@ -4739,8 +4699,6 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
                         let target: CGFloat
                         if vx < -420 || offsetX < -maxTrailingReveal * 0.45 {
                             target = -maxTrailingReveal
-                        } else if vx > 420 || offsetX > maxLeadingReveal * 0.45 {
-                            target = maxLeadingReveal
                         } else {
                             target = 0
                         }
@@ -4757,9 +4715,6 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
             .modifier(RowActions(
                 isSplit: isSplit,
                 item: item,
-                onTogglePin: onPin,
-                onRename: onRename,
-                onArchive: onArchive,
                 onCopyId: onCopyId,
                 onDelete: onDelete
             ))

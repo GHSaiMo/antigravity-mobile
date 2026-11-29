@@ -236,8 +236,9 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.draftProject = try container.decodeIfPresent(ProjectItem.self, forKey: .draftProject)
         self.parentConversationId = try container.decodeIfPresent(String.self, forKey: .parentConversationId)
         self.nestingDepth = try container.decodeIfPresent(Int.self, forKey: .nestingDepth) ?? 0
-        self.isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
-        self.isArchived = try container.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
+        let decodedSideQuestion = try container.decodeIfPresent(Bool.self, forKey: .isSideQuestion) ?? false
+        self.isPinned = decodedSideQuestion ? false : (try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false)
+        self.isArchived = decodedSideQuestion ? false : (try container.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false)
         self.isStarred = try container.decodeIfPresent(Bool.self, forKey: .isStarred) ?? false
         self.hasRunningTasks = try container.decodeIfPresent(Bool.self, forKey: .hasRunningTasks) ?? false
         self.hasRunningSubagents = try container.decodeIfPresent(Bool.self, forKey: .hasRunningSubagents) ?? false
@@ -246,7 +247,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.swarmTotalMembers = try container.decodeIfPresent(Int.self, forKey: .swarmTotalMembers) ?? 0
         self.currentBranch = try container.decodeIfPresent(String.self, forKey: .currentBranch)
         self.pullRequest = try container.decodeIfPresent(GitPullRequestItem.self, forKey: .pullRequest)
-        self.isSideQuestion = try container.decodeIfPresent(Bool.self, forKey: .isSideQuestion) ?? false
+        self.isSideQuestion = decodedSideQuestion
         self.branchParentId = try container.decodeIfPresent(String.self, forKey: .branchParentId)
         self.branchParentTitle = try container.decodeIfPresent(String.self, forKey: .branchParentTitle)
         self.forkStepIndex = try container.decodeIfPresent(Int.self, forKey: .forkStepIndex)
@@ -350,7 +351,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             draftProject: self.draftProject,
             parentConversationId: self.parentConversationId,
             nestingDepth: self.nestingDepth,
-            isPinned: pinned,
+            isPinned: self.isSideQuestion ? false : pinned,
             isArchived: self.isArchived,
             isStarred: self.isStarred,
             hasRunningTasks: self.hasRunningTasks,
@@ -368,7 +369,8 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
     }
 
     public func withArchived(_ archived: Bool) -> ConversationItem {
-        ConversationItem(
+        let effectiveArchived = self.isSideQuestion ? false : archived
+        return ConversationItem(
             id: self.id,
             title: self.title,
             status: self.status,
@@ -378,12 +380,12 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             createdAt: self.createdAt,
             lastModified: self.lastModified,
             isSubagent: self.isSubagent,
-            isUnread: archived ? false : self.isUnread,
+            isUnread: effectiveArchived ? false : self.isUnread,
             draftProject: self.draftProject,
             parentConversationId: self.parentConversationId,
             nestingDepth: self.nestingDepth,
             isPinned: self.isPinned,
-            isArchived: archived,
+            isArchived: effectiveArchived,
             isStarred: self.isStarred,
             hasRunningTasks: self.hasRunningTasks,
             hasRunningSubagents: self.hasRunningSubagents,
@@ -518,9 +520,12 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         
         self.isSubagent = summary.isSubagent
         
+        let isSideQ = summary.isSideQuestion == true
+        let effectiveArchived = isSideQ ? false : (summary.annotations?.archived == true)
+        
         // 未读状态计算：排除运行中、等待交互及归档会话
         var unread = false
-        if self.status != .running && self.status != .action && summary.annotations?.archived != true {
+        if self.status != .running && self.status != .action && !effectiveArchived {
             if summary.annotations?.markedAsUnread == true {
                 unread = true
             } else if let modDate = self.lastModified {
@@ -542,17 +547,19 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.isUnread = unread
         self.parentConversationId = summary.parentConversationId ?? summary.trajectoryMetadata?.parentConversationId
         self.nestingDepth = summary.nestingDepth ?? summary.trajectoryMetadata?.nestingDepth ?? 0
-        if let serverPinned = summary.annotations?.pinned {
+        if isSideQ {
+            self.isPinned = false
+        } else if let serverPinned = summary.annotations?.pinned {
             self.isPinned = serverPinned
             CacheManager.shared.setPinned(cascadeId: id, pinned: serverPinned)
         } else {
             self.isPinned = CacheManager.shared.isPinned(cascadeId: id)
         }
-        self.isArchived = summary.annotations?.archived == true
+        self.isArchived = effectiveArchived
         self.isStarred = summary.annotations?.starred == true
         self.currentBranch = summary.currentBranch
         self.pullRequest = summary.pullRequest
-        self.isSideQuestion = summary.isSideQuestion == true
+        self.isSideQuestion = isSideQ
         self.branchParentId = summary.branchParentId
         self.branchParentTitle = summary.branchParentTitle
         self.forkStepIndex = summary.forkStepIndex
