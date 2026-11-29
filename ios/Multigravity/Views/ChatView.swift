@@ -275,6 +275,7 @@ public struct ChatView: View {
                         errorBanner
                         floatingCards
                             .readableChatWidth(horizontalSizeClass == .regular)
+                            .layoutPriority(showVoiceTroubleshootBubble && !voiceCall.isInCall ? 1 : 0)
                     }
                     .clipped()
                     

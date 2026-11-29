@@ -54,6 +54,7 @@ public struct VoiceTroubleshootBubbleView: View {
     }
 
     public var body: some View {
+        let needsCompactScroll = (maxAvailableHeight ?? .infinity) < 440
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -64,7 +65,7 @@ public struct VoiceTroubleshootBubbleView: View {
                     .lineLimit(2)
             }
 
-            if maxAvailableHeight != nil {
+            if needsCompactScroll {
                 ViewThatFits(in: .vertical) {
                     stepsContent
                     ScrollView(.vertical, showsIndicators: true) {
