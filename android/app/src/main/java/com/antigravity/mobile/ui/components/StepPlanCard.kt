@@ -201,7 +201,8 @@ fun StepPlanCard(
     val failed = plan.effectiveFailedCount
     val skipped = plan.effectiveSkippedCount
 
-    val chipLabel = remember(done, total, failed, skipped) {
+    val currentLang = com.antigravity.mobile.ui.util.L10n.currentLang
+    val chipLabel = remember(done, total, failed, skipped, currentLang) {
         buildList {
             if (total > 0) add("$done/$total 步".loc)
             if (failed > 0) add("$failed 失败".loc)

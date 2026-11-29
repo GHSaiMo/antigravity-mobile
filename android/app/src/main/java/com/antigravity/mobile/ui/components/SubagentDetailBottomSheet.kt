@@ -129,7 +129,8 @@ fun SubagentDetailBottomSheet(
                             val isHighTier = rawLower.contains("pro") || rawLower.contains("neon") || rawLower.contains("opus") || rawLower.contains("carbon")
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = if (isHighTier) colors.accentIndigo else colors.accentBlue
+                                color = if (isHighTier) colors.accentIndigo else colors.accentBlue,
+                                modifier = Modifier.weight(1f, fill = false)
                             ) {
                                 Text(
                                     text = badge,
@@ -140,7 +141,8 @@ fun SubagentDetailBottomSheet(
                                         fontFamily = FontFamily.Monospace
                                     ),
                                     color = Color.White,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -158,7 +160,9 @@ fun SubagentDetailBottomSheet(
                             Text(
                                 text = if (isRunning) "执行中".loc else "已完成".loc,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
 
@@ -166,7 +170,9 @@ fun SubagentDetailBottomSheet(
                             Text(
                                 text = "• %d 步".loc(subagent.stepCount ?: 0),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -350,14 +356,17 @@ fun SubagentDetailBottomSheet(
                         Text(
                             text = "浏览器实时画布".loc,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = colors.textSecondary
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         FilledTonalButton(
                             onClick = { showBrowserViewer = true },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(30.dp)
+                            modifier = Modifier.heightIn(min = 30.dp)
                         ) {
-                            Text("实时接管浏览器".loc, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("实时接管浏览器".loc, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                     }
                     b?.url?.takeIf { it.isNotBlank() }?.let { url ->

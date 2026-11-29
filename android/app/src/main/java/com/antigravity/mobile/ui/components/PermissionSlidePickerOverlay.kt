@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -37,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -118,8 +121,8 @@ class PermissionSlidePickerState {
         val rowHeight = 34.dp
         val rowSpacing = 3.dp
         val cardPadding = 5.dp
-        val cardMinWidth = 212.dp
-        val cardMaxWidth = 264.dp
+        val cardMinWidth = 236.dp
+        val cardMaxWidth = 312.dp
         val gapBetweenButtonAndMenu = 8.dp
         val horizontalMargin = 12.dp
         val topSafeMargin = 12.dp
@@ -190,9 +193,10 @@ class PermissionSlidePickerState {
         val minW = Layout.cardMinWidth.toPx()
         val maxW = Layout.cardMaxWidth.toPx()
         val maxRoom = if (containerW > 0f) containerW - hMargin * 2f else maxW
-        val upperW = min(maxW, max(minW, maxRoom))
-        val preferredW = if (containerW > 0f) containerW * 0.56f else minW
-        val width = min(upperW, max(minW, preferredW))
+        val upperW = min(maxW, maxRoom)
+        val lowerW = min(minW, upperW)
+        val preferredW = if (containerW > 0f) containerW * 0.76f else lowerW
+        val width = min(upperW, max(lowerW, preferredW))
 
         val maxLeftX = max(hMargin, containerW - width - hMargin)
         val minX = if (containerW > 0f) {
@@ -299,11 +303,27 @@ fun PermissionSlidePickerOverlay(
             )
 
             if (isRunning) {
+                val hMarginPx = with(density) { PermissionSlidePickerState.Layout.horizontalMargin.roundToPx() }
+                val containerW = state.containerSize.width
+                val maxPillWidthDp = if (containerW > 0) {
+                    with(density) { (containerW - hMarginPx * 2).coerceAtLeast(160).toDp() }
+                } else {
+                    280.dp
+                }
+                var measuredPillWidthPx by remember { mutableIntStateOf(0) }
                 val pillTopPx = (rect.top - with(density) { 30.dp.toPx() })
                     .coerceAtLeast(with(density) { 12.dp.toPx() })
+                val pillLeftPx = if (containerW > 0 && measuredPillWidthPx > 0) {
+                    val maxLeft = (containerW - measuredPillWidthPx - hMarginPx).coerceAtLeast(hMarginPx)
+                    rect.left.roundToInt().coerceIn(hMarginPx, maxLeft)
+                } else {
+                    rect.left.roundToInt().coerceAtLeast(hMarginPx)
+                }
                 Row(
                     modifier = Modifier
-                        .offset { IntOffset(rect.left.roundToInt(), pillTopPx.roundToInt()) }
+                        .offset { IntOffset(pillLeftPx, pillTopPx.roundToInt()) }
+                        .widthIn(max = maxPillWidthDp)
+                        .onSizeChanged { measuredPillWidthPx = it.width }
                         .clip(RoundedCornerShape(999.dp))
                         .background(colors.surface)
                         .border(0.8.dp, colors.accentOrange.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
@@ -315,7 +335,8 @@ fun PermissionSlidePickerOverlay(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.accentOrange,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

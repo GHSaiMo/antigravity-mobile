@@ -12,6 +12,6 @@
     <string name="channel_task_status_desc">顯示 Agent 任務即時執行狀態、工具呼叫與完成通知</string>
     <string name="channel_live_activity">即時動態卡片</string>
     <string name="channel_live_activity_desc">鎖定螢幕與通知列動態島式任務即時進度卡片</string>
-    <string name="channel_approval">審批與人工確認</string>
+    <string name="channel_approval">審核與人工確認</string>
     <string name="channel_approval_desc">需要人工確認或權限授予的高優先級提醒</string>
 </resources>

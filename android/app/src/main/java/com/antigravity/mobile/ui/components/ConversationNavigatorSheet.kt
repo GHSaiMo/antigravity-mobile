@@ -156,7 +156,7 @@ fun ConversationNavigatorSheet(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     val summaryText = if (chapters.size > 1) {
                         "共 %1\$d 个章节 · %2\$d 轮问答".loc(chapters.size, turns.size)
                     } else {
@@ -207,7 +207,9 @@ fun ConversationNavigatorSheet(
                                 text = if (allCollapsed) "展开全部".loc else "折叠全部".loc,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = colors.accentIndigo
+                                color = colors.accentIndigo,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -430,6 +432,8 @@ fun ConversationNavigatorSheet(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = Color.White,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(colors.accentIndigo)
@@ -444,6 +448,8 @@ fun ConversationNavigatorSheet(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.accentBlue,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(colors.accentBlue.copy(alpha = 0.12f))
@@ -458,6 +464,8 @@ fun ConversationNavigatorSheet(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.accentOrange,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(colors.accentOrange.copy(alpha = 0.12f))
@@ -471,6 +479,8 @@ fun ConversationNavigatorSheet(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = colors.textSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(colors.surface)
@@ -669,36 +679,41 @@ private fun TurnCardItem(
                         text = "第 ${turn.turnIndex} 轮".loc,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isCurrent) Color.White else colors.accentIndigo
-                    )
-                }
-
-                if (!turn.modelName.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = turn.modelName,
-                        fontSize = 11.sp,
-                        color = colors.textSecondary,
+                        color = if (isCurrent) Color.White else colors.accentIndigo,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false
                     )
                 }
 
-                Spacer(modifier = Modifier.weight(1f))
+                Box(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                    if (!turn.modelName.isNullOrBlank()) {
+                        Text(
+                            text = turn.modelName,
+                            fontSize = 11.sp,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
 
                 if (turn.isActive) {
                     Text(
                         text = "处理中".loc,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                        color = colors.accentBlue
+                        color = colors.accentBlue,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 } else if (turn.hasError) {
                     Text(
                         text = "异常".loc,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                        color = colors.accentOrange
+                        color = colors.accentOrange,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
 

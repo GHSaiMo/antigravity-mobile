@@ -51,6 +51,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -482,6 +484,11 @@ fun SettingsSheet(
                             SettingsPageHeader(
                                 title = currentSubpage.title,
                                 showBack = true,
+                                backLabel = if (currentSubpage == SettingsSubpage.AI_ASSIST_ENGINE) {
+                                    SettingsSubpage.AI_ASSIST.title
+                                } else {
+                                    "设置".loc
+                                },
                                 onBack = { navigateBack() },
                                 trailingContent = if (currentSubpage == SettingsSubpage.HOST_UPDATES) {
                                     {
@@ -685,53 +692,94 @@ private fun SettingsPageHeader(
     title: String,
     showBack: Boolean,
     onBack: () -> Unit,
+    backLabel: String = "设置".loc,
     trailingContent: (@Composable BoxScope.() -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
-    Box(
+    Layout(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 34.dp)
+            .heightIn(min = 38.dp)
             .padding(horizontal = 12.dp)
             .padding(bottom = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        if (showBack) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onBack)
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDescription = "返回设置".loc,
-                    tint = colors.accentBlue,
-                    modifier = Modifier.size(22.dp)
-                )
-                Text(
-                    text = "设置".loc,
-                    color = colors.accentBlue,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium
-                )
+        content = {
+            if (showBack) {
+                Row(
+                    modifier = Modifier
+                        .layoutId("back")
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onBack)
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = backLabel,
+                        tint = colors.accentBlue,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = backLabel,
+                        color = colors.accentBlue,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+            Text(
+                text = title,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.5.sp,
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.layoutId("title")
+            )
+            if (trailingContent != null) {
+                Box(
+                    modifier = Modifier.layoutId("trailing"),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    trailingContent()
+                }
             }
         }
-        Text(
-            text = title,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-            color = colors.textPrimary,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = if (showBack) 96.dp else 0.dp)
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val gapPx = 8.dp.roundToPx()
+        val backPlaceable = measurables.firstOrNull { it.layoutId == "back" }?.measure(loose)
+        val trailingPlaceable = measurables.firstOrNull { it.layoutId == "trailing" }?.measure(loose)
+        val startLimit = if (backPlaceable != null) backPlaceable.width + gapPx else 0
+        val endReserve = if (trailingPlaceable != null) trailingPlaceable.width + gapPx else 0
+        val availTitleW = (constraints.maxWidth - startLimit - endReserve).coerceAtLeast(0)
+        val titlePlaceable = measurables.first { it.layoutId == "title" }
+            .measure(loose.copy(maxWidth = availTitleW))
+        val layoutHeight = maxOf(
+            constraints.minHeight,
+            backPlaceable?.height ?: 0,
+            titlePlaceable.height,
+            trailingPlaceable?.height ?: 0
         )
-        trailingContent?.invoke(this)
+        layout(constraints.maxWidth, layoutHeight) {
+            backPlaceable?.placeRelative(
+                x = 0,
+                y = (layoutHeight - backPlaceable.height) / 2
+            )
+            val centeredX = (constraints.maxWidth - titlePlaceable.width) / 2
+            val maxTitleX = (constraints.maxWidth - endReserve - titlePlaceable.width).coerceAtLeast(startLimit)
+            val titleX = centeredX.coerceIn(startLimit, maxTitleX)
+            titlePlaceable.placeRelative(
+                x = titleX,
+                y = (layoutHeight - titlePlaceable.height) / 2
+            )
+            trailingPlaceable?.placeRelative(
+                x = constraints.maxWidth - trailingPlaceable.width,
+                y = (layoutHeight - trailingPlaceable.height) / 2
+            )
+        }
     }
 }
 
@@ -1179,14 +1227,17 @@ private fun MainSettingsContent(
                         color = colors.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f)
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     Text(
                         text = com.antigravity.mobile.data.model.PermissionStateResponse.compactLabel(globalPermMode),
                         color = if (globalPermMode == "turbo") colors.accentOrange else colors.textSecondary,
                         fontSize = 13.5.sp,
                         maxLines = 1,
-                        modifier = Modifier.padding(end = 6.dp)
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 156.dp).padding(end = 6.dp)
                     )
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
@@ -1253,7 +1304,7 @@ private fun MainSettingsContent(
                         chapterOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Outline Translation"
                             L10n.AppLang.JA -> "アウトライン翻訳"
-                            L10n.AppLang.ZH_HANT -> "導軌翻譯"
+                            L10n.AppLang.ZH_HANT -> "大綱翻譯"
                             L10n.AppLang.ZH -> "导轨翻译"
                         }
                         liveStatusOn -> when (L10n.currentLang) {
@@ -1277,14 +1328,14 @@ private fun MainSettingsContent(
                         rehydrateOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Context Rehydration"
                             L10n.AppLang.JA -> "圧縮後コンテキスト復元"
-                            L10n.AppLang.ZH_HANT -> "壓縮後回灌"
+                            L10n.AppLang.ZH_HANT -> "壓縮後回填"
                             L10n.AppLang.ZH -> "压缩后回灌"
                         }
                         aiAssistStatus.usingCustomEngine -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Custom API"
                             L10n.AppLang.JA -> "カスタム API"
-                            L10n.AppLang.ZH_HANT -> "自訂 Key"
-                            L10n.AppLang.ZH -> "自有 Key"
+                            L10n.AppLang.ZH_HANT -> "自訂 API"
+                            L10n.AppLang.ZH -> "自有 API"
                         }
                         else -> "已关闭".loc
                     }
@@ -1306,14 +1357,17 @@ private fun MainSettingsContent(
                         color = colors.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f)
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     Text(
                         text = aiSummary,
                         color = colors.textSecondary,
                         fontSize = 13.5.sp,
                         maxLines = 1,
-                        modifier = Modifier.padding(end = 6.dp)
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 175.dp).padding(end = 6.dp)
                     )
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
@@ -1740,9 +1794,9 @@ private fun MainSettingsContent(
                     @Suppress("DEPRECATION")
                     localContext.packageManager.getPackageInfo(localContext.packageName, 0)
                 }
-                packageInfo.versionName ?: "1.2.7"
+                packageInfo.versionName ?: "1.3.0"
             } catch (e: Exception) {
-                "1.2.7"
+                "1.3.0"
             }
         }
         val appUpdateState by AppUpdateInstaller.state.collectAsState()
@@ -1912,7 +1966,14 @@ private fun MainSettingsContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "宿主机更新".loc, color = colors.textPrimary, fontSize = 15.sp)
+                        Text(
+                            text = "宿主机更新".loc,
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1923,13 +1984,21 @@ private fun MainSettingsContent(
                                     color = colors.accentIndigo,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(colors.accentIndigo.copy(alpha = 0.14f))
                                         .padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             } else if (hasHostStatus) {
-                                Text(text = "已是最新".loc, color = colors.textSecondary, fontSize = 13.5.sp)
+                                Text(
+                                    text = "已是最新".loc,
+                                    color = colors.textSecondary,
+                                    fontSize = 13.5.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -2671,7 +2740,7 @@ private fun NotificationAlertsSubpageContent(
             title = t4("任务与会话提醒", "任務與對話提醒", "Tasks & Sessions", "タスクとセッション"),
             footer = t4(
                 "审批请求与 Agent 提问在通知开启时始终提醒，确保离席不漏批。",
-                "審批請求與 Agent 提問在通知開啟時始終提醒，確保離席不漏批。",
+                "審核請求與 Agent 提問在通知開啟時始終提醒，確保離席不漏審。",
                 "Approval requests and agent questions always notify while notifications are enabled.",
                 "承認リクエストと Agent からの質問は、通知がオンの間は常に通知されます。"
             )
@@ -2744,7 +2813,7 @@ private fun NotificationAlertsSubpageContent(
         }
 
         SettingsSection(
-            title = t4("额度与配额提醒", "額度與配額提醒", "Quota & Usage Alerts", "クォータと使用量"),
+            title = t4("额度与配额提醒", "額度與用量提醒", "Quota & Usage Alerts", "クォータと使用量"),
             footer = syncError ?: if (!isPaired) {
                 t4(
                     "配对网关后修改的开关将实时同步并生效。",
@@ -3088,13 +3157,13 @@ private fun AIAssistSubpageContent(
     }
     val titleToggleSubtitle = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "新会话生成英文标题后自动翻译为简体中文并覆盖"
-        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "新對話產生英文標題後自動翻譯為繁體中文並覆蓋"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "新對話產生英文標題後自動翻譯為繁體中文並覆寫"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "新しい会話の英語タイトルを日本語に自動翻訳して上書き"
         else -> "Auto-translate new English titles into ${devLang.englishDisplayName}"
     }
     val chapterToggleLabel = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "导轨标题翻译"
-        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "導軌標題翻譯"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "大綱標題翻譯"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "アウトライン見出しの翻訳"
         else -> "Outline Chapter Translation"
     }
@@ -3130,7 +3199,7 @@ private fun AIAssistSubpageContent(
     }
     val translationSectionFooter = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端展示译文，不修改桌面端原始记录。"
-        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "對話標題翻譯僅覆蓋開啟後的新對話，不改動既有對話；其餘翻譯僅在用戶端顯示譯文，不修改電腦端原始記錄。"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "對話標題翻譯僅覆寫開啟後的新對話，不改動既有對話；其餘翻譯僅在用戶端顯示譯文，不修改電腦端原始記錄。"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "会話タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。その他の翻訳は表示のみで、元の記録は保持されます。"
         else -> "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only."
     }
@@ -3311,7 +3380,7 @@ private fun AIAssistSubpageContent(
             footer = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Automatically hidden when approvals, Proceed/Continue buttons, or draft text are present."
                 L10n.AppLang.JA -> "承認カード・続行ボタン表示中や下書き入力中は自動で非表示になります。"
-                L10n.AppLang.ZH_HANT -> "存在審批卡片、Proceed/Continue 按鈕或輸入框已有草稿時自動隱藏，避免打擾。"
+                L10n.AppLang.ZH_HANT -> "存在審核卡片、Proceed/Continue 按鈕或輸入框已有草稿時自動隱藏，避免打擾。"
                 L10n.AppLang.ZH -> "存在审批卡片、Proceed/Continue 按钮或输入框已有草稿时自动隐藏，避免打扰。"
             }
         ) {
@@ -3359,7 +3428,7 @@ private fun AIAssistSubpageContent(
             footer = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Registers a local Antigravity PreInvocation hook in ~/.gemini/config/hooks.json. After /compact or auto-compaction, injects recent user turns and modified files once on the next turn."
                 L10n.AppLang.JA -> "ローカルの ~/.gemini/config/hooks.json に PreInvocation フックを登録します。圧縮後の次ターンで直近の会話と変更ファイル要点を1回だけ自動再注入します。"
-                L10n.AppLang.ZH_HANT -> "在本機 ~/.gemini/config/hooks.json 註冊輕量原生 Hook；觸發 /compact 或自動壓縮後，下一次呼叫前自動回灌近期需求、變更檔案與未完成項（僅注入一次，不額外消耗模型呼叫）。"
+                L10n.AppLang.ZH_HANT -> "在本機 ~/.gemini/config/hooks.json 註冊輕量原生 Hook；觸發 /compact 或自動壓縮後，下一次呼叫前自動回填近期需求、變更檔案與未完成項（僅注入一次，不額外消耗模型呼叫）。"
                 L10n.AppLang.ZH -> "在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求、改动文件与未完成项（仅注入一次，不额外消耗模型调用）。"
             }
         ) {
@@ -3374,7 +3443,7 @@ private fun AIAssistSubpageContent(
                     title = when (L10n.currentLang) {
                         L10n.AppLang.EN -> "Auto-Rehydrate After Compact"
                         L10n.AppLang.JA -> "圧縮後にコンテキストを自動復元"
-                        L10n.AppLang.ZH_HANT -> "壓縮後自動回灌上下文"
+                        L10n.AppLang.ZH_HANT -> "壓縮後自動回填上下文"
                         L10n.AppLang.ZH -> "压缩后自动回灌上下文"
                     },
                     subtitle = when {
@@ -3416,19 +3485,19 @@ private fun AIAssistSubpageContent(
                 status.usingCustomEngine -> when (L10n.currentLang) {
                     L10n.AppLang.EN -> "Using your custom API engine (${status.modelName.ifBlank { "Custom" }}). Runs through your local gateway without consuming Antigravity quota."
                     L10n.AppLang.JA -> "独自の API エンジン（${status.modelName.ifBlank { "カスタム" }}）を使用中です。Antigravity のクォータを消費せずにローカルゲートウェイ経由で実行されます。"
-                    L10n.AppLang.ZH_HANT -> "目前已切換至自有 API 通道（${status.modelName.ifBlank { "自訂引擎" }}），由本機閘道直連執行，不佔用 Antigravity 額度。"
+                    L10n.AppLang.ZH_HANT -> "目前已切換至自訂 API 通道（${status.modelName.ifBlank { "自訂引擎" }}），由本機閘道直連執行，不佔用 Antigravity 額度。"
                     L10n.AppLang.ZH -> "当前已切换至自有 API 通道（${status.modelName.ifBlank { "自定义引擎" }}），由本机网关直连执行，不占用 Antigravity 额度。"
                 }
                 !status.available -> when (L10n.currentLang) {
                     L10n.AppLang.EN -> "This Antigravity version does not support native GetModelResponse. Tap above to configure your own API key."
                     L10n.AppLang.JA -> "現在の Antigravity バージョンでは GetModelResponse に対応していません。上から独自の API キーを設定できます。"
-                    L10n.AppLang.ZH_HANT -> "目前 Antigravity 版本不支援原生 GetModelResponse，可點進上方切換自有 API Key。"
+                    L10n.AppLang.ZH_HANT -> "目前 Antigravity 版本不支援原生 GetModelResponse，可點進上方切換自訂 API Key。"
                     L10n.AppLang.ZH -> "当前 Antigravity 版本不支持原生 GetModelResponse，可点进上方切换自有 API Key。"
                 }
                 else -> when (L10n.currentLang) {
                     L10n.AppLang.EN -> "Defaults to local Antigravity native RPC. Tap above to configure a custom Gemini / OpenAI / Anthropic API key."
                     L10n.AppLang.JA -> "既定ではローカルの Antigravity ネイティブ API を使用します。上から Gemini / OpenAI / Anthropic などの独自 API キーに切り替えられます。"
-                    L10n.AppLang.ZH_HANT -> "預設透過本機 Antigravity 原生介面無狀態執行；如需獨立額度或自訂模型，可點進上方配置自有 API Key。"
+                    L10n.AppLang.ZH_HANT -> "預設透過本機 Antigravity 原生介面無狀態執行；如需獨立額度或自訂模型，可點進上方設定自訂 API Key。"
                     L10n.AppLang.ZH -> "默认通过本机 Antigravity 原生接口无状态执行；如需独立额度或自定义模型，可点进上方配置自有 API Key。"
                 }
             }
@@ -3450,13 +3519,15 @@ private fun AIAssistSubpageContent(
                 Text(
                     text = when (L10n.currentLang) {
                         L10n.AppLang.EN -> "Engine & API Source"
-                        L10n.AppLang.JA -> "推論エンジンと API ソース"
+                        L10n.AppLang.JA -> "エンジンと API ソース"
                         L10n.AppLang.ZH_HANT -> "推論引擎與 API 來源"
                         L10n.AppLang.ZH -> "推理引擎与 API 来源"
                     },
                     color = colors.textPrimary,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 Spacer(modifier = Modifier.width(12.dp))
@@ -3660,7 +3731,7 @@ private fun AIAssistEngineSubpageContent(
                 }
             } else {
                 remoteModelsError = res?.exceptionOrNull()?.message
-                    ?: t4("拉取模型列表失败", "拉取模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました")
+                    ?: t4("拉取模型列表失败", "取得模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました")
             }
         }
     }
@@ -3708,11 +3779,13 @@ private fun AIAssistEngineSubpageContent(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = spec.name.ifBlank { spec.id },
+                            text = com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(spec),
                             color = colors.textPrimary,
                             fontSize = 14.5.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.weight(1f)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         if (selected) {
                             Icon(
@@ -3737,9 +3810,12 @@ private fun AIAssistEngineSubpageContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = t4("当前生效模型", "目前生效模型", "Active Model", "現在有効なモデル"),
+                        text = t4("当前生效模型", "目前生效模型", "Active Model", "有効なモデル"),
                         color = colors.textSecondary,
-                        fontSize = 13.sp
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 10.dp)
                     )
                     Text(
                         text = status.modelName.ifBlank { "Gemini 3.8 Flash" },
@@ -3748,7 +3824,7 @@ private fun AIAssistEngineSubpageContent(
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 200.dp)
+                        modifier = Modifier.widthIn(max = 180.dp)
                     )
                 }
             }
@@ -3792,7 +3868,7 @@ private fun AIAssistEngineSubpageContent(
             if (currentProvider.endpointPresets.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = t4("常用接口预设", "常用介面預設", "Endpoint Presets", "エンドポイントプリセット"),
+                        text = t4("常用接口预设", "常用端點預設", "Endpoint Presets", "エンドポイントプリセット"),
                         color = colors.textSecondary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -3843,7 +3919,7 @@ private fun AIAssistEngineSubpageContent(
             }
 
             SettingsSection(
-                title = t4("凭据与接口", "憑證與介面", "Credentials & Endpoint", "認証情報とエンドポイント"),
+                title = t4("凭据与接口", "憑證與端點", "Credentials & Endpoint", "認証情報とエンドポイント"),
                 footer = t4(
                     "API Key 仅保存在本机网关配置文件（~/.multigravity/ai_assist_prefs.json，权限 0600），按服务商与域名隔离存储且不回传明文；切换服务商或地址后需重新配置对应凭据。",
                     "API Key 僅儲存在本機閘道設定檔（~/.multigravity/ai_assist_prefs.json，權限 0600），依服務商與網域隔離儲存且不回傳明文；切換服務商或位址後需重新設定對應憑證。",
@@ -3871,9 +3947,13 @@ private fun AIAssistEngineSubpageContent(
                                 text = "API Key",
                                 color = colors.textPrimary,
                                 fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(end = 8.dp)
                             )
                             Row(
+                                modifier = Modifier.weight(1f, fill = false),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -3882,13 +3962,18 @@ private fun AIAssistEngineSubpageContent(
                                         text = t4("已保存 $slotSavedMasked", "已儲存 $slotSavedMasked", "Saved $slotSavedMasked", "保存済み $slotSavedMasked"),
                                         color = colors.accentGreen,
                                         fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Medium
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Text(
                                         text = t4("清除", "清除", "Clear", "消去"),
                                         color = colors.accentRed,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
                                             .clickable(enabled = isPaired && !isBusy) {
@@ -3908,12 +3993,14 @@ private fun AIAssistEngineSubpageContent(
                                 } else {
                                     Text(
                                         text = if (currentProvider.requiresApiKey) {
-                                            t4("本域未保存", "本網域未儲存", "Not saved for host", "このホストは未保存")
+                                            t4("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存")
                                         } else {
                                             t4("可选", "選填", "Optional", "任意")
                                         },
                                         color = colors.textMuted,
-                                        fontSize = 11.5.sp
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -3934,8 +4021,8 @@ private fun AIAssistEngineSubpageContent(
                                         slotSavedMasked != null -> t4(
                                             "已保存在本机网关，留空仅在同域名复用",
                                             "已儲存在本機閘道，留空僅於同網域沿用",
-                                            "Saved on gateway; leave blank to reuse on same host",
-                                            "ゲートウェイ保存済み（同一ホストのみ空欄で再利用）"
+                                            "Saved locally; leave blank for same host",
+                                            "保存済み（同一ホストは空欄で再利用）"
                                         )
                                         !currentProvider.requiresApiKey -> t4(
                                             "可选（本地服务通常无需 Key）",
@@ -4049,7 +4136,10 @@ private fun AIAssistEngineSubpageContent(
                                 text = t4("轻量模型 ID", "輕量模型 ID", "Lightweight Model ID", "軽量モデル ID"),
                                 color = colors.textPrimary,
                                 fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                             )
                             if (currentProvider.supportsModelFetch) {
                                 Row(
@@ -4078,18 +4168,20 @@ private fun AIAssistEngineSubpageContent(
                                     }
                                     Text(
                                         text = when {
-                                            isFetchingModels -> t4("拉取中...", "拉取中...", "Fetching...", "取得中...")
+                                            isFetchingModels -> t4("拉取中...", "取得中...", "Fetching...", "取得中...")
                                             hasCachedModelsForSlot -> t4(
                                                 "选择模型 (${remoteModels.size})",
                                                 "選擇模型 (${remoteModels.size})",
                                                 "Pick Model (${remoteModels.size})",
                                                 "モデル選択 (${remoteModels.size})"
                                             )
-                                            else -> t4("拉取可用模型", "拉取可用模型", "Fetch Models", "モデル一覧を取得")
+                                            else -> t4("拉取可用模型", "取得可用模型", "Fetch Models", "モデル一覧を取得")
                                         },
                                         color = colors.accentIndigo,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -4204,15 +4296,19 @@ private fun AIAssistEngineSubpageContent(
                     },
                     enabled = isPaired && !isBusy,
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(46.dp)
+                        .heightIn(min = 46.dp)
                 ) {
                     Text(
                         text = t4("仅保存", "僅儲存", "Save", "保存のみ"),
                         color = colors.textPrimary,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Button(
@@ -4234,9 +4330,10 @@ private fun AIAssistEngineSubpageContent(
                         contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1.35f)
-                        .height(46.dp)
+                        .heightIn(min = 46.dp)
                 ) {
                     if (isBusy) {
                         CircularProgressIndicator(
@@ -4249,7 +4346,10 @@ private fun AIAssistEngineSubpageContent(
                     Text(
                         text = t4("保存并测试", "儲存並測試", "Save & Test", "保存してテスト"),
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -4530,14 +4630,15 @@ private fun AgentPermissionsSubpageContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         SettingsSection(
             title = t4Perm("全局默认权限", "全域預設權限", "Global Default Permission", "グローバル既定権限"),
             footer = syncError ?: t4Perm(
                 "同步作用于电脑端所有未单独覆盖权限的会话。进入单个对话后，长按右上角工具按钮可按需单独调整该对话权限。",
-                "同步套用於電腦端所有未單獨覆寫權限的對話。進入單一對話後，長按右上角工具按鈕可按需單獨調整該對話權限。",
+                "同步套用於電腦端所有未單獨覆寫權限的對話。進入單一對話後，長按右上角工具按鈕可依需求單獨調整該對話權限。",
                 "Applies to all desktop conversations without a per-chat override. Long-press the top-right tools button inside any chat to adjust that conversation individually.",
                 "個別設定がないデスクトップ上の全会話に適用されます。会話内で右上のツールボタンを長押しすると、その会話だけの権限を個別に変更できます。"
             )
@@ -4648,7 +4749,7 @@ private fun AgentPermissionsSubpageContent(
         AlertDialog(
             onDismissRequest = { pendingTurboConfirm = false },
             containerColor = colors.surface,
-            title = { Text("开启全自动 · 无沙箱？".loc, fontWeight = FontWeight.Bold) },
+            title = { Text("开启全自动 (无沙箱)？".loc, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     "开启后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。建议仅在可信或隔离环境中使用。".loc,

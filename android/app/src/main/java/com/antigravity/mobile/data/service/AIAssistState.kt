@@ -214,55 +214,64 @@ object AIAssistCache {
         return defaultProvidersFallback()
     }
 
+    fun localizedProviderName(spec: AIAssistProviderSpec): String {
+        val id = spec.id.trim().lowercase(Locale.ROOT)
+        return when (id) {
+            "builtin" -> when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Antigravity Built-in (Default)"
+                L10n.AppLang.JA -> "Antigravity 内蔵（既定）"
+                L10n.AppLang.ZH_HANT -> "Antigravity 內建（預設）"
+                L10n.AppLang.ZH -> "Antigravity 内置（默认）"
+            }
+            "gemini" -> when (L10n.currentLang) {
+                L10n.AppLang.EN, L10n.AppLang.JA -> "Google Gemini API"
+                L10n.AppLang.ZH_HANT, L10n.AppLang.ZH -> "Gemini 官方 API"
+            }
+            "openai" -> when (L10n.currentLang) {
+                L10n.AppLang.EN -> "OpenAI-Compatible API"
+                L10n.AppLang.JA -> "OpenAI 互換 API"
+                L10n.AppLang.ZH_HANT -> "OpenAI 相容 API"
+                L10n.AppLang.ZH -> "OpenAI 兼容接口"
+            }
+            "anthropic" -> "Anthropic Claude API"
+            else -> spec.name.ifBlank { spec.id }
+        }
+    }
+
     fun defaultProvidersFallback(): List<AIAssistProviderSpec> {
-        val builtinName = when (L10n.currentLang) {
-            L10n.AppLang.EN -> "Antigravity Built-in"
-            L10n.AppLang.JA -> "Antigravity 内蔵"
-            L10n.AppLang.ZH_HANT -> "Antigravity 內建"
-            L10n.AppLang.ZH -> "Antigravity 内置"
-        }
-        val openaiName = when (L10n.currentLang) {
-            L10n.AppLang.EN -> "OpenAI Compatible"
-            L10n.AppLang.JA -> "OpenAI 互換"
-            L10n.AppLang.ZH_HANT -> "OpenAI 相容介面"
-            L10n.AppLang.ZH -> "OpenAI 兼容接口"
-        }
+        val builtinSpec = AIAssistProviderSpec(id = "builtin", requiresApiKey = false)
+        val geminiSpec = AIAssistProviderSpec(
+            id = "gemini",
+            defaultBaseUrl = "https://generativelanguage.googleapis.com",
+            defaultModel = "gemini-flash-lite-latest",
+            keyPlaceholder = "AIza...",
+            recommendedModels = listOf("gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-flash-latest"),
+            supportsModelFetch = true,
+            requiresApiKey = true
+        )
+        val openaiSpec = AIAssistProviderSpec(
+            id = "openai",
+            defaultBaseUrl = "https://api.openai.com/v1",
+            defaultModel = "gpt-6-luna",
+            keyPlaceholder = "sk-...",
+            recommendedModels = listOf("gpt-6-luna", "deepseek-flash", "qwen3.8-flash", "glm-5.3-flashx"),
+            supportsModelFetch = true,
+            requiresApiKey = true
+        )
+        val anthropicSpec = AIAssistProviderSpec(
+            id = "anthropic",
+            defaultBaseUrl = "https://api.anthropic.com",
+            defaultModel = "claude-haiku-5-5",
+            keyPlaceholder = "sk-ant-...",
+            recommendedModels = listOf("claude-haiku-5-5", "claude-sonnet-5-5"),
+            supportsModelFetch = true,
+            requiresApiKey = true
+        )
         return listOf(
-            AIAssistProviderSpec(
-                id = "builtin",
-                name = builtinName,
-                requiresApiKey = false
-            ),
-            AIAssistProviderSpec(
-                id = "gemini",
-                name = "Google Gemini API",
-                defaultBaseUrl = "https://generativelanguage.googleapis.com",
-                defaultModel = "gemini-flash-lite-latest",
-                keyPlaceholder = "AIza...",
-                recommendedModels = listOf("gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-flash-latest"),
-                supportsModelFetch = true,
-                requiresApiKey = true
-            ),
-            AIAssistProviderSpec(
-                id = "openai",
-                name = openaiName,
-                defaultBaseUrl = "https://api.openai.com/v1",
-                defaultModel = "gpt-6-luna",
-                keyPlaceholder = "sk-...",
-                recommendedModels = listOf("gpt-6-luna", "deepseek-flash", "qwen3.8-flash", "glm-5.3-flashx"),
-                supportsModelFetch = true,
-                requiresApiKey = true
-            ),
-            AIAssistProviderSpec(
-                id = "anthropic",
-                name = "Anthropic Claude",
-                defaultBaseUrl = "https://api.anthropic.com",
-                defaultModel = "claude-haiku-5-5",
-                keyPlaceholder = "sk-ant-...",
-                recommendedModels = listOf("claude-haiku-5-5", "claude-sonnet-5-5"),
-                supportsModelFetch = true,
-                requiresApiKey = true
-            )
+            builtinSpec.copy(name = localizedProviderName(builtinSpec)),
+            geminiSpec.copy(name = localizedProviderName(geminiSpec)),
+            openaiSpec.copy(name = localizedProviderName(openaiSpec)),
+            anthropicSpec.copy(name = localizedProviderName(anthropicSpec))
         )
     }
 

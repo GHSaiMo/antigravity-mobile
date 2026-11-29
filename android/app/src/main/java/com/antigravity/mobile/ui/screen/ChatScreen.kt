@@ -1813,7 +1813,11 @@ fun ChatScreen(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = "跟随全局默认 (%s)".loc(uiState.permissionState.localizedGlobalLabel),
+                                        text = "跟随全局默认 (%s)".loc(
+                                            com.antigravity.mobile.data.model.PermissionStateResponse.compactLabel(
+                                                uiState.permissionState.effectiveGlobalMode
+                                            )
+                                        ),
                                         fontWeight = if (!hasSessionOverride) FontWeight.SemiBold else FontWeight.Normal,
                                         color = colors.textPrimary
                                     )
@@ -1835,11 +1839,11 @@ fun ChatScreen(
                                 }
                             )
                             listOf(
-                                Triple("strict", "严格审批".loc, "每步高危命令需确认".loc),
-                                Triple("default", "默认沙箱".loc, "工作区安全操作自动放行".loc),
-                                Triple("auto", "智能自动 (沙箱)".loc, "Antigravity 2.35 自动模式".loc),
-                                Triple("turbo", "全自动 (无沙箱)".loc, "命令与编辑全自动放行".loc)
-                            ).forEach { (mode, label, _) ->
+                                "strict" to "严格审批".loc,
+                                "default" to "默认沙箱".loc,
+                                "auto" to "智能自动 (沙箱)".loc,
+                                "turbo" to "全自动 (无沙箱)".loc
+                            ).forEach { (mode, label) ->
                                 val selected = hasSessionOverride && curSessionMode == mode
                                 val selectedTint = when (mode) {
                                     "strict" -> colors.accentIndigo
@@ -3679,7 +3683,7 @@ fun ChatScreen(
         AlertDialog(
             onDismissRequest = { pendingTurboModeConfirm = false },
             containerColor = colors.surface,
-            title = { Text("开启全自动 · 无沙箱？".loc, fontWeight = FontWeight.Bold) },
+            title = { Text("开启全自动 (无沙箱)？".loc, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。".loc,
@@ -4017,33 +4021,40 @@ fun ChatScreen(
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "长文本编辑".loc,
-                            color = colors.textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(colors.surfaceVariant)
-                                .clickable {
-                                    haptic.light()
-                                    dismissKeyboard()
-                                    showAttachmentSheet = true
-                                },
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.AttachFile,
-                                contentDescription = "添加附件".loc,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(15.dp)
+                            Text(
+                                text = "长文本编辑".loc,
+                                color = colors.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceVariant)
+                                    .clickable {
+                                        haptic.light()
+                                        dismissKeyboard()
+                                        showAttachmentSheet = true
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AttachFile,
+                                    contentDescription = "添加附件".loc,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.weight(1f))
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
@@ -4066,7 +4077,9 @@ fun ChatScreen(
                                 text = "收起".loc,
                                 color = colors.accentIndigo,
                                 fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -4236,7 +4249,7 @@ fun ChatScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             modifier = Modifier
@@ -4247,12 +4260,12 @@ fun ChatScreen(
                                     viewModel.isMentionPickerDismissedForCurrentAt = false
                                     insertOverlayTrigger("@")
                                 }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Text("@", color = colors.accentIndigo, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                            Text("引用".loc, color = colors.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            Text("@", color = colors.accentIndigo, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            Text("引用".loc, color = colors.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
                         }
 
                         Row(
@@ -4264,12 +4277,12 @@ fun ChatScreen(
                                     isSlashPickerDismissed = false
                                     insertOverlayTrigger("/")
                                 }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Text("/", color = colors.accentIndigo, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                            Text("命令".loc, color = colors.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            Text("/", color = colors.accentIndigo, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            Text("命令".loc, color = colors.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
                         }
 
                         Spacer(modifier = Modifier.weight(1f))
@@ -4278,7 +4291,9 @@ fun ChatScreen(
                             Text(
                                 text = "%d 字".loc(inputText.length),
                                 color = colors.textSecondary,
-                                fontSize = 11.5.sp
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
 
