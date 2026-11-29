@@ -483,10 +483,16 @@ public struct ConversationListView: View {
                 scheduleHomeDiscoveryTooltipIfNeeded()
             }
         }
-        .onChange(of: hasBlockingModalPresented) { _, isBlocked in
+        .onChange(of: hasBlockingModalPresented) { oldBlocked, isBlocked in
             PushNotificationManager.shared.hasBlockingModalPresented = isBlocked
             if isBlocked {
                 dismissHomeDiscoveryTooltips()
+            } else if oldBlocked && navigationPath.isEmpty {
+                // 额度/分享等 Sheet 关闭回到安静列表页时，顺势承接挂起的高爽点弹窗（如 Token 报告导出）
+                AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9) {
+                    PushNotificationManager.shared.activeViewingCascadeId == nil
+                        && !PushNotificationManager.shared.hasBlockingModalPresented
+                }
             }
         }
         .onDisappear {
@@ -2181,6 +2187,11 @@ public struct ConversationListView: View {
         }
         if let pendingRoute = PushNotificationManager.shared.consumePendingRoute() {
             handleNotificationRoute(pendingRoute)
+        } else if navigationPath.isEmpty && !hasBlockingModalPresented {
+            AppReviewManager.shared.flushBackgroundDelightIfReady(delay: 1.2) {
+                PushNotificationManager.shared.activeViewingCascadeId == nil
+                    && !PushNotificationManager.shared.hasBlockingModalPresented
+            }
         }
     }
 

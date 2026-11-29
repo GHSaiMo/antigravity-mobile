@@ -431,6 +431,7 @@ extension ChatViewModel {
             )
             PushNotificationManager.shared.clearDeliveredNotifications(for: cascadeId, approvalOnly: true)
             self.currentTurnHadRemoteApproval = true
+            AppReviewManager.shared.recordInAppApprovalSucceeded(cascadeId: cascadeId)
             try? await Task.sleep(nanoseconds: 250_000_000)
             await self.loadMessages(isBackgroundPoll: true)
         } catch {

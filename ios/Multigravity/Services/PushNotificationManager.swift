@@ -210,6 +210,8 @@ public final class PushNotificationManager: NSObject {
     public static let categoryAction = "antigravity_action"
     public static let categoryActionHigh = "antigravity_action_high"
     public static let categoryProceed = "antigravity_proceed"
+    public static let categoryComplete = "antigravity_complete"
+    public static let categoryError = "antigravity_error"
     public static let actionApproveId = "MULTIGRAVITY_APPROVE"
     public static let actionDenyId = "MULTIGRAVITY_DENY"
     public static let actionReviewId = "MULTIGRAVITY_REVIEW"
@@ -979,6 +981,7 @@ public final class PushNotificationManager: NSObject {
                         questionResponses: nil,
                         context: targetCtx
                     )
+                    AppReviewManager.shared.recordBackgroundDelight(.remoteQuickApproval, cascadeId: cid)
                     await clearDeliveredNotificationsAsync(for: cid, approvalOnly: true)
                 } else if snap.canProceed {
                     let uri = (snap.proceedArtifactUri?.isEmpty == false) ? snap.proceedArtifactUri! : "implementation_plan.md"
@@ -988,6 +991,7 @@ public final class PushNotificationManager: NSObject {
                         model: snap.activeModel,
                         context: targetCtx
                     )
+                    AppReviewManager.shared.recordBackgroundDelight(.remoteQuickProceed, cascadeId: cid)
                     await clearDeliveredNotificationsAsync(for: cid, approvalOnly: true)
                 } else {
                     await clearDeliveredNotificationsAsync(for: cid, approvalOnly: true)
@@ -1027,6 +1031,7 @@ public final class PushNotificationManager: NSObject {
             }
         } catch {
             print("[APNs] Quick approval action \(actionIdentifier) failed for \(cid): \(error.localizedDescription)")
+            AppReviewManager.shared.recordFriction()
             await postLocalQuickActionNotice(
                 cascadeId: cid,
                 gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
@@ -1129,12 +1134,24 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
             return
         }
 
+        let rawCategory = (!content.categoryIdentifier.isEmpty
+            ? content.categoryIdentifier
+            : ((content.userInfo["category"] as? String)
+                ?? ((content.userInfo["aps"] as? [AnyHashable: Any])?["category"] as? String)
+                ?? "")).lowercased()
+
         let route = Self.extractNotificationRoute(
             from: content.userInfo,
             categoryIdentifier: content.categoryIdentifier
         )
 
         DispatchQueue.main.async {
+            if rawCategory == Self.categoryError {
+                AppReviewManager.shared.recordFriction()
+            } else if rawCategory == Self.categoryComplete,
+                      case .cascade(let cid, _) = route {
+                AppReviewManager.shared.markOpenedFromCompletionPush(cascadeId: cid)
+            }
             if let route {
                 PushNotificationManager.shared.route(route)
             }

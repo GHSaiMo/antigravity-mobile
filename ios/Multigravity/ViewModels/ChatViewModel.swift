@@ -1606,20 +1606,20 @@ public final class ChatViewModel {
         return messages.contains(where: { $0.id == targetMessageId }) || !hasMore
     }
 
-    /// 评估本轮会话状态翻转是否构成「前台亲眼见证 Agent 顺利交付」的正向爽点，
+    /// 评估本轮会话状态翻转是否构成「前台亲眼见证 Agent 顺利交付」或「点开完成推送验收结果」的正向爽点，
     /// 或新发生的报错摩擦。WebSocket 流式推送与 HTTP 轮询共用此判定，避免重复计分。
     @MainActor
     func evaluateTurnDelightTransition(previouslyRunning: Bool, wasAwaiting: Bool, isError: Bool) {
         let wasActiveTurn = previouslyRunning || wasAwaiting
         if isError {
-            if wasActiveTurn {
+            let openedFromCompletion = AppReviewManager.shared.consumeCompletionPushIfMatching(cascadeId: cascadeId)
+            if wasActiveTurn || openedFromCompletion {
                 currentTurnHadRemoteApproval = false
                 AppReviewManager.shared.recordFriction()
             }
             return
         }
 
-        guard wasActiveTurn else { return }
         guard !isRunning, !isAwaitingResponse, !hasError, errorMessage == nil else { return }
         guard pendingInteraction == nil, !canProceed, runningTasks.blockingTasks.isEmpty else { return }
         guard Date().timeIntervalSince(lastUserCancelledAt) > 10 else { return }
@@ -1638,6 +1638,9 @@ public final class ChatViewModel {
         })
         guard let anchorMsg = meaningfulAgentMsg else { return }
 
+        let openedFromCompletionPush = AppReviewManager.shared.consumeCompletionPushIfMatching(cascadeId: cascadeId)
+        guard wasActiveTurn || openedFromCompletionPush else { return }
+
         let usedTools = latestTurn.contains { msg in
             if case .toolBatch = msg.sender { return true }
             return msg.toolCount > 0 || msg.sender == .subagent || msg.sender == .workflow
@@ -1645,11 +1648,16 @@ public final class ChatViewModel {
         let afterApproval = currentTurnHadRemoteApproval
         currentTurnHadRemoteApproval = false
 
+        let reason = (!wasActiveTurn && openedFromCompletionPush) ? "completion_push_viewed" : "turn_completed"
+        let bonusOverride: Int? = (!wasActiveTurn && openedFromCompletionPush) ? 2 : nil
+
         AppReviewManager.shared.recordTurnCompleted(
             cascadeId: cascadeId,
             anchorMessageId: anchorMsg.id,
             usedTools: usedTools,
-            afterRemoteApproval: afterApproval
+            afterRemoteApproval: afterApproval,
+            reason: reason,
+            bonusOverride: bonusOverride
         ) { [weak self] in
             guard let self else { return false }
             return Self.activeCascadeId == self.cascadeId

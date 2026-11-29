@@ -1614,7 +1614,9 @@ extension AccountQuotaSheet {
             return
         }
 
-        await ImageActions.saveWithFeedback(image)
+        if case .saved = await ImageActions.saveWithFeedback(image) {
+            AppReviewManager.shared.recordHighValueDelight(.shareCardExported, deferUntilDismiss: true)
+        }
     }
 
     @MainActor
