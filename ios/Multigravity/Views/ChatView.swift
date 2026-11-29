@@ -1198,6 +1198,7 @@ public struct ChatView: View {
             if !keepScrollOnSubpage {
                 activeHUD.hasUserInteracted = false
                 activeHUD.isNearBottom = true
+                activeHUD.isBottomAnchorMaterialized = false
                 activeHUD.messagesContentHeight = 0
                 activeHUD.lastKnownVisibleMessageId = nil
             }

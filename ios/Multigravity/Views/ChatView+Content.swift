@@ -327,7 +327,20 @@ extension ChatView {
                     scrollHUD.isUserDragging = false
                     scrollHUD.isScrollMoving = false
                     let settledDist = liveDistanceFromBottom()
-                    if settledDist <= 64 {
+                    let isContentFittingIdle: Bool = {
+                        if let sv = scrollHUD.underlyingScrollView, sv.bounds.height > 1 {
+                            let minY = -sv.adjustedContentInset.top
+                            let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+                            return maxY <= minY + 1
+                        }
+                        return currentViewportHeight > 0 && scrollHUD.messagesContentHeight <= currentViewportHeight
+                    }()
+                    let isLastRowReadyIdle = scrollHUD.isBottomAnchorMaterialized
+                        || scrollHUD.isLastRowMaterialized(
+                            lastMessageId: viewModel.messages.last?.id,
+                            useLazyStack: useLazyMessagesStack
+                        )
+                    if settledDist <= 64 && (isContentFittingIdle || isLastRowReadyIdle) {
                         if settledDist <= 24 && scrollHUD.wasScrollingDownward {
                             scrollHUD.hasUserInteracted = false
                         }
@@ -375,7 +388,7 @@ extension ChatView {
                 let prevOffsetY = scrollHUD.lastQuantizedOffsetY
                 if prevOffsetY >= 0 && !scrollHUD.isRecentlyProgrammaticScrolling {
                     let offsetDelta = metrics.quantizedOffsetY - prevOffsetY
-                    if abs(offsetDelta) >= 16 && abs(offsetDelta) < 1200 {
+                    if abs(offsetDelta) >= 8 && abs(offsetDelta) < 1200 {
                         if offsetDelta < 0 && (scrollHUD.isUserDragging || scrollHUD.isScrollMoving) {
                             let wasFollowing = !scrollHUD.hasUserInteracted
                             scrollHUD.hasUserInteracted = true
