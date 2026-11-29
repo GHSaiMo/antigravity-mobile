@@ -10101,6 +10101,11 @@ body.font-comfortable pre, body.font-comfortable code {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
 }
 
+a.ios-cell-button {
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
 .settings-nav-row.hidden {
   display: none;
 }

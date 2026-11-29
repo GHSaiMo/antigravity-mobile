@@ -84,6 +84,10 @@ public final class AppSettings {
     private let compactCollapseToolsKey = "antigravity.compact_collapse_tools"
     private let compactCollapseTasksKey = "antigravity.compact_collapse_tasks"
     private let compactHideHealthyContextKey = "antigravity.compact_hide_healthy_context"
+    private let showToolDetailsKey = "antigravity.show_tool_details"
+    private let showRunningTasksExpandedKey = "antigravity.show_running_tasks_expanded"
+    private let showAlwaysContextMeterKey = "antigravity.show_always_context_meter"
+    private let displayOptionsMigratedKey = "antigravity.display_options_migrated_v1"
     private let newChatLaunchpadEnabledKey = "antigravity.new_chat_launchpad_enabled"
     private let conversationSortOrderKey = "antigravity.conversation_sort_order"
     private let gatewayPlatformKey = "antigravity.gateway_platform"
@@ -415,31 +419,24 @@ public final class AppSettings {
         }
     }
 
-    /// 精简模式主开关（开启后可按需微调对话内降噪子选项）
-    public var isKnowledgeModeEnabled: Bool {
+    /// 对话界面：展开工具执行详情（默认开启；关闭后收起为单行摘要）
+    public var showToolExecutionDetails: Bool {
         didSet {
-            UserDefaults.standard.set(isKnowledgeModeEnabled, forKey: knowledgeModeKey)
+            UserDefaults.standard.set(showToolExecutionDetails, forKey: showToolDetailsKey)
         }
     }
 
-    /// 精简模式子选项：折叠工具执行过程（默认开启）
-    public var compactCollapseTools: Bool {
+    /// 对话界面：完整展开底部运行任务辅助栏（默认开启；关闭后单行折叠并保留终止按钮）
+    public var showRunningTasksExpanded: Bool {
         didSet {
-            UserDefaults.standard.set(compactCollapseTools, forKey: compactCollapseToolsKey)
+            UserDefaults.standard.set(showRunningTasksExpanded, forKey: showRunningTasksExpandedKey)
         }
     }
 
-    /// 精简模式子选项：收起底部运行任务辅助栏（默认开启）
-    public var compactCollapseTasks: Bool {
+    /// 对话界面：顶栏常驻上下文胶囊（默认开启；关闭后仅在 ≥ 70% 或预警时显示）
+    public var showAlwaysContextMeter: Bool {
         didSet {
-            UserDefaults.standard.set(compactCollapseTasks, forKey: compactCollapseTasksKey)
-        }
-    }
-
-    /// 精简模式子选项：隐藏常规实时上下文胶囊（默认关闭；仅 < 70% 健康区隐藏，≥ 70% 或溢出自动穿透预警）
-    public var compactHideHealthyContext: Bool {
-        didSet {
-            UserDefaults.standard.set(compactHideHealthyContext, forKey: compactHideHealthyContextKey)
+            UserDefaults.standard.set(showAlwaysContextMeter, forKey: showAlwaysContextMeterKey)
         }
     }
 
@@ -459,11 +456,26 @@ public final class AppSettings {
     }
 
     public var shouldCollapseTools: Bool {
-        isKnowledgeModeEnabled && compactCollapseTools
+        !showToolExecutionDetails
     }
 
     public var shouldCollapseRunningTasks: Bool {
-        isKnowledgeModeEnabled && compactCollapseTasks
+        !showRunningTasksExpanded
+    }
+
+    /// 是否展示新建对话启动台（默认开启）
+    public var shouldShowNewChatLaunchpad: Bool {
+        newChatLaunchpadEnabled
+    }
+
+    /// 是否在首页与配额条上显示时间均速基准刻度针（默认开启）
+    public var shouldShowWeeklyPaceCursor: Bool {
+        weeklyPaceCursorEnabled
+    }
+
+    /// 是否在模型选择器行内显示额度池余量（默认开启）
+    public var shouldShowModelPickerQuota: Bool {
+        modelPickerQuotaEnabled
     }
 
     public func shouldShowContextMeter(
@@ -472,7 +484,7 @@ public final class AppSettings {
         hasPendingInteraction: Bool = false
     ) -> Bool {
         guard let meter else { return false }
-        guard isKnowledgeModeEnabled && compactHideHealthyContext else { return true }
+        guard !showAlwaysContextMeter else { return true }
         return meter.isOverflow == true
             || meter.percentage >= 70
             || meter.hasCacheWarning(isRunning: isRunning, hasPendingInteraction: hasPendingInteraction)
@@ -947,7 +959,7 @@ public final class AppSettings {
             e2eeKeyB64: isDemoMode ? nil : E2EECrypto.shared.currentDeviceKeyB64,
             preferClaude: preferClaude,
             selectedBucketRaw: selectedQuotaBucket.rawValue,
-            paceCursorEnabled: weeklyPaceCursorEnabled,
+            paceCursorEnabled: shouldShowWeeklyPaceCursor,
             isEmailMasked: isEmailMasked,
             isDemoMode: isDemoMode,
             isPaired: isPaired
@@ -1094,18 +1106,34 @@ public final class AppSettings {
         self.fontSizeScale = FontSizeScale(rawValue: savedScale) ?? .standard
         let savedSortOrder = UserDefaults.standard.string(forKey: conversationSortOrderKey) ?? ConversationSortOrder.recent.rawValue
         self.conversationSortOrder = ConversationSortOrder(rawValue: savedSortOrder) ?? .recent
-        self.isKnowledgeModeEnabled = UserDefaults.standard.bool(forKey: knowledgeModeKey)
-        if UserDefaults.standard.object(forKey: compactCollapseToolsKey) == nil {
-            self.compactCollapseTools = true
-        } else {
-            self.compactCollapseTools = UserDefaults.standard.bool(forKey: compactCollapseToolsKey)
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: displayOptionsMigratedKey) {
+            let legacyCompact = defaults.bool(forKey: knowledgeModeKey)
+            let legacyCollapseTools = defaults.object(forKey: compactCollapseToolsKey) == nil
+                ? true
+                : defaults.bool(forKey: compactCollapseToolsKey)
+            let legacyCollapseTasks = defaults.object(forKey: compactCollapseTasksKey) == nil
+                ? true
+                : defaults.bool(forKey: compactCollapseTasksKey)
+            let legacyHideHealthyCtx = defaults.bool(forKey: compactHideHealthyContextKey)
+
+            let migratedShowTools = !(legacyCompact && legacyCollapseTools)
+            let migratedShowTasks = !(legacyCompact && legacyCollapseTasks)
+            let migratedShowCtx = !(legacyCompact && legacyHideHealthyCtx)
+            defaults.set(migratedShowTools, forKey: showToolDetailsKey)
+            defaults.set(migratedShowTasks, forKey: showRunningTasksExpandedKey)
+            defaults.set(migratedShowCtx, forKey: showAlwaysContextMeterKey)
+            defaults.set(true, forKey: displayOptionsMigratedKey)
         }
-        if UserDefaults.standard.object(forKey: compactCollapseTasksKey) == nil {
-            self.compactCollapseTasks = true
-        } else {
-            self.compactCollapseTasks = UserDefaults.standard.bool(forKey: compactCollapseTasksKey)
-        }
-        self.compactHideHealthyContext = UserDefaults.standard.bool(forKey: compactHideHealthyContextKey)
+        self.showToolExecutionDetails = defaults.object(forKey: showToolDetailsKey) == nil
+            ? true
+            : defaults.bool(forKey: showToolDetailsKey)
+        self.showRunningTasksExpanded = defaults.object(forKey: showRunningTasksExpandedKey) == nil
+            ? true
+            : defaults.bool(forKey: showRunningTasksExpandedKey)
+        self.showAlwaysContextMeter = defaults.object(forKey: showAlwaysContextMeterKey) == nil
+            ? true
+            : defaults.bool(forKey: showAlwaysContextMeterKey)
         self.gatewayPlatform = UserDefaults.standard.string(forKey: gatewayPlatformKey)
         self.workspaceNotes = (UserDefaults.standard.dictionary(forKey: workspaceNotesKey) as? [String: String]) ?? [:]
         self.cachedPermissionPreset = UserDefaults.standard.string(forKey: cachedPermissionPresetKey) ?? "strict"

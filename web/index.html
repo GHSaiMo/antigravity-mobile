@@ -638,21 +638,7 @@
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </span>
             </button>
-            <label class="ios-cell between" for="settings-new-chat-launchpad" style="cursor: pointer;">
-              <span class="cell-label">新建对话启动台</span>
-              <input type="checkbox" id="settings-new-chat-launchpad" class="ios-switch-input" checked />
-            </label>
-            <div class="settings-note">在此配置默认权限并查看 MCP 工具与技能；进入会话后，长按右上角工具按钮也可以随时改变该会话的权限。</div>
-          </div>
-
-          <!-- 语音 -->
-          <div class="quota-section-header" style="margin: 14px 4px 6px;">语音</div>
-          <div class="ios-grouped-section">
-            <label class="ios-cell between" for="settings-enable-voice-mode" style="cursor: pointer;">
-              <span class="cell-label">实时语音对话</span>
-              <input type="checkbox" id="settings-enable-voice-mode" class="ios-switch-input" />
-            </label>
-            <div class="settings-note">开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。</div>
+            <div class="settings-note">配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。</div>
           </div>
 
           <!-- 推送提醒 -->
@@ -704,22 +690,25 @@
                 <option value="created">创建时间</option>
               </select>
             </div>
-            <button id="btn-open-quota-display-settings" class="ios-cell-button between settings-nav-row" type="button">
-              <span class="cell-label">额度显示</span>
-              <span class="settings-nav-trailing">
-                <span id="settings-quota-display-summary" class="cell-value">匀速 · 5h</span>
-                <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
-              </span>
-            </button>
             <button id="btn-open-compact-settings" class="ios-cell-button between settings-nav-row" type="button">
-              <span class="cell-label">精简模式</span>
+              <span class="cell-label">界面显示</span>
               <span class="settings-nav-trailing">
-                <span id="settings-compact-summary" class="cell-value">已关闭</span>
+                <span id="settings-compact-summary" class="cell-value">全部开启</span>
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </span>
             </button>
           </div>
-          <div class="settings-note" style="margin: 6px 4px 12px;">选择浅色、深色模式与界面字号缩放；点进「额度显示」与「精简模式」可自定义配额指示和对话降噪选项。</div>
+          <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、字号缩放、语言与会话排序；点进「界面显示」可按需自定义对话详情、启动台与额度指示。</div>
+
+          <!-- 语音 -->
+          <div class="quota-section-header" style="margin: 14px 4px 6px;">语音</div>
+          <div class="ios-grouped-section">
+            <label class="ios-cell between" for="settings-enable-voice-mode" style="cursor: pointer;">
+              <span class="cell-label">实时语音对话</span>
+              <input type="checkbox" id="settings-enable-voice-mode" class="ios-switch-input" />
+            </label>
+            <div class="settings-note">开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。</div>
+          </div>
 
           <!-- Section 3: 本地数据与缓存 -->
           <div class="ios-grouped-section">
@@ -750,58 +739,77 @@
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </span>
             </button>
+            <a class="ios-cell-button between settings-nav-row" href="https://t.me/mgyapp" target="_blank" rel="noopener noreferrer">
+              <span class="cell-label">社区与反馈</span>
+              <span class="settings-nav-trailing">
+                <span class="cell-value" data-i18n-skip="1">Telegram</span>
+                <svg class="settings-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+              </span>
+            </a>
+            <a class="ios-cell-button between settings-nav-row" href="https://github.com/GHSaiMo/antigravity-mobile" target="_blank" rel="noopener noreferrer">
+              <span class="cell-label">支持与源代码</span>
+              <span class="settings-nav-trailing">
+                <span class="cell-value" data-i18n-skip="1">GitHub</span>
+                <svg class="settings-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+              </span>
+            </a>
           </div>
         </div>
         <div id="settings-sub-body" class="sheet-body settings-page settings-page-sub">
           <div id="settings-sub-compact" class="hidden">
-            <div class="ios-grouped-section">
-              <label class="ios-cell between" for="settings-knowledge-mode" style="cursor: pointer;">
-                <span class="cell-label">开启精简模式</span>
-                <input type="checkbox" id="settings-knowledge-mode" class="ios-switch-input" />
+            <div class="quota-section-header" style="margin: 6px 4px 6px;">对话界面</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-display-tool-details" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">工具执行详情</span>
+                  <span class="compact-subdesc">展开检索与命令步骤；关闭后收起为单行摘要</span>
+                </div>
+                <input type="checkbox" id="settings-display-tool-details" class="ios-switch-input" checked />
+              </label>
+              <label class="ios-cell between compact-subcell-page" for="settings-display-running-tasks" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">底部任务辅助栏</span>
+                  <span class="compact-subdesc">完整展示运行中的任务；关闭后单行折叠并保留终止按钮</span>
+                </div>
+                <input type="checkbox" id="settings-display-running-tasks" class="ios-switch-input" checked />
+              </label>
+              <label class="ios-cell between compact-subcell-page" for="settings-display-always-ctx" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">常驻上下文胶囊</span>
+                  <span class="compact-subdesc">顶栏始终显示占用比例；关闭后仅在 ≥ 70% 或预警时显示</span>
+                </div>
+                <input type="checkbox" id="settings-display-always-ctx" class="ios-switch-input" checked />
               </label>
             </div>
-            <div class="settings-note" style="margin: 6px 4px 14px;">开启后可折叠对话中的工具执行过程与底部任务辅助栏，让长对话阅读更聚焦。</div>
-            <div class="quota-section-header" style="margin: 6px 4px 6px;">降噪选项</div>
-            <div id="settings-compact-subpanel" class="ios-grouped-section compact-subpanel">
-              <label class="ios-cell between compact-subcell-page" for="settings-compact-collapse-tools" style="cursor: pointer;">
+
+            <div class="quota-section-header" style="margin: 14px 4px 6px;">新建对话</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-display-launchpad" style="cursor: pointer;">
                 <div class="compact-subtext">
-                  <span class="cell-label">折叠工具执行过程</span>
-                  <span class="compact-subdesc">将检索与命令步骤收起为单行摘要</span>
+                  <span class="cell-label">新建对话启动台</span>
+                  <span class="compact-subdesc">展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘</span>
                 </div>
-                <input type="checkbox" id="settings-compact-collapse-tools" class="ios-switch-input" checked />
-              </label>
-              <label class="ios-cell between compact-subcell-page" for="settings-compact-collapse-tasks" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label">收起任务辅助栏</span>
-                  <span class="compact-subdesc">底部运行任务默认单行折叠，保留终止按钮</span>
-                </div>
-                <input type="checkbox" id="settings-compact-collapse-tasks" class="ios-switch-input" checked />
-              </label>
-              <label class="ios-cell between compact-subcell-page" for="settings-compact-hide-healthy-ctx" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label">隐藏常规上下文</span>
-                  <span class="compact-subdesc">占用 &lt; 70% 时隐藏顶栏胶囊，≥ 70% 自动恢复预警</span>
-                </div>
-                <input type="checkbox" id="settings-compact-hide-healthy-ctx" class="ios-switch-input" />
+                <input type="checkbox" id="settings-display-launchpad" class="ios-switch-input" checked />
               </label>
             </div>
-          </div>
-          <div id="settings-sub-quota-display" class="hidden">
-            <div class="quota-section-header" style="margin: 6px 4px 6px;">配额条</div>
-            <div class="ios-grouped-section">
-              <label class="ios-cell between" for="settings-weekly-pace-cursor" style="cursor: pointer;">
-                <span class="cell-label">额度匀速指标</span>
-                <input type="checkbox" id="settings-weekly-pace-cursor" class="ios-switch-input" checked />
+
+            <div class="quota-section-header" style="margin: 14px 4px 6px;">额度显示</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-display-pace-cursor" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">配额条匀速刻度针</span>
+                  <span class="compact-subdesc">在首页与配额条上显示时间均速基准刻度针</span>
+                </div>
+                <input type="checkbox" id="settings-display-pace-cursor" class="ios-switch-input" checked />
               </label>
-            </div>
-            <div class="settings-note" style="margin: 6px 4px 14px;">在首页与配额条上显示时间均速基准刻度针。</div>
-            <div class="quota-section-header" style="margin: 6px 4px 6px;">模型选择器</div>
-            <div class="ios-grouped-section">
-              <label class="ios-cell between" for="settings-picker-quota-enabled" style="cursor: pointer;">
-                <span class="cell-label">显示余量</span>
-                <input type="checkbox" id="settings-picker-quota-enabled" class="ios-switch-input" checked />
+              <label class="ios-cell between compact-subcell-page" for="settings-display-picker-quota" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">模型选择器余量</span>
+                  <span class="compact-subdesc">长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）</span>
+                </div>
+                <input type="checkbox" id="settings-display-picker-quota" class="ios-switch-input" checked />
               </label>
-              <div class="ios-cell between">
+              <div id="settings-picker-quota-window-row" class="ios-cell between">
                 <span class="cell-label">余量窗口</span>
                 <div id="settings-picker-quota-seg" class="settings-segmented" role="radiogroup" aria-label="余量窗口">
                   <button type="button" class="settings-seg-btn active" data-quota-window="5h" aria-pressed="true">5h</button>
@@ -809,7 +817,6 @@
                 </div>
               </div>
             </div>
-            <div class="settings-note" style="margin: 6px 4px 14px;">长按模型胶囊上滑时，在每个模型行右侧显示所属额度池（Gemini / Claude）的剩余百分比，低于 20% 标红。</div>
           </div>
           <div id="settings-sub-alerts" class="hidden">
             <div class="quota-section-header" style="margin: 6px 4px 6px;">任务与会话提醒</div>

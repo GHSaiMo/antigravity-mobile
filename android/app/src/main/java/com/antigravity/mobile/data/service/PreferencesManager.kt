@@ -41,6 +41,21 @@ class PreferencesManager(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("agy_standard_prefs", Context.MODE_PRIVATE)
 
+    init {
+        if (!prefs.getBoolean(KEY_DISPLAY_OPTIONS_MIGRATED_V1, false)) {
+            val legacyCompact = prefs.getBoolean(KEY_KNOWLEDGE_MODE, false)
+            val legacyCollapseTools = prefs.getBoolean(KEY_COMPACT_COLLAPSE_TOOLS, true)
+            val legacyCollapseTasks = prefs.getBoolean(KEY_COMPACT_COLLAPSE_TASKS, true)
+            val legacyHideHealthyCtx = prefs.getBoolean(KEY_COMPACT_HIDE_HEALTHY_CONTEXT, false)
+            prefs.edit()
+                .putBoolean(KEY_SHOW_TOOL_DETAILS, !(legacyCompact && legacyCollapseTools))
+                .putBoolean(KEY_SHOW_RUNNING_TASKS_EXPANDED, !(legacyCompact && legacyCollapseTasks))
+                .putBoolean(KEY_SHOW_ALWAYS_CONTEXT_METER, !(legacyCompact && legacyHideHealthyCtx))
+                .putBoolean(KEY_DISPLAY_OPTIONS_MIGRATED_V1, true)
+                .apply()
+        }
+    }
+
     @Volatile
     var isApplyingGatewayProfile: Boolean = false
 
@@ -285,8 +300,12 @@ class PreferencesManager(context: Context) {
         get() = prefs.getBoolean(KEY_MODEL_PICKER_QUOTA_ENABLED, true)
         set(value) {
             prefs.edit().putBoolean(KEY_MODEL_PICKER_QUOTA_ENABLED, value).apply()
+            _modelPickerQuotaEnabledFlow.value = value
             ModelPickerQuotaCache.enabled.value = value
         }
+
+    private val _modelPickerQuotaEnabledFlow = MutableStateFlow(modelPickerQuotaEnabled)
+    val modelPickerQuotaEnabledFlow: StateFlow<Boolean> = _modelPickerQuotaEnabledFlow.asStateFlow()
 
     /** 模型选择器余量窗口：false = 5h（默认），true = Weekly */
     var modelPickerQuotaWeekly: Boolean
@@ -579,45 +598,38 @@ class PreferencesManager(context: Context) {
     private val _fontSizeScaleFlow = MutableStateFlow(fontSizeScale)
     val fontSizeScaleFlow: StateFlow<String> = _fontSizeScaleFlow.asStateFlow()
 
-    var isKnowledgeModeEnabled: Boolean
-        get() = prefs.getBoolean(KEY_KNOWLEDGE_MODE, false)
+    /** 对话界面：展开工具执行详情（默认开启；关闭后收起为单行摘要） */
+    var showToolDetails: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_TOOL_DETAILS, true)
         set(value) {
-            prefs.edit().putBoolean(KEY_KNOWLEDGE_MODE, value).apply()
-            _knowledgeModeFlow.value = value
+            prefs.edit().putBoolean(KEY_SHOW_TOOL_DETAILS, value).apply()
+            _showToolDetailsFlow.value = value
         }
 
-    private val _knowledgeModeFlow = MutableStateFlow(isKnowledgeModeEnabled)
-    val knowledgeModeFlow: StateFlow<Boolean> = _knowledgeModeFlow.asStateFlow()
+    private val _showToolDetailsFlow = MutableStateFlow(showToolDetails)
+    val showToolDetailsFlow: StateFlow<Boolean> = _showToolDetailsFlow.asStateFlow()
 
-    var compactCollapseTools: Boolean
-        get() = prefs.getBoolean(KEY_COMPACT_COLLAPSE_TOOLS, true)
+    /** 对话界面：完整展示底部运行任务辅助栏（默认开启；关闭后单行折叠并保留终止按钮） */
+    var showRunningTasksExpanded: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_RUNNING_TASKS_EXPANDED, true)
         set(value) {
-            prefs.edit().putBoolean(KEY_COMPACT_COLLAPSE_TOOLS, value).apply()
-            _compactCollapseToolsFlow.value = value
+            prefs.edit().putBoolean(KEY_SHOW_RUNNING_TASKS_EXPANDED, value).apply()
+            _showRunningTasksExpandedFlow.value = value
         }
 
-    private val _compactCollapseToolsFlow = MutableStateFlow(compactCollapseTools)
-    val compactCollapseToolsFlow: StateFlow<Boolean> = _compactCollapseToolsFlow.asStateFlow()
+    private val _showRunningTasksExpandedFlow = MutableStateFlow(showRunningTasksExpanded)
+    val showRunningTasksExpandedFlow: StateFlow<Boolean> = _showRunningTasksExpandedFlow.asStateFlow()
 
-    var compactCollapseTasks: Boolean
-        get() = prefs.getBoolean(KEY_COMPACT_COLLAPSE_TASKS, true)
+    /** 对话界面：顶栏常驻上下文胶囊（默认开启；关闭后仅在 ≥ 70% 或预警时显示） */
+    var showAlwaysContextMeter: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_ALWAYS_CONTEXT_METER, true)
         set(value) {
-            prefs.edit().putBoolean(KEY_COMPACT_COLLAPSE_TASKS, value).apply()
-            _compactCollapseTasksFlow.value = value
+            prefs.edit().putBoolean(KEY_SHOW_ALWAYS_CONTEXT_METER, value).apply()
+            _showAlwaysContextMeterFlow.value = value
         }
 
-    private val _compactCollapseTasksFlow = MutableStateFlow(compactCollapseTasks)
-    val compactCollapseTasksFlow: StateFlow<Boolean> = _compactCollapseTasksFlow.asStateFlow()
-
-    var compactHideHealthyContext: Boolean
-        get() = prefs.getBoolean(KEY_COMPACT_HIDE_HEALTHY_CONTEXT, false)
-        set(value) {
-            prefs.edit().putBoolean(KEY_COMPACT_HIDE_HEALTHY_CONTEXT, value).apply()
-            _compactHideHealthyContextFlow.value = value
-        }
-
-    private val _compactHideHealthyContextFlow = MutableStateFlow(compactHideHealthyContext)
-    val compactHideHealthyContextFlow: StateFlow<Boolean> = _compactHideHealthyContextFlow.asStateFlow()
+    private val _showAlwaysContextMeterFlow = MutableStateFlow(showAlwaysContextMeter)
+    val showAlwaysContextMeterFlow: StateFlow<Boolean> = _showAlwaysContextMeterFlow.asStateFlow()
 
     private fun legacyFavorite1Seed(): String {
         val g = prefs.getString(KEY_DEFAULT_GEMINI_MODEL, null)?.takeIf { it.isNotBlank() } ?: ModelDefaults.FALLBACK_GEMINI
@@ -1405,6 +1417,10 @@ class PreferencesManager(context: Context) {
         private const val KEY_COMPACT_COLLAPSE_TOOLS = "compact_collapse_tools"
         private const val KEY_COMPACT_COLLAPSE_TASKS = "compact_collapse_tasks"
         private const val KEY_COMPACT_HIDE_HEALTHY_CONTEXT = "compact_hide_healthy_context"
+        private const val KEY_SHOW_TOOL_DETAILS = "show_tool_details"
+        private const val KEY_SHOW_RUNNING_TASKS_EXPANDED = "show_running_tasks_expanded"
+        private const val KEY_SHOW_ALWAYS_CONTEXT_METER = "show_always_context_meter"
+        private const val KEY_DISPLAY_OPTIONS_MIGRATED_V1 = "display_options_migrated_v1"
         private const val KEY_NEW_CHAT_LAUNCHPAD_ENABLED = "new_chat_launchpad_enabled"
         private const val KEY_SHOW_INPUT_BAR_PERMISSION_CHIP = "show_input_bar_permission_chip"
         private const val KEY_FAVORITE_MODEL_1 = "favorite_model_1"

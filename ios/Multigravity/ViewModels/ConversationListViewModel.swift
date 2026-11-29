@@ -1062,7 +1062,7 @@ public final class ConversationListViewModel {
         QuotaWidgetStore.shared.publishFromApp(
             response: quotaResponse,
             preferredBucket: settings.selectedQuotaBucket,
-            paceCursorEnabled: settings.weeklyPaceCursorEnabled,
+            paceCursorEnabled: settings.shouldShowWeeklyPaceCursor,
             isEmailMasked: emailMasked,
             isDemo: settings.isDemoMode
         )

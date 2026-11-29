@@ -766,7 +766,7 @@ public struct AccountQuotaSheet: View {
             title.localizedCaseInsensitiveContains("Argon") ||
             title.localizedCaseInsensitiveContains("Carbon")
         let paceInfo = isPaceSupported ? bucket?.calculatePaceForTitle(title, tier: tier) : nil
-        let showCursor = isPaceSupported && AppSettings.shared.weeklyPaceCursorEnabled && paceInfo != nil
+        let showCursor = isPaceSupported && AppSettings.shared.shouldShowWeeklyPaceCursor && paceInfo != nil
         
         let displayTitle = Self.localizedMetricTitle(title)
         VStack(alignment: .leading, spacing: isSpecial ? 5 : 4) {

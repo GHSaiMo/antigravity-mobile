@@ -437,7 +437,7 @@ public struct ModelSlidePickerOverlay: View {
 
     private func quotaPercent(for row: ModelPickerRow) -> Double? {
         let settings = AppSettings.shared
-        guard settings.modelPickerQuotaEnabled else { return nil }
+        guard settings.shouldShowModelPickerQuota else { return nil }
         return ModelPickerQuotaCache.shared.remainingPercent(for: row, weekly: settings.modelPickerQuotaWeekly)
     }
 

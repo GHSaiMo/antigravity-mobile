@@ -2295,6 +2295,9 @@ function initBottomStackObserver() {
 
 window.NewChatLaunchpadPrefs = {
   isEnabled() {
+    if (window.CompactModePrefs && typeof window.CompactModePrefs.shouldShowNewChatLaunchpad === "function") {
+      return window.CompactModePrefs.shouldShowNewChatLaunchpad();
+    }
     return localStorage.getItem("agy_new_chat_launchpad") !== "false";
   }
 };

@@ -14018,7 +14018,6 @@
       }
     },
     "全部关闭": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -14103,7 +14102,6 @@
       }
     },
     "全部开启": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -19752,6 +19750,34 @@
         }
       }
     },
+    "在 App Store 评分": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rate on App Store"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Store で評価"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 App Store 评分"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 App Store 評分"
+          }
+        }
+      }
+    },
     "在「%@」中搜索...": {
       "localizations": {
         "en": {
@@ -20226,6 +20252,62 @@
           "stringUnit": {
             "state": "translated",
             "value": "在鎖定螢幕、通知中心與動態島即時接收審批請求、任務進度與完成提醒。"
+          }
+        }
+      }
+    },
+    "在锁屏、通知中心与灵动岛接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receive approval, task, and quota alerts on Lock Screen, Notification Center, and Dynamic Island, with custom alert types and sounds."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ロック画面・通知センター・Dynamic Island で承認・タスク・クォータ警告を受け取り、通知項目や通知音をカスタマイズできます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在锁屏、通知中心与灵动岛接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在鎖定畫面、通知中心與動態島接收核准、任務及額度預警提醒，並可自訂提醒類別與提示音。"
+          }
+        }
+      }
+    },
+    "在首页与配额条上显示时间均速基准刻度针": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the time-weighted pace marker on home and quota bars"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームおよびクォータバーに均等消費の基準マーカーを表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在首页与配额条上显示时间均速基准刻度针"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在首頁與配額條上顯示時間均速基準刻度針"
           }
         }
       }
@@ -21857,6 +21939,34 @@
         }
       }
     },
+    "完整展示运行中的任务；关闭后单行折叠并保留终止按钮": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show running tasks expanded; collapse to one line with Stop button when off"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行中のタスクを展開表示。オフ時は停止ボタンを残して 1 行に折りたたみます"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完整展示运行中的任务；关闭后单行折叠并保留终止按钮"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完整顯示執行中的任務；關閉後單行收合並保留終止按鈕"
+          }
+        }
+      }
+    },
     "定义子代理": {
       "localizations": {
         "en": {
@@ -22554,6 +22664,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "對話正文"
+          }
+        }
+      }
+    },
+    "对话界面": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat View"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "チャット画面"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对话界面"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "對話介面"
           }
         }
       }
@@ -23321,6 +23459,34 @@
         }
       }
     },
+    "展开检索与命令步骤；关闭后收起为单行摘要": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand search and command steps; collapse into a single summary line when off"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "検索やコマンド手順を展開。オフ時は 1 行の要約に折りたたみます"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开检索与命令步骤；关闭后收起为单行摘要"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開檢索與命令步驟；關閉後收合為單行摘要"
+          }
+        }
+      }
+    },
     "展开翻译": {
       "localizations": {
         "en": {
@@ -23401,6 +23567,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "展開佇列"
+          }
+        }
+      }
+    },
+    "展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show quick actions and templates; use a blank canvas with auto-keyboard when off"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカットやテンプレートを表示。オフ時は白紙状態でキーボードを自動表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展示快捷指令與常用範本；關閉後切回空白態並自動喚起鍵盤"
           }
         }
       }
@@ -23794,6 +23988,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "工具與任務看板"
+          }
+        }
+      }
+    },
+    "工具执行详情": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool Execution Details"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ツール実行の詳細"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具执行详情"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具執行詳情"
           }
         }
       }
@@ -25286,6 +25508,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "已開啟 %lld/%lld"
+          }
+        }
+      }
+    },
+    "已开 %lld/6": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld/6 On"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld/6 オン"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开 %lld/6"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已開 %lld/6"
           }
         }
       }
@@ -26915,6 +27165,34 @@
         }
       }
     },
+    "常驻上下文胶囊": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always-On Context Pill"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンテキスト表示を常時表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常驻上下文胶囊"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常駐上下文膠囊"
+          }
+        }
+      }
+    },
     "常驻守护": {
       "extractionState": "manual",
       "localizations": {
@@ -27204,6 +27482,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "應用程式名稱"
+          }
+        }
+      }
+    },
+    "底部任务辅助栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bottom Task Bar"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下部タスクバー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "底部任务辅助栏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "底部任務輔助列"
           }
         }
       }
@@ -27514,6 +27820,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "開啟後在聊天底邊欄模型膠囊旁顯示目前對話權限膠囊，點擊可隨時切換單對話審核模式；關閉時保持底邊欄簡潔，仍可長按右上角工具按鈕修改目前對話權限。"
+          }
+        }
+      }
+    },
+    "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows a per-conversation permission chip next to the model selector in the input bar. Tap to cycle the 4 modes, or press and slide up to pick directly. Keep it off for a cleaner bar—you can always long-press the top-right tools button."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。タップで4つの権限を循環切替、長押し上スワイプで直接選択できます。オフでも右上のツールボタン長押しでいつでも変更できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後在聊天底邊欄模型膠囊旁顯示目前對話權限膠囊，輕點循環切換四種權限，長按上滑可快速直選；關閉時保持底邊欄簡潔，仍可長按右上角工具按鈕修改目前對話權限。"
           }
         }
       }
@@ -35168,6 +35502,34 @@
         }
       }
     },
+    "新建对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Chat"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新規チャット"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增對話"
+          }
+        }
+      }
+    },
     "新建对话启动台": {
       "localizations": {
         "en": {
@@ -40553,6 +40915,34 @@
         }
       }
     },
+    "模型选择器余量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model Picker Quota"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデル選択の残量表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型选择器余量"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型選擇器餘量"
+          }
+        }
+      }
+    },
     "次选模型": {
       "localizations": {
         "en": {
@@ -45179,6 +45569,34 @@
         }
       }
     },
+    "界面显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interface Display"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表示項目"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "界面显示"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "介面顯示"
+          }
+        }
+      }
+    },
     "登录": {
       "localizations": {
         "en": {
@@ -46943,6 +47361,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "確認配對閘道"
+          }
+        }
+      }
+    },
+    "社区与反馈": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Community & Feedback"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コミュニティ・要望"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "社区与反馈"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "社群與回饋"
           }
         }
       }
@@ -53374,6 +53820,34 @@
         }
       }
     },
+    "调整外观模式、字号缩放与会话排序；点进「界面显示」可按需自定义对话详情、启动台与额度指示。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjust appearance, font scale, and conversation sorting; tap Interface Display to customize chat details, launchpad, and quota indicators."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外観モード・文字サイズ・会話の並び順を設定できます。「表示項目」から会話詳細・起動パッド・クォータ表示をカスタマイズできます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整外观模式、字号缩放与会话排序；点进「界面显示」可按需自定义对话详情、启动台与额度指示。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "調整外觀模式、字級縮放與對話排序；點進「介面顯示」可依需求自訂對話詳情、啟動台與額度指示。"
+          }
+        }
+      }
+    },
     "调用 MCP 工具": {
       "localizations": {
         "en": {
@@ -54014,6 +54488,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "輕點展開主機切換面板，左右輕掃快速切換主機"
+          }
+        }
+      }
+    },
+    "轻点循环切换四种权限，长按上滑快速选择": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to cycle the 4 permission modes; press and slide up to pick directly"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップで4つの権限モードを切替、長押し上スワイプで直接選択"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点循环切换四种权限，长按上滑快速选择"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點循環切換四種權限，長按上滑快速選擇"
           }
         }
       }
@@ -56762,6 +57264,34 @@
         }
       }
     },
+    "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure Agent permission modes, browse MCP tools & skills, and customize AI Assist translation, prompt suggestions, and context rehydration."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent 権限モードの設定、MCP ツールとスキルの確認、AI アシスト（翻訳・プロンプト提案・圧縮後コンテキスト復元）を管理します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定 Agent 權限模式、檢視 MCP 工具與技能，並依需求開啟智慧翻譯、提示詞建議與壓縮後上下文回灌。"
+          }
+        }
+      }
+    },
     "配置局域网或自定义节点直连地址（如 Tailscale/VPN/DDNS）。点击「保存」即可保存并立即测速探活。": {
       "localizations": {
         "en": {
@@ -56870,6 +57400,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "額度條"
+          }
+        }
+      }
+    },
+    "配额条匀速刻度针": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quota Pace Marker"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クォータ均等ペースマーカー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配额条匀速刻度针"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配額條均速刻度針"
           }
         }
       }
@@ -57741,6 +58299,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "長按模型膠囊上滑"
+          }
+        }
+      }
+    },
+    "长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show remaining pool percentage next to each model when sliding up (red below 20%)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデル選択メニューの各行右側に残量パーセントを表示（20% 未満は赤色）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長按模型膠囊上滑時，在各模型右側顯示剩餘百分比（低於 20% 標紅）"
           }
         }
       }
@@ -58700,6 +59286,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "頁內尋找"
+          }
+        }
+      }
+    },
+    "顶栏始终显示占用比例；关闭后仅在 ≥ 70% 或预警时显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always show context usage in the top bar; show only at ≥ 70% or on alerts when off"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上部バーに使用率を常時表示。オフ時は 70% 以上または警告時のみ表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顶栏始终显示占用比例；关闭后仅在 ≥ 70% 或预警时显示"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "頂欄始終顯示佔用比例；關閉後僅在 ≥ 70% 或預警時顯示"
           }
         }
       }
@@ -59710,62 +60324,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "🚨 高危操作審批"
-          }
-        }
-      }
-    },
-    "轻点循环切换四种权限，长按上滑快速选择": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap to cycle the 4 permission modes; press and slide up to pick directly"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "タップで4つの権限モードを切替、長押し上スワイプで直接選択"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "轻点循环切换四种权限，长按上滑快速选择"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "輕點循環切換四種權限，長按上滑快速選擇"
-          }
-        }
-      }
-    },
-    "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shows a per-conversation permission chip next to the model selector in the input bar. Tap to cycle the 4 modes, or press and slide up to pick directly. Keep it off for a cleaner bar—you can always long-press the top-right tools button."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。タップで4つの権限を循環切替、長押し上スワイプで直接選択できます。オフでも右上のツールボタン長押しでいつでも変更できます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "開啟後在聊天底邊欄模型膠囊旁顯示目前對話權限膠囊，輕點循環切換四種權限，長按上滑可快速直選；關閉時保持底邊欄簡潔，仍可長按右上角工具按鈕修改目前對話權限。"
           }
         }
       }

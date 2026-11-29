@@ -321,6 +321,9 @@ function calculateQuotaPace(title, bucket, tier) {
 
 const WEEKLY_PACE_CURSOR_KEY = "mgy.weeklyPaceCursorEnabled";
 function isWeeklyPaceCursorEnabled() {
+  if (window.CompactModePrefs && typeof window.CompactModePrefs.shouldShowWeeklyPaceCursor === "function") {
+    return window.CompactModePrefs.shouldShowWeeklyPaceCursor();
+  }
   try { return localStorage.getItem(WEEKLY_PACE_CURSOR_KEY) !== "0"; } catch (_) { return true; }
 }
 

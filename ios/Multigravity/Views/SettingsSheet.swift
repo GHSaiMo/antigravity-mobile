@@ -5,6 +5,7 @@ import UserNotifications
 
 public struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var settings = AppSettings.shared
     @State private var connectionManager = ConnectionManager.shared
     @State private var pushManager = PushNotificationManager.shared
@@ -207,7 +208,7 @@ public struct SettingsSheet: View {
                 // MARK: - 4. 扩展与能力
                 Section(
                     header: Text("扩展与能力"),
-                    footer: Text("在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。")
+                    footer: Text("配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。")
                 ) {
                     NavigationLink {
                         AgentPermissionSettingsView(
@@ -252,34 +253,15 @@ public struct SettingsSheet: View {
                                 .lineLimit(1)
                         }
                     }
-
-                    Toggle("新建对话启动台", isOn: $settings.newChatLaunchpadEnabled)
-                        .onChange(of: settings.newChatLaunchpadEnabled) { _, _ in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        }
                 }
                 .task {
                     await aiAssist.fetchStatus()
                 }
                 
-                // MARK: - 4a. 实时语音对话
-                Section(
-                    header: Text("语音"),
-                    footer: Text("开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。")
-                ) {
-                    Toggle("实时语音对话", isOn: $settings.enableVoiceMode)
-                        .onChange(of: settings.enableVoiceMode) { _, enabled in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            if !enabled && VoiceCallManager.shared.isInCall {
-                                VoiceCallManager.shared.endCall()
-                            }
-                        }
-                }
-                
                 // MARK: - 4b. 通知与实时活动
                 Section(
                     header: Text("通知与实时活动"),
-                    footer: Text("在锁屏、通知中心与灵动岛实时接收审批请求、任务进展与完成提醒。")
+                    footer: Text("在锁屏、通知中心与灵动岛接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。")
                 ) {
                     if settings.isDemoMode {
                         HStack {
@@ -379,7 +361,7 @@ public struct SettingsSheet: View {
                 // MARK: - 5. 外观与主题
                 Section(
                     header: Text("外观与主题"),
-                    footer: Text("选择浅色、深色模式与界面字号缩放；点进「额度显示」与「精简模式」可自定义配额指示和对话降噪选项。")
+                    footer: Text("调整外观模式、字号缩放与会话排序；点进「界面显示」可按需自定义对话详情、启动台与额度指示。")
                 ) {
                     Picker("外观模式", selection: $settings.themeMode) {
                         Text("跟随系统").tag("system")
@@ -414,28 +396,30 @@ public struct SettingsSheet: View {
                     }
 
                     NavigationLink {
-                        QuotaDisplaySettingsView()
+                        InterfaceDisplaySettingsView()
                     } label: {
                         HStack {
-                            Text("额度显示")
+                            Text("界面显示")
                             Spacer()
-                            Text(quotaDisplaySummary)
+                            Text(interfaceDisplaySummary)
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                         }
                     }
+                }
 
-                    NavigationLink {
-                        CompactModeSettingsView()
-                    } label: {
-                        HStack {
-                            Text("精简模式")
-                            Spacer()
-                            Text(compactModeSummary)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
+                // MARK: - 5a. 实时语音对话
+                Section(
+                    header: Text("语音"),
+                    footer: Text("开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。")
+                ) {
+                    Toggle("实时语音对话", isOn: $settings.enableVoiceMode)
+                        .onChange(of: settings.enableVoiceMode) { _, enabled in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            if !enabled && VoiceCallManager.shared.isInCall {
+                                VoiceCallManager.shared.endCall()
+                            }
                         }
-                    }
                 }
 
                 // MARK: - 6. 手势与使用技巧
@@ -519,6 +503,25 @@ public struct SettingsSheet: View {
                             }
                         }
                     }
+                    if !settings.isDemoMode {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            if let url = URL(string: "https://apps.apple.com/app/id6835508934?action=write-review") {
+                                openURL(url)
+                            }
+                        } label: {
+                            HStack {
+                                Text("在 App Store 评分")
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                                Spacer(minLength: 8)
+                                Image(systemName: "star")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
                     if let shareURL = appShareURL {
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -541,6 +544,48 @@ public struct SettingsSheet: View {
                         }
                     }
                     Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        if let url = URL(string: "https://t.me/mgyapp") {
+                            openURL(url)
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("社区与反馈")
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                            Spacer(minLength: 8)
+                            Text("Telegram")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .fixedSize()
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        if let url = URL(string: "https://github.com/GHSaiMo/antigravity-mobile") {
+                            openURL(url)
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("支持与源代码")
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                            Spacer(minLength: 8)
+                            Text("GitHub")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .fixedSize()
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    Button {
                         showPrivacyPolicySheet = true
                     } label: {
                         HStack {
@@ -548,23 +593,6 @@ public struct SettingsSheet: View {
                                 .foregroundColor(.primary)
                             Spacer()
                             Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    Button {
-                        if let url = URL(string: "https://github.com/GHSaiMo/antigravity-mobile") {
-                            webSheetURL = IdentifiableURL(url: url)
-                        }
-                    } label: {
-                        HStack {
-                            Text("支持与源代码")
-                                .foregroundColor(.primary)
-                            Spacer()
-                            Text("GitHub")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                            Image(systemName: "arrow.up.right.square")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -774,30 +802,22 @@ public struct SettingsSheet: View {
         }
     }
 
-    private var quotaDisplaySummary: String {
-        let pace = settings.weeklyPaceCursorEnabled
-        let picker = settings.modelPickerQuotaEnabled
-        let window = settings.modelPickerQuotaWeekly ? String(localized: "每周") : "5h"
-        switch (pace, picker) {
-        case (true, true):
-            return "\(String(localized: "匀速")) · \(window)"
-        case (true, false):
-            return String(localized: "匀速游标")
-        case (false, true):
-            return "\(String(localized: "余量")) · \(window)"
-        case (false, false):
-            return String(localized: "已关闭")
+    private var interfaceDisplaySummary: String {
+        let states = [
+            settings.showToolExecutionDetails,
+            settings.showRunningTasksExpanded,
+            settings.showAlwaysContextMeter,
+            settings.newChatLaunchpadEnabled,
+            settings.weeklyPaceCursorEnabled,
+            settings.modelPickerQuotaEnabled
+        ]
+        let count = states.filter { $0 }.count
+        if count == states.count {
+            return String(localized: "全部开启")
+        } else if count == 0 {
+            return String(localized: "全部关闭")
         }
-    }
-
-    private var compactModeSummary: String {
-        guard settings.isKnowledgeModeEnabled else { return String(localized: "已关闭") }
-        let count = [
-            settings.compactCollapseTools,
-            settings.compactCollapseTasks,
-            settings.compactHideHealthyContext
-        ].filter { $0 }.count
-        return String(localized: "已开启 (\(count)/3)")
+        return String(localized: "已开 \(count)/6")
     }
 
     private var notificationSoundSummary: String {
@@ -1031,34 +1051,54 @@ private struct NotificationSoundSettingsView: View {
     }
 }
 
-// MARK: - 额度显示二级页
+// MARK: - 界面显示二级页
 
-private struct QuotaDisplaySettingsView: View {
+private struct InterfaceDisplaySettingsView: View {
     @State private var settings = AppSettings.shared
 
     var body: some View {
         Form {
-            Section(
-                header: Text("配额条"),
-                footer: Text("在首页与配额条上显示时间均速基准刻度针。")
-            ) {
-                Toggle("额度匀速指标", isOn: $settings.weeklyPaceCursorEnabled)
-                    .onChange(of: settings.weeklyPaceCursorEnabled) { _, _ in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    }
+            Section("对话界面") {
+                displayToggle(
+                    title: "工具执行详情",
+                    subtitle: "展开检索与命令步骤；关闭后收起为单行摘要",
+                    isOn: $settings.showToolExecutionDetails
+                )
+                displayToggle(
+                    title: "底部任务辅助栏",
+                    subtitle: "完整展示运行中的任务；关闭后单行折叠并保留终止按钮",
+                    isOn: $settings.showRunningTasksExpanded
+                )
+                displayToggle(
+                    title: "常驻上下文胶囊",
+                    subtitle: "顶栏始终显示占用比例；关闭后仅在 ≥ 70% 或预警时显示",
+                    isOn: $settings.showAlwaysContextMeter
+                )
             }
 
-            Section(
-                header: Text("模型选择器"),
-                footer: Text("长按模型胶囊上滑时，在每个模型行右侧显示所属额度池（Gemini / Claude）的剩余百分比，低于 20% 标红。")
-            ) {
-                Toggle("显示余量", isOn: $settings.modelPickerQuotaEnabled)
-                    .onChange(of: settings.modelPickerQuotaEnabled) { _, _ in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    }
+            Section("新建对话") {
+                displayToggle(
+                    title: "新建对话启动台",
+                    subtitle: "展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘",
+                    isOn: $settings.newChatLaunchpadEnabled
+                )
+            }
+
+            Section("额度显示") {
+                displayToggle(
+                    title: "配额条匀速刻度针",
+                    subtitle: "在首页与配额条上显示时间均速基准刻度针",
+                    isOn: $settings.weeklyPaceCursorEnabled
+                )
+                displayToggle(
+                    title: "模型选择器余量",
+                    subtitle: "长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）",
+                    isOn: $settings.modelPickerQuotaEnabled
+                )
 
                 HStack {
                     Text("余量窗口")
+                        .font(.system(size: 14.5))
                     Spacer()
                     Picker("余量窗口", selection: $settings.modelPickerQuotaWeekly) {
                         Text("5h").tag(false)
@@ -1075,53 +1115,12 @@ private struct QuotaDisplaySettingsView: View {
                 .opacity(settings.modelPickerQuotaEnabled ? 1.0 : 0.48)
             }
         }
-        .navigationTitle("额度显示")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-// MARK: - 精简模式二级页
-
-private struct CompactModeSettingsView: View {
-    @State private var settings = AppSettings.shared
-
-    var body: some View {
-        Form {
-            Section(
-                footer: Text("开启后可折叠对话中的工具执行过程与底部任务辅助栏，让长对话阅读更聚焦。")
-            ) {
-                Toggle("开启精简模式", isOn: $settings.isKnowledgeModeEnabled)
-                    .onChange(of: settings.isKnowledgeModeEnabled) { _, _ in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    }
-            }
-
-            Section("降噪选项") {
-                compactSubToggle(
-                    title: "折叠工具执行过程",
-                    subtitle: "将检索与命令步骤收起为单行摘要",
-                    isOn: $settings.compactCollapseTools
-                )
-                compactSubToggle(
-                    title: "收起任务辅助栏",
-                    subtitle: "底部运行任务默认单行折叠，保留终止按钮",
-                    isOn: $settings.compactCollapseTasks
-                )
-                compactSubToggle(
-                    title: "隐藏常规上下文",
-                    subtitle: "占用 < 70% 时隐藏顶栏胶囊，≥ 70% 自动恢复预警",
-                    isOn: $settings.compactHideHealthyContext
-                )
-            }
-            .disabled(!settings.isKnowledgeModeEnabled)
-            .opacity(settings.isKnowledgeModeEnabled ? 1.0 : 0.48)
-        }
-        .navigationTitle("精简模式")
+        .navigationTitle("界面显示")
         .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder
-    private func compactSubToggle(
+    private func displayToggle(
         title: LocalizedStringKey,
         subtitle: LocalizedStringKey,
         isOn: Binding<Bool>

@@ -71,7 +71,6 @@
     activeSettingsSubpage =
       kind === "compact" ||
       kind === "alerts" ||
-      kind === "quotaDisplay" ||
       kind === "aiAssist" ||
       kind === "aiAssistEngine" ||
       kind === "permissions" ||
@@ -88,7 +87,6 @@
     const subAiAssist = document.getElementById("settings-sub-ai-assist");
     const subAiAssistEngine = document.getElementById("settings-sub-ai-assist-engine");
     const subPermissions = document.getElementById("settings-sub-permissions");
-    const subQuotaDisplay = document.getElementById("settings-sub-quota-display");
     const subHostUpdates = document.getElementById("settings-sub-host-updates");
     const subTitle = document.getElementById("settings-sub-title");
     const hostRefreshBtn = document.getElementById("btn-settings-host-refresh");
@@ -121,7 +119,6 @@
 
     subCompact?.classList.add("hidden");
     subAlerts?.classList.add("hidden");
-    subQuotaDisplay?.classList.add("hidden");
     subAiAssist?.classList.add("hidden");
     subAiAssistEngine?.classList.add("hidden");
     subPermissions?.classList.add("hidden");
@@ -153,15 +150,12 @@
       subPermissions?.classList.remove("hidden");
       window.Phase3?.fetchGlobalPermissions?.();
       window.Phase3?.renderPermissionUI?.();
-    } else if (activeSettingsSubpage === "quotaDisplay") {
-      if (subTitle) subTitle.textContent = typeof t === "function" ? t("额度显示") : "额度显示";
-      subQuotaDisplay?.classList.remove("hidden");
     } else if (activeSettingsSubpage === "hostUpdates") {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("宿主机更新") : "宿主机更新";
       subHostUpdates?.classList.remove("hidden");
       window.Phase4?.mountHostUpdatesSubpage?.();
     } else {
-      if (subTitle) subTitle.textContent = typeof t === "function" ? t("精简模式") : "精简模式";
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("界面显示") : "界面显示";
       subCompact?.classList.remove("hidden");
     }
   }
@@ -291,7 +285,6 @@
     document.getElementById("btn-open-ai-assist-settings")?.addEventListener("click", () => openSettingsSubpage("aiAssist"));
     document.getElementById("btn-open-ai-assist-engine")?.addEventListener("click", () => openSettingsSubpage("aiAssistEngine"));
     document.getElementById("btn-open-permissions-settings")?.addEventListener("click", () => openSettingsSubpage("permissions"));
-    document.getElementById("btn-open-quota-display-settings")?.addEventListener("click", () => openSettingsSubpage("quotaDisplay"));
     document.getElementById("btn-settings-sub-back")?.addEventListener("click", () => {
       openSettingsSubpage(activeSettingsSubpage === "aiAssistEngine" ? "aiAssist" : null);
     });

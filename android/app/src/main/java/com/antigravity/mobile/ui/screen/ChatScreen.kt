@@ -884,21 +884,20 @@ fun ChatScreen(
     }
     val enableVoiceMode by voicePrefs.enableVoiceModeFlow.collectAsState()
     val fontSizeScaleSetting by voicePrefs.fontSizeScaleFlow.collectAsState()
-    val isKnowledgeModeEnabled by voicePrefs.knowledgeModeFlow.collectAsState()
-    val compactCollapseTools by voicePrefs.compactCollapseToolsFlow.collectAsState()
-    val compactCollapseTasks by voicePrefs.compactCollapseTasksFlow.collectAsState()
-    val compactHideHealthyContext by voicePrefs.compactHideHealthyContextFlow.collectAsState()
+    val showToolDetails by voicePrefs.showToolDetailsFlow.collectAsState()
+    val showRunningTasksExpanded by voicePrefs.showRunningTasksExpandedFlow.collectAsState()
+    val showAlwaysContextMeter by voicePrefs.showAlwaysContextMeterFlow.collectAsState()
     val newChatLaunchpadEnabled by voicePrefs.newChatLaunchpadEnabledFlow.collectAsState()
     val showInputBarPermissionChip by voicePrefs.showInputBarPermissionChipFlow.collectAsState()
     val selectedQuotaBucket by voicePrefs.selectedQuotaBucketFlow.collectAsState()
     val modelCatalog by voicePrefs.modelCatalogFlow.collectAsState()
 
-    val shouldCollapseTools = isKnowledgeModeEnabled && compactCollapseTools
-    val shouldCollapseTasks = isKnowledgeModeEnabled && compactCollapseTasks
+    val shouldCollapseTools = !showToolDetails
+    val shouldCollapseTasks = !showRunningTasksExpanded
     val isSessionRunning = uiState.isRunning || uiState.isAwaitingResponse
     val hasPendingApproval = uiState.pendingInteraction != null || uiState.canProceed
     val shouldShowRealtimeContext = uiState.contextMeter?.let { meter ->
-        !(isKnowledgeModeEnabled && compactHideHealthyContext) ||
+        showAlwaysContextMeter ||
             meter.isOverflow == true ||
             meter.percentage >= 70.0 ||
             meter.hasCacheWarning(isRunning = isSessionRunning, hasPendingInteraction = hasPendingApproval)

@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -94,7 +95,6 @@ import kotlinx.serialization.json.put
 private enum class SettingsSubpage {
     MAIN,
     COMPACT,
-    QUOTA_DISPLAY,
     AGENT_PERMISSIONS,
     NOTIFICATION_ALERTS,
     AI_ASSIST,
@@ -105,8 +105,7 @@ private enum class SettingsSubpage {
     val title: String
         get() = when (this) {
             MAIN -> "设置".loc
-            COMPACT -> "精简模式".loc
-            QUOTA_DISPLAY -> "额度显示".loc
+            COMPACT -> "界面显示".loc
             AGENT_PERMISSIONS -> "Agent 权限模式".loc
             NOTIFICATION_ALERTS -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Alert Types"
@@ -160,6 +159,21 @@ private fun shareMultigravityApp(context: Context) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText("Multigravity", shareUrl))
         Toast.makeText(context, "已复制分享链接".loc, Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun openExternalUrl(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        if (context !is Activity) {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("URL", url))
+        Toast.makeText(context, "已复制链接".loc, Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -357,7 +371,6 @@ fun SettingsSheet(
                                 gatewayUpdateStatus = gatewayUpdateStatus,
                                 onThemeModeChange = onThemeModeChange,
                                 onOpenCompactSettings = { openSubpage(SettingsSubpage.COMPACT) },
-                                onOpenQuotaDisplay = { openSubpage(SettingsSubpage.QUOTA_DISPLAY) },
                                 onOpenAgentPermissions = {
                                     permSyncError = null
                                     openSubpage(SettingsSubpage.AGENT_PERMISSIONS)
@@ -501,7 +514,6 @@ fun SettingsSheet(
                             ) {
                                 when (currentSubpage) {
                                     SettingsSubpage.COMPACT -> CompactModeSubpageContent(prefs = prefs)
-                                    SettingsSubpage.QUOTA_DISPLAY -> QuotaDisplaySubpageContent(prefs = prefs)
                                     SettingsSubpage.NOTIFICATION_ALERTS -> NotificationAlertsSubpageContent(
                                         alertPrefs = alertPrefs,
                                         syncError = alertPrefsError,
@@ -735,7 +747,6 @@ private fun MainSettingsContent(
     gatewayUpdateStatus: com.antigravity.mobile.data.model.GatewaySelfUpdateStatus?,
     onThemeModeChange: (String) -> Unit,
     onOpenCompactSettings: () -> Unit,
-    onOpenQuotaDisplay: () -> Unit,
     onOpenAgentPermissions: () -> Unit,
     onOpenAIAssist: () -> Unit,
     onOpenNotificationAlerts: () -> Unit,
@@ -1144,12 +1155,10 @@ private fun MainSettingsContent(
             onSaveFavoriteModels = onSaveFavoriteModels
         )
 
-        // MARK: - 4. 扩展与能力（Agent 权限模式二级入口 + MCP 工具与技能看板）
-        val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
-        val launchpadHaptic = rememberHaptic()
+        // MARK: - 4. 扩展与能力（Agent 权限模式二级入口 + MCP 工具与技能看板 + 智能辅助）
         SettingsSection(
             title = "扩展与能力".loc,
-            footer = "在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。".loc
+            footer = "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。".loc
         ) {
             Column(
                 modifier = Modifier
@@ -1313,77 +1322,13 @@ private fun MainSettingsContent(
                         modifier = Modifier.size(16.dp)
                     )
                 }
-                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "新建对话启动台".loc,
-                        color = colors.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    )
-                    Switch(
-                        checked = newChatLaunchpadEnabled,
-                        onCheckedChange = {
-                            launchpadHaptic.light()
-                            prefs.newChatLaunchpadEnabled = it
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.surface,
-                            checkedTrackColor = colors.accentIndigo
-                        )
-                    )
-                }
-            }
-        }
-
-        // MARK: - 4a. 实时语音对话
-        SettingsSection(
-            title = "语音".loc,
-            footer = "开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。".loc
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "实时语音对话".loc, color = colors.textPrimary, fontSize = 15.sp)
-                    Text(
-                        text = if (enableVoiceMode) "已开启（空闲时显示语音入口）".loc else "已关闭".loc,
-                        color = colors.textSecondary,
-                        fontSize = 12.sp
-                    )
-                }
-                Switch(
-                    checked = enableVoiceMode,
-                    onCheckedChange = {
-                        enableVoiceMode = it
-                        prefs.enableVoiceMode = it
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.surface,
-                        checkedTrackColor = colors.accentIndigo
-                    )
-                )
             }
         }
 
         // MARK: - 4b. 实时通知
         SettingsSection(
             title = "实时通知".loc,
-            footer = "在通知栏中展示任务实时进展，并在需要用户审批或任务完成时发出高优先级提示音与振动提醒。".loc
+            footer = "在通知栏展示任务实时进展，接收审批、任务及额度预警提醒，并可按需自定义提醒类别。".loc
         ) {
             Column(
                 modifier = Modifier
@@ -1530,28 +1475,34 @@ private fun MainSettingsContent(
 
         // MARK: - 5. 外观与主题
         val currentLang = L10n.currentLang
+        val showToolDetails by prefs.showToolDetailsFlow.collectAsState()
+        val showRunningTasksExpanded by prefs.showRunningTasksExpandedFlow.collectAsState()
+        val showAlwaysContextMeter by prefs.showAlwaysContextMeterFlow.collectAsState()
+        val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
         val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
+        val pickerQuotaEnabled by prefs.modelPickerQuotaEnabledFlow.collectAsState()
         val currentFontScale by prefs.fontSizeScaleFlow.collectAsState()
-        val knowledgeMode by prefs.knowledgeModeFlow.collectAsState()
-        val compactCollapseTools by prefs.compactCollapseToolsFlow.collectAsState()
-        val compactCollapseTasks by prefs.compactCollapseTasksFlow.collectAsState()
-        val compactHideHealthyContext by prefs.compactHideHealthyContextFlow.collectAsState()
-        val pickerQuotaEnabled by com.antigravity.mobile.data.service.ModelPickerQuotaCache.enabled.collectAsState()
-        val pickerQuotaWeekly by com.antigravity.mobile.data.service.ModelPickerQuotaCache.weekly.collectAsState()
-        val quotaDisplaySummary = run {
-            val window = if (pickerQuotaWeekly) "每周".loc else "5h"
-            when {
-                weeklyPaceCursor && pickerQuotaEnabled -> "${"匀速".loc} · $window"
-                weeklyPaceCursor -> "匀速游标".loc
-                pickerQuotaEnabled -> "${"余量".loc} · $window"
-                else -> "已关闭".loc
-            }
-        }
-        val compactSummary = remember(knowledgeMode, compactCollapseTools, compactCollapseTasks, compactHideHealthyContext, currentLang) {
-            if (!knowledgeMode) "已关闭".loc
-            else {
-                val activeCount = listOf(compactCollapseTools, compactCollapseTasks, compactHideHealthyContext).count { it }
-                "已开启 (%d/3)".loc(activeCount)
+        val displaySummary = remember(
+            showToolDetails,
+            showRunningTasksExpanded,
+            showAlwaysContextMeter,
+            newChatLaunchpadEnabled,
+            weeklyPaceCursor,
+            pickerQuotaEnabled,
+            currentLang
+        ) {
+            val activeCount = listOf(
+                showToolDetails,
+                showRunningTasksExpanded,
+                showAlwaysContextMeter,
+                newChatLaunchpadEnabled,
+                weeklyPaceCursor,
+                pickerQuotaEnabled
+            ).count { it }
+            when (activeCount) {
+                6 -> "全部开启".loc
+                0 -> "全部关闭".loc
+                else -> "已开 %d/6".loc(activeCount)
             }
         }
         val currentAppLanguage by prefs.appLanguageFlow.collectAsState()
@@ -1580,7 +1531,7 @@ private fun MainSettingsContent(
         }
         SettingsSection(
             title = "外观与主题".loc,
-            footer = "选择浅色、深色模式与界面字号缩放；点进「额度显示」与「精简模式」可自定义配额指示和对话降噪选项。".loc
+            footer = "调整外观模式、字号缩放、语言与会话排序；点进「界面显示」可按需自定义对话详情、启动台与额度指示。".loc
         ) {
             Column(
                 modifier = Modifier
@@ -1633,48 +1584,13 @@ private fun MainSettingsContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenQuotaDisplay() }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "额度显示".loc,
-                        color = colors.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = quotaDisplaySummary,
-                            color = colors.textSecondary,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
                         .clickable { onOpenCompactSettings() }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "精简模式".loc,
+                        text = "界面显示".loc,
                         color = colors.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
@@ -1685,7 +1601,7 @@ private fun MainSettingsContent(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = compactSummary,
+                            text = displaySummary,
                             color = colors.textSecondary,
                             fontSize = 14.sp,
                             maxLines = 1,
@@ -1699,6 +1615,43 @@ private fun MainSettingsContent(
                         )
                     }
                 }
+            }
+        }
+
+        // MARK: - 5a. 实时语音对话
+        SettingsSection(
+            title = "语音".loc,
+            footer = "开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。".loc
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "实时语音对话".loc, color = colors.textPrimary, fontSize = 15.sp)
+                    Text(
+                        text = if (enableVoiceMode) "已开启（空闲时显示语音入口）".loc else "已关闭".loc,
+                        color = colors.textSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                Switch(
+                    checked = enableVoiceMode,
+                    onCheckedChange = {
+                        enableVoiceMode = it
+                        prefs.enableVoiceMode = it
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.surface,
+                        checkedTrackColor = colors.accentIndigo
+                    )
+                )
             }
         }
 
@@ -2005,6 +1958,111 @@ private fun MainSettingsContent(
                         contentDescription = null,
                         tint = colors.textMuted,
                         modifier = Modifier.size(16.dp)
+                    )
+                }
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            updateHaptic.light()
+                            openExternalUrl(localContext, "https://t.me/mgyapp")
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "社区与反馈".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Telegram",
+                            color = colors.textSecondary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            updateHaptic.light()
+                            openExternalUrl(localContext, "https://github.com/GHSaiMo/antigravity-mobile")
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "支持与源代码".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "GitHub",
+                            color = colors.textSecondary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            updateHaptic.light()
+                            openExternalUrl(localContext, "https://github.com/GHSaiMo/antigravity-mobile/blob/main/PRIVACY.md")
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "隐私政策".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
@@ -2774,116 +2832,12 @@ private fun NotificationAlertsSubpageContent(
 private fun CompactModeSubpageContent(prefs: PreferencesManager) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
-    val knowledgeMode by prefs.knowledgeModeFlow.collectAsState()
-    val compactCollapseTools by prefs.compactCollapseToolsFlow.collectAsState()
-    val compactCollapseTasks by prefs.compactCollapseTasksFlow.collectAsState()
-    val compactHideHealthyContext by prefs.compactHideHealthyContextFlow.collectAsState()
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-            .navigationBarsPadding(),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
-    ) {
-        SettingsSection(
-            title = "精简模式".loc,
-            footer = "开启后可折叠对话中的工具执行过程与底部任务辅助栏，让长对话阅读更聚焦。".loc
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "开启精简模式".loc,
-                    color = colors.textPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp)
-                )
-                Switch(
-                    checked = knowledgeMode,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.isKnowledgeModeEnabled = it
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.surface,
-                        checkedTrackColor = colors.accentIndigo
-                    )
-                )
-            }
-        }
-
-        SettingsSection(title = "降噪选项".loc) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                    .alpha(if (knowledgeMode) 1f else 0.48f)
-            ) {
-                CompactSubpageToggleRow(
-                    title = "折叠工具执行过程".loc,
-                    subtitle = "将检索与命令步骤收起为单行摘要".loc,
-                    checked = compactCollapseTools,
-                    enabled = knowledgeMode,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.compactCollapseTools = it
-                    }
-                )
-                HorizontalDivider(
-                    color = colors.separator.copy(alpha = 0.35f),
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = 16.dp)
-                )
-                CompactSubpageToggleRow(
-                    title = "收起任务辅助栏".loc,
-                    subtitle = "底部运行任务默认单行折叠，保留终止按钮".loc,
-                    checked = compactCollapseTasks,
-                    enabled = knowledgeMode,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.compactCollapseTasks = it
-                    }
-                )
-                HorizontalDivider(
-                    color = colors.separator.copy(alpha = 0.35f),
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = 16.dp)
-                )
-                CompactSubpageToggleRow(
-                    title = "隐藏常规上下文".loc,
-                    subtitle = "占用 < 70% 时隐藏顶栏胶囊，≥ 70% 自动恢复预警".loc,
-                    checked = compactHideHealthyContext,
-                    enabled = knowledgeMode,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.compactHideHealthyContext = it
-                    }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-    }
-}
-
-@Composable
-private fun QuotaDisplaySubpageContent(prefs: PreferencesManager) {
-    val colors = AntigravityTheme.colors
-    val haptic = rememberHaptic()
+    val showToolDetails by prefs.showToolDetailsFlow.collectAsState()
+    val showRunningTasksExpanded by prefs.showRunningTasksExpandedFlow.collectAsState()
+    val showAlwaysContextMeter by prefs.showAlwaysContextMeterFlow.collectAsState()
+    val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
     val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
-    val enabled by com.antigravity.mobile.data.service.ModelPickerQuotaCache.enabled.collectAsState()
+    val pickerQuotaEnabled by prefs.modelPickerQuotaEnabledFlow.collectAsState()
     val weekly by com.antigravity.mobile.data.service.ModelPickerQuotaCache.weekly.collectAsState()
 
     Column(
@@ -2894,45 +2848,7 @@ private fun QuotaDisplaySubpageContent(prefs: PreferencesManager) {
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        SettingsSection(
-            title = "配额条".loc,
-            footer = "在首页与配额条上显示时间均速基准刻度针。".loc
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "额度匀速指标".loc,
-                    color = colors.textPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp)
-                )
-                Switch(
-                    checked = weeklyPaceCursor,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.weeklyPaceCursorEnabled = it
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.surface,
-                        checkedTrackColor = colors.accentIndigo
-                    )
-                )
-            }
-        }
-
-        SettingsSection(
-            title = "模型选择器".loc,
-            footer = "长按模型胶囊上滑时，在每个模型行右侧显示所属额度池（Gemini / Claude）的剩余百分比，低于 20% 标红。".loc
-        ) {
+        SettingsSection(title = "对话界面".loc) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2940,32 +2856,103 @@ private fun QuotaDisplaySubpageContent(prefs: PreferencesManager) {
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "显示余量".loc,
-                        color = colors.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    )
-                    Switch(
-                        checked = enabled,
-                        onCheckedChange = {
-                            haptic.light()
-                            prefs.modelPickerQuotaEnabled = it
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.surface,
-                            checkedTrackColor = colors.accentIndigo
-                        )
-                    )
-                }
+                CompactSubpageToggleRow(
+                    title = "工具执行详情".loc,
+                    subtitle = "展开检索与命令步骤；关闭后收起为单行摘要".loc,
+                    checked = showToolDetails,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.showToolDetails = it
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                CompactSubpageToggleRow(
+                    title = "底部任务辅助栏".loc,
+                    subtitle = "完整展示运行中的任务；关闭后单行折叠并保留终止按钮".loc,
+                    checked = showRunningTasksExpanded,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.showRunningTasksExpanded = it
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                CompactSubpageToggleRow(
+                    title = "常驻上下文胶囊".loc,
+                    subtitle = "顶栏始终显示占用比例；关闭后仅在 ≥ 70% 或预警时显示".loc,
+                    checked = showAlwaysContextMeter,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.showAlwaysContextMeter = it
+                    }
+                )
+            }
+        }
+
+        SettingsSection(title = "新建对话".loc) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                CompactSubpageToggleRow(
+                    title = "新建对话启动台".loc,
+                    subtitle = "展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘".loc,
+                    checked = newChatLaunchpadEnabled,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.newChatLaunchpadEnabled = it
+                    }
+                )
+            }
+        }
+
+        SettingsSection(title = "额度显示".loc) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                CompactSubpageToggleRow(
+                    title = "配额条匀速刻度针".loc,
+                    subtitle = "在首页与配额条上显示时间均速基准刻度针".loc,
+                    checked = weeklyPaceCursor,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.weeklyPaceCursorEnabled = it
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                CompactSubpageToggleRow(
+                    title = "模型选择器余量".loc,
+                    subtitle = "长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）".loc,
+                    checked = pickerQuotaEnabled,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.modelPickerQuotaEnabled = it
+                    }
+                )
                 HorizontalDivider(
                     color = colors.separator.copy(alpha = 0.35f),
                     thickness = 0.5.dp,
@@ -2974,7 +2961,7 @@ private fun QuotaDisplaySubpageContent(prefs: PreferencesManager) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .alpha(if (enabled) 1f else 0.48f)
+                        .alpha(if (pickerQuotaEnabled) 1f else 0.48f)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -2999,7 +2986,7 @@ private fun QuotaDisplaySubpageContent(prefs: PreferencesManager) {
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(7.dp))
                                     .background(if (selected) colors.surface else Color.Transparent)
-                                    .clickable(enabled = enabled) {
+                                    .clickable(enabled = pickerQuotaEnabled) {
                                         haptic.light()
                                         prefs.modelPickerQuotaWeekly = isWeekly
                                     }

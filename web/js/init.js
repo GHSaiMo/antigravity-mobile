@@ -434,31 +434,53 @@ function initApp() {
     });
   }
 
-  // Compact Mode & Progressive Disclosure Sub-options
+  // Interface Display Preferences (independent positive toggles + one-time migration from legacy compact mode)
+  try {
+    if (localStorage.getItem("mgy_display_options_migrated_v1") !== "1") {
+      const legacyCompact = localStorage.getItem("agy_knowledge_mode") === "true";
+      const legacyToolsRaw = localStorage.getItem("agy_compact_collapse_tools");
+      const legacyCollapseTools = legacyToolsRaw === null ? true : legacyToolsRaw === "true";
+      const legacyTasksRaw = localStorage.getItem("agy_compact_collapse_tasks");
+      const legacyCollapseTasks = legacyTasksRaw === null ? true : legacyTasksRaw === "true";
+      const legacyHideHealthyCtx = localStorage.getItem("agy_compact_hide_healthy_ctx") === "true";
+      localStorage.setItem("mgy_show_tool_details", (legacyCompact && legacyCollapseTools) ? "0" : "1");
+      localStorage.setItem("mgy_show_running_tasks_expanded", (legacyCompact && legacyCollapseTasks) ? "0" : "1");
+      localStorage.setItem("mgy_show_always_context_meter", (legacyCompact && legacyHideHealthyCtx) ? "0" : "1");
+      localStorage.setItem("mgy_display_options_migrated_v1", "1");
+    }
+  } catch (_) {}
+
   window.CompactModePrefs = {
-    isEnabled() {
-      return localStorage.getItem("agy_knowledge_mode") === "true";
+    showToolDetails() {
+      try { return localStorage.getItem("mgy_show_tool_details") !== "0"; } catch (_) { return true; }
     },
-    collapseTools() {
-      const v = localStorage.getItem("agy_compact_collapse_tools");
-      return v === null ? true : v === "true";
+    showRunningTasksExpanded() {
+      try { return localStorage.getItem("mgy_show_running_tasks_expanded") !== "0"; } catch (_) { return true; }
     },
-    collapseTasks() {
-      const v = localStorage.getItem("agy_compact_collapse_tasks");
-      return v === null ? true : v === "true";
+    showAlwaysContextMeter() {
+      try { return localStorage.getItem("mgy_show_always_context_meter") !== "0"; } catch (_) { return true; }
     },
-    hideHealthyContext() {
-      return localStorage.getItem("agy_compact_hide_healthy_ctx") === "true";
+    shouldShowNewChatLaunchpad() {
+      try { return localStorage.getItem("agy_new_chat_launchpad") !== "false"; } catch (_) { return true; }
+    },
+    shouldShowWeeklyPaceCursor() {
+      try { return localStorage.getItem("mgy.weeklyPaceCursorEnabled") !== "0"; } catch (_) { return true; }
+    },
+    shouldShowModelPickerQuota() {
+      try { return localStorage.getItem("mgy.modelPickerQuotaEnabled") !== "0"; } catch (_) { return true; }
+    },
+    isModelPickerQuotaWeekly() {
+      try { return localStorage.getItem("mgy.modelPickerQuotaWeekly") === "1"; } catch (_) { return false; }
     },
     shouldCollapseTools() {
-      return this.isEnabled() && this.collapseTools();
+      return !this.showToolDetails();
     },
     shouldCollapseTasks() {
-      return this.isEnabled() && this.collapseTasks();
+      return !this.showRunningTasksExpanded();
     },
     shouldShowContextMeter(meter, isRunning = false, hasPendingInteraction = false) {
       if (!meter) return false;
-      if (!(this.isEnabled() && this.hideHealthyContext())) return true;
+      if (this.showAlwaysContextMeter()) return true;
       if (Boolean(meter.isOverflow) || (Number(meter.percentage) || 0) >= 70) return true;
       if (meter.cacheStatus === "miss_streak" || (Number(meter.cacheMissStreak) || 0) >= 2) return true;
       if (!isRunning && !hasPendingInteraction && (Number(meter.usedTokens) || 0) >= 40000 && meter.lastActivityAt) {
@@ -469,50 +491,54 @@ function initApp() {
     }
   };
 
-  const kmCheckbox = document.getElementById("settings-knowledge-mode");
-  const kmSubpanel = document.getElementById("settings-compact-subpanel");
-  const toolsCheckbox = document.getElementById("settings-compact-collapse-tools");
-  const tasksCheckbox = document.getElementById("settings-compact-collapse-tasks");
-  const ctxCheckbox = document.getElementById("settings-compact-hide-healthy-ctx");
-  const launchpadCheckbox = document.getElementById("settings-new-chat-launchpad");
+  const toolDetailsCheckbox = document.getElementById("settings-display-tool-details");
+  const runningTasksCheckbox = document.getElementById("settings-display-running-tasks");
+  const alwaysCtxCheckbox = document.getElementById("settings-display-always-ctx");
+  const launchpadCheckbox = document.getElementById("settings-display-launchpad");
+  const paceCursorCheckbox = document.getElementById("settings-display-pace-cursor");
+  const pickerQuotaCheckbox = document.getElementById("settings-display-picker-quota");
+  const pickerQuotaWindowRow = document.getElementById("settings-picker-quota-window-row");
+  const pickerQuotaSeg = document.getElementById("settings-picker-quota-seg");
 
   const kmSummary = document.getElementById("settings-compact-summary");
 
-  if (launchpadCheckbox) {
-    launchpadCheckbox.checked = localStorage.getItem("agy_new_chat_launchpad") !== "false";
-    launchpadCheckbox.addEventListener("change", () => {
-      localStorage.setItem("agy_new_chat_launchpad", launchpadCheckbox.checked ? "true" : "false");
-      if (typeof window.refreshNewChatLaunchpad === "function") {
-        window.refreshNewChatLaunchpad();
-      }
-    });
-  }
-
   const syncCompactUI = () => {
-    const enabled = window.CompactModePrefs.isEnabled();
-    const tools = window.CompactModePrefs.collapseTools();
-    const tasks = window.CompactModePrefs.collapseTasks();
-    const hideCtx = window.CompactModePrefs.hideHealthyContext();
-    if (kmCheckbox) kmCheckbox.checked = enabled;
-    if (kmSubpanel) kmSubpanel.classList.toggle("compact-subpanel-disabled", !enabled);
-    if (toolsCheckbox) {
-      toolsCheckbox.checked = tools;
-      toolsCheckbox.disabled = !enabled;
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
+    const pick4 = (zhHans, zhHant, en, ja) => window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : en)));
+    const showTools = window.CompactModePrefs.showToolDetails();
+    const showTasks = window.CompactModePrefs.showRunningTasksExpanded();
+    const showAlwaysCtx = window.CompactModePrefs.showAlwaysContextMeter();
+    const showLaunchpad = window.CompactModePrefs.shouldShowNewChatLaunchpad();
+    const showPace = window.CompactModePrefs.shouldShowWeeklyPaceCursor();
+    const showPickerQuota = window.CompactModePrefs.shouldShowModelPickerQuota();
+    const weekly = window.CompactModePrefs.isModelPickerQuotaWeekly();
+    if (toolDetailsCheckbox) toolDetailsCheckbox.checked = showTools;
+    if (runningTasksCheckbox) runningTasksCheckbox.checked = showTasks;
+    if (alwaysCtxCheckbox) alwaysCtxCheckbox.checked = showAlwaysCtx;
+    if (launchpadCheckbox) launchpadCheckbox.checked = showLaunchpad;
+    if (paceCursorCheckbox) paceCursorCheckbox.checked = showPace;
+    if (pickerQuotaCheckbox) pickerQuotaCheckbox.checked = showPickerQuota;
+    if (pickerQuotaWindowRow) {
+      pickerQuotaWindowRow.classList.toggle("compact-subpanel-disabled", !showPickerQuota);
     }
-    if (tasksCheckbox) {
-      tasksCheckbox.checked = tasks;
-      tasksCheckbox.disabled = !enabled;
-    }
-    if (ctxCheckbox) {
-      ctxCheckbox.checked = hideCtx;
-      ctxCheckbox.disabled = !enabled;
+    if (pickerQuotaSeg) {
+      pickerQuotaSeg.querySelectorAll(".settings-seg-btn").forEach((btn) => {
+        const active = (btn.getAttribute("data-quota-window") === "weekly") === weekly;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+        btn.disabled = !showPickerQuota;
+      });
     }
     if (kmSummary) {
-      if (!enabled) {
-        kmSummary.textContent = typeof t === "function" ? t("已关闭") : "已关闭";
+      const count = [showTools, showTasks, showAlwaysCtx, showLaunchpad, showPace, showPickerQuota].filter(Boolean).length;
+      if (count === 6) {
+        kmSummary.textContent = tr("全部开启");
+      } else if (count === 0) {
+        kmSummary.textContent = tr("全部关闭");
       } else {
-        const count = [tools, tasks, hideCtx].filter(Boolean).length;
-        kmSummary.textContent = typeof t === "function" ? `${t("已开启")} (${count}/3)` : `已开启 (${count}/3)`;
+        kmSummary.textContent = pick4(`已开 ${count}/6`, `已開 ${count}/6`, `${count}/6 On`, `${count}/6 オン`);
       }
     }
   };
@@ -530,9 +556,6 @@ function initApp() {
     }
     if (typeof updateModelSwitchUI === "function") {
       updateModelSwitchUI();
-    }
-    if (typeof updateQuotaDisplaySummary === "function") {
-      updateQuotaDisplaySummary();
     }
     if (typeof currentCockpitQuotas !== "undefined" && currentCockpitQuotas) {
       if (typeof renderQuotaStatusBar === "function") {
@@ -564,6 +587,17 @@ function initApp() {
     if (typeof RunningTasksManager !== "undefined" && typeof RunningTasksManager.syncCompactDefault === "function") {
       RunningTasksManager.syncCompactDefault();
     }
+    if (typeof window.refreshNewChatLaunchpad === "function") {
+      window.refreshNewChatLaunchpad();
+    }
+    if (typeof currentCockpitQuotas !== "undefined" && currentCockpitQuotas) {
+      if (typeof renderQuotaStatusBar === "function") {
+        renderQuotaStatusBar(currentCockpitQuotas);
+      }
+      if (typeof renderQuotaSheet === "function") {
+        renderQuotaSheet(currentCockpitQuotas);
+      }
+    }
     if (typeof activeCascadeId !== "undefined" && activeCascadeId && typeof getSessionStepsCache === "function" && typeof renderMessages === "function") {
       const cached = getSessionStepsCache(activeCascadeId);
       if (cached && Array.isArray(cached.steps)) {
@@ -573,22 +607,41 @@ function initApp() {
   };
 
   syncCompactUI();
-  kmCheckbox?.addEventListener("change", (e) => {
-    localStorage.setItem("agy_knowledge_mode", e.target.checked ? "true" : "false");
+  toolDetailsCheckbox?.addEventListener("change", (e) => {
+    try { localStorage.setItem("mgy_show_tool_details", e.target.checked ? "1" : "0"); } catch (_) {}
     syncCompactUI();
     applyCompactLiveEffects();
   });
-  toolsCheckbox?.addEventListener("change", (e) => {
-    localStorage.setItem("agy_compact_collapse_tools", e.target.checked ? "true" : "false");
+  runningTasksCheckbox?.addEventListener("change", (e) => {
+    try { localStorage.setItem("mgy_show_running_tasks_expanded", e.target.checked ? "1" : "0"); } catch (_) {}
+    syncCompactUI();
     applyCompactLiveEffects();
   });
-  tasksCheckbox?.addEventListener("change", (e) => {
-    localStorage.setItem("agy_compact_collapse_tasks", e.target.checked ? "true" : "false");
+  alwaysCtxCheckbox?.addEventListener("change", (e) => {
+    try { localStorage.setItem("mgy_show_always_context_meter", e.target.checked ? "1" : "0"); } catch (_) {}
+    syncCompactUI();
     applyCompactLiveEffects();
   });
-  ctxCheckbox?.addEventListener("change", (e) => {
-    localStorage.setItem("agy_compact_hide_healthy_ctx", e.target.checked ? "true" : "false");
+  launchpadCheckbox?.addEventListener("change", (e) => {
+    try { localStorage.setItem("agy_new_chat_launchpad", e.target.checked ? "true" : "false"); } catch (_) {}
+    syncCompactUI();
     applyCompactLiveEffects();
+  });
+  paceCursorCheckbox?.addEventListener("change", (e) => {
+    try { localStorage.setItem("mgy.weeklyPaceCursorEnabled", e.target.checked ? "1" : "0"); } catch (_) {}
+    syncCompactUI();
+    applyCompactLiveEffects();
+  });
+  pickerQuotaCheckbox?.addEventListener("change", (e) => {
+    try { localStorage.setItem("mgy.modelPickerQuotaEnabled", e.target.checked ? "1" : "0"); } catch (_) {}
+    syncCompactUI();
+  });
+  pickerQuotaSeg?.querySelectorAll(".settings-seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!window.CompactModePrefs.shouldShowModelPickerQuota()) return;
+      try { localStorage.setItem("mgy.modelPickerQuotaWeekly", btn.getAttribute("data-quota-window") === "weekly" ? "1" : "0"); } catch (_) {}
+      syncCompactUI();
+    });
   });
 
   // Gateway Smart Alert Preferences (二级页「提醒内容」实时同步)
