@@ -1495,6 +1495,7 @@ private fun MainSettingsContent(
             }
         }
         val currentAppLanguage by prefs.appLanguageFlow.collectAsState()
+        val currentSortOrder by prefs.conversationSortOrderFlow.collectAsState()
         val languageOptions = remember(currentLang) {
             listOf(
                 PickerMenuOption("system", "跟随系统".loc),
@@ -1502,6 +1503,12 @@ private fun MainSettingsContent(
                 PickerMenuOption("zh-Hant", "繁體中文"),
                 PickerMenuOption("en", "English"),
                 PickerMenuOption("ja", "日本語")
+            )
+        }
+        val sortOrderOptions = remember(currentLang) {
+            listOf(
+                PickerMenuOption(PreferencesManager.SORT_ORDER_RECENT, "最近活跃".loc),
+                PickerMenuOption(PreferencesManager.SORT_ORDER_CREATED, "创建时间".loc)
             )
         }
         val fontScaleOptions = remember(currentLang) {
@@ -1549,6 +1556,17 @@ private fun MainSettingsContent(
                                 ApiClient.defaultInstance?.registerPushToken(cachedFcm)
                             }
                         }
+                    }
+                )
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                SettingsMenuPickerRow(
+                    label = "会话排序".loc,
+                    selectedLabel = sortOrderOptions.firstOrNull { it.id == currentSortOrder }?.label ?: "最近活跃".loc,
+                    selectedId = currentSortOrder,
+                    options = sortOrderOptions,
+                    onSelect = { selected ->
+                        prefs.conversationSortOrder = selected
+                        com.antigravity.mobile.data.service.DiscoveryTooltipManager.markSettingsGearSortTipSeen(localContext)
                     }
                 )
                 HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)

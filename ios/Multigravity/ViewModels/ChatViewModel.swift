@@ -179,6 +179,12 @@ public final class ChatViewModel {
     @ObservationIgnored var fileUploadTasks: [String: Task<Void, Never>] = [:]
     /// One-shot flag to select the first `[placeholder]` after inserting a workflow template.
     public var pendingSelectFirstPlaceholder: Bool = false
+    /// Current UTF-16 selection range in the chat text input (only observed by child input/slash views).
+    public var inputSelectionUTF16: NSRange = NSRange(location: 0, length: 0)
+    /// True while an IME composition (marked text) is active in the chat text input.
+    public var isInputMarkedTextActive: Bool = false
+    /// One-shot target UTF-16 cursor offset applied after stripping a mid/leading slash command token.
+    public var pendingCursorUTF16Offset: Int? = nil
     public var inputText: String = "" {
         didSet {
             guard !isInitializing else { return }

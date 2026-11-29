@@ -60,6 +60,54 @@ extension ChatView {
                         viewModel.openMentionPicker()
                     }
 
+                    // 1a. Continue & Proceed primary CTAs immediately after ➕ (Suggested replies auto-hide while active)
+                    if viewModel.isLatestMessageError {
+                        Button(action: handleContinue) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.white)
+                                Text("Continue")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .background(Color.blue)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .shadow(color: Color.blue.opacity(0.35), radius: 4, x: 0, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                        .contextMenu {
+                            Button {
+                                insertContinue()
+                            } label: {
+                                Label("填入输入框", systemImage: "square.and.pencil")
+                            }
+                        }
+                    }
+
+                    if viewModel.canProceed {
+                        Button(action: handleProceed) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.white)
+                                Text("Proceed")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .background(Color.blue)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .shadow(color: Color.blue.opacity(0.35), radius: 4, x: 0, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    }
+
                     // 1b. 建议回复气泡（短按填入输入框，长按 1 秒带进度条防呆直发；优先单行向右延伸挤出模型胶囊，占满可视宽度后再折行）
                     ChatSuggestedReplyChipsHost(
                         viewModel: viewModel,
@@ -96,6 +144,9 @@ extension ChatView {
                             withAnimation(.easeInOut(duration: 0.15)) {
                                 viewModel.selectModel(modelId)
                             }
+                        },
+                        onLongPressTipShown: {
+                            shownModelTipThisVisit = true
                         }
                     )
 
@@ -176,55 +227,6 @@ extension ChatView {
                                 )
                         }
                         .buttonStyle(.plain)
-                    }
-
-                    // 4. Continue Button (Shown when Agent's latest message is an error)
-                    if viewModel.isLatestMessageError {
-                        Button(action: handleContinue) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(.white)
-                                Text("Continue")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(.white)
-                            }
-                            .padding(.horizontal, 14)
-                            .frame(height: 32)
-                            .background(Color.blue)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .shadow(color: Color.blue.opacity(0.35), radius: 4, x: 0, y: 2)
-                        }
-                        .buttonStyle(.plain)
-                        .transition(.scale(scale: 0.9).combined(with: .opacity))
-                        .contextMenu {
-                            Button {
-                                insertContinue()
-                            } label: {
-                                Label("填入输入框", systemImage: "square.and.pencil")
-                            }
-                        }
-                    }
-                    
-                    // 5. Proceed Button (Plan is opened directly via implementation_plan.md button in chat)
-                    if viewModel.canProceed {
-                        Button(action: handleProceed) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(.white)
-                                Text("Proceed")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(.white)
-                            }
-                            .padding(.horizontal, 14)
-                            .frame(height: 32)
-                            .background(Color.blue)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .shadow(color: Color.blue.opacity(0.35), radius: 4, x: 0, y: 2)
-                        }
-                        .buttonStyle(.plain)
-                        .transition(.scale(scale: 0.9).combined(with: .opacity))
                     }
                 }
                 .padding(.horizontal, 16)
@@ -399,25 +401,36 @@ private struct ChatFloatingSlashPopupHost: View {
     let currentViewportHeight: CGFloat
     var onSelectWorkflow: (() -> Void)? = nil
 
+    private var activeCursorOffset: Int? {
+        guard !viewModel.isInputMarkedTextActive, viewModel.inputSelectionUTF16.length == 0 else {
+            return nil
+        }
+        let len = (viewModel.inputText as NSString).length
+        let loc = viewModel.inputSelectionUTF16.location
+        guard loc >= 0 && loc <= len else { return len }
+        return loc
+    }
+
     var body: some View {
         if GatewayCompatStore.shared.isAvailable(GatewayFeature.slash),
            !viewModel.showMentionPicker,
            !isSlashPickerDismissed,
-           let slashQuery = SlashCommandFilter.query(of: viewModel.inputText) {
+           let cursor = activeCursorOffset,
+           let slashMatch = SlashCommandFilter.match(in: viewModel.inputText, cursorUTF16Offset: cursor) {
             let maxTotal = currentViewportHeight > 0 ? min(max(currentViewportHeight - 12, 120), 360) : 300
             let maxList = max(maxTotal - 46, 74)
             SlashCommandPickerView(
-                commands: SlashCommandFilter.filter(viewModel.slashCommands, query: slashQuery),
+                commands: SlashCommandFilter.filter(viewModel.slashCommands, query: slashMatch.query),
                 selectedNames: Set(viewModel.selectedSlashCommands.map(\.name)),
                 isLoading: viewModel.isLoadingSlashCommands,
                 maxListHeight: maxList,
                 onSelect: { cmd in
                     isSlashPickerDismissed = false
                     if cmd.name.lowercased() == "workflow" {
-                        viewModel.stripTrailingSlashQuery()
+                        viewModel.stripTrailingSlashQuery(cursorUTF16Offset: cursor)
                         onSelectWorkflow?()
                     } else {
-                        viewModel.selectSlashCommand(cmd)
+                        viewModel.selectSlashCommand(cmd, cursorUTF16Offset: cursor)
                     }
                 },
                 onDismiss: {
@@ -476,7 +489,10 @@ private struct ChatInputTextAndSendRow: View {
                     ? String(localized: "输入旁路快问（不打断主对话）...")
                     : (viewModel.isActivelyRunning ? String(localized: "向队列添加指令...") : String(localized: "发送对 Agent 的指令...")),
                 isFocused: $isInputFocused,
-                pendingSelectFirstPlaceholder: $viewModel.pendingSelectFirstPlaceholder
+                pendingSelectFirstPlaceholder: $viewModel.pendingSelectFirstPlaceholder,
+                selectionUTF16: $viewModel.inputSelectionUTF16,
+                isMarkedTextActive: $viewModel.isInputMarkedTextActive,
+                pendingCursorUTF16Offset: $viewModel.pendingCursorUTF16Offset
             )
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
@@ -569,12 +585,27 @@ private struct ChatInputTextAndSendRow: View {
         .animation(.easeInOut(duration: 0.2), value: voiceCall.isInCall)
         .animation(.easeInOut(duration: 0.18), value: hasSendableDraft)
         .onChange(of: viewModel.inputText) { oldText, newText in
-            if SlashCommandFilter.query(of: newText) == nil {
+            let len = (newText as NSString).length
+            let cursor = viewModel.inputSelectionUTF16.length == 0
+                ? max(0, min(viewModel.inputSelectionUTF16.location, len))
+                : len
+            let newMatch = SlashCommandFilter.match(in: newText, cursorUTF16Offset: cursor)
+            if newMatch == nil {
                 isSlashPickerDismissed = false
-            } else if newText.hasSuffix("/") && !oldText.hasSuffix("/") {
+            } else if let m = newMatch, m.query.isEmpty, newText.count > oldText.count {
+                // Newly typed "/" anywhere (start, middle, or end) always re-opens picker
                 isSlashPickerDismissed = false
             }
             detectAtMentionTyping(oldText: oldText, newText: newText)
+        }
+        .onChange(of: viewModel.inputSelectionUTF16) { _, newSelection in
+            guard newSelection.length == 0 else {
+                isSlashPickerDismissed = false
+                return
+            }
+            if SlashCommandFilter.match(in: viewModel.inputText, cursorUTF16Offset: newSelection.location) == nil {
+                isSlashPickerDismissed = false
+            }
         }
     }
 
@@ -1338,13 +1369,19 @@ private struct BracketPlaceholderTextInput: View {
     let placeholder: String
     @Binding var isFocused: Bool
     @Binding var pendingSelectFirstPlaceholder: Bool
+    @Binding var selectionUTF16: NSRange
+    @Binding var isMarkedTextActive: Bool
+    @Binding var pendingCursorUTF16Offset: Int?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             BracketPlaceholderUITextView(
                 text: $text,
                 isFocused: $isFocused,
-                pendingSelectFirstPlaceholder: $pendingSelectFirstPlaceholder
+                pendingSelectFirstPlaceholder: $pendingSelectFirstPlaceholder,
+                selectionUTF16: $selectionUTF16,
+                isMarkedTextActive: $isMarkedTextActive,
+                pendingCursorUTF16Offset: $pendingCursorUTF16Offset
             )
             if text.isEmpty {
                 Text(placeholder)
@@ -1362,6 +1399,9 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
     @Binding var text: String
     @Binding var isFocused: Bool
     @Binding var pendingSelectFirstPlaceholder: Bool
+    @Binding var selectionUTF16: NSRange
+    @Binding var isMarkedTextActive: Bool
+    @Binding var pendingCursorUTF16Offset: Int?
 
     private static let placeholderRegex = try? NSRegularExpression(pattern: "\\[[^\\[\\]\\n]+\\]")
 
@@ -1401,6 +1441,29 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
         if uiView.markedTextRange == nil && uiView.text != text {
             uiView.text = text
             uiView.invalidateIntrinsicContentSize()
+            if pendingCursorUTF16Offset == nil {
+                let len = (text as NSString).length
+                let currentSel = uiView.selectedRange
+                if currentSel.location > len || currentSel.location + currentSel.length > len {
+                    uiView.selectedRange = NSRange(location: len, length: 0)
+                }
+            }
+        }
+
+        if let targetCursor = pendingCursorUTF16Offset {
+            let len = ((uiView.text ?? text) as NSString).length
+            let clamped = max(0, min(targetCursor, len))
+            let targetRange = NSRange(location: clamped, length: 0)
+            DispatchQueue.main.async {
+                self.pendingCursorUTF16Offset = nil
+                if uiView.selectedRange != targetRange {
+                    uiView.selectedRange = targetRange
+                    uiView.scrollRangeToVisible(targetRange)
+                }
+                if self.selectionUTF16 != targetRange {
+                    self.selectionUTF16 = targetRange
+                }
+            }
         }
 
         let parentFocused = isFocused
@@ -1477,6 +1540,14 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
 
         func textViewDidChange(_ textView: UITextView) {
             let newText = textView.text ?? ""
+            let marked = textView.markedTextRange != nil
+            let sel = textView.selectedRange
+            if parent.isMarkedTextActive != marked {
+                parent.isMarkedTextActive = marked
+            }
+            if parent.selectionUTF16 != sel {
+                parent.selectionUTF16 = sel
+            }
             if parent.text != newText {
                 parent.text = newText
             }
@@ -1484,6 +1555,19 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
             if textView.isScrollEnabled {
                 DispatchQueue.main.async {
                     textView.scrollRangeToVisible(textView.selectedRange)
+                }
+            }
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            let marked = textView.markedTextRange != nil
+            let sel = textView.selectedRange
+            DispatchQueue.main.async {
+                if self.parent.isMarkedTextActive != marked {
+                    self.parent.isMarkedTextActive = marked
+                }
+                if self.parent.selectionUTF16 != sel {
+                    self.parent.selectionUTF16 = sel
                 }
             }
         }

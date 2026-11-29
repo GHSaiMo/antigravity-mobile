@@ -82,6 +82,7 @@ function renderRoute() {
     if (settingsBtn) settingsBtn.classList.add("hidden");
     if (newBtn) newBtn.classList.add("hidden");
     document.getElementById("btn-chat-tools")?.classList.remove("hidden");
+    window.MgyDiscoveryTips?.onRouteChanged?.(true);
     if (backBtn) backBtn.classList.remove("hidden");
     if (brandHeader) brandHeader.classList.add("hidden");
     if (inlineTitle) inlineTitle.classList.remove("hidden");
@@ -213,6 +214,7 @@ function renderRoute() {
     if (settingsBtn) settingsBtn.classList.add("hidden");
     if (newBtn) newBtn.classList.add("hidden");
     document.getElementById("btn-chat-tools")?.classList.remove("hidden");
+    window.MgyDiscoveryTips?.onRouteChanged?.(true);
     if (backBtn) backBtn.classList.remove("hidden");
     if (brandHeader) brandHeader.classList.add("hidden");
     if (inlineTitle) inlineTitle.classList.remove("hidden");
@@ -302,6 +304,7 @@ function renderRoute() {
     if (settingsBtn) settingsBtn.classList.remove("hidden");
     if (newBtn) newBtn.classList.remove("hidden");
     document.getElementById("btn-chat-tools")?.classList.add("hidden");
+    window.MgyDiscoveryTips?.onRouteChanged?.(false);
     if (backBtn) backBtn.classList.add("hidden");
     if (brandHeader) brandHeader.classList.remove("hidden");
     if (inlineTitle) inlineTitle.classList.add("hidden");
@@ -560,10 +563,167 @@ function isConversationRunning(item) {
   return item.status === "CASCADE_RUN_STATUS_RUNNING" || Boolean(item.hasRunningSubagents) || Number(item.swarmWorkingCount || 0) > 0;
 }
 
+const CONV_SORT_STORAGE_KEY = "mgy_conversation_sort_order";
+
+function getConversationSortOrder() {
+  try {
+    return localStorage.getItem(CONV_SORT_STORAGE_KEY) === "created" ? "created" : "recent";
+  } catch (_) {
+    return "recent";
+  }
+}
+
+function setConversationSortOrder(order) {
+  const normalized = order === "created" ? "created" : "recent";
+  try {
+    localStorage.setItem(CONV_SORT_STORAGE_KEY, normalized);
+  } catch (_) {}
+  window.MgyDiscoveryTips?.markSettingsGearSortSeen?.();
+  const sel = document.getElementById("settings-conv-sort-order");
+  if (sel && sel.value !== normalized) sel.value = normalized;
+  if (typeof currentTrajectories !== "undefined" && currentTrajectories) {
+    renderConversationList(currentTrajectories, { forceReorder: true });
+  }
+}
+window.getConversationSortOrder = getConversationSortOrder;
+window.setConversationSortOrder = setConversationSortOrder;
+
+function getConversationCreatedMs(item) {
+  const raw = item?.createdTime || item?.trajectoryMetadata?.createdAt || item?.lastModifiedTime || 0;
+  const ms = raw ? new Date(raw).getTime() : 0;
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+// One-time staggered discovery tooltips (eligible >=24h after first use, skipped if already used)
+window.MgyDiscoveryTips = (function () {
+  const FIRST_LAUNCH_KEY = "mgy_app_first_launch_at";
+  const GEAR_SORT_SEEN_KEY = "mgy_tip_settings_gear_sort_seen";
+  const CHAT_TOOLS_SEEN_KEY = "mgy_tip_chat_tools_perm_seen";
+  const MATURITY_MS = 24 * 60 * 60 * 1000;
+  let shownHomeThisSession = false;
+  let shownChatThisSession = false;
+  let scheduleTimer = null;
+  let autoHideTimer = null;
+  let activeTipEl = null;
+
+  function ensureFirstLaunch() {
+    try {
+      const existing = Number(localStorage.getItem(FIRST_LAUNCH_KEY) || "0");
+      if (existing > 0) return existing;
+      const now = Date.now();
+      localStorage.setItem(FIRST_LAUNCH_KEY, String(now));
+      return now;
+    } catch (_) {
+      return Date.now();
+    }
+  }
+
+  function isMature() {
+    return Date.now() - ensureFirstLaunch() >= MATURITY_MS;
+  }
+
+  function isSeen(key) {
+    try {
+      return localStorage.getItem(key) === "1";
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function markSeen(key) {
+    try {
+      localStorage.setItem(key, "1");
+    } catch (_) {}
+  }
+
+  function dismiss() {
+    if (scheduleTimer) {
+      clearTimeout(scheduleTimer);
+      scheduleTimer = null;
+    }
+    if (autoHideTimer) {
+      clearTimeout(autoHideTimer);
+      autoHideTimer = null;
+    }
+    if (activeTipEl) {
+      activeTipEl.remove();
+      activeTipEl = null;
+    }
+  }
+
+  function showAnchored(anchorEl, text, iconSvg) {
+    dismiss();
+    if (!anchorEl || anchorEl.classList.contains("hidden")) return false;
+    const rect = anchorEl.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+    const tip = document.createElement("div");
+    tip.className = "mgy-discovery-tip";
+    const localized = typeof t === "function" ? t(text) : text;
+    tip.innerHTML = `${iconSvg}<span>${escapeHtml(localized)}</span>`;
+    tip.addEventListener("click", dismiss);
+    document.body.appendChild(tip);
+    const tipRect = tip.getBoundingClientRect();
+    const edgePad = 12;
+    const centerX = rect.left + rect.width / 2;
+    const left = Math.max(edgePad, Math.min(centerX - tipRect.width / 2, window.innerWidth - tipRect.width - edgePad));
+    const top = Math.min(rect.bottom + 8, window.innerHeight - tipRect.height - edgePad);
+    const arrowLeft = Math.max(10, Math.min(centerX - left - 5, tipRect.width - 20));
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+    tip.style.setProperty("--tip-arrow-left", `${arrowLeft}px`);
+    activeTipEl = tip;
+    requestAnimationFrame(() => tip.classList.add("visible"));
+    autoHideTimer = setTimeout(dismiss, 5500);
+    return true;
+  }
+
+  ensureFirstLaunch();
+
+  return {
+    dismiss,
+    markSettingsGearSortSeen() {
+      markSeen(GEAR_SORT_SEEN_KEY);
+      dismiss();
+    },
+    markChatToolsPermissionSeen() {
+      markSeen(CHAT_TOOLS_SEEN_KEY);
+      dismiss();
+    },
+    onRouteChanged(isChat) {
+      dismiss();
+      if (!isMature()) return;
+      if (isChat) {
+        if (shownChatThisSession || isSeen(CHAT_TOOLS_SEEN_KEY)) return;
+        scheduleTimer = setTimeout(() => {
+          const btn = document.getElementById("btn-chat-tools");
+          if (!btn || btn.classList.contains("hidden")) return;
+          const shieldSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>`;
+          if (showAnchored(btn, "长按可快切 Agent 权限", shieldSvg)) {
+            shownChatThisSession = true;
+            markSeen(CHAT_TOOLS_SEEN_KEY);
+          }
+        }, 1100);
+      } else {
+        if (shownHomeThisSession || isSeen(GEAR_SORT_SEEN_KEY)) return;
+        scheduleTimer = setTimeout(() => {
+          const btn = document.getElementById("btn-settings");
+          if (!btn || btn.classList.contains("hidden")) return;
+          const sortSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 4-4 4 4"></path><path d="M7 4v16"></path><path d="m21 16-4 4-4-4"></path><path d="M17 20V4"></path></svg>`;
+          if (showAnchored(btn, "长按设置可切换会话排序", sortSvg)) {
+            shownHomeThisSession = true;
+            markSeen(GEAR_SORT_SEEN_KEY);
+          }
+        }, 950);
+      }
+    },
+  };
+})();
+
 function applyConversationReorderBuffer(sortedItems, forceReorder = false) {
   const now = Date.now();
+  const isCreatedSort = getConversationSortOrder() === "created";
   const currentActionIds = new Set(sortedItems.filter(isConversationNeedsAction).map((item) => item.id));
-  const currentRunningIds = new Set(sortedItems.filter(isConversationRunning).map((item) => item.id));
+  const currentRunningIds = isCreatedSort ? new Set() : new Set(sortedItems.filter(isConversationRunning).map((item) => item.id));
   let hasNewPendingAction = false;
   for (const id of currentActionIds) {
     if (!lastConvActionIds.has(id)) {
@@ -572,10 +732,12 @@ function applyConversationReorderBuffer(sortedItems, forceReorder = false) {
     }
   }
   let hasNewRunning = false;
-  for (const id of currentRunningIds) {
-    if (!lastConvRunningIds.has(id)) {
-      hasNewRunning = true;
-      break;
+  if (!isCreatedSort) {
+    for (const id of currentRunningIds) {
+      if (!lastConvRunningIds.has(id)) {
+        hasNewRunning = true;
+        break;
+      }
     }
   }
   if (
@@ -606,16 +768,25 @@ function applyConversationReorderBuffer(sortedItems, forceReorder = false) {
   }
   const added = sortedItems.filter((item) => !prevIdSet.has(item.id));
   const isPinned = (item) => Boolean(item.annotations?.pinned);
-  const buffered = [
-    ...added.filter(isConversationNeedsAction),
-    ...preserved.filter(isConversationNeedsAction),
-    ...added.filter((item) => !isConversationNeedsAction(item) && isPinned(item)),
-    ...preserved.filter((item) => !isConversationNeedsAction(item) && isPinned(item)),
-    ...added.filter((item) => !isConversationNeedsAction(item) && !isPinned(item) && isConversationRunning(item)),
-    ...preserved.filter((item) => !isConversationNeedsAction(item) && !isPinned(item) && isConversationRunning(item)),
-    ...added.filter((item) => !isConversationNeedsAction(item) && !isPinned(item) && !isConversationRunning(item)),
-    ...preserved.filter((item) => !isConversationNeedsAction(item) && !isPinned(item) && !isConversationRunning(item)),
-  ];
+  const buffered = isCreatedSort
+    ? [
+        ...added.filter(isConversationNeedsAction),
+        ...preserved.filter(isConversationNeedsAction),
+        ...added.filter((item) => !isConversationNeedsAction(item) && isPinned(item)),
+        ...preserved.filter((item) => !isConversationNeedsAction(item) && isPinned(item)),
+        ...added.filter((item) => !isConversationNeedsAction(item) && !isPinned(item)),
+        ...preserved.filter((item) => !isConversationNeedsAction(item) && !isPinned(item)),
+      ]
+    : [
+        ...added.filter(isConversationNeedsAction),
+        ...preserved.filter(isConversationNeedsAction),
+        ...added.filter((item) => !isConversationNeedsAction(item) && isPinned(item)),
+        ...preserved.filter((item) => !isConversationNeedsAction(item) && isPinned(item)),
+        ...added.filter((item) => !isConversationNeedsAction(item) && !isPinned(item) && isConversationRunning(item)),
+        ...preserved.filter((item) => !isConversationNeedsAction(item) && !isPinned(item) && isConversationRunning(item)),
+        ...added.filter((item) => !isConversationNeedsAction(item) && !isPinned(item) && !isConversationRunning(item)),
+        ...preserved.filter((item) => !isConversationNeedsAction(item) && !isPinned(item) && !isConversationRunning(item)),
+      ];
 
   lastConvOrderIds = buffered.map((item) => item.id);
   lastConvActionIds = currentActionIds;
@@ -1118,6 +1289,7 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
     showStarredOnly = false;
   }
 
+  const sortOrder = getConversationSortOrder();
   const sortedAll = allNonSubagents
     .filter((it) => {
       if (showArchivedOnly) return Boolean(it.annotations?.archived);
@@ -1131,10 +1303,17 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
       const aPinned = Boolean(a.annotations?.pinned);
       const bPinned = Boolean(b.annotations?.pinned);
       if (aPinned !== bPinned) return aPinned ? -1 : 1;
-      const aRunning = isConversationRunning(a);
-      const bRunning = isConversationRunning(b);
-      if (aRunning !== bRunning) return aRunning ? -1 : 1;
-      return new Date(b.lastModifiedTime || 0) - new Date(a.lastModifiedTime || 0);
+      if (sortOrder === "created") {
+        const diffCreated = getConversationCreatedMs(b) - getConversationCreatedMs(a);
+        if (diffCreated !== 0) return diffCreated;
+      } else {
+        const aRunning = isConversationRunning(a);
+        const bRunning = isConversationRunning(b);
+        if (aRunning !== bRunning) return aRunning ? -1 : 1;
+      }
+      const diffMod = new Date(b.lastModifiedTime || 0) - new Date(a.lastModifiedTime || 0);
+      if (diffMod !== 0) return diffMod;
+      return String(a.id).localeCompare(String(b.id));
     });
 
   const items = arrangeConversationBranchTree(
@@ -1780,7 +1959,7 @@ function initEdgeSwipeBack() {
 
   window.addEventListener("touchstart", (e) => {
     if ((!activeCascadeId && !activeDraftSession) || e.touches.length > 1) return;
-    if (e.target && typeof e.target.closest === "function" && e.target.closest("textarea, input, select, [contenteditable], .textfield-wrapper")) {
+    if (e.target && typeof e.target.closest === "function" && e.target.closest("textarea, input, select, [contenteditable], .textfield-wrapper, .quick-actions-chips")) {
       return;
     }
     const touchX = e.touches[0].clientX;

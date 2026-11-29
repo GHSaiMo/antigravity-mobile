@@ -1010,38 +1010,76 @@ data class SlashCommandOption(
 @Serializable
 data class SlashCommandsResponse(val commands: List<SlashCommandOption> = emptyList())
 
-/** 输入框里 "/xxx" 的筛选规则（纯函数，便于单测）。 */
+/** 光标处命中的 "/xxx" 斜杠命令片段范围与筛选关键字。 */
+data class SlashQueryMatch(
+    val slashIndex: Int,
+    val endIndex: Int,
+    val query: String
+)
+
+/** 输入框里 "/xxx" 的筛选规则（纯函数，支持光标任意位置与尾部检测，便于单测）。 */
 object SlashCommandFilter {
     /**
-     * 检测输入框末尾是否正在键入 "/xxx" 斜杠命令；若命中则返回要筛选的关键字（不含 "/"），否则返回 null。
-     * 支持在空框开头输入（"/" -> ""，"/pl" -> "pl"），也支持在已有文字、空格、换行或标点后输入（"思路。/" -> ""，"hello /pl" -> "pl"）。
-     * 为避免误触 URL（https://...）、文件路径（/Users/foo）或英文斜杠词组（Go/Rust），"/" 前紧邻 ASCII 字母数字或路径符号时不触发。
+     * 检测光标位置（默认为文本末尾）是否正在键入 "/xxx" 斜杠命令；若命中则返回范围与筛选关键字（不含 "/"），否则返回 null。
+     * 支持空框输入、文本末尾输入，也支持已有文本时把光标移到最前面或中间补打 "/"（如 "/帮我..."、"/go帮我..."、"hello /pl world"）。
+     * 为避免误触 URL（https://...）、文件路径（/Users/foo 或光标在 /|Users/foo）或英文斜杠词组（Go/Rust），
+     * "/" 前紧邻 ASCII 字母数字或路径符号、或紧随光标后的连续非空白词内仍包含 "/" 时不触发。
      */
-    fun queryOf(input: String): String? {
-        val slashIdx = trailingSlashIndex(input) ?: return null
-        return input.substring(slashIdx + 1)
+    fun match(input: String, cursorOffset: Int = input.length): SlashQueryMatch? {
+        val cursor = cursorOffset.coerceIn(0, input.length)
+        val prefix = input.substring(0, cursor)
+        val slashIdx = prefix.lastIndexOf('/')
+        if (slashIdx < 0) return null
+        val query = prefix.substring(slashIdx + 1)
+        if (query.any { it.isWhitespace() }) return null
+        if (slashIdx > 0 && isDisallowedBeforeSlash(prefix[slashIdx - 1])) return null
+        if (looksLikeUnixPathContinuation(input, cursor)) return null
+        return SlashQueryMatch(slashIndex = slashIdx, endIndex = cursor, query = query)
+    }
+
+    fun queryOf(input: String): String? = match(input, input.length)?.query
+
+    fun queryOf(input: String, cursorOffset: Int): String? = match(input, cursorOffset)?.query
+
+    /**
+     * 选中命令后，仅剥离光标处触发菜单的 "/xxx" 片段，清理多余相邻水平空格并完整保留前后正文。
+     * 返回 (清理后的正文, 新的光标位置)。
+     */
+    fun stripQuery(input: String, cursorOffset: Int = input.length): Pair<String, Int> {
+        val cursor = cursorOffset.coerceIn(0, input.length)
+        val m = match(input, cursor) ?: return input to cursor
+        val before = input.substring(0, m.slashIndex)
+        val after = input.substring(m.endIndex)
+
+        if (after.isEmpty() || after.startsWith('\n')) {
+            val trimmedBefore = before.trimEnd(' ', '\t')
+            return (trimmedBefore + after) to trimmedBefore.length
+        }
+        if (before.isEmpty() || before.endsWith('\n')) {
+            val trimmedAfter = after.trimStart(' ', '\t')
+            return (before + trimmedAfter) to before.length
+        }
+
+        val beforeEndsSpace = before.endsWith(' ') || before.endsWith('\t')
+        val afterStartsSpace = after.startsWith(' ') || after.startsWith('\t')
+        if (beforeEndsSpace && afterStartsSpace) {
+            val trimmedAfter = after.trimStart(' ', '\t')
+            return (before + trimmedAfter) to before.length
+        }
+        return (before + after) to before.length
     }
 
     /** 选中命令后，仅剥离输入框末尾触发菜单的 "/xxx" 片段（及紧邻其前的水平空格），完整保留此前已输入的正文。 */
-    fun stripTrailingQuery(input: String): String {
-        val slashIdx = trailingSlashIndex(input) ?: return input
-        var end = slashIdx
-        while (end > 0 && (input[end - 1] == ' ' || input[end - 1] == '\t')) {
-            end--
-        }
-        return input.substring(0, end)
-    }
+    fun stripTrailingQuery(input: String): String = stripQuery(input, input.length).first
 
-    private fun trailingSlashIndex(input: String): Int? {
-        val slashIdx = input.lastIndexOf('/')
-        if (slashIdx < 0) return null
-        val rest = input.substring(slashIdx + 1)
-        if (rest.any { it.isWhitespace() }) return null
-        if (slashIdx > 0) {
-            val prevChar = input[slashIdx - 1]
-            if (isDisallowedBeforeSlash(prevChar)) return null
+    private fun looksLikeUnixPathContinuation(input: String, cursorOffset: Int): Boolean {
+        if (cursorOffset >= input.length) return false
+        var idx = cursorOffset
+        while (idx < input.length && !input[idx].isWhitespace()) {
+            if (input[idx] == '/') return true
+            idx++
         }
-        return slashIdx
+        return false
     }
 
     private fun isDisallowedBeforeSlash(ch: Char): Boolean {

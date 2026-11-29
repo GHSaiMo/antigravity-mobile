@@ -109,6 +109,7 @@ fun QuickActionChips(
     onContinue: () -> Unit,
     showProceed: Boolean,
     onProceed: () -> Unit,
+    onLongPressTipShown: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
@@ -127,9 +128,10 @@ fun QuickActionChips(
     var commitChipBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var rowViewportWidthDp by remember { mutableStateOf(0.dp) }
     val latestWorkflowTemplates by rememberUpdatedState(workflowTemplates)
+    val latestOnLongPressTipShown by rememberUpdatedState(onLongPressTipShown)
     val maxSuggestionBubbleWidth = if (rowViewportWidthDp > 0.dp) {
-        // 34dp (+) + 8dp 间距 + 6dp 右上角小叉留白；优先单行向右延伸挤出模型胶囊，占满可视宽度后再折行
-        (rowViewportWidthDp - 34.dp - 8.dp - 6.dp).coerceAtLeast(180.dp)
+        // 左右 16dp*2 内边距 + 34dp (+) + 8dp 间距 + 6dp 右上角小叉留白；优先单行向右延伸挤出模型胶囊，占满可视宽度后再折行
+        (rowViewportWidthDp - 32.dp - 34.dp - 8.dp - 6.dp).coerceAtLeast(180.dp)
     } else {
         300.dp
     }
@@ -150,6 +152,7 @@ fun QuickActionChips(
         if (!hasSeen) {
             kotlinx.coroutines.delay(600)
             showLongPressTip = true
+            latestOnLongPressTipShown()
             kotlinx.coroutines.delay(5000)
             dismissTip()
         }
@@ -165,7 +168,7 @@ fun QuickActionChips(
                 }
             }
             .horizontalScroll(rememberScrollState())
-            .padding(top = 8.dp, bottom = 2.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.Top
     ) {
@@ -195,6 +198,65 @@ fun QuickActionChips(
                 tint = colors.accentIndigo,
                 modifier = Modifier.size(16.dp)
             )
+        }
+
+        // 1a. Continue / Proceed 主动作按钮前置到 ➕ 右侧，免去向右滑动查找
+        if (showContinue) {
+            Row(
+                modifier = Modifier
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.accentBlue)
+                    .clickable {
+                        haptic.medium()
+                        onContinue()
+                    }
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Continue",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Continue",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        if (showProceed) {
+            Row(
+                modifier = Modifier
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.accentBlue)
+                    .clickable {
+                        haptic.heavy()
+                        onProceed()
+                    }
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Proceed",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Proceed",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
 
         // 1b. 建议回复气泡（短按填入输入框，长按 1.5 秒带进度条防呆直发；优先单行向右延伸挤出模型胶囊，占满可视宽度后再折行）
@@ -605,66 +667,6 @@ fun QuickActionChips(
                     color = colors.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
-                )
-            }
-        }
-
-        // 4. Continue Button (when error occurred)
-        if (showContinue) {
-            Row(
-                modifier = Modifier
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.accentBlue)
-                    .clickable {
-                        haptic.medium()
-                        onContinue()
-                    }
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Continue",
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = "Continue",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-
-        // 5. Proceed Button (when plan ready)
-        if (showProceed) {
-            Row(
-                modifier = Modifier
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.accentBlue)
-                    .clickable {
-                        haptic.heavy()
-                        onProceed()
-                    }
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Proceed",
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = "Proceed",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
                 )
             }
         }

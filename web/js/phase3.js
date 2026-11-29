@@ -122,6 +122,7 @@
       let longPressed = false;
 
       const openPermMenu = (anchorRect) => {
+        window.MgyDiscoveryTips?.markChatToolsPermissionSeen?.();
         const menu = document.getElementById("phase3-perm-menu");
         if (!menu) return;
         const cur = this.effectivePermissionMode(this.permissionState);
@@ -171,6 +172,7 @@
           longPressed = false;
           return;
         }
+        window.MgyDiscoveryTips?.dismiss?.();
         this.openToolsBoard("mcp");
       });
 

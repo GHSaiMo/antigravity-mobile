@@ -74,6 +74,9 @@ public struct ChatView: View {
     @State var isViewAppeared = false
     @State var autoFocusTask: Task<Void, Never>? = nil
     @State var pendingLaunchActionTask: Task<Void, Never>? = nil
+    @State var shownModelTipThisVisit = false
+    @State var showToolsPermissionTip = false
+    @State var toolsPermissionTipTask: Task<Void, Never>? = nil
     
     var hasPendingInitialLaunchAction: Bool {
         initialLaunchAction != nil && !hasConsumedLaunchAction
@@ -340,6 +343,25 @@ public struct ChatView: View {
                     }
                 )
             }
+            .overlay(alignment: .topTrailing) {
+                if showToolsPermissionTip {
+                    DiscoveryTooltipBubbleView(
+                        icon: "hand.tap.fill",
+                        text: String(localized: "长按可快切 Agent 权限"),
+                        arrowEdge: .top,
+                        arrowHorizontalAlignment: .trailing,
+                        arrowHorizontalInset: 14,
+                        onDismiss: dismissToolsPermissionTip
+                    )
+                    .padding(.top, 4)
+                    .padding(.trailing, 14)
+                    .transition(.asymmetric(
+                        insertion: .scale(scale: 0.88, anchor: .topTrailing).combined(with: .opacity),
+                        removal: .opacity
+                    ))
+                    .zIndex(450)
+                }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notif in
             let docked = ChatBottomBarLayout.isKeyboardDocked(from: notif)
@@ -414,21 +436,25 @@ public struct ChatView: View {
             Menu {
                 Section("全局权限放行模式 (\(viewModel.permissionState.localizedLabel))\(runningPermSuffix)") {
                     Button {
+                        markChatToolsPermissionTipSeen()
                         Task { await viewModel.updatePermissionPreset("strict") }
                     } label: {
                         Label("严格审批", systemImage: curMode == "strict" ? "checkmark" : "lock.shield")
                     }
                     Button {
+                        markChatToolsPermissionTipSeen()
                         Task { await viewModel.updatePermissionPreset("default") }
                     } label: {
                         Label("默认沙箱", systemImage: curMode == "default" ? "checkmark" : "shield.lefthalf.filled")
                     }
                     Button {
+                        markChatToolsPermissionTipSeen()
                         Task { await viewModel.updatePermissionPreset("auto") }
                     } label: {
                         Label("智能自动 (沙箱)", systemImage: curMode == "auto" ? "checkmark" : "sparkles")
                     }
                     Button {
+                        markChatToolsPermissionTipSeen()
                         if isTurboPermission {
                             Task { await viewModel.updatePermissionPreset("turbo") }
                         } else {
@@ -440,11 +466,13 @@ public struct ChatView: View {
                 }
                 Divider()
                 Button {
+                    markChatToolsPermissionTipSeen()
                     btwSheetPresentation = BtwSheetPresentation()
                 } label: {
                     Label("旁路快问", systemImage: "questionmark.bubble")
                 }
                 Button {
+                    markChatToolsPermissionTipSeen()
                     showMcpSkillsSheet = true
                 } label: {
                     Label("打开工具与任务看板", systemImage: "wrench.and.screwdriver")
@@ -458,6 +486,7 @@ public struct ChatView: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(isTurboPermission ? .orange : .indigo)
             } primaryAction: {
+                dismissToolsPermissionTip()
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 showMcpSkillsSheet = true
             }
@@ -1042,6 +1071,53 @@ public struct ChatView: View {
                 await viewModel.resumeActiveSession()
             }
         }
+        scheduleToolsPermissionTipIfNeeded()
+    }
+
+    private func markChatToolsPermissionTipSeen() {
+        DiscoveryTooltipStore.shared.markChatToolsPermissionUsed()
+        dismissToolsPermissionTip()
+    }
+
+    private func dismissToolsPermissionTip() {
+        toolsPermissionTipTask?.cancel()
+        toolsPermissionTipTask = nil
+        guard showToolsPermissionTip else { return }
+        DiscoveryTooltipStore.shared.markChatToolsPermissionUsed()
+        withAnimation(.easeOut(duration: 0.18)) {
+            showToolsPermissionTip = false
+        }
+    }
+
+    private func scheduleToolsPermissionTipIfNeeded() {
+        guard !viewModel.isSubagentSession,
+              initialConversation?.isSubagent != true,
+              !AppSettings.shared.isDemoMode,
+              viewModel.pendingInteraction == nil else {
+            return
+        }
+        toolsPermissionTipTask?.cancel()
+        toolsPermissionTipTask = Task { @MainActor in
+            // Wait for push transition and bottom model tooltip check to settle so we never overlap.
+            try? await Task.sleep(nanoseconds: 950_000_000)
+            guard !Task.isCancelled,
+                  isViewAppeared,
+                  viewModel.pendingInteraction == nil,
+                  DiscoveryTooltipStore.shared.canShowChatToolsPermissionTip(
+                    shownModelTipThisVisit: shownModelTipThisVisit
+                  ) else {
+                return
+            }
+            DiscoveryTooltipStore.shared.markChatToolsPermissionUsed()
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
+                showToolsPermissionTip = true
+            }
+            try? await Task.sleep(nanoseconds: 5_500_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.18)) {
+                showToolsPermissionTip = false
+            }
+        }
     }
 
     @MainActor
@@ -1110,6 +1186,9 @@ public struct ChatView: View {
         autoFocusTask = nil
         pendingLaunchActionTask?.cancel()
         pendingLaunchActionTask = nil
+        toolsPermissionTipTask?.cancel()
+        toolsPermissionTipTask = nil
+        showToolsPermissionTip = false
         viewModel.saveCurrentDraft()
 
         let activeVM = viewModel

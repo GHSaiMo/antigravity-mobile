@@ -1,0 +1,195 @@
+import Foundation
+import Observation
+import SwiftUI
+
+/// Manages full-lifecycle one-time discovery tooltips with a 24-hour maturity delay and strict staggering
+/// so tooltips never stack on the same screen or disturb users who already discovered a feature.
+@MainActor
+@Observable
+public final class DiscoveryTooltipStore {
+    public static let shared = DiscoveryTooltipStore()
+
+    private static let firstLaunchKey = "antigravity.app_first_launch_at"
+    private static let workspaceFilterSeenKey = "has_seen_workspace_filter_tooltip"
+    private static let settingsGearSortSeenKey = "has_seen_settings_gear_sort_tooltip"
+    private static let chatToolsPermissionSeenKey = "has_seen_chat_tools_permission_tooltip"
+    private static let modelLongPressSeenKey = "has_seen_model_long_press_tooltip"
+
+    /// Wait 24 hours after first launch before surfacing hidden-gesture discovery tooltips.
+    public static let maturityInterval: TimeInterval = 24 * 60 * 60
+
+    public private(set) var hasShownHomeTipThisSession: Bool = false
+
+    private let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if defaults.double(forKey: Self.firstLaunchKey) <= 0 {
+            defaults.set(Date().timeIntervalSince1970, forKey: Self.firstLaunchKey)
+        }
+    }
+
+    public var firstLaunchDate: Date {
+        let ts = defaults.double(forKey: Self.firstLaunchKey)
+        if ts <= 0 {
+            let now = Date()
+            defaults.set(now.timeIntervalSince1970, forKey: Self.firstLaunchKey)
+            return now
+        }
+        return Date(timeIntervalSince1970: ts)
+    }
+
+    public func isEligibleAfterOneDay(now: Date = Date()) -> Bool {
+        now.timeIntervalSince(firstLaunchDate) >= Self.maturityInterval
+    }
+
+    public var hasSeenWorkspaceFilterTooltip: Bool {
+        defaults.bool(forKey: Self.workspaceFilterSeenKey)
+    }
+
+    public var hasSeenSettingsGearSortTooltip: Bool {
+        defaults.bool(forKey: Self.settingsGearSortSeenKey)
+    }
+
+    public var hasSeenChatToolsPermissionTooltip: Bool {
+        defaults.bool(forKey: Self.chatToolsPermissionSeenKey)
+    }
+
+    public var hasSeenModelLongPressTooltip: Bool {
+        defaults.bool(forKey: Self.modelLongPressSeenKey)
+    }
+
+    public func markHomeTipShownThisSession() {
+        hasShownHomeTipThisSession = true
+    }
+
+    public func markWorkspaceFilterUsed() {
+        defaults.set(true, forKey: Self.workspaceFilterSeenKey)
+    }
+
+    public func markSettingsGearSortUsed() {
+        defaults.set(true, forKey: Self.settingsGearSortSeenKey)
+    }
+
+    public func markChatToolsPermissionUsed() {
+        defaults.set(true, forKey: Self.chatToolsPermissionSeenKey)
+    }
+
+    /// Eligible on Home after 24h when user has never clicked workspace filter and has multiple workspaces/sessions.
+    public func canShowWorkspaceFilterTip(
+        distinctWorkspaceCount: Int,
+        conversationCount: Int,
+        now: Date = Date()
+    ) -> Bool {
+        guard isEligibleAfterOneDay(now: now),
+              !hasSeenWorkspaceFilterTooltip,
+              !hasShownHomeTipThisSession else {
+            return false
+        }
+        return distinctWorkspaceCount >= 2 || conversationCount >= 3
+    }
+
+    /// Eligible on Home after 24h, strictly staggered to a later session after workspace filter tip (or when Tip 1 is not applicable).
+    public func canShowSettingsGearSortTip(
+        conversationCount: Int,
+        workspaceTipCanShowNow: Bool,
+        now: Date = Date()
+    ) -> Bool {
+        guard isEligibleAfterOneDay(now: now),
+              !hasSeenSettingsGearSortTooltip,
+              !hasShownHomeTipThisSession,
+              !workspaceTipCanShowNow,
+              conversationCount >= 2 else {
+            return false
+        }
+        return true
+    }
+
+    /// Eligible in Chat after 24h, strictly staggered after the existing bottom model long-press tooltip.
+    public func canShowChatToolsPermissionTip(
+        shownModelTipThisVisit: Bool,
+        now: Date = Date()
+    ) -> Bool {
+        guard isEligibleAfterOneDay(now: now),
+              hasSeenModelLongPressTooltip,
+              !shownModelTipThisVisit,
+              !hasSeenChatToolsPermissionTooltip else {
+            return false
+        }
+        return true
+    }
+}
+
+public enum DiscoveryTooltipArrowEdge {
+    case top
+    case bottom
+}
+
+/// Compact non-modal dark translucent coachmark bubble matching ModelSwitchChipButton's existing tooltip style.
+public struct DiscoveryTooltipBubbleView: View {
+    let icon: String
+    let text: String
+    let arrowEdge: DiscoveryTooltipArrowEdge
+    let arrowHorizontalAlignment: HorizontalAlignment
+    let arrowHorizontalInset: CGFloat
+    let onDismiss: () -> Void
+
+    public init(
+        icon: String,
+        text: String,
+        arrowEdge: DiscoveryTooltipArrowEdge,
+        arrowHorizontalAlignment: HorizontalAlignment = .leading,
+        arrowHorizontalInset: CGFloat = 14,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.icon = icon
+        self.text = text
+        self.arrowEdge = arrowEdge
+        self.arrowHorizontalAlignment = arrowHorizontalAlignment
+        self.arrowHorizontalInset = arrowHorizontalInset
+        self.onDismiss = onDismiss
+    }
+
+    public var body: some View {
+        let fillColor = Color(uiColor: .darkGray).opacity(0.94)
+        VStack(alignment: arrowHorizontalAlignment, spacing: 0) {
+            if arrowEdge == .top {
+                Image(systemName: "arrowtriangle.up.fill")
+                    .font(.system(size: 7))
+                    .foregroundColor(fillColor)
+                    .padding(arrowHorizontalAlignment == .trailing ? .trailing : .leading, arrowHorizontalInset)
+                    .offset(y: 1)
+            }
+
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text(text)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6.5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(fillColor)
+                    .shadow(color: .black.opacity(0.20), radius: 6, x: 0, y: 3)
+            )
+
+            if arrowEdge == .bottom {
+                Image(systemName: "arrowtriangle.down.fill")
+                    .font(.system(size: 7))
+                    .foregroundColor(fillColor)
+                    .padding(arrowHorizontalAlignment == .trailing ? .trailing : .leading, arrowHorizontalInset)
+                    .offset(y: -1)
+            }
+        }
+        .fixedSize()
+        .contentShape(Rectangle())
+        .onTapGesture {
+            onDismiss()
+        }
+    }
+}

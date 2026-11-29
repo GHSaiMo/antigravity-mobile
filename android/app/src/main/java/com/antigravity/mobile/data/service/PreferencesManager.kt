@@ -332,6 +332,21 @@ class PreferencesManager(context: Context) {
     private val _cockpitEmailMaskedFlow = MutableStateFlow(cockpitEmailMasked)
     val cockpitEmailMaskedFlow: StateFlow<Boolean> = _cockpitEmailMaskedFlow.asStateFlow()
 
+    /** 首页会话列表排序方式："recent"（最近活跃，默认）或 "created"（创建时间，不因运行态跳动）。 */
+    var conversationSortOrder: String
+        get() = when (prefs.getString(KEY_CONVERSATION_SORT_ORDER, SORT_ORDER_RECENT)) {
+            SORT_ORDER_CREATED -> SORT_ORDER_CREATED
+            else -> SORT_ORDER_RECENT
+        }
+        set(value) {
+            val normalized = if (value == SORT_ORDER_CREATED) SORT_ORDER_CREATED else SORT_ORDER_RECENT
+            prefs.edit().putString(KEY_CONVERSATION_SORT_ORDER, normalized).apply()
+            _conversationSortOrderFlow.value = normalized
+        }
+
+    private val _conversationSortOrderFlow = MutableStateFlow(conversationSortOrder)
+    val conversationSortOrderFlow: StateFlow<String> = _conversationSortOrderFlow.asStateFlow()
+
     init {
         // H-2: If legacy plaintext preferences held credentials, migrate to securePrefs and purge from plaintext
         val legacyToken = prefs.getString(KEY_DEVICE_TOKEN, null)
@@ -1309,6 +1324,7 @@ class PreferencesManager(context: Context) {
         memMcpServers = null
         memSkills = null
         _themeModeFlow.value = "system"
+        _conversationSortOrderFlow.value = SORT_ORDER_RECENT
         _gatewayPlatformFlow.value = null
         _modelCatalogFlow.value = null
         _favoriteModel1Flow.value = ModelDefaults.FALLBACK_GEMINI
@@ -1391,8 +1407,12 @@ class PreferencesManager(context: Context) {
         private const val KEY_WEEKLY_PACE_CURSOR = "weekly_pace_cursor"
         private const val KEY_MODEL_PICKER_QUOTA_ENABLED = "model_picker_quota_enabled"
         private const val KEY_MODEL_PICKER_QUOTA_WEEKLY = "model_picker_quota_weekly"
+        const val SORT_ORDER_RECENT = "recent"
+        const val SORT_ORDER_CREATED = "created"
+
         private const val KEY_SELECTED_QUOTA_BUCKET = "selected_quota_bucket"
         private const val KEY_COCKPIT_EMAIL_MASKED = "cockpit_email_masked"
+        private const val KEY_CONVERSATION_SORT_ORDER = "conversation_sort_order"
         private const val KEY_FCM_PUSH_TOKEN = "fcm_push_token"
         private const val KEY_LAN_URL = "lan_server_url"
         private const val KEY_RELAY_URL = "relay_server_url"

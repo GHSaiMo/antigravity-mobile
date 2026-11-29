@@ -314,12 +314,6 @@ public struct WorkflowSlidePickerOverlay: View {
     }
 }
 
-private enum WorkflowChipGesturePhase: Equatable {
-    case inactive
-    case pressing
-    case active(CGPoint?)
-}
-
 public struct WorkflowChipButton: View {
     @Bindable var pickerState: WorkflowSlidePickerState
     let onOpenSheet: () -> Void
@@ -327,7 +321,7 @@ public struct WorkflowChipButton: View {
     let onOpenSetup: () -> Void
     var onWillOpen: (() -> Void)? = nil
 
-    @GestureState private var gesturePhase: WorkflowChipGesturePhase = .inactive
+    @State private var isPressing: Bool = false
 
     public init(
         pickerState: WorkflowSlidePickerState,
@@ -344,19 +338,6 @@ public struct WorkflowChipButton: View {
     }
 
     public var body: some View {
-        let longPressThenDrag = LongPressGesture(minimumDuration: 0.20, maximumDistance: 12)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("chatRoot")))
-            .updating($gesturePhase) { value, state, _ in
-                switch value {
-                case .first(true):
-                    state = .pressing
-                case .second(true, let drag):
-                    state = .active(drag?.location)
-                default:
-                    state = .inactive
-                }
-            }
-
         Text("Workflow")
             .font(.system(size: 13, weight: .medium))
             .foregroundColor(.primary)
@@ -368,43 +349,50 @@ public struct WorkflowChipButton: View {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
             )
-            .scaleEffect(gesturePhase == .pressing ? 0.96 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: gesturePhase == .pressing)
+            .scaleEffect(isPressing ? 0.96 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: isPressing)
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .named("chatRoot"))
             } action: { newRect in
                 pickerState.anchorRect = newRect
             }
-            .onTapGesture {
-                if pickerState.isPresented {
-                    pickerState.dismiss()
-                } else {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onOpenSheet()
-                }
-            }
-            .gesture(longPressThenDrag)
-            .onChange(of: gesturePhase) { oldPhase, newPhase in
-                switch newPhase {
-                case .active(let point):
-                    if !pickerState.isPresented {
-                        onWillOpen?()
-                        pickerState.open()
-                    }
-                    if let point {
+            .overlay {
+                ChipLongPressSlideGestureOverlay(
+                    isLongPressEnabled: true,
+                    minimumPressDuration: 0.22,
+                    anchorRectProvider: { pickerState.anchorRect },
+                    onPressingChanged: { pressing in
+                        isPressing = pressing
+                    },
+                    onTap: {
+                        if pickerState.isPresented {
+                            pickerState.dismiss()
+                        } else {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onOpenSheet()
+                        }
+                    },
+                    onLongPressBegan: { point in
+                        if !pickerState.isPresented {
+                            onWillOpen?()
+                            pickerState.open()
+                        }
                         pickerState.updateDrag(at: point)
-                    }
-                case .inactive:
-                    if case .active = oldPhase {
+                    },
+                    onLongPressChanged: { point in
+                        pickerState.updateDrag(at: point)
+                    },
+                    onLongPressEnded: {
                         pickerState.endDrag(
                             onSelectTemplate: onSelectTemplate,
                             onOpenSetup: onOpenSetup
                         )
+                    },
+                    onLongPressCancelled: {
+                        pickerState.dismiss()
                     }
-                case .pressing:
-                    break
-                }
+                )
             }
             .accessibilityLabel("Workflow 模板，单击打开管理页，长按上滑快捷输入")
     }

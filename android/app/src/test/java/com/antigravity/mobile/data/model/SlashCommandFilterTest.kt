@@ -42,6 +42,36 @@ class SlashCommandFilterTest {
     }
 
     @Test
+    fun cursorAwareMatchSupportsPrependingAndMidTextSlash() {
+        // 光标移到已有文本最前面打 "/"
+        assertEquals("", SlashCommandFilter.queryOf("/帮我看看这段代码", cursorOffset = 1))
+        assertEquals("go", SlashCommandFilter.queryOf("/go帮我看看这段代码", cursorOffset = 3))
+        assertEquals("fix", SlashCommandFilter.queryOf("/fix this issue", cursorOffset = 4))
+        // 光标在文本中间补打 "/"
+        assertEquals("pl", SlashCommandFilter.queryOf("hello /pl world", cursorOffset = 9))
+        assertEquals("", SlashCommandFilter.queryOf("第一行\n/第二行", cursorOffset = 5))
+        // 避免把已有 Unix 路径光标处误判为斜杠命令
+        assertNull(SlashCommandFilter.queryOf("/Users/hal9000/foo", cursorOffset = 1))
+        assertNull(SlashCommandFilter.queryOf("/Users/hal9000/foo", cursorOffset = 3))
+        // 前导 "/" 与后文路径以空格隔开时仍应正常触发
+        assertEquals("", SlashCommandFilter.queryOf("/ 帮我看下 /Users/foo", cursorOffset = 1))
+        assertEquals("pl", SlashCommandFilter.queryOf("/pl 帮我看下 /Users/foo", cursorOffset = 3))
+        // URL 与英文斜杠词组不触发
+        assertNull(SlashCommandFilter.queryOf("https://example.com/plan", cursorOffset = 20))
+        assertNull(SlashCommandFilter.queryOf("Go/Rust", cursorOffset = 4))
+    }
+
+    @Test
+    fun cursorAwareStripQueryPreservesSurroundingTextAndCursor() {
+        assertEquals("帮我看看这段代码" to 0, SlashCommandFilter.stripQuery("/帮我看看这段代码", cursorOffset = 1))
+        assertEquals("帮我看看这段代码" to 0, SlashCommandFilter.stripQuery("/go 帮我看看这段代码", cursorOffset = 3))
+        assertEquals("this issue" to 0, SlashCommandFilter.stripQuery("/fix this issue", cursorOffset = 4))
+        assertEquals("hello world" to 6, SlashCommandFilter.stripQuery("hello /pl world", cursorOffset = 9))
+        assertEquals("你好世界" to 2, SlashCommandFilter.stripQuery("你好/pl世界", cursorOffset = 5))
+        assertEquals("第一行\n第二行" to 4, SlashCommandFilter.stripQuery("第一行\n/go 第二行", cursorOffset = 7))
+    }
+
+    @Test
     fun filterPrefersNamePrefixThenAnyMatch() {
         assertEquals(cmds.map { it.name }, SlashCommandFilter.filter(cmds, "").map { it.name })
         // "p" 前缀命中 plan、ppt-master；goal 的描述里有 "specified"/"completely" 里含 p，排在后面

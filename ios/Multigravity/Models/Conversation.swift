@@ -7,6 +7,7 @@ public struct GetAllCascadeTrajectoriesResponse: Codable, Sendable {
 public struct TrajectorySummary: Codable, Sendable {
     public let summary: String?
     public let stepCount: Int?
+    public let createdTime: String?
     public let lastModifiedTime: String?
     public let trajectoryId: String?
     public let status: String?
@@ -152,6 +153,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
     public let stepCount: Int
     public let workspaceName: String
     public let isScheduledTask: Bool
+    public let createdAt: Date?
     public let lastModified: Date?
     public let isSubagent: Bool
     public let isUnread: Bool
@@ -196,6 +198,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         case stepCount
         case workspaceName
         case isScheduledTask
+        case createdAt
         case lastModified
         case isSubagent
         case isUnread
@@ -226,6 +229,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.stepCount = try container.decodeIfPresent(Int.self, forKey: .stepCount) ?? 0
         self.workspaceName = try container.decodeIfPresent(String.self, forKey: .workspaceName) ?? "Chat"
         self.isScheduledTask = try container.decodeIfPresent(Bool.self, forKey: .isScheduledTask) ?? false
+        self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
         self.lastModified = try container.decodeIfPresent(Date.self, forKey: .lastModified)
         self.isSubagent = try container.decodeIfPresent(Bool.self, forKey: .isSubagent) ?? false
         self.isUnread = try container.decodeIfPresent(Bool.self, forKey: .isUnread) ?? false
@@ -256,6 +260,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         try container.encode(stepCount, forKey: .stepCount)
         try container.encode(workspaceName, forKey: .workspaceName)
         if isScheduledTask { try container.encode(isScheduledTask, forKey: .isScheduledTask) }
+        try container.encodeIfPresent(createdAt, forKey: .createdAt)
         try container.encodeIfPresent(lastModified, forKey: .lastModified)
         try container.encode(isSubagent, forKey: .isSubagent)
         try container.encode(isUnread, forKey: .isUnread)
@@ -306,6 +311,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             stepCount: self.stepCount,
             workspaceName: self.workspaceName,
             isScheduledTask: self.isScheduledTask,
+            createdAt: self.createdAt,
             lastModified: self.lastModified,
             isSubagent: self.isSubagent,
             isUnread: self.isUnread,
@@ -337,6 +343,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             stepCount: self.stepCount,
             workspaceName: self.workspaceName,
             isScheduledTask: self.isScheduledTask,
+            createdAt: self.createdAt,
             lastModified: self.lastModified,
             isSubagent: self.isSubagent,
             isUnread: self.isUnread,
@@ -368,6 +375,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             stepCount: self.stepCount,
             workspaceName: self.workspaceName,
             isScheduledTask: self.isScheduledTask,
+            createdAt: self.createdAt,
             lastModified: self.lastModified,
             isSubagent: self.isSubagent,
             isUnread: archived ? false : self.isUnread,
@@ -399,6 +407,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             stepCount: self.stepCount,
             workspaceName: self.workspaceName,
             isScheduledTask: self.isScheduledTask,
+            createdAt: self.createdAt,
             lastModified: self.lastModified,
             isSubagent: self.isSubagent,
             isUnread: self.isUnread,
@@ -492,12 +501,19 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         }
         self.isScheduledTask = summary.isScheduledTask == true
         
+        let isoWithFrac = ISO8601DateFormatter()
+        isoWithFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let isoBasic = ISO8601DateFormatter()
         if let timeStr = summary.lastModifiedTime {
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            self.lastModified = formatter.date(from: timeStr) ?? ISO8601DateFormatter().date(from: timeStr)
+            self.lastModified = isoWithFrac.date(from: timeStr) ?? isoBasic.date(from: timeStr)
         } else {
             self.lastModified = nil
+        }
+        let rawCreated = summary.createdTime ?? summary.trajectoryMetadata?.createdAt
+        if let createdStr = rawCreated, !createdStr.isEmpty {
+            self.createdAt = isoWithFrac.date(from: createdStr) ?? isoBasic.date(from: createdStr)
+        } else {
+            self.createdAt = nil
         }
         
         self.isSubagent = summary.isSubagent
@@ -549,6 +565,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         stepCount: Int = 0,
         workspaceName: String = "workspace",
         isScheduledTask: Bool = false,
+        createdAt: Date? = nil,
         lastModified: Date? = Date(),
         isSubagent: Bool = false,
         isUnread: Bool = false,
@@ -576,6 +593,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.stepCount = stepCount
         self.workspaceName = workspaceName
         self.isScheduledTask = isScheduledTask
+        self.createdAt = createdAt
         self.lastModified = lastModified
         self.isSubagent = isSubagent
         self.isUnread = isUnread
@@ -598,6 +616,10 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.forkStepIndex = forkStepIndex
     }
     
+    public var effectiveCreatedAt: Date {
+        createdAt ?? effectiveLastModified
+    }
+
     public var effectiveLastModified: Date {
         var newest = lastModified ?? .distantPast
         if let touch = CacheManager.shared.getTouchDate(for: id), touch > newest {
@@ -706,6 +728,7 @@ public struct LocalDraftSession: Codable, Sendable, Identifiable, Hashable {
             status: .idle,
             stepCount: 0,
             workspaceName: isPure ? "Chat" : project.name,
+            createdAt: createdAt,
             lastModified: updatedAt,
             isSubagent: false,
             isUnread: false,

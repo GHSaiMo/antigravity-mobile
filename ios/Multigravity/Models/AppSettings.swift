@@ -46,6 +46,7 @@ public struct NotificationSoundOption: Identifiable, Hashable, Sendable {
 
 extension Notification.Name {
     public static let networkRoutingPreferenceChanged = Notification.Name("antigravity.network_routing_preference_changed")
+    public static let conversationSortOrderChanged = Notification.Name("antigravity.conversation_sort_order_changed")
 }
 
 @Observable
@@ -84,6 +85,7 @@ public final class AppSettings {
     private let compactCollapseTasksKey = "antigravity.compact_collapse_tasks"
     private let compactHideHealthyContextKey = "antigravity.compact_hide_healthy_context"
     private let newChatLaunchpadEnabledKey = "antigravity.new_chat_launchpad_enabled"
+    private let conversationSortOrderKey = "antigravity.conversation_sort_order"
     private let gatewayPlatformKey = "antigravity.gateway_platform"
     private let demoModeKey = "antigravity.demo_mode"
     private let workspaceNotesKey = "antigravity.workspace_notes"
@@ -127,6 +129,29 @@ public final class AppSettings {
             next[pathOrUri] = trimmed
         }
         workspaceNotes = next
+    }
+
+    public enum ConversationSortOrder: String, CaseIterable, Identifiable, Sendable {
+        case recent = "recent"
+        case created = "created"
+
+        public var id: String { rawValue }
+
+        public var displayName: String {
+            switch self {
+            case .recent: return String(localized: "最近活跃")
+            case .created: return String(localized: "创建时间")
+            }
+        }
+    }
+
+    public var conversationSortOrder: ConversationSortOrder {
+        didSet {
+            UserDefaults.standard.set(conversationSortOrder.rawValue, forKey: conversationSortOrderKey)
+            if oldValue != conversationSortOrder {
+                NotificationCenter.default.post(name: .conversationSortOrderChanged, object: conversationSortOrder)
+            }
+        }
     }
 
     public enum FontSizeScale: String, CaseIterable, Identifiable, Sendable {
@@ -1059,6 +1084,8 @@ public final class AppSettings {
         self.tokenHistoryChartType = UserDefaults.standard.string(forKey: tokenHistoryChartKey) ?? ""
         let savedScale = UserDefaults.standard.string(forKey: fontSizeScaleKey) ?? "standard"
         self.fontSizeScale = FontSizeScale(rawValue: savedScale) ?? .standard
+        let savedSortOrder = UserDefaults.standard.string(forKey: conversationSortOrderKey) ?? ConversationSortOrder.recent.rawValue
+        self.conversationSortOrder = ConversationSortOrder(rawValue: savedSortOrder) ?? .recent
         self.isKnowledgeModeEnabled = UserDefaults.standard.bool(forKey: knowledgeModeKey)
         if UserDefaults.standard.object(forKey: compactCollapseToolsKey) == nil {
             self.compactCollapseTools = true

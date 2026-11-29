@@ -1420,6 +1420,7 @@ func compactSummariesForWidget(summaries map[string]map[string]interface{}) map[
 	keepKeys := [...]string{
 		"summary",
 		"stepCount",
+		"createdTime",
 		"lastModifiedTime",
 		"status",
 		"workspaceName",

@@ -66,7 +66,7 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
   <link rel="manifest" href="/manifest-en.json" />
   <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" />
-  <link rel="stylesheet" href="/style.css?v=78" />
+  <link rel="stylesheet" href="/style.css?v=79" />
 </head>
 <body>
   <div id="app">
@@ -74,7 +74,7 @@
     <header class="ios-navbar" id="ios-navbar">
       <div class="nav-left">
         <!-- In List View: Settings Button -->
-        <button id="btn-settings" class="nav-btn" aria-label="设置">
+        <button id="btn-settings" class="nav-btn" aria-label="设置" title="设置（长按切换会话排序）">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -369,6 +369,19 @@
             </button>
             <input type="file" id="image-file-input" accept="image/*,audio/*,video/*,.amr,.ogg,.oga,.opus,.m4a,.mp3,.wav,.flac,.aac,.caf,.r,.rmd,.rmarkdown,.pdf,.txt,.md,.json,.csv,.zip" multiple style="display: none;" />
 
+            <button id="btn-continue" class="chip-pill chip-continue hidden" type="button">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+              <span>Continue</span>
+            </button>
+            <button id="btn-proceed" class="chip-pill chip-proceed hidden" type="button">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+              <span>Proceed</span>
+            </button>
+
             <div id="suggested-responses-bar" class="suggest-chips hidden"></div>
 
             <button id="btn-model-switch" class="chip-pill chip-model-switch chip-gemini" type="button" title="短按快切首选与次选模型，长按或右键选择全部模型">
@@ -386,18 +399,6 @@
             </button>
             <button id="btn-commit-push" class="chip-pill hidden" type="button" title="Git 提交">
               <span>Commit</span>
-            </button>
-            <button id="btn-continue" class="chip-pill chip-continue hidden" type="button">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
-                <polygon points="5 3 19 12 5 21 5 3"></polygon>
-              </svg>
-              <span>Continue</span>
-            </button>
-            <button id="btn-proceed" class="chip-pill chip-proceed hidden" type="button">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
-                <polygon points="5 3 19 12 5 21 5 3"></polygon>
-              </svg>
-              <span>Proceed</span>
             </button>
           </div>
 
@@ -581,7 +582,7 @@
               <span class="cell-label">新建对话启动台</span>
               <input type="checkbox" id="settings-new-chat-launchpad" class="ios-switch-input" checked />
             </label>
-            <div class="settings-note">在此配置默认权限并查看 MCP 工具与技能；进入会话后，长按右上角工具按钮也可以随时改变该会话的权限。</div>
+            <div class="settings-note">在此配置电脑端全局默认权限并查看 MCP 工具与技能；进入会话后长按右上角工具按钮也可随时切换该全局权限。</div>
           </div>
 
           <!-- 语音 -->
@@ -634,6 +635,13 @@
                 <option value="compact">紧凑 (小字号)</option>
                 <option value="default" selected>标准 (默认)</option>
                 <option value="comfortable">舒适 (大字号)</option>
+              </select>
+            </div>
+            <div class="ios-cell between">
+              <span class="cell-label">会话排序</span>
+              <select id="settings-conv-sort-order" aria-label="会话排序" style="background: transparent; color: var(--ios-label, #fff); border: none; font-size: 13px; font-weight: 500; outline: none; padding: 4px; text-align: right;">
+                <option value="recent" selected>最近活跃</option>
+                <option value="created">创建时间</option>
               </select>
             </div>
             <button id="btn-open-quota-display-settings" class="ios-cell-button between settings-nav-row" type="button">
@@ -1360,10 +1368,10 @@
     </div>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=17"></script>
+  <script defer src="/js/i18n.js?v=18"></script>
   <script defer src="/js/e2ee.js?v=1"></script>
   <script defer src="/js/core.js?v=45"></script>
-  <script defer src="/js/nav.js?v=59"></script>
+  <script defer src="/js/nav.js?v=60"></script>
   <script defer src="/js/wechat_archive.js?v=1"></script>
   <script defer src="/js/chat.js?v=52"></script>
   <script defer src="/js/actions.js?v=44"></script>
@@ -1373,7 +1381,7 @@
   <script defer src="/js/cockpit.js?v=42"></script>
   <script defer src="/js/scan.js?v=2"></script>
   <script defer src="/js/msgmenu.js?v=7"></script>
-  <script defer src="/js/slash.js?v=5"></script>
+  <script defer src="/js/slash.js?v=6"></script>
   <script defer src="/js/workflows.js?v=3"></script>
   <script defer src="/js/changes.js?v=3"></script>
   <script defer src="/js/git.js?v=8"></script>
@@ -1381,10 +1389,10 @@
   <script defer src="/js/subagents.js?v=6"></script>
   <script defer src="/js/swarm.js?v=8"></script>
   <script defer src="/js/egg.js?v=2"></script>
-  <script defer src="/js/phase3.js?v=14"></script>
+  <script defer src="/js/phase3.js?v=15"></script>
   <script defer src="/js/v233.js?v=10"></script>
   <script defer src="/js/phase4.js?v=3"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=54"></script>
+  <script defer src="/js/init.js?v=55"></script>
 </body>
 </html>

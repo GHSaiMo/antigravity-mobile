@@ -39,6 +39,7 @@ data class TrajectorySummary(
     val summary: String? = null,
     val stepCount: Int? = null,
     val lastModifiedTime: String? = null,
+    val createdTime: String? = null,
     val trajectoryId: String? = null,
     val status: String? = null,
     val workspaces: List<WorkspaceItem>? = null,
@@ -105,6 +106,7 @@ data class ConversationItem(
     val workspaceName: String = "Chat",
     val isScheduledTask: Boolean = false,
     val lastModifiedTime: String? = null,
+    val createdTime: String? = null,
     val isSubagent: Boolean = false,
     val isUnread: Boolean = false,
     val draftProject: ProjectItem? = null,
@@ -130,6 +132,9 @@ data class ConversationItem(
 
     val lastModifiedEpochMs: Long
         get() = parseIsoDate(lastModifiedTime)
+
+    val createdAtEpochMs: Long
+        get() = parseIsoDate(createdTime).takeIf { it > 0L } ?: lastModifiedEpochMs
 
     val relativeTimeString: String
         get() {
@@ -218,6 +223,9 @@ data class ConversationItem(
                 ?: summary.annotations?.lastUserViewTime?.takeIf { it.isNotBlank() }
                 ?: summary.trajectoryMetadata?.createdAt?.takeIf { it.isNotBlank() }
 
+            val resolvedCreatedTime = summary.createdTime?.takeIf { it.isNotBlank() }
+                ?: summary.trajectoryMetadata?.createdAt?.takeIf { it.isNotBlank() }
+
             // Unread calculation
             var unread = false
             if (status != ConversationStatus.RUNNING && status != ConversationStatus.ACTION && summary.annotations?.archived != true) {
@@ -242,6 +250,7 @@ data class ConversationItem(
                 workspaceName = workspaceName,
                 isScheduledTask = summary.isScheduledTask == true,
                 lastModifiedTime = resolvedTime,
+                createdTime = resolvedCreatedTime,
                 isSubagent = summary.isSubagent,
                 isUnread = unread,
                 parentConversationId = parentId,
@@ -310,9 +319,11 @@ data class LocalDraftSession(
             hasImages -> if (isPure) "[图片] 新对话".loc else "[图片] %s".loc(project.name)
             else -> if (isPure) "新对话".loc else project.name
         }
-        val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+        val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
-        }.format(Date(updatedAtEpochMs))
+        }
+        val nowIso = isoFmt.format(Date(updatedAtEpochMs))
+        val createdIso = isoFmt.format(Date(createdAtEpochMs))
 
         return ConversationItem(
             id = id,
@@ -321,6 +332,7 @@ data class LocalDraftSession(
             stepCount = 0,
             workspaceName = if (isPure) "Chat" else project.name,
             lastModifiedTime = nowIso,
+            createdTime = createdIso,
             isSubagent = false,
             isUnread = false,
             isPinned = isPinned,

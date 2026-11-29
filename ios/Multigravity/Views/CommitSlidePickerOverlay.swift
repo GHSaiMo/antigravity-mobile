@@ -195,12 +195,6 @@ public struct CommitSlidePickerOverlay: View {
     }
 }
 
-private enum CommitChipGesturePhase: Equatable {
-    case inactive
-    case pressing
-    case active(CGPoint?)
-}
-
 public struct CommitChipButton: View {
     let label: String
     let canCommit: Bool
@@ -209,7 +203,7 @@ public struct CommitChipButton: View {
     let onSelectAction: (String) -> Void
     var onWillOpen: (() -> Void)? = nil
 
-    @GestureState private var gesturePhase: CommitChipGesturePhase = .inactive
+    @State private var isPressing: Bool = false
 
     public init(
         label: String,
@@ -228,20 +222,7 @@ public struct CommitChipButton: View {
     }
 
     public var body: some View {
-        let longPressThenDrag = LongPressGesture(minimumDuration: 0.20, maximumDistance: 12)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("chatRoot")))
-            .updating($gesturePhase) { value, state, _ in
-                switch value {
-                case .first(true):
-                    state = .pressing
-                case .second(true, let drag):
-                    state = .active(drag?.location)
-                default:
-                    state = .inactive
-                }
-            }
-
-        let baseButton = Text(label)
+        Text(label)
             .font(.system(size: 13, weight: .medium))
             .foregroundColor(.primary)
             .padding(.horizontal, 14)
@@ -252,46 +233,47 @@ public struct CommitChipButton: View {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
             )
-            .scaleEffect(gesturePhase == .pressing ? 0.96 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: gesturePhase == .pressing)
+            .scaleEffect(isPressing ? 0.96 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: isPressing)
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .named("chatRoot"))
             } action: { newRect in
                 pickerState.anchorRect = newRect
             }
-            .onTapGesture {
-                if pickerState.isPresented {
-                    pickerState.dismiss()
-                } else {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onTap()
-                }
-            }
-
-        if canCommit {
-            baseButton
-                .gesture(longPressThenDrag)
-                .onChange(of: gesturePhase) { oldPhase, newPhase in
-                    switch newPhase {
-                    case .active(let point):
+            .overlay {
+                ChipLongPressSlideGestureOverlay(
+                    isLongPressEnabled: canCommit,
+                    minimumPressDuration: 0.22,
+                    anchorRectProvider: { pickerState.anchorRect },
+                    onPressingChanged: { pressing in
+                        isPressing = pressing
+                    },
+                    onTap: {
+                        if pickerState.isPresented {
+                            pickerState.dismiss()
+                        } else {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onTap()
+                        }
+                    },
+                    onLongPressBegan: { point in
                         if !pickerState.isPresented {
                             onWillOpen?()
                             pickerState.open()
                         }
-                        if let point {
-                            pickerState.updateDrag(at: point)
-                        }
-                    case .inactive:
-                        if case .active = oldPhase {
-                            pickerState.endDrag(onSelect: onSelectAction)
-                        }
-                    case .pressing:
-                        break
+                        pickerState.updateDrag(at: point)
+                    },
+                    onLongPressChanged: { point in
+                        pickerState.updateDrag(at: point)
+                    },
+                    onLongPressEnded: {
+                        pickerState.endDrag(onSelect: onSelectAction)
+                    },
+                    onLongPressCancelled: {
+                        pickerState.dismiss()
                     }
-                }
-        } else {
-            baseButton
-        }
+                )
+            }
     }
 }

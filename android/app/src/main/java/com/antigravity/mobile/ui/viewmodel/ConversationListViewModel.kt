@@ -233,6 +233,16 @@ class ConversationListViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            var initialized = false
+            prefs.conversationSortOrderFlow.collect {
+                if (initialized) {
+                    reapplyCurrentSortOrder()
+                } else {
+                    initialized = true
+                }
+            }
+        }
         rawConversations = loadInitialConversations()
         connectionManager?.addOnRouteChangedListener(routeChangeListener)
         if (prefs.isPaired()) {
@@ -252,13 +262,32 @@ class ConversationListViewModel(
         return !ConnectionManager.isSameEndpoint(elected, failedBaseUrl)
     }
 
-    private fun sortConversations(items: List<ConversationItem>): List<ConversationItem> {
-        val flat = items.sortedWith(
+    fun reapplyCurrentSortOrder() {
+        if (rawConversations.isEmpty()) return
+        rawConversations = sortConversations(rawConversations)
+        markReorderedNow()
+        persistConversationsToCache(rawConversations)
+        applyFilter()
+    }
+
+    private fun sortConversations(
+        items: List<ConversationItem>,
+        sortOrder: String = prefs.conversationSortOrder
+    ): List<ConversationItem> {
+        val comparator = if (sortOrder == PreferencesManager.SORT_ORDER_CREATED) {
+            compareByDescending<ConversationItem> { it.status == ConversationStatus.ACTION }
+                .thenByDescending { it.isPinned }
+                .thenByDescending { it.createdAtEpochMs }
+                .thenByDescending { it.lastModifiedEpochMs }
+                .thenBy { it.id }
+        } else {
             compareByDescending<ConversationItem> { it.status == ConversationStatus.ACTION }
                 .thenByDescending { it.isPinned }
                 .thenByDescending { it.status == ConversationStatus.RUNNING }
                 .thenByDescending { it.lastModifiedEpochMs }
-        )
+                .thenBy { it.id }
+        }
+        val flat = items.sortedWith(comparator)
         return arrangeBranchTree(flat)
     }
 
@@ -302,10 +331,11 @@ class ConversationListViewModel(
         forceReorder: Boolean
     ): List<ConversationItem> {
         val now = android.os.SystemClock.elapsedRealtime()
+        val isCreatedSort = prefs.conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED
         val prevActionIds = rawConversations.filter { it.status == ConversationStatus.ACTION }.mapTo(HashSet()) { it.id }
         val hasNewPendingAction = sorted.any { it.status == ConversationStatus.ACTION && !prevActionIds.contains(it.id) }
-        val prevRunningIds = rawConversations.filter { it.status == ConversationStatus.RUNNING }.mapTo(HashSet()) { it.id }
-        val hasNewRunning = sorted.any { it.status == ConversationStatus.RUNNING && !prevRunningIds.contains(it.id) }
+        val prevRunningIds = if (isCreatedSort) emptySet() else rawConversations.filter { it.status == ConversationStatus.RUNNING }.mapTo(HashSet()) { it.id }
+        val hasNewRunning = !isCreatedSort && sorted.any { it.status == ConversationStatus.RUNNING && !prevRunningIds.contains(it.id) }
         if (forceReorder || hasNewPendingAction || hasNewRunning || rawConversations.isEmpty() || lastReorderAtMs == 0L || (now - lastReorderAtMs) >= REORDER_COOLDOWN_MS) {
             markReorderedNow()
             return sorted
@@ -317,10 +347,16 @@ class ConversationListViewModel(
         val preserved = prevIds.mapNotNull { newById[it] }
         val added = sorted.filter { !prevIdSet.contains(it.id) }
 
-        val buffered = (added.filter { it.status == ConversationStatus.ACTION } + preserved.filter { it.status == ConversationStatus.ACTION }) +
-            (added.filter { it.status != ConversationStatus.ACTION && it.isPinned } + preserved.filter { it.status != ConversationStatus.ACTION && it.isPinned }) +
-            (added.filter { it.status != ConversationStatus.ACTION && !it.isPinned && it.status == ConversationStatus.RUNNING } + preserved.filter { it.status != ConversationStatus.ACTION && !it.isPinned && it.status == ConversationStatus.RUNNING }) +
-            (added.filter { it.status != ConversationStatus.ACTION && !it.isPinned && it.status != ConversationStatus.RUNNING } + preserved.filter { it.status != ConversationStatus.ACTION && !it.isPinned && it.status != ConversationStatus.RUNNING })
+        val buffered = if (isCreatedSort) {
+            (added.filter { it.status == ConversationStatus.ACTION } + preserved.filter { it.status == ConversationStatus.ACTION }) +
+                (added.filter { it.status != ConversationStatus.ACTION && it.isPinned } + preserved.filter { it.status != ConversationStatus.ACTION && it.isPinned }) +
+                (added.filter { it.status != ConversationStatus.ACTION && !it.isPinned } + preserved.filter { it.status != ConversationStatus.ACTION && !it.isPinned })
+        } else {
+            (added.filter { it.status == ConversationStatus.ACTION } + preserved.filter { it.status == ConversationStatus.ACTION }) +
+                (added.filter { it.status != ConversationStatus.ACTION && it.isPinned } + preserved.filter { it.status != ConversationStatus.ACTION && it.isPinned }) +
+                (added.filter { it.status != ConversationStatus.ACTION && !it.isPinned && it.status == ConversationStatus.RUNNING } + preserved.filter { it.status != ConversationStatus.ACTION && !it.isPinned && it.status == ConversationStatus.RUNNING }) +
+                (added.filter { it.status != ConversationStatus.ACTION && !it.isPinned && it.status != ConversationStatus.RUNNING } + preserved.filter { it.status != ConversationStatus.ACTION && !it.isPinned && it.status != ConversationStatus.RUNNING })
+        }
 
         val orderChanged = buffered.size == sorted.size &&
             buffered.indices.any { buffered[it].id != sorted[it].id }

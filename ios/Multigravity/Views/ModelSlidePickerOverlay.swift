@@ -737,12 +737,6 @@ private struct XHighChipBorderStyle {
     }
 }
 
-private enum ModelChipGesturePhase: Equatable {
-    case inactive
-    case pressing
-    case active(CGPoint?)
-}
-
 public struct ModelSwitchChipButton: View {
     let displayName: String
     let foregroundColor: Color
@@ -753,10 +747,11 @@ public struct ModelSwitchChipButton: View {
     @Bindable var pickerState: ModelSlidePickerState
     let onToggle: () -> Void
     let onSelectModel: (String) -> Void
+    var onLongPressTipShown: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var gesturePhase: ModelChipGesturePhase = .inactive
+    @State private var isPressing: Bool = false
     @State private var showLongPressTip: Bool = false
 
     public init(
@@ -768,7 +763,8 @@ public struct ModelSwitchChipButton: View {
         activeModelID: String,
         pickerState: ModelSlidePickerState,
         onToggle: @escaping () -> Void,
-        onSelectModel: @escaping (String) -> Void
+        onSelectModel: @escaping (String) -> Void,
+        onLongPressTipShown: (() -> Void)? = nil
     ) {
         self.displayName = displayName
         self.foregroundColor = foregroundColor
@@ -779,6 +775,7 @@ public struct ModelSwitchChipButton: View {
         self.pickerState = pickerState
         self.onToggle = onToggle
         self.onSelectModel = onSelectModel
+        self.onLongPressTipShown = onLongPressTipShown
     }
 
     private var isXHighActive: Bool {
@@ -789,19 +786,6 @@ public struct ModelSwitchChipButton: View {
         let isDark = colorScheme == .dark
         let xhighStyle = XHighChipBorderStyle.forProvider(providerKind)
         let isXHigh = isXHighActive
-
-        let longPressThenDrag = LongPressGesture(minimumDuration: 0.20, maximumDistance: 12)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("chatRoot")))
-            .updating($gesturePhase) { value, state, _ in
-                switch value {
-                case .first(true):
-                    state = .pressing
-                case .second(true, let drag):
-                    state = .active(drag?.location)
-                default:
-                    state = .inactive
-                }
-            }
 
         Text(displayName)
             .font(.system(size: 13, weight: isXHigh ? .semibold : .medium))
@@ -837,13 +821,50 @@ public struct ModelSwitchChipButton: View {
                 x: 0,
                 y: 0
             )
-            .scaleEffect(gesturePhase == .pressing ? 0.96 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: gesturePhase == .pressing)
+            .scaleEffect(isPressing ? 0.96 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: isPressing)
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .named("chatRoot"))
             } action: { newRect in
                 pickerState.anchorRect = newRect
+            }
+            .overlay {
+                ChipLongPressSlideGestureOverlay(
+                    isLongPressEnabled: true,
+                    minimumPressDuration: 0.22,
+                    anchorRectProvider: { pickerState.anchorRect },
+                    onPressingChanged: { pressing in
+                        isPressing = pressing
+                        if pressing {
+                            dismissLongPressTip()
+                        }
+                    },
+                    onTap: {
+                        dismissLongPressTip()
+                        if pickerState.isPresented {
+                            pickerState.dismiss()
+                        } else {
+                            onToggle()
+                        }
+                    },
+                    onLongPressBegan: { point in
+                        dismissLongPressTip()
+                        if !pickerState.isPresented {
+                            pickerState.open(activeModel: activeModelID)
+                        }
+                        pickerState.updateDrag(at: point)
+                    },
+                    onLongPressChanged: { point in
+                        pickerState.updateDrag(at: point)
+                    },
+                    onLongPressEnded: {
+                        pickerState.endDrag(onSelect: onSelectModel)
+                    },
+                    onLongPressCancelled: {
+                        pickerState.dismiss()
+                    }
+                )
             }
             .overlay(alignment: .topLeading) {
                 if showLongPressTip {
@@ -884,6 +905,7 @@ public struct ModelSwitchChipButton: View {
             .onAppear {
                 let hasSeen = UserDefaults.standard.bool(forKey: "has_seen_model_long_press_tooltip")
                 if !hasSeen {
+                    onLongPressTipShown?()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                         withAnimation(.spring(response: 0.38, dampingFraction: 0.75)) {
                             showLongPressTip = true
@@ -892,33 +914,6 @@ public struct ModelSwitchChipButton: View {
                             dismissLongPressTip()
                         }
                     }
-                }
-            }
-            .onTapGesture {
-                dismissLongPressTip()
-                if pickerState.isPresented {
-                    pickerState.dismiss()
-                } else {
-                    onToggle()
-                }
-            }
-            .gesture(longPressThenDrag)
-            .onChange(of: gesturePhase) { oldPhase, newPhase in
-                switch newPhase {
-                case .active(let point):
-                    dismissLongPressTip()
-                    if !pickerState.isPresented {
-                        pickerState.open(activeModel: activeModelID)
-                    }
-                    if let point {
-                        pickerState.updateDrag(at: point)
-                    }
-                case .inactive:
-                    if case .active = oldPhase {
-                        pickerState.endDrag(onSelect: onSelectModel)
-                    }
-                case .pressing:
-                    dismissLongPressTip()
                 }
             }
             .onChange(of: pickerState.isPresented) { _, presented in

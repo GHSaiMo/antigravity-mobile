@@ -46,6 +46,11 @@ public struct ConversationListView: View {
     @State private var lastEasterEggTapTime: Date = .distantPast
     @State private var showEasterEgg = false
     @State private var firstCardPeekOffset: CGFloat = 0
+    @State private var firstCardWorkspaceIconRect: CGRect = .zero
+    @State private var settingsGearAnchorRect: CGRect = .zero
+    @State private var showWorkspaceFilterTip: Bool = false
+    @State private var showSettingsGearSortTip: Bool = false
+    @State private var homeTipTask: Task<Void, Never>? = nil
 
     @State private var gatewayPickerState = GatewaySlidePickerState()
     @State private var gatewayStore = GatewayProfileStore.shared
@@ -180,11 +185,56 @@ public struct ConversationListView: View {
                 .zIndex(600)
             }
 
+            if showWorkspaceFilterTip && navigationPath.isEmpty && firstCardWorkspaceIconRect.width > 0 && firstCardWorkspaceIconRect.minY > 60 {
+                let containerW = layoutGeometry.width > 0 ? layoutGeometry.width : 390
+                let anchorX = max(14, min(firstCardWorkspaceIconRect.minX - 6, max(14, containerW - 210)))
+                let arrowInset = max(8, min(firstCardWorkspaceIconRect.midX - anchorX - 3.5, 140))
+                let bubbleY = max(64, firstCardWorkspaceIconRect.minY - 36)
+                DiscoveryTooltipBubbleView(
+                    icon: "folder.fill",
+                    text: String(localized: "轻点图标按项目筛选"),
+                    arrowEdge: .bottom,
+                    arrowHorizontalAlignment: .leading,
+                    arrowHorizontalInset: arrowInset,
+                    onDismiss: dismissHomeDiscoveryTooltips
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .offset(x: anchorX, y: bubbleY)
+                .transition(.asymmetric(
+                    insertion: .scale(scale: 0.88, anchor: .bottomLeading).combined(with: .opacity),
+                    removal: .opacity
+                ))
+                .zIndex(550)
+            }
+
+            if showSettingsGearSortTip && navigationPath.isEmpty && settingsGearAnchorRect.width > 0 {
+                let containerW = layoutGeometry.width > 0 ? layoutGeometry.width : 390
+                let anchorX = max(12, min(settingsGearAnchorRect.minX - 4, max(12, containerW - 220)))
+                let arrowInset = max(10, min(settingsGearAnchorRect.midX - anchorX - 3.5, 140))
+                let bubbleY = settingsGearAnchorRect.maxY + 8
+                DiscoveryTooltipBubbleView(
+                    icon: "arrow.up.arrow.down",
+                    text: String(localized: "长按设置可切换会话排序"),
+                    arrowEdge: .top,
+                    arrowHorizontalAlignment: .leading,
+                    arrowHorizontalInset: arrowInset,
+                    onDismiss: dismissHomeDiscoveryTooltips
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .offset(x: anchorX, y: bubbleY)
+                .transition(.asymmetric(
+                    insertion: .scale(scale: 0.88, anchor: .topLeading).combined(with: .opacity),
+                    removal: .opacity
+                ))
+                .zIndex(550)
+            }
+
             if showEasterEgg {
                 EasterEggModalView(isPresented: $showEasterEgg)
                     .zIndex(999)
             }
         }
+        .coordinateSpace(name: "homeListRoot")
         .animation(.spring(response: 0.28, dampingFraction: 0.85), value: gatewaySwitcher.switchBannerText)
         .onGeometryChange(for: AdaptiveLayoutGeometry.self) { proxy in
             AdaptiveLayoutGeometry.measure(from: proxy)
@@ -357,6 +407,11 @@ public struct ConversationListView: View {
 
     @ViewBuilder
     private func applyLifecycleAndRoutingModifiers<Content: View>(_ content: Content) -> some View {
+        applyShareAndRoutingModifiers(applyLifecycleModifiers(content))
+    }
+
+    @ViewBuilder
+    private func applyLifecycleModifiers<Content: View>(_ content: Content) -> some View {
         content
         .onAppear {
             handleListAppear()
@@ -365,14 +420,24 @@ public struct ConversationListView: View {
             let viewingId = newPath.last?.id
             PushNotificationManager.shared.activeViewingCascadeId = viewingId
             if let viewingId, !viewingId.isEmpty {
+                dismissHomeDiscoveryTooltips()
                 PushNotificationManager.shared.clearDeliveredNotifications(for: viewingId)
             } else if !oldPath.isEmpty && !hasBlockingModalPresented {
                 // 用户看完刚跑完的会话后心满意足返回列表页：顺势承接未过期的爽点窗口
                 AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
+                scheduleHomeDiscoveryTooltipIfNeeded()
+            }
+        }
+        .onChange(of: viewModel.conversations.count) { _, newCount in
+            if newCount > 0 {
+                scheduleHomeDiscoveryTooltipIfNeeded()
             }
         }
         .onChange(of: hasBlockingModalPresented) { _, isBlocked in
             PushNotificationManager.shared.hasBlockingModalPresented = isBlocked
+            if isBlocked {
+                dismissHomeDiscoveryTooltips()
+            }
         }
         .onDisappear {
             viewModel.stopAutoRefresh()
@@ -436,6 +501,11 @@ public struct ConversationListView: View {
             let session = CacheManager.shared.createLocalDraftSession(project: project)
             navigationPath = [session.toConversationItem()]
         }
+    }
+
+    @ViewBuilder
+    private func applyShareAndRoutingModifiers<Content: View>(_ content: Content) -> some View {
+        content
         .onReceive(NotificationCenter.default.publisher(for: .startAutomationPromptSession)) { _ in
             let hadModal = dismissAllModals()
             NotificationCenter.default.post(name: .dismissAllPresentedModals, object: nil)
@@ -882,6 +952,8 @@ public struct ConversationListView: View {
     }
     
     private func toggleWorkspaceFilter(for item: ConversationItem) {
+        DiscoveryTooltipStore.shared.markWorkspaceFilterUsed()
+        dismissHomeDiscoveryTooltips()
         let target: ConversationListViewModel.WorkspaceFilter = item.isPureChat ? .chat : .workspace(item.workspaceName)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
@@ -889,6 +961,89 @@ public struct ConversationListView: View {
                 viewModel.selectedWorkspaceFilter = nil
             } else {
                 viewModel.selectedWorkspaceFilter = target
+            }
+        }
+    }
+
+    private func selectConversationSortOrder(_ order: AppSettings.ConversationSortOrder) {
+        DiscoveryTooltipStore.shared.markSettingsGearSortUsed()
+        dismissHomeDiscoveryTooltips()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        settings.conversationSortOrder = order
+    }
+
+    private func dismissHomeDiscoveryTooltips() {
+        homeTipTask?.cancel()
+        homeTipTask = nil
+        guard showWorkspaceFilterTip || showSettingsGearSortTip else { return }
+        withAnimation(.easeOut(duration: 0.18)) {
+            showWorkspaceFilterTip = false
+            showSettingsGearSortTip = false
+        }
+    }
+
+    private func scheduleHomeDiscoveryTooltipIfNeeded() {
+        guard settings.isPaired,
+              !settings.isDemoMode,
+              navigationPath.isEmpty,
+              viewModel.selectedWorkspaceFilter == nil,
+              viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !showWorkspaceFilterTip,
+              !showSettingsGearSortTip else {
+            return
+        }
+        let store = DiscoveryTooltipStore.shared
+        guard store.isEligibleAfterOneDay(), !store.hasShownHomeTipThisSession else {
+            return
+        }
+        let visibleCount = viewModel.filteredConversations.count
+        let distinctWorkspaces = Set(viewModel.filteredConversations.map { $0.isPureChat ? "__chat__" : $0.workspaceName }).count
+        let canWorkspaceTip = store.canShowWorkspaceFilterTip(
+            distinctWorkspaceCount: distinctWorkspaces,
+            conversationCount: visibleCount
+        ) && firstCardWorkspaceIconRect.width > 0 && firstCardWorkspaceIconRect.minY > 60
+        let canGearSortTip = store.canShowSettingsGearSortTip(
+            conversationCount: visibleCount,
+            workspaceTipCanShowNow: store.canShowWorkspaceFilterTip(
+                distinctWorkspaceCount: distinctWorkspaces,
+                conversationCount: visibleCount
+            )
+        ) && settingsGearAnchorRect.width > 0
+
+        guard canWorkspaceTip || canGearSortTip else { return }
+
+        homeTipTask?.cancel()
+        homeTipTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 750_000_000)
+            guard !Task.isCancelled,
+                  navigationPath.isEmpty,
+                  viewModel.selectedWorkspaceFilter == nil,
+                  viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !store.hasShownHomeTipThisSession else {
+                return
+            }
+            if canWorkspaceTip && firstCardWorkspaceIconRect.width > 0 && firstCardWorkspaceIconRect.minY > 60 {
+                store.markHomeTipShownThisSession()
+                store.markWorkspaceFilterUsed()
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
+                    showWorkspaceFilterTip = true
+                }
+                try? await Task.sleep(nanoseconds: 5_500_000_000)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.18)) {
+                    showWorkspaceFilterTip = false
+                }
+            } else if canGearSortTip && settingsGearAnchorRect.width > 0 {
+                store.markHomeTipShownThisSession()
+                store.markSettingsGearSortUsed()
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
+                    showSettingsGearSortTip = true
+                }
+                try? await Task.sleep(nanoseconds: 5_500_000_000)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.18)) {
+                    showSettingsGearSortTip = false
+                }
             }
         }
     }
@@ -967,6 +1122,26 @@ public struct ConversationListView: View {
                                 }
                             }
                         }
+                    }
+                }
+
+                Divider()
+                Section(String(localized: "会话排序")) {
+                    Button {
+                        selectConversationSortOrder(.recent)
+                    } label: {
+                        Label(
+                            String(localized: "最近活跃"),
+                            systemImage: settings.conversationSortOrder == .recent ? "checkmark" : "clock"
+                        )
+                    }
+                    Button {
+                        selectConversationSortOrder(.created)
+                    } label: {
+                        Label(
+                            String(localized: "创建时间"),
+                            systemImage: settings.conversationSortOrder == .created ? "checkmark" : "calendar"
+                        )
                     }
                 }
             } label: {
@@ -1182,10 +1357,16 @@ public struct ConversationListView: View {
                 bottomSafeArea: layoutGeometry.bottomSafeArea,
                 filterName: viewModel.selectedWorkspaceFilter?.displayName
             ))
-            .onChange(of: viewModel.searchQuery) { _, _ in
+            .onChange(of: viewModel.searchQuery) { _, newQuery in
+                if !newQuery.isEmpty {
+                    dismissHomeDiscoveryTooltips()
+                }
                 viewModel.scheduleContentSearch()
             }
-            .onChange(of: viewModel.selectedWorkspaceFilter) { _, _ in
+            .onChange(of: viewModel.selectedWorkspaceFilter) { _, newFilter in
+                if newFilter != nil {
+                    dismissHomeDiscoveryTooltips()
+                }
                 if !viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     viewModel.scheduleContentSearch()
                 }
@@ -1197,11 +1378,56 @@ public struct ConversationListView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(action: { showSettings = true }) {
+                    Menu {
+                        Section(String(localized: "会话排序")) {
+                            Button {
+                                selectConversationSortOrder(.recent)
+                            } label: {
+                                Label(
+                                    String(localized: "最近活跃"),
+                                    systemImage: settings.conversationSortOrder == .recent ? "checkmark" : "clock"
+                                )
+                            }
+                            Button {
+                                selectConversationSortOrder(.created)
+                            } label: {
+                                Label(
+                                    String(localized: "创建时间"),
+                                    systemImage: settings.conversationSortOrder == .created ? "checkmark" : "calendar"
+                                )
+                            }
+                        }
+                        Divider()
+                        Button {
+                            dismissHomeDiscoveryTooltips()
+                            showSettings = true
+                        } label: {
+                            Label(String(localized: "打开设置"), systemImage: "gearshape")
+                        }
+                    } label: {
                         Image(systemName: "gearshape")
+                            .onGeometryChange(for: CGRect.self) { proxy in
+                                proxy.frame(in: .named("homeListRoot"))
+                            } action: { newRect in
+                                if newRect.width > 0 && (abs(settingsGearAnchorRect.minY - newRect.minY) > 1 || abs(settingsGearAnchorRect.minX - newRect.minX) > 1) {
+                                    settingsGearAnchorRect = newRect
+                                    scheduleHomeDiscoveryTooltipIfNeeded()
+                                }
+                            }
+                    } primaryAction: {
+                        dismissHomeDiscoveryTooltips()
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        showSettings = true
                     }
-                    .keyboardShortcut(",", modifiers: .command)
-                    .help("设置")
+                    .background(
+                        Button("") { showSettings = true }
+                            .keyboardShortcut(",", modifiers: .command)
+                            .opacity(0)
+                            .frame(width: 0, height: 0)
+                    )
+                    .accessibilityLabel(String(localized: "设置"))
+                    .accessibilityHint(String(localized: "短按打开设置，长按切换会话排序"))
+                    .help(String(localized: "设置（长按切换会话排序）"))
                 }
                 // Always keep `.principal` mounted so switching between multi-host and single-host
                 // never sets `navigationItem.titleView = nil` on an expanded large-title navigation bar
@@ -1631,10 +1857,11 @@ public struct ConversationListView: View {
 
                 case .conversation(let item, let hasAttachedBranches):
                     applyConversationConfirmationDialogs(
-                        to: conversationCard(for: item)
+                        to: conversationCard(for: item, isTooltipAnchorCard: item.id == firstConversationId)
                             .offset(x: item.id == firstConversationId ? firstCardPeekOffset : 0)
                             .contentShape(Rectangle())
                             .onTapGesture {
+                                dismissHomeDiscoveryTooltips()
                                 swipedBranchChildId = nil
                                 openConversation(item)
                             }
@@ -1836,6 +2063,7 @@ public struct ConversationListView: View {
         UserDefaults.standard.set(openCount, forKey: "conversation_list_open_count")
         let hasSeenSwipe = UserDefaults.standard.bool(forKey: "has_seen_swipe_gesture_hint")
         if openCount >= 2 && !hasSeenSwipe {
+            DiscoveryTooltipStore.shared.markHomeTipShownThisSession()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                 guard !viewModel.filteredConversations.isEmpty else { return }
                 withAnimation(.spring(response: 0.36, dampingFraction: 0.72)) {
@@ -1848,6 +2076,8 @@ public struct ConversationListView: View {
                     UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
                 }
             }
+        } else {
+            scheduleHomeDiscoveryTooltipIfNeeded()
         }
         if settings.isPaired {
             ConnectionManager.shared.ensureStarted()
@@ -2536,7 +2766,7 @@ public struct ConversationListView: View {
     }
 
     @ViewBuilder
-    private func conversationCard(for item: ConversationItem) -> some View {
+    private func conversationCard(for item: ConversationItem, isTooltipAnchorCard: Bool = false) -> some View {
         let _ = draftsVersion
         let hasDraft = item.isDraft || CacheManager.shared.hasDraft(for: item.id)
         let isRecording = audioRecorder.isRecording && audioRecorder.currentCascadeId == item.id
@@ -2544,7 +2774,7 @@ public struct ConversationListView: View {
         if item.isSideQuestion {
             sideQuestionStandaloneCard(item: item, hasDraft: hasDraft)
         } else {
-            standardConversationCard(for: item, hasDraft: hasDraft, isRecording: isRecording)
+            standardConversationCard(for: item, hasDraft: hasDraft, isRecording: isRecording, isTooltipAnchorCard: isTooltipAnchorCard)
         }
     }
 
@@ -2692,7 +2922,7 @@ public struct ConversationListView: View {
         .hoverEffect(.highlight)
     }
 
-    private func standardConversationCard(for item: ConversationItem, hasDraft: Bool, isRecording: Bool) -> some View {
+    private func standardConversationCard(for item: ConversationItem, hasDraft: Bool, isRecording: Bool, isTooltipAnchorCard: Bool = false) -> some View {
         let indent = CGFloat(min(item.nestingDepth, 3) * 14)
         
         return VStack(alignment: .leading, spacing: 8) {
@@ -2835,6 +3065,15 @@ public struct ConversationListView: View {
                             .padding(.vertical, 6)
                             .padding(.horizontal, 5)
                             .contentShape(Rectangle())
+                            .onGeometryChange(for: CGRect.self) { proxy in
+                                isTooltipAnchorCard ? proxy.frame(in: .named("homeListRoot")) : .zero
+                            } action: { newRect in
+                                guard isTooltipAnchorCard, newRect.width > 0 else { return }
+                                if abs(firstCardWorkspaceIconRect.minY - newRect.minY) > 1 || abs(firstCardWorkspaceIconRect.minX - newRect.minX) > 1 {
+                                    firstCardWorkspaceIconRect = newRect
+                                    scheduleHomeDiscoveryTooltipIfNeeded()
+                                }
+                            }
                     }
                     .buttonStyle(.borderless)
                     .padding(.vertical, -6)

@@ -226,6 +226,26 @@ public final class ConversationListViewModel {
                 }
             }
         }
+
+        NotificationCenter.default.addObserver(
+            forName: .conversationSortOrderChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self = self else { return }
+                self.reapplyCurrentSortOrder()
+            }
+        }
+    }
+
+    @MainActor
+    public func reapplyCurrentSortOrder() {
+        guard !conversations.isEmpty else { return }
+        let sorted = Self.sortItems(conversations, sortOrder: settings.conversationSortOrder)
+        markReorderedNow()
+        updateConversationsWithAnimation(sorted)
+        cacheManager.saveConversations(sorted.filter { !$0.isDraft && !$0.isSubagent })
     }
     
     private func purgeExpiredTombstones() {
@@ -458,7 +478,10 @@ public final class ConversationListViewModel {
         }
     }
 
-    public static func sortItems(_ items: [ConversationItem]) -> [ConversationItem] {
+    public static func sortItems(
+        _ items: [ConversationItem],
+        sortOrder: AppSettings.ConversationSortOrder = AppSettings.shared.conversationSortOrder
+    ) -> [ConversationItem] {
         let flat = items.sorted { a, b in
             if a.status.needsAction != b.status.needsAction {
                 return a.status.needsAction && !b.status.needsAction
@@ -466,10 +489,21 @@ public final class ConversationListViewModel {
             if a.isPinned != b.isPinned {
                 return a.isPinned && !b.isPinned
             }
+            if sortOrder == .created {
+                let aCreated = a.effectiveCreatedAt
+                let bCreated = b.effectiveCreatedAt
+                if aCreated != bCreated {
+                    return aCreated > bCreated
+                }
+                return a.id > b.id
+            }
             if a.status.isRunning != b.status.isRunning {
                 return a.status.isRunning && !b.status.isRunning
             }
-            return a.effectiveLastModified > b.effectiveLastModified
+            if a.effectiveLastModified != b.effectiveLastModified {
+                return a.effectiveLastModified > b.effectiveLastModified
+            }
+            return a.id > b.id
         }
         return arrangeBranchTree(flat)
     }
@@ -1121,10 +1155,11 @@ public final class ConversationListViewModel {
 
     private func applyReorderBuffer(sorted: [ConversationItem], forceReorder: Bool) -> [ConversationItem] {
         let now = ProcessInfo.processInfo.systemUptime
+        let sortOrder = settings.conversationSortOrder
         let prevActionIDs = Set(conversations.filter { $0.status.needsAction }.map(\.id))
         let hasNewPendingAction = sorted.contains { $0.status.needsAction && !prevActionIDs.contains($0.id) }
         let prevRunningIDs = Set(conversations.filter { $0.status.isRunning }.map(\.id))
-        let hasNewRunning = sorted.contains { $0.status.isRunning && !prevRunningIDs.contains($0.id) }
+        let hasNewRunning = sortOrder == .recent && sorted.contains { $0.status.isRunning && !prevRunningIDs.contains($0.id) }
         if forceReorder || hasNewPendingAction || hasNewRunning || conversations.isEmpty || lastReorderUptime == 0 || (now - lastReorderUptime) >= Self.reorderCooldownSeconds {
             markReorderedNow()
             return sorted
@@ -1136,10 +1171,17 @@ public final class ConversationListViewModel {
         let preserved = prevIDs.compactMap { newById[$0] }
         let added = sorted.filter { !prevIDSet.contains($0.id) }
 
-        let buffered = (added.filter { $0.status.needsAction } + preserved.filter { $0.status.needsAction }) +
-            (added.filter { !$0.status.needsAction && $0.isPinned } + preserved.filter { !$0.status.needsAction && $0.isPinned }) +
-            (added.filter { !$0.status.needsAction && !$0.isPinned && $0.status.isRunning } + preserved.filter { !$0.status.needsAction && !$0.isPinned && $0.status.isRunning }) +
-            (added.filter { !$0.status.needsAction && !$0.isPinned && !$0.status.isRunning } + preserved.filter { !$0.status.needsAction && !$0.isPinned && !$0.status.isRunning })
+        let buffered: [ConversationItem]
+        if sortOrder == .created {
+            buffered = (added.filter { $0.status.needsAction } + preserved.filter { $0.status.needsAction }) +
+                (added.filter { !$0.status.needsAction && $0.isPinned } + preserved.filter { !$0.status.needsAction && $0.isPinned }) +
+                (added.filter { !$0.status.needsAction && !$0.isPinned } + preserved.filter { !$0.status.needsAction && !$0.isPinned })
+        } else {
+            buffered = (added.filter { $0.status.needsAction } + preserved.filter { $0.status.needsAction }) +
+                (added.filter { !$0.status.needsAction && $0.isPinned } + preserved.filter { !$0.status.needsAction && $0.isPinned }) +
+                (added.filter { !$0.status.needsAction && !$0.isPinned && $0.status.isRunning } + preserved.filter { !$0.status.needsAction && !$0.isPinned && $0.status.isRunning }) +
+                (added.filter { !$0.status.needsAction && !$0.isPinned && !$0.status.isRunning } + preserved.filter { !$0.status.needsAction && !$0.isPinned && !$0.status.isRunning })
+        }
 
         let orderChanged = buffered.map(\.id) != sorted.map(\.id)
         if orderChanged {

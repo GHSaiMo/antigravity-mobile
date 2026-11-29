@@ -139,6 +139,7 @@ fun ConversationListScreen(
     val showWeeklyPaceCursor by viewModel.prefs.weeklyPaceCursorFlow.collectAsStateWithLifecycle()
     val selectedQuotaBucket by viewModel.prefs.selectedQuotaBucketFlow.collectAsStateWithLifecycle()
     val isEmailMasked by viewModel.prefs.cockpitEmailMaskedFlow.collectAsStateWithLifecycle()
+    val conversationSortOrder by viewModel.prefs.conversationSortOrderFlow.collectAsStateWithLifecycle()
     val textToolbar = LocalTextToolbar.current
     val screenContext = LocalContext.current
     val appUpdateState by AppUpdateInstaller.state.collectAsStateWithLifecycle()
@@ -149,6 +150,7 @@ fun ConversationListScreen(
         )
     LaunchedEffect(Unit) {
         textToolbar.hide()
+        com.antigravity.mobile.data.service.DiscoveryTooltipManager.ensureFirstLaunchRecorded(screenContext)
         if (AppUpdateInstaller.isSupported) {
             AppUpdateInstaller.checkInBackgroundIfNeeded(screenContext)
         }
@@ -158,6 +160,11 @@ fun ConversationListScreen(
     var showBackgroundTasksSheet by remember { mutableStateOf(false) }
     var showNewConvSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showSettingsSortMenu by remember { mutableStateOf(false) }
+    var settingsGearBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var firstCardWorkspaceIconBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var showWorkspaceFilterTip by remember { mutableStateOf(false) }
+    var showSettingsGearSortTip by remember { mutableStateOf(false) }
     val p3Scope = rememberCoroutineScope()
 
     var easterEggTapCount by remember { mutableIntStateOf(0) }
@@ -284,9 +291,77 @@ fun ConversationListScreen(
     }
 
     var lastSeenDismissTrigger by remember { mutableIntStateOf(dismissModalsTrigger) }
+    val dismissHomeDiscoveryTooltips: () -> Unit = {
+        showWorkspaceFilterTip = false
+        showSettingsGearSortTip = false
+    }
+    val selectConversationSortOrder: (String) -> Unit = { targetOrder ->
+        dismissHomeDiscoveryTooltips()
+        com.antigravity.mobile.data.service.DiscoveryTooltipManager.markSettingsGearSortTipSeen(screenContext)
+        if (viewModel.prefs.conversationSortOrder != targetOrder) {
+            haptic.light()
+            viewModel.prefs.conversationSortOrder = targetOrder
+        }
+    }
+    val hasBlockingHomeOverlay = showSettingsSheet ||
+        showSettingsSortMenu ||
+        showNewConvSheet ||
+        showQuotaSheet ||
+        showBackgroundTasksSheet ||
+        showEasterEgg ||
+        gatewayPickerState.isPresented ||
+        renamingItem != null ||
+        deletingItem != null ||
+        pinningItem != null ||
+        archivingItem != null ||
+        longPressedItem != null
+    val successConversationCount = (uiState as? ConversationListUiState.Success)?.conversations?.size ?: 0
+    LaunchedEffect(
+        successConversationCount > 0,
+        searchQuery.isEmpty(),
+        selectedWorkspaceFilter == null,
+        hasBlockingHomeOverlay,
+        firstCardWorkspaceIconBoundsInRoot.width > 0f,
+        settingsGearBoundsInRoot.width > 0f
+    ) {
+        if (hasBlockingHomeOverlay || searchQuery.isNotEmpty() || selectedWorkspaceFilter != null) {
+            dismissHomeDiscoveryTooltips()
+            return@LaunchedEffect
+        }
+        if (successConversationCount <= 0 || !viewModel.prefs.isPaired()) return@LaunchedEffect
+        // 晚于首卡滑动提示动画（700ms）触发，确保单次会话严格错峰不重叠
+        kotlinx.coroutines.delay(950L)
+        if (hasBlockingHomeOverlay || searchQuery.isNotEmpty() || selectedWorkspaceFilter != null) {
+            return@LaunchedEffect
+        }
+        val canShowWs = com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowWorkspaceFilterTip(screenContext) &&
+            firstCardWorkspaceIconBoundsInRoot.width > 0f &&
+            firstCardWorkspaceIconBoundsInRoot.top > 120f
+        val canShowGear = com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowSettingsGearSortTip(screenContext) &&
+            settingsGearBoundsInRoot.width > 0f
+        if (canShowWs) {
+            com.antigravity.mobile.data.service.DiscoveryTooltipManager.markWorkspaceFilterTipSeen(
+                context = screenContext,
+                markSessionShown = true
+            )
+            showWorkspaceFilterTip = true
+            kotlinx.coroutines.delay(5500L)
+            showWorkspaceFilterTip = false
+        } else if (canShowGear) {
+            com.antigravity.mobile.data.service.DiscoveryTooltipManager.markSettingsGearSortTipSeen(
+                context = screenContext,
+                markSessionShown = true
+            )
+            showSettingsGearSortTip = true
+            kotlinx.coroutines.delay(5500L)
+            showSettingsGearSortTip = false
+        }
+    }
     LaunchedEffect(dismissModalsTrigger) {
         if (dismissModalsTrigger != lastSeenDismissTrigger) {
             lastSeenDismissTrigger = dismissModalsTrigger
+            dismissHomeDiscoveryTooltips()
+            showSettingsSortMenu = false
             gatewayPickerState.dismiss()
             renamingGateway = null
             removingGateway = null
@@ -568,19 +643,31 @@ fun ConversationListScreen(
                             workspaceTotalCount = workspaceTotalCount,
                             hiddenPendingApprovalCount = hiddenPendingApprovalCount,
                             onWorkspaceTagTap = { item ->
+                                dismissHomeDiscoveryTooltips()
+                                com.antigravity.mobile.data.service.DiscoveryTooltipManager.markWorkspaceFilterTipSeen(screenContext)
                                 swipedConversationId = null
                                 haptic.light()
                                 viewModel.toggleWorkspaceFilter(item)
                             },
                             onSelectWorkspaceFilter = { filter ->
+                                dismissHomeDiscoveryTooltips()
+                                com.antigravity.mobile.data.service.DiscoveryTooltipManager.markWorkspaceFilterTipSeen(screenContext)
                                 swipedConversationId = null
                                 haptic.light()
                                 viewModel.selectWorkspaceFilter(filter)
                             },
                             onClearWorkspaceFilter = {
+                                dismissHomeDiscoveryTooltips()
                                 swipedConversationId = null
                                 haptic.light()
                                 viewModel.clearWorkspaceFilter()
+                            },
+                            conversationSortOrder = conversationSortOrder,
+                            onSelectSortOrder = selectConversationSortOrder,
+                            onFirstCardWorkspaceIconBoundsChanged = { rect ->
+                                if (rect.width > 0f && (kotlin.math.abs(firstCardWorkspaceIconBoundsInRoot.top - rect.top) > 1f || kotlin.math.abs(firstCardWorkspaceIconBoundsInRoot.left - rect.left) > 1f)) {
+                                    firstCardWorkspaceIconBoundsInRoot = rect
+                                }
                             },
                             contentResults = contentResults.filter { hit ->
                                 val matchesFilter = selectedWorkspaceFilter?.let { filter ->
@@ -744,18 +831,31 @@ fun ConversationListScreen(
                 .statusBarsPadding()
                 .height(52.dp)
         ) {
-            // Settings Button (Left)
+            // Settings Button (Left — tap opens Settings, long-press opens Sort Order quick menu)
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .padding(start = 12.dp)
                     .size(44.dp)
-                    .clickable(
+                    .onGloballyPositioned { coords ->
+                        val rect = coords.boundsInRoot()
+                        if (rect.width > 0f && (kotlin.math.abs(settingsGearBoundsInRoot.top - rect.top) > 1f || kotlin.math.abs(settingsGearBoundsInRoot.left - rect.left) > 1f)) {
+                            settingsGearBoundsInRoot = rect
+                        }
+                    }
+                    .combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {
+                            dismissHomeDiscoveryTooltips()
                             swipedConversationId = null
                             showSettingsSheet = true
+                        },
+                        onLongClick = {
+                            dismissHomeDiscoveryTooltips()
+                            swipedConversationId = null
+                            haptic.medium()
+                            showSettingsSortMenu = true
                         }
                     ),
                 contentAlignment = Alignment.Center
@@ -786,6 +886,132 @@ fun ConversationListScreen(
                             .border(1.5.dp, colors.background, CircleShape)
                     )
                 }
+                DropdownMenu(
+                    expanded = showSettingsSortMenu,
+                    onDismissRequest = { showSettingsSortMenu = false },
+                    containerColor = colors.surface
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "会话排序".loc,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textSecondary
+                            )
+                        },
+                        enabled = false,
+                        onClick = {}
+                    )
+                    val isRecentSort = conversationSortOrder != com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_CREATED
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "最近活跃".loc,
+                                color = if (isRecentSort) colors.accentIndigo else colors.textPrimary,
+                                fontWeight = if (isRecentSort) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 14.sp
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Schedule,
+                                contentDescription = null,
+                                tint = if (isRecentSort) colors.accentIndigo else colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = if (isRecentSort) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = colors.accentIndigo,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        } else null,
+                        onClick = {
+                            showSettingsSortMenu = false
+                            selectConversationSortOrder(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "创建时间".loc,
+                                color = if (!isRecentSort) colors.accentIndigo else colors.textPrimary,
+                                fontWeight = if (!isRecentSort) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 14.sp
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.CalendarToday,
+                                contentDescription = null,
+                                tint = if (!isRecentSort) colors.accentIndigo else colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = if (!isRecentSort) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = colors.accentIndigo,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        } else null,
+                        onClick = {
+                            showSettingsSortMenu = false
+                            selectConversationSortOrder(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_CREATED)
+                        }
+                    )
+                    HorizontalDivider(thickness = 0.5.dp, color = colors.border)
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "打开设置".loc,
+                                color = colors.textPrimary,
+                                fontSize = 14.sp
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            showSettingsSortMenu = false
+                            dismissHomeDiscoveryTooltips()
+                            showSettingsSheet = true
+                        }
+                    )
+                }
+            }
+
+            if (showWorkspaceFilterTip && firstCardWorkspaceIconBoundsInRoot.width > 0f && firstCardWorkspaceIconBoundsInRoot.top > 120f) {
+                com.antigravity.mobile.ui.components.DiscoveryTooltipBubble(
+                    anchorBoundsInRoot = firstCardWorkspaceIconBoundsInRoot,
+                    icon = Icons.Default.Folder,
+                    text = "轻点图标按项目筛选".loc,
+                    arrowEdge = com.antigravity.mobile.ui.components.TooltipArrowEdge.BOTTOM,
+                    onDismiss = dismissHomeDiscoveryTooltips
+                )
+            }
+
+            if (showSettingsGearSortTip && settingsGearBoundsInRoot.width > 0f) {
+                com.antigravity.mobile.ui.components.DiscoveryTooltipBubble(
+                    anchorBoundsInRoot = settingsGearBoundsInRoot,
+                    icon = Icons.Default.SwapVert,
+                    text = "长按设置可切换会话排序".loc,
+                    arrowEdge = com.antigravity.mobile.ui.components.TooltipArrowEdge.TOP,
+                    onDismiss = dismissHomeDiscoveryTooltips
+                )
             }
 
             // Centered Title (Transitions in when scrolling up; switches to [Host ▾] with 2+ gateways)
@@ -1551,6 +1777,9 @@ private fun ConversationListContent(
     onWorkspaceTagTap: (ConversationItem) -> Unit,
     onSelectWorkspaceFilter: (WorkspaceFilter) -> Unit,
     onClearWorkspaceFilter: () -> Unit,
+    conversationSortOrder: String = com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT,
+    onSelectSortOrder: (String) -> Unit = {},
+    onFirstCardWorkspaceIconBoundsChanged: (Rect) -> Unit = {},
     contentResults: List<com.antigravity.mobile.data.model.ConversationSearchResult>,
     isSearchingContent: Boolean,
     onSelectContentHit: (com.antigravity.mobile.data.model.ConversationSearchResult) -> Unit,
@@ -1596,6 +1825,7 @@ private fun ConversationListContent(
         if (openCount >= 2 && !hasSeenSwipe) {
             kotlinx.coroutines.delay(700)
             if (conversations.isNotEmpty()) {
+                com.antigravity.mobile.data.service.DiscoveryTooltipManager.noteHomeSwipeHintPlayedThisSession()
                 androidx.compose.animation.core.animate(
                     initialValue = 0f,
                     targetValue = -60f,
@@ -1804,6 +2034,8 @@ private fun ConversationListContent(
                     options = workspaceFilterOptions,
                     totalVisibleCount = totalVisibleCount,
                     workspaceTotalCount = workspaceTotalCount,
+                    conversationSortOrder = conversationSortOrder,
+                    onSelectSortOrder = onSelectSortOrder,
                     onSelectFilter = onSelectWorkspaceFilter,
                     onClear = onClearWorkspaceFilter,
                     modifier = Modifier
@@ -2003,6 +2235,7 @@ private fun ConversationListContent(
                                 onWorkspaceTagTap(conversation)
                             }
                         },
+                        onWorkspaceIconBoundsChanged = if (isFirst) onFirstCardWorkspaceIconBoundsChanged else null,
                         onLongClick = { onRename(conversation) },
                         onDelete = {
                             onSwipedConversationIdChange(null)
@@ -2226,6 +2459,8 @@ private fun WorkspaceFilterCapsule(
     archivedCount: Int = 0,
     workspaceTotalCount: Int,
     hiddenPendingApprovalCount: Int = 0,
+    conversationSortOrder: String = com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT,
+    onSelectSortOrder: (String) -> Unit = {},
     onSelectFilter: (WorkspaceFilter) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier
@@ -2382,6 +2617,84 @@ private fun WorkspaceFilterCapsule(
                         )
                     }
                 }
+                HorizontalDivider(thickness = 0.5.dp, color = colors.border)
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "会话排序".loc,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textSecondary
+                        )
+                    },
+                    enabled = false,
+                    onClick = {}
+                )
+                val isRecentSort = conversationSortOrder != com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_CREATED
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "最近活跃".loc,
+                            color = if (isRecentSort) colors.accentIndigo else colors.textPrimary,
+                            fontWeight = if (isRecentSort) FontWeight.SemiBold else FontWeight.Normal,
+                            fontSize = 14.sp
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Schedule,
+                            contentDescription = null,
+                            tint = if (isRecentSort) colors.accentIndigo else colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = if (isRecentSort) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = colors.accentIndigo,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    } else null,
+                    onClick = {
+                        menuExpanded = false
+                        onSelectSortOrder(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT)
+                    }
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "创建时间".loc,
+                            color = if (!isRecentSort) colors.accentIndigo else colors.textPrimary,
+                            fontWeight = if (!isRecentSort) FontWeight.SemiBold else FontWeight.Normal,
+                            fontSize = 14.sp
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.CalendarToday,
+                            contentDescription = null,
+                            tint = if (!isRecentSort) colors.accentIndigo else colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = if (!isRecentSort) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = colors.accentIndigo,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    } else null,
+                    onClick = {
+                        menuExpanded = false
+                        onSelectSortOrder(com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_CREATED)
+                    }
+                )
             }
         }
 
@@ -2761,6 +3074,7 @@ private fun SwipeableConversationCard(
     onStartDrag: () -> Unit,
     onClick: () -> Unit,
     onWorkspaceTap: () -> Unit,
+    onWorkspaceIconBoundsChanged: ((Rect) -> Unit)? = null,
     onLongClick: () -> Unit,
     onDelete: () -> Unit,
     onPin: () -> Unit,
@@ -2962,6 +3276,7 @@ private fun SwipeableConversationCard(
                         onWorkspaceTap()
                     }
                 },
+                onWorkspaceIconBoundsChanged = onWorkspaceIconBoundsChanged,
                 onLongClick = {
                     if (offsetX.value != 0f) {
                         onSwipeClosed()
@@ -2986,6 +3301,7 @@ fun ConversationCard(
     isEmbeddedBranchChild: Boolean = false,
     onClick: () -> Unit,
     onWorkspaceTap: (() -> Unit)? = null,
+    onWorkspaceIconBoundsChanged: ((Rect) -> Unit)? = null,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -3281,6 +3597,15 @@ fun ConversationCard(
                         Box(
                             modifier = Modifier
                                 .size(24.dp)
+                                .then(
+                                    if (onWorkspaceIconBoundsChanged != null) {
+                                        Modifier.onGloballyPositioned { coords ->
+                                            onWorkspaceIconBoundsChanged(coords.boundsInRoot())
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .then(
                                     if (onWorkspaceTap != null) {
                                         Modifier.clickable(

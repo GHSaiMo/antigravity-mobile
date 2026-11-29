@@ -316,17 +316,25 @@ fun ChatViewModel.ensureSlashCommands() {
     }
 }
 
-/** 仅剥离输入框末尾正在输入的 "/xx"，不挂载命令芯片（供 /workflow 模板弹窗等本地入口复用）。 */
-fun ChatViewModel.stripTrailingSlashQuery() {
-    _inputText.value = com.antigravity.mobile.data.model.SlashCommandFilter.stripTrailingQuery(_inputText.value)
+/** 仅剥离光标处正在输入的 "/xx"，不挂载命令芯片（供 /workflow 模板弹窗等本地入口复用），返回剥离后的新光标位置。 */
+fun ChatViewModel.stripTrailingSlashQuery(cursorOffset: Int? = null): Int {
+    val currentText = _inputText.value
+    val targetCursor = cursorOffset ?: currentText.length
+    val (cleaned, nextCursor) = com.antigravity.mobile.data.model.SlashCommandFilter.stripQuery(currentText, targetCursor)
+    _inputText.value = cleaned
+    return nextCursor
 }
 
 /**
- * 选中/反选命令：仅剥离输入框末尾正在输入的 "/xx"，保留此前已输入的正文；支持叠加多个有序命令。
+ * 选中/反选命令：仅剥离光标处正在输入的 "/xx"，完整保留前后正文；支持叠加多个有序命令。
  * `/btw` 与主会话命令互斥，选中时独立占位，选中其他命令时自动清掉 `/btw`。
+ * 返回剥离后的新光标位置，便于输入栏就地还原光标。
  */
-fun ChatViewModel.selectSlashCommand(command: SlashCommandOption) {
-    _inputText.value = com.antigravity.mobile.data.model.SlashCommandFilter.stripTrailingQuery(_inputText.value)
+fun ChatViewModel.selectSlashCommand(command: SlashCommandOption, cursorOffset: Int? = null): Int {
+    val currentText = _inputText.value
+    val targetCursor = cursorOffset ?: currentText.length
+    val (cleaned, nextCursor) = com.antigravity.mobile.data.model.SlashCommandFilter.stripQuery(currentText, targetCursor)
+    _inputText.value = cleaned
     val current = _uiState.value.selectedSlashCommands
     val updated = if (command.name.equals("btw", ignoreCase = true)) {
         if (current.size == 1 && current[0].name.equals("btw", ignoreCase = true)) {
@@ -346,6 +354,7 @@ fun ChatViewModel.selectSlashCommand(command: SlashCommandOption) {
         selectedSlashCommands = updated,
         focusInputTrigger = _uiState.value.focusInputTrigger + 1
     )
+    return nextCursor
 }
 
 fun ChatViewModel.removeSlashCommand(command: SlashCommandOption) {

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LinearScale
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
 import com.antigravity.mobile.data.model.ConversationTurnBuilder
 import com.antigravity.mobile.data.model.hasBlockingTasks
@@ -66,6 +67,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -288,11 +290,14 @@ fun ChatScreen(
         }
     }
     var inputFieldValue by remember { mutableStateOf(TextFieldValue(inputText)) }
+    var pendingSlashCursor by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(inputText) {
         if (inputFieldValue.text != inputText) {
+            val targetCursor = (pendingSlashCursor ?: inputText.length).coerceIn(0, inputText.length)
+            pendingSlashCursor = null
             inputFieldValue = TextFieldValue(
                 text = inputText,
-                selection = TextRange(inputText.length)
+                selection = TextRange(targetCursor)
             )
         }
     }
@@ -333,16 +338,39 @@ fun ChatScreen(
         }
     }
     var isSlashPickerDismissed by remember { mutableStateOf(false) }
-    var previousInputTextForSlash by remember { mutableStateOf(inputText) }
-    LaunchedEffect(inputText) {
-        val q = com.antigravity.mobile.data.model.SlashCommandFilter.queryOf(inputText)
-        if (q == null) {
-            isSlashPickerDismissed = false
-        } else if (inputText.endsWith("/") && !previousInputTextForSlash.endsWith("/")) {
-            isSlashPickerDismissed = false
+    var previousSlashStartForReset by remember { mutableStateOf<Int?>(null) }
+    var previousInputLenForSlash by remember { mutableIntStateOf(inputText.length) }
+    val activeSlashMatch = remember(inputFieldValue, inputText, compat) {
+        if (!compat.isAvailable(com.antigravity.mobile.data.model.GatewayFeature.SLASH)) {
+            null
+        } else if (inputFieldValue.text == inputText && inputFieldValue.selection.collapsed && inputFieldValue.composition == null) {
+            com.antigravity.mobile.data.model.SlashCommandFilter.match(
+                inputFieldValue.text,
+                inputFieldValue.selection.start
+            )
+        } else {
+            null
         }
-        previousInputTextForSlash = inputText
     }
+    LaunchedEffect(activeSlashMatch, inputFieldValue.text, inputFieldValue.selection.start) {
+        val len = inputFieldValue.text.length
+        val cursor = inputFieldValue.selection.start
+        val typedSlashAtCursor = len > previousInputLenForSlash &&
+            cursor > 0 &&
+            cursor <= len &&
+            inputFieldValue.text[cursor - 1] == '/'
+        if (activeSlashMatch == null) {
+            isSlashPickerDismissed = false
+            previousSlashStartForReset = null
+        } else if (typedSlashAtCursor || previousSlashStartForReset != activeSlashMatch.slashIndex) {
+            isSlashPickerDismissed = false
+            previousSlashStartForReset = activeSlashMatch.slashIndex
+        }
+        previousInputLenForSlash = len
+    }
+    var shownModelTipThisVisit by remember(cascadeId) { mutableStateOf(false) }
+    var showToolsPermissionTip by remember(cascadeId) { mutableStateOf(false) }
+    var toolsButtonBoundsInRoot by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val turns = remember(uiState.messages, uiState.turnOutline, uiState.isRunning, uiState.isAwaitingResponse) {
         ConversationTurnBuilder.buildTurns(
             uiState.messages,
@@ -1522,17 +1550,66 @@ fun ChatScreen(
                 },
                 actions = {
                     val hasAnyBgTasks = uiState.runningTasks.isNotEmpty() || uiState.globalBackgroundTasks.isNotEmpty()
+                    val isReadOnlySubagent = !uiState.parentConversationId.isNullOrBlank()
+                    LaunchedEffect(
+                        cascadeId,
+                        isReadOnlySubagent,
+                        shownModelTipThisVisit,
+                        toolsButtonBoundsInRoot.width > 0f,
+                        showPermissionMenu,
+                        showMcpSkillsSheet,
+                        uiState.pendingInteraction != null
+                    ) {
+                        if (showPermissionMenu || showMcpSkillsSheet || uiState.pendingInteraction != null || isReadOnlySubagent) {
+                            showToolsPermissionTip = false
+                            return@LaunchedEffect
+                        }
+                        if (toolsButtonBoundsInRoot.width <= 0f) return@LaunchedEffect
+                        if (!com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowChatToolsPermissionTip(
+                                context = context,
+                                shownModelTipThisVisit = shownModelTipThisVisit
+                            )
+                        ) {
+                            return@LaunchedEffect
+                        }
+                        kotlinx.coroutines.delay(1100L)
+                        if (showPermissionMenu || showMcpSkillsSheet || uiState.pendingInteraction != null || isReadOnlySubagent) {
+                            return@LaunchedEffect
+                        }
+                        if (com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowChatToolsPermissionTip(
+                                context = context,
+                                shownModelTipThisVisit = shownModelTipThisVisit
+                            )
+                        ) {
+                            com.antigravity.mobile.data.service.DiscoveryTooltipManager.markChatToolsPermissionTipSeen(
+                                context = context,
+                                markSessionShown = true
+                            )
+                            showToolsPermissionTip = true
+                            kotlinx.coroutines.delay(5500L)
+                            showToolsPermissionTip = false
+                        }
+                    }
                     Box {
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
+                                .onGloballyPositioned { coords ->
+                                    val rect = coords.boundsInRoot()
+                                    if (rect.width > 0f && (kotlin.math.abs(toolsButtonBoundsInRoot.left - rect.left) > 1f || kotlin.math.abs(toolsButtonBoundsInRoot.top - rect.top) > 1f)) {
+                                        toolsButtonBoundsInRoot = rect
+                                    }
+                                }
                                 .clip(CircleShape)
                                 .combinedClickable(
                                     onClick = {
+                                        showToolsPermissionTip = false
                                         haptic.light()
                                         showMcpSkillsSheet = true
                                     },
                                     onLongClick = {
+                                        showToolsPermissionTip = false
+                                        com.antigravity.mobile.data.service.DiscoveryTooltipManager.markChatToolsPermissionTipSeen(context)
                                         haptic.medium()
                                         showPermissionMenu = true
                                     }
@@ -1562,6 +1639,16 @@ fun ChatScreen(
                                     tint = colors.accentBlue
                                 )
                             }
+                        }
+
+                        if (showToolsPermissionTip && toolsButtonBoundsInRoot.width > 0f && !showPermissionMenu) {
+                            com.antigravity.mobile.ui.components.DiscoveryTooltipBubble(
+                                anchorBoundsInRoot = toolsButtonBoundsInRoot,
+                                icon = Icons.Default.Shield,
+                                text = "长按可快切 Agent 权限".loc,
+                                arrowEdge = com.antigravity.mobile.ui.components.TooltipArrowEdge.TOP,
+                                onDismiss = { showToolsPermissionTip = false }
+                            )
                         }
 
                         DropdownMenu(
@@ -2241,9 +2328,8 @@ fun ChatScreen(
                     }
                 }
 
-                // 斜杠命令悬浮气泡：完全浮在输入栏横线上方的会话区域底部
-                val slashQuery = com.antigravity.mobile.data.model.SlashCommandFilter.queryOf(inputText)
-                    .takeIf { compat.isAvailable(com.antigravity.mobile.data.model.GatewayFeature.SLASH) && !isSlashPickerDismissed }
+                // 斜杠命令悬浮气泡：完全浮在输入栏横线上方的会话区域底部（支持光标在句首或任意位置键入 "/"）
+                val slashQuery = activeSlashMatch?.query?.takeIf { !isSlashPickerDismissed }
                 LaunchedEffect(slashQuery != null) {
                     if (slashQuery != null) viewModel.ensureSlashCommands()
                 }
@@ -2254,12 +2340,15 @@ fun ChatScreen(
                         isLoading = uiState.isLoadingSlashCommands,
                         onSelect = {
                             isSlashPickerDismissed = false
+                            val cursorForStrip = activeSlashMatch?.endIndex ?: inputFieldValue.selection.start
                             if (it.name.equals("workflow", ignoreCase = true)) {
-                                viewModel.stripTrailingSlashQuery()
+                                val nextCursor = viewModel.stripTrailingSlashQuery(cursorForStrip)
+                                pendingSlashCursor = nextCursor
                                 showWorkflowTemplateSheet = true
                             } else {
                                 com.antigravity.mobile.ui.components.SlashUsageLocalStore.record(context, it.name)
-                                viewModel.selectSlashCommand(it)
+                                val nextCursor = viewModel.selectSlashCommand(it, cursorForStrip)
+                                pendingSlashCursor = nextCursor
                             }
                         },
                         onDismiss = {
@@ -2603,91 +2692,92 @@ fun ChatScreen(
                         } else {
                             emptyList()
                         }
-                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            QuickActionChips(
-                                activeModel = uiState.activeModel,
-                                onToggleModel = {
-                                    workflowSlidePickerState.dismiss()
-                                    commitSlidePickerState.dismiss()
-                                    viewModel.toggleModel()
-                                },
-                                onSelectModel = { viewModel.selectModel(it) },
-                                modelCatalog = modelCatalog,
-                                modelSlidePickerState = modelSlidePickerState,
-                                onAddImage = {
-                                    dismissKeyboard()
-                                    showAttachmentSheet = true
-                                },
-                                onAddImageLongClick = {
-                                    dismissKeyboard()
-                                    viewModel.openMentionPicker("")
-                                },
-                                suggestedResponses = visibleSuggestions,
-                                isPredictedSuggestion = uiState.isPredictedSuggestion,
-                                onSelectSuggestion = { chosen ->
-                                    viewModel.dismissPredictedSuggestion(chosen)
-                                    viewModel.onInputTextChanged(chosen)
-                                    focusRequester.requestFocus()
-                                },
-                                onSendSuggestion = { chosen ->
-                                    dismissKeyboard()
-                                    viewModel.sendPresetMessage(chosen)
-                                },
-                                onDismissSuggestion = { chosen ->
-                                    viewModel.dismissPredictedSuggestion(chosen)
-                                },
-                                selectedSlashCommands = uiState.selectedSlashCommands,
-                                onRemoveSlashCommand = { viewModel.removeSlashCommand(it) },
-                                onCommitAndPush = {
-                                    dismissKeyboard()
-                                    viewModel.openGitSheet()
-                                },
-                                commitLabel = uiState.gitChipLabel,
-                                showCommit = uiState.hasGitChanges,
-                                canCommit = uiState.hasUncommittedFiles,
-                                commitSlidePickerState = commitSlidePickerState,
-                                onSelectCommitAction = { cmd ->
-                                    viewModel.onInputTextChanged(cmd)
-                                },
-                                onShowChanges = {
-                                    dismissKeyboard()
-                                    viewModel.openChangesSheet()
-                                },
-                                onShowWorkflowTemplates = {
-                                    dismissKeyboard()
-                                    modelSlidePickerState.dismiss()
-                                    workflowSlidePickerState.dismiss()
-                                    commitSlidePickerState.dismiss()
-                                    workflowSheetStartEditing = false
-                                    showWorkflowTemplateSheet = true
-                                },
-                                workflowSlidePickerState = workflowSlidePickerState,
-                                workflowTemplates = workflowTemplates,
-                                onSelectWorkflowPrompt = { prompt ->
-                                    viewModel.onInputTextChanged(prompt)
-                                    pendingSelectFirstPlaceholder = true
-                                },
-                                onOpenWorkflowSetup = {
-                                    dismissKeyboard()
-                                    modelSlidePickerState.dismiss()
-                                    workflowSlidePickerState.dismiss()
-                                    commitSlidePickerState.dismiss()
-                                    workflowSheetStartEditing = true
-                                    showWorkflowTemplateSheet = true
-                                },
-                                showChanges = uiState.hasSessionChanges,
-                                showContinue = uiState.isLatestMessageError,
-                                onContinue = {
-                                    dismissKeyboard()
-                                    viewModel.handleContinue()
-                                },
-                                showProceed = uiState.canProceed,
-                                onProceed = {
-                                    dismissKeyboard()
-                                    viewModel.proceedArtifact()
-                                }
-                            )
-                        }
+                        QuickActionChips(
+                            activeModel = uiState.activeModel,
+                            onToggleModel = {
+                                workflowSlidePickerState.dismiss()
+                                commitSlidePickerState.dismiss()
+                                viewModel.toggleModel()
+                            },
+                            onSelectModel = { viewModel.selectModel(it) },
+                            modelCatalog = modelCatalog,
+                            modelSlidePickerState = modelSlidePickerState,
+                            onAddImage = {
+                                dismissKeyboard()
+                                showAttachmentSheet = true
+                            },
+                            onAddImageLongClick = {
+                                dismissKeyboard()
+                                viewModel.openMentionPicker("")
+                            },
+                            suggestedResponses = visibleSuggestions,
+                            isPredictedSuggestion = uiState.isPredictedSuggestion,
+                            onSelectSuggestion = { chosen ->
+                                viewModel.dismissPredictedSuggestion(chosen)
+                                viewModel.onInputTextChanged(chosen)
+                                focusRequester.requestFocus()
+                            },
+                            onSendSuggestion = { chosen ->
+                                dismissKeyboard()
+                                viewModel.sendPresetMessage(chosen)
+                            },
+                            onDismissSuggestion = { chosen ->
+                                viewModel.dismissPredictedSuggestion(chosen)
+                            },
+                            selectedSlashCommands = uiState.selectedSlashCommands,
+                            onRemoveSlashCommand = { viewModel.removeSlashCommand(it) },
+                            onCommitAndPush = {
+                                dismissKeyboard()
+                                viewModel.openGitSheet()
+                            },
+                            commitLabel = uiState.gitChipLabel,
+                            showCommit = uiState.hasGitChanges,
+                            canCommit = uiState.hasUncommittedFiles,
+                            commitSlidePickerState = commitSlidePickerState,
+                            onSelectCommitAction = { cmd ->
+                                viewModel.onInputTextChanged(cmd)
+                            },
+                            onShowChanges = {
+                                dismissKeyboard()
+                                viewModel.openChangesSheet()
+                            },
+                            onShowWorkflowTemplates = {
+                                dismissKeyboard()
+                                modelSlidePickerState.dismiss()
+                                workflowSlidePickerState.dismiss()
+                                commitSlidePickerState.dismiss()
+                                workflowSheetStartEditing = false
+                                showWorkflowTemplateSheet = true
+                            },
+                            workflowSlidePickerState = workflowSlidePickerState,
+                            workflowTemplates = workflowTemplates,
+                            onSelectWorkflowPrompt = { prompt ->
+                                viewModel.onInputTextChanged(prompt)
+                                pendingSelectFirstPlaceholder = true
+                            },
+                            onOpenWorkflowSetup = {
+                                dismissKeyboard()
+                                modelSlidePickerState.dismiss()
+                                workflowSlidePickerState.dismiss()
+                                commitSlidePickerState.dismiss()
+                                workflowSheetStartEditing = true
+                                showWorkflowTemplateSheet = true
+                            },
+                            showChanges = uiState.hasSessionChanges,
+                            showContinue = uiState.isLatestMessageError,
+                            onContinue = {
+                                dismissKeyboard()
+                                viewModel.handleContinue()
+                            },
+                            showProceed = uiState.canProceed,
+                            onProceed = {
+                                dismissKeyboard()
+                                viewModel.proceedArtifact()
+                            },
+                            onLongPressTipShown = {
+                                shownModelTipThisVisit = true
+                            }
+                        )
 
                         // Phase 3: Transient notice pill
                         phase3Notice?.let { noticeText ->

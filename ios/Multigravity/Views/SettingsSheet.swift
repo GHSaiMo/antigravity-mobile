@@ -399,6 +399,17 @@ public struct SettingsSheet: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
 
+                    Picker("会话排序", selection: $settings.conversationSortOrder) {
+                        ForEach(AppSettings.ConversationSortOrder.allCases) { order in
+                            Text(order.displayName).tag(order)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .onChange(of: settings.conversationSortOrder) { _, _ in
+                        DiscoveryTooltipStore.shared.markSettingsGearSortUsed()
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
+
                     NavigationLink {
                         QuotaDisplaySettingsView()
                     } label: {

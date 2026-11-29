@@ -325,16 +325,22 @@ extension ChatViewModel {
         }
     }
 
-    /// 仅剥离输入框末尾正在输入的 "/xx"，不选中命令芯片（供 /workflow 模板弹窗等本地入口复用）。
-    public func stripTrailingSlashQuery() {
-        inputText = SlashCommandFilter.stripTrailingQuery(from: inputText)
+    /// 仅剥离光标处正在输入的 "/xx"，不选中命令芯片（供 /workflow 模板弹窗等本地入口复用）。
+    public func stripTrailingSlashQuery(cursorUTF16Offset: Int? = nil) {
+        let stripped = SlashCommandFilter.stripQuery(from: inputText, cursorUTF16Offset: cursorUTF16Offset)
+        inputText = stripped.text
+        pendingCursorUTF16Offset = stripped.newCursorUTF16Offset
+        inputSelectionUTF16 = NSRange(location: stripped.newCursorUTF16Offset, length: 0)
     }
 
-    /// 选中/反选命令：仅剥离输入框末尾正在输入的 "/xx"，保留此前已输入的正文；支持叠加多个有序命令。
+    /// 选中/反选命令：精准剥离光标处触发菜单的 "/xx"，保留前后已输入的正文；支持叠加多个有序命令。
     /// `/btw` 与主会话命令互斥，选中时独立占位，选中其他命令时自动清掉 `/btw`。
-    public func selectSlashCommand(_ command: SlashCommandOption) {
+    public func selectSlashCommand(_ command: SlashCommandOption, cursorUTF16Offset: Int? = nil) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        inputText = SlashCommandFilter.stripTrailingQuery(from: inputText)
+        let stripped = SlashCommandFilter.stripQuery(from: inputText, cursorUTF16Offset: cursorUTF16Offset)
+        inputText = stripped.text
+        pendingCursorUTF16Offset = stripped.newCursorUTF16Offset
+        inputSelectionUTF16 = NSRange(location: stripped.newCursorUTF16Offset, length: 0)
         let isBtw = command.name.lowercased() == "btw"
         if isBtw {
             if selectedSlashCommands.count == 1 && selectedSlashCommands[0].name.lowercased() == "btw" {

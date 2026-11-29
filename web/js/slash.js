@@ -8,6 +8,8 @@ const slashState = {
   loaded: false,
   selected: [], // [{ name, title, kind, icon, definitionPath }]
   cascadeId: "", // 选中该命令列表时所在的会话标识
+  dismissedSlashIdx: -1,
+  isComposing: false,
 };
 
 // 桌面端（Antigravity Desktop）斜杠命令与技能 SVG 路径（统一归一化到 viewBox="0 0 960 960"）
@@ -188,29 +190,68 @@ if (typeof document !== "undefined" && !window.__mgySkillPillBound) {
   });
 }
 
-// 检测输入框末尾是否正在输入 "/xxx" 斜杠命令；若命中则返回要筛选的关键字（不含 "/"），否则返回 null。
-function trailingSlashIndex(input) {
-  if (typeof input !== "string") return -1;
-  const slashIdx = input.lastIndexOf("/");
-  if (slashIdx < 0) return -1;
-  const rest = input.slice(slashIdx + 1);
-  if (/\s/.test(rest)) return -1;
-  if (slashIdx > 0) {
-    const prev = input[slashIdx - 1];
-    if (/[A-Za-z0-9/:.~_-]/.test(prev)) return -1;
+// 检测光标处（默认末尾）是否正在输入 "/xxx" 斜杠命令；若命中则返回 { slashIndex, endIndex, query }，否则返回 null。
+// 支持空框、句尾，以及已有正文时把光标移到句首或中间补打 "/"（如 "/帮我..."、"/go帮我..."、"hello /pl world"）。
+function looksLikeUnixPathContinuation(input, cursorOffset) {
+  if (typeof input !== "string" || cursorOffset >= input.length) return false;
+  for (let i = cursorOffset; i < input.length; i++) {
+    const ch = input[i];
+    if (/\s/.test(ch)) return false;
+    if (ch === "/") return true;
   }
-  return slashIdx;
+  return false;
 }
 
-function slashQueryOf(input) {
-  const slashIdx = trailingSlashIndex(input);
-  return slashIdx < 0 ? null : input.slice(slashIdx + 1);
+function matchSlashAtCursor(input, cursorOffset) {
+  if (typeof input !== "string") return null;
+  const cursor = typeof cursorOffset === "number"
+    ? Math.max(0, Math.min(cursorOffset, input.length))
+    : input.length;
+  const prefix = input.slice(0, cursor);
+  const slashIdx = prefix.lastIndexOf("/");
+  if (slashIdx < 0) return null;
+  const query = prefix.slice(slashIdx + 1);
+  if (/\s/.test(query)) return null;
+  if (slashIdx > 0) {
+    const prev = prefix[slashIdx - 1];
+    if (/[A-Za-z0-9/:.~_-]/.test(prev)) return null;
+  }
+  if (looksLikeUnixPathContinuation(input, cursor)) return null;
+  return { slashIndex: slashIdx, endIndex: cursor, query };
 }
 
-function stripTrailingSlashQuery(input) {
-  const slashIdx = trailingSlashIndex(input);
-  if (slashIdx < 0) return input;
-  return input.slice(0, slashIdx).replace(/[ \t]+$/, "");
+function slashQueryOf(input, cursorOffset) {
+  const m = matchSlashAtCursor(input, cursorOffset);
+  return m ? m.query : null;
+}
+
+function stripSlashAtCursor(input, cursorOffset) {
+  if (typeof input !== "string") return { text: "", cursor: 0 };
+  const cursor = typeof cursorOffset === "number"
+    ? Math.max(0, Math.min(cursorOffset, input.length))
+    : input.length;
+  const m = matchSlashAtCursor(input, cursor);
+  if (!m) return { text: input, cursor };
+  const before = input.slice(0, m.slashIndex);
+  const after = input.slice(m.endIndex);
+
+  if (!after || after.startsWith("\n")) {
+    const trimmedBefore = before.replace(/[ \t]+$/, "");
+    return { text: trimmedBefore + after, cursor: trimmedBefore.length };
+  }
+  if (!before || before.endsWith("\n")) {
+    const trimmedAfter = after.replace(/^[ \t]+/, "");
+    return { text: before + trimmedAfter, cursor: before.length };
+  }
+  if (/[ \t]$/.test(before) && /^[ \t]/.test(after)) {
+    const trimmedAfter = after.replace(/^[ \t]+/, "");
+    return { text: before + trimmedAfter, cursor: before.length };
+  }
+  return { text: before + after, cursor: before.length };
+}
+
+function stripTrailingSlashQuery(input, cursorOffset) {
+  return stripSlashAtCursor(input, cursorOffset).text;
 }
 
 // 名称前缀命中优先，其次名称 / 标题 / 描述包含；保持原有顺序。
@@ -367,11 +408,28 @@ async function ensureSlashCommands() {
   }
 }
 
-function slashPickerQuery() {
+function slashPickerMatch() {
   if (!currentSlashSessionKey()) return null;
   if (!isFeatureAvailable(GATEWAY_FEATURE.SLASH)) return null;
+  if (slashState.isComposing) return null;
   const input = document.getElementById("chat-input");
-  return slashQueryOf(input ? input.value : "");
+  if (!input) return null;
+  const val = input.value || "";
+  const start = typeof input.selectionStart === "number" ? input.selectionStart : val.length;
+  const end = typeof input.selectionEnd === "number" ? input.selectionEnd : start;
+  if (start !== end) return null;
+  const m = matchSlashAtCursor(val, start);
+  if (!m) {
+    slashState.dismissedSlashIdx = -1;
+    return null;
+  }
+  if (slashState.dismissedSlashIdx === m.slashIndex) return null;
+  return m;
+}
+
+function slashPickerQuery() {
+  const m = slashPickerMatch();
+  return m ? m.query : null;
 }
 
 function renderSlashPicker() {
@@ -432,12 +490,21 @@ function selectSlashCommand(name, fallbackCmd) {
   if (typeof triggerHaptic === "function") triggerHaptic("light");
   const input = document.getElementById("chat-input");
   if (input) {
-    input.value = stripTrailingSlashQuery(input.value);
+    const val = input.value || "";
+    const cursor = typeof input.selectionStart === "number" ? input.selectionStart : val.length;
+    const stripped = stripSlashAtCursor(val, cursor);
+    input.value = stripped.text;
+    slashState.dismissedSlashIdx = -1;
     input.style.height = "auto";
     if (input.value) {
       input.style.height = Math.min(input.scrollHeight, 120) + "px";
     }
     input.focus();
+    if (typeof input.setSelectionRange === "function") {
+      try {
+        input.setSelectionRange(stripped.cursor, stripped.cursor);
+      } catch (_) {}
+    }
   }
   const lowerName = String(cmd.name || "").toLowerCase();
   if (lowerName === "btw") {
@@ -479,9 +546,39 @@ function selectSlashCommand(name, fallbackCmd) {
 
 function initSlashCommands() {
   const input = document.getElementById("chat-input");
-  input?.addEventListener("input", () => {
+  const refreshFromInput = () => {
     if (slashPickerQuery() !== null) ensureSlashCommands();
     renderSlashPicker();
+  };
+  input?.addEventListener("compositionstart", () => {
+    slashState.isComposing = true;
+    renderSlashPicker();
+  });
+  input?.addEventListener("compositionend", () => {
+    slashState.isComposing = false;
+    refreshFromInput();
+  });
+  input?.addEventListener("input", () => {
+    const val = input.value || "";
+    const cursor = typeof input.selectionStart === "number" ? input.selectionStart : val.length;
+    if (cursor > 0 && val[cursor - 1] === "/") {
+      slashState.dismissedSlashIdx = -1;
+    }
+    refreshFromInput();
+  });
+  input?.addEventListener("click", refreshFromInput);
+  input?.addEventListener("keyup", (e) => {
+    if (e.key === "Escape") {
+      const m = slashPickerMatch();
+      if (m) {
+        slashState.dismissedSlashIdx = m.slashIndex;
+        renderSlashPicker();
+      }
+      return;
+    }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Home" || e.key === "End") {
+      refreshFromInput();
+    }
   });
   document.getElementById("slash-picker")?.addEventListener("click", (e) => {
     const item = e.target.closest(".slash-item");

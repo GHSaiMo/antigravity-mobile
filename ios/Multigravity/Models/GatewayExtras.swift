@@ -454,35 +454,115 @@ struct SlashCommandsResponse: Decodable {
 
 /// 输入框里 "/xxx" 的筛选规则（纯函数，便于单测）。
 public enum SlashCommandFilter {
-    /// 检测输入框末尾是否正在键入 "/xxx" 斜杠命令；若命中则返回要筛选的关键字（不含 "/"），否则返回 nil。
-    /// 支持在空框开头输入（"/" -> ""，"/pl" -> "pl"），也支持在已有文字、空格、换行或标点后输入（"思路。/" -> ""，"hello /pl" -> "pl"）。
-    /// 为避免误触 URL（https://...）、文件路径（/Users/foo）或英文斜杠词组（Go/Rust），"/" 前紧邻 ASCII 字母数字或路径符号时不触发。
-    public static func query(of input: String) -> String? {
-        guard let slashIdx = trailingSlashIndex(in: input) else { return nil }
-        let afterIdx = input.index(after: slashIdx)
-        return String(input[afterIdx...])
+    public struct SlashQueryMatch: Equatable, Sendable {
+        public let slashUTF16Offset: Int
+        public let endUTF16Offset: Int
+        public let query: String
+
+        public init(slashUTF16Offset: Int, endUTF16Offset: Int, query: String) {
+            self.slashUTF16Offset = slashUTF16Offset
+            self.endUTF16Offset = endUTF16Offset
+            self.query = query
+        }
     }
 
-    /// 选中命令后，仅剥离输入框末尾触发菜单的 "/xxx" 片段（及紧邻其前的水平空格），完整保留此前已输入的正文。
+    /// 检测光标位置（默认字符串末尾）是否正在键入 "/xxx" 斜杠命令；若命中则返回区间与筛选关键字（不含 "/"），否则返回 nil。
+    /// 支持在空框开头输入、在已有文字最前面移回光标输入（"/帮我..." -> ""、"/go帮我..." -> "go"），
+    /// 也支持在文字末尾、空格、换行或标点后输入（"思路。/" -> ""、"hello /pl world" -> "pl"）。
+    /// 为避免误触 URL（https://...）、文件路径（/Users/foo）或英文斜杠词组（Go/Rust），"/" 前紧邻 ASCII 字母数字或路径符号，
+    /// 或光标紧右侧形如 Unix 路径段（如 "Users/..."）时不触发。
+    public static func match(in input: String, cursorUTF16Offset: Int? = nil) -> SlashQueryMatch? {
+        let ns = input as NSString
+        let totalLen = ns.length
+        let cursor = max(0, min(cursorUTF16Offset ?? totalLen, totalLen))
+        guard cursor > 0 else { return nil }
+
+        let before = ns.substring(to: cursor)
+        guard let slashRange = (before as NSString).range(of: "/", options: .backwards).location != NSNotFound
+            ? (before as NSString).range(of: "/", options: .backwards)
+            : nil else {
+            return nil
+        }
+        let slashIdx = slashRange.location
+        let queryStart = slashIdx + 1
+        let query = ns.substring(with: NSRange(location: queryStart, length: cursor - queryStart))
+        if query.contains(where: { $0.isWhitespace }) || query.contains("/") {
+            return nil
+        }
+        if slashIdx > 0 {
+            let prevSub = ns.substring(with: NSRange(location: slashIdx - 1, length: 1))
+            if let prevChar = prevSub.first, isDisallowedBeforeSlash(prevChar) {
+                return nil
+            }
+        }
+        if cursor < totalLen {
+            let after = ns.substring(from: cursor)
+            if looksLikeUnixPathContinuation(after) {
+                return nil
+            }
+        }
+        return SlashQueryMatch(slashUTF16Offset: slashIdx, endUTF16Offset: cursor, query: query)
+    }
+
+    /// 兼容旧签名：检测输入框末尾（或指定光标位置）是否正在键入 "/xxx"。
+    public static func query(of input: String, cursorUTF16Offset: Int? = nil) -> String? {
+        match(in: input, cursorUTF16Offset: cursorUTF16Offset)?.query
+    }
+
+    /// 选中命令后，精准剥离光标处触发菜单的 "/xxx" 片段（以及多余的相邻单个水平空格），完整保留前后的正文并返回新光标位置。
+    public static func stripQuery(from input: String, cursorUTF16Offset: Int? = nil) -> (text: String, newCursorUTF16Offset: Int) {
+        let ns = input as NSString
+        let totalLen = ns.length
+        let clampedCursor = max(0, min(cursorUTF16Offset ?? totalLen, totalLen))
+        guard let m = match(in: input, cursorUTF16Offset: clampedCursor) else {
+            return (input, clampedCursor)
+        }
+        let leftRaw = ns.substring(to: m.slashUTF16Offset)
+        let rightRaw = ns.substring(from: m.endUTF16Offset)
+
+        var leftTrimmed = leftRaw
+        var rightTrimmed = rightRaw
+
+        if rightTrimmed.isEmpty {
+            // 位于末尾：同步剥离紧邻 "/" 前的水平空格（与旧行为保持一致）
+            while let last = leftTrimmed.last, last == " " || last == "\t" {
+                leftTrimmed.removeLast()
+            }
+        } else if leftTrimmed.isEmpty {
+            // 位于最开头（如 "/go 帮我查" 或 "/ 帮我查"）：剥离命令后多余的开头水平空格
+            while let first = rightTrimmed.first, first == " " || first == "\t" {
+                rightTrimmed.removeFirst()
+            }
+        } else {
+            // 位于文中间（如 "hello /pl world" 或 "帮我 /pl分析"）：避免留下双空格或孤立前置空格
+            while let last = leftTrimmed.last, last == " " || last == "\t" {
+                leftTrimmed.removeLast()
+            }
+        }
+
+        let newCursor = (leftTrimmed as NSString).length
+        return (leftTrimmed + rightTrimmed, newCursor)
+    }
+
+    /// 兼容旧签名：选中命令后，仅剥离输入框末尾触发菜单的 "/xxx" 片段。
     public static func stripTrailingQuery(from input: String) -> String {
-        guard let slashIdx = trailingSlashIndex(in: input) else { return input }
-        var prefix = Substring(input[..<slashIdx])
-        while let last = prefix.last, last == " " || last == "\t" {
-            prefix = prefix.dropLast()
-        }
-        return String(prefix)
+        stripQuery(from: input, cursorUTF16Offset: nil).text
     }
 
-    private static func trailingSlashIndex(in input: String) -> String.Index? {
-        guard let slashIdx = input.lastIndex(of: "/") else { return nil }
-        let afterIdx = input.index(after: slashIdx)
-        let rest = input[afterIdx...]
-        if rest.contains(where: { $0.isWhitespace }) { return nil }
-        if slashIdx > input.startIndex {
-            let prevChar = input[input.index(before: slashIdx)]
-            if isDisallowedBeforeSlash(prevChar) { return nil }
+    private static func looksLikeUnixPathContinuation(_ after: String) -> Bool {
+        // 若光标右侧紧跟形如 "Users/..." 或 "foo_bar/..." 的路径段，说明光标落在已有路径中间，不弹出斜杠菜单
+        var sawSegmentChar = false
+        for ch in after {
+            if ch == "/" {
+                return sawSegmentChar
+            }
+            if ch.isASCII && (ch.isLetter || ch.isNumber || ch == "." || ch == "_" || ch == "-") {
+                sawSegmentChar = true
+            } else {
+                return false
+            }
         }
-        return slashIdx
+        return false
     }
 
     private static func isDisallowedBeforeSlash(_ ch: Character) -> Bool {

@@ -87,6 +87,15 @@ public struct TipsAndGesturesGuideView: View {
                     title: String(localized: "多主机快捷切换"),
                     description: String(localized: "长按顶部「Multigravity」标题并下滑可添加或切换多台电脑网关；绑定 2 台及以上主机后，左右轻扫标题可快速轮换，列表上滑收拢后轻点居中主机名也可一键展开切换面板。")
                 )
+                TipRow(
+                    icon: "gearshape.fill",
+                    badgeColor: badgeColor(
+                        light: Color(red: 0.28, green: 0.52, blue: 0.78),
+                        dark: Color(red: 0.34, green: 0.48, blue: 0.64)
+                    ),
+                    title: String(localized: "长按设置切换会话排序"),
+                    description: String(localized: "短按首页左上角齿轮打开设置；长按可快捷切换列表排序（最近活跃 / 创建时间），多任务并行时切为「创建时间」可固定顺序不跳动。")
+                )
             }
 
             // 2. 对话与模型调度
