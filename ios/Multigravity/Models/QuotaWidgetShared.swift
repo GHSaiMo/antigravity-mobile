@@ -7,7 +7,14 @@ import WidgetKit
 // MARK: - Shared Constants
 
 nonisolated public enum QuotaWidgetConstants {
-    public static let appGroupID = "group.com.ghsaimo.antigravity"
+    public static let appGroupID: String = {
+        if let configured = Bundle.main.object(forInfoDictionaryKey: "MGYAppGroupIdentifier") as? String,
+           !configured.isEmpty,
+           !configured.contains("$(") {
+            return configured
+        }
+        return "group.com.ghsaimo.antigravity"
+    }()
     public static let widgetKind = "QuotaStatusWidget"
     public static let agentWidgetKind = "AgentStatusWidget"
     public static let deepLinkURL = URL(string: "antigravity://quota")!
