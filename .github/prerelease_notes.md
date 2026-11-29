@@ -1,63 +1,69 @@
-> 🧪 **预发布测试版 / Pre-release Build (`v1.3.0-beta.1`)**
+> 🧪 **预发布测试版 / Pre-release Build (`v1.3.0-beta.2`)**
 >
 > - 此版本仅供灰度内测与尝鲜体验，**不会推送给正式版用户**（`mgy update`、Android 应用内自动更新及一键安装脚本均自动跳过预发布版，`v1.2.9` 仍保持为 `Latest` 正式版）。
-> - **网关更新至本测试版**：运行 `mgy update v1.3.0-beta.1`；测试完毕后运行 `mgy update` 即可切回最新正式版。
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.0-beta.1.apk` 安装即可（`versionCode 47`，沿用与 `v1.2.7+` 相同的独立私有正式签名，可直接覆盖升级，后续亦可无缝升至 `v1.3.0` 正式版）。
-> - **iOS 测试安装**：通过 **[TestFlight 公开测试链接](https://testflight.apple.com/join/YM7f4aSK)** 加入并安装 `1.3.0 (56)`；或下载下方 `Multigravity-v1.3.0-beta.1-unsigned.ipa` 自签侧载（自签版不包含官方远程 APNs 推送）。
+> - **网关更新至本测试版**：运行 `mgy update v1.3.0-beta.2`；测试完毕后运行 `mgy update` 即可切回最新正式版。
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.0-beta.2.apk` 安装即可（`versionCode 48`，沿用与 `v1.2.7+` 相同的独立私有正式签名，可直接覆盖升级，后续亦可无缝升至 `v1.3.0` 正式版）。
+> - **iOS 测试安装**：通过 **[TestFlight 公开测试链接](https://testflight.apple.com/join/YM7f4aSK)** 加入并安装 `1.3.0 (57)`；或下载下方 `Multigravity-v1.3.0-beta.2-unsigned.ipa` 自签侧载（自签版不包含官方远程 APNs 推送）。
 >
 > ---
 >
 > - This is a **Pre-release** build for grayscale testing and **will not be pushed to stable users** (`mgy update`, Android in-app updater, and install scripts ignore pre-releases; `v1.2.9` remains the `Latest` stable release).
-> - **Gateway CLI**: run `mgy update v1.3.0-beta.1` to install this beta, or `mgy update` anytime to return to the latest stable release.
-> - **Android**: download and install `Multigravity-v1.3.0-beta.1.apk` below (`versionCode 47`, signed with the same private release keystore as `v1.2.7+` for seamless in-place upgrades).
-> - **iOS**: join via **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** and install `1.3.0 (56)`, or sideload `Multigravity-v1.3.0-beta.1-unsigned.ipa` attached below (self-signed builds do not receive official remote APNs push).
+> - **Gateway CLI**: run `mgy update v1.3.0-beta.2` to install this beta, or `mgy update` anytime to return to the latest stable release.
+> - **Android**: download and install `Multigravity-v1.3.0-beta.2.apk` below (`versionCode 48`, signed with the same private release keystore as `v1.2.7+` for seamless in-place upgrades).
+> - **iOS**: join via **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** and install `1.3.0 (57)`, or sideload `Multigravity-v1.3.0-beta.2-unsigned.ipa` attached below (self-signed builds do not receive official remote APNs push).
 
 ---
 
 ## 🇨🇳 简体中文更新说明
 
-### ✨ `v1.3.0-beta.1` 核心改动（自 `v1.2.9` 以来）
+### ✨ `v1.3.0-beta.2` 新增与优化（自 `v1.3.0-beta.1` 以来）
 
-- 🗂️ **首页会话列表双排序模式与零侵入入口（Gateway / iOS / Android / Web）**：
-  - 支持「**最近活跃**」（默认：`待审批 → 置顶 → 运行中 → 最后活跃时间`）与「**创建时间**」（稳定模式：`待审批 → 置顶 → 创建时间`，**多任务并行时不再因运行态或输出步骤上下跳动**）；
-  - **首页零新增常驻按钮**：短按首页左上角齿轮照常打开设置，**长按齿轮（Web 同时支持右键）**即可弹出快捷菜单切换排序或打开设置；同时在「设置 → 外观与主题 → 会话排序」与 iOS/Android 既有项目筛选菜单底部提供入口，并在「使用技巧与快捷手势」中补充长按齿轮说明。
-- ⚡ **光标感知斜杠命令与胶囊封装（iOS / Android / Web）**：
-  - 即使输入框中已有文字，将光标移到最前面或中间补打 `/`（例如 `"/帮我..."`、`"/go帮我..."`、`"hello /pl world"`）均可实时呼出斜杠命令菜单；
-  - 选中命令后仅精确剥离光标处的 `/xxx` 片段与多余水平空格，原位恢复光标并完整保留前后正文，命令自动封装为既有斜杠胶囊；自动避开输入法拼音组合态、URL（`https://`）、英文词组（`Go/Rust`）及已有 Unix 路径（`"/|Users/foo"`）。
-- 💡 **全生命周期一次性错峰功能发现气泡（iOS / Android / Web）**：
-  - 为隐藏高频交互新增轻量非模态深灰引导气泡：**仅在距首次使用满 24 小时后**且用户**从未主动触发过对应功能**时弹出，全生命周期最多 1 次（约 5.5 秒自动消失），并且严格错峰（单次会话最多一条，不与滑动卡片提示或底部模型长按提示同屏重叠）：
-    - 首页首卡左下角文件夹/气泡图标（严格保持仅图标可点，避免误触文字）：`轻点图标按项目筛选`（iOS / Android）；
-    - 首页左上角设置齿轮：`长按设置可切换会话排序`（iOS / Android / Web）；
-    - 会话右上角工具按钮：`长按可快切 Agent 权限`（iOS / Android / Web），同时修正 Web 设置页中关于全局权限的旧文案。
-- 🧭 **修复 `Continue` 出现时胶囊栏无法横移 & 主动作前置至 `➕` 右侧（iOS / Android / Web）**：
-  - **iOS**：使用 UIKit 协调手势层替换模型 / Workflow / Commit 胶囊上独占的 SwiftUI 长按拖拽手势，长按触发前与外层横向 `ScrollView` 并发协作，彻底解决胶囊栏溢出时无法横向滑动的问题；
-  - **Android**：将胶囊栏 `16dp` 左右内边距移入 `.horizontalScroll(...)` 内部，消除边缘截断；
-  - **Web**：为模型胶囊补齐 `pointermove` 超阈值取消长按计时器，补充 `flex-shrink: 0` 与 `touch-action: pan-x`，并在左边缘右滑返回手势中排除胶囊栏；
-  - 三端同步将 `Continue` 与 `Proceed` 前置到 `➕` 按钮紧右侧，异常中断或方案就绪时一屏直达，无需再向右滑找按钮。
-- 🌍 **四语本地化同步**：上述全部新增入口、手势说明与引导文案均已补齐简体中文 / 繁體中文 / English / 日本語。
-- 📦 **本测试版全端版本对齐**：iOS `1.3.0`（Build `56`）；Android `1.3.0-beta.1`（`versionCode 47`）；网关 `mgy` `1.3.0-beta.1`；Web / PWA Service Worker `v96`。
+- 🚀 **Antigravity 2.36.0 全栈对齐与语音中继自适应（Gateway / iOS / Android / Web · #29）**：
+  - 对齐 Antigravity 2.36.0 全部 101 个核心 RPC 基线，修复 LaTeX/Shell 转义渲染、跳过态虚线图标、技能加载优先级、图片附件校验与语音交接同步；
+  - 自动识别 `agy CLI remote-control serve` 等未启用 `/voice/*` 实时语音中继的后端，提供清晰的长按语音听写引导而不报异常错误（#29）。
+- 🌐 **智能翻译全端升级与自定义 API Key（Gateway / iOS / Android / Web · #27 / #28）**：
+  - 新增**对话大纲章节标题自动翻译**，并统一四端「智能翻译」开关与零干扰界面；
+  - 新增**按展开懒翻译执行步骤与思考过程**（隔离缓存、避免 Token 爆炸，#27）；
+  - 支持**自定义 AI Assist API Key**、网关分发模型服务商目录与远程 `/models` 模型选择器，按来源安全隔离凭据槽位，并补齐 Android / Web 子页面对齐（#28）。
+- 🛡️ **单会话权限覆盖与轻点循环快切（Gateway / iOS / Android / Web · #25）**：
+  - 支持为单个会话独立覆盖 Agent 审核模式（跟随全局 / 严格审批 / 默认沙箱 / 智能自动 / 全自动），严格同步桌面端原生 annotations；
+  - 权限胶囊升级为「轻点循环切换 + 长按滑选面板」，操作更顺手。
+- ✍️ **输入框、iOS 聊天滚动与旁路对话交互打磨（iOS / Android / Web · #23 / #24 / #26）**：
+  - **非破坏性按需全屏输入框**：支持原地展开/收起、光标感知 `@` 提及与发送后停止保护，Android / Web 同步对齐（#26）；
+  - **iOS 键盘跟底与滚动体验重构**：监听 `UIScrollView.bounds` 收缩并按键盘动画曲线与时长同步上推 `contentOffset`，消除键盘弹起遮挡气泡与竞态；修复已在底部时误显回底按钮并收紧 8pt 判定阈值（#23）；
+  - **旁路对话（`/btw`）与列表菜单收口**：移除旁路对话在客户端无对应逻辑的置顶、归档与重命名入口（仅保留删除与复制会话 ID）；隐藏无效收藏入口、长按菜单统一提供置顶与「复制会话 ID」；
+  - 统一重构三端设置页「界面与显示」、语音排序与关于页链接；修复 iOS 原生 URL 分享至微信报错，参数化 `APP_BUNDLE_ID_BASE` 与 App Group 以简化自签构建（#24）。
+- 🔧 **网关与稳定性加固（Go / Mobile / Web）**：
+  - 上游截断对话轨迹时自动通过 `GetCascadeTrajectorySteps` 分页补全尾部步骤；修复排队图片消息晋升时重复发送；
+  - 新增 Windows 零管理员权限自启回退、中继休眠/唤醒快速探活、本地裸路径自动链接，以及 `mgy update` 四语 Star 提示。
+- 📦 **本测试版全端版本对齐**：iOS `1.3.0`（Build `57`）；Android `1.3.0-beta.2`（`versionCode 48`）；网关 `mgy` `1.3.0-beta.2`；Web / PWA Service Worker `v98`。
+
+> *(以上均累计包含 `v1.3.0-beta.1` 的双排序模式、光标感知斜杠命令、错峰功能发现气泡与胶囊横滑修复。)*
 
 ---
 
 ## 🇺🇸 English Release Notes
 
-### ✨ What's New in `v1.3.0-beta.1` (since `v1.2.9`)
+### ✨ What's New in `v1.3.0-beta.2` (since `v1.3.0-beta.1`)
 
-- 🗂️ **Conversation List Sort Modes with Zero-Clutter Controls (Gateway / iOS / Android / Web)**:
-  - Switch between **Recently Active** (default: `Pending Action → Pinned → Running → Last Active`) and **Created Time** (stable mode: `Pending Action → Pinned → Created Time`, keeping parallel running tasks pinned in place without jumping as steps stream);
-  - **Zero new header icons**: tap the top-left gear on Home to open Settings as usual, or **long-press it (right-click on Web)** to quickly toggle sort order; also available under **Settings → Appearance → Conversation Order**, at the bottom of the iOS/Android workspace filter menu, and documented in **Tips & Gestures**.
-- ⚡ **Cursor-Aware Slash Commands & Capsule Wrapping (iOS / Android / Web)**:
-  - Even with existing draft text, moving the cursor to the beginning or middle of the input and typing `/` (e.g., `"/help..."`, `"/go help..."`, `"hello /pl world"`) opens the slash command picker;
-  - Selecting a command removes only the `/query` token at the cursor (plus redundant horizontal spaces), restores the cursor in place, preserves surrounding text, and wraps the command into the structured slash-command capsule bar while ignoring IME composition, URLs, `Go/Rust`, and Unix path continuations (`"/|Users/foo"`).
-- 💡 **Staggered One-Time Lifecycle Discovery Tooltips (iOS / Android / Web)**:
-  - Non-modal dark translucent tooltips shown **at most once in the app's lifetime**, **only ≥ 24 hours after first use** and only if the user hasn't already discovered the gesture, strictly staggered across sessions so tooltips never collide with each other, the card-swipe peek hint, or the model long-press tip:
-    - Home first card bottom-left folder/chat icon (hit target stays strictly icon-only to prevent accidental taps): `Tap icon to filter by project` (iOS / Android);
-    - Home top-left Settings gear: `Long-press Settings to sort chats` (iOS / Android / Web);
-    - Chat top-right Tools button: `Long-press to switch Agent permissions` (iOS / Android / Web), plus corrected Web Settings copy for global permissions.
-- 🧭 **Fixed Capsule Bar Horizontal Scrolling & Promoted `Continue` / `Proceed` Next to `➕` (iOS / Android / Web)**:
-  - **iOS**: Replaced exclusive SwiftUI long-press-then-drag gestures on Model / Workflow / Commit chips with a UIKit-coordinated gesture overlay that cooperates smoothly with the horizontal `ScrollView` pan gesture until long-press engages;
-  - **Android**: Moved `16dp` horizontal padding inside `.horizontalScroll(...)` for clean edge-to-edge scrolling;
-  - **Web**: Cancelled model chip long-press timers on `pointermove > 10px`, added `flex-shrink: 0` and `touch-action: pan-x`, and excluded `.quick-actions-chips` from left-edge swipe-back;
-  - Moved `Continue` and `Proceed` immediately to the right of `➕` across all clients so recovery and plan approval are immediately reachable without scrolling.
-- 🌍 **4-Language Localization**: All new labels, gesture tips, and tooltips are localized in Simplified Chinese, Traditional Chinese, English, and Japanese.
-- 📦 **Version Alignment**: iOS `1.3.0` (Build `56`), Android `1.3.0-beta.1` (`versionCode 47`), Gateway `mgy` `1.3.0-beta.1`, Web / PWA Service Worker `v96`.
+- 🚀 **Antigravity 2.36.0 Parity & Voice Relay Detection (Gateway / iOS / Android / Web · #29)**:
+  - Aligned with Antigravity 2.36.0's 101-RPC baseline, including LaTeX/shell escaping fixes, dashed icons for skipped steps, skill precedence, image validation, and voice handoff sync;
+  - Detects backends without `/voice/*` live voice relay (such as `agy CLI remote-control serve`) and surfaces clear hold-to-dictate guidance instead of raw errors (#29).
+- 🌐 **Smart Translation Upgrades & Custom AI Assist API Keys (Gateway / iOS / Android / Web · #27 / #28)**:
+  - Added **outline chapter title translation** and unified Smart Translation toggles across gateway, iOS, Android, and Web;
+  - Added **lazy on-expand translation for tool steps and thinking blocks** with isolated caching to prevent token spikes (#27);
+  - Added **custom API keys**, gateway-dispatched provider catalog, and remote `/models` picker with origin-isolated credential slots and full Android/Web subpage parity (#28).
+- 🛡️ **Per-Conversation Permission Overrides & Cycle Picker (Gateway / iOS / Android / Web · #25)**:
+  - Override Agent review mode per conversation (`Inherit / Strict / Default Sandbox / Auto / Turbo`), synced directly with desktop annotations;
+  - Upgraded the permission chip to support tap-to-cycle and slide-up selection.
+- ✍️ **Composer, iOS Keyboard/Scroll & Side-Question Polish (iOS / Android / Web · #23 / #24 / #26)**:
+  - **On-demand non-destructive fullscreen composer** with collapsed scroll fixes, cursor-aware `@` mentions, and post-send stop guard across iOS, Android, and Web (#26);
+  - **iOS keyboard-synced bottom pinning & scroll hardening**: observes `UIScrollView.bounds` shrinkage and animates `contentOffset` along the system keyboard curve to eliminate bubble occlusion and settle races, plus fixes false bottom-stepper appearances (#23);
+  - **Side-question (`/btw`) & list menu cleanup**: removed unsupported Pin, Archive, and Rename actions on side-question rows (keeping Delete and Copy Session ID); hid legacy starring in favor of Pin and added Copy Session ID;
+  - Reorganized Settings ("Interface Display", Voice order, About links) across clients, fixed iOS URL sharing to WeChat via `UIActivityViewController`, and parameterized `APP_BUNDLE_ID_BASE` / App Group for easier self-signing (#24).
+- 🔧 **Gateway & Reliability Hardening (Go / Mobile / Web)**:
+  - Automatically pages missing tail steps via `GetCascadeTrajectorySteps` when upstream truncates trajectories, and prevents duplicate sends when promoting queued image messages;
+  - Added Windows zero-admin autostart fallback, relay sleep/wake fast probe, bare local path auto-linking, and 4-locale post-update GitHub star hint.
+- 📦 **Version Alignment**: iOS `1.3.0` (Build `57`), Android `1.3.0-beta.2` (`versionCode 48`), Gateway `mgy` `1.3.0-beta.2`, Web / PWA Service Worker `v98`.
+
+> *(Includes all changes from `v1.3.0-beta.1`: conversation sort modes, cursor-aware slash commands, staggered discovery tooltips, and capsule horizontal scroll fixes.)*
