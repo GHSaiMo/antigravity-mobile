@@ -162,10 +162,12 @@ type Proxy struct {
 	streamListenersMu sync.Mutex
 	streamListeners   map[string][]chan struct{}
 
-	msgDedupMu     sync.Mutex
-	msgDedup       map[string]time.Time
-	cascadeDedupMu sync.Mutex
-	cascadeDedup   map[string]cascadeDedupEntry
+	msgDedupMu            sync.Mutex
+	msgDedup              map[string]time.Time
+	supersededClientMsgMu sync.Mutex
+	supersededClientMsgs  map[string]time.Time
+	cascadeDedupMu        sync.Mutex
+	cascadeDedup          map[string]cascadeDedupEntry
 
 	cursorMu                  sync.RWMutex
 	mobileCascadeID           string

@@ -13,6 +13,11 @@ extension ChatViewModel {
         isSending = true
         defer { isSending = false }
         
+        let targetCascadeId = self.cascadeId
+        // Cancel any still-uploading/retrying WHEN_IDLE task for this item immediately so a slow
+        // image upload cannot finish after Send Now and leave a duplicate queued copy upstream.
+        cancelInFlightQueueUpload(clientMessageId: item.clientMessageId)
+        
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         
         // Save original states for rollback on failure
@@ -32,7 +37,7 @@ extension ChatViewModel {
         self.knownServerMessageIds = Set(confirmedMessages.map(\.id))
         self.preSendMaxStepIndex = confirmedMessages.compactMap { self.extractStepIndex(from: $0) }.max() ?? -1
         self.lastLocalSendAt = Date()
-        apiClient.invalidateMessagesETagCache(for: cascadeId)
+        apiClient.invalidateMessagesETagCache(for: targetCascadeId)
         
         let imgDataList = (item.media ?? []).compactMap { raw -> Data? in
             let cleaned: String
@@ -61,7 +66,7 @@ extension ChatViewModel {
         // Persist to local cache immediately
         let toCache = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }
         cacheManager.saveSession(CachedChatSession(
-            cascadeId: cascadeId,
+            cascadeId: targetCascadeId,
             status: "CASCADE_RUN_STATUS_RUNNING",
             duration: self.duration,
             stepCount: self.stepCount,
@@ -84,37 +89,58 @@ extension ChatViewModel {
             startPollingFallback()
         }
         
-        // Dispatch with deliveryStrategy = 1 (NEXT_INVOCATION)
+        // Dispatch with deliveryStrategy = 1 (NEXT_INVOCATION) + supersede headers so the gateway
+        // atomically drops late WHEN_IDLE uploads and deletes any already-queued upstream copy.
+        let knownServerMsgId = item.id.hasPrefix("queue-") ? nil : item.id
         do {
             // 队列里显示的是 "/cmd1 /cmd2 内容"：还原成「多命令 + 文本」再发，否则会变成普通文字
             let split = SlashCommandFilter.splitLeadingCommands(item.text, commands: slashCommands)
             try await apiClient.sendMessage(
-                cascadeId: cascadeId,
+                cascadeId: targetCascadeId,
                 text: split.rest,
                 model: activeModel,
                 images: imgDataList.isEmpty ? nil : imgDataList,
                 deliveryStrategy: 1,
                 cascadeConfigRaw: cascadeConfigRaw,
                 clientMessageId: clientMessageId,
+                supersedesClientMessageId: item.clientMessageId,
+                supersedesMessageId: knownServerMsgId,
                 slashCommands: split.commands.isEmpty ? nil : split.commands.map(\.name),
                 baseURL: url
             )
             
-            // On successful dispatch: remove from upstream queue if it had a real server message ID
+            // Backward-compatibility cleanup for older gateways that do not yet process
+            // X-Supersedes-* headers (harmless no-op on updated gateways).
             Task { [weak self] in
                 guard let self else { return }
-                var targetMsgId: String? = item.id.hasPrefix("queue-") ? nil : item.id
+                var targetMsgId: String? = knownServerMsgId
                 if targetMsgId == nil {
-                    try? await Task.sleep(nanoseconds: 350_000_000)
-                    if let currentMsgs = try? await self.apiClient.fetchMessages(cascadeId: self.cascadeId, limit: 15, offset: nil, baseURL: url) {
-                        let trimmedTarget = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if let match = Self.findServerQueueItem(in: currentMsgs.queuedMessages, for: item, trimmedText: trimmedTarget) {
+                    let probeDelays: [UInt64] = [350_000_000, 1_000_000_000]
+                    for delayNs in probeDelays {
+                        try? await Task.sleep(nanoseconds: delayNs)
+                        if let currentMsgs = try? await self.apiClient.fetchMessages(cascadeId: targetCascadeId, limit: 15, offset: nil, baseURL: url),
+                           let match = Self.findServerQueueItem(in: currentMsgs.queuedMessages, for: item, trimmedText: trimmedText) {
                             targetMsgId = match.id
+                            break
                         }
                     }
                 }
                 if let msgId = targetMsgId, !msgId.hasPrefix("queue-") {
-                    _ = try? await self.apiClient.deleteAgentMessage(messageId: msgId, cascadeId: self.cascadeId, baseURL: url)
+                    for attempt in 0..<2 {
+                        do {
+                            try await self.apiClient.deleteAgentMessage(
+                                messageId: msgId,
+                                cascadeId: targetCascadeId,
+                                supersedesClientMessageId: item.clientMessageId,
+                                baseURL: url
+                            )
+                            break
+                        } catch {
+                            if attempt == 0 {
+                                try? await Task.sleep(nanoseconds: 500_000_000)
+                            }
+                        }
+                    }
                 }
             }
             
@@ -123,6 +149,9 @@ extension ChatViewModel {
             await self.loadMessages(isBackgroundPoll: true)
         } catch {
             print("❌ sendQueuedMessageNow error: \(error)")
+            if let cid = item.clientMessageId, !cid.isEmpty {
+                self.cancelledQueueClientIds.remove(cid)
+            }
             self.lastLocalSendAt = .distantPast
             self.deletedQueueItemTombstones.removeAll(where: { $0.id == item.id || $0.text == trimmedText })
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
@@ -141,7 +170,9 @@ extension ChatViewModel {
     public func editQueuedMessage(item: QueuedMessageItem) {
         guard !inFlightDeletingQueueIds.contains(item.id) else { return }
         inFlightDeletingQueueIds.insert(item.id)
+        cancelInFlightQueueUpload(clientMessageId: item.clientMessageId)
         
+        let targetCascadeId = self.cascadeId
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         let trimmedText = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
         self.deletedQueueItemTombstones.append(QueuedMessageTombstone(id: item.id, text: trimmedText, deletedAt: Date()))
@@ -154,7 +185,7 @@ extension ChatViewModel {
         // Persist to local cache immediately
         let toCache = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }
         cacheManager.saveSession(CachedChatSession(
-            cascadeId: cascadeId,
+            cascadeId: targetCascadeId,
             status: isRunning ? "CASCADE_RUN_STATUS_RUNNING" : "CASCADE_RUN_STATUS_DONE",
             duration: self.duration,
             stepCount: self.stepCount,
@@ -171,26 +202,47 @@ extension ChatViewModel {
             runningTasks: self.runningTasks
         ))
         
-        if let url = settings.serverURL, !cascadeId.isEmpty {
+        if let url = settings.serverURL, !targetCascadeId.isEmpty {
             Task { @MainActor [weak self] in
                 defer {
                     self?.inFlightDeletingQueueIds.remove(item.id)
                 }
                 guard let self else { return }
-                var targetMsgId: String? = item.id.hasPrefix("queue-") ? nil : item.id
-                if targetMsgId == nil {
-                    try? await Task.sleep(nanoseconds: 350_000_000)
-                    if let currentMsgs = try? await self.apiClient.fetchMessages(cascadeId: self.cascadeId, limit: 15, offset: nil, baseURL: url) {
-                        if let match = Self.findServerQueueItem(in: currentMsgs.queuedMessages, for: item, trimmedText: trimmedText) {
-                            targetMsgId = match.id
-                            self.deletedQueueItemTombstones.append(QueuedMessageTombstone(id: match.id, text: trimmedText, deletedAt: Date()))
-                            self.inFlightDeletingQueueIds.insert(match.id)
-                        }
+                let knownMsgId: String? = item.id.hasPrefix("queue-") ? nil : item.id
+                if let msgId = knownMsgId {
+                    _ = try? await self.apiClient.deleteAgentMessage(
+                        messageId: msgId,
+                        cascadeId: targetCascadeId,
+                        supersedesClientMessageId: item.clientMessageId,
+                        baseURL: url
+                    )
+                    return
+                }
+                // Notify updated gateway immediately to suppress/resolve by clientMessageId.
+                if let cid = item.clientMessageId, !cid.isEmpty {
+                    if (try? await self.apiClient.deleteAgentMessage(
+                        messageId: "",
+                        cascadeId: targetCascadeId,
+                        supersedesClientMessageId: cid,
+                        baseURL: url
+                    )) != nil {
+                        return
                     }
                 }
-                if let msgId = targetMsgId, !msgId.hasPrefix("queue-") {
-                    _ = try? await self.apiClient.deleteAgentMessage(messageId: msgId, cascadeId: self.cascadeId, baseURL: url)
-                    self.inFlightDeletingQueueIds.remove(msgId)
+                // Legacy gateway fallback: poll fetchMessages for server id.
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                if let currentMsgs = try? await self.apiClient.fetchMessages(cascadeId: targetCascadeId, limit: 15, offset: nil, baseURL: url),
+                   let match = Self.findServerQueueItem(in: currentMsgs.queuedMessages, for: item, trimmedText: trimmedText),
+                   !match.id.hasPrefix("queue-") {
+                    self.deletedQueueItemTombstones.append(QueuedMessageTombstone(id: match.id, text: trimmedText, deletedAt: Date()))
+                    self.inFlightDeletingQueueIds.insert(match.id)
+                    _ = try? await self.apiClient.deleteAgentMessage(
+                        messageId: match.id,
+                        cascadeId: targetCascadeId,
+                        supersedesClientMessageId: item.clientMessageId,
+                        baseURL: url
+                    )
+                    self.inFlightDeletingQueueIds.remove(match.id)
                 }
             }
         } else {
@@ -222,7 +274,9 @@ extension ChatViewModel {
     public func deleteQueuedMessage(item: QueuedMessageItem) {
         guard !inFlightDeletingQueueIds.contains(item.id) else { return }
         inFlightDeletingQueueIds.insert(item.id)
+        cancelInFlightQueueUpload(clientMessageId: item.clientMessageId)
         
+        let targetCascadeId = self.cascadeId
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         let trimmedText = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
         self.deletedQueueItemTombstones.append(QueuedMessageTombstone(id: item.id, text: trimmedText, deletedAt: Date()))
@@ -235,7 +289,7 @@ extension ChatViewModel {
         // Persist to local cache immediately
         let toCache = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }
         cacheManager.saveSession(CachedChatSession(
-            cascadeId: cascadeId,
+            cascadeId: targetCascadeId,
             status: isRunning ? "CASCADE_RUN_STATUS_RUNNING" : "CASCADE_RUN_STATUS_DONE",
             duration: self.duration,
             stepCount: self.stepCount,
@@ -252,26 +306,45 @@ extension ChatViewModel {
             runningTasks: self.runningTasks
         ))
         
-        if let url = settings.serverURL, !cascadeId.isEmpty {
+        if let url = settings.serverURL, !targetCascadeId.isEmpty {
             Task { @MainActor [weak self] in
                 defer {
                     self?.inFlightDeletingQueueIds.remove(item.id)
                 }
                 guard let self else { return }
-                var targetMsgId: String? = item.id.hasPrefix("queue-") ? nil : item.id
-                if targetMsgId == nil {
-                    try? await Task.sleep(nanoseconds: 350_000_000)
-                    if let currentMsgs = try? await self.apiClient.fetchMessages(cascadeId: self.cascadeId, limit: 15, offset: nil, baseURL: url) {
-                        if let match = Self.findServerQueueItem(in: currentMsgs.queuedMessages, for: item, trimmedText: trimmedText) {
-                            targetMsgId = match.id
-                            self.deletedQueueItemTombstones.append(QueuedMessageTombstone(id: match.id, text: trimmedText, deletedAt: Date()))
-                            self.inFlightDeletingQueueIds.insert(match.id)
-                        }
+                let knownMsgId: String? = item.id.hasPrefix("queue-") ? nil : item.id
+                if let msgId = knownMsgId {
+                    _ = try? await self.apiClient.deleteAgentMessage(
+                        messageId: msgId,
+                        cascadeId: targetCascadeId,
+                        supersedesClientMessageId: item.clientMessageId,
+                        baseURL: url
+                    )
+                    return
+                }
+                if let cid = item.clientMessageId, !cid.isEmpty {
+                    if (try? await self.apiClient.deleteAgentMessage(
+                        messageId: "",
+                        cascadeId: targetCascadeId,
+                        supersedesClientMessageId: cid,
+                        baseURL: url
+                    )) != nil {
+                        return
                     }
                 }
-                if let msgId = targetMsgId, !msgId.hasPrefix("queue-") {
-                    _ = try? await self.apiClient.deleteAgentMessage(messageId: msgId, cascadeId: self.cascadeId, baseURL: url)
-                    self.inFlightDeletingQueueIds.remove(msgId)
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                if let currentMsgs = try? await self.apiClient.fetchMessages(cascadeId: targetCascadeId, limit: 15, offset: nil, baseURL: url),
+                   let match = Self.findServerQueueItem(in: currentMsgs.queuedMessages, for: item, trimmedText: trimmedText),
+                   !match.id.hasPrefix("queue-") {
+                    self.deletedQueueItemTombstones.append(QueuedMessageTombstone(id: match.id, text: trimmedText, deletedAt: Date()))
+                    self.inFlightDeletingQueueIds.insert(match.id)
+                    _ = try? await self.apiClient.deleteAgentMessage(
+                        messageId: match.id,
+                        cascadeId: targetCascadeId,
+                        supersedesClientMessageId: item.clientMessageId,
+                        baseURL: url
+                    )
+                    self.inFlightDeletingQueueIds.remove(match.id)
                 }
             }
         } else {

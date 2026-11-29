@@ -202,7 +202,10 @@ async function sendMessage(options = null) {
     const targetCascadeId = activeCascadeId;
     const queueClientMsgId = "web-q-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
     const qLabel = displayText || (attachmentsToSend.length ? `[${attachmentsToSend.length} 个附件]` : (imagesToSend.length ? `[${imagesToSend.length} 张图片]` : ""));
-    const queuedLocalId = LocalQueueManager.enqueue(qLabel, queueClientMsgId);
+    const qMedia = imagesToSend.length > 0 ? imagesToSend.map(img => img.base64Data).filter(Boolean) : null;
+    const queuedLocalId = LocalQueueManager.enqueue(qLabel, queueClientMsgId, qMedia);
+    const abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    LocalQueueManager.registerInFlight(queueClientMsgId, abortCtrl);
     updateChatControls(true, null, false);
     try {
       const payload = {
@@ -225,14 +228,27 @@ async function sendMessage(options = null) {
         return m.includes("超时") || m.includes("timeout") || m.includes("timed out") || m.includes("送达服务器");
       };
       const sendHeaders = { "X-Client-Message-Id": queueClientMsgId };
+      const rpcOpts = abortCtrl ? { signal: abortCtrl.signal } : {};
+      if (LocalQueueManager.isCancelled(queueClientMsgId)) {
+        return;
+      }
       try {
-        await rpc("SendUserCascadeMessage", payload, sendHeaders);
+        await rpc("SendUserCascadeMessage", payload, sendHeaders, rpcOpts);
       } catch (firstErr) {
+        if (LocalQueueManager.isCancelled(queueClientMsgId) || firstErr?.name === "AbortError") {
+          return;
+        }
         if (isTimeoutErr(firstErr)) throw firstErr;
         await new Promise(resolve => setTimeout(resolve, 800));
-        await rpc("SendUserCascadeMessage", payload, sendHeaders);
+        if (LocalQueueManager.isCancelled(queueClientMsgId)) {
+          return;
+        }
+        await rpc("SendUserCascadeMessage", payload, sendHeaders, rpcOpts);
       }
     } catch (err) {
+      if (LocalQueueManager.isCancelled(queueClientMsgId) || err?.name === "AbortError") {
+        return;
+      }
       console.warn("[Queue] SendUserCascadeMessage with WHEN_IDLE failed:", err);
       const msg = String(err?.message || err || "").toLowerCase();
       const timedOut = msg.includes("超时") || msg.includes("timeout") || msg.includes("timed out") || msg.includes("送达服务器");
@@ -265,6 +281,7 @@ async function sendMessage(options = null) {
         }
       }
     } finally {
+      LocalQueueManager.clearInFlight(queueClientMsgId);
       isSendingMessage = false;
     }
     return;

@@ -314,8 +314,23 @@ class ChatViewModel(
     internal val pendingOptimisticQueueItems = mutableListOf<PendingOptimisticQueueItem>()
     internal val deletedQueueTombstones = mutableListOf<QueuedMessageTombstone>()
     internal val inFlightDeletingQueueIds = mutableSetOf<String>()
+    internal val inFlightSendingQueueIds = mutableSetOf<String>()
+    internal val inFlightQueueUploadJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    internal val cancelledQueueClientIds: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     internal val stoppedTaskKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     internal val fileUploadJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+
+    internal fun cancelInFlightQueueUpload(clientMessageId: String?) {
+        val cid = clientMessageId?.trim().orEmpty()
+        if (cid.isEmpty()) return
+        synchronized(cancelledQueueClientIds) {
+            if (cancelledQueueClientIds.size > 128) {
+                cancelledQueueClientIds.clear()
+            }
+            cancelledQueueClientIds.add(cid)
+        }
+        inFlightQueueUploadJobs.remove(cid)?.cancel()
+    }
 
     fun onInputTextChanged(text: String) {
         _inputText.value = text

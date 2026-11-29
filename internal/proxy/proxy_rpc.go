@@ -104,7 +104,7 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasSuffix(reqPath, "/DeleteAgentMessage") && r.Method == http.MethodPost {
-		p.handleDeleteAgentMessage(w, r, rp, reqPath)
+		p.handleDeleteAgentMessage(w, r, rp, reqPath, port, token)
 		return
 	}
 	if strings.HasSuffix(reqPath, "/ReadProjects") && r.Method == http.MethodPost {

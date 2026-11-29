@@ -585,7 +585,7 @@ function formatUpstreamUnavailableError(resp, errBody) {
   return typeof t === "function" ? t(key) : key;
 }
 
-async function rpc(method, body = {}, extraHeaders = {}) {
+async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
   const headers = {
     "Content-Type": "application/json",
     "Connect-Protocol-Version": "1",
@@ -594,11 +594,15 @@ async function rpc(method, body = {}, extraHeaders = {}) {
   if (activeModel) {
     headers["X-Antigravity-Model"] = activeModel;
   }
-  const resp = await fetch(`/api/exa.language_server_pb.LanguageServerService/${method}`, {
+  const fetchOpts = {
     method: "POST",
     headers: headers,
     body: JSON.stringify(body)
-  });
+  };
+  if (options && options.signal) {
+    fetchOpts.signal = options.signal;
+  }
+  const resp = await fetch(`/api/exa.language_server_pb.LanguageServerService/${method}`, fetchOpts);
 
   if (!resp.ok) {
     let errMsg = resp.statusText;

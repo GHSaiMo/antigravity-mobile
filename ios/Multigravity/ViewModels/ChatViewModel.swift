@@ -632,7 +632,21 @@ public final class ChatViewModel {
     }
     var deletedQueueItemTombstones: [QueuedMessageTombstone] = []
     var inFlightDeletingQueueIds: Set<String> = []
+    @ObservationIgnored var inFlightQueueUploadTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var cancelledQueueClientIds: Set<String> = []
     var knownServerMessageIds: Set<String> = []
+
+    @MainActor
+    func cancelInFlightQueueUpload(clientMessageId: String?) {
+        guard let cid = clientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !cid.isEmpty else { return }
+        if cancelledQueueClientIds.count > 128 {
+            cancelledQueueClientIds.removeAll(keepingCapacity: true)
+        }
+        cancelledQueueClientIds.insert(cid)
+        if let task = inFlightQueueUploadTasks.removeValue(forKey: cid) {
+            task.cancel()
+        }
+    }
     var pollTask: Task<Void, Never>?
     var hasUserManuallySelectedModel: Bool = false
     var hasResolvedSessionModel: Bool = false

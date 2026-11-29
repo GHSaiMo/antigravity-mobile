@@ -974,21 +974,23 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 	}
 
 	type userTurnInfo struct {
-		ID        string
-		Text      string
-		NormText  string
-		HasMedia  bool
-		CreatedAt time.Time
+		ID              string
+		Text            string
+		NormText        string
+		ClientMessageID string
+		HasMedia        bool
+		CreatedAt       time.Time
 	}
 
 	var userTurns []userTurnInfo
 	for _, msg := range allMessages {
 		if msg.Type == "user" {
 			userTurns = append(userTurns, userTurnInfo{
-				ID:       msg.ID,
-				Text:     msg.Text,
-				NormText: normalizeTextForComparison(msg.Text),
-				HasMedia: len(msg.Media) > 0 || len(msg.ImageURLs) > 0,
+				ID:              msg.ID,
+				Text:            msg.Text,
+				NormText:        normalizeTextForComparison(msg.Text),
+				ClientMessageID: strings.TrimSpace(msg.ClientMessageID),
+				HasMedia:        len(msg.Media) > 0 || len(msg.ImageURLs) > 0,
 			})
 		}
 	}
@@ -998,12 +1000,14 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 			if s.Type == "CORTEX_STEP_TYPE_USER_INPUT" {
 				text := ""
 				hasMedia := false
+				clientMsgID := ""
 				if s.UserInput != nil {
 					text = s.UserInput.UserResponse
 					if text == "" && len(s.UserInput.Items) > 0 {
 						text = s.UserInput.Items[0].Text
 					}
 					hasMedia = len(s.UserInput.Media) > 0 || len(s.UserInput.Images) > 0
+					clientMsgID = strings.TrimSpace(s.UserInput.ResolvedClientMessageID())
 				}
 				stepID := fmt.Sprintf("step-%d", idx)
 				var t time.Time
@@ -1018,6 +1022,9 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 							userTurns[i].Text = text
 							userTurns[i].NormText = normalizeTextForComparison(text)
 						}
+						if userTurns[i].ClientMessageID == "" && clientMsgID != "" {
+							userTurns[i].ClientMessageID = clientMsgID
+						}
 						if hasMedia {
 							userTurns[i].HasMedia = true
 						}
@@ -1027,11 +1034,12 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 				}
 				if !found && (strings.TrimSpace(text) != "" || hasMedia) {
 					userTurns = append(userTurns, userTurnInfo{
-						ID:        stepID,
-						Text:      text,
-						NormText:  normalizeTextForComparison(text),
-						HasMedia:  hasMedia,
-						CreatedAt: t,
+						ID:              stepID,
+						Text:            text,
+						NormText:        normalizeTextForComparison(text),
+						ClientMessageID: clientMsgID,
+						HasMedia:        hasMedia,
+						CreatedAt:       t,
 					})
 				}
 			}
@@ -1041,6 +1049,7 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 	filtered := make([]QueuedMessageItem, 0, len(queued))
 	for _, qm := range queued {
 		normQm := normalizeTextForComparison(qm.Text)
+		qmCID := strings.TrimSpace(qm.ClientMessageID)
 		qmHasMedia := len(qm.Media) > 0 || len(qm.ImageURLs) > 0
 		var qmTime time.Time
 		if qm.CreatedAt != "" {
@@ -1053,6 +1062,18 @@ func (p *Proxy) FilterQueuedMessagesAgainstTrajectory(cascadeID string, queued [
 		// Iterate backwards from the latest user turn
 		for i := len(userTurns) - 1; i >= 0; i-- {
 			u := userTurns[i]
+
+			if qmCID != "" && u.ClientMessageID != "" {
+				if qmCID == u.ClientMessageID {
+					isEntered = true
+					matchedID = u.ID
+					break
+				}
+				// Both messages carry distinct client IDs (e.g. a Send-Now immediate message vs
+				// an un-deleted WHEN_IDLE queued copy, or two separate identical follow-ups):
+				// never hide the live queued item by text matching against a different message.
+				continue
+			}
 
 			// If both timestamps are available, ensure user step was not created significantly before qm
 			if !qmTime.IsZero() && !u.CreatedAt.IsZero() && u.CreatedAt.Before(qmTime.Add(-2*time.Second)) {

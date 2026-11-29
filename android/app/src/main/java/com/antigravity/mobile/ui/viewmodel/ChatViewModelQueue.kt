@@ -42,7 +42,8 @@ internal fun ChatViewModel.isQueuedItemInMessages(
     clientMessageId: String? = null,
     userMessages: List<GatewayMessageItem>
 ): Boolean {
-    if (!clientMessageId.isNullOrEmpty() && userMessages.any { it.clientMessageId == clientMessageId }) {
+    val cleanClientId = clientMessageId?.trim().orEmpty()
+    if (cleanClientId.isNotEmpty() && userMessages.any { it.clientMessageId == cleanClientId }) {
         return true
     }
     val normText = normalizeForComparison(text)
@@ -51,6 +52,12 @@ internal fun ChatViewModel.isQueuedItemInMessages(
     for (uMsg in userMessages.reversed()) {
         if (enqueuedAfterMessageId != null && uMsg.id == enqueuedAfterMessageId) {
             break
+        }
+        val uClientId = uMsg.clientMessageId?.trim().orEmpty()
+        if (cleanClientId.isNotEmpty() && uClientId.isNotEmpty() && cleanClientId != uClientId) {
+            // Provably distinct messages: never hide a live queued item just because a
+            // different immediate/previous turn had identical text.
+            continue
         }
         val normMsg = normalizeForComparison(uMsg.effectiveText)
         val msgHasAttachments = uMsg.imageDataList.isNotEmpty() || !uMsg.media.isNullOrEmpty() || !uMsg.imageUrls.isNullOrEmpty()
@@ -86,6 +93,24 @@ internal fun ChatViewModel.syncQueuedMessages(
     val msgSource = currentMessages ?: _uiState.value.messages
     val userMessages = msgSource.filter { it.isUser }
 
+    // Snapshot optimistic media by clientMessageId before clearing confirmed optimistic items so
+    // server-confirmed queue rows preserve local image data when upstream omits inline media.
+    val optimisticMediaByClientId = mutableMapOf<String, List<String>>()
+    for (opt in pendingOptimisticQueueItems) {
+        val cid = opt.clientMessageId
+        val m = opt.media
+        if (!cid.isNullOrEmpty() && !m.isNullOrEmpty()) {
+            optimisticMediaByClientId[cid] = m
+        }
+    }
+    for (existing in _uiState.value.queuedMessages) {
+        val cid = existing.clientMessageId
+        val m = existing.media
+        if (!cid.isNullOrEmpty() && !m.isNullOrEmpty() && !optimisticMediaByClientId.containsKey(cid)) {
+            optimisticMediaByClientId[cid] = m
+        }
+    }
+
     // 4. Clear optimistic items if server has incorporated them OR if entered chat OR if tombstoned
     pendingOptimisticQueueItems.removeAll { opt ->
         val trimmed = opt.text.trim()
@@ -115,7 +140,13 @@ internal fun ChatViewModel.syncQueuedMessages(
 
     // 5. Compute base queue from server if provided, otherwise filter existing queue
     val baseQueue: List<QueuedMessageItem> = if (serverQueue != null) {
-        serverQueue.filter { sItem ->
+        serverQueue.mapNotNull { rawItem ->
+            val sItem = if (rawItem.media.isNullOrEmpty() && !rawItem.clientMessageId.isNullOrEmpty()) {
+                val preserved = optimisticMediaByClientId[rawItem.clientMessageId]
+                if (!preserved.isNullOrEmpty()) rawItem.copy(media = preserved) else rawItem
+            } else {
+                rawItem
+            }
             val trimmed = sItem.text.trim()
             val normItem = normalizeForComparison(sItem.text)
             val inChat = isQueuedItemInMessages(
@@ -130,7 +161,7 @@ internal fun ChatViewModel.syncQueuedMessages(
             if (inChat) {
                 deletedQueueTombstones.add(QueuedMessageTombstone(id = sItem.id, text = trimmed, deletedAt = now))
             }
-            isUserQueuedItem(sItem) && !inChat && !isTombstoned
+            if (isUserQueuedItem(sItem) && !inChat && !isTombstoned) sItem else null
         }
     } else {
         _uiState.value.queuedMessages.filter { qm ->
@@ -191,9 +222,13 @@ internal fun ChatViewModel.syncQueuedMessages(
 }
 
 internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
+    if (!inFlightSendingQueueIds.add(item.id)) return
+    cancelInFlightQueueUpload(item.clientMessageId)
+
     val cascadeId = _uiState.value.cascadeId
     val trimmedText = item.text.trim()
     val now = System.currentTimeMillis()
+    val knownServerMsgId = item.id.takeUnless { it.startsWith("queue-") }
 
     deletedQueueTombstones.add(QueuedMessageTombstone(id = item.id, text = trimmedText, deletedAt = now))
     pendingOptimisticQueueItems.removeAll { it.id == item.id || (trimmedText.isNotEmpty() && normalizeForComparison(it.text) == normalizeForComparison(trimmedText)) }
@@ -204,22 +239,43 @@ internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
     val attachments = item.media?.mapNotNull { decodeBase64ToAttachment(it) } ?: emptyList()
     // 队列里显示的是 "/cmd1 /cmd2 内容"：还原成「多命令 + 文本」再发，否则会变成普通文字
     val (slashes, rest) = SlashCommandFilter.splitLeadingCommands(item.text, _uiState.value.slashCommands)
-    sendMessage(rest, attachments, forceImmediate = true, slashCommands = slashes.map { it.name }, slashOptions = slashes)
+    sendMessage(
+        rest,
+        attachments,
+        forceImmediate = true,
+        slashCommands = slashes.map { it.name },
+        slashOptions = slashes,
+        supersedesClientMessageId = item.clientMessageId,
+        supersedesMessageId = knownServerMsgId
+    )
 
+    // Backward-compatibility cleanup for older gateways that do not yet process
+    // X-Supersedes-* headers (harmless no-op on updated gateways).
     viewModelScope.launch {
-        var targetMsgId: String? = if (item.id.startsWith("queue-")) null else item.id
-        if (targetMsgId == null) {
-            delay(350)
-            apiClient.fetchMessages(cascadeId, limit = 15).onSuccess { res ->
-                val match = findServerQueueItem(res.queuedMessages, item, trimmedText)
-                if (match != null) {
-                    targetMsgId = match.id
+        try {
+            var targetMsgId: String? = knownServerMsgId
+            if (targetMsgId == null) {
+                for (waitMs in longArrayOf(350L, 1000L)) {
+                    delay(waitMs)
+                    apiClient.fetchMessages(cascadeId, limit = 15).onSuccess { res ->
+                        val match = findServerQueueItem(res.queuedMessages, item, trimmedText)
+                        if (match != null) {
+                            targetMsgId = match.id
+                        }
+                    }
+                    if (!targetMsgId.isNullOrBlank()) break
                 }
             }
-        }
-        val msgId = targetMsgId
-        if (!msgId.isNullOrBlank() && !msgId.startsWith("queue-")) {
-            apiClient.deleteAgentMessage(cascadeId, msgId)
+            val msgId = targetMsgId
+            if (!msgId.isNullOrBlank() && !msgId.startsWith("queue-")) {
+                for (attempt in 0..1) {
+                    val res = apiClient.deleteAgentMessage(cascadeId, msgId, supersedesClientMessageId = item.clientMessageId)
+                    if (res.isSuccess) break
+                    if (attempt == 0) delay(500L)
+                }
+            }
+        } finally {
+            inFlightSendingQueueIds.remove(item.id)
         }
     }
 }
@@ -227,6 +283,7 @@ internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
 internal fun ChatViewModel.editQueuedMessage(item: QueuedMessageItem) {
     if (inFlightDeletingQueueIds.contains(item.id)) return
     inFlightDeletingQueueIds.add(item.id)
+    cancelInFlightQueueUpload(item.clientMessageId)
 
     val cascadeId = _uiState.value.cascadeId
     val trimmedText = item.text.trim()
@@ -255,21 +312,29 @@ internal fun ChatViewModel.editQueuedMessage(item: QueuedMessageItem) {
     if (cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")) {
         viewModelScope.launch {
             try {
-                var targetMsgId: String? = if (item.id.startsWith("queue-")) null else item.id
-                if (targetMsgId == null) {
-                    delay(350)
-                    apiClient.fetchMessages(cascadeId, limit = 15).onSuccess { res ->
-                        val match = findServerQueueItem(res.queuedMessages, item, trimmedText)
-                        if (match != null) {
-                            targetMsgId = match.id
-                            deletedQueueTombstones.add(QueuedMessageTombstone(id = match.id, text = trimmedText, deletedAt = System.currentTimeMillis()))
-                            inFlightDeletingQueueIds.add(match.id)
-                        }
+                val knownMsgId = item.id.takeUnless { it.startsWith("queue-") }
+                if (!knownMsgId.isNullOrBlank()) {
+                    apiClient.deleteAgentMessage(cascadeId, knownMsgId, supersedesClientMessageId = item.clientMessageId)
+                    return@launch
+                }
+                val cid = item.clientMessageId
+                if (!cid.isNullOrBlank()) {
+                    val res = apiClient.deleteAgentMessage(cascadeId, "", supersedesClientMessageId = cid)
+                    if (res.isSuccess) return@launch
+                }
+                delay(350)
+                var targetMsgId: String? = null
+                apiClient.fetchMessages(cascadeId, limit = 15).onSuccess { res ->
+                    val match = findServerQueueItem(res.queuedMessages, item, trimmedText)
+                    if (match != null) {
+                        targetMsgId = match.id
+                        deletedQueueTombstones.add(QueuedMessageTombstone(id = match.id, text = trimmedText, deletedAt = System.currentTimeMillis()))
+                        inFlightDeletingQueueIds.add(match.id)
                     }
                 }
                 val msgId = targetMsgId
                 if (!msgId.isNullOrBlank() && !msgId.startsWith("queue-")) {
-                    apiClient.deleteAgentMessage(cascadeId, msgId)
+                    apiClient.deleteAgentMessage(cascadeId, msgId, supersedesClientMessageId = item.clientMessageId)
                     inFlightDeletingQueueIds.remove(msgId)
                 }
             } finally {
@@ -284,6 +349,7 @@ internal fun ChatViewModel.editQueuedMessage(item: QueuedMessageItem) {
 internal fun ChatViewModel.deleteQueuedMessage(item: QueuedMessageItem) {
     if (inFlightDeletingQueueIds.contains(item.id)) return
     inFlightDeletingQueueIds.add(item.id)
+    cancelInFlightQueueUpload(item.clientMessageId)
 
     val cascadeId = _uiState.value.cascadeId
     val trimmedText = item.text.trim()
@@ -300,21 +366,29 @@ internal fun ChatViewModel.deleteQueuedMessage(item: QueuedMessageItem) {
     if (cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")) {
         viewModelScope.launch {
             try {
-                var targetMsgId: String? = if (item.id.startsWith("queue-")) null else item.id
-                if (targetMsgId == null) {
-                    delay(350)
-                    apiClient.fetchMessages(cascadeId, limit = 15).onSuccess { res ->
-                        val match = findServerQueueItem(res.queuedMessages, item, trimmedText)
-                        if (match != null) {
-                            targetMsgId = match.id
-                            deletedQueueTombstones.add(QueuedMessageTombstone(id = match.id, text = trimmedText, deletedAt = System.currentTimeMillis()))
-                            inFlightDeletingQueueIds.add(match.id)
-                        }
+                val knownMsgId = item.id.takeUnless { it.startsWith("queue-") }
+                if (!knownMsgId.isNullOrBlank()) {
+                    apiClient.deleteAgentMessage(cascadeId, knownMsgId, supersedesClientMessageId = item.clientMessageId)
+                    return@launch
+                }
+                val cid = item.clientMessageId
+                if (!cid.isNullOrBlank()) {
+                    val res = apiClient.deleteAgentMessage(cascadeId, "", supersedesClientMessageId = cid)
+                    if (res.isSuccess) return@launch
+                }
+                delay(350)
+                var targetMsgId: String? = null
+                apiClient.fetchMessages(cascadeId, limit = 15).onSuccess { res ->
+                    val match = findServerQueueItem(res.queuedMessages, item, trimmedText)
+                    if (match != null) {
+                        targetMsgId = match.id
+                        deletedQueueTombstones.add(QueuedMessageTombstone(id = match.id, text = trimmedText, deletedAt = System.currentTimeMillis()))
+                        inFlightDeletingQueueIds.add(match.id)
                     }
                 }
                 val msgId = targetMsgId
                 if (!msgId.isNullOrBlank() && !msgId.startsWith("queue-")) {
-                    apiClient.deleteAgentMessage(cascadeId, msgId)
+                    apiClient.deleteAgentMessage(cascadeId, msgId, supersedesClientMessageId = item.clientMessageId)
                     inFlightDeletingQueueIds.remove(msgId)
                 }
             } finally {

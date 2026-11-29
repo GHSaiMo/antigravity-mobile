@@ -3988,12 +3988,67 @@ const LocalQueueManager = {
       .replace(/[\s\u200B\uFEFF\u3000]/g, '');
   },
 
+  registerInFlight(clientMessageId, abortController) {
+    if (!clientMessageId) return;
+    this._inFlightUploads = this._inFlightUploads || new Map();
+    this._inFlightUploads.set(clientMessageId, abortController || null);
+  },
+
+  clearInFlight(clientMessageId) {
+    if (!clientMessageId || !this._inFlightUploads) return;
+    this._inFlightUploads.delete(clientMessageId);
+  },
+
+  cancelInFlight(clientMessageId) {
+    if (!clientMessageId) return;
+    this._cancelledClientIds = this._cancelledClientIds || new Set();
+    if (this._cancelledClientIds.size > 128) this._cancelledClientIds.clear();
+    this._cancelledClientIds.add(clientMessageId);
+    if (this._inFlightUploads && this._inFlightUploads.has(clientMessageId)) {
+      const ctrl = this._inFlightUploads.get(clientMessageId);
+      this._inFlightUploads.delete(clientMessageId);
+      try { ctrl?.abort(); } catch (_) {}
+    }
+  },
+
+  isCancelled(clientMessageId) {
+    return Boolean(clientMessageId && this._cancelledClientIds && this._cancelledClientIds.has(clientMessageId));
+  },
+
+  async _fetchServerQueuedMessages(cascadeId) {
+    if (!cascadeId) return [];
+    const resp = await fetch(`/gateway/cascade/messages?cascade_id=${encodeURIComponent(cascadeId)}&limit=15`);
+    if (!resp.ok) return [];
+    const info = await resp.json();
+    return Array.isArray(info?.queuedMessages) ? info.queuedMessages : [];
+  },
+
+  _findServerQueueItem(serverQueue, item) {
+    if (!Array.isArray(serverQueue) || serverQueue.length === 0 || !item) return null;
+    const cid = (item.clientMessageId || '').trim();
+    if (cid) {
+      const byCid = serverQueue.find(s => (s.clientMessageId || '').trim() === cid);
+      if (byCid) return byCid;
+      if (serverQueue.some(s => (s.clientMessageId || '').trim() !== '')) return null;
+    }
+    const targetText = (item.text || '').trim();
+    return serverQueue.find(s => (s.text || '').trim() === targetText) || null;
+  },
+
   isQueuedItemInMessages(item, userItems) {
+    const cleanCid = (item.clientMessageId || '').trim();
+    if (cleanCid && userItems.some(u => (u.clientMessageId || '').trim() === cleanCid)) {
+      return true;
+    }
     const normText = this.normalizeForComparison(item.text);
     const hasAttachments = (item.media && item.media.length > 0) || (item.imageUrls && item.imageUrls.length > 0);
     
     for (let i = userItems.length - 1; i >= 0; i--) {
       const u = userItems[i];
+      const uCid = (u.clientMessageId || '').trim();
+      if (cleanCid && uCid && cleanCid !== uCid) {
+        continue;
+      }
       const normMsg = this.normalizeForComparison(u.text);
       const msgHasAttachments = u.hasAttachments;
       
@@ -4016,11 +4071,11 @@ const LocalQueueManager = {
         if (item && item.type === 'CORTEX_STEP_TYPE_USER_INPUT' && item.userInput) {
           const t = (item.userInput.userResponse || item.userInput.response || '').trim();
           const hasMedia = (item.userInput.media && item.userInput.media.length > 0) || (item.userInput.images && item.userInput.images.length > 0);
-          userItems.push({ text: t, hasAttachments: hasMedia });
+          userItems.push({ text: t, hasAttachments: hasMedia, clientMessageId: item.userInput.clientMessageId || '' });
         } else if (item && (item.sender === 'user' || item.role === 'user' || item.type === 'user')) {
           const t = (item.content || item.text || '').trim();
           const hasMedia = (item.media && item.media.length > 0) || (item.imageUrls && item.imageUrls.length > 0);
-          userItems.push({ text: t, hasAttachments: hasMedia });
+          userItems.push({ text: t, hasAttachments: hasMedia, clientMessageId: item.clientMessageId || '' });
         }
       }
     }
@@ -4040,6 +4095,13 @@ const LocalQueueManager = {
       return true;
     };
 
+    const optMediaByCid = new Map();
+    for (const existing of this.queue) {
+      if (existing && existing.clientMessageId && Array.isArray(existing.media) && existing.media.length > 0) {
+        optMediaByCid.set(existing.clientMessageId, existing.media);
+      }
+    }
+
     if (Array.isArray(serverQueue)) {
       const pendingOpt = this.queue.filter(it => {
         if (!it.id || !it.id.startsWith('queue-')) return false;
@@ -4050,11 +4112,24 @@ const LocalQueueManager = {
           this.deletedTombstones.push({ id: it.id, text: it.text, deletedAt: now });
           return false;
         }
-        if (serverQueue.some(s => this.normalizeForComparison(s.text) === norm)) return false;
+        if (serverQueue.some(s => (it.clientMessageId && s.clientMessageId === it.clientMessageId) || (norm && this.normalizeForComparison(s.text) === norm))) return false;
         return true;
       });
 
       const baseQueue = serverQueue
+        .map(raw => {
+          const preservedMedia = (!raw.media || raw.media.length === 0) && raw.clientMessageId
+            ? optMediaByCid.get(raw.clientMessageId)
+            : raw.media;
+          return {
+            id: raw.id || `server-${Date.now()}`,
+            text: raw.text,
+            clientMessageId: raw.clientMessageId || undefined,
+            media: preservedMedia,
+            imageUrls: raw.imageUrls,
+            createdAt: raw.createdAt || new Date().toISOString()
+          };
+        })
         .filter(item => {
           const norm = this.normalizeForComparison(item.text);
           if (!isUserMsg(item.text, item)) return false;
@@ -4064,14 +4139,7 @@ const LocalQueueManager = {
             return false;
           }
           return true;
-        })
-        .map(item => ({
-          id: item.id || `server-${Date.now()}`,
-          text: item.text,
-          media: item.media,
-          imageUrls: item.imageUrls,
-          createdAt: item.createdAt || new Date().toISOString()
-        }));
+        });
 
       this.queue = [...baseQueue, ...pendingOpt];
     } else {
@@ -4089,16 +4157,18 @@ const LocalQueueManager = {
     this.save();
   },
 
-  enqueue(text, clientMessageId = null) {
+  enqueue(text, clientMessageId = null, media = null) {
     const t = (text || '').trim();
-    if (!t) return null;
-    if (this.deletedTombstones) {
+    const cleanMedia = Array.isArray(media) && media.length > 0 ? media : undefined;
+    if (!t && !cleanMedia) return null;
+    if (this.deletedTombstones && t) {
       this.deletedTombstones = this.deletedTombstones.filter(it => (it.text || '').trim() !== t);
     }
     const item = {
       id: `queue-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       text: t,
       clientMessageId: clientMessageId || undefined,
+      media: cleanMedia,
       createdAt: new Date().toISOString()
     };
     this.queue.push(item);
@@ -4127,6 +4197,7 @@ const LocalQueueManager = {
   remove(id) {
     const item = this.queue.find(it => it.id === id);
     if (item) {
+      this.cancelInFlight(item.clientMessageId);
       this.deletedTombstones = this.deletedTombstones || [];
       this.deletedTombstones.push({
         id: item.id,
@@ -4136,15 +4207,25 @@ const LocalQueueManager = {
     }
     this.queue = this.queue.filter(it => it.id !== id);
     this.save();
-    if (activeCascadeId) {
+    const targetCascadeId = activeCascadeId;
+    if (targetCascadeId) {
+      const supersedeHeaders = item?.clientMessageId
+        ? { "X-Supersedes-Client-Message-Id": item.clientMessageId }
+        : {};
       if (id && !id.startsWith("queue-")) {
-        rpc("DeleteAgentMessage", { messageId: id, recipient: activeCascadeId }).catch(() => {});
-      } else if (item && item.text) {
-        setTimeout(async () => {
+        rpc("DeleteAgentMessage", { messageId: id, recipient: targetCascadeId }, supersedeHeaders).catch(() => {});
+      } else if (item) {
+        (async () => {
+          if (item.clientMessageId) {
+            try {
+              await rpc("DeleteAgentMessage", { messageId: "", recipient: targetCascadeId }, supersedeHeaders);
+              return;
+            } catch (_) {}
+          }
+          await new Promise(resolve => setTimeout(resolve, 350));
           try {
-            const info = await rpc("GetCascadeTrajectory", { cascadeId: activeCascadeId });
-            const serverQueue = info?.queuedMessages || [];
-            const match = serverQueue.find(s => (s.text || "").trim() === item.text.trim());
+            const serverQueue = await this._fetchServerQueuedMessages(targetCascadeId);
+            const match = this._findServerQueueItem(serverQueue, item);
             if (match && match.id && !match.id.startsWith("queue-")) {
               if (this.deletedTombstones) {
                 this.deletedTombstones.push({
@@ -4153,17 +4234,24 @@ const LocalQueueManager = {
                   deletedAt: Date.now()
                 });
               }
-              rpc("DeleteAgentMessage", { messageId: match.id, recipient: activeCascadeId }).catch(() => {});
+              rpc("DeleteAgentMessage", { messageId: match.id, recipient: targetCascadeId }, supersedeHeaders).catch(() => {});
             }
           } catch (_) {}
-        }, 350);
+        })();
       }
     }
   },
 
   async sendNow(id) {
     const item = this.queue.find(it => it.id === id);
-    if (!item || !activeCascadeId) return;
+    const targetCascadeId = activeCascadeId;
+    if (!item || !targetCascadeId) return;
+    this._inFlightSendNow = this._inFlightSendNow || new Set();
+    if (this._inFlightSendNow.has(id)) return;
+    this._inFlightSendNow.add(id);
+
+    // Cancel any in-flight WHEN_IDLE upload for this item before promoting.
+    this.cancelInFlight(item.clientMessageId);
 
     // Optimistic removal from queue UI
     const originalQueue = [...this.queue];
@@ -4195,47 +4283,72 @@ const LocalQueueManager = {
     }
 
     try {
-      if (currentTrajectories[activeCascadeId]) {
-        currentTrajectories[activeCascadeId].status = "CASCADE_RUN_STATUS_RUNNING";
-        currentTrajectories[activeCascadeId].needsInput = false;
+      if (currentTrajectories[targetCascadeId]) {
+        currentTrajectories[targetCascadeId].status = "CASCADE_RUN_STATUS_RUNNING";
+        currentTrajectories[targetCascadeId].needsInput = false;
       }
       updateChatControls(true, null, false);
       const clientMsgId = "web-" + Date.now() + "-" + Math.random().toString(36).slice(2);
       const sendItems = (splitQueueSlash.commands.length > 0 && typeof buildSendItems === "function")
         ? buildSendItems(splitQueueSlash.rest, splitQueueSlash.commands)
         : [{ text: item.text }];
-      await rpc("SendUserCascadeMessage", {
-        cascadeId: activeCascadeId,
+      const payload = {
+        cascadeId: targetCascadeId,
         model: activeModel,
         items: sendItems,
         deliveryStrategy: 1 // NEXT_INVOCATION
-      }, { "X-Client-Message-Id": clientMsgId });
-
-      // After successful send, delete from server queue
+      };
+      if (Array.isArray(item.media) && item.media.length > 0) {
+        payload.media = item.media.map(raw => {
+          const cleaned = raw.includes(",") ? raw.split(",").slice(1).join(",") : raw;
+          return { inlineData: cleaned, mimeType: "image/jpeg" };
+        });
+      }
+      const sendHeaders = { "X-Client-Message-Id": clientMsgId };
+      if (item.clientMessageId) {
+        sendHeaders["X-Supersedes-Client-Message-Id"] = item.clientMessageId;
+      }
       if (id && !id.startsWith("queue-")) {
-        rpc("DeleteAgentMessage", { messageId: id, recipient: activeCascadeId }).catch(() => {});
+        sendHeaders["X-Supersedes-Message-Id"] = id;
+      }
+      await rpc("SendUserCascadeMessage", payload, sendHeaders);
+
+      // Backward-compatibility cleanup for older gateways that do not handle X-Supersedes-* headers.
+      const supersedeHeaders = item.clientMessageId
+        ? { "X-Supersedes-Client-Message-Id": item.clientMessageId }
+        : {};
+      if (id && !id.startsWith("queue-")) {
+        rpc("DeleteAgentMessage", { messageId: id, recipient: targetCascadeId }, supersedeHeaders).catch(() => {});
       } else {
-        setTimeout(async () => {
-          try {
-            const info = await rpc("GetCascadeTrajectory", { cascadeId: activeCascadeId });
-            const serverQueue = info?.queuedMessages || [];
-            const match = serverQueue.find(s => (s.text || "").trim() === item.text.trim());
-            if (match && match.id && !match.id.startsWith("queue-")) {
-              rpc("DeleteAgentMessage", { messageId: match.id, recipient: activeCascadeId }).catch(() => {});
-            }
-          } catch (_) {}
-        }, 350);
+        (async () => {
+          for (const waitMs of [350, 1000]) {
+            await new Promise(resolve => setTimeout(resolve, waitMs));
+            try {
+              const serverQueue = await this._fetchServerQueuedMessages(targetCascadeId);
+              const match = this._findServerQueueItem(serverQueue, item);
+              if (match && match.id && !match.id.startsWith("queue-")) {
+                rpc("DeleteAgentMessage", { messageId: match.id, recipient: targetCascadeId }, supersedeHeaders).catch(() => {});
+                return;
+              }
+            } catch (_) {}
+          }
+        })();
       }
 
       if (!activeWs || activeWs.readyState !== WebSocket.OPEN) {
-        connectStreamWs(activeCascadeId);
+        connectStreamWs(targetCascadeId);
       }
     } catch (err) {
+      if (item.clientMessageId && this._cancelledClientIds) {
+        this._cancelledClientIds.delete(item.clientMessageId);
+      }
       const tempEl = document.getElementById(tempId);
       if (tempEl) tempEl.remove();
       this.queue = originalQueue;
       this.save();
       alert(typeof t === "function" ? t("发送失败: " + err.message) : "发送失败: " + err.message);
+    } finally {
+      this._inFlightSendNow.delete(id);
     }
   },
 

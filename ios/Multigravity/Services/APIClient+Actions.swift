@@ -10,6 +10,8 @@ extension APIClient {
         deliveryStrategy: Int? = nil,
         cascadeConfigRaw: String? = nil,
         clientMessageId: String? = nil,
+        supersedesClientMessageId: String? = nil,
+        supersedesMessageId: String? = nil,
         attachmentIds: [String]? = nil,
         slashCommands: [String]? = nil,
         contextItems: [ContextMentionItem]? = nil,
@@ -33,6 +35,12 @@ extension APIClient {
         var headers: [String: String] = [:]
         if let cmid = clientMessageId, !cmid.isEmpty {
             headers["X-Client-Message-Id"] = cmid
+        }
+        if let scid = supersedesClientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !scid.isEmpty {
+            headers["X-Supersedes-Client-Message-Id"] = scid
+        }
+        if let smid = supersedesMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !smid.isEmpty, !smid.hasPrefix("queue-") {
+            headers["X-Supersedes-Message-Id"] = smid
         }
         if let m = model, !m.isEmpty {
             headers["X-Antigravity-Model"] = m
@@ -161,12 +169,22 @@ extension APIClient {
     }
     
     // Delete a queued agent message
-    public func deleteAgentMessage(messageId: String, cascadeId: String, baseURL: URL) async throws {
+    public func deleteAgentMessage(
+        messageId: String,
+        cascadeId: String,
+        supersedesClientMessageId: String? = nil,
+        baseURL: URL
+    ) async throws {
         let req = DeleteAgentMessageRequest(messageId: messageId, recipient: cascadeId)
+        var headers: [String: String]? = nil
+        if let scid = supersedesClientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !scid.isEmpty {
+            headers = ["X-Supersedes-Client-Message-Id": scid]
+        }
         let _: EmptyResponse = try await rpc(
             method: "DeleteAgentMessage",
             body: req,
-            baseURL: baseURL
+            baseURL: baseURL,
+            additionalHeaders: headers
         )
     }
     

@@ -991,6 +991,8 @@ class ApiClient(
         images: List<Pair<ByteArray, String>> = emptyList(),
         deliveryStrategy: Int? = null,
         clientMessageId: String? = null,
+        supersedesClientMessageId: String? = null,
+        supersedesMessageId: String? = null,
         attachmentIds: List<String> = emptyList(),
         /** 有序斜杠命令名列表（如 ["teamwork", "goal"]）。网关会补全权威定义；命令条目按序排在文本条目之前。 */
         slashCommands: List<String> = emptyList(),
@@ -1056,6 +1058,14 @@ class ApiClient(
             if (!clientMessageId.isNullOrBlank()) {
                 reqBuilder.header("X-Client-Message-Id", clientMessageId)
             }
+            val cleanSupersedesCid = supersedesClientMessageId?.trim().orEmpty()
+            if (cleanSupersedesCid.isNotEmpty()) {
+                reqBuilder.header("X-Supersedes-Client-Message-Id", cleanSupersedesCid)
+            }
+            val cleanSupersedesMid = supersedesMessageId?.trim().orEmpty()
+            if (cleanSupersedesMid.isNotEmpty() && !cleanSupersedesMid.startsWith("queue-")) {
+                reqBuilder.header("X-Supersedes-Message-Id", cleanSupersedesMid)
+            }
             if (!model.isNullOrBlank()) {
                 reqBuilder.header("X-Antigravity-Model", model)
             }
@@ -1081,7 +1091,8 @@ class ApiClient(
      */
     suspend fun deleteAgentMessage(
         cascadeId: String,
-        messageId: String
+        messageId: String,
+        supersedesClientMessageId: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/api/exa.language_server_pb.LanguageServerService/DeleteAgentMessage"
@@ -1092,9 +1103,13 @@ class ApiClient(
         }
 
         try {
-            val req = buildAuthorizedRequest(url)
+            val reqBuilder = buildAuthorizedRequest(url)
                 .post(payload.toString().toRequestBody(jsonMediaType))
-                .build()
+            val cleanSupersedesCid = supersedesClientMessageId?.trim().orEmpty()
+            if (cleanSupersedesCid.isNotEmpty()) {
+                reqBuilder.header("X-Supersedes-Client-Message-Id", cleanSupersedesCid)
+            }
+            val req = reqBuilder.build()
 
             client.newCall(req).await().use { response ->
                 if (response.isSuccessful) {

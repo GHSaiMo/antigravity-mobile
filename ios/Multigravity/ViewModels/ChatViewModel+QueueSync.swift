@@ -47,8 +47,9 @@ extension ChatViewModel {
         clientMessageId: String? = nil,
         userMessages: [ChatMessage]
     ) -> Bool {
-        if let cid = clientMessageId, !cid.isEmpty {
-            if userMessages.contains(where: { $0.clientMessageId == cid }) {
+        let cleanClientId = clientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !cleanClientId.isEmpty {
+            if userMessages.contains(where: { $0.clientMessageId == cleanClientId }) {
                 return true
             }
         }
@@ -58,6 +59,13 @@ extension ChatViewModel {
         for uMsg in userMessages.reversed() {
             if let afterId = enqueuedAfterMessageId, uMsg.id == afterId {
                 break
+            }
+            
+            let uClientId = uMsg.clientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !cleanClientId.isEmpty && !uClientId.isEmpty && cleanClientId != uClientId {
+                // Provably distinct messages: do not hide a still-queued item just because a
+                // different immediate/previous turn had identical text.
+                continue
             }
             
             let normMsg = normalizeForComparison(uMsg.content)
@@ -113,6 +121,20 @@ extension ChatViewModel {
         // 3. Identify user messages in the active conversation
         let userMessages = self.messages.filter { $0.isUser }
         
+        // Snapshot optimistic media by clientMessageId before clearing confirmed optimistic items so
+        // server-confirmed queue rows don't lose local image thumbnails/payloads when upstream omits inline media.
+        var optimisticMediaByClientId: [String: [String]] = [:]
+        for opt in pendingOptimisticQueueItems {
+            if let cid = opt.clientMessageId, !cid.isEmpty, let m = opt.media, !m.isEmpty {
+                optimisticMediaByClientId[cid] = m
+            }
+        }
+        for existing in self.queuedMessages {
+            if let cid = existing.clientMessageId, !cid.isEmpty, let m = existing.media, !m.isEmpty, optimisticMediaByClientId[cid] == nil {
+                optimisticMediaByClientId[cid] = m
+            }
+        }
+
         // 4. Clear optimistic items if server has incorporated them OR if entered chat OR if tombstoned
         pendingOptimisticQueueItems.removeAll { opt in
             let trimmed = opt.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -143,7 +165,22 @@ extension ChatViewModel {
         // 5. Compute base queue from server if provided, otherwise filter existing queue
         var baseQueue: [QueuedMessageItem]
         if let sq = serverQueue {
-            baseQueue = sq.filter { sItem in
+            baseQueue = sq.compactMap { rawItem -> QueuedMessageItem? in
+                let sItem: QueuedMessageItem
+                if (rawItem.media?.isEmpty ?? true),
+                   let cid = rawItem.clientMessageId, !cid.isEmpty,
+                   let preservedMedia = optimisticMediaByClientId[cid] {
+                    sItem = QueuedMessageItem(
+                        id: rawItem.id,
+                        text: rawItem.text,
+                        createdAt: rawItem.createdAt,
+                        media: preservedMedia,
+                        imageUrls: rawItem.imageUrls,
+                        clientMessageId: rawItem.clientMessageId
+                    )
+                } else {
+                    sItem = rawItem
+                }
                 let trimmed = sItem.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 let normItem = Self.normalizeForComparison(sItem.text)
                 let inChat = Self.isQueuedItemInMessages(
@@ -158,7 +195,7 @@ extension ChatViewModel {
                 if inChat {
                     self.deletedQueueItemTombstones.append(QueuedMessageTombstone(id: sItem.id, text: trimmed, deletedAt: Date()))
                 }
-                return Self.isUserQueuedItem(sItem) && !inChat && !isTombstoned
+                return (Self.isUserQueuedItem(sItem) && !inChat && !isTombstoned) ? sItem : nil
             }
         } else {
             baseQueue = self.queuedMessages.filter { qm in
@@ -538,10 +575,19 @@ extension ChatViewModel {
             persistQueueCache()
             
             // Dispatch to server with deliveryStrategy = 2 (WHEN_IDLE).
-            // Retry once on transient network drop using the same clientMessageId (gateway deduplicates);
-            // if still rejected/offline, drop the optimistic card and restore unsent draft safely.
-            Task { @MainActor [weak self] in
+            // Track by queueClientMsgId so Send Now / Edit / Delete can cancel slow in-flight image uploads
+            // (and retries) before they race past promotion and create a duplicate queued copy upstream.
+            let uploadTask = Task { @MainActor [weak self] in
                 guard let self else { return }
+                defer {
+                    self.inFlightQueueUploadTasks.removeValue(forKey: queueClientMsgId)
+                }
+                let isSupersededOrCancelled: () -> Bool = { [weak self] in
+                    guard let self else { return true }
+                    return Task.isCancelled || self.cancelledQueueClientIds.contains(queueClientMsgId)
+                }
+                if isSupersededOrCancelled() { return }
+
                 let isTimeoutError: (Error) -> Bool = { err in
                     let desc = err.localizedDescription
                     return desc.contains("超时")
@@ -572,10 +618,12 @@ extension ChatViewModel {
                 do {
                     try await attemptSend()
                 } catch {
+                    if isSupersededOrCancelled() { return }
                     if isTimeoutError(error) {
                         finalError = error
                     } else {
                         try? await Task.sleep(nanoseconds: 800_000_000)
+                        if isSupersededOrCancelled() { return }
                         do {
                             try await attemptSend()
                         } catch {
@@ -584,6 +632,7 @@ extension ChatViewModel {
                     }
                 }
 
+                if isSupersededOrCancelled() { return }
                 guard let err = finalError else {
                     syncUpstreamModelSelection()
                     return
@@ -593,6 +642,7 @@ extension ChatViewModel {
                 if isTimeoutError(err) {
                     // Server may have received the queued message; refresh after a short pause without duplicating input.
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    if isSupersededOrCancelled() { return }
                     if self.cascadeId == targetCascadeId {
                         await self.loadMessages(isBackgroundPoll: true)
                     }
@@ -624,6 +674,7 @@ extension ChatViewModel {
                     UINotificationFeedbackGenerator().notificationOccurred(.error)
                 }
             }
+            self.inFlightQueueUploadTasks[queueClientMsgId] = uploadTask
             return true
         }
         syncUpstreamModelSelection()

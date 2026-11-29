@@ -82,14 +82,255 @@ func (p *Proxy) setCascadeDedup(key string, cascadeID string) {
 	}
 }
 
+const (
+	headerSupersedesClientMsgID = "X-Supersedes-Client-Message-Id"
+	headerSupersedesMsgID       = "X-Supersedes-Message-Id"
+	supersededClientMsgTTL      = 2 * time.Minute
+)
+
+// supersedeProbeDelays controls the bounded background re-probe intervals when a promoted/deleted
+// queued message was still mid-flight to upstream during the immediate probe. Overridable in tests.
+var supersedeProbeDelays = []time.Duration{
+	250 * time.Millisecond,
+	900 * time.Millisecond,
+	2200 * time.Millisecond,
+}
+
+func (p *Proxy) markClientMessageSuperseded(clientMsgID string) {
+	clientMsgID = strings.TrimSpace(clientMsgID)
+	if !clientMessageIDRe.MatchString(clientMsgID) {
+		return
+	}
+	p.supersededClientMsgMu.Lock()
+	defer p.supersededClientMsgMu.Unlock()
+	if p.supersededClientMsgs == nil {
+		p.supersededClientMsgs = make(map[string]time.Time)
+	}
+	now := time.Now()
+	if len(p.supersededClientMsgs) > 128 {
+		for k, t := range p.supersededClientMsgs {
+			if now.Sub(t) > supersededClientMsgTTL {
+				delete(p.supersededClientMsgs, k)
+			}
+		}
+	}
+	p.supersededClientMsgs[clientMsgID] = now
+}
+
+func (p *Proxy) unmarkClientMessageSuperseded(clientMsgID string) {
+	clientMsgID = strings.TrimSpace(clientMsgID)
+	if clientMsgID == "" {
+		return
+	}
+	p.supersededClientMsgMu.Lock()
+	defer p.supersededClientMsgMu.Unlock()
+	delete(p.supersededClientMsgs, clientMsgID)
+}
+
+func (p *Proxy) isClientMessageSuperseded(clientMsgID string) bool {
+	clientMsgID = strings.TrimSpace(clientMsgID)
+	if clientMsgID == "" {
+		return false
+	}
+	p.supersededClientMsgMu.Lock()
+	defer p.supersededClientMsgMu.Unlock()
+	if p.supersededClientMsgs == nil {
+		return false
+	}
+	ts, exists := p.supersededClientMsgs[clientMsgID]
+	if !exists {
+		return false
+	}
+	if time.Since(ts) < supersededClientMsgTTL {
+		return true
+	}
+	delete(p.supersededClientMsgs, clientMsgID)
+	return false
+}
+
+// deleteUpstreamAgentMessage sends a direct DeleteAgentMessage RPC to upstream language_server.
+// Returns (done, err) where done=true means the message is confirmed deleted or already gone.
+func (p *Proxy) deleteUpstreamAgentMessage(ctx context.Context, cascadeID, messageID string, port int, token string) (bool, error) {
+	if cascadeID == "" || messageID == "" || strings.HasPrefix(messageID, "queue-") || port <= 0 || p.shortClient == nil {
+		return true, nil
+	}
+	payload, err := json.Marshal(map[string]string{
+		"messageId": messageID,
+		"recipient": cascadeID,
+	})
+	if err != nil {
+		return false, err
+	}
+	delURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/DeleteAgentMessage", port)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, delURL, bytes.NewReader(payload))
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	if token != "" {
+		req.Header.Set("x-codeium-csrf-token", token)
+	}
+	resp, err := p.shortClient.Do(req)
+	if err != nil {
+		return false, err
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	resp.Body.Close()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return true, nil
+	}
+	lower := strings.ToLower(string(body))
+	if resp.StatusCode == http.StatusNotFound ||
+		strings.Contains(lower, "already been delivered") ||
+		strings.Contains(lower, "not found") ||
+		strings.Contains(lower, "cannot be deleted") {
+		return true, nil
+	}
+	return false, fmt.Errorf("DeleteAgentMessage HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+}
+
+// cleanupSupersededQueuedMessage removes the superseded WHEN_IDLE queued message from upstream
+// language_server directly (bypassing FilterQueuedMessagesAgainstTrajectory) so promoting/deleting
+// an optimistic or slow-uploading image message never leaves an orphaned copy in desktop IDE.
+func (p *Proxy) cleanupSupersededQueuedMessage(cascadeID, supersedesMsgID, supersedesClientID string, port int, token string) {
+	if cascadeID == "" || port <= 0 || p.shortClient == nil {
+		return
+	}
+	supersedesMsgID = strings.TrimSpace(supersedesMsgID)
+	if strings.HasPrefix(supersedesMsgID, "queue-") {
+		supersedesMsgID = ""
+	}
+	supersedesClientID = strings.TrimSpace(supersedesClientID)
+	if !clientMessageIDRe.MatchString(supersedesClientID) {
+		supersedesClientID = ""
+	}
+	if supersedesMsgID == "" && supersedesClientID == "" {
+		return
+	}
+
+	deleteByID := func(msgID string) bool {
+		RecordDeletedMessage(cascadeID, msgID)
+		RemovePendingMessageFromCache(cascadeID, msgID)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		done, err := p.deleteUpstreamAgentMessage(ctx, cascadeID, msgID, port, token)
+		cancel()
+		if err != nil {
+			slog.Warn("[Proxy] Failed to delete superseded queued message upstream",
+				"cascadeId", shortCascadeID(cascadeID), "messageId", msgID, "err", err)
+			return false
+		}
+		if done {
+			ClearPendingMessagesCache(cascadeID)
+			p.notifyStreamTouch(cascadeID)
+			slog.Info("[Proxy] Deleted superseded queued message upstream",
+				"cascadeId", shortCascadeID(cascadeID), "messageId", msgID, "clientMsgId", supersedesClientID)
+		}
+		return done
+	}
+
+	// Fast path: client already knew the server message ID.
+	if supersedesMsgID != "" {
+		if deleteByID(supersedesMsgID) {
+			return
+		}
+		// Retry direct delete in background on transient error.
+		go func(msgID string) {
+			for _, wait := range supersedeProbeDelays {
+				time.Sleep(wait)
+				curPort, curToken := p.ActiveUpstream()
+				if curPort <= 0 {
+					curPort, curToken = port, token
+				}
+				RecordDeletedMessage(cascadeID, msgID)
+				RemovePendingMessageFromCache(cascadeID, msgID)
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				done, err := p.deleteUpstreamAgentMessage(ctx, cascadeID, msgID, curPort, curToken)
+				cancel()
+				if err == nil && done {
+					ClearPendingMessagesCache(cascadeID)
+					p.notifyStreamTouch(cascadeID)
+					return
+				}
+			}
+		}(supersedesMsgID)
+		return
+	}
+
+	// Client only had an optimistic local id ("queue-..."): probe raw upstream pending messages
+	// (intentionally bypassing FilterQueuedMessagesAgainstTrajectory and pendingCache) to find
+	// and delete any entry tagged with supersedesClientID.
+	probeAndDelete := func(usePort int, useToken string) bool {
+		rawItems, err := p.fetchUpstreamPendingMessages(cascadeID, usePort, useToken)
+		if err != nil || len(rawItems) == 0 {
+			return false
+		}
+		deletedAny := false
+		for _, item := range rawItems {
+			if item.ClientMessageID == supersedesClientID && item.ID != "" && !strings.HasPrefix(item.ID, "queue-") {
+				if deleteByID(item.ID) {
+					deletedAny = true
+				}
+			}
+		}
+		return deletedAny
+	}
+
+	if probeAndDelete(port, token) {
+		return
+	}
+
+	// Not in upstream yet (e.g. concurrent WHEN_IDLE upload was already mid-flight to upstream):
+	// run bounded background follow-up probes to catch and remove it as soon as it lands.
+	go func() {
+		for _, wait := range supersedeProbeDelays {
+			time.Sleep(wait)
+			curPort, curToken := p.ActiveUpstream()
+			if curPort <= 0 {
+				curPort, curToken = port, token
+			}
+			if probeAndDelete(curPort, curToken) {
+				return
+			}
+		}
+	}()
+}
+
 func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Request, rp http.Handler, reqPath string, port int, token string) {
 	clientMsgID := strings.TrimSpace(r.Header.Get("X-Client-Message-Id"))
 	if clientMsgID == "" {
 		clientMsgID = strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	}
+	supersedesClientID := strings.TrimSpace(r.Header.Get(headerSupersedesClientMsgID))
+	supersedesMsgID := strings.TrimSpace(r.Header.Get(headerSupersedesMsgID))
+	// Strip internal gateway-only headers before forwarding upstream.
+	r.Header.Del(headerSupersedesClientMsgID)
+	r.Header.Del(headerSupersedesMsgID)
+
+	if clientMsgID != "" && p.isClientMessageSuperseded(clientMsgID) {
+		slog.Info(fmt.Sprintf("[Proxy] Dropped superseded SendUserCascadeMessage via clientMsgID: %s", clientMsgID))
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", "2")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("{}"))
+		return
+	}
+
+	upstreamSucceeded := false
+	if supersedesClientID != "" {
+		// Immediately suppress any late-arriving/retried WHEN_IDLE upload carrying this client ID.
+		p.markClientMessageSuperseded(supersedesClientID)
+		defer func() {
+			if !upstreamSucceeded {
+				p.unmarkClientMessageSuperseded(supersedesClientID)
+			}
+		}()
+	}
+
 	if clientMsgID != "" {
 		dedupKey := "client_msg:" + clientMsgID
 		if p.checkAndRecordMessageDedup(dedupKey, 60*time.Second) {
+			upstreamSucceeded = true
 			slog.Info(fmt.Sprintf("[Proxy] Deduplicated repeat SendUserCascadeMessage via clientMsgID: %s", clientMsgID))
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Content-Length", "2")
@@ -428,6 +669,9 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 	}
 
 	respBody := rw.body.Bytes()
+	if rw.statusCode >= 200 && rw.statusCode < 300 {
+		upstreamSucceeded = true
+	}
 	if rw.statusCode >= 200 && rw.statusCode < 300 && cascadeID != "" {
 		// The pre-send invalidation above can race with a stream poll that reads the old state while
 		// upstream is still processing the send; drop that again, keep a short fast-poll window, and
@@ -436,6 +680,9 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		ClearTrajectoryCache(cascadeID)
 		MarkCascadeMutated(cascadeID, 4*time.Second)
 		ClearPendingMessagesCache(cascadeID)
+		if supersedesMsgID != "" || supersedesClientID != "" {
+			p.cleanupSupersededQueuedMessage(cascadeID, supersedesMsgID, supersedesClientID, port, token)
+		}
 		p.notifyStreamTouch(cascadeID)
 	}
 	if rw.statusCode >= 200 && rw.statusCode < 300 {
@@ -719,7 +966,13 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 	w.Write(rec.body.Bytes())
 }
 
-func (p *Proxy) handleDeleteAgentMessage(w http.ResponseWriter, r *http.Request, rp http.Handler, reqPath string) {
+func (p *Proxy) handleDeleteAgentMessage(w http.ResponseWriter, r *http.Request, rp http.Handler, reqPath string, port int, token string) {
+	supersedesClientID := strings.TrimSpace(r.Header.Get(headerSupersedesClientMsgID))
+	r.Header.Del(headerSupersedesClientMsgID)
+	if supersedesClientID != "" {
+		p.markClientMessageSuperseded(supersedesClientID)
+	}
+
 	bodyBytes, cleanup, err := readBodyToPool(r.Body, 5*1024*1024)
 	if err != nil {
 		http.Error(w, "Failed to read request body", http.StatusBadRequest)
@@ -733,8 +986,21 @@ func (p *Proxy) handleDeleteAgentMessage(w http.ResponseWriter, r *http.Request,
 	}
 	_ = json.Unmarshal(bodyBytes, &reqData)
 
-	cascadeID := reqData.Recipient
-	messageID := reqData.MessageID
+	cascadeID := strings.TrimSpace(reqData.Recipient)
+	messageID := strings.TrimSpace(reqData.MessageID)
+
+	// When a client cancels/edits an optimistic queued item ("queue-...") before the server ID is
+	// known, resolve and delete it directly via its clientMessageId without sending a bogus id upstream.
+	if (messageID == "" || strings.HasPrefix(messageID, "queue-")) && supersedesClientID != "" && cascadeID != "" {
+		ClearPendingMessagesCache(cascadeID)
+		p.cleanupSupersededQueuedMessage(cascadeID, "", supersedesClientID, port, token)
+		p.notifyStreamTouch(cascadeID)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", "2")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("{}"))
+		return
+	}
 
 	if messageID != "" {
 		RecordDeletedMessage(cascadeID, messageID)
@@ -755,6 +1021,9 @@ func (p *Proxy) handleDeleteAgentMessage(w http.ResponseWriter, r *http.Request,
 			RemovePendingMessageFromCache(cascadeID, messageID)
 		}
 		ClearPendingMessagesCache(cascadeID)
+		if cascadeID != "" {
+			p.notifyStreamTouch(cascadeID)
+		}
 	} else if rec.statusCode >= 400 {
 		if messageID != "" {
 			RemoveDeletedMessageTombstone(cascadeID, messageID)

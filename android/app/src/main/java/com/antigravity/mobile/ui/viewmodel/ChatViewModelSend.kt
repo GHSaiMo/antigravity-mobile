@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.*
 import com.antigravity.mobile.data.service.AttachmentRules
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.io.ByteArrayOutputStream
@@ -197,7 +198,9 @@ internal fun ChatViewModel.sendMessage(
     files: List<AttachmentFile> = emptyList(),
     slashCommands: List<String> = emptyList(),
     slashOptions: List<SlashCommandOption> = emptyList(),
-    consumeDraftContextItems: Boolean = true
+    consumeDraftContextItems: Boolean = true,
+    supersedesClientMessageId: String? = null,
+    supersedesMessageId: String? = null
 ) {
     val cascadeId = _uiState.value.cascadeId
     // The gateway appends the attachment block to the text; mirror it locally so optimistic
@@ -260,7 +263,12 @@ internal fun ChatViewModel.sendMessage(
 
         val imagePayloads = attachments.map { Pair(it.byteArray, it.mimeType) }
         val targetCascadeId = cascadeId
-        viewModelScope.launch {
+        val uploadJob = viewModelScope.launch {
+            fun isSupersededOrCancelled(): Boolean =
+                !isActive || cancelledQueueClientIds.contains(queueClientMsgId)
+
+            if (isSupersededOrCancelled()) return@launch
+
             suspend fun attemptSend(): Result<Unit> = runCatching {
                 apiClient.sendMessage(
                     cascadeId = targetCascadeId,
@@ -290,20 +298,26 @@ internal fun ChatViewModel.sendMessage(
             }
 
             var result = attemptSend()
+            if (isSupersededOrCancelled()) return@launch
             if (result.isFailure) {
                 val errMsg = result.exceptionOrNull()?.message.orEmpty()
                 if (!isTimeoutOrDispatched(errMsg)) {
                     delay(800L)
+                    if (isSupersededOrCancelled()) return@launch
                     result = attemptSend()
                 }
             }
 
+            if (isSupersededOrCancelled()) return@launch
+
             result.onFailure { err ->
+                if (isSupersededOrCancelled()) return@onFailure
                 val errMsg = err.message.orEmpty()
                 Log.w("ChatViewModel", "Failed to deliver queued message upstream: $errMsg", err)
                 if (isTimeoutOrDispatched(errMsg)) {
                     // Server may have received the queued message; reconcile after a short delay without duplicating draft.
                     delay(2000L)
+                    if (isSupersededOrCancelled()) return@onFailure
                     if (_uiState.value.cascadeId == targetCascadeId) {
                         apiClient.fetchMessages(targetCascadeId, limit = 15).onSuccess { payload ->
                             if (_uiState.value.cascadeId == targetCascadeId) {
@@ -355,6 +369,10 @@ internal fun ChatViewModel.sendMessage(
                     prefs?.setDraftText(targetCascadeId, merged)
                 }
             }
+        }
+        inFlightQueueUploadJobs[queueClientMsgId] = uploadJob
+        uploadJob.invokeOnCompletion {
+            inFlightQueueUploadJobs.remove(queueClientMsgId, uploadJob)
         }
         return
     }
@@ -474,6 +492,7 @@ internal fun ChatViewModel.sendMessage(
                     val imagePayloads = attachments.map { Pair(it.byteArray, it.mimeType) }
                     val sendResult = apiClient.sendMessage(
                         newCascadeId, text, model, imagePayloads,
+                        clientMessageId = optId,
                         attachmentIds = attachmentIds,
                         slashCommands = cleanSlashes,
                         contextItems = ctxItems
@@ -585,6 +604,8 @@ internal fun ChatViewModel.sendMessage(
             images = imagePayloads,
             deliveryStrategy = deliveryStrategy,
             clientMessageId = optId,
+            supersedesClientMessageId = supersedesClientMessageId,
+            supersedesMessageId = supersedesMessageId,
             attachmentIds = attachmentIds,
             slashCommands = cleanSlashes,
             contextItems = ctxItems
