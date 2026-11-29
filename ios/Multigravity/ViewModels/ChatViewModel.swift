@@ -427,6 +427,8 @@ public final class ChatViewModel {
     public var showMentionPicker: Bool = false
     public var mentionQuery: String = ""
     public var permissionState: PermissionStateResponse = PermissionStateResponse()
+    /// 本地草稿会话在首轮发送前预设的本对话独立审核模式（nil 表示跟随全局默认）
+    public var localDraftPermissionMode: String? = nil
     public var trustStatus: ProjectTrustStatusResponse? = nil
     public var isUpdatingTrust: Bool = false
     public var btwEntries: [BtwSideQuestionEntry] = []

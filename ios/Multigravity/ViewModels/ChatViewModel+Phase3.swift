@@ -11,11 +11,68 @@ extension ChatViewModel {
     // MARK: - Phase 3: Permissions
 
     @MainActor
+    public var effectiveConversationPermissionMode: String {
+        if let draftMode = localDraftPermissionMode, !draftMode.isEmpty {
+            return PermissionStateResponse.canonicalMode(from: draftMode)
+        }
+        return permissionState.effectiveMode
+    }
+
+    @MainActor
+    public var isConversationPermissionOverridden: Bool {
+        if let draftMode = localDraftPermissionMode, !draftMode.isEmpty {
+            return true
+        }
+        return permissionState.hasConversationOverride
+    }
+
+    @MainActor
+    public var conversationPermissionLabel: String {
+        PermissionStateResponse.localizedLabel(forMode: effectiveConversationPermissionMode)
+    }
+
+    @MainActor
+    public var conversationPermissionCompactLabel: String {
+        PermissionStateResponse.compactChipLabel(forMode: effectiveConversationPermissionMode)
+    }
+
+    @MainActor
     public func refreshPermissionSettings() async {
         guard let url = settings.gatewayURL else { return }
-        if let state = try? await apiClient.fetchPermissionSettings(baseURL: url) {
+        let queryCid = (isDraftConversation || cascadeId.isEmpty) ? nil : cascadeId
+        if let state = try? await apiClient.fetchPermissionSettings(cascadeId: queryCid, baseURL: url) {
             permissionState = state
-            settings.cachedPermissionPreset = state.effectiveMode
+            settings.cachedPermissionPreset = state.effectiveGlobalMode
+        }
+    }
+
+    /// 切换当前单个对话的 Agent 审核模式（"inherit" 跟随全局，或 "strict" | "default" | "auto" | "turbo" 仅对当前会话生效）。
+    @MainActor
+    public func updateConversationPermissionMode(_ mode: String) async {
+        let norm = mode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+
+        let isDraft = isDraftConversation || cascadeId.isEmpty || cascadeId.hasPrefix("local_draft_") || cascadeId.hasPrefix("draft_")
+        if isDraft {
+            if norm == "inherit" || norm == "global" || norm.isEmpty {
+                localDraftPermissionMode = nil
+            } else {
+                localDraftPermissionMode = PermissionStateResponse.canonicalMode(from: norm)
+            }
+            return
+        }
+
+        guard let url = settings.gatewayURL else { return }
+        do {
+            let state = try await apiClient.updateCascadePermissionPreset(
+                cascadeId: cascadeId,
+                mode: norm,
+                baseURL: url
+            )
+            localDraftPermissionMode = nil
+            permissionState = state
+        } catch {
+            errorMessage = String(localized: "单对话审核模式切换失败: \(error.localizedDescription)")
         }
     }
 
@@ -24,7 +81,23 @@ extension ChatViewModel {
         guard let url = settings.gatewayURL else { return }
         do {
             let state = try await apiClient.updatePermissionPreset(preset: preset, baseURL: url)
-            permissionState = state
+            if permissionState.hasConversationOverride {
+                // Keep this conversation's explicit override while updating globalMode metadata
+                permissionState = PermissionStateResponse(
+                    ok: state.ok,
+                    preset: permissionState.preset,
+                    mode: permissionState.effectiveMode,
+                    label: permissionState.localizedLabel,
+                    isUnlocked: permissionState.isUnlocked,
+                    globalMode: state.effectiveMode,
+                    globalLabel: state.localizedLabel,
+                    cascadeId: cascadeId,
+                    cascadeMode: permissionState.cascadeMode ?? permissionState.effectiveMode,
+                    isCascadeOverride: true
+                )
+            } else {
+                permissionState = state
+            }
             settings.cachedPermissionPreset = state.effectiveMode
             NotificationCenter.default.post(name: .permissionPresetDidChange, object: state)
         } catch {

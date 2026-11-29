@@ -717,3 +717,131 @@ func TestV235_PluginPermissionGrantsListAndRevoke(t *testing.T) {
 		t.Fatalf("unexpected revoke forward: grant=%q scope=%q project=%q", revokedGrant, revokedScope, revokedProject)
 	}
 }
+
+func TestPerCascadePermissionOverrideAndGlobalPresetParsing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	var seenAnnPreset string
+	var seenSendPermPreset string
+	var seenSendSandbox *bool
+
+	p := setupMockUpstreamProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetPermissionSettings"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"globalPreset":"AGENT_PERMISSION_PRESET_AUTO"}`))
+		case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+			var body struct {
+				Annotations struct {
+					PermissionPreset string `json:"permissionPreset"`
+				} `json:"annotations"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			seenAnnPreset = body.Annotations.PermissionPreset
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if cfg, ok := body["cascadeConfig"].(map[string]interface{}); ok {
+				if pCfg, ok := cfg["plannerConfig"].(map[string]interface{}); ok {
+					if tCfg, ok := pCfg["toolConfig"].(map[string]interface{}); ok {
+						if perm, ok := tCfg["permissionConfig"].(map[string]interface{}); ok {
+							seenSendPermPreset, _ = perm["effectivePermissionPreset"].(string)
+						}
+						if rc, ok := tCfg["runCommand"].(map[string]interface{}); ok {
+							if sb, ok := rc["enableTerminalSandbox"].(bool); ok {
+								seenSendSandbox = &sb
+							}
+						}
+					}
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	cidA := "11111111-2222-3333-4444-555555555555"
+	cidB := "66666666-7777-8888-9999-aaaaaaaaaaaa"
+
+	// 1. Global GET parses 2.35+ {"globalPreset":"AGENT_PERMISSION_PRESET_AUTO"}.
+	recGlobal := httptest.NewRecorder()
+	p.HandlePermissions(recGlobal, httptest.NewRequest(http.MethodGet, "/gateway/permissions?cascadeId="+cidA, nil))
+	var stInit PermissionState
+	if err := json.Unmarshal(recGlobal.Body.Bytes(), &stInit); err != nil {
+		t.Fatal(err)
+	}
+	if stInit.Mode != "auto" || stInit.GlobalMode != "auto" || stInit.IsCascadeOverride {
+		t.Fatalf("unexpected initial state: %+v", stInit)
+	}
+
+	// 2. Override cidA to strict without altering cidB or global.
+	recSet := httptest.NewRecorder()
+	p.HandlePermissions(recSet, httptest.NewRequest(http.MethodPost, "/gateway/permissions",
+		strings.NewReader(`{"cascadeId":"`+cidA+`","mode":"strict"}`)))
+	if recSet.Code != http.StatusOK {
+		t.Fatalf("POST cascade override status=%d body=%s", recSet.Code, recSet.Body.String())
+	}
+	var stOverride PermissionState
+	_ = json.Unmarshal(recSet.Body.Bytes(), &stOverride)
+	if !stOverride.IsCascadeOverride || stOverride.Mode != "strict" || stOverride.CascadeMode != "strict" || stOverride.GlobalMode != "auto" {
+		t.Fatalf("unexpected override state: %+v", stOverride)
+	}
+	if seenAnnPreset != "AGENT_PERMISSION_PRESET_REQUEST_REVIEW" {
+		t.Fatalf("expected UpdateConversationAnnotations permissionPreset REQUEST_REVIEW, got %q", seenAnnPreset)
+	}
+
+	// cidB still follows global auto
+	recOther := httptest.NewRecorder()
+	p.HandlePermissions(recOther, httptest.NewRequest(http.MethodGet, "/gateway/permissions?cascadeId="+cidB, nil))
+	var stOther PermissionState
+	_ = json.Unmarshal(recOther.Body.Bytes(), &stOther)
+	if stOther.Mode != "auto" || stOther.IsCascadeOverride {
+		t.Fatalf("cidB must still inherit global auto, got %+v", stOther)
+	}
+
+	// 3. SendUserCascadeMessage on cidA injects toolConfig.permissionConfig = REQUEST_REVIEW.
+	port, token := p.ActiveUpstream()
+	rp := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if cfg, ok := body["cascadeConfig"].(map[string]interface{}); ok {
+			if pCfg, ok := cfg["plannerConfig"].(map[string]interface{}); ok {
+				if tCfg, ok := pCfg["toolConfig"].(map[string]interface{}); ok {
+					if perm, ok := tCfg["permissionConfig"].(map[string]interface{}); ok {
+						seenSendPermPreset, _ = perm["effectivePermissionPreset"].(string)
+					}
+					if rc, ok := tCfg["runCommand"].(map[string]interface{}); ok {
+						if sb, ok := rc["enableTerminalSandbox"].(bool); ok {
+							seenSendSandbox = &sb
+						}
+					}
+				}
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	})
+	reqSend := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+		strings.NewReader(`{"cascadeId":"`+cidA+`","items":[{"text":"check strict"}]}`))
+	recSend := httptest.NewRecorder()
+	p.handleSendUserCascadeMessage(recSend, reqSend, rp, "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", port, token)
+	if seenSendPermPreset != "AGENT_PERMISSION_PRESET_REQUEST_REVIEW" || seenSendSandbox == nil || !*seenSendSandbox {
+		t.Fatalf("expected SendUserCascadeMessage to carry REQUEST_REVIEW + sandbox=true, got preset=%q sandbox=%v", seenSendPermPreset, seenSendSandbox)
+	}
+
+	// 4. Resetting cidA to inherit clears override and sends UNSPECIFIED annotation.
+	recInherit := httptest.NewRecorder()
+	p.HandlePermissions(recInherit, httptest.NewRequest(http.MethodPost, "/gateway/permissions",
+		strings.NewReader(`{"cascadeId":"`+cidA+`","mode":"inherit"}`)))
+	var stReset PermissionState
+	_ = json.Unmarshal(recInherit.Body.Bytes(), &stReset)
+	if stReset.IsCascadeOverride || stReset.Mode != "auto" || seenAnnPreset != "AGENT_PERMISSION_PRESET_UNSPECIFIED" {
+		t.Fatalf("unexpected reset state: %+v (ann=%q)", stReset, seenAnnPreset)
+	}
+}

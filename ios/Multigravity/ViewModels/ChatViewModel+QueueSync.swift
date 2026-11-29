@@ -740,7 +740,9 @@ extension ChatViewModel {
                 let isPure = project.isPureChat
                 let pid = isPure ? "outside-of-project" : (project.rawId ?? (project.id != project.uri ? project.id : nil))
                 let wsUri = isPure ? "" : project.uri
-                let initialPrompt = !hasImages && !hasFiles && !hasSlash && !hasContextItems ? text : ""
+                let capturedDraftPermMode = self.localDraftPermissionMode
+                let needsSeparateSend = hasImages || hasFiles || hasSlash || hasContextItems || (capturedDraftPermMode != nil)
+                let initialPrompt = needsSeparateSend ? "" : text
                 let newCascadeId = try await apiClient.createCascade(
                     workspaceUri: wsUri,
                     prompt: initialPrompt,
@@ -749,6 +751,17 @@ extension ChatViewModel {
                     clientMessageId: clientMessageId,
                     baseURL: url
                 )
+
+                if let draftPerm = capturedDraftPermMode, !draftPerm.isEmpty {
+                    if let updatedPerm = try? await apiClient.updateCascadePermissionPreset(
+                        cascadeId: newCascadeId,
+                        mode: draftPerm,
+                        baseURL: url
+                    ) {
+                        self.permissionState = updatedPerm
+                        self.localDraftPermissionMode = nil
+                    }
+                }
                 
                 var draftKeysToPurge = Set<String>()
                 if let orig = self.originDraftId, !orig.isEmpty {
@@ -798,7 +811,7 @@ extension ChatViewModel {
                     startPollingFallback()
                 }
                 
-                if hasImages || hasFiles || hasSlash || hasContextItems {
+                if needsSeparateSend {
                     try await apiClient.sendMessage(
                         cascadeId: newCascadeId,
                         text: text,
