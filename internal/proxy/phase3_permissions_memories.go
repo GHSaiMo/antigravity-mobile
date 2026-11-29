@@ -27,6 +27,253 @@ type PermissionState struct {
 	NonWorkspaceFilePolicy string `json:"nonWorkspaceFileAccessPolicy"`
 	EnableTerminalSandbox  bool   `json:"enableTerminalSandbox"`
 	Source                 string `json:"source"`
+	GlobalMode             string `json:"globalMode,omitempty"`
+	GlobalLabel            string `json:"globalLabel,omitempty"`
+	CascadeID              string `json:"cascadeId,omitempty"`
+	CascadeMode            string `json:"cascadeMode,omitempty"`
+	IsCascadeOverride      bool   `json:"isCascadeOverride,omitempty"`
+}
+
+var (
+	cascadePermMu              sync.RWMutex
+	cascadePermCachePath       string
+	cascadePermOverrides       map[string]string
+	upstreamCascadePermPresets = make(map[string]string)
+)
+
+func resolveCascadePermissionsPath() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".multigravity", "cascade_permissions.json")
+}
+
+func normalizeCascadePermissionMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "inherit", "global", "unspecified", "agent_permission_preset_unspecified":
+		return ""
+	case "strict", "request_review", "agent_permission_preset_request_review":
+		return "strict"
+	case "default", "sandbox", "agent_permission_preset_default":
+		return "default"
+	case "auto", "smart_auto", "auto_sandbox", "agent_permission_preset_auto":
+		return "auto"
+	case "turbo", "agent_permission_preset_turbo":
+		return "turbo"
+	default:
+		return ""
+	}
+}
+
+func upstreamPresetForCanonicalMode(mode string) string {
+	switch normalizeCascadePermissionMode(mode) {
+	case "turbo":
+		return "AGENT_PERMISSION_PRESET_TURBO"
+	case "auto":
+		return "AGENT_PERMISSION_PRESET_AUTO"
+	case "default":
+		return "AGENT_PERMISSION_PRESET_DEFAULT"
+	case "strict":
+		return "AGENT_PERMISSION_PRESET_REQUEST_REVIEW"
+	default:
+		return "AGENT_PERMISSION_PRESET_UNSPECIFIED"
+	}
+}
+
+func loadCascadePermissionOverridesLocked() map[string]string {
+	path := resolveCascadePermissionsPath()
+	if cascadePermOverrides != nil && cascadePermCachePath == path {
+		return cascadePermOverrides
+	}
+	loaded := make(map[string]string)
+	if raw, err := os.ReadFile(path); err == nil && len(raw) > 0 {
+		var doc map[string]string
+		if json.Unmarshal(raw, &doc) == nil {
+			for k, v := range doc {
+				if norm := normalizeCascadePermissionMode(v); norm != "" && k != "" {
+					loaded[k] = norm
+				}
+			}
+		}
+	}
+	cascadePermCachePath = path
+	cascadePermOverrides = loaded
+	return cascadePermOverrides
+}
+
+func saveCascadePermissionOverridesLocked(m map[string]string) error {
+	path := resolveCascadePermissionsPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	encoded, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(encoded, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// ObserveUpstreamCascadePermissionPreset records the per-conversation permissionPreset seen in
+// upstream trajectory annotations (set from Antigravity Desktop or mobile).
+func ObserveUpstreamCascadePermissionPreset(cascadeID, rawPreset string) {
+	if cascadeID == "" {
+		return
+	}
+	norm := normalizeCascadePermissionMode(rawPreset)
+	cascadePermMu.Lock()
+	defer cascadePermMu.Unlock()
+	if norm == "" {
+		delete(upstreamCascadePermPresets, cascadeID)
+		return
+	}
+	if len(upstreamCascadePermPresets) > maxMetadataMapSize {
+		count := 0
+		for k := range upstreamCascadePermPresets {
+			delete(upstreamCascadePermPresets, k)
+			count++
+			if count >= maxMetadataMapSize/2 {
+				break
+			}
+		}
+	}
+	upstreamCascadePermPresets[cascadeID] = norm
+}
+
+// GetCascadePermissionMode returns any explicit per-conversation permission mode ("strict"|"default"|"auto"|"turbo"),
+// or "" if the conversation inherits the global default.
+func GetCascadePermissionMode(cascadeID string) string {
+	if cascadeID == "" {
+		return ""
+	}
+	cascadePermMu.Lock()
+	defer cascadePermMu.Unlock()
+	overrides := loadCascadePermissionOverridesLocked()
+	if m, ok := overrides[cascadeID]; ok && m != "" {
+		return m
+	}
+	return upstreamCascadePermPresets[cascadeID]
+}
+
+// SetCascadePermissionMode persists or clears (when mode is "" / "inherit") a per-conversation permission override.
+func SetCascadePermissionMode(cascadeID, mode string) error {
+	if cascadeID == "" {
+		return nil
+	}
+	norm := normalizeCascadePermissionMode(mode)
+	cascadePermMu.Lock()
+	defer cascadePermMu.Unlock()
+	overrides := loadCascadePermissionOverridesLocked()
+	if norm == "" {
+		delete(overrides, cascadeID)
+		delete(upstreamCascadePermPresets, cascadeID)
+	} else {
+		overrides[cascadeID] = norm
+		upstreamCascadePermPresets[cascadeID] = norm
+	}
+	return saveCascadePermissionOverridesLocked(overrides)
+}
+
+func buildPermissionStateFromMode(mode, source string) PermissionState {
+	target := upstreamPresetForCanonicalMode(mode)
+	label, upPreset, execPolicy, filePolicy, sandbox := permissionPresetProfile(target)
+	canonical, resolvedMode, _, unlocked := classifyPermissionPreset(upPreset, execPolicy, filePolicy)
+	return PermissionState{
+		OK:                     true,
+		Preset:                 canonical,
+		Mode:                   resolvedMode,
+		Label:                  label,
+		IsUnlocked:             unlocked,
+		PermissionPreset:       upPreset,
+		AutoExecutionPolicy:    execPolicy,
+		NonWorkspaceFilePolicy: filePolicy,
+		EnableTerminalSandbox:  sandbox,
+		Source:                 source,
+	}
+}
+
+// applyPermissionModeToCascadeConfig updates plannerConfig.toolConfig permission & sandbox fields
+// to match the target mode ("strict" | "default" | "auto" | "turbo").
+// When forceCreateToolConfig is false, it only patches toolConfig if already present in cfgObj.
+func applyPermissionModeToCascadeConfig(cfgObj interface{}, mode string, forceCreateToolConfig bool) interface{} {
+	norm := normalizeCascadePermissionMode(mode)
+	if norm == "" {
+		return cfgObj
+	}
+	cfgMap, ok := cfgObj.(map[string]interface{})
+	if !ok || cfgMap == nil {
+		if !forceCreateToolConfig {
+			return cfgObj
+		}
+		cfgMap = make(map[string]interface{})
+	}
+	pCfg, _ := cfgMap["plannerConfig"].(map[string]interface{})
+	if pCfg == nil {
+		if !forceCreateToolConfig {
+			return cfgObj
+		}
+		pCfg = make(map[string]interface{})
+	}
+	toolCfg, hasToolCfg := pCfg["toolConfig"].(map[string]interface{})
+	if !hasToolCfg || toolCfg == nil {
+		if !forceCreateToolConfig {
+			return cfgObj
+		}
+		toolCfg = make(map[string]interface{})
+	}
+
+	upPreset := upstreamPresetForCanonicalMode(norm)
+	sandbox := norm != "turbo"
+	autoExec := "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
+	switch norm {
+	case "turbo":
+		autoExec = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
+	case "auto", "default":
+		autoExec = "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO"
+	}
+
+	permCfg, _ := toolCfg["permissionConfig"].(map[string]interface{})
+	if permCfg == nil {
+		permCfg = make(map[string]interface{})
+	}
+	permCfg["effectivePermissionPreset"] = upPreset
+	permCfg["permissionsV2"] = true
+	effGrants, _ := permCfg["effectiveGrants"].(map[string]interface{})
+	if effGrants == nil {
+		effGrants = make(map[string]interface{})
+	}
+	if norm == "turbo" {
+		effGrants["allow"] = []string{
+			"read_file(*)",
+			"write_file(*)",
+			"mcp(*)",
+			"read_url(*)",
+			"execute_url(*)",
+			"download_url(*)",
+		}
+	} else {
+		delete(effGrants, "allow")
+	}
+	permCfg["effectiveGrants"] = effGrants
+	toolCfg["permissionConfig"] = permCfg
+
+	runCmd, _ := toolCfg["runCommand"].(map[string]interface{})
+	if runCmd == nil {
+		runCmd = make(map[string]interface{})
+	}
+	runCmd["enableTerminalSandbox"] = sandbox
+	autoCmd, _ := runCmd["autoCommandConfig"].(map[string]interface{})
+	if autoCmd == nil {
+		autoCmd = make(map[string]interface{})
+	}
+	autoCmd["autoExecutionPolicy"] = autoExec
+	runCmd["autoCommandConfig"] = autoCmd
+	toolCfg["runCommand"] = runCmd
+
+	pCfg["toolConfig"] = toolCfg
+	cfgMap["plannerConfig"] = pCfg
+	return cfgMap
 }
 
 func resolveLocalGeminiConfigPath() string {
@@ -182,25 +429,24 @@ func writeLocalPermissionPreset(preset string) (PermissionState, error) {
 	}, nil
 }
 
-// HandlePermissions gets or updates Antigravity autonomous permission settings (syncing local config.json and upstream RPC when enabled).
-func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodGet {
-		state := readLocalPermissionState()
-		// Best-effort upstream GetPermissionSettings if cloud settings are active.
-		if port, _ := p.ActiveUpstream(); port > 0 {
-			ctx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
-			body, status, err := p.callUpstreamRPC(ctx, "GetPermissionSettings", map[string]interface{}{})
-			cancel()
-			if err == nil && status == http.StatusOK && len(body) > 2 {
-				var up struct {
-					Settings *struct {
-						PermissionPreset       string `json:"permissionPreset"`
-						AutoExecutionPolicy    string `json:"autoExecutionPolicy"`
-						NonWorkspaceFilePolicy string `json:"nonWorkspaceFileAccessPolicy"`
-						EnableTerminalSandbox  *bool  `json:"enableTerminalSandbox"`
-					} `json:"settings"`
-				}
-				if json.Unmarshal(body, &up) == nil && up.Settings != nil && up.Settings.PermissionPreset != "" {
+func (p *Proxy) resolveGlobalPermissionState(ctx context.Context) PermissionState {
+	state := readLocalPermissionState()
+	if port, _ := p.ActiveUpstream(); port > 0 {
+		rpcCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		body, status, err := p.callUpstreamRPC(rpcCtx, "GetPermissionSettings", map[string]interface{}{})
+		cancel()
+		if err == nil && status == http.StatusOK && len(body) > 2 {
+			var up struct {
+				GlobalPreset string `json:"globalPreset"`
+				Settings     *struct {
+					PermissionPreset       string `json:"permissionPreset"`
+					AutoExecutionPolicy    string `json:"autoExecutionPolicy"`
+					NonWorkspaceFilePolicy string `json:"nonWorkspaceFileAccessPolicy"`
+					EnableTerminalSandbox  *bool  `json:"enableTerminalSandbox"`
+				} `json:"settings"`
+			}
+			if json.Unmarshal(body, &up) == nil {
+				if up.Settings != nil && up.Settings.PermissionPreset != "" {
 					state.PermissionPreset = up.Settings.PermissionPreset
 					state.AutoExecutionPolicy = firstNonEmpty(up.Settings.AutoExecutionPolicy, state.AutoExecutionPolicy)
 					state.NonWorkspaceFilePolicy = firstNonEmpty(up.Settings.NonWorkspaceFilePolicy, state.NonWorkspaceFilePolicy)
@@ -213,10 +459,46 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 						state.PermissionPreset, state.AutoExecutionPolicy, state.NonWorkspaceFilePolicy,
 					)
 					state.Source = "upstream+local"
+				} else if gp := strings.TrimSpace(up.GlobalPreset); gp != "" && !strings.EqualFold(gp, "AGENT_PERMISSION_PRESET_UNSPECIFIED") {
+					label, upPreset, execPolicy, filePolicy, sandbox := permissionPresetProfile(gp)
+					canonical, mode, _, unlocked := classifyPermissionPreset(upPreset, execPolicy, filePolicy)
+					state.Preset = canonical
+					state.Mode = mode
+					state.Label = label
+					state.IsUnlocked = unlocked
+					state.PermissionPreset = upPreset
+					state.AutoExecutionPolicy = execPolicy
+					state.NonWorkspaceFilePolicy = filePolicy
+					state.EnableTerminalSandbox = sandbox
+					state.Source = "upstream+local"
 				}
 			}
 		}
-		writeJSONStatus(w, http.StatusOK, state)
+	}
+	state.GlobalMode = state.Mode
+	state.GlobalLabel = state.Label
+	return state
+}
+
+// HandlePermissions gets or updates Antigravity autonomous permission settings (global or per-conversation).
+func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		globalState := p.resolveGlobalPermissionState(r.Context())
+		qCascadeID := strings.TrimSpace(r.URL.Query().Get("cascadeId"))
+		if qCascadeID != "" && cascadeIDRe.MatchString(qCascadeID) {
+			if cMode := GetCascadePermissionMode(qCascadeID); cMode != "" {
+				eff := buildPermissionStateFromMode(cMode, "cascade")
+				eff.GlobalMode = globalState.Mode
+				eff.GlobalLabel = globalState.Label
+				eff.CascadeID = qCascadeID
+				eff.CascadeMode = cMode
+				eff.IsCascadeOverride = true
+				writeJSONStatus(w, http.StatusOK, eff)
+				return
+			}
+			globalState.CascadeID = qCascadeID
+		}
+		writeJSONStatus(w, http.StatusOK, globalState)
 		return
 	}
 
@@ -226,13 +508,85 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Preset string `json:"preset"`
-		Mode   string `json:"mode"`
+		Preset    string `json:"preset"`
+		Mode      string `json:"mode"`
+		CascadeID string `json:"cascadeId"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
 		writeRPCError(w, http.StatusBadRequest, "无效的请求体")
 		return
 	}
+
+	// Per-conversation permission override (does not mutate global config.json or other sessions)
+	if cid := strings.TrimSpace(req.CascadeID); cid != "" {
+		if !cascadeIDRe.MatchString(cid) {
+			writeRPCError(w, http.StatusBadRequest, "invalid cascadeId")
+			return
+		}
+		rawTarget := strings.TrimSpace(req.Mode)
+		if rawTarget == "" {
+			rawTarget = strings.TrimSpace(req.Preset)
+		}
+		normCascadeMode := normalizeCascadePermissionMode(rawTarget)
+		if err := SetCascadePermissionMode(cid, normCascadeMode); err != nil {
+			writeRPCError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+
+		globalState := p.resolveGlobalPermissionState(r.Context())
+		effectiveMode := normCascadeMode
+		if effectiveMode == "" {
+			effectiveMode = globalState.Mode
+		}
+
+		// Patch cached cascadeConfig so next SendUserCascadeMessage immediately reflects the mode
+		defaultTrajCache.cascadeConfigsMu.Lock()
+		if defaultTrajCache.cascadeConfigs != nil {
+			if existingCfg := defaultTrajCache.cascadeConfigs[cid]; len(existingCfg) > 2 {
+				var cfgObj interface{}
+				if json.Unmarshal(existingCfg, &cfgObj) == nil {
+					patched := applyPermissionModeToCascadeConfig(cfgObj, effectiveMode, false)
+					if encoded, err := json.Marshal(patched); err == nil {
+						defaultTrajCache.cascadeConfigs[cid] = encoded
+					}
+				}
+			}
+		}
+		defaultTrajCache.cascadeConfigsMu.Unlock()
+		ClearTrajectoryCache(cid)
+
+		if port, _ := p.ActiveUpstream(); port > 0 {
+			upPreset := upstreamPresetForCanonicalMode(normCascadeMode)
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			_, _, _ = p.callUpstreamRPC(ctx, "UpdateConversationAnnotations", map[string]interface{}{
+				"cascadeIds":       []string{cid},
+				"mergeAnnotations": true,
+				"annotations": map[string]interface{}{
+					"permissionPreset": upPreset,
+				},
+			})
+			cancel()
+			p.SuppressDesktopFocus(AntiReflectionDuration)
+		}
+
+		if normCascadeMode == "" {
+			globalState.CascadeID = cid
+			globalState.CascadeMode = ""
+			globalState.IsCascadeOverride = false
+			writeJSONStatus(w, http.StatusOK, globalState)
+			return
+		}
+
+		eff := buildPermissionStateFromMode(normCascadeMode, "cascade")
+		eff.GlobalMode = globalState.Mode
+		eff.GlobalLabel = globalState.Label
+		eff.CascadeID = cid
+		eff.CascadeMode = normCascadeMode
+		eff.IsCascadeOverride = true
+		writeJSONStatus(w, http.StatusOK, eff)
+		return
+	}
+
 	target := strings.TrimSpace(req.Preset)
 	if m := strings.ToLower(strings.TrimSpace(req.Mode)); m != "" {
 		switch m {
@@ -253,6 +607,8 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 		writeRPCError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	state.GlobalMode = state.Mode
+	state.GlobalLabel = state.Label
 
 	if port, _ := p.ActiveUpstream(); port > 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
@@ -267,6 +623,15 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 		cancel()
 		if rpcErr == nil && status == http.StatusOK {
 			state.Source = "upstream+local"
+		} else {
+			ctx2, cancel2 := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+			_, status2, rpcErr2 := p.callUpstreamRPC(ctx2, "UpdatePermissionSettings", map[string]interface{}{
+				"globalPreset": state.PermissionPreset,
+			})
+			cancel2()
+			if rpcErr2 == nil && status2 == http.StatusOK {
+				state.Source = "upstream+local"
+			}
 		}
 	}
 

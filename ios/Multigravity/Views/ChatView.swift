@@ -40,6 +40,7 @@ public struct ChatView: View {
     @State var showWorkflowTemplateSheet = false
     @State var showDraftWorkspaceSwitcher = false
     @State var showAutoPermissionConfirm = false
+    @State var pendingTurboForGlobal = false
     @State var workflowSheetStartInEditMode = false
     @State var modelPickerState = ModelSlidePickerState()
     @State var workflowPickerState = WorkflowSlidePickerState()
@@ -430,39 +431,87 @@ public struct ChatView: View {
         }
 
         ToolbarItem(placement: .topBarTrailing) {
-            let curMode = viewModel.permissionState.effectiveMode
-            let isTurboPermission = curMode == "turbo"
+            let curSessionMode = viewModel.effectiveConversationPermissionMode
+            let hasSessionOverride = viewModel.isConversationPermissionOverridden
+            let curGlobalMode = viewModel.permissionState.effectiveGlobalMode
+            let isTurboPermission = curSessionMode == "turbo"
             let runningPermSuffix = viewModel.isRunning ? String(localized: " · 运行中，下轮生效") : ""
             Menu {
-                Section("全局权限放行模式 (\(viewModel.permissionState.localizedLabel))\(runningPermSuffix)") {
+                Section(String(localized: "当前对话审核模式 (\(viewModel.conversationPermissionLabel))\(runningPermSuffix)")) {
+                    Button {
+                        markChatToolsPermissionTipSeen()
+                        Task { await viewModel.updateConversationPermissionMode("inherit") }
+                    } label: {
+                        Label(
+                            String(localized: "跟随全局默认 (\(viewModel.permissionState.localizedGlobalLabel))"),
+                            systemImage: !hasSessionOverride ? "checkmark" : "arrow.triangle.branch"
+                        )
+                    }
+                    Button {
+                        markChatToolsPermissionTipSeen()
+                        Task { await viewModel.updateConversationPermissionMode("strict") }
+                    } label: {
+                        Label("严格审批", systemImage: (hasSessionOverride && curSessionMode == "strict") ? "checkmark" : "lock.shield")
+                    }
+                    Button {
+                        markChatToolsPermissionTipSeen()
+                        Task { await viewModel.updateConversationPermissionMode("default") }
+                    } label: {
+                        Label("默认沙箱", systemImage: (hasSessionOverride && curSessionMode == "default") ? "checkmark" : "shield.lefthalf.filled")
+                    }
+                    Button {
+                        markChatToolsPermissionTipSeen()
+                        Task { await viewModel.updateConversationPermissionMode("auto") }
+                    } label: {
+                        Label("智能自动 (沙箱)", systemImage: (hasSessionOverride && curSessionMode == "auto") ? "checkmark" : "sparkles")
+                    }
+                    Button {
+                        markChatToolsPermissionTipSeen()
+                        if hasSessionOverride && curSessionMode == "turbo" {
+                            Task { await viewModel.updateConversationPermissionMode("turbo") }
+                        } else {
+                            pendingTurboForGlobal = false
+                            showAutoPermissionConfirm = true
+                        }
+                    } label: {
+                        Label("全自动 (无沙箱)", systemImage: (hasSessionOverride && curSessionMode == "turbo") ? "checkmark" : "bolt.shield")
+                    }
+                }
+                Menu {
                     Button {
                         markChatToolsPermissionTipSeen()
                         Task { await viewModel.updatePermissionPreset("strict") }
                     } label: {
-                        Label("严格审批", systemImage: curMode == "strict" ? "checkmark" : "lock.shield")
+                        Label("严格审批", systemImage: curGlobalMode == "strict" ? "checkmark" : "lock.shield")
                     }
                     Button {
                         markChatToolsPermissionTipSeen()
                         Task { await viewModel.updatePermissionPreset("default") }
                     } label: {
-                        Label("默认沙箱", systemImage: curMode == "default" ? "checkmark" : "shield.lefthalf.filled")
+                        Label("默认沙箱", systemImage: curGlobalMode == "default" ? "checkmark" : "shield.lefthalf.filled")
                     }
                     Button {
                         markChatToolsPermissionTipSeen()
                         Task { await viewModel.updatePermissionPreset("auto") }
                     } label: {
-                        Label("智能自动 (沙箱)", systemImage: curMode == "auto" ? "checkmark" : "sparkles")
+                        Label("智能自动 (沙箱)", systemImage: curGlobalMode == "auto" ? "checkmark" : "sparkles")
                     }
                     Button {
                         markChatToolsPermissionTipSeen()
-                        if isTurboPermission {
+                        if curGlobalMode == "turbo" {
                             Task { await viewModel.updatePermissionPreset("turbo") }
                         } else {
+                            pendingTurboForGlobal = true
                             showAutoPermissionConfirm = true
                         }
                     } label: {
-                        Label("全自动 (无沙箱)", systemImage: isTurboPermission ? "checkmark" : "bolt.shield")
+                        Label("全自动 (无沙箱)", systemImage: curGlobalMode == "turbo" ? "checkmark" : "bolt.shield")
                     }
+                } label: {
+                    Label(
+                        String(localized: "修改全局默认 (\(viewModel.permissionState.localizedGlobalLabel))"),
+                        systemImage: "globe"
+                    )
                 }
                 Divider()
                 Button {
@@ -491,8 +540,8 @@ public struct ChatView: View {
                 showMcpSkillsSheet = true
             }
             .accessibilityLabel(viewModel.hasAnyBackgroundTasks ? String(localized: "打开后台任务与工具看板") : String(localized: "打开已连接工具与技能看板"))
-            .accessibilityValue(viewModel.permissionState.localizedLabel)
-            .accessibilityHint("短按打开工具与任务看板，长按切换全局权限模式")
+            .accessibilityValue(viewModel.conversationPermissionLabel)
+            .accessibilityHint(String(localized: "短按打开工具与任务看板，长按切换当前对话或全局审核模式"))
         }
     }
 
@@ -556,7 +605,22 @@ public struct ChatView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .permissionPresetDidChange)) { notif in
                 if let state = notif.object as? PermissionStateResponse {
-                    viewModel.permissionState = state
+                    if viewModel.permissionState.hasConversationOverride {
+                        viewModel.permissionState = PermissionStateResponse(
+                            ok: state.ok,
+                            preset: viewModel.permissionState.preset,
+                            mode: viewModel.permissionState.effectiveMode,
+                            label: viewModel.permissionState.localizedLabel,
+                            isUnlocked: viewModel.permissionState.isUnlocked,
+                            globalMode: state.effectiveMode,
+                            globalLabel: state.localizedLabel,
+                            cascadeId: viewModel.cascadeId,
+                            cascadeMode: viewModel.permissionState.cascadeMode ?? viewModel.permissionState.effectiveMode,
+                            isCascadeOverride: true
+                        )
+                    } else {
+                        viewModel.permissionState = state
+                    }
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .btwInsertedIntoParentDraft)) { notif in
@@ -892,10 +956,19 @@ public struct ChatView: View {
             .alert("开启全自动 (无沙箱)？", isPresented: $showAutoPermissionConfirm) {
                 Button("取消", role: .cancel) {}
                 Button("确认开启", role: .destructive) {
-                    Task { await viewModel.updatePermissionPreset("turbo") }
+                    let applyGlobal = pendingTurboForGlobal
+                    Task {
+                        if applyGlobal {
+                            await viewModel.updatePermissionPreset("turbo")
+                        } else {
+                            await viewModel.updateConversationPermissionMode("turbo")
+                        }
+                    }
                 }
             } message: {
-                Text("开启后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。建议仅在可信或隔离环境中使用。")
+                Text(pendingTurboForGlobal
+                     ? String(localized: "开启后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。建议仅在可信或隔离环境中使用。")
+                     : String(localized: "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。"))
             }
             .onReceive(NotificationCenter.default.publisher(for: .dismissAllPresentedModals)) { _ in
                 dismissChatModals()

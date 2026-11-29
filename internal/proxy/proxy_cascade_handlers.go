@@ -274,7 +274,8 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		_, hasModel := rawMap["model"]
 		_, hasCfgRaw := rawMap["cascadeConfigRaw"]
 		_, hasText := rawMap["text"]
-		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasText || attachmentsApplied || slashApplied || clientIDApplied || tagApplied || imagesDropped
+		cascadePermOverride := GetCascadePermissionMode(cascadeID)
+		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasText || cascadePermOverride != "" || attachmentsApplied || slashApplied || clientIDApplied || tagApplied || imagesDropped
 
 		if !needsModification {
 			// No changes required — forward original bytes as-is.
@@ -339,36 +340,52 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 				canonicalName = targetModel
 			}
 
+			effectivePermMode := cascadePermOverride
+			if effectivePermMode == "" {
+				effectivePermMode = readLocalPermissionState().Mode
+			}
+
 			if len(configToUse) > 0 {
 				var cfgObj interface{}
 				if err := json.Unmarshal(configToUse, &cfgObj); err == nil {
 					if modelEnum != "" {
 						cfgObj = applyModelToCascadeConfig(cfgObj, modelEnum, canonicalName)
 						canonicalName = effectiveCascadeModelName(cfgObj, canonicalName)
-						if updatedBytes, err := json.Marshal(cfgObj); err == nil {
-							configToUse = updatedBytes
-						}
 						if verboseRPC {
 							slog.Info(fmt.Sprintf("[Proxy] SendUserCascadeMessage: applied model %s (%s) to cascade %s", targetModel, modelEnum, shortCascadeID(cascadeID)))
 						}
 					}
+					cfgObj = applyPermissionModeToCascadeConfig(cfgObj, effectivePermMode, cascadePermOverride != "")
+					if updatedBytes, err := json.Marshal(cfgObj); err == nil {
+						configToUse = updatedBytes
+					}
 					rawMap["cascadeConfig"] = cfgObj
 					applyOrchestratorAgentSpec(rawMap, cfgObj)
 				}
-				SetLastKnownCascadeConfig(configToUse)
+				if cascadePermOverride == "" {
+					SetLastKnownCascadeConfig(configToUse)
+				}
 				if canonicalName != "" {
 					SetCascadeModel(cascadeID, canonicalName, configToUse)
 				}
-			} else if modelEnum != "" {
-				cfgObj := applyModelToCascadeConfig(nil, modelEnum, canonicalName)
-				canonicalName = effectiveCascadeModelName(cfgObj, canonicalName)
+			} else if modelEnum != "" || cascadePermOverride != "" {
+				var cfgObj interface{}
+				if modelEnum != "" {
+					cfgObj = applyModelToCascadeConfig(nil, modelEnum, canonicalName)
+					canonicalName = effectiveCascadeModelName(cfgObj, canonicalName)
+				}
+				cfgObj = applyPermissionModeToCascadeConfig(cfgObj, effectivePermMode, cascadePermOverride != "")
 				rawMap["cascadeConfig"] = cfgObj
 				applyOrchestratorAgentSpec(rawMap, cfgObj)
 				if updatedBytes, err := json.Marshal(cfgObj); err == nil {
-					SetLastKnownCascadeConfig(updatedBytes)
-					SetCascadeModel(cascadeID, canonicalName, updatedBytes)
+					if cascadePermOverride == "" {
+						SetLastKnownCascadeConfig(updatedBytes)
+					}
+					if canonicalName != "" {
+						SetCascadeModel(cascadeID, canonicalName, updatedBytes)
+					}
 				}
-				if verboseRPC {
+				if verboseRPC && modelEnum != "" {
 					slog.Info(fmt.Sprintf("[Proxy] SendUserCascadeMessage: synthesized cascadeConfig with model %s (%s) for cascade %s", targetModel, modelEnum, shortCascadeID(cascadeID)))
 				}
 			}
@@ -780,12 +797,13 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		CascadeIDs  []string `json:"cascadeIds"`
 		CascadeID   string   `json:"cascadeId"`
 		Annotations struct {
-			Title            string `json:"title"`
-			MarkedAsUnread   *bool  `json:"markedAsUnread,omitempty"`
-			LastUserViewTime string `json:"lastUserViewTime,omitempty"`
-			Pinned           *bool  `json:"pinned,omitempty"`
-			Archived         *bool  `json:"archived,omitempty"`
-			Starred          *bool  `json:"starred,omitempty"`
+			Title            string  `json:"title"`
+			MarkedAsUnread   *bool   `json:"markedAsUnread,omitempty"`
+			LastUserViewTime string  `json:"lastUserViewTime,omitempty"`
+			Pinned           *bool   `json:"pinned,omitempty"`
+			Archived         *bool   `json:"archived,omitempty"`
+			Starred          *bool   `json:"starred,omitempty"`
+			PermissionPreset *string `json:"permissionPreset,omitempty"`
 		} `json:"annotations"`
 		MergeAnnotations *bool `json:"mergeAnnotations,omitempty"`
 	}
@@ -853,6 +871,14 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 				}
 			}
 			p.invalidateAllTrajectories()
+		}
+
+		if payload.Annotations.PermissionPreset != nil {
+			for _, cid := range activeIDs {
+				if cid != "" {
+					_ = SetCascadePermissionMode(cid, *payload.Annotations.PermissionPreset)
+				}
+			}
 		}
 
 		// Backward compatibility: normalize legacy SetCascadeTrajectoryMetadata for upstream

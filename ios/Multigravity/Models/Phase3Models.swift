@@ -380,25 +380,83 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
     public let mode: String?
     public let label: String
     public let isUnlocked: Bool
+    public let globalMode: String?
+    public let globalLabel: String?
+    public let cascadeId: String?
+    public let cascadeMode: String?
+    public let isCascadeOverride: Bool?
 
-    public init(ok: Bool? = true, preset: String = "strict", mode: String? = nil, label: String = String(localized: "严格审批"), isUnlocked: Bool = false) {
+    public init(
+        ok: Bool? = true,
+        preset: String = "strict",
+        mode: String? = nil,
+        label: String = String(localized: "严格审批"),
+        isUnlocked: Bool = false,
+        globalMode: String? = nil,
+        globalLabel: String? = nil,
+        cascadeId: String? = nil,
+        cascadeMode: String? = nil,
+        isCascadeOverride: Bool? = nil
+    ) {
         self.ok = ok
         self.preset = preset
         self.mode = mode
         self.label = label
         self.isUnlocked = isUnlocked
+        self.globalMode = globalMode
+        self.globalLabel = globalLabel
+        self.cascadeId = cascadeId
+        self.cascadeMode = cascadeMode
+        self.isCascadeOverride = isCascadeOverride
+    }
+
+    public static func canonicalMode(from raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "strict", "request_review": return "strict"
+        case "default", "sandbox": return "default"
+        case "auto", "smart_auto": return "auto"
+        case "turbo": return "turbo"
+        default: return "strict"
+        }
+    }
+
+    public static func localizedLabel(forMode mode: String) -> String {
+        switch canonicalMode(from: mode) {
+        case "strict": return String(localized: "严格审批")
+        case "default": return String(localized: "默认沙箱")
+        case "auto": return String(localized: "智能自动 (沙箱)")
+        case "turbo": return String(localized: "全自动 (无沙箱)")
+        default: return String(localized: "严格审批")
+        }
+    }
+
+    public static func compactChipLabel(forMode mode: String) -> String {
+        switch canonicalMode(from: mode) {
+        case "strict": return String(localized: "严格审批")
+        case "default": return String(localized: "默认沙箱")
+        case "auto": return String(localized: "智能自动")
+        case "turbo": return "Turbo"
+        default: return String(localized: "严格审批")
+        }
+    }
+
+    public static func systemIcon(forMode mode: String) -> String {
+        switch canonicalMode(from: mode) {
+        case "strict": return "lock.shield"
+        case "default": return "shield.lefthalf.filled"
+        case "auto": return "sparkles"
+        case "turbo": return "bolt.shield.fill"
+        default: return "lock.shield"
+        }
     }
 
     /// Canonical 4-tier Antigravity 2.35+ mode: "strict" | "default" | "auto" | "turbo"
     public var effectiveMode: String {
+        if let cm = cascadeMode?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !cm.isEmpty {
+            return Self.canonicalMode(from: cm)
+        }
         if let m = mode?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !m.isEmpty {
-            switch m {
-            case "strict", "request_review": return "strict"
-            case "default", "sandbox": return "default"
-            case "auto", "smart_auto": return "auto"
-            case "turbo": return "turbo"
-            default: return m
-            }
+            return Self.canonicalMode(from: m)
         }
         switch preset.lowercased() {
         case "strict": return "strict"
@@ -409,14 +467,27 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
         }
     }
 
-    public var localizedLabel: String {
-        switch effectiveMode {
-        case "strict": return String(localized: "严格审批")
-        case "default": return String(localized: "默认沙箱")
-        case "auto": return String(localized: "智能自动 (沙箱)")
-        case "turbo": return String(localized: "全自动 (无沙箱)")
-        default: return label
+    public var effectiveGlobalMode: String {
+        if let gm = globalMode?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !gm.isEmpty {
+            return Self.canonicalMode(from: gm)
         }
+        return effectiveMode
+    }
+
+    public var hasConversationOverride: Bool {
+        if isCascadeOverride == true { return true }
+        if let cm = cascadeMode?.trimmingCharacters(in: .whitespacesAndNewlines), !cm.isEmpty {
+            return true
+        }
+        return false
+    }
+
+    public var localizedLabel: String {
+        Self.localizedLabel(forMode: effectiveMode)
+    }
+
+    public var localizedGlobalLabel: String {
+        Self.localizedLabel(forMode: effectiveGlobalMode)
     }
 }
 

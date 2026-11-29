@@ -150,6 +150,25 @@ extension ChatView {
                         }
                     )
 
+                    // 2.1 当前对话 Agent 审核模式快捷胶囊（仅作用于当前对话，与桌面端底部审核选择器对齐）
+                    ConversationReviewModeChip(
+                        effectiveMode: viewModel.effectiveConversationPermissionMode,
+                        compactLabel: viewModel.conversationPermissionCompactLabel,
+                        isOverridden: viewModel.isConversationPermissionOverridden,
+                        globalLabel: viewModel.permissionState.localizedGlobalLabel,
+                        isRunning: viewModel.isRunning,
+                        onSelectMode: { chosen in
+                            if chosen == "turbo" && !(viewModel.isConversationPermissionOverridden && viewModel.effectiveConversationPermissionMode == "turbo") {
+                                pendingTurboForGlobal = false
+                                showAutoPermissionConfirm = true
+                            } else {
+                                Task {
+                                    await viewModel.updateConversationPermissionMode(chosen)
+                                }
+                            }
+                        }
+                    )
+
                     // 2a. 已选中的斜杠命令胶囊（按选择顺序排在模型与 Workflow 之间，样式同高对齐，右上角带小叉，轻点移除单个）
                     ForEach(viewModel.selectedSlashCommands) { command in
                         SlashCommandChipView(command: command) {
@@ -1639,5 +1658,112 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
                 textView.selectedRange = targetRange
             }
         }
+    }
+}
+
+// MARK: - Per-Conversation Agent Review Mode Chip
+
+private struct ConversationReviewModeChip: View {
+    let effectiveMode: String
+    let compactLabel: String
+    let isOverridden: Bool
+    let globalLabel: String
+    let isRunning: Bool
+    let onSelectMode: (String) -> Void
+
+    private var accentColor: Color {
+        switch effectiveMode {
+        case "turbo": return .orange
+        case "auto": return .indigo
+        case "default": return .teal
+        default: return .secondary
+        }
+    }
+
+    var body: some View {
+        let runningSuffix = isRunning ? String(localized: " · 下轮生效") : ""
+        Menu {
+            Section(String(localized: "本对话 Agent 审核模式\(runningSuffix)")) {
+                Button {
+                    onSelectMode("inherit")
+                } label: {
+                    Label(
+                        String(localized: "跟随全局默认 (\(globalLabel))"),
+                        systemImage: !isOverridden ? "checkmark" : "arrow.triangle.branch"
+                    )
+                }
+
+                Button {
+                    onSelectMode("strict")
+                } label: {
+                    Label(
+                        String(localized: "严格审批（命令/修改需确认）"),
+                        systemImage: (isOverridden && effectiveMode == "strict") ? "checkmark" : "lock.shield"
+                    )
+                }
+
+                Button {
+                    onSelectMode("default")
+                } label: {
+                    Label(
+                        String(localized: "默认沙箱（安全命令自动执行）"),
+                        systemImage: (isOverridden && effectiveMode == "default") ? "checkmark" : "shield.lefthalf.filled"
+                    )
+                }
+
+                Button {
+                    onSelectMode("auto")
+                } label: {
+                    Label(
+                        String(localized: "智能自动（沙箱保护自动推进）"),
+                        systemImage: (isOverridden && effectiveMode == "auto") ? "checkmark" : "sparkles"
+                    )
+                }
+
+                Button {
+                    onSelectMode("turbo")
+                } label: {
+                    Label(
+                        String(localized: "全自动 Turbo（无沙箱全放行）"),
+                        systemImage: (isOverridden && effectiveMode == "turbo") ? "checkmark" : "bolt.shield"
+                    )
+                }
+            }
+        } label: {
+            HStack(spacing: 4.5) {
+                Image(systemName: PermissionStateResponse.systemIcon(forMode: effectiveMode))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(effectiveMode == "turbo" ? Color.orange : (isOverridden ? accentColor : Color.secondary))
+                Text(compactLabel)
+                    .font(.system(size: 12.5, weight: isOverridden ? .semibold : .medium))
+                    .foregroundStyle(effectiveMode == "turbo" ? Color.orange : (isOverridden ? Color.primary : Color.primary.opacity(0.88)))
+                    .lineLimit(1)
+                if isOverridden {
+                    Circle()
+                        .fill(effectiveMode == "turbo" ? Color.orange : Color.indigo)
+                        .frame(width: 5, height: 5)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isOverridden
+                          ? (effectiveMode == "turbo" ? Color.orange.opacity(0.13) : Color.indigo.opacity(0.10))
+                          : Color(uiColor: .secondarySystemBackground))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(
+                        isOverridden
+                            ? (effectiveMode == "turbo" ? Color.orange.opacity(0.45) : Color.indigo.opacity(0.35))
+                            : Color.secondary.opacity(0.25),
+                        lineWidth: 1
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "当前对话审核模式：\(compactLabel)"))
     }
 }

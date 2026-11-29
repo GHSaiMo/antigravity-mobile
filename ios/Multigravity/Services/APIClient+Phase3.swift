@@ -189,8 +189,28 @@ extension APIClient {
 
     // MARK: - Permissions
 
-    public func fetchPermissionSettings(baseURL: URL) async throws -> PermissionStateResponse {
-        try await p3Get(pathAndQuery: "gateway/permissions", baseURL: baseURL)
+    public func fetchPermissionSettings(cascadeId: String? = nil, baseURL: URL) async throws -> PermissionStateResponse {
+        var path = "gateway/permissions"
+        if let cid = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !cid.isEmpty,
+           !cid.hasPrefix("local_draft_"),
+           !cid.hasPrefix("draft_"),
+           let encoded = cid.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            path += "?cascadeId=\(encoded)"
+        }
+        return try await p3Get(pathAndQuery: path, baseURL: baseURL)
+    }
+
+    public func updateCascadePermissionPreset(cascadeId: String, mode: String, baseURL: URL) async throws -> PermissionStateResponse {
+        let norm = mode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return try await p3PostJSON(
+            path: "gateway/permissions",
+            payload: [
+                "cascadeId": .string(cascadeId),
+                "mode": .string(norm)
+            ],
+            baseURL: baseURL
+        )
     }
 
     public func updatePermissionPreset(preset: String, baseURL: URL) async throws -> PermissionStateResponse {

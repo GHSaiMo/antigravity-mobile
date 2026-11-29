@@ -730,6 +730,9 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 		if !ok || ann == nil {
 			continue
 		}
+		if rawPreset, ok := ann["permissionPreset"].(string); ok && strings.TrimSpace(rawPreset) != "" {
+			ObserveUpstreamCascadePermissionPreset(parentID, rawPreset)
+		}
 		if rawIDs, ok := ann["sideQuestionCascadeIds"].([]interface{}); ok {
 			for _, rawID := range rawIDs {
 				if sid, ok := rawID.(string); ok && strings.TrimSpace(sid) != "" {

@@ -26,6 +26,34 @@
     " ": {
       "shouldTranslate": false
     },
+    " · 下轮生效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · Next turn"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · 次ターンから有効"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · 下轮生效"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · 下輪生效"
+          }
+        }
+      }
+    },
     " · 运行中，下轮生效": {
       "localizations": {
         "en": {
@@ -10148,6 +10176,34 @@
         }
       }
     },
+    "严格审批（命令/修改需确认）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strict Review (Ask before commands/edits)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "厳格承認（コマンド・編集前に確認）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "严格审批（命令/修改需确认）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "嚴格審批（指令/修改需確認）"
+          }
+        }
+      }
+    },
     "主机地址（IP 或域名）": {
       "localizations": {
         "en": {
@@ -12462,6 +12518,34 @@
         }
       }
     },
+    "修改全局默认 (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global Default (%@)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "グローバル既定を変更 (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修改全局默认 (%@)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修改全域預設 (%@)"
+          }
+        }
+      }
+    },
     "停止": {
       "localizations": {
         "en": {
@@ -13410,6 +13494,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "全自動 (無沙盒)"
+          }
+        }
+      }
+    },
+    "全自动 Turbo（无沙箱全放行）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo Auto (Unsandboxed full auto)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全自動 Turbo（サンドボックスなし）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全自动 Turbo（无沙箱全放行）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全自動 Turbo（無沙箱全放行）"
           }
         }
       }
@@ -16645,6 +16757,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "輕點膠囊快速切換"
+          }
+        }
+      }
+    },
+    "单对话审核模式切换失败: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to switch conversation review mode: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話の承認モード切替に失敗しました: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单对话审核模式切换失败: %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "單對話審核模式切換失敗: %@"
           }
         }
       }
@@ -26503,6 +26643,34 @@
         }
       }
     },
+    "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent in this conversation will run terminal commands and access files outside the workspace automatically (applies only to this conversation)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話の Agent がターミナルコマンドの自動実行とワークスペース外ファイルへのアクセスを行います（この会話のみに適用され、他の会話には影響しません）。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後目前對話中的 Agent 將自動執行終端機指令並存取工作區外檔案（僅作用於目前對話，不影響其他工作階段）。"
+          }
+        }
+      }
+    },
     "开启后由网关向本机 ~/.gemini/config/hooks.json 注册轻量级 PreInvocation Hook，零额外依赖、仅在压缩后触发。": {
       "localizations": {
         "en": {
@@ -27341,6 +27509,62 @@
           "stringUnit": {
             "state": "translated",
             "value": "目前對話"
+          }
+        }
+      }
+    },
+    "当前对话审核模式 (%@)%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Conversation (%1$@)%2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話の承認モード (%1$@)%2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前对话审核模式 (%1$@)%2$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前對話審核模式 (%1$@)%2$@"
+          }
+        }
+      }
+    },
+    "当前对话审核模式：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversation review mode: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話の承認モード: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前对话审核模式：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前對話審核模式：%@"
           }
         }
       }
@@ -34895,6 +35119,34 @@
         }
       }
     },
+    "智能自动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマート自動"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能自动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智慧自動"
+          }
+        }
+      }
+    },
     "智能自动 (沙箱)": {
       "localizations": {
         "en": {
@@ -34919,6 +35171,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "智慧自動 (沙盒)"
+          }
+        }
+      }
+    },
+    "智能自动（沙箱保护自动推进）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto (Sandboxed autonomous run)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマート自動（サンドボックス保護で自動実行）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能自动（沙箱保护自动推进）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智慧自動（沙箱保護自動推進）"
           }
         }
       }
@@ -37286,6 +37566,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "本機快取的對話訊息、方案與離線文件將被清除，下次存取時將從閘道重新拉取。"
+          }
+        }
+      }
+    },
+    "本对话 Agent 审核模式%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent Review Mode (This Chat)%@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話の Agent 承認モード%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本对话 Agent 审核模式%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本對話 Agent 審核模式%@"
           }
         }
       }
@@ -43933,6 +44241,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "短按開啟工具與任務看板，長按切換全域權限模式"
+          }
+        }
+      }
+    },
+    "短按打开工具与任务看板，长按切换当前对话或全局审核模式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap for tools & tasks board; long-press to switch review mode for this chat or globally"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップでツール＆タスクボードを開き、長押しでこの会話またはグローバルの承認モードを切替"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按打开工具与任务看板，长按切换当前对话或全局审核模式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按開啟工具與任務看板，長按切換目前對話或全域審核模式"
           }
         }
       }
@@ -51402,6 +51738,34 @@
         }
       }
     },
+    "跟随全局默认 (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow Global (%@)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "グローバル既定に従う (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随全局默认 (%@)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟隨全域預設 (%@)"
+          }
+        }
+      }
+    },
     "跟随系统": {
       "localizations": {
         "en": {
@@ -56910,6 +57274,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "預設沙盒"
+          }
+        }
+      }
+    },
+    "默认沙箱（安全命令自动执行）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Sandbox (Auto-run safe commands)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "既定サンドボックス（安全なコマンドを自動実行）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认沙箱（安全命令自动执行）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設沙箱（安全指令自動執行）"
           }
         }
       }
