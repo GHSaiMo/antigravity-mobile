@@ -942,7 +942,14 @@ func (p *PoolProvider) dialSlot(ctx context.Context, node NodeConfig, gen string
 		_ = resp.Body.Close()
 	}
 
-	wsc := newWSNetConn(ws)
+	wsc := newWSNetConnWithOptions(ws, wsConnOptions{
+		enableWakeDetect: true,
+		onWake: func(gap time.Duration) {
+			if p.logger != nil {
+				p.logger.Info("⏰ [RelayPool] 检测到主机休眠唤醒，立即探活节点隧道", "node", node.ID, "slot", slot, "sleep_gap", gap.Round(time.Second))
+			}
+		},
+	})
 	sess, err := yamux.Client(wsc, defaultYamuxConfig())
 	if err != nil {
 		_ = wsc.Close()

@@ -162,7 +162,14 @@ func (c *Client) connectAndServe(ctx context.Context) error {
 		return fmt.Errorf("dial relay: %w", err)
 	}
 
-	wsc := newWSNetConn(ws)
+	wsc := newWSNetConnWithOptions(ws, wsConnOptions{
+		enableWakeDetect: true,
+		onWake: func(gap time.Duration) {
+			if c.logger != nil {
+				c.logger.Info("⏰ [Relay] 检测到主机休眠唤醒，立即探活中继隧道", "sleep_gap", gap.Round(time.Second))
+			}
+		},
+	})
 	sess, err := yamux.Client(wsc, defaultYamuxConfig())
 	if err != nil {
 		_ = wsc.Close()

@@ -1436,6 +1436,218 @@ function extractInlineCodeSpans(text, onCode) {
   return out;
 }
 
+const BARE_LOCAL_PATH_ROOTS = [
+  "/Users/", "/home/", "/tmp/", "/var/", "/private/tmp/", "/private/var/",
+  "/Volumes/", "/opt/", "/mnt/", "/root/", "/vol1/", "~/"
+];
+
+const BARE_LOCAL_PATH_SAFE_EXTENSIONS = new Set([
+  "md", "markdown",
+  "pdf", "pptx", "ppt", "key", "docx", "doc", "xlsx", "xls",
+  "numbers", "pages", "ipynb", "html", "htm", "txt", "csv", "json", "log",
+  "rmd", "rmarkdown",
+  "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "svg", "ico", "tiff", "tif",
+  "mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp", "flv",
+  "m4a", "mp3", "wav", "aac", "caf", "flac", "ogg", "oga", "opus", "amr", "wma",
+  "zip"
+]);
+
+const BARE_LOCAL_PATH_MD_VIEWER_EXTS = new Set([
+  "md", "markdown", "html", "htm", "rmd", "rmarkdown"
+]);
+
+const BARE_LOCAL_PATH_IMAGE_EXTS = new Set([
+  "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "svg", "ico", "tiff", "tif"
+]);
+
+const BARE_LOCAL_PATH_ALLOWED_BEFORE = new Set([
+  "(", "[", "{", "（", "【", "「", "『", "《",
+  ":", "：", ",", "，", "、", ";", "；",
+  "—", "–", "=", ">", "\"", "'", "“", "‘", "*", "~"
+]);
+
+const BARE_LOCAL_PATH_STOP_CHARS = new Set([
+  "<", ">", "\"", "'", "`", "]", "}",
+  "\uE010", "\uE011", "\uE014", "\uE015", "\uE020", "\uE021",
+  "（", "）", "【", "】", "「", "」", "『", "』", "《", "》",
+  "，", "。", "；", "：", "、", "！", "？", "“", "”", "‘", "’"
+]);
+
+const BARE_LOCAL_PATH_TRAILING_PUNCT = new Set([
+  ".", ",", ";", ":", "!", "?", ")", "]", "}", "'", "\"", "*", "~"
+]);
+
+const BARE_LOCAL_PATH_LINE_SUFFIX_RE = /(?:#L?\d+(?:-L?\d+)?|:\d+(?::\d+)?)$/i;
+
+function autoLinkBareLocalPathsInHtml(html, stashHtmlBlock, cleanWxText) {
+  const matchRootLen = (str, idx) => {
+    if (idx > 0) {
+      const prev = str[idx - 1];
+      if (!/\s/.test(prev) && !BARE_LOCAL_PATH_ALLOWED_BEFORE.has(prev)) {
+        return 0;
+      }
+    }
+    const ch = str[idx];
+    if (ch === "/" || ch === "~") {
+      for (let r = 0; r < BARE_LOCAL_PATH_ROOTS.length; r++) {
+        const root = BARE_LOCAL_PATH_ROOTS[r];
+        if (idx + root.length < str.length && str.startsWith(root, idx)) {
+          return root.length;
+        }
+      }
+      return 0;
+    }
+    if (((ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z")) &&
+        idx + 3 < str.length &&
+        str[idx + 1] === ":" &&
+        (str[idx + 2] === "\\" || str[idx + 2] === "/")) {
+      return 3;
+    }
+    return 0;
+  };
+
+  const scanBareUrlEnd = (str, idx) => {
+    if (idx > 0 && /[A-Za-z0-9_]/.test(str[idx - 1])) return 0;
+    let schemeLen = 0;
+    if (str.startsWith("sidecar://", idx)) schemeLen = 10;
+    else if (str.startsWith("https://", idx)) schemeLen = 8;
+    else if (str.startsWith("http://", idx) || str.startsWith("file://", idx)) schemeLen = 7;
+    if (!schemeLen) return 0;
+    let j = idx + schemeLen;
+    let parenDepth = 0;
+    let bracketDepth = 0;
+    while (j < str.length) {
+      const c = str[j];
+      if (/\s/.test(c) || c === "<" || c === ">") break;
+      if (c === "(") parenDepth++;
+      else if (c === ")") {
+        if (parenDepth === 0) break;
+        parenDepth--;
+      } else if (c === "[") bracketDepth++;
+      else if (c === "]") {
+        if (bracketDepth === 0) break;
+        bracketDepth--;
+      }
+      j++;
+    }
+    return j > idx + schemeLen ? j : 0;
+  };
+
+  const buildFileUriForWeb = (basePath) => {
+    if (basePath.startsWith("~/")) return `file://${basePath}`;
+    if (basePath.startsWith("/")) return `file://${basePath}`;
+    return `file:///${basePath.replace(/\\/g, "/")}`;
+  };
+
+  const processTextNode = (escapedSegment) => {
+    if (!escapedSegment.includes("/") && !escapedSegment.includes("\\")) {
+      return escapedSegment;
+    }
+    // Decode HTML entities back to raw text only inside this text node; re-escape non-matched spans.
+    const raw = htmlUnescape(escapedSegment);
+    let out = "";
+    let plainStart = 0;
+    let i = 0;
+
+    while (i < raw.length) {
+      // Skip stashed placeholders (\uE010CODE...\uE011, \uE014HTML...\uE015) untouched
+      if (raw[i] === "\uE010" || raw[i] === "\uE014") {
+        const closeChar = raw[i] === "\uE010" ? "\uE011" : "\uE015";
+        const closeIdx = raw.indexOf(closeChar, i + 1);
+        if (closeIdx !== -1) {
+          i = closeIdx + 1;
+          continue;
+        }
+      }
+      const bareUrlEnd = scanBareUrlEnd(raw, i);
+      if (bareUrlEnd > i) {
+        i = bareUrlEnd;
+        continue;
+      }
+      const rootLen = matchRootLen(raw, i);
+      if (rootLen > 0) {
+        let j = i + rootLen;
+        let parenDepth = 0;
+        while (j < raw.length) {
+          const c = raw[j];
+          if (/\s/.test(c) || BARE_LOCAL_PATH_STOP_CHARS.has(c)) break;
+          if (c === "(") parenDepth++;
+          else if (c === ")") {
+            if (parenDepth === 0) break;
+            parenDepth--;
+          }
+          j++;
+        }
+        let end = j;
+        while (end > i + rootLen && BARE_LOCAL_PATH_TRAILING_PUNCT.has(raw[end - 1])) {
+          end--;
+        }
+        if (end > i + rootLen) {
+          const candidate = raw.slice(i, end);
+          const basePath = candidate.replace(BARE_LOCAL_PATH_LINE_SUFFIX_RE, "");
+          if (basePath.length > rootLen) {
+            const lastSep = Math.max(basePath.lastIndexOf("/"), basePath.lastIndexOf("\\"));
+            const fileName = lastSep >= 0 ? basePath.slice(lastSep + 1) : basePath;
+            const dotIdx = fileName.lastIndexOf(".");
+            if (dotIdx > 0 && dotIdx < fileName.length - 1) {
+              const ext = fileName.slice(dotIdx + 1).toLowerCase();
+              if (BARE_LOCAL_PATH_SAFE_EXTENSIONS.has(ext)) {
+                if (i > plainStart) {
+                  out += escapeHtml(raw.slice(plainStart, i));
+                }
+                const displayText = cleanWxText(candidate);
+                const escapedDisplay = escapeHtml(displayText);
+                const fileUri = buildFileUriForWeb(basePath);
+                const rawUrl = resolveMediaRawUrl(basePath);
+                const icon = resolveFileIcon(fileName) || resolveFileIcon(basePath);
+                const iconHtml = icon ? `<img src="/icons/files/${icon}.svg" class="file-icon" alt="" />` : "";
+                const linkClass = icon ? "file-link" : "text-link";
+                let anchorHtml = "";
+
+                if (BARE_LOCAL_PATH_IMAGE_EXTS.has(ext)) {
+                  const previewFull = withImagePreviewUrl(rawUrl, "1");
+                  const thumbUrl = withImagePreviewUrl(rawUrl, "thumb");
+                  anchorHtml = `<a href="${escapeHtml(rawUrl)}" class="${linkClass}" data-action="open-lightbox" data-original-url="${escapeHtml(previewFull)}" data-thumb-url="${escapeHtml(thumbUrl)}" data-title="${escapeHtml(fileName)}" rel="noopener noreferrer">${iconHtml}<span>${escapedDisplay}</span></a>`;
+                } else if (BARE_LOCAL_PATH_MD_VIEWER_EXTS.has(ext)) {
+                  const isPlan = basePath.toLowerCase().includes("implementation_plan") || basePath.toLowerCase().includes("walkthrough");
+                  const extraClass = isPlan ? " plan-btn-link" : " markdown-file-link";
+                  anchorHtml = `<a href="${escapeHtml(rawUrl)}" class="${linkClass}${extraClass}" data-md-url="${escapeHtml(fileUri)}" data-md-title="${escapeHtml(displayText)}" rel="noopener noreferrer">${iconHtml}<span>${escapedDisplay}</span></a>`;
+                } else {
+                  anchorHtml = `<a href="${escapeHtml(rawUrl)}" class="${linkClass}" target="_blank" rel="noopener noreferrer">${iconHtml}<span>${escapedDisplay}</span></a>`;
+                }
+
+                out += stashHtmlBlock(anchorHtml, displayText);
+                i = end;
+                plainStart = end;
+                continue;
+              }
+            }
+          }
+        }
+      }
+      i++;
+    }
+
+    if (plainStart === 0) return escapedSegment;
+    if (plainStart < raw.length) {
+      out += escapeHtml(raw.slice(plainStart));
+    }
+    return out;
+  };
+
+  // Split around existing HTML tags so we never touch inside <a ...>...</a> or tag attributes
+  let insideAnchor = 0;
+  return html.split(/(<[^>]+>)/g).map((part, idx) => {
+    if (idx % 2 === 1) {
+      if (/^<a\b/i.test(part)) insideAnchor++;
+      else if (/^<\/a>/i.test(part) && insideAnchor > 0) insideAnchor--;
+      return part;
+    }
+    if (insideAnchor > 0 || !part) return part;
+    return processTextNode(part);
+  }).join("");
+}
+
 function renderInlineMarkdown(text) {
   if (!text) return "";
   const cleanWxText = (s) => (typeof stripWeChatDisplayPrefix === "function" ? stripWeChatDisplayPrefix(s) : s);
@@ -1606,6 +1818,12 @@ function renderInlineMarkdown(text) {
     /&lt;agent-embed\b(?:(?!&gt;)[\s\S])*?\bsrc=(&quot;|&#039;)((?:(?!\1|&gt;)[\s\S])+?)\1(?:(?!&gt;)[\s\S])*?&gt;(?:\s*&lt;\/agent-embed&gt;)?/gi,
     (_, _quote, src) => stashHtmlBlock(buildAgentEmbedCard(decodeFragmentToRaw(src)))
   );
+
+  // 5.5 Auto-link bare local previewable file paths (POSIX roots, ~/, Windows drive paths)
+  // outside HTML tags, inline code spans, protected blocks, and existing URLs.
+  if (html.includes("/") || html.includes("\\")) {
+    html = autoLinkBareLocalPathsInHtml(html, stashHtmlBlock, cleanWxText);
+  }
 
   // Strip gateway hash prefix in plain text nodes without touching HTML tag attributes (href, src, data-*)
   if (html.includes("聊天记录") && html.includes("-")) {

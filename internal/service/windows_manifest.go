@@ -2,11 +2,140 @@ package service
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"unicode/utf16"
 )
+
+const (
+	// DefaultWindowsRunRegSubKey is the per-user startup registry subkey under HKEY_CURRENT_USER.
+	DefaultWindowsRunRegSubKey = `Software\Microsoft\Windows\CurrentVersion\Run`
+	// DefaultWindowsRunRegKey is the human-readable HKCU Run registry key path.
+	DefaultWindowsRunRegKey = `HKCU\` + DefaultWindowsRunRegSubKey
+	// WindowsUserServiceSpecFile persists normalized launch metadata for HKCU Run fallback mode.
+	WindowsUserServiceSpecFile = "windows-user-service.json"
+)
+
+// WindowsUserServiceSpec stores normalized launch metadata for zero-admin HKCU Run fallback mode.
+type WindowsUserServiceSpec struct {
+	Backend     string   `json:"backend"`
+	Name        string   `json:"name"`
+	BinaryPath  string   `json:"binary_path"`
+	Args        []string `json:"args"`
+	DataDir     string   `json:"data_dir"`
+	LogPath     string   `json:"log_path"`
+	ConhostPath string   `json:"conhost_path,omitempty"`
+	CommandLine string   `json:"command_line"`
+}
+
+// BuildWindowsRunCommandLine formats the HKCU Run command line (optionally wrapped with conhost --headless).
+func BuildWindowsRunCommandLine(cfg InstallConfig, conhostPath string) (string, []string, error) {
+	norm, err := NormalizeInstallConfig(cfg)
+	if err != nil {
+		return "", nil, err
+	}
+	svcArgs, err := BuildServiceArgs(norm, true)
+	if err != nil {
+		return "", nil, err
+	}
+
+	conhost := strings.TrimSpace(conhostPath)
+	if conhost != "" {
+		if containsUnsafeControl(conhost) {
+			return "", nil, fmt.Errorf("conhost path contains invalid control characters")
+		}
+		wrapped := make([]string, 0, 2+len(svcArgs))
+		wrapped = append(wrapped, conhost, "--headless", norm.BinaryPath)
+		wrapped = append(wrapped, svcArgs...)
+		return FormatWindowsArgs(wrapped), svcArgs, nil
+	}
+
+	direct := make([]string, 0, 1+len(svcArgs))
+	direct = append(direct, norm.BinaryPath)
+	direct = append(direct, svcArgs...)
+	return FormatWindowsArgs(direct), svcArgs, nil
+}
+
+// WindowsUserServiceSpecPath returns the sidecar metadata path for zero-admin HKCU Run mode.
+func WindowsUserServiceSpecPath(dataDir string) string {
+	return filepath.Join(dataDir, WindowsUserServiceSpecFile)
+}
+
+// SaveWindowsUserServiceSpec persists zero-admin HKCU Run launch metadata under dataDir.
+func SaveWindowsUserServiceSpec(dataDir string, spec WindowsUserServiceSpec) error {
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		return fmt.Errorf("create data directory: %w", err)
+	}
+	raw, err := json.MarshalIndent(spec, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal windows user service spec: %w", err)
+	}
+	raw = append(raw, '\n')
+	if err := os.WriteFile(WindowsUserServiceSpecPath(dataDir), raw, 0600); err != nil {
+		return fmt.Errorf("write windows user service spec: %w", err)
+	}
+	return nil
+}
+
+// LoadWindowsUserServiceSpec loads persisted zero-admin HKCU Run launch metadata.
+func LoadWindowsUserServiceSpec(dataDir string) (WindowsUserServiceSpec, error) {
+	raw, err := os.ReadFile(WindowsUserServiceSpecPath(dataDir))
+	if err != nil {
+		return WindowsUserServiceSpec{}, err
+	}
+	var spec WindowsUserServiceSpec
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		return WindowsUserServiceSpec{}, fmt.Errorf("parse windows user service spec: %w", err)
+	}
+	return spec, nil
+}
+
+// RemoveWindowsUserServiceSpec deletes the HKCU Run sidecar metadata if present.
+func RemoveWindowsUserServiceSpec(dataDir string) error {
+	err := os.Remove(WindowsUserServiceSpecPath(dataDir))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// ParseWindowsRunQueryOutput extracts a named REG_SZ/REG_EXPAND_SZ value from `reg query` output.
+func ParseWindowsRunQueryOutput(output, valueName string) (string, bool) {
+	target := strings.TrimSpace(valueName)
+	if target == "" {
+		return "", false
+	}
+	for _, rawLine := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(rawLine, "\r"))
+		if line == "" {
+			continue
+		}
+		if len(line) <= len(target) || !strings.EqualFold(line[:len(target)], target) {
+			continue
+		}
+		rest := line[len(target):]
+		if rest == "" || (rest[0] != ' ' && rest[0] != '\t') {
+			continue
+		}
+		rest = strings.TrimLeft(rest, " \t")
+		for _, regType := range []string{"REG_SZ", "REG_EXPAND_SZ"} {
+			if len(rest) >= len(regType) && strings.EqualFold(rest[:len(regType)], regType) {
+				val := rest[len(regType):]
+				if val == "" || val[0] == ' ' || val[0] == '\t' {
+					val = strings.TrimSpace(val)
+					if val != "" {
+						return val, true
+					}
+				}
+			}
+		}
+	}
+	return "", false
+}
 
 // WindowsTaskSpec controls Windows Task Scheduler principal and launch parameters.
 type WindowsTaskSpec struct {

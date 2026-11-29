@@ -101,6 +101,23 @@ if ($scheduledTask) {
     }
 }
 
+# 0b. 清理免管理员模式可能注册的 HKCU Run 登录自启项与元数据
+$runRegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+try {
+    $runItem = Get-ItemProperty -Path $runRegPath -Name $taskName -ErrorAction SilentlyContinue
+    if ($runItem) {
+        Remove-ItemProperty -Path $runRegPath -Name $taskName -Force -ErrorAction SilentlyContinue
+        Write-Host (Get-Msg `
+            "✅ 已移除当前用户登录自启注册表项: $runRegPath\$taskName" `
+            "✅ Removed current-user startup registry entry: $runRegPath\$taskName" `
+            "✅ ユーザー自動起動レジストリ項目を削除しました: $runRegPath\$taskName") -ForegroundColor Green
+    }
+} catch {}
+$userSvcSpec = Join-Path $HOME ".multigravity\windows-user-service.json"
+if (Test-Path $userSvcSpec) {
+    Remove-Item $userSvcSpec -Force -ErrorAction SilentlyContinue
+}
+
 # 1. 停止运行中的 mgy 进程
 $mgyProc = Get-Process -Name mgy -ErrorAction SilentlyContinue
 if ($mgyProc) {

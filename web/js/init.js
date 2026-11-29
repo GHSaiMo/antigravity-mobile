@@ -32,6 +32,7 @@ function initApp() {
         ImageViewerManager.open(img.src, "上传图片", img.src);
       }
     } else if (action === "open-lightbox") {
+      if (btn.tagName === "A") e.preventDefault();
       const origUrl = btn.dataset.originalUrl;
       const thumbUrl = btn.dataset.thumbUrl;
       const fallbackUrl = btn.dataset.fallbackUrl;

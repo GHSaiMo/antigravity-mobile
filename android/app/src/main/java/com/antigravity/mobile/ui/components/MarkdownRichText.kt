@@ -443,6 +443,11 @@ internal fun buildRichTextRenderData(
         }
     }
 
+    // Auto-link bare local previewable file paths (POSIX / ~/ / Windows) outside code spans & existing links
+    if (processed.contains('/') || processed.contains('\\')) {
+        processed = autoLinkBareLocalPaths(processed)
+    }
+
     val inlineContentMap = mutableMapOf<String, InlineTextContent>()
     val codeColor = if (colors.isDark) Color(0xFFE5C07B) else Color(0xFFD97706) // Dark Amber / Light Vibrant Amber Gold
     var iconIndex = 0
@@ -765,6 +770,290 @@ internal fun buildRichTextRenderData(
     }
 
     return RichTextRenderData(annotatedString, inlineContentMap)
+}
+
+private val BARE_LOCAL_PATH_ROOTS = listOf(
+    "/Users/", "/home/", "/tmp/", "/var/", "/private/tmp/", "/private/var/",
+    "/Volumes/", "/opt/", "/mnt/", "/root/", "/vol1/", "~/"
+)
+
+private val BARE_LOCAL_PATH_SAFE_EXTENSIONS = setOf(
+    "md", "markdown",
+    "pdf", "pptx", "ppt", "key", "docx", "doc", "xlsx", "xls",
+    "numbers", "pages", "ipynb", "html", "htm", "txt", "csv", "json", "log",
+    "rmd", "rmarkdown",
+    "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "svg", "ico", "tiff", "tif",
+    "mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp", "flv",
+    "m4a", "mp3", "wav", "aac", "caf", "flac", "ogg", "oga", "opus", "amr", "wma",
+    "zip"
+)
+
+private val BARE_LOCAL_PATH_STOP_CHARS = setOf(
+    '<', '>', '"', '\'', '`', ']', '}',
+    '\uE010', '\uE011', '\uE014', '\uE015', '\uE020', '\uE021',
+    '（', '）', '【', '】', '「', '」', '『', '』', '《', '》',
+    '，', '。', '；', '：', '、', '！', '？', '“', '”', '‘', '’'
+)
+
+private val BARE_LOCAL_PATH_TRAILING_PUNCT = setOf(
+    '.', ',', ';', ':', '!', '?', ')', ']', '}', '\'', '"', '*', '~'
+)
+
+private val BARE_LOCAL_PATH_ALLOWED_BEFORE = setOf(
+    '(', '[', '{', '（', '【', '「', '『', '《',
+    ':', '：', ',', '，', '、', ';', '；',
+    '—', '–', '=', '>', '"', '\'', '“', '‘', '*', '~'
+)
+
+private val BARE_LOCAL_PATH_LINE_SUFFIX_REGEX = Regex(
+    """(?:#L?\d+(?:-L?\d+)?|:\d+(?::\d+)?)$""",
+    RegexOption.IGNORE_CASE
+)
+
+private fun percentEncodeLocalPath(path: String): String {
+    val bytes = path.toByteArray(Charsets.UTF_8)
+    val sb = StringBuilder(bytes.size + 16)
+    val hex = "0123456789ABCDEF"
+    for (b in bytes) {
+        val code = b.toInt() and 0xFF
+        val ch = code.toChar()
+        val keep = (ch in 'A'..'Z') || (ch in 'a'..'z') || (ch in '0'..'9') ||
+            ch == '/' || ch == ':' || ch == '~' || ch == '-' || ch == '_' ||
+            ch == '.' || ch == '@' || ch == '+'
+        if (keep) {
+            sb.append(ch)
+        } else {
+            sb.append('%')
+            sb.append(hex[(code ushr 4) and 0x0F])
+            sb.append(hex[code and 0x0F])
+        }
+    }
+    return sb.toString()
+}
+
+private fun scanMarkdownLinkEnd(text: String, start: Int): Int? {
+    if (start >= text.length || text[start] != '[') return null
+    var i = start + 1
+    var bracketDepth = 1
+    while (i < text.length) {
+        val ch = text[i]
+        if (ch == '\\' && i + 1 < text.length) {
+            i += 2
+            continue
+        }
+        if (ch == '[') {
+            bracketDepth++
+        } else if (ch == ']') {
+            bracketDepth--
+            if (bracketDepth == 0) break
+        }
+        i++
+    }
+    if (bracketDepth != 0 || i + 1 >= text.length || text[i + 1] != '(') return null
+    var j = i + 2
+    var parenDepth = 1
+    while (j < text.length) {
+        val ch = text[j]
+        if (ch == '\\' && j + 1 < text.length) {
+            j += 2
+            continue
+        }
+        if (ch == '\n' || ch == '\r') return null
+        if (ch == '(') {
+            parenDepth++
+        } else if (ch == ')') {
+            parenDepth--
+            if (parenDepth == 0) return j + 1
+        }
+        j++
+    }
+    return null
+}
+
+private fun scanAngleUrlEnd(text: String, start: Int): Int? {
+    if (start >= text.length || text[start] != '<') return null
+    val hasScheme = text.startsWith("https://", start + 1) ||
+        text.startsWith("http://", start + 1) ||
+        text.startsWith("file://", start + 1) ||
+        text.startsWith("sidecar://", start + 1)
+    if (!hasScheme) return null
+    var i = start + 1
+    while (i < text.length) {
+        val ch = text[i]
+        if (ch.isWhitespace() || ch == '<') return null
+        if (ch == '>') return i + 1
+        i++
+    }
+    return null
+}
+
+private fun scanBareUrlEnd(text: String, start: Int): Int? {
+    if (start > 0) {
+        val prev = text[start - 1]
+        if (prev.isLetterOrDigit() || prev == '_') return null
+    }
+    val schemeLen = when {
+        text.startsWith("sidecar://", start) -> 10
+        text.startsWith("https://", start) -> 8
+        text.startsWith("http://", start) || text.startsWith("file://", start) -> 7
+        else -> return null
+    }
+    var i = start + schemeLen
+    var parenDepth = 0
+    var bracketDepth = 0
+    while (i < text.length) {
+        val ch = text[i]
+        if (ch.isWhitespace() || ch == '<' || ch == '>') break
+        when (ch) {
+            '(' -> parenDepth++
+            ')' -> {
+                if (parenDepth == 0) break
+                parenDepth--
+            }
+            '[' -> bracketDepth++
+            ']' -> {
+                if (bracketDepth == 0) break
+                bracketDepth--
+            }
+        }
+        i++
+    }
+    return if (i > start + schemeLen) i else null
+}
+
+/**
+ * Automatically converts bare absolute local previewable file paths (POSIX roots, `~/`, or
+ * Windows drive paths) in prose into clickable Markdown `file://` links while strictly skipping
+ * inline code spans, existing links/images, URLs, source/script files, and API routes.
+ */
+internal fun autoLinkBareLocalPaths(text: String): String {
+    if (!text.contains('/') && !text.contains('\\')) return text
+
+    fun matchedRootLength(segment: String, start: Int): Int? {
+        if (start > 0) {
+            val prev = segment[start - 1]
+            if (!prev.isWhitespace() && prev !in BARE_LOCAL_PATH_ALLOWED_BEFORE) {
+                return null
+            }
+        }
+        val ch = segment[start]
+        if (ch == '/' || ch == '~') {
+            for (root in BARE_LOCAL_PATH_ROOTS) {
+                if (start + root.length < segment.length && segment.startsWith(root, start)) {
+                    return root.length
+                }
+            }
+            return null
+        }
+        if (((ch in 'A'..'Z') || (ch in 'a'..'z')) &&
+            start + 3 < segment.length &&
+            segment[start + 1] == ':' &&
+            (segment[start + 2] == '\\' || segment[start + 2] == '/')
+        ) {
+            return 3
+        }
+        return null
+    }
+
+    fun buildFileUri(basePath: String): String {
+        return when {
+            basePath.startsWith("~/") -> "file://~/" + percentEncodeLocalPath(basePath.substring(2))
+            basePath.startsWith("/") -> "file://" + percentEncodeLocalPath(basePath)
+            else -> "file:///" + percentEncodeLocalPath(basePath.replace('\\', '/'))
+        }
+    }
+
+    fun processNonCodeSegment(segment: String): String {
+        if (!segment.contains('/') && !segment.contains('\\')) return segment
+        val out = StringBuilder(segment.length + 32)
+        var i = 0
+        while (i < segment.length) {
+            if (segment[i] == '\\' && i + 1 < segment.length) {
+                out.append(segment[i])
+                out.append(segment[i + 1])
+                i += 2
+                continue
+            }
+            if (segment[i] == '!' && i + 1 < segment.length && segment[i + 1] == '[') {
+                val imgEnd = scanMarkdownLinkEnd(segment, i + 1)
+                if (imgEnd != null) {
+                    out.append(segment, i, imgEnd)
+                    i = imgEnd
+                    continue
+                }
+            }
+            if (segment[i] == '[') {
+                val linkEnd = scanMarkdownLinkEnd(segment, i)
+                if (linkEnd != null) {
+                    out.append(segment, i, linkEnd)
+                    i = linkEnd
+                    continue
+                }
+            }
+            if (segment[i] == '<') {
+                val autoEnd = scanAngleUrlEnd(segment, i)
+                if (autoEnd != null) {
+                    out.append(segment, i, autoEnd)
+                    i = autoEnd
+                    continue
+                }
+            }
+            val bareEnd = scanBareUrlEnd(segment, i)
+            if (bareEnd != null) {
+                out.append(segment, i, bareEnd)
+                i = bareEnd
+                continue
+            }
+            val rootLen = matchedRootLength(segment, i)
+            if (rootLen != null) {
+                var j = i + rootLen
+                var parenDepth = 0
+                while (j < segment.length) {
+                    val c = segment[j]
+                    if (c.isWhitespace() || c in BARE_LOCAL_PATH_STOP_CHARS) break
+                    if (c == '(') {
+                        parenDepth++
+                    } else if (c == ')') {
+                        if (parenDepth == 0) break
+                        parenDepth--
+                    }
+                    j++
+                }
+                var end = j
+                while (end > i + rootLen && segment[end - 1] in BARE_LOCAL_PATH_TRAILING_PUNCT) {
+                    end--
+                }
+                if (end > i + rootLen) {
+                    val candidate = segment.substring(i, end)
+                    val basePath = BARE_LOCAL_PATH_LINE_SUFFIX_REGEX.replace(candidate, "")
+                    if (basePath.length > rootLen) {
+                        val lastSep = maxOf(basePath.lastIndexOf('/'), basePath.lastIndexOf('\\'))
+                        val fileName = if (lastSep >= 0) basePath.substring(lastSep + 1) else basePath
+                        val dotIdx = fileName.lastIndexOf('.')
+                        if (dotIdx > 0 && dotIdx < fileName.length - 1) {
+                            val ext = fileName.substring(dotIdx + 1).lowercase()
+                            if (ext in BARE_LOCAL_PATH_SAFE_EXTENSIONS) {
+                                val uri = buildFileUri(basePath)
+                                out.append('[').append(candidate).append("](").append(uri).append(')')
+                                i = end
+                                continue
+                            }
+                        }
+                    }
+                }
+            }
+            out.append(segment[i])
+            i++
+        }
+        return out.toString()
+    }
+
+    if (!text.contains('`')) return processNonCodeSegment(text)
+    val sb = StringBuilder(text.length + 32)
+    for ((content, isCode) in splitCodeSpans(text)) {
+        sb.append(if (isCode) content else processNonCodeSegment(content))
+    }
+    return sb.toString()
 }
 
 private val COMPACT_PREVIEW_HR_REGEX = Regex("""^([-*_]\s*){3,}$""")

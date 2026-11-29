@@ -197,6 +197,98 @@ func TestRenderWindowsTaskXMLAndUTF16RoundTrip(t *testing.T) {
 	if !strings.HasPrefix(metaLogon.Arguments, `--headless "C:\Users\Alice Smith\.local\bin\mgy.exe" run -qr=false`) {
 		t.Fatalf("unexpected conhost Arguments: %q", metaLogon.Arguments)
 	}
+
+	// Standard-user LeastPrivilege Task Scheduler mode (zero-admin primary).
+	xmlLeast, err := RenderWindowsTaskXML(cfg, WindowsTaskSpec{
+		UserID:         `DESKTOP-1\Alice Smith`,
+		LogonOnly:      true,
+		ConhostPath:    `C:\Windows\System32\conhost.exe`,
+		LeastPrivilege: true,
+	})
+	if err != nil {
+		t.Fatalf("RenderWindowsTaskXML (LeastPrivilege): %v", err)
+	}
+	metaLeast, err := ParseWindowsTaskXMLMetadata([]byte(xmlLeast))
+	if err != nil {
+		t.Fatalf("ParseWindowsTaskXMLMetadata (LeastPrivilege): %v", err)
+	}
+	if metaLeast.LogonType != "InteractiveToken" || metaLeast.RunLevel != "LeastPrivilege" || metaLeast.HasBootTrigger || !metaLeast.HasLogonTrigger {
+		t.Fatalf("unexpected LeastPrivilege metadata: %+v", metaLeast)
+	}
+}
+
+func TestWindowsUserRunFallbackHelpers(t *testing.T) {
+	cfg := InstallConfig{
+		BinaryPath: `C:\Users\Alice Smith\.local\bin\mgy.exe`,
+		DataDir:    `C:\Users\Alice Smith\.multigravity`,
+		LogPath:    `C:\Users\Alice Smith\.multigravity\logs\service.log`,
+		Mode:       "run",
+	}
+
+	cmdLine, svcArgs, err := BuildWindowsRunCommandLine(cfg, `C:\Windows\System32\conhost.exe`)
+	if err != nil {
+		t.Fatalf("BuildWindowsRunCommandLine (conhost): %v", err)
+	}
+	if !strings.HasPrefix(cmdLine, `C:\Windows\System32\conhost.exe --headless "C:\Users\Alice Smith\.local\bin\mgy.exe" run -qr=false`) {
+		t.Fatalf("unexpected conhost command line: %q", cmdLine)
+	}
+	if !strings.Contains(cmdLine, `-log-file "C:\Users\Alice Smith\.multigravity\logs\service.log"`) {
+		t.Fatalf("command line missing quoted -log-file: %q", cmdLine)
+	}
+	if len(svcArgs) < 3 || svcArgs[0] != "run" {
+		t.Fatalf("unexpected svcArgs: %v", svcArgs)
+	}
+
+	directCmd, _, err := BuildWindowsRunCommandLine(cfg, "")
+	if err != nil {
+		t.Fatalf("BuildWindowsRunCommandLine (direct): %v", err)
+	}
+	if !strings.HasPrefix(directCmd, `"C:\Users\Alice Smith\.local\bin\mgy.exe" run -qr=false`) {
+		t.Fatalf("unexpected direct command line: %q", directCmd)
+	}
+
+	// ParseWindowsRunQueryOutput should extract REG_SZ and REG_EXPAND_SZ cleanly.
+	regOut := "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\r\n" +
+		"    MultigravityGateway    REG_SZ    " + cmdLine + "\r\n\r\n"
+	parsed, ok := ParseWindowsRunQueryOutput(regOut, DefaultWindowsTaskName)
+	if !ok || parsed != cmdLine {
+		t.Fatalf("ParseWindowsRunQueryOutput = (%q, %v), want (%q, true)", parsed, ok, cmdLine)
+	}
+	if _, ok := ParseWindowsRunQueryOutput(regOut, "OtherApp"); ok {
+		t.Fatalf("expected non-matching value name to return false")
+	}
+
+	// Persistence round-trip for WindowsUserServiceSpec.
+	tmpDir := t.TempDir()
+	spec := WindowsUserServiceSpec{
+		Backend:     "Windows Startup Registry (HKCU Run)",
+		Name:        DefaultWindowsTaskName,
+		BinaryPath:  cfg.BinaryPath,
+		Args:        svcArgs,
+		DataDir:     tmpDir,
+		LogPath:     filepath.Join(tmpDir, "logs", "service.log"),
+		ConhostPath: `C:\Windows\System32\conhost.exe`,
+		CommandLine: cmdLine,
+	}
+	if err := SaveWindowsUserServiceSpec(tmpDir, spec); err != nil {
+		t.Fatalf("SaveWindowsUserServiceSpec: %v", err)
+	}
+	loaded, err := LoadWindowsUserServiceSpec(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadWindowsUserServiceSpec: %v", err)
+	}
+	if loaded.BinaryPath != spec.BinaryPath || loaded.CommandLine != spec.CommandLine || len(loaded.Args) != len(spec.Args) {
+		t.Fatalf("loaded spec mismatch: got %+v, want %+v", loaded, spec)
+	}
+	if err := RemoveWindowsUserServiceSpec(tmpDir); err != nil {
+		t.Fatalf("RemoveWindowsUserServiceSpec: %v", err)
+	}
+	if err := RemoveWindowsUserServiceSpec(tmpDir); err != nil {
+		t.Fatalf("RemoveWindowsUserServiceSpec idempotent call failed: %v", err)
+	}
+	if _, err := LoadWindowsUserServiceSpec(tmpDir); err == nil {
+		t.Fatalf("expected LoadWindowsUserServiceSpec to fail after removal")
+	}
 }
 
 func TestQuoteWindowsArg(t *testing.T) {

@@ -82,10 +82,10 @@ func printServiceError(action string, err error) {
 	}
 	if errors.Is(err, service.ErrElevationRequired) {
 		fmt.Fprintln(os.Stderr, i18n.T4(
-			"❌ 权限不足：Windows 注册/管理开机自启任务需要「管理员权限」。",
-			"❌ 權限不足：Windows 註冊/管理開機自動啟動任務需要「管理員權限」。",
-			"❌ Administrator privileges required to register or manage the Windows startup task.",
-			"❌ 権限不足：Windows の自動起動タスクを登録・管理するには管理者権限が必要です。",
+			"❌ 权限不足：当前操作涉及已提权的 Windows 任务计划，需要「管理员权限」。",
+			"❌ 權限不足：目前操作涉及已提權的 Windows 工作排程，需要「管理員權限」。",
+			"❌ Administrator privileges required to modify or remove the elevated Windows scheduled task.",
+			"❌ 権限不足：管理者権限で登録された Windows 自動起動タスクを操作するには管理者権限が必要です。",
 		))
 		fmt.Fprintln(os.Stderr, i18n.T4(
 			"💡 请右键「Windows 终端 / PowerShell」选择「以管理员身份运行」，或直接执行以下提权命令：",
@@ -355,10 +355,10 @@ func runServiceStatus(args []string) {
 	if !st.Installed {
 		if runtime.GOOS == "windows" {
 			fmt.Println(i18n.T4(
-				"💡 提示: 以管理员身份运行 PowerShell 执行 `mgy service install` 即可开启开机无黑框后台接管。",
-				"💡 提示: 以系統管理員身分執行 PowerShell 並輸入 `mgy service install`，即可開啟開機無黑框背景接管。",
-				"💡 Tip: Run `mgy service install` in an Administrator PowerShell to enable headless startup takeover.",
-				"💡 ヒント: 管理者 PowerShell で `mgy service install` を実行すると自動起動を登録できます。",
+				"💡 提示: 执行 `mgy service install` 即可免管理员开启无黑框后台自启（如需开机登录前 S4U 提前接管，请以管理员身份运行）。",
+				"💡 提示: 執行 `mgy service install` 即可免管理員開啟無黑框背景自動啟動（如需開機登入前 S4U 提前接管，請以管理員身分執行）。",
+				"💡 Tip: Run `mgy service install` to enable headless auto-start without Admin rights (run as Administrator for pre-logon S4U startup).",
+				"💡 ヒント: 管理者権限なしで `mgy service install` を実行できます（ログオン前 S4U 起動には管理者実行が必要です）。",
 			))
 		} else {
 			fmt.Println(i18n.T4(
@@ -449,7 +449,7 @@ func runServiceHelp() {
 		fmt.Print(`🛡️  Multigravity (mgy) - 开机自动接管与后台守护服务管理
 
 支持平台原生托管引擎:
-  • Windows: 任务计划程序 (Task Scheduler，默认 S4U 无黑框开机自启 + 最高权限 + 崩溃自动拉起)
+  • Windows: 任务计划程序 / HKCU Run (普通用户免管理员自动降级无黑框登录自启；管理员默认 S4U 开机自启 + 崩溃自动拉起)
   • macOS:   launchd (~/Library/LaunchAgents/com.multigravity.gateway.plist，RunAtLoad + KeepAlive)
   • Linux:   systemd --user (~/.config/systemd/user/mgy.service，Restart=always)
 
@@ -491,7 +491,7 @@ install 可选参数:
 		fmt.Print(`🛡️  Multigravity (mgy) - 開機自動接管與背景守護服務管理
 
 支援平台原生託管引擎:
-  • Windows: 工作排程器 (Task Scheduler，預設 S4U 無黑框開機自動啟動 + 最高權限 + 異常自動重啟)
+  • Windows: 工作排程器 / HKCU Run (一般使用者免管理員自動降級無黑框登入自啟；管理員預設 S4U 開機自啟 + 異常自動重啟)
   • macOS:   launchd (~/Library/LaunchAgents/com.multigravity.gateway.plist，RunAtLoad + KeepAlive)
   • Linux:   systemd --user (~/.config/systemd/user/mgy.service，Restart=always)
 
@@ -533,7 +533,7 @@ install 可選參數:
 		fmt.Print(`🛡️  Multigravity (mgy) - 自動起動バックグラウンドサービス管理
 
 対応ネイティブバックエンド:
-  • Windows: タスク スケジューラ (既定 S4U ウィンドウ非表示 + 管理者権限 + 障害時自動再起動)
+  • Windows: タスク スケジューラ / HKCU Run (一般ユーザーは管理者不要でヘッドレス自動起動；管理者は既定 S4U + 障害時自動再起動)
   • macOS:   launchd (~/Library/LaunchAgents/com.multigravity.gateway.plist, RunAtLoad + KeepAlive)
   • Linux:   systemd --user (~/.config/systemd/user/mgy.service, Restart=always)
 
@@ -567,7 +567,7 @@ install オプション:
 		fmt.Print(`🛡️  Multigravity (mgy) - Native Auto-Start Background Service Manager
 
 Native OS backends:
-  • Windows: Task Scheduler (default S4U headless boot+logon, HighestAvailable, auto-restart on failure)
+  • Windows: Task Scheduler / HKCU Run (zero-admin headless logon fallback for standard users; S4U boot+logon when elevated)
   • macOS:   launchd (~/Library/LaunchAgents/com.multigravity.gateway.plist, RunAtLoad + KeepAlive)
   • Linux:   systemd --user (~/.config/systemd/user/mgy.service, Restart=always)
 

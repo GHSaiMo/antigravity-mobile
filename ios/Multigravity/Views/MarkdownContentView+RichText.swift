@@ -142,6 +142,11 @@ extension MarkdownContentView {
                 }
             }
         }
+
+        // Auto-link bare local previewable file paths (POSIX / ~/ / Windows) outside code spans & existing links
+        if text.contains("/") || text.contains("\\") {
+            text = autoLinkBareLocalPaths(in: text)
+        }
         
         var attr = renderInlineMarkdownNormalized(text, size: size, weight: weight, colorScheme: colorScheme)
         
@@ -810,6 +815,214 @@ extension MarkdownContentView {
         return nil
     }
 
+    private static let bareLocalPathRoots: [String] = [
+        "/Users/", "/home/", "/tmp/", "/var/", "/private/tmp/", "/private/var/",
+        "/Volumes/", "/opt/", "/mnt/", "/root/", "/vol1/", "~/"
+    ]
+
+    private static let bareLocalPathSafeExtensions: Set<String> = [
+        "md", "markdown",
+        "pdf", "pptx", "ppt", "key", "docx", "doc", "xlsx", "xls",
+        "numbers", "pages", "ipynb", "html", "htm", "txt", "csv", "json", "log",
+        "rmd", "rmarkdown",
+        "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "svg", "ico", "tiff", "tif",
+        "mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp", "flv",
+        "m4a", "mp3", "wav", "aac", "caf", "flac", "ogg", "oga", "opus", "amr", "wma",
+        "zip"
+    ]
+
+    private static let bareLocalPathStopChars: Set<Character> = [
+        "<", ">", "\"", "'", "`", "]", "}",
+        "\u{E010}", "\u{E011}", "\u{E014}", "\u{E015}", "\u{E020}", "\u{E021}",
+        "（", "）", "【", "】", "「", "」", "『", "』", "《", "》",
+        "，", "。", "；", "：", "、", "！", "？", "“", "”", "‘", "’"
+    ]
+
+    private static let bareLocalPathTrailingPunct: Set<Character> = [
+        ".", ",", ";", ":", "!", "?", ")", "]", "}", "'", "\"", "*", "~"
+    ]
+
+    private static let bareLocalPathAllowedBefore: Set<Character> = [
+        "(", "[", "{", "（", "【", "「", "『", "《",
+        ":", "：", ",", "，", "、", ";", "；",
+        "—", "–", "=", ">", "\"", "'", "“", "‘", "*", "~"
+    ]
+
+    private static let bareLocalPathURLAllowed: CharacterSet = {
+        var set = CharacterSet.alphanumerics
+        set.insert(charactersIn: "/:~-._@+")
+        return set
+    }()
+
+    private static let bareLocalPathLineSuffixRegex = try? NSRegularExpression(
+        pattern: #"(?:#L?\d+(?:-L?\d+)?|:\d+(?::\d+)?)$"#,
+        options: [.caseInsensitive]
+    )
+
+    static func autoLinkBareLocalPaths(in text: String) -> String {
+        guard text.contains("/") || text.contains("\\") else { return text }
+
+        func isValidPrefixBoundary(_ chars: [Character], at index: Int) -> Bool {
+            guard index > 0 else { return true }
+            let prev = chars[index - 1]
+            return prev.isWhitespace || bareLocalPathAllowedBefore.contains(prev)
+        }
+
+        func matchedRootLength(in chars: [Character], at start: Int) -> Int? {
+            guard isValidPrefixBoundary(chars, at: start) else { return nil }
+            let ch = chars[start]
+            if ch == "/" || ch == "~" {
+                for root in bareLocalPathRoots {
+                    let rootChars = Array(root)
+                    if start + rootChars.count < chars.count {
+                        var ok = true
+                        for k in 0..<rootChars.count {
+                            if chars[start + k] != rootChars[k] {
+                                ok = false
+                                break
+                            }
+                        }
+                        if ok { return rootChars.count }
+                    }
+                }
+                return nil
+            }
+            if ch.isASCII && ch.isLetter && start + 3 < chars.count && chars[start + 1] == ":" {
+                let sep = chars[start + 2]
+                if sep == "\\" || sep == "/" {
+                    return 3
+                }
+            }
+            return nil
+        }
+
+        func stripLineSuffix(_ path: String) -> String {
+            guard let regex = bareLocalPathLineSuffixRegex else { return path }
+            let ns = path as NSString
+            let range = NSRange(location: 0, length: ns.length)
+            return regex.stringByReplacingMatches(in: path, range: range, withTemplate: "")
+        }
+
+        func buildFileURI(for basePath: String) -> String? {
+            if basePath.hasPrefix("~/") {
+                let tail = String(basePath.dropFirst(2))
+                guard let encoded = tail.addingPercentEncoding(withAllowedCharacters: bareLocalPathURLAllowed) else {
+                    return nil
+                }
+                return "file://~/" + encoded
+            }
+            if basePath.hasPrefix("/") {
+                guard let encoded = basePath.addingPercentEncoding(withAllowedCharacters: bareLocalPathURLAllowed) else {
+                    return nil
+                }
+                return "file://" + encoded
+            }
+            // Windows drive path (e.g. C:\Users\Alice\report.pdf or C:/Users/Alice/report.pdf)
+            let normalized = basePath.replacingOccurrences(of: "\\", with: "/")
+            guard let encoded = normalized.addingPercentEncoding(withAllowedCharacters: bareLocalPathURLAllowed) else {
+                return nil
+            }
+            return "file:///" + encoded
+        }
+
+        func escapeMarkdownLabel(_ raw: String) -> String {
+            var out = ""
+            out.reserveCapacity(raw.count + 4)
+            for ch in raw {
+                if ch == "\\" || ch == "[" || ch == "]" || ch == "*" || ch == "_" || ch == "~" || ch == "`" {
+                    out.append("\\")
+                }
+                out.append(ch)
+            }
+            return out
+        }
+
+        func processNonCodeSegment(_ segment: String) -> String {
+            guard segment.contains("/") || segment.contains("\\") else { return segment }
+            let chars = Array(segment)
+            var out = ""
+            out.reserveCapacity(segment.count + 32)
+            var i = 0
+
+            while i < chars.count {
+                if chars[i] == "\\", i + 1 < chars.count {
+                    out.append(chars[i])
+                    out.append(chars[i + 1])
+                    i += 2
+                    continue
+                }
+                if chars[i] == "!", i + 1 < chars.count, chars[i + 1] == "[",
+                   let imgMatch = scanMarkdownLink(in: chars, from: i + 1) {
+                    out += String(chars[i..<imgMatch.nextIndex])
+                    i = imgMatch.nextIndex
+                    continue
+                }
+                if chars[i] == "[", let linkMatch = scanMarkdownLink(in: chars, from: i) {
+                    out += String(chars[i..<linkMatch.nextIndex])
+                    i = linkMatch.nextIndex
+                    continue
+                }
+                if chars[i] == "<", let autoEnd = scanAngleURL(in: chars, from: i) {
+                    out += String(chars[i..<autoEnd])
+                    i = autoEnd
+                    continue
+                }
+                if let bareEnd = scanBareURL(in: chars, from: i) {
+                    out += String(chars[i..<bareEnd])
+                    i = bareEnd
+                    continue
+                }
+                if let rootLen = matchedRootLength(in: chars, at: i) {
+                    var j = i + rootLen
+                    var parenDepth = 0
+                    while j < chars.count {
+                        let c = chars[j]
+                        if c.isWhitespace || bareLocalPathStopChars.contains(c) {
+                            break
+                        }
+                        if c == "(" {
+                            parenDepth += 1
+                        } else if c == ")" {
+                            if parenDepth == 0 { break }
+                            parenDepth -= 1
+                        }
+                        j += 1
+                    }
+                    var end = j
+                    while end > i + rootLen && bareLocalPathTrailingPunct.contains(chars[end - 1]) {
+                        end -= 1
+                    }
+                    if end > i + rootLen {
+                        let candidate = String(chars[i..<end])
+                        let basePath = stripLineSuffix(candidate)
+                        if basePath.count > rootLen {
+                            let fileName = basePath.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
+                            if let dotIdx = fileName.lastIndex(of: "."), dotIdx > fileName.startIndex {
+                                let ext = String(fileName[fileName.index(after: dotIdx)...]).lowercased()
+                                if bareLocalPathSafeExtensions.contains(ext),
+                                   let uri = buildFileURI(for: basePath) {
+                                    out += "[\(escapeMarkdownLabel(candidate))](\(uri))"
+                                    i = end
+                                    continue
+                                }
+                            }
+                        }
+                    }
+                }
+                out.append(chars[i])
+                i += 1
+            }
+            return out
+        }
+
+        guard text.contains("`") else {
+            return processNonCodeSegment(text)
+        }
+        return splitCodeSpans(in: text).map { seg in
+            seg.isCode ? seg.content : processNonCodeSegment(seg.content)
+        }.joined()
+    }
+
     private static func scanBareURL(in chars: [Character], from start: Int) -> Int? {
         if start > 0 {
             let prev = chars[start - 1]
@@ -817,10 +1030,12 @@ extension MarkdownContentView {
                 return nil
             }
         }
-        let maxPrefix = min(chars.count, start + 8)
+        let maxPrefix = min(chars.count, start + 10)
         let prefix = String(chars[start..<maxPrefix])
         let schemeLen: Int
-        if prefix.hasPrefix("https://") {
+        if prefix.hasPrefix("sidecar://") {
+            schemeLen = 10
+        } else if prefix.hasPrefix("https://") {
             schemeLen = 8
         } else if prefix.hasPrefix("http://") || prefix.hasPrefix("file://") {
             schemeLen = 7

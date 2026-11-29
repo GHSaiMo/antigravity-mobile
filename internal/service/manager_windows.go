@@ -13,23 +13,40 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/procutil"
 )
 
+const (
+	windowsBackendTaskScheduler = "Windows Task Scheduler"
+	windowsBackendHKCURun       = "Windows Startup Registry (HKCU Run)"
+
+	winCreateNoWindow        = 0x08000000
+	winCreateNewProcessGroup = 0x00000200
+	winDetachedProcess       = 0x00000008
+	winErrorFileNotFound     = 2
+)
+
 var (
 	modShell32Service   = syscall.NewLazyDLL("shell32.dll")
 	procIsUserAnAdminFn = modShell32Service.NewProc("IsUserAnAdmin")
+
+	modAdvapi32Service  = syscall.NewLazyDLL("advapi32.dll")
+	procRegCreateKeyExW = modAdvapi32Service.NewProc("RegCreateKeyExW")
+	procRegSetValueExW  = modAdvapi32Service.NewProc("RegSetValueExW")
+	procRegDeleteValueW = modAdvapi32Service.NewProc("RegDeleteValueW")
 )
 
 type windowsManager struct {
-	dataDir  string
-	taskName string
-	logPath  string
+	dataDir       string
+	taskName      string
+	logPath       string
+	activeBackend string
 }
 
-// NewManager returns the Windows Task Scheduler service manager.
+// NewManager returns the Windows background service manager (Task Scheduler + zero-admin HKCU Run fallback).
 func NewManager() (Manager, error) {
 	dataDir := config.GetDataDir()
 	return &windowsManager{
@@ -39,7 +56,12 @@ func NewManager() (Manager, error) {
 	}, nil
 }
 
-func (m *windowsManager) BackendName() string { return "Windows Task Scheduler" }
+func (m *windowsManager) BackendName() string {
+	if m.activeBackend != "" {
+		return m.activeBackend
+	}
+	return windowsBackendTaskScheduler
+}
 func (m *windowsManager) ServiceName() string { return m.taskName }
 func (m *windowsManager) ConfigPath() string  { return `\` + m.taskName }
 func (m *windowsManager) LogPath() string     { return m.logPath }
@@ -106,55 +128,139 @@ func (m *windowsManager) Install(ctx context.Context, cfg InstallConfig) (Instal
 		return InstallResult{}, fmt.Errorf("create log directory: %w", err)
 	}
 
-	userID, err := resolveWindowsUserID(ctx)
-	if err != nil {
-		return InstallResult{}, err
-	}
-
 	conhostPath := findConhostPath()
-	spec := WindowsTaskSpec{
-		UserID:      userID,
-		LogonOnly:   norm.WindowsLogonOnly,
-		ConhostPath: conhostPath,
-	}
+	elevated := isWindowsElevated()
+	hadHKCU, _ := m.hasHKCURunFallback()
 
 	note := ""
-	if err := m.registerTaskXML(ctx, norm, spec); err != nil {
-		if !isWindowsElevated() {
-			return InstallResult{}, fmt.Errorf("%w: %v", ErrElevationRequired, err)
+	usedHKCURun := false
+
+	if elevated {
+		userID, uErr := resolveWindowsUserID(ctx)
+		if uErr != nil {
+			return InstallResult{}, uErr
 		}
-		if !norm.WindowsLogonOnly {
-			// Some Microsoft Account / local-policy environments reject S4U; fall back cleanly to
-			// InteractiveToken + HighestAvailable + AtLogOn (wrapped with conhost --headless to keep it invisible).
-			fallbackSpec := WindowsTaskSpec{
-				UserID:      userID,
-				LogonOnly:   true,
-				ConhostPath: conhostPath,
+		spec := WindowsTaskSpec{
+			UserID:      userID,
+			LogonOnly:   norm.WindowsLogonOnly,
+			ConhostPath: conhostPath,
+		}
+		if err := m.registerTaskXML(ctx, norm, spec); err != nil {
+			if !norm.WindowsLogonOnly {
+				// Some Microsoft Account / local-policy environments reject S4U; fall back cleanly to
+				// InteractiveToken + HighestAvailable + AtLogOn (wrapped with conhost --headless to keep it invisible).
+				fallbackSpec := WindowsTaskSpec{
+					UserID:      userID,
+					LogonOnly:   true,
+					ConhostPath: conhostPath,
+				}
+				if fbErr := m.registerTaskXML(ctx, norm, fallbackSpec); fbErr != nil {
+					return InstallResult{}, fmt.Errorf("register scheduled task failed (S4U: %v; Interactive fallback: %v)", err, fbErr)
+				}
+				note = "S4U registration was rejected by Windows account policy; automatically fell back to Interactive AtLogOn (headless)."
+			} else {
+				return InstallResult{}, err
 			}
-			if fbErr := m.registerTaskXML(ctx, norm, fallbackSpec); fbErr != nil {
-				return InstallResult{}, fmt.Errorf("register scheduled task failed (S4U: %v; Interactive fallback: %v)", err, fbErr)
+		}
+		// Clean up any stale zero-admin HKCU Run fallback so logon never spawns duplicates.
+		_, _ = deleteHKCURunValue(m.taskName)
+		_ = RemoveWindowsUserServiceSpec(norm.DataDir)
+	} else {
+		// Zero-admin path:
+		// 1) Try standard-user Task Scheduler (InteractiveToken + LeastPrivilege + LogonTrigger + conhost --headless)
+		//    which keeps RestartOnFailure and MultipleInstancesPolicy without Administrator rights.
+		// 2) If Task Scheduler denies non-admin creation (and no pre-existing elevated task blocks us),
+		//    fall back cleanly to HKCU\Software\Microsoft\Windows\CurrentVersion\Run + detached headless launch.
+		var taskErr error
+		if userID, uErr := resolveWindowsUserID(ctx); uErr == nil {
+			userTaskSpec := WindowsTaskSpec{
+				UserID:         userID,
+				LogonOnly:      true,
+				ConhostPath:    conhostPath,
+				LeastPrivilege: true,
 			}
-			note = "S4U registration was rejected by Windows account policy; automatically fell back to Interactive AtLogOn (headless)."
+			taskErr = m.registerTaskXML(ctx, norm, userTaskSpec)
 		} else {
-			return InstallResult{}, err
+			taskErr = uErr
 		}
+
+		if taskErr == nil {
+			_, _ = deleteHKCURunValue(m.taskName)
+			_ = RemoveWindowsUserServiceSpec(norm.DataDir)
+			note = "Standard-user mode: installed via Task Scheduler (LeastPrivilege + AtLogOn headless, no Admin required). Run as Administrator for pre-logon S4U startup."
+		} else {
+			// Guard: if an elevated Scheduled Task already exists and we failed to overwrite it without Admin,
+			// refuse to add a second HKCU Run entry that would race on login.
+			if _, qErr := m.queryTaskXML(ctx); qErr == nil {
+				return InstallResult{}, fmt.Errorf("%w: existing elevated scheduled task cannot be updated without Administrator rights (%v)", ErrElevationRequired, taskErr)
+			}
+
+			cmdLine, _, cErr := BuildWindowsRunCommandLine(norm, conhostPath)
+			if cErr != nil {
+				return InstallResult{}, cErr
+			}
+			if rErr := setHKCURunValue(m.taskName, cmdLine); rErr != nil {
+				return InstallResult{}, fmt.Errorf("zero-admin install failed (Task Scheduler: %v; HKCU Run fallback: %v)", taskErr, rErr)
+			}
+			userSpec := WindowsUserServiceSpec{
+				Backend:     windowsBackendHKCURun,
+				Name:        m.taskName,
+				BinaryPath:  norm.BinaryPath,
+				Args:        args,
+				DataDir:     norm.DataDir,
+				LogPath:     norm.LogPath,
+				ConhostPath: conhostPath,
+				CommandLine: cmdLine,
+			}
+			if sErr := SaveWindowsUserServiceSpec(norm.DataDir, userSpec); sErr != nil {
+				_, _ = deleteHKCURunValue(m.taskName)
+				return InstallResult{}, sErr
+			}
+			usedHKCURun = true
+			note = "Standard-user mode: Task Scheduler creation was restricted; automatically registered via HKCU Run (headless AtLogOn, no Admin required)."
+		}
+	}
+
+	if usedHKCURun {
+		m.activeBackend = windowsBackendHKCURun
+	} else {
+		m.activeBackend = windowsBackendTaskScheduler
 	}
 
 	started := false
 	if !norm.NoStart {
-		// Stop any previous instance owned by the task before starting cleanly.
-		_, _ = runHiddenCmd(ctx, 8*time.Second, "schtasks.exe", "/end", "/tn", m.taskName)
-		time.Sleep(300 * time.Millisecond)
-		if err := m.Start(ctx); err != nil {
-			return InstallResult{}, err
+		if usedHKCURun {
+			_ = m.stopDetachedUserService(ctx)
+			time.Sleep(250 * time.Millisecond)
+			if err := m.startDetachedUserService(ctx); err != nil {
+				return InstallResult{}, err
+			}
+			started = true
+		} else {
+			if hadHKCU {
+				_ = m.stopDetachedUserService(ctx)
+			}
+			// Stop any previous instance owned by the task before starting cleanly.
+			_, _ = runHiddenCmd(ctx, 8*time.Second, "schtasks.exe", "/end", "/tn", m.taskName)
+			time.Sleep(300 * time.Millisecond)
+			if err := m.Start(ctx); err != nil {
+				return InstallResult{}, err
+			}
+			started = true
 		}
-		started = true
+	}
+
+	cfgPath := m.ConfigPath()
+	backendName := windowsBackendTaskScheduler
+	if usedHKCURun {
+		cfgPath = DefaultWindowsRunRegKey + `\` + m.taskName
+		backendName = windowsBackendHKCURun
 	}
 
 	return InstallResult{
-		Backend:    m.BackendName(),
+		Backend:    backendName,
 		Name:       m.ServiceName(),
-		ConfigPath: m.ConfigPath(),
+		ConfigPath: cfgPath,
 		LogPath:    norm.LogPath,
 		BinaryPath: norm.BinaryPath,
 		Args:       args,
@@ -192,64 +298,103 @@ func (m *windowsManager) registerTaskXML(ctx context.Context, cfg InstallConfig,
 }
 
 func (m *windowsManager) Uninstall(ctx context.Context) (bool, error) {
-	if _, err := m.queryTaskXML(ctx); err != nil {
+	_, taskErr := m.queryTaskXML(ctx)
+	hasTask := taskErr == nil
+	hasHKCU, _ := m.hasHKCURunFallback()
+	_, specErr := LoadWindowsUserServiceSpec(m.dataDir)
+	hasSpec := specErr == nil
+
+	if !hasTask && !hasHKCU && !hasSpec {
 		return false, nil
 	}
-	_, _ = runHiddenCmd(ctx, 8*time.Second, "schtasks.exe", "/end", "/tn", m.taskName)
-	time.Sleep(300 * time.Millisecond)
 
-	out, err := runHiddenCmd(ctx, 12*time.Second, "schtasks.exe", "/delete", "/tn", m.taskName, "/f")
-	if err != nil {
-		if !isWindowsElevated() {
-			return false, fmt.Errorf("%w: schtasks /delete failed: %v (%s)", ErrElevationRequired, err, strings.TrimSpace(out))
+	removedAny := false
+	if hasHKCU || hasSpec {
+		m.activeBackend = windowsBackendHKCURun
+		if !hasTask {
+			_ = m.stopDetachedUserService(ctx)
 		}
-		return false, fmt.Errorf("schtasks /delete failed: %w (%s)", err, strings.TrimSpace(out))
+		if deleted, err := deleteHKCURunValue(m.taskName); err != nil {
+			return false, fmt.Errorf("remove HKCU Run entry failed: %w", err)
+		} else if deleted {
+			removedAny = true
+		}
+		if err := RemoveWindowsUserServiceSpec(m.dataDir); err == nil && hasSpec {
+			removedAny = true
+		}
 	}
-	return true, nil
+
+	if hasTask {
+		m.activeBackend = windowsBackendTaskScheduler
+		_, _ = runHiddenCmd(ctx, 8*time.Second, "schtasks.exe", "/end", "/tn", m.taskName)
+		time.Sleep(300 * time.Millisecond)
+
+		out, err := runHiddenCmd(ctx, 12*time.Second, "schtasks.exe", "/delete", "/tn", m.taskName, "/f")
+		if err != nil {
+			if !isWindowsElevated() {
+				return removedAny, fmt.Errorf("%w: schtasks /delete failed: %v (%s)", ErrElevationRequired, err, strings.TrimSpace(out))
+			}
+			return removedAny, fmt.Errorf("schtasks /delete failed: %w (%s)", err, strings.TrimSpace(out))
+		}
+		removedAny = true
+	}
+	return removedAny, nil
 }
 
 func (m *windowsManager) Start(ctx context.Context) error {
-	if _, err := m.queryTaskXML(ctx); err != nil {
-		return ErrNotInstalled
-	}
-	out, err := runHiddenCmd(ctx, 12*time.Second, "schtasks.exe", "/run", "/tn", m.taskName)
-	if err != nil {
-		if !isWindowsElevated() {
-			return fmt.Errorf("%w: schtasks /run failed: %v (%s)", ErrElevationRequired, err, strings.TrimSpace(out))
+	if _, err := m.queryTaskXML(ctx); err == nil {
+		m.activeBackend = windowsBackendTaskScheduler
+		out, err := runHiddenCmd(ctx, 12*time.Second, "schtasks.exe", "/run", "/tn", m.taskName)
+		if err != nil {
+			if !isWindowsElevated() {
+				return fmt.Errorf("%w: schtasks /run failed: %v (%s)", ErrElevationRequired, err, strings.TrimSpace(out))
+			}
+			return fmt.Errorf("schtasks /run failed: %w (%s)", err, strings.TrimSpace(out))
 		}
-		return fmt.Errorf("schtasks /run failed: %w (%s)", err, strings.TrimSpace(out))
+		return nil
 	}
-	return nil
+	if ok, _ := m.hasHKCURunFallback(); ok {
+		m.activeBackend = windowsBackendHKCURun
+		return m.startDetachedUserService(ctx)
+	}
+	return ErrNotInstalled
 }
 
 func (m *windowsManager) Stop(ctx context.Context) error {
-	if _, err := m.queryTaskXML(ctx); err != nil {
-		return ErrNotInstalled
-	}
-	out, err := runHiddenCmd(ctx, 12*time.Second, "schtasks.exe", "/end", "/tn", m.taskName)
-	if err != nil {
-		// schtasks /end returns non-zero when task is already stopped; verify current state before failing.
-		if state := m.queryTaskState(ctx); state != "" && !strings.EqualFold(state, "Running") {
-			return nil
+	if _, err := m.queryTaskXML(ctx); err == nil {
+		m.activeBackend = windowsBackendTaskScheduler
+		out, err := runHiddenCmd(ctx, 12*time.Second, "schtasks.exe", "/end", "/tn", m.taskName)
+		if err != nil {
+			// schtasks /end returns non-zero when task is already stopped; verify current state before failing.
+			if state := m.queryTaskState(ctx); state != "" && !strings.EqualFold(state, "Running") {
+				return nil
+			}
+			if !isWindowsElevated() {
+				return fmt.Errorf("%w: schtasks /end failed: %v (%s)", ErrElevationRequired, err, strings.TrimSpace(out))
+			}
+			return fmt.Errorf("schtasks /end failed: %w (%s)", err, strings.TrimSpace(out))
 		}
-		if !isWindowsElevated() {
-			return fmt.Errorf("%w: schtasks /end failed: %v (%s)", ErrElevationRequired, err, strings.TrimSpace(out))
+		// Wait briefly for Task Scheduler to terminate the job object cleanly.
+		deadline := time.Now().Add(4 * time.Second)
+		for time.Now().Before(deadline) {
+			if state := m.queryTaskState(ctx); !strings.EqualFold(state, "Running") {
+				break
+			}
+			time.Sleep(250 * time.Millisecond)
 		}
-		return fmt.Errorf("schtasks /end failed: %w (%s)", err, strings.TrimSpace(out))
+		return nil
 	}
-	// Wait briefly for Task Scheduler to terminate the job object cleanly.
-	deadline := time.Now().Add(4 * time.Second)
-	for time.Now().Before(deadline) {
-		if state := m.queryTaskState(ctx); !strings.EqualFold(state, "Running") {
-			break
-		}
-		time.Sleep(250 * time.Millisecond)
+	if ok, _ := m.hasHKCURunFallback(); ok {
+		m.activeBackend = windowsBackendHKCURun
+		return m.stopDetachedUserService(ctx)
 	}
-	return nil
+	return ErrNotInstalled
 }
 
 func (m *windowsManager) Restart(ctx context.Context) error {
-	if _, err := m.queryTaskXML(ctx); err != nil {
+	_, taskErr := m.queryTaskXML(ctx)
+	hasHKCU, _ := m.hasHKCURunFallback()
+	if taskErr != nil && !hasHKCU {
 		return ErrNotInstalled
 	}
 	if err := m.Stop(ctx); err != nil {
@@ -261,7 +406,7 @@ func (m *windowsManager) Restart(ctx context.Context) error {
 
 func (m *windowsManager) Status(ctx context.Context) (Status, error) {
 	st := Status{
-		Backend:    m.BackendName(),
+		Backend:    windowsBackendTaskScheduler,
 		Name:       m.ServiceName(),
 		ConfigPath: m.ConfigPath(),
 		LogPath:    m.logPath,
@@ -269,41 +414,256 @@ func (m *windowsManager) Status(ctx context.Context) (Status, error) {
 	}
 
 	rawXML, err := m.queryTaskXML(ctx)
-	if err != nil {
+	if err == nil {
+		m.activeBackend = windowsBackendTaskScheduler
+		st.Installed = true
+		st.State = "Ready"
+
+		if meta, pErr := ParseWindowsTaskXMLMetadata(rawXML); pErr == nil {
+			st.BinaryPath = meta.Command
+			var parts []string
+			if meta.LogonType != "" {
+				parts = append(parts, meta.LogonType)
+			}
+			if meta.RunLevel != "" {
+				parts = append(parts, meta.RunLevel)
+			}
+			switch {
+			case meta.HasBootTrigger && meta.HasLogonTrigger:
+				parts = append(parts, "Boot+Logon")
+			case meta.HasBootTrigger:
+				parts = append(parts, "Boot")
+			case meta.HasLogonTrigger:
+				parts = append(parts, "Logon")
+			}
+			st.Detail = strings.Join(parts, " · ")
+		}
+
+		if state := m.queryTaskState(ctx); state != "" {
+			st.State = state
+			st.Running = strings.EqualFold(state, "Running")
+		}
+
+		if st.Running {
+			st.PID = findOtherMgyPID(ctx)
+		}
 		return st, nil
 	}
-	st.Installed = true
-	st.State = "Ready"
 
-	if meta, pErr := ParseWindowsTaskXMLMetadata(rawXML); pErr == nil {
-		st.BinaryPath = meta.Command
-		var parts []string
-		if meta.LogonType != "" {
-			parts = append(parts, meta.LogonType)
+	if ok, cmdLine := m.hasHKCURunFallback(); ok {
+		m.activeBackend = windowsBackendHKCURun
+		st.Backend = windowsBackendHKCURun
+		st.ConfigPath = DefaultWindowsRunRegKey + `\` + m.taskName
+		st.Installed = true
+		st.State = "Ready"
+		st.Detail = "CurrentUser · Zero-Admin · AtLogOn (headless)"
+
+		if spec, sErr := LoadWindowsUserServiceSpec(m.dataDir); sErr == nil {
+			if spec.BinaryPath != "" {
+				st.BinaryPath = spec.BinaryPath
+			}
+			if spec.LogPath != "" {
+				st.LogPath = spec.LogPath
+			}
+		} else if cmdLine != "" {
+			st.BinaryPath = cmdLine
 		}
-		if meta.RunLevel != "" {
-			parts = append(parts, meta.RunLevel)
+
+		if pid := findOtherMgyPID(ctx); pid > 0 {
+			st.Running = true
+			st.PID = pid
+			st.State = "Running"
 		}
-		switch {
-		case meta.HasBootTrigger && meta.HasLogonTrigger:
-			parts = append(parts, "Boot+Logon")
-		case meta.HasBootTrigger:
-			parts = append(parts, "Boot")
-		case meta.HasLogonTrigger:
-			parts = append(parts, "Logon")
-		}
-		st.Detail = strings.Join(parts, " · ")
+		return st, nil
 	}
 
-	if state := m.queryTaskState(ctx); state != "" {
-		st.State = state
-		st.Running = strings.EqualFold(state, "Running")
-	}
-
-	if st.Running {
-		st.PID = findOtherMgyPID(ctx)
-	}
 	return st, nil
+}
+
+func (m *windowsManager) hasHKCURunFallback() (bool, string) {
+	val, ok := queryHKCURunValue(m.taskName)
+	return ok, val
+}
+
+func (m *windowsManager) startDetachedUserService(ctx context.Context) error {
+	if findOtherMgyPID(ctx) > 0 {
+		return nil
+	}
+
+	spec, err := LoadWindowsUserServiceSpec(m.dataDir)
+	if err != nil || strings.TrimSpace(spec.BinaryPath) == "" {
+		binPath, bErr := ResolveBinaryPath("")
+		if bErr != nil {
+			return fmt.Errorf("resolve binary for HKCU Run service: %w", bErr)
+		}
+		norm, nErr := NormalizeInstallConfig(InstallConfig{
+			BinaryPath: binPath,
+			DataDir:    m.dataDir,
+			LogPath:    m.logPath,
+		})
+		if nErr != nil {
+			return nErr
+		}
+		svcArgs, aErr := BuildServiceArgs(norm, true)
+		if aErr != nil {
+			return aErr
+		}
+		spec = WindowsUserServiceSpec{
+			BinaryPath: norm.BinaryPath,
+			Args:       svcArgs,
+			DataDir:    norm.DataDir,
+			LogPath:    norm.LogPath,
+		}
+	}
+
+	if spec.DataDir != "" {
+		_ = os.MkdirAll(spec.DataDir, 0700)
+	}
+	if spec.LogPath != "" {
+		_ = os.MkdirAll(filepath.Dir(spec.LogPath), 0700)
+	}
+
+	cmd := exec.Command(spec.BinaryPath, spec.Args...)
+	if spec.DataDir != "" {
+		cmd.Dir = spec.DataDir
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: winCreateNoWindow | winCreateNewProcessGroup | winDetachedProcess,
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start detached background gateway: %w", err)
+	}
+	if cmd.Process != nil {
+		_ = cmd.Process.Release()
+	}
+	return nil
+}
+
+func (m *windowsManager) stopDetachedUserService(ctx context.Context) error {
+	pids := findOtherMgyPIDs(ctx)
+	if len(pids) == 0 {
+		return nil
+	}
+	for _, pid := range pids {
+		_, _ = runHiddenCmd(ctx, 8*time.Second, "taskkill.exe", "/pid", strconv.Itoa(pid), "/t", "/f")
+	}
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(findOtherMgyPIDs(ctx)) == 0 {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return nil
+}
+
+func setHKCURunValue(valueName, cmdLine string) error {
+	subKeyPtr, err := syscall.UTF16PtrFromString(DefaultWindowsRunRegSubKey)
+	if err != nil {
+		return err
+	}
+	namePtr, err := syscall.UTF16PtrFromString(valueName)
+	if err != nil {
+		return err
+	}
+	dataUTF16, err := syscall.UTF16FromString(cmdLine)
+	if err != nil {
+		return err
+	}
+
+	var hKey syscall.Handle
+	var disp uint32
+	ret, _, _ := procRegCreateKeyExW.Call(
+		uintptr(syscall.HKEY_CURRENT_USER),
+		uintptr(unsafe.Pointer(subKeyPtr)),
+		0,
+		0,
+		0,
+		uintptr(syscall.KEY_SET_VALUE),
+		0,
+		uintptr(unsafe.Pointer(&hKey)),
+		uintptr(unsafe.Pointer(&disp)),
+	)
+	if ret != 0 {
+		return fmt.Errorf("RegCreateKeyExW(%s): %w", DefaultWindowsRunRegKey, syscall.Errno(ret))
+	}
+	defer syscall.RegCloseKey(hKey)
+
+	cbData := uint32(len(dataUTF16) * 2)
+	ret, _, _ = procRegSetValueExW.Call(
+		uintptr(hKey),
+		uintptr(unsafe.Pointer(namePtr)),
+		0,
+		uintptr(syscall.REG_SZ),
+		uintptr(unsafe.Pointer(&dataUTF16[0])),
+		uintptr(cbData),
+	)
+	if ret != 0 {
+		return fmt.Errorf("RegSetValueExW(%s\\%s): %w", DefaultWindowsRunRegKey, valueName, syscall.Errno(ret))
+	}
+	return nil
+}
+
+func queryHKCURunValue(valueName string) (string, bool) {
+	subKeyPtr, err := syscall.UTF16PtrFromString(DefaultWindowsRunRegSubKey)
+	if err != nil {
+		return "", false
+	}
+	namePtr, err := syscall.UTF16PtrFromString(valueName)
+	if err != nil {
+		return "", false
+	}
+
+	var hKey syscall.Handle
+	if err := syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, subKeyPtr, 0, syscall.KEY_QUERY_VALUE, &hKey); err != nil {
+		return "", false
+	}
+	defer syscall.RegCloseKey(hKey)
+
+	var valType, bufLen uint32
+	if err := syscall.RegQueryValueEx(hKey, namePtr, nil, &valType, nil, &bufLen); err != nil || bufLen == 0 {
+		return "", false
+	}
+	if valType != syscall.REG_SZ && valType != syscall.REG_EXPAND_SZ {
+		return "", false
+	}
+
+	buf := make([]uint16, (bufLen+1)/2)
+	if err := syscall.RegQueryValueEx(hKey, namePtr, nil, &valType, (*byte)(unsafe.Pointer(&buf[0])), &bufLen); err != nil {
+		return "", false
+	}
+	val := strings.TrimSpace(syscall.UTF16ToString(buf))
+	return val, val != ""
+}
+
+func deleteHKCURunValue(valueName string) (bool, error) {
+	subKeyPtr, err := syscall.UTF16PtrFromString(DefaultWindowsRunRegSubKey)
+	if err != nil {
+		return false, err
+	}
+	namePtr, err := syscall.UTF16PtrFromString(valueName)
+	if err != nil {
+		return false, err
+	}
+
+	var hKey syscall.Handle
+	if err := syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, subKeyPtr, 0, syscall.KEY_SET_VALUE, &hKey); err != nil {
+		return false, nil
+	}
+	defer syscall.RegCloseKey(hKey)
+
+	ret, _, _ := procRegDeleteValueW.Call(
+		uintptr(hKey),
+		uintptr(unsafe.Pointer(namePtr)),
+	)
+	if ret == winErrorFileNotFound {
+		return false, nil
+	}
+	if ret != 0 {
+		return false, fmt.Errorf("RegDeleteValueW(%s\\%s): %w", DefaultWindowsRunRegKey, valueName, syscall.Errno(ret))
+	}
+	return true, nil
 }
 
 func (m *windowsManager) queryTaskXML(ctx context.Context) ([]byte, error) {
@@ -323,17 +683,28 @@ func (m *windowsManager) queryTaskState(ctx context.Context) string {
 }
 
 func findOtherMgyPID(ctx context.Context) int {
+	pids := findOtherMgyPIDs(ctx)
+	if len(pids) == 0 {
+		return 0
+	}
+	return pids[0]
+}
+
+func findOtherMgyPIDs(ctx context.Context) []int {
 	selfPID := os.Getpid()
-	script := fmt.Sprintf("(Get-CimInstance Win32_Process -Filter \"Name='mgy.exe'\" | Where-Object { $_.ProcessId -ne %d } | Select-Object -First 1 -ExpandProperty ProcessId)", selfPID)
+	script := fmt.Sprintf("(Get-CimInstance Win32_Process -Filter \"Name='mgy.exe'\" | Where-Object { $_.ProcessId -ne %d } | Select-Object -ExpandProperty ProcessId)", selfPID)
 	out, err := runHiddenCmd(ctx, 5*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
 	if err != nil {
-		return 0
+		return nil
 	}
-	n, err := strconv.Atoi(strings.TrimSpace(out))
-	if err != nil || n <= 0 || n == selfPID {
-		return 0
+	var pids []int
+	for _, field := range strings.Fields(out) {
+		n, err := strconv.Atoi(strings.TrimSpace(field))
+		if err == nil && n > 0 && n != selfPID {
+			pids = append(pids, n)
+		}
 	}
-	return n
+	return pids
 }
 
 func runHiddenCmd(ctx context.Context, timeout time.Duration, name string, args ...string) (string, error) {

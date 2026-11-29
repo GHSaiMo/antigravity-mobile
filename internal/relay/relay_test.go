@@ -597,3 +597,257 @@ func TestRelayDualDomain_OfficialAppReservedHostsAndForwarding(t *testing.T) {
 		t.Errorf("expected unrelated domain to be rejected")
 	}
 }
+
+func TestDetectSleepWakeJump(t *testing.T) {
+	base := time.Unix(1795360000, 0)
+	tick := 5 * time.Second
+	threshold := 25 * time.Second
+
+	cases := []struct {
+		name      string
+		lastWall  time.Time
+		lastMono  time.Time
+		now       time.Time
+		wantJump  bool
+		wantAtMin time.Duration
+	}{
+		{
+			name:     "normal 5s tick",
+			lastWall: base,
+			lastMono: base,
+			now:      base.Add(5 * time.Second),
+			wantJump: false,
+		},
+		{
+			name:     "small scheduler jitter below threshold",
+			lastWall: base,
+			lastMono: base,
+			now:      base.Add(29 * time.Second),
+			wantJump: false,
+		},
+		{
+			name:      "exact threshold boundary triggers",
+			lastWall:  base,
+			lastMono:  base,
+			now:       base.Add(30 * time.Second),
+			wantJump:  true,
+			wantAtMin: 30 * time.Second,
+		},
+		{
+			name:      "macOS/Linux sleep wall jump",
+			lastWall:  base,
+			lastMono:  base.Add(115 * time.Second), // monotonic paused while wall jumped +120s
+			now:       base.Add(120 * time.Second),
+			wantJump:  true,
+			wantAtMin: 120 * time.Second,
+		},
+		{
+			name:     "backward NTP adjustment ignored",
+			lastWall: base,
+			lastMono: base,
+			now:      base.Add(-60 * time.Second),
+			wantJump: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gap, jumped := detectSleepWakeJump(tc.lastWall, tc.lastMono, tc.now, tick, threshold)
+			if jumped != tc.wantJump {
+				t.Fatalf("jumped = %v (gap=%v), want %v", jumped, gap, tc.wantJump)
+			}
+			if tc.wantJump && gap < tc.wantAtMin {
+				t.Fatalf("gap = %v, want >= %v", gap, tc.wantAtMin)
+			}
+		})
+	}
+}
+
+func TestWSNetConnWakeDetection_DeadAndAlive(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+
+	t.Run("blackholed_tunnel_recovers_fast_after_wake", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn, err := upgrader.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			// Simulate half-open NAT blackhole: ignore incoming Pings and never reply Pong.
+			conn.SetPingHandler(func(string) error { return nil })
+			for {
+				if _, _, err := conn.ReadMessage(); err != nil {
+					return
+				}
+			}
+		}))
+		defer srv.Close()
+
+		wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+		clientWS, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+
+		var mu sync.Mutex
+		fakeNow := time.Unix(1795360000, 0)
+		nowFn := func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return fakeNow
+		}
+
+		wakeCh := make(chan time.Duration, 1)
+		wsc := newWSNetConnWithOptions(clientWS, wsConnOptions{
+			enableWakeDetect:  true,
+			pingInterval:      10 * time.Second,
+			pongWait:          10 * time.Second, // long enough that only wake probe can fail fast
+			writeWait:         2 * time.Second,
+			wakeCheckInterval: 20 * time.Millisecond,
+			wakeJumpThreshold: 500 * time.Millisecond,
+			wakeProbeTimeout:  120 * time.Millisecond,
+			nowFunc:           nowFn,
+			onWake: func(gap time.Duration) {
+				select {
+				case wakeCh <- gap:
+				default:
+				}
+			},
+		})
+		defer wsc.Close()
+
+		readErrCh := make(chan error, 1)
+		go func() {
+			buf := make([]byte, 32)
+			_, rErr := wsc.Read(buf)
+			readErrCh <- rErr
+		}()
+
+		// Simulate host sleep/wake clock jump (+60s).
+		start := time.Now()
+		mu.Lock()
+		fakeNow = fakeNow.Add(60 * time.Second)
+		mu.Unlock()
+
+		select {
+		case gap := <-wakeCh:
+			if gap < 50*time.Second {
+				t.Fatalf("unexpected wake gap: %v", gap)
+			}
+		case <-time.After(1 * time.Second):
+			t.Fatalf("timed out waiting for wake callback")
+		}
+
+		select {
+		case rErr := <-readErrCh:
+			if rErr == nil {
+				t.Fatalf("expected Read error on blackholed tunnel after wake probe timeout")
+			}
+			if elapsed := time.Since(start); elapsed > 2*time.Second {
+				t.Fatalf("wake recovery took too long: %v (expected well under pongWait)", elapsed)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("blackholed tunnel failed to tear down rapidly after wake")
+		}
+	})
+
+	t.Run("healthy_tunnel_survives_clock_jump_without_drop", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn, err := upgrader.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			// Default PingHandler replies Pong immediately; echo binary messages back.
+			for {
+				mt, msg, err := conn.ReadMessage()
+				if err != nil {
+					return
+				}
+				if err := conn.WriteMessage(mt, msg); err != nil {
+					return
+				}
+			}
+		}))
+		defer srv.Close()
+
+		wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+		clientWS, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+
+		var mu sync.Mutex
+		fakeNow := time.Unix(1795360000, 0)
+		nowFn := func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return fakeNow
+		}
+
+		wakeCh := make(chan time.Duration, 1)
+		wsc := newWSNetConnWithOptions(clientWS, wsConnOptions{
+			enableWakeDetect:  true,
+			pingInterval:      10 * time.Second,
+			pongWait:          10 * time.Second,
+			writeWait:         2 * time.Second,
+			wakeCheckInterval: 20 * time.Millisecond,
+			wakeJumpThreshold: 500 * time.Millisecond,
+			wakeProbeTimeout:  120 * time.Millisecond,
+			nowFunc:           nowFn,
+			onWake: func(gap time.Duration) {
+				select {
+				case wakeCh <- gap:
+				default:
+				}
+			},
+		})
+		defer wsc.Close()
+
+		// Continuously read in background so Gorilla processes control frames (Pong) on the client side.
+		echoCh := make(chan string, 1)
+		readErrCh := make(chan error, 1)
+		go func() {
+			buf := make([]byte, 64)
+			n, rErr := wsc.Read(buf)
+			if rErr != nil {
+				readErrCh <- rErr
+				return
+			}
+			echoCh <- string(buf[:n])
+		}()
+
+		// Trigger forward clock jump (+60s) on a healthy server.
+		mu.Lock()
+		fakeNow = fakeNow.Add(60 * time.Second)
+		mu.Unlock()
+
+		select {
+		case <-wakeCh:
+		case <-time.After(1 * time.Second):
+			t.Fatalf("timed out waiting for wake callback")
+		}
+
+		// Wait past wakeProbeTimeout (120ms): Pong must have restored pongWait (10s) so tunnel stays open.
+		time.Sleep(250 * time.Millisecond)
+		select {
+		case rErr := <-readErrCh:
+			t.Fatalf("healthy tunnel dropped unexpectedly after clock jump: %v", rErr)
+		default:
+		}
+
+		if _, err := wsc.Write([]byte("still-alive")); err != nil {
+			t.Fatalf("Write after wake probe failed: %v", err)
+		}
+		select {
+		case got := <-echoCh:
+			if got != "still-alive" {
+				t.Fatalf("echo = %q, want %q", got, "still-alive")
+			}
+		case rErr := <-readErrCh:
+			t.Fatalf("Read failed after wake probe: %v", rErr)
+		case <-time.After(1 * time.Second):
+			t.Fatalf("timed out waiting for echoed payload")
+		}
+	})
+}
