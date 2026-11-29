@@ -1068,3 +1068,119 @@ func TestAIAssistStepDetailTranslate_CancelSafetyValidationAndMultiLocale(t *tes
 		t.Fatalf("expected explicit ja locale to override gateway default zh-Hans, got %+v", jaResp)
 	}
 }
+
+func TestAIAssistCustomAPIKey_MaskingPersistenceAndProviders(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+
+	mockOpenAI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			http.Error(w, "unexpected path: "+r.URL.Path, http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer sk-test1234567890abcd" {
+			http.Error(w, "bad auth", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"OK"}}]}`))
+	}))
+	defer mockOpenAI.Close()
+
+	p := &Proxy{}
+
+	body := `{"engineMode":"openai","customBaseUrl":"` + mockOpenAI.URL + `","customModel":"deepseek-chat","customApiKey":"sk-test1234567890abcd","testConnection":true}`
+	rec := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(rec, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST custom engine status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "sk-test1234567890abcd") {
+		t.Fatalf("response leaked cleartext API key: %s", rec.Body.String())
+	}
+
+	var status AIAssistStatusResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatalf("unmarshal status: %v", err)
+	}
+	if !status.HasCustomAPIKey || !status.UsingCustomEngine || status.MaskedAPIKey == "" {
+		t.Fatalf("expected active masked custom API key, got %+v", status)
+	}
+	if status.TestOK == nil || !*status.TestOK {
+		t.Fatalf("expected TestOK=true, got %+v (msg=%s)", status.TestOK, status.TestMessage)
+	}
+
+	// Subsequent toggle update without customApiKey must preserve stored key
+	rec2 := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(rec2, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(`{"nextPromptEnabled":true}`)))
+	var status2 AIAssistStatusResponse
+	_ = json.Unmarshal(rec2.Body.Bytes(), &status2)
+	if !status2.HasCustomAPIKey || !status2.UsingCustomEngine || !status2.Prefs.NextPromptEnabled {
+		t.Fatalf("stored API key lost after unrelated toggle update: %+v", status2)
+	}
+}
+
+func TestAIAssistProviderCatalogAndRemoteModelsFetch(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.Error(w, "unexpected path: "+r.URL.Path, http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer sk-saved-key-99999" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-4o"},{"id":"text-embedding-3-small"},{"id":"deepseek-chat"},{"id":"gpt-4o-mini"}]}`))
+	}))
+	defer mockServer.Close()
+
+	p := &Proxy{}
+
+	// 1. GET /gateway/ai-assist/prefs returns gateway-dispatched provider catalog
+	recGet := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(recGet, httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil))
+	var st AIAssistStatusResponse
+	if err := json.Unmarshal(recGet.Body.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal prefs: %v", err)
+	}
+	if len(st.Providers) < 4 {
+		t.Fatalf("expected >=4 dispatched providers, got %d", len(st.Providers))
+	}
+
+	// 2. Save custom API key, then call POST /gateway/ai-assist/models WITHOUT resending key
+	mode := "openai"
+	key := "sk-saved-key-99999"
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:    &mode,
+		CustomBaseURL: &mockServer.URL,
+		CustomAPIKey:  &key,
+	})
+
+	recModels := httptest.NewRecorder()
+	p.HandleAIAssistModels(recModels, httptest.NewRequest(
+		http.MethodPost,
+		"/gateway/ai-assist/models",
+		strings.NewReader(`{"engineMode":"openai","customBaseUrl":"`+mockServer.URL+`"}`),
+	))
+	if recModels.Code != http.StatusOK {
+		t.Fatalf("POST models status=%d body=%s", recModels.Code, recModels.Body.String())
+	}
+	var mResp AIAssistModelsResponse
+	if err := json.Unmarshal(recModels.Body.Bytes(), &mResp); err != nil {
+		t.Fatalf("unmarshal models: %v", err)
+	}
+	if mResp.Error != "" || len(mResp.Models) != 4 {
+		t.Fatalf("unexpected models response: %+v", mResp)
+	}
+	// Lightweight chat models (gpt-4o-mini) should be ranked ahead of embeddings
+	if mResp.Models[0].ID != "gpt-4o-mini" {
+		t.Fatalf("expected gpt-4o-mini ranked first, got %+v", mResp.Models)
+	}
+	if mResp.Models[len(mResp.Models)-1].ID != "text-embedding-3-small" {
+		t.Fatalf("expected embedding model ranked last, got %+v", mResp.Models)
+	}
+}

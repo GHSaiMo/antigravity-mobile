@@ -3846,6 +3846,34 @@
         }
       }
     },
+    "API Key 仅以 0600 权限保存在您的电脑本机网关（~/.multigravity/ai_assist_prefs.json），不会回传明文，也不消耗 Antigravity 账号额度。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your API key is stored only on your local gateway (~/.multigravity/ai_assist_prefs.json with 0600 permissions), never echoed in cleartext, and consumes zero Antigravity quota."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API キーはローカルゲートウェイ（~/.multigravity/ai_assist_prefs.json、権限 0600）にのみ保存され、平文で返送されず、Antigravity アカウント枠を消費しません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API Key 仅以 0600 权限保存在您的电脑本机网关（~/.multigravity/ai_assist_prefs.json），不会回传明文，也不消耗 Antigravity 账号额度。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API Key 僅以 0600 權限保存在您的電腦本機網關（~/.multigravity/ai_assist_prefs.json），不會回傳明文，也不消耗 Antigravity 帳號額度。"
+          }
+        }
+      }
+    },
     "API 估算 (USD)": {
       "localizations": {
         "en": {
@@ -4150,6 +4178,62 @@
           "stringUnit": {
             "state": "translated",
             "value": "全部"
+          }
+        }
+      }
+    },
+    "Anthropic Claude API": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anthropic Claude API"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anthropic Claude API"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anthropic Claude API"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anthropic Claude API"
+          }
+        }
+      }
+    },
+    "Antigravity 内置（默认）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity Built-in (Default)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 内蔵（デフォルト）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 内置（默认）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 內建（預設）"
           }
         }
       }
@@ -4940,6 +5024,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gemini · 每週"
+          }
+        }
+      }
+    },
+    "Gemini 官方 API": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Official Gemini API"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini 公式 API"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini 官方 API"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini 官方 API"
           }
         }
       }
@@ -6138,6 +6250,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "OAuth 重新授權"
+          }
+        }
+      }
+    },
+    "OpenAI 兼容接口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenAI-Compatible API"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenAI 互換 API"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenAI 兼容接口"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenAI 相容介面"
           }
         }
       }
@@ -12375,6 +12515,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "儲存常用模型設定失敗"
+          }
+        }
+      }
+    },
+    "保存并测试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save & Test"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存してテスト"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存并测试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存並測試"
           }
         }
       }
@@ -23711,6 +23879,34 @@
         }
       }
     },
+    "已保存 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済み %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已儲存 %@"
+          }
+        }
+      }
+    },
     "已保存到相册": {
       "localizations": {
         "en": {
@@ -24239,6 +24435,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "已加入網站白名單"
+          }
+        }
+      }
+    },
+    "已加密保存在网关，留空保持不变": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved on gateway; leave empty to keep unchanged"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲートウェイに保存済み（空欄でそのまま維持）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已加密保存在网关，留空保持不变"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存在網關，留空保持不變"
           }
         }
       }
@@ -27633,6 +27857,34 @@
         }
       }
     },
+    "引擎来源": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine Source"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エンジン種別"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引擎来源"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引擎來源"
+          }
+        }
+      }
+    },
     "引用": {
       "localizations": {
         "en": {
@@ -27798,6 +28050,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "目前 Antigravity 版本不支援原生 GetModelResponse 介面。"
+          }
+        }
+      }
+    },
+    "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可在上方切换为自有 API Key 继续使用全部智能辅助能力。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Antigravity build does not expose GetModelResponse; switch to your own API key above to keep using all AI Assist features."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の Antigravity バージョンは GetModelResponse に対応していません。上で独自 API キーに切り替えるとすべてのスマート補助機能を利用できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可在上方切换为自有 API Key 继续使用全部智能辅助能力。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前 Antigravity 版本不支援原生 GetModelResponse 介面，您可在上方切換為自有 API Key 繼續使用全部智慧輔助能力。"
           }
         }
       }
@@ -28414,6 +28694,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "目前沒有正在執行的背景任務"
+          }
+        }
+      }
+    },
+    "当前生效模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active Model"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有効なモデル"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前生效模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前生效模型"
           }
         }
       }
@@ -30600,6 +30908,90 @@
         }
       }
     },
+    "拉取可用模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fetch Models"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデル一覧を取得"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拉取可用模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拉取可用模型"
+          }
+        }
+      }
+    },
+    "拉取模型列表失败，请检查接口地址与 API Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to fetch models; check Base URL and API Key"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデル取得に失敗しました。URL と API キーを確認してください"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拉取模型列表失败，请检查接口地址与 API Key"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拉取模型列表失敗，請檢查介面位址與 API Key"
+          }
+        }
+      }
+    },
+    "拉取模型列表失败，请检查网络连接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to fetch models; check network connection"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデル取得に失敗しました。ネットワーク接続を確認してください"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拉取模型列表失败，请检查网络连接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拉取模型列表失敗，請檢查網路連線"
+          }
+        }
+      }
+    },
     "拉取项目列表失败: %@": {
       "localizations": {
         "en": {
@@ -31161,6 +31553,34 @@
         }
       }
     },
+    "接口地址 Base URL（留空使用默认官方地址）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Base URL (leave empty for default official endpoint)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ベース URL（空欄で公式エンドポイントを使用）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接口地址 Base URL（留空使用默认官方地址）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "介面位址 Base URL（留空使用預設官方位址）"
+          }
+        }
+      }
+    },
     "接管": {
       "localizations": {
         "en": {
@@ -31214,6 +31634,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "推理引擎"
+          }
+        }
+      }
+    },
+    "推理引擎与自有 API Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inference Engine & Custom API Key"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推論エンジンと独自 API キー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推理引擎与自有 API Key"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推論引擎與自有 API Key"
           }
         }
       }
@@ -32462,6 +32910,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "搜尋檔案、目錄或關聯對話..."
+          }
+        }
+      }
+    },
+    "搜索模型 ID...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search model ID..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデル ID を検索..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索模型 ID..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋模型 ID..."
           }
         }
       }
@@ -39736,6 +40212,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "模型"
+          }
+        }
+      }
+    },
+    "模型 ID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model ID"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデル ID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型 ID"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型 ID"
           }
         }
       }
@@ -48819,6 +49323,34 @@
         }
       }
     },
+    "网关下发的服务商预设": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway Provider Presets"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲートウェイ配信プロバイダ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网关下发的服务商预设"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "網關下發的服務商預設"
+          }
+        }
+      }
+    },
     "网关未返回 200 (HTTP %lld)": {
       "localizations": {
         "en": {
@@ -49517,6 +50049,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "自訂輸入"
+          }
+        }
+      }
+    },
+    "自有 Key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom Key"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "独自キー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自有 Key"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自有 Key"
           }
         }
       }
@@ -54883,6 +55443,34 @@
         }
       }
     },
+    "远端未返回可用模型列表，请手动填写模型 ID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No models returned by endpoint; enter a model ID manually"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデル一覧が空でした。モデル ID を手動で入力してください"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远端未返回可用模型列表，请手动填写模型 ID"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端未回傳可用模型列表，請手動填寫模型 ID"
+          }
+        }
+      }
+    },
     "连接": {
       "localizations": {
         "en": {
@@ -55220,6 +55808,34 @@
         }
       }
     },
+    "选择可用模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select Available Model"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用可能なモデルを選択"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择可用模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇可用模型"
+          }
+        }
+      }
+    },
     "选择小组件优先展示的模型额度。": {
       "localizations": {
         "en": {
@@ -55300,6 +55916,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "選擇本機存放目錄"
+          }
+        }
+      }
+    },
+    "选择模型 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick Model (%lld)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルを選択 (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择模型 (%lld)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇模型 (%lld)"
           }
         }
       }
@@ -58621,6 +59265,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "預設等目前產生空閒後再切換，避免打斷執行中的任務"
+          }
+        }
+      }
+    },
+    "默认通过本机 Antigravity 原生接口无状态执行，微量共享当前账号 Gemini 额度；也可切换为自有 API Key 独立计费。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs statelessly via the local Antigravity engine by default, or switch to your own API key for independent billing."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デフォルトではローカル Antigravity 経由でステートレス実行されます。独自 API キーに切り替えて個別課金で利用することも可能です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认通过本机 Antigravity 原生接口无状态执行，微量共享当前账号 Gemini 额度；也可切换为自有 API Key 独立计费。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設透過本機 Antigravity 原生介面無狀態執行，微量共享目前帳號 Gemini 額度；也可切換為自有 API Key 獨立計費。"
           }
         }
       }

@@ -1021,6 +1021,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/gateway/ai-assist/translate":
 		p.HandleAIAssistTranslate(w, r)
 		return
+	case r.URL.Path == "/gateway/ai-assist/models":
+		p.HandleAIAssistModels(w, r)
+		return
 	// Phase 4 native feature routes (BrowserViewer, Remoting/SSH, Marketplace, Plugin/MCP OAuth, Desktop Update, Code Search, Artifact Snapshots, Worktree PR, Star)
 	case strings.HasPrefix(r.URL.Path, "/gateway/browser/"):
 		p.HandleBrowserViewer(w, r)
