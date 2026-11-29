@@ -54,11 +54,9 @@ extension ChatView {
                                     jumpToPreviousTurn()
                                 },
                                 onJumpNextOrBottom: {
-                                    wakeStepper()
                                     jumpToNextTurnOrBottom()
                                 },
                                 onForceJumpBottom: {
-                                    wakeStepper()
                                     forceJumpToBottom()
                                 }
                             )
@@ -221,10 +219,19 @@ extension ChatView {
                             if !hasInitiallyAligned && !viewModel.messages.isEmpty {
                                 hasInitiallyAligned = true
                             }
-                            if scrollHUD.isNearBottom {
-                                scrollHUD.isNearBottom = false
+                            // 仅当真实距底已超过 72pt 时才视为脱离底部并唤醒跳轮/回底按钮，
+                            // 避免身处底部时轻微触摸抖动或回弹误弹出回底按钮。
+                            if liveDistanceFromBottom() >= 72 {
+                                if scrollHUD.isNearBottom {
+                                    scrollHUD.isNearBottom = false
+                                }
+                                wakeStepper()
+                            } else {
+                                if !scrollHUD.isNearBottom {
+                                    scrollHUD.isNearBottom = true
+                                }
+                                hideStepperImmediately()
                             }
-                            wakeStepper()
                         }
                     )
                 )
@@ -272,7 +279,7 @@ extension ChatView {
                             let wasFollowing = !scrollHUD.hasUserInteracted
                             scrollHUD.hasUserInteracted = true
                             scrollHUD.wasScrollingDownward = false
-                            if wasFollowing {
+                            if wasFollowing && liveDistanceFromBottom() >= 72 {
                                 if scrollHUD.isNearBottom {
                                     scrollHUD.isNearBottom = false
                                 }
@@ -319,6 +326,17 @@ extension ChatView {
                 case .idle:
                     scrollHUD.isUserDragging = false
                     scrollHUD.isScrollMoving = false
+                    let settledDist = liveDistanceFromBottom()
+                    if settledDist <= 64 {
+                        if settledDist <= 24 && scrollHUD.wasScrollingDownward {
+                            scrollHUD.hasUserInteracted = false
+                        }
+                        if !scrollHUD.isNearBottom {
+                            scrollHUD.isNearBottom = true
+                            updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
+                        }
+                        hideStepperImmediately()
+                    }
                     scheduleMidScrollBlankHealIfNeeded(proxy: proxy, viewportHeight: currentViewportHeight)
                     if !scrollHUD.hasUserInteracted, scrollHUD.lastQuantizedDistanceFromBottom < -64 {
                         scheduleOvershootHeal(overshoot: -scrollHUD.lastQuantizedDistanceFromBottom, proxy: proxy)
@@ -334,11 +352,14 @@ extension ChatView {
                 let vh = geo.containerSize.height
                 let ch = geo.contentSize.height
                 let offsetY = geo.contentOffset.y
+                let topInset = geo.contentInsets.top
                 let bottomInset = geo.contentInsets.bottom
-                let dist = (ch + bottomInset) - (offsetY + vh)
-                let qDist = (dist / 16).rounded() * 16
-                let qOffsetY = (offsetY / 16).rounded() * 16
-                let overshoot: CGFloat = (ch > vh) ? max(0, -dist) : 0
+                let minOffsetY = -topInset
+                let maxOffsetY = max(minOffsetY, ch - vh + bottomInset)
+                let dist: CGFloat = (maxOffsetY <= minOffsetY + 1) ? 0 : (maxOffsetY - offsetY)
+                let qDist = (dist / 8).rounded() * 8
+                let qOffsetY = (offsetY / 8).rounded() * 8
+                let overshoot: CGFloat = (maxOffsetY > minOffsetY + 1) ? max(0, -dist) : 0
                 let qOvershoot: CGFloat = overshoot > 64 ? (overshoot / 16).rounded() * 16 : 0
                 return ChatScrollMetrics(
                     quantizedDistanceFromBottom: qDist,
@@ -360,7 +381,7 @@ extension ChatView {
                             scrollHUD.hasUserInteracted = true
                             scrollHUD.wasScrollingDownward = false
                             scrollHUD.bottomPinner?.stopFollowAnimation()
-                            if wasFollowing {
+                            if wasFollowing && metrics.quantizedDistanceFromBottom >= 72 {
                                 wakeStepper()
                             }
                         } else if offsetDelta > 0 && (scrollHUD.isUserDragging || scrollHUD.isScrollMoving) {
@@ -376,22 +397,25 @@ extension ChatView {
                 let effectiveVH = currentViewportHeight > 0 ? currentViewportHeight : metrics.viewportHeight
                 let anchorMaxY = effectiveVH + metrics.quantizedDistanceFromBottom
                 let isContentFitting = metrics.contentHeight <= effectiveVH
-                // 必须确认最后一行已实际挂载且距底落在严格底端区间，排除 LazyVStack 卸载超长行引起的负值假贴底
-                let isLastRowReady = scrollHUD.isLastRowMaterialized(
-                    lastMessageId: viewModel.messages.last?.id,
-                    useLazyStack: useLazyMessagesStack
-                )
+                // 必须确认最后一行或底部锚点已实际挂载，排除 LazyVStack 卸载超长行引起的负值假贴底；
+                // 同时纳入 BOTTOM_ANCHOR 挂载态，避免末尾为合并子代理卡片或思考气泡时误判未贴底。
+                let isLastRowReady = scrollHUD.isBottomAnchorMaterialized
+                    || scrollHUD.isLastRowMaterialized(
+                        lastMessageId: viewModel.messages.last?.id,
+                        useLazyStack: useLazyMessagesStack
+                    )
                 let isAtTrueBottom = isContentFitting || (
                     isLastRowReady
                     && metrics.quantizedDistanceFromBottom >= -32
-                    && metrics.quantizedDistanceFromBottom <= 16
+                    && metrics.quantizedDistanceFromBottom <= 24
                 )
-                let near = isContentFitting || (
+                // 视觉「已在底部」阈值（<= 64pt，含底端橡皮筋回弹负值）：
+                // 无论是否曾中断自动跟底，只要处于最底部区间就绝不显示回底按钮
+                let isVisuallyAtBottom = isContentFitting || (
                     isLastRowReady
-                    && metrics.quantizedDistanceFromBottom >= -48
-                    && metrics.quantizedDistanceFromBottom <= 48
+                    && metrics.quantizedDistanceFromBottom <= 64
                 )
-                // 仅当用户主动手动向下滑回真正最底端（<= 16pt）时，才恢复自动跟底；绝不在上滑/停驻时误重置
+                // 仅当用户主动手动向下滑回真正最底端（<= 24pt）时，才恢复自动跟底；绝不在上滑/停驻时误重置
                 if isAtTrueBottom
                     && !isContentFitting
                     && scrollHUD.hasUserInteracted
@@ -400,12 +424,11 @@ extension ChatView {
                     && (scrollHUD.isUserDragging || scrollHUD.isScrollMoving) {
                     scrollHUD.hasUserInteracted = false
                 }
-                let effectiveNear = scrollHUD.hasUserInteracted ? isAtTrueBottom : near
-                if effectiveNear != scrollHUD.isNearBottom {
-                    scrollHUD.isNearBottom = effectiveNear
+                if isVisuallyAtBottom != scrollHUD.isNearBottom {
+                    scrollHUD.isNearBottom = isVisuallyAtBottom
                     updateCurrentVisibleTurn(viewportHeight: effectiveVH)
                 }
-                handleStepperScrollProgress(anchorMaxY: anchorMaxY, isNear: effectiveNear)
+                handleStepperScrollProgress(anchorMaxY: anchorMaxY, isNear: isVisuallyAtBottom)
             }
             .refreshable {
                 await viewModel.loadMessages()
@@ -810,6 +833,12 @@ extension ChatView {
                 .frame(maxWidth: .infinity)
                 .frame(height: 1)
                 .id("BOTTOM_ANCHOR")
+                .onAppear {
+                    scrollHUD.isBottomAnchorMaterialized = true
+                }
+                .onDisappear {
+                    scrollHUD.isBottomAnchorMaterialized = false
+                }
         }
         .padding(.top, 12)
         .padding(.bottom, 4)
@@ -966,12 +995,13 @@ extension ChatView {
                     && scrollHUD.wasScrollingDownward
                     && !scrollHUD.isRecentlyProgrammaticScrolling
                     && (scrollHUD.isUserDragging || scrollHUD.isScrollMoving)
-                    && dist >= -32 && dist <= 16 {
+                    && dist >= -32 && dist <= 24 {
                     scrollHUD.hasUserInteracted = false
                     if !scrollHUD.isNearBottom {
                         scrollHUD.isNearBottom = true
                         updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
                     }
+                    hideStepperImmediately()
                 }
             }
         }
@@ -1204,9 +1234,22 @@ extension ChatView {
     }
     
     // MARK: - Prompt Jump Stepper Helpers
-    
+
+    /// 从底层 UIScrollView 实时读取精确距底距离（0 表示已贴最底或整屏内容未超视口），避免量化延迟导致底部误弹回底按钮
+    func liveDistanceFromBottom() -> CGFloat {
+        if let sv = scrollHUD.underlyingScrollView, sv.bounds.height > 1 {
+            let minY = -sv.adjustedContentInset.top
+            let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+            if maxY <= minY + 1 {
+                return 0
+            }
+            return max(0, maxY - sv.contentOffset.y)
+        }
+        return max(0, scrollHUD.lastQuantizedDistanceFromBottom)
+    }
+
     func handleStepperScrollProgress(anchorMaxY: CGFloat, isNear: Bool) {
-        if isNear || isInputFocused || viewModel.messages.isEmpty {
+        if isNear || isInputFocused || viewModel.messages.isEmpty || liveDistanceFromBottom() < 64 {
             hideStepperImmediately()
             scrollHUD.lastAnchorMaxY = anchorMaxY
             return
@@ -1219,6 +1262,10 @@ extension ChatView {
         
         let delta = anchorMaxY - scrollHUD.lastAnchorMaxY
         scrollHUD.lastAnchorMaxY = anchorMaxY
+        
+        // 程序化自动追底或处于自动跟底态时，内容流式增高会导致 anchorMaxY 短暂增大，绝不应误弹回底按钮
+        guard !scrollHUD.isRecentlyProgrammaticScrolling,
+              scrollHUD.hasUserInteracted else { return }
         
         // 仅在主动拖动或滚动惯性减速期间更新跳轮条显隐，忽略静止态的异步布局收敛
         guard scrollHUD.isUserDragging || scrollHUD.isScrollMoving else { return }
@@ -1236,7 +1283,15 @@ extension ChatView {
     }
     
     func wakeStepper() {
-        guard !viewModel.messages.isEmpty, !scrollHUD.isNearBottom, !isInputFocused else { return }
+        guard !viewModel.messages.isEmpty,
+              !scrollHUD.isNearBottom,
+              liveDistanceFromBottom() >= 68,
+              !isInputFocused else {
+            if scrollHUD.isNearBottom || liveDistanceFromBottom() < 64 {
+                hideStepperImmediately()
+            }
+            return
+        }
         let needsReveal = scrollHUD.stepperOpacity < 0.99
         if needsReveal {
             withAnimation(.easeInOut(duration: 0.2)) {
@@ -1251,7 +1306,15 @@ extension ChatView {
     }
     
     func dimStepperOnScrollDown() {
-        guard !viewModel.messages.isEmpty, !scrollHUD.isNearBottom, !isInputFocused else { return }
+        guard !viewModel.messages.isEmpty,
+              !scrollHUD.isNearBottom,
+              liveDistanceFromBottom() >= 68,
+              !isInputFocused else {
+            if scrollHUD.isNearBottom || liveDistanceFromBottom() < 64 {
+                hideStepperImmediately()
+            }
+            return
+        }
         let needsDim = scrollHUD.stepperOpacity > 0.3
         if needsDim {
             withAnimation(.easeInOut(duration: 0.25)) {
@@ -1379,6 +1442,7 @@ extension ChatView {
         if scrollHUD.currentVisibleTurnIndex < lastIdx {
             let targetIdx = scrollHUD.currentVisibleTurnIndex + 1
             if let match = turns.first(where: { $0.turnIndex == targetIdx }) {
+                wakeStepper()
                 jumpToTurn(match)
             }
         } else {
@@ -1396,6 +1460,7 @@ extension ChatView {
             }
         }
         scrollHUD.lockedTurnIndex = nil
+        hideStepperImmediately()
         targetScrollTurnId = "BOTTOM_ANCHOR"
     }
 }
@@ -1411,7 +1476,7 @@ private struct ChatStepperOverlayView: View {
     var body: some View {
         let opacity = scrollHUD.stepperOpacity
         let currentTurn = scrollHUD.currentVisibleTurnIndex
-        if opacity > 0.01 {
+        if opacity > 0.01 && !scrollHUD.isNearBottom {
             PromptJumpStepperView(
                 currentTurn: currentTurn,
                 totalTurns: totalTurns,
