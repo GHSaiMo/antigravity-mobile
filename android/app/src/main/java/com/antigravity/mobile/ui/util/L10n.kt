@@ -2744,6 +2744,15 @@ object L10n {
         map["请帮我联网核查以下消息的最新进展与可靠来源："] = "Please verify the latest updates and reliable sources for: "
         map["帮我起草一份清晰自然的说明："] = "Help me draft a clear and concise write-up for: "
         map["请从利弊、成本与风险角度对比以下方案："] = "Please compare these options across pros, cons, cost, and risk: "
+        map["长文本编辑"] = "Long-Text Editor"
+        map["展开全屏编辑"] = "Expand editor"
+        map["收起全屏编辑"] = "Collapse editor"
+        map["输入较长指令，支持 @ 引用上下文或 / 调用命令..."] = "Write a longer prompt with @ mentions or / commands..."
+        map["%d 字"] = "%d chars"
+        map["引用"] = "Mention"
+        map["命令"] = "Slash"
+        map["收起键盘"] = "Hide keyboard"
+        map["消息发送中"] = "Sending message"
     }
 
 private fun populateJaChunk0(map: HashMap<String, String>) {
@@ -5086,6 +5095,15 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["请帮我联网核查以下消息的最新进展与可靠来源："] = "以下の件の最新状況と信頼できる情報源を調べてください："
         map["帮我起草一份清晰自然的说明："] = "次の内容について分かりやすい説明文を作成してください："
         map["请从利弊、成本与风险角度对比以下方案："] = "以下の案をメリット・コスト・リスクの観点から比較してください："
+        map["长文本编辑"] = "長文エディタ"
+        map["展开全屏编辑"] = "全画面編集を開く"
+        map["收起全屏编辑"] = "全画面編集を閉じる"
+        map["输入较长指令，支持 @ 引用上下文或 / 调用命令..."] = "長いプロンプトを入力（@ でコンテキスト引用、/ でコマンド）..."
+        map["%d 字"] = "%d 文字"
+        map["引用"] = "引用"
+        map["命令"] = "コマンド"
+        map["收起键盘"] = "キーボードを閉じる"
+        map["消息发送中"] = "送信中"
     }
 
     private fun populateZhHantChunk0(map: HashMap<String, String>) {
@@ -7428,6 +7446,16 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["请帮我联网核查以下消息的最新进展与可靠来源："] = "請幫我聯網核查以下訊息的最新進展與可靠來源："
         map["帮我起草一份清晰自然的说明："] = "幫我起草一份清晰自然的說明："
         map["请从利弊、成本与风险角度对比以下方案："] = "請從利弊、成本與風險角度比較以下方案："
+        map["长文本编辑"] = "長文本編輯"
+        map["展开全屏编辑"] = "展開全螢幕編輯"
+        map["收起全螢幕编辑"] = "收起全螢幕編輯"
+        map["收起全屏编辑"] = "收起全螢幕編輯"
+        map["输入较长指令，支持 @ 引用上下文或 / 调用命令..."] = "輸入較長指令，支援 @ 引用上下文或 / 呼叫命令..."
+        map["%d 字"] = "%d 字"
+        map["引用"] = "引用"
+        map["命令"] = "命令"
+        map["收起键盘"] = "收起鍵盤"
+        map["消息发送中"] = "訊息傳送中"
     }
 }
 

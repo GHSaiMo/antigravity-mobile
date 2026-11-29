@@ -408,11 +408,19 @@ async function ensureSlashCommands() {
   }
 }
 
+function getSlashActiveInput() {
+  if (window.Phase3?.isComposerExpanded) {
+    const exp = document.getElementById("composer-expand-textarea");
+    if (exp) return exp;
+  }
+  return document.getElementById("chat-input");
+}
+
 function slashPickerMatch() {
   if (!currentSlashSessionKey()) return null;
   if (!isFeatureAvailable(GATEWAY_FEATURE.SLASH)) return null;
   if (slashState.isComposing) return null;
-  const input = document.getElementById("chat-input");
+  const input = getSlashActiveInput();
   if (!input) return null;
   const val = input.value || "";
   const start = typeof input.selectionStart === "number" ? input.selectionStart : val.length;
@@ -488,16 +496,25 @@ function selectSlashCommand(name, fallbackCmd) {
   const cmd = slashState.commands.find((c) => c.name === name) || fallbackCmd;
   if (!cmd) return;
   if (typeof triggerHaptic === "function") triggerHaptic("light");
-  const input = document.getElementById("chat-input");
+  const input = getSlashActiveInput();
   if (input) {
     const val = input.value || "";
     const cursor = typeof input.selectionStart === "number" ? input.selectionStart : val.length;
     const stripped = stripSlashAtCursor(val, cursor);
     input.value = stripped.text;
     slashState.dismissedSlashIdx = -1;
-    input.style.height = "auto";
-    if (input.value) {
-      input.style.height = Math.min(input.scrollHeight, 120) + "px";
+    const mainInput = document.getElementById("chat-input");
+    if (mainInput && mainInput !== input) {
+      mainInput.value = stripped.text;
+      mainInput.style.height = "auto";
+      if (mainInput.value) {
+        mainInput.style.height = Math.min(mainInput.scrollHeight, 120) + "px";
+      }
+    } else if (mainInput) {
+      mainInput.style.height = "auto";
+      if (mainInput.value) {
+        mainInput.style.height = Math.min(mainInput.scrollHeight, 120) + "px";
+      }
     }
     input.focus();
     if (typeof input.setSelectionRange === "function") {
@@ -505,6 +522,7 @@ function selectSlashCommand(name, fallbackCmd) {
         input.setSelectionRange(stripped.cursor, stripped.cursor);
       } catch (_) {}
     }
+    window.Phase3?.syncExpandInputButton?.();
   }
   const lowerName = String(cmd.name || "").toLowerCase();
   if (lowerName === "btw") {
@@ -545,40 +563,45 @@ function selectSlashCommand(name, fallbackCmd) {
 }
 
 function initSlashCommands() {
-  const input = document.getElementById("chat-input");
+  const inputs = [
+    document.getElementById("chat-input"),
+    document.getElementById("composer-expand-textarea"),
+  ].filter(Boolean);
   const refreshFromInput = () => {
     if (slashPickerQuery() !== null) ensureSlashCommands();
     renderSlashPicker();
   };
-  input?.addEventListener("compositionstart", () => {
-    slashState.isComposing = true;
-    renderSlashPicker();
-  });
-  input?.addEventListener("compositionend", () => {
-    slashState.isComposing = false;
-    refreshFromInput();
-  });
-  input?.addEventListener("input", () => {
-    const val = input.value || "";
-    const cursor = typeof input.selectionStart === "number" ? input.selectionStart : val.length;
-    if (cursor > 0 && val[cursor - 1] === "/") {
-      slashState.dismissedSlashIdx = -1;
-    }
-    refreshFromInput();
-  });
-  input?.addEventListener("click", refreshFromInput);
-  input?.addEventListener("keyup", (e) => {
-    if (e.key === "Escape") {
-      const m = slashPickerMatch();
-      if (m) {
-        slashState.dismissedSlashIdx = m.slashIndex;
-        renderSlashPicker();
-      }
-      return;
-    }
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Home" || e.key === "End") {
+  inputs.forEach((input) => {
+    input.addEventListener("compositionstart", () => {
+      slashState.isComposing = true;
+      renderSlashPicker();
+    });
+    input.addEventListener("compositionend", () => {
+      slashState.isComposing = false;
       refreshFromInput();
-    }
+    });
+    input.addEventListener("input", () => {
+      const val = input.value || "";
+      const cursor = typeof input.selectionStart === "number" ? input.selectionStart : val.length;
+      if (cursor > 0 && val[cursor - 1] === "/") {
+        slashState.dismissedSlashIdx = -1;
+      }
+      refreshFromInput();
+    });
+    input.addEventListener("click", refreshFromInput);
+    input.addEventListener("keyup", (e) => {
+      if (e.key === "Escape") {
+        const m = slashPickerMatch();
+        if (m) {
+          slashState.dismissedSlashIdx = m.slashIndex;
+          renderSlashPicker();
+        }
+        return;
+      }
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Home" || e.key === "End") {
+        refreshFromInput();
+      }
+    });
   });
   document.getElementById("slash-picker")?.addEventListener("click", (e) => {
     const item = e.target.closest(".slash-item");

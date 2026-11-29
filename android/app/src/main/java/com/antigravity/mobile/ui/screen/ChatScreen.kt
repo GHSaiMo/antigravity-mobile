@@ -20,6 +20,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -32,16 +34,20 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.LinearScale
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
 import com.antigravity.mobile.data.model.ConversationTurnBuilder
@@ -294,6 +300,16 @@ fun ChatScreen(
     }
     var inputFieldValue by remember { mutableStateOf(TextFieldValue(inputText)) }
     var pendingSlashCursor by remember { mutableStateOf<Int?>(null) }
+    var isInputExpanded by rememberSaveable(cascadeId) { mutableStateOf(false) }
+    val expandedFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(uiState.pendingInteraction != null) {
+        if (uiState.pendingInteraction != null && isInputExpanded) {
+            isInputExpanded = false
+        }
+    }
+    BackHandler(enabled = isInputExpanded) {
+        isInputExpanded = false
+    }
     LaunchedEffect(inputText) {
         if (inputFieldValue.text != inputText) {
             val targetCursor = (pendingSlashCursor ?: inputText.length).coerceIn(0, inputText.length)
@@ -370,6 +386,42 @@ fun ChatScreen(
             previousSlashStartForReset = activeSlashMatch.slashIndex
         }
         previousInputLenForSlash = len
+    }
+    var previousInputLenForMention by remember { mutableIntStateOf(inputText.length) }
+    LaunchedEffect(inputFieldValue, inputText) {
+        if (inputFieldValue.text != inputText) return@LaunchedEffect
+        val len = inputFieldValue.text.length
+        if (!inputFieldValue.selection.collapsed) {
+            if (uiState.showMentionPicker && !viewModel.isMentionPickerManual) {
+                viewModel.closeMentionPicker(userDismissed = false)
+            }
+            previousInputLenForMention = len
+            return@LaunchedEffect
+        }
+        if (inputFieldValue.composition != null) {
+            previousInputLenForMention = len
+            return@LaunchedEffect
+        }
+        val cursor = inputFieldValue.selection.start
+        val query = com.antigravity.mobile.data.model.SlashCommandFilter.atMentionQuery(inputFieldValue.text, cursor)
+        if (query != null) {
+            if (query.isEmpty() && len > previousInputLenForMention) {
+                viewModel.isMentionPickerDismissedForCurrentAt = false
+            }
+            if (!viewModel.isMentionPickerDismissedForCurrentAt) {
+                if (!uiState.showMentionPicker) {
+                    viewModel.openMentionPicker(query, manual = false)
+                } else if (!viewModel.isMentionPickerManual) {
+                    viewModel.searchContextMentions(query)
+                }
+            }
+        } else {
+            viewModel.isMentionPickerDismissedForCurrentAt = false
+            if (uiState.showMentionPicker && !viewModel.isMentionPickerManual) {
+                viewModel.closeMentionPicker(userDismissed = false)
+            }
+        }
+        previousInputLenForMention = len
     }
     var shownModelTipThisVisit by remember(cascadeId) { mutableStateOf(false) }
     var showToolsPermissionTip by remember(cascadeId) { mutableStateOf(false) }
@@ -791,6 +843,11 @@ fun ChatScreen(
     }
     LaunchedEffect(isInVoiceCall) {
         if (isInVoiceCall) showVoiceTroubleshootBubble = false
+    }
+    LaunchedEffect(isInVoiceCall, isRecordingAudio) {
+        if ((isInVoiceCall || isRecordingAudio) && isInputExpanded) {
+            isInputExpanded = false
+        }
     }
 
     // 语音通话期间保持屏幕常亮活跃，避免手机自动息屏断流
@@ -2402,7 +2459,7 @@ fun ChatScreen(
                 LaunchedEffect(slashQuery != null) {
                     if (slashQuery != null) viewModel.ensureSlashCommands()
                 }
-                if (slashQuery != null && !uiState.showMentionPicker) {
+                if (slashQuery != null && !uiState.showMentionPicker && !isInputExpanded) {
                     SlashCommandPicker(
                         commands = com.antigravity.mobile.data.model.SlashCommandFilter.filter(uiState.slashCommands, slashQuery),
                         selectedNames = uiState.selectedSlashCommands.map { it.name }.toSet(),
@@ -2525,7 +2582,7 @@ fun ChatScreen(
                 }
 
                 // @ 上下文引用悬浮弹窗：悬浮在会话区域底部，避免挤占输入栏高度
-                if (uiState.showMentionPicker) {
+                if (uiState.showMentionPicker && !isInputExpanded) {
                     ContextMentionPicker(
                         candidates = uiState.mentionCandidates,
                         selectedItems = uiState.selectedContextItems,
@@ -2534,11 +2591,15 @@ fun ChatScreen(
                         maxHeight = floatingPopupMaxHeight,
                         onQueryChange = { viewModel.searchContextMentions(it) },
                         onSelect = { item ->
-                            val stripped = inputText.replace(Regex("""(?:^|\s)@[^\s@]*$"""), "").trimEnd()
-                            if (stripped != inputText) viewModel.onInputTextChanged(stripped)
+                            val cursor = if (inputFieldValue.selection.collapsed) inputFieldValue.selection.start else inputText.length
+                            val (stripped, nextCursor) = com.antigravity.mobile.data.model.SlashCommandFilter.stripActiveAtMention(inputText, cursor)
+                            if (stripped != inputText) {
+                                pendingSlashCursor = nextCursor
+                                viewModel.onInputTextChanged(stripped)
+                            }
                             viewModel.addContextMention(item)
                         },
-                        onDismiss = { viewModel.closeMentionPicker() },
+                        onDismiss = { viewModel.closeMentionPicker(userDismissed = true) },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(top = 8.dp, bottom = 8.dp)
@@ -2777,7 +2838,7 @@ fun ChatScreen(
                             },
                             onAddImageLongClick = {
                                 dismissKeyboard()
-                                viewModel.openMentionPicker("")
+                                viewModel.openMentionPicker("", manual = true)
                             },
                             suggestedResponses = visibleSuggestions,
                             isPredictedSuggestion = uiState.isPredictedSuggestion,
@@ -3062,12 +3123,6 @@ fun ChatScreen(
                                     inputFieldValue = expandedValue
                                     if (expandedValue.text != inputText) {
                                         viewModel.onInputTextChanged(expandedValue.text)
-                                        val m = Regex("""(?:^|\s)@([^\s@]*)$""").find(expandedValue.text)
-                                        if (m != null) {
-                                            viewModel.openMentionPicker(m.groupValues[1])
-                                        } else if (uiState.showMentionPicker) {
-                                            viewModel.closeMentionPicker()
-                                        }
                                     }
                                 },
                                 modifier = Modifier
@@ -3088,39 +3143,73 @@ fun ChatScreen(
                                 maxLines = 5,
                                 keyboardActions = KeyboardActions(
                                     onSend = {
-                                        if (inputText.isNotBlank() || uiState.selectedImages.isNotEmpty() || uiState.selectedFiles.isNotEmpty() || uiState.selectedSlashCommands.isNotEmpty()) {
+                                        if (inputText.isNotBlank() || uiState.selectedImages.isNotEmpty() || uiState.selectedFiles.isNotEmpty() || uiState.selectedSlashCommands.isNotEmpty() || uiState.selectedContextItems.isNotEmpty()) {
                                             dismissKeyboard()
                                             viewModel.sendCurrentMessage()
                                         }
                                     }
                                 ),
                                 decorationBox = { innerTextField ->
+                                    val shouldShowInlineExpand = !isInputExpanded && (inputText.contains('\n') || inputText.length >= 38)
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(min = 44.dp)
                                             .clip(RoundedCornerShape(22.dp))
                                             .background(colors.surfaceVariant)
-                                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                                        contentAlignment = Alignment.CenterStart
                                     ) {
-                                        val isActivelyRunning = uiState.isRunning || uiState.isAwaitingResponse || uiState.runningTasks.hasBlockingTasks
-                                        if (inputText.isEmpty()) {
-                                            val placeholderText = when {
-                                                uiState.selectedSlashCommands.any { it.name.equals("btw", ignoreCase = true) } -> "输入旁路快问（不打断主对话）...".loc
-                                                isActivelyRunning -> "向队列添加指令...".loc
-                                                else -> "发送对 Agent 的指令...".loc
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 44.dp)
+                                                .padding(
+                                                    start = 16.dp,
+                                                    top = 8.dp,
+                                                    end = if (shouldShowInlineExpand) 38.dp else 16.dp,
+                                                    bottom = 8.dp
+                                                ),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            val isActivelyRunning = uiState.isRunning || uiState.isAwaitingResponse || uiState.runningTasks.hasBlockingTasks
+                                            if (inputText.isEmpty()) {
+                                                val placeholderText = when {
+                                                    uiState.selectedSlashCommands.any { it.name.equals("btw", ignoreCase = true) } -> "输入旁路快问（不打断主对话）...".loc
+                                                    isActivelyRunning -> "向队列添加指令...".loc
+                                                    else -> "发送对 Agent 的指令...".loc
+                                                }
+                                                Text(
+                                                    text = placeholderText,
+                                                    color = colors.textMuted,
+                                                    fontSize = 16.sp,
+                                                    lineHeight = 22.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
-                                            Text(
-                                                text = placeholderText,
-                                                color = colors.textMuted,
-                                                fontSize = 16.sp,
-                                                lineHeight = 22.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            innerTextField()
                                         }
-                                        innerTextField()
+                                        if (shouldShowInlineExpand) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(top = 7.dp, end = 7.dp)
+                                                    .size(24.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.textSecondary.copy(alpha = 0.14f))
+                                                    .clickable {
+                                                        haptic.light()
+                                                        isInputExpanded = true
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.OpenInFull,
+                                                    contentDescription = "展开全屏编辑".loc,
+                                                    tint = colors.textSecondary,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             )
@@ -3213,6 +3302,24 @@ fun ChatScreen(
                                             contentDescription = "Send",
                                             tint = if (isEnabled) Color.White else colors.textSecondary.copy(alpha = 0.5f),
                                             modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                }
+                                isActivelyRunning && uiState.isPostSendStopGuarded -> {
+                                    // 发送后 0.65s 防误触保护态：防止手指连点把刚发送的任务点成停止
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.surfaceVariant)
+                                            .border(0.8.dp, colors.border.copy(alpha = 0.6f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(15.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(colors.textSecondary.copy(alpha = 0.35f))
                                         )
                                     }
                                 }
@@ -3794,6 +3901,466 @@ fun ChatScreen(
             viewModel.onInputTextChanged(cmd)
         }
     )
+
+    // 非破坏性长文本编辑浮层（叠加在 Scaffold 之上，不卸载 LazyColumn、保留滚动位置与审批卡）
+    if (isInputExpanded) {
+        val overlayActivelyRunning = uiState.isRunning || uiState.isAwaitingResponse || uiState.runningTasks.hasBlockingTasks
+        val overlayHasSendable = inputText.isNotBlank() ||
+            uiState.selectedImages.isNotEmpty() ||
+            uiState.selectedFiles.isNotEmpty() ||
+            uiState.selectedSlashCommands.isNotEmpty() ||
+            uiState.selectedContextItems.isNotEmpty()
+        val overlayHasUnuploaded = uiState.selectedFiles.any { !it.isUploaded }
+        val overlaySendEnabled = overlayHasSendable && !overlayHasUnuploaded
+        val overlaySlashQuery = activeSlashMatch?.query?.takeIf { !isSlashPickerDismissed }
+
+        LaunchedEffect(Unit) {
+            delay(40L)
+            try {
+                expandedFocusRequester.requestFocus()
+                keyboardController?.show()
+            } catch (_: Exception) {}
+        }
+
+        fun insertOverlayTrigger(symbol: String) {
+            if (inputFieldValue.composition != null) return
+            val cur = inputFieldValue.text
+            val pos = if (inputFieldValue.selection.collapsed) {
+                inputFieldValue.selection.start.coerceIn(0, cur.length)
+            } else {
+                inputFieldValue.selection.end.coerceIn(0, cur.length)
+            }
+            val prefix = cur.substring(0, pos)
+            val suffix = cur.substring(pos)
+            var toInsert = symbol
+            val prev = prefix.lastOrNull()
+            if (prev != null) {
+                val needsSpace = if (symbol == "@") {
+                    (prev.code < 128 && prev.isLetterOrDigit()) || prev == '@' || prev == '.' || prev == '_' || prev == '-'
+                } else {
+                    (prev.code < 128 && prev.isLetterOrDigit()) || prev == '/' || prev == ':' || prev == '.' || prev == '_' || prev == '-'
+                }
+                if (needsSpace) toInsert = " $symbol"
+            }
+            val updated = prefix + toInsert + suffix
+            val nextPos = (prefix + toInsert).length
+            pendingSlashCursor = nextPos
+            inputFieldValue = TextFieldValue(text = updated, selection = TextRange(nextPos))
+            viewModel.onInputTextChanged(updated)
+            try {
+                expandedFocusRequester.requestFocus()
+                keyboardController?.show()
+            } catch (_: Exception) {}
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.34f))
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) {
+                    dismissKeyboard()
+                    isInputExpanded = false
+                }
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(top = 12.dp)
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) {},
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                color = colors.background,
+                shadowElevation = 12.dp
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // 极简顶栏
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "长文本编辑".loc,
+                            color = colors.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceVariant)
+                                .clickable {
+                                    haptic.light()
+                                    dismissKeyboard()
+                                    showAttachmentSheet = true
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AttachFile,
+                                contentDescription = "添加附件".loc,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(colors.accentIndigo.copy(alpha = 0.12f))
+                                .clickable {
+                                    haptic.light()
+                                    isInputExpanded = false
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CloseFullscreen,
+                                contentDescription = "收起全屏编辑".loc,
+                                tint = colors.accentIndigo,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "收起".loc,
+                                color = colors.accentIndigo,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+
+                    // 紧凑附件汇总条（仅在已有附件/上下文引用时显示）
+                    if (uiState.selectedContextItems.isNotEmpty() || uiState.selectedFiles.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (uiState.selectedContextItems.isNotEmpty()) {
+                                LazyRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    items(uiState.selectedContextItems, key = { it.id }) { item ->
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(colors.accentIndigo.copy(alpha = 0.14f))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "@${item.label}",
+                                                fontSize = 12.sp,
+                                                color = colors.accentIndigo,
+                                                maxLines = 1
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "移除引用".loc,
+                                                tint = colors.accentIndigo,
+                                                modifier = Modifier
+                                                    .size(13.dp)
+                                                    .clickable { viewModel.removeContextMention(item.id) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (uiState.selectedFiles.isNotEmpty()) {
+                                LazyRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    items(uiState.selectedFiles, key = { it.id }) { file ->
+                                        AttachmentFileChip(
+                                            file = file,
+                                            onRemove = { viewModel.removeFile(file.id) },
+                                            onRetry = { viewModel.retryFileUpload(file.id) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = colors.separator.copy(alpha = 0.3f), thickness = 0.5.dp)
+                    }
+
+                    // 全高编辑区 + 悬浮 `/` 与 `@` 弹窗
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        val editorScrollState = rememberScrollState()
+                        BasicTextField(
+                            value = inputFieldValue,
+                            onValueChange = { newValue ->
+                                inputFieldValue = newValue
+                                if (newValue.text != inputText) {
+                                    viewModel.onInputTextChanged(newValue.text)
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .focusRequester(expandedFocusRequester)
+                                .verticalScroll(editorScrollState)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            textStyle = TextStyle(
+                                color = colors.textPrimary,
+                                fontSize = 16.5.sp,
+                                lineHeight = 24.sp
+                            ),
+                            cursorBrush = SolidColor(colors.accentIndigo),
+                            decorationBox = { innerTextField ->
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    if (inputText.isEmpty()) {
+                                        Text(
+                                            text = if (overlayActivelyRunning) "向队列添加指令...".loc else "输入较长指令，支持 @ 引用上下文或 / 调用命令...".loc,
+                                            color = colors.textMuted,
+                                            fontSize = 16.sp,
+                                            lineHeight = 24.sp
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            }
+                        )
+
+                        if (overlaySlashQuery != null && !uiState.showMentionPicker) {
+                            SlashCommandPicker(
+                                commands = com.antigravity.mobile.data.model.SlashCommandFilter.filter(uiState.slashCommands, overlaySlashQuery),
+                                selectedNames = uiState.selectedSlashCommands.map { it.name }.toSet(),
+                                isLoading = uiState.isLoadingSlashCommands,
+                                onSelect = {
+                                    isSlashPickerDismissed = false
+                                    val cursorForStrip = activeSlashMatch?.endIndex ?: inputFieldValue.selection.start
+                                    if (it.name.equals("workflow", ignoreCase = true)) {
+                                        val nextCursor = viewModel.stripTrailingSlashQuery(cursorForStrip)
+                                        pendingSlashCursor = nextCursor
+                                        isInputExpanded = false
+                                        showWorkflowTemplateSheet = true
+                                    } else {
+                                        com.antigravity.mobile.ui.components.SlashUsageLocalStore.record(context, it.name)
+                                        val nextCursor = viewModel.selectSlashCommand(it, cursorForStrip)
+                                        pendingSlashCursor = nextCursor
+                                    }
+                                },
+                                onDismiss = { isSlashPickerDismissed = true },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+
+                        if (uiState.showMentionPicker) {
+                            ContextMentionPicker(
+                                candidates = uiState.mentionCandidates,
+                                selectedItems = uiState.selectedContextItems,
+                                query = uiState.mentionQuery,
+                                isLoading = uiState.isLoadingMentions,
+                                maxHeight = 260.dp,
+                                onQueryChange = { viewModel.searchContextMentions(it) },
+                                onSelect = { item ->
+                                    val cursor = if (inputFieldValue.selection.collapsed) inputFieldValue.selection.start else inputText.length
+                                    val (stripped, nextCursor) = com.antigravity.mobile.data.model.SlashCommandFilter.stripActiveAtMention(inputText, cursor)
+                                    if (stripped != inputText) {
+                                        pendingSlashCursor = nextCursor
+                                        viewModel.onInputTextChanged(stripped)
+                                    }
+                                    viewModel.addContextMention(item)
+                                },
+                                onDismiss = { viewModel.closeMentionPicker(userDismissed = true) },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp)
+
+                    // 克制底栏：@ 引用 / 命令 + 字数 + 收起键盘 + 发送/保护态/停止
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(colors.surfaceVariant)
+                                .clickable {
+                                    haptic.light()
+                                    viewModel.isMentionPickerDismissedForCurrentAt = false
+                                    insertOverlayTrigger("@")
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text("@", color = colors.accentIndigo, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("引用".loc, color = colors.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(colors.surfaceVariant)
+                                .clickable {
+                                    haptic.light()
+                                    isSlashPickerDismissed = false
+                                    insertOverlayTrigger("/")
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text("/", color = colors.accentIndigo, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("命令".loc, color = colors.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        }
+
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        if (inputText.isNotEmpty()) {
+                            Text(
+                                text = "%d 字".loc(inputText.length),
+                                color = colors.textSecondary,
+                                fontSize = 11.5.sp
+                            )
+                        }
+
+                        if (isImeVisible) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceVariant)
+                                    .clickable { dismissKeyboard() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardHide,
+                                    contentDescription = "收起键盘".loc,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+
+                        when {
+                            overlayHasSendable || !overlayActivelyRunning -> {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(if (overlaySendEnabled) colors.accentIndigo else colors.surfaceVariant)
+                                        .clickable(enabled = overlaySendEnabled) {
+                                            haptic.light()
+                                            dismissKeyboard()
+                                            isInputExpanded = false
+                                            val trimmedSend = inputText.trim()
+                                            val slashCmds = uiState.selectedSlashCommands
+                                            val isSlashBtw = slashCmds.size == 1 && slashCmds[0].name.equals("btw", ignoreCase = true)
+                                            val isTypedBtw = slashCmds.isEmpty() && (trimmedSend == "/btw" || trimmedSend.startsWith("/btw "))
+                                            if (uiState.selectedImages.isEmpty() && uiState.selectedFiles.isEmpty() && uiState.selectedContextItems.isEmpty() && (isSlashBtw || isTypedBtw)) {
+                                                val q = if (isSlashBtw) trimmedSend else trimmedSend.drop(4).trim()
+                                                viewModel.onInputTextChanged("")
+                                                viewModel.clearSlashCommands()
+                                                val cid = uiState.cascadeId
+                                                if (q.isEmpty() || cid.isBlank() || cid.startsWith("local_draft_")) {
+                                                    btwAnchorStepIndex = null
+                                                    btwAnchorPreview = null
+                                                    showBtwSheet = true
+                                                } else {
+                                                    coroutineScope.launch {
+                                                        viewModel.startBtwAndOpen(question = q) { newId, newTitle ->
+                                                            preserveScrollOnReturn = true
+                                                            savedScrollIndex = listState.firstVisibleItemIndex
+                                                            savedScrollOffset = listState.firstVisibleItemScrollOffset
+                                                            onOpenConversation(newId, newTitle)
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                viewModel.sendCurrentMessage()
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowUpward,
+                                        contentDescription = "Send",
+                                        tint = if (overlaySendEnabled) Color.White else colors.textSecondary.copy(alpha = 0.5f),
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
+                            uiState.isPostSendStopGuarded -> {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceVariant),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(13.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(colors.textSecondary.copy(alpha = 0.35f))
+                                    )
+                                }
+                            }
+                            else -> {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceVariant)
+                                        .clickable {
+                                            dismissKeyboard()
+                                            viewModel.cancelExecution()
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(13.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(colors.accentRed)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     }
     }
 }

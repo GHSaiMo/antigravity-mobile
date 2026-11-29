@@ -426,6 +426,10 @@ public final class ChatViewModel {
     public var isLoadingMentions: Bool = false
     public var showMentionPicker: Bool = false
     public var mentionQuery: String = ""
+    /// 通过长按 `+` 手动打开的 @ 引用浮窗，输入光标或文本变化不应意外关闭。
+    @ObservationIgnored public var isMentionPickerManual: Bool = false
+    /// 用户主动点关闭后，对当前正在编辑的 `@xxx` 片段保持静音，避免继续敲字时反复弹回。
+    @ObservationIgnored public var isMentionPickerDismissedForCurrentAt: Bool = false
     public var permissionState: PermissionStateResponse = {
         let cached = PermissionStateResponse.canonicalMode(from: AppSettings.shared.cachedPermissionPreset)
         let label = PermissionStateResponse.localizedLabel(forMode: cached)
@@ -457,20 +461,27 @@ public final class ChatViewModel {
     @ObservationIgnored var mentionSearchTask: Task<Void, Never>? = nil
 
     @MainActor
-    public func armPostSendStopGuard(duration: TimeInterval = 1.35) {
+    public func armPostSendStopGuard(duration: TimeInterval = 0.65) {
         isPostSendStopGuarded = true
         postSendStopGuardTask?.cancel()
         postSendStopGuardTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
             guard let self, !Task.isCancelled else { return }
             while self.isSending && !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 150_000_000)
+                try? await Task.sleep(nanoseconds: 100_000_000)
             }
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.18)) {
+            withAnimation(.easeOut(duration: 0.16)) {
                 self.isPostSendStopGuarded = false
             }
         }
+    }
+
+    @MainActor
+    public func clearPostSendStopGuard() {
+        postSendStopGuardTask?.cancel()
+        postSendStopGuardTask = nil
+        isPostSendStopGuarded = false
     }
     
     @MainActor

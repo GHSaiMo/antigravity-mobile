@@ -261,34 +261,34 @@ public struct ChatView: View {
                 }
 
             VStack(spacing: 0) {
-                if !isInputExpanded {
-                    ZStack(alignment: .bottom) {
-                        VStack(spacing: 0) {
-                            if let brief = viewModel.swarmBrief, brief.active {
-                                SwarmBannerView(brief: brief) {
-                                    showSwarmSheet = true
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 6)
+                ZStack(alignment: .bottom) {
+                    VStack(spacing: 0) {
+                        if let brief = viewModel.swarmBrief, brief.active {
+                            SwarmBannerView(brief: brief) {
+                                showSwarmSheet = true
                             }
-                            contentArea
-                            errorBanner
-                            floatingCards
-                                .readableChatWidth(horizontalSizeClass == .regular)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
                         }
-                        
+                        contentArea
+                        errorBanner
+                        floatingCards
+                            .readableChatWidth(horizontalSizeClass == .regular)
+                    }
+                    
+                    if !isInputExpanded {
                         floatingSlashCommandPopup
                             .readableChatWidth(horizontalSizeClass == .regular)
                         
                         floatingMentionPopup
                             .readableChatWidth(horizontalSizeClass == .regular)
                     }
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.height
-                    } action: { newHeight in
-                        if newHeight > 0, abs(chatAreaHeight - newHeight) > 1 {
-                            chatAreaHeight = newHeight
-                        }
+                }
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { newHeight in
+                    if newHeight > 0, abs(chatAreaHeight - newHeight) > 1 {
+                        chatAreaHeight = newHeight
                     }
                 }
                 if viewModel.isSubagentSession || initialConversation?.isSubagent == true {
@@ -366,6 +366,12 @@ public struct ChatView: View {
                     ))
                     .zIndex(450)
                 }
+            }
+
+            if isInputExpanded {
+                expandedComposerOverlay
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .zIndex(420)
             }
 
             if let toastText = copyToastMessage {
@@ -607,7 +613,7 @@ public struct ChatView: View {
         content
             .background(
                 SwipeBackEnabler(
-                    isDisabled: modelPickerState.isPresented || workflowPickerState.isPresented || commitPickerState.isPresented,
+                    isDisabled: isInputExpanded || modelPickerState.isPresented || workflowPickerState.isPresented || commitPickerState.isPresented,
                     isSplitDetail: isSplitDetail,
                     onPushTransitionComplete: {
                         handlePushTransitionComplete()
@@ -653,11 +659,22 @@ public struct ChatView: View {
             }
             .onChange(of: viewModel.cascadeId) { _, _ in
                 showSharedBranchContext = false
+                if isInputExpanded {
+                    isInputExpanded = false
+                }
             }
             .onChange(of: viewModel.pendingInteraction != nil) { _, hasPending in
                 if hasPending {
+                    if isInputExpanded {
+                        isInputExpanded = false
+                    }
                     isInputFocused = false
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+            }
+            .onChange(of: audioRecorder.isRecording) { _, recording in
+                if recording && isInputExpanded {
+                    isInputExpanded = false
                 }
             }
             .onChange(of: scenePhase) { _, newPhase in
@@ -679,7 +696,12 @@ public struct ChatView: View {
                 handleVoiceCallStateChange(newState)
             }
             .onChange(of: voiceCall.isInCall) { _, inCall in
-                if inCall { showVoiceTroubleshootBubble = false }
+                if inCall {
+                    showVoiceTroubleshootBubble = false
+                    if isInputExpanded {
+                        isInputExpanded = false
+                    }
+                }
             }
             .onChange(of: viewModel.activeModel) { _, _ in
                 if voiceCall.isInCall {

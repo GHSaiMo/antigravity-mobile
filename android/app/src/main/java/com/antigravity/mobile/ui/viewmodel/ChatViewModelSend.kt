@@ -204,6 +204,9 @@ internal fun ChatViewModel.sendMessage(
     supersedesMessageId: String? = null
 ) {
     val cascadeId = _uiState.value.cascadeId
+    if (!_uiState.value.isPostSendStopGuarded) {
+        armPostSendStopGuard(650L)
+    }
     // The gateway appends the attachment block to the text; mirror it locally so optimistic
     // bubbles and queued items match what the server will echo back.
     val bodyText = AttachmentRules.appendBlock(text, files)
@@ -529,6 +532,7 @@ internal fun ChatViewModel.sendMessage(
                         contextItems = ctxItems
                     )
                     sendResult.onFailure { err ->
+                        clearPostSendStopGuard()
                         awaitingStartedAtMs = 0L
                         lastLocalSendAtMs = 0L
                         hasObservedServerRunningForAwaiting = false
@@ -597,6 +601,7 @@ internal fun ChatViewModel.sendMessage(
                     }
                 }
             }.onFailure { err ->
+                clearPostSendStopGuard()
                 awaitingStartedAtMs = 0L
                 lastLocalSendAtMs = 0L
                 hasObservedServerRunningForAwaiting = false
@@ -642,6 +647,7 @@ internal fun ChatViewModel.sendMessage(
             contextItems = ctxItems
         )
         result.onFailure { err ->
+            clearPostSendStopGuard()
             awaitingStartedAtMs = 0L
             lastLocalSendAtMs = 0L
             hasObservedServerRunningForAwaiting = false
@@ -659,6 +665,7 @@ internal fun ChatViewModel.sendMessage(
 }
 
 internal fun ChatViewModel.cancelExecution() {
+    if (_uiState.value.isPostSendStopGuarded) return
     val cascadeId = _uiState.value.cascadeId
     // 只停止阻塞回合的任务；常驻守护任务（IsDaemon=true）保持运行并留在浮层中供手动停止。
     val hasDaemon = _uiState.value.runningTasks.any { it.isDaemon }

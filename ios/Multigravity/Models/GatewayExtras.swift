@@ -549,21 +549,20 @@ public enum SlashCommandFilter {
         stripQuery(from: input, cursorUTF16Offset: nil).text
     }
 
-    /// 将 UTF-16 光标偏移安全对齐到 Swift String.Index（越界或落在代理对中间时自动收敛到合法字符边界）。
+    /// 将 UTF-16 光标偏移安全对齐到 Swift String.Index（越界或落在代理对 / 多码点 Emoji 中间时自动回退至合法字符边界）。
     public static func resolvedCursorIndex(in input: String, utf16Offset: Int?) -> String.Index {
         guard let utf16Offset else { return input.endIndex }
         let clamped = min(max(0, utf16Offset), input.utf16.count)
-        let utf16Idx = input.utf16.index(input.utf16.startIndex, offsetBy: clamped)
-        if let exact = utf16Idx.samePosition(in: input) {
-            return exact
-        }
-        if clamped > 0 {
-            let prevUTF16 = input.utf16.index(before: utf16Idx)
-            if let aligned = prevUTF16.samePosition(in: input) {
-                return aligned
+        var utf16Idx = input.utf16.index(input.utf16.startIndex, offsetBy: clamped)
+        while true {
+            if let exact = utf16Idx.samePosition(in: input) {
+                return exact
             }
+            guard utf16Idx > input.utf16.startIndex else {
+                return input.startIndex
+            }
+            utf16Idx = input.utf16.index(before: utf16Idx)
         }
-        return input.startIndex
     }
 
     /// 检测光标紧邻前方是否正在键入 "@xxx" 上下文引用（自动避开 user@domain.com 邮箱误触）。

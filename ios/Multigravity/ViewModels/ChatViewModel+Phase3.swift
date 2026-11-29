@@ -127,15 +127,21 @@ extension ChatViewModel {
     }
 
     @MainActor
-    public func openMentionPicker(query: String = "") {
+    public func openMentionPicker(query: String = "", manual: Bool = false) {
+        isMentionPickerManual = manual
+        isMentionPickerDismissedForCurrentAt = false
         showMentionPicker = true
         mentionQuery = query
         scheduleMentionSearch(query: query)
     }
 
     @MainActor
-    public func closeMentionPicker() {
+    public func closeMentionPicker(userDismissed: Bool = false) {
         showMentionPicker = false
+        isMentionPickerManual = false
+        if userDismissed {
+            isMentionPickerDismissedForCurrentAt = true
+        }
         mentionSearchTask?.cancel()
         mentionSearchTask = nil
     }
@@ -176,10 +182,13 @@ extension ChatViewModel {
         }
         let cursor = inputSelectionUTF16.length == 0 ? inputSelectionUTF16.location : nil
         let stripped = SlashCommandFilter.stripActiveAtMention(from: inputText, cursorUTF16Offset: cursor)
-        inputText = stripped.text
-        inputSelectionUTF16 = NSRange(location: stripped.newCursorUTF16Offset, length: 0)
-        pendingCursorUTF16Offset = stripped.newCursorUTF16Offset
-        closeMentionPicker()
+        if stripped.text != inputText {
+            inputText = stripped.text
+            inputSelectionUTF16 = NSRange(location: stripped.newCursorUTF16Offset, length: 0)
+            pendingCursorUTF16Offset = stripped.newCursorUTF16Offset
+        }
+        isMentionPickerDismissedForCurrentAt = false
+        closeMentionPicker(userDismissed: false)
     }
 
     @MainActor

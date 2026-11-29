@@ -27,6 +27,9 @@ extension ChatView {
             viewModel.inputText = ""
             viewModel.selectedSlashCommands = []
             isInputFocused = false
+            if isInputExpanded {
+                isInputExpanded = false
+            }
             if question.isEmpty || viewModel.isDraftConversation || viewModel.cascadeId.isEmpty {
                 btwSheetPresentation = BtwSheetPresentation()
             } else {
@@ -47,7 +50,7 @@ extension ChatView {
             }
         }
         scrollHUD.hasUserInteracted = false
-        viewModel.armPostSendStopGuard()
+        viewModel.armPostSendStopGuard(duration: 0.65)
         viewModel.clearCurrentDraftForSubmission()
         Task {
             _ = await viewModel.sendMessage(
@@ -301,6 +304,9 @@ extension ChatView {
         guard !viewModel.isSending && !viewModel.isActivelyRunning else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         isInputFocused = false
+        if isInputExpanded {
+            isInputExpanded = false
+        }
         let text = viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         let textToSend = text.isEmpty ? "Continue" : "\(text)\nContinue"
         viewModel.inputText = ""
@@ -322,6 +328,9 @@ extension ChatView {
     
     func handleProceed() {
         isInputFocused = false
+        if isInputExpanded {
+            isInputExpanded = false
+        }
         Task {
             await viewModel.proceedArtifact()
         }

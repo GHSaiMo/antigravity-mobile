@@ -1072,6 +1072,44 @@ object SlashCommandFilter {
     /** 选中命令后，仅剥离输入框末尾触发菜单的 "/xxx" 片段（及紧邻其前的水平空格），完整保留此前已输入的正文。 */
     fun stripTrailingQuery(input: String): String = stripQuery(input, input.length).first
 
+    /**
+     * 检测光标紧邻前方是否正在键入 "@xxx" 上下文引用（自动避开 user@domain.com 邮箱误触）。
+     */
+    fun atMentionQuery(input: String, cursorOffset: Int = input.length): String? {
+        val cursor = cursorOffset.coerceIn(0, input.length)
+        val prefix = input.substring(0, cursor)
+        val atIdx = trailingAtIndex(prefix) ?: return null
+        return prefix.substring(atIdx + 1)
+    }
+
+    /**
+     * 选中 @ 引用条目后，仅剥离光标前的 "@xxx" 片段，保留光标前后全部正文并返回新的光标位置。
+     */
+    fun stripActiveAtMention(input: String, cursorOffset: Int = input.length): Pair<String, Int> {
+        val cursor = cursorOffset.coerceIn(0, input.length)
+        val prefix = input.substring(0, cursor)
+        val suffix = input.substring(cursor)
+        val atIdx = trailingAtIndex(prefix) ?: return input to cursor
+        var head = prefix.substring(0, atIdx)
+        if (suffix.isEmpty() || suffix[0].isWhitespace()) {
+            head = head.trimEnd(' ', '\t')
+        }
+        return (head + suffix) to head.length
+    }
+
+    private fun trailingAtIndex(prefix: String): Int? {
+        val atIdx = prefix.lastIndexOf('@')
+        if (atIdx < 0) return null
+        val rest = prefix.substring(atIdx + 1)
+        if (rest.any { it.isWhitespace() }) return null
+        if (atIdx > 0) {
+            val prev = prefix[atIdx - 1]
+            if (prev.code < 128 && prev.isLetterOrDigit()) return null
+            if (prev == '@' || prev == '.' || prev == '_' || prev == '-') return null
+        }
+        return atIdx
+    }
+
     private fun looksLikeUnixPathContinuation(input: String, cursorOffset: Int): Boolean {
         if (cursorOffset >= input.length) return false
         var idx = cursorOffset

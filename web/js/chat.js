@@ -144,6 +144,7 @@ function updatePendingInteraction(interaction, isRunning) {
   }
 
   renderInteractionCard(isDifferent);
+  window.Phase3?.closeExpandedComposer?.();
   window.Phase3?.renderSuggestedResponses?.();
 }
 
@@ -1333,9 +1334,11 @@ function updateChatControls(isRunning, wsUri, hasAction = false) {
     const iconStop = sendBtn.querySelector(".icon-stop");
     const iconVoice = sendBtn.querySelector(".icon-voice");
     const iconHangup = sendBtn.querySelector(".icon-hangup");
-    const hasContent = (chatInput && chatInput.value.trim().length > 0) || (pendingImages && pendingImages.length > 0) || (typeof pendingAttachments !== "undefined" && pendingAttachments.length > 0) || !!getSelectedSlashCommand();
+    const hasContextItems = !!(window.Phase3?.contextItems?.length);
+    const hasContent = (chatInput && chatInput.value.trim().length > 0) || (pendingImages && pendingImages.length > 0) || (typeof pendingAttachments !== "undefined" && pendingAttachments.length > 0) || !!getSelectedSlashCommand() || hasContextItems;
     const inVoiceCall = typeof WebVoiceCallManager !== "undefined" && WebVoiceCallManager.isInCall;
     const voiceEnabled = typeof WebVoiceCallManager !== "undefined" && WebVoiceCallManager.isVoiceModeEnabled();
+    const stopGuarded = typeof isPostSendStopGuarded === "function" && isPostSendStopGuarded();
 
     const showOnlyIcon = (activeIcon) => {
       [iconSend, iconStop, iconVoice, iconHangup].forEach(ic => {
@@ -1350,6 +1353,7 @@ function updateChatControls(isRunning, wsUri, hasAction = false) {
       stopTaskBtnInVoice.classList.toggle("hidden", !(inVoiceCall && isRunning));
     }
 
+    sendBtn.removeAttribute("aria-disabled");
     if (inVoiceCall && !hasContent) {
       sendBtn.className = "btn-action-circle hangup-mode";
       sendBtn.title = typeof t === "function" ? t("挂断实时语音通话") : "挂断实时语音通话";
@@ -1362,6 +1366,12 @@ function updateChatControls(isRunning, wsUri, hasAction = false) {
         : (typeof t === "function" ? t("发送") : "发送");
       sendBtn.setAttribute("aria-label", sendBtn.title);
       showOnlyIcon(iconSend);
+    } else if (isRunning && stopGuarded) {
+      sendBtn.className = "btn-action-circle stop-mode guarded";
+      sendBtn.title = typeof t === "function" ? t("消息发送中") : "消息发送中";
+      sendBtn.setAttribute("aria-label", sendBtn.title);
+      sendBtn.setAttribute("aria-disabled", "true");
+      showOnlyIcon(iconStop);
     } else if (isRunning) {
       sendBtn.className = "btn-action-circle stop-mode";
       sendBtn.title = typeof t === "function" ? t("停止任务") : "停止任务";
@@ -1373,6 +1383,9 @@ function updateChatControls(isRunning, wsUri, hasAction = false) {
       sendBtn.setAttribute("aria-label", sendBtn.title);
       showOnlyIcon(iconVoice);
     }
+
+    window.Phase3?.syncExpandInputButton?.();
+    window.Phase3?.syncExpandComposerControls?.(isRunning, hasContent, stopGuarded);
   }
 }
 

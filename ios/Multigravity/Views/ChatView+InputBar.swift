@@ -28,10 +28,9 @@ extension ChatView {
 
     var inputBar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Quick action chips at top of input box + right-aligned fullscreen expand/collapse button
-            HStack(alignment: .bottom, spacing: 6) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 8) {
+            // Quick action chips at top of input box (100% full width)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 8) {
                     // 1. Add ➕ Button (opens the attachment panel: camera, recent photos, add file; long-press opens @ mentions)
                     Button {
                         isInputFocused = false
@@ -52,13 +51,13 @@ extension ChatView {
                     .simultaneousGesture(
                         LongPressGesture(minimumDuration: 0.45).onEnded { _ in
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            viewModel.openMentionPicker()
+                            viewModel.openMentionPicker(manual: true)
                         }
                     )
                     .accessibilityLabel("添加附件")
                     .accessibilityHint("轻点选择照片、文件、录音或拍照；长按打开 @ 上下文引用")
                     .accessibilityAction(named: String(localized: "打开 @ 上下文引用")) {
-                        viewModel.openMentionPicker()
+                        viewModel.openMentionPicker(manual: true)
                     }
 
                     // 1a. Continue & Proceed primary CTAs immediately after ➕ (Suggested replies auto-hide while active)
@@ -254,55 +253,90 @@ extension ChatView {
                         .buttonStyle(.plain)
                     }
                 }
-                    .padding(.leading, 16)
-                    .padding(.trailing, 4)
-                    // The chips' 1pt borders and the slash chip's top-right badge need vertical breathing
-                    // room inside the ScrollView so they are never clipped and never stick to the top divider.
-                    .padding(.top, 10)
-                    .padding(.bottom, 2)
-                }
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.width
-                } action: { newWidth in
-                    if newWidth > 0, abs(inputBarRowWidth - newWidth) > 0.5 {
-                        inputBarRowWidth = newWidth
-                    }
-                }
-                .animation(.easeInOut(duration: 0.2), value: viewModel.isLatestMessageError)
-                .animation(.easeInOut(duration: 0.2), value: viewModel.canProceed)
-                .animation(.easeInOut(duration: 0.15), value: viewModel.selectedSlashCommands)
-                .animation(.easeInOut(duration: 0.15), value: viewModel.suggestedResponses)
-                .animation(.easeInOut(duration: 0.15), value: viewModel.dismissedPredictedSuggestion)
-
-                // Right-aligned Fullscreen Expand / Collapse Button (symmetrical with '+', never squeezes input text width)
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    let expanding = !isInputExpanded
-                    withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
-                        isInputExpanded = expanding
-                    }
-                    if expanding && !isInputFocused {
-                        isInputFocused = true
-                    }
-                } label: {
-                    Image(systemName: isInputExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(isInputExpanded ? .indigo : .secondary)
-                        .frame(width: 34, height: 32)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(isInputExpanded ? Color.indigo.opacity(0.14) : Color(uiColor: .secondarySystemBackground))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .stroke(isInputExpanded ? Color.indigo.opacity(0.40) : Color.secondary.opacity(0.25), lineWidth: 1)
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .padding(.trailing, 16)
+                .padding(.horizontal, 16)
+                // The chips' 1pt borders and the slash chip's top-right badge need vertical breathing
+                // room inside the ScrollView so they are never clipped and never stick to the top divider.
+                .padding(.top, 10)
                 .padding(.bottom, 2)
-                .accessibilityLabel(isInputExpanded ? String(localized: "收起全屏编辑") : String(localized: "展开全屏编辑"))
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { newWidth in
+                if newWidth > 0, abs(inputBarRowWidth - newWidth) > 0.5 {
+                    inputBarRowWidth = newWidth
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: viewModel.isLatestMessageError)
+            .animation(.easeInOut(duration: 0.2), value: viewModel.canProceed)
+            .animation(.easeInOut(duration: 0.15), value: viewModel.selectedSlashCommands)
+            .animation(.easeInOut(duration: 0.15), value: viewModel.suggestedResponses)
+            .animation(.easeInOut(duration: 0.15), value: viewModel.dismissedPredictedSuggestion)
+
+            // Image thumbnails strip (kept outside ChatInputTextAndSendRow so typing never re-decodes JPEGs)
+            if !viewModel.selectedImageData.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(viewModel.selectedImageData.enumerated()), id: \.offset) { index, data in
+                            if let uiImage = UIImage(data: data) {
+                                ZStack(alignment: .topTrailing) {
+                                    Button {
+                                        isInputFocused = false
+                                        let draftImages = viewModel.selectedImageData.compactMap { UIImage(data: $0) }.map { IdentifiableImage(image: $0) }
+                                        previewDraftGallery = ImageGalleryData(items: draftImages, initialIndex: index)
+                                    } label: {
+                                        Image(uiImage: uiImage)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 52, height: 52)
+                                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                    .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        removeImage(at: index)
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.system(size: 16))
+                                            .foregroundColor(.white)
+                                            .background(Circle().fill(Color.black.opacity(0.65)))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .offset(x: 4, y: -4)
+                                    .accessibilityLabel(String(localized: "移除图片"))
+                                }
+                                .padding(.top, 4)
+                                .padding(.trailing, 4)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 2)
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+
+            // File chips strip (documents / archives / source files)
+            if !viewModel.selectedFiles.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(viewModel.selectedFiles) { file in
+                            DraftFileChipView(
+                                file: file,
+                                onRemove: { viewModel.removeFile(file.id) },
+                                onRetry: { viewModel.retryFileUpload(file.id) }
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 2)
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
 
             if narrationPlayer.isPlaying {
@@ -315,70 +349,42 @@ extension ChatView {
                 }
             }
 
-            // Unified Input Card (with integrated attachment tray + in-place fullscreen mode) and Send/Stop button
-            ZStack(alignment: .bottom) {
-                ChatInputTextAndSendRow(
-                    viewModel: viewModel,
-                    voiceCall: voiceCall,
-                    dictationManager: dictationManager,
-                    isInputFocused: $isInputFocused,
-                    isInputExpanded: $isInputExpanded,
-                    isSlashPickerDismissed: $isSlashPickerDismissed,
-                    bottomPadding: chatBottomPadding,
-                    onOpenAttachmentSheet: {
-                        isInputFocused = false
-                        showAttachmentSheet = true
-                    },
-                    onPreviewImageAt: { index in
-                        isInputFocused = false
-                        let draftImages = viewModel.selectedImageData.compactMap { UIImage(data: $0) }.map { IdentifiableImage(image: $0) }
-                        previewDraftGallery = ImageGalleryData(items: draftImages, initialIndex: index)
-                    },
-                    onRemoveImageAt: { index in
-                        removeImage(at: index)
-                    },
-                    onSend: handleSend,
-                    onCancel: handleCancel,
-                    onStartVoiceCall: handleStartVoiceCall,
-                    onAudioRecord: handleAudioRecordAction,
-                    onStartDictation: {
-                        if let gwUrl = AppSettings.shared.gatewayURL {
-                            dictationManager.start(
-                                cascadeId: viewModel.cascadeId,
-                                baseURL: gwUrl,
-                                initialText: viewModel.inputText,
-                                onTranscriptUpdate: { fullText in
-                                    viewModel.inputText = fullText
-                                },
-                                onError: { err in
-                                    viewModel.errorMessage = err
-                                }
-                            )
-                        }
-                    }
+            if !viewModel.selectedContextItems.isEmpty {
+                ContextMentionsChipBar(
+                    items: viewModel.selectedContextItems,
+                    onRemove: { id in viewModel.removeContextItem(id: id) }
                 )
+            }
 
-                if isInputExpanded {
-                    VStack(spacing: 0) {
-                        ChatFloatingSlashPopupHost(
-                            viewModel: viewModel,
-                            isSlashPickerDismissed: $isSlashPickerDismissed,
-                            currentViewportHeight: max(180, chatAreaHeight > 0 ? min(chatAreaHeight, 340) : 280),
-                            onSelectWorkflow: {
-                                showWorkflowTemplateSheet = true
+            // Input field and send/stop button (isolated into child View so typing never invalidates ChatView.body)
+            ChatInputTextAndSendRow(
+                viewModel: viewModel,
+                voiceCall: voiceCall,
+                dictationManager: dictationManager,
+                isInputFocused: $isInputFocused,
+                isInputExpanded: $isInputExpanded,
+                isSlashPickerDismissed: $isSlashPickerDismissed,
+                bottomPadding: chatBottomPadding,
+                onSend: handleSend,
+                onCancel: handleCancel,
+                onStartVoiceCall: handleStartVoiceCall,
+                onStartDictation: {
+                    if let gwUrl = AppSettings.shared.gatewayURL {
+                        dictationManager.start(
+                            cascadeId: viewModel.cascadeId,
+                            baseURL: gwUrl,
+                            initialText: viewModel.inputText,
+                            onTranscriptUpdate: { fullText in
+                                viewModel.inputText = fullText
+                            },
+                            onError: { err in
+                                viewModel.errorMessage = err
                             }
                         )
-                        ChatFloatingMentionPopupHost(
-                            viewModel: viewModel,
-                            currentViewportHeight: max(180, chatAreaHeight > 0 ? min(chatAreaHeight, 340) : 280)
-                        )
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.bottom, chatBottomPadding + 50)
                 }
-            }
+            )
         }
-        .frame(maxHeight: isInputExpanded ? .infinity : nil, alignment: .top)
         .readableChatWidth(horizontalSizeClass == .regular)
         .background(Color(uiColor: .systemBackground))
         .overlay(
@@ -389,6 +395,56 @@ extension ChatView {
                 .presentationBackground(.clear)
                 .ignoresSafeArea()
         }
+    }
+
+    /// 非破坏性全屏长文编辑浮层（叠加在对话之上，不卸载消息列表与滚动位置）
+    @ViewBuilder
+    var expandedComposerOverlay: some View {
+        ChatExpandedComposerOverlay(
+            viewModel: viewModel,
+            voiceCall: voiceCall,
+            dictationManager: dictationManager,
+            isInputFocused: $isInputFocused,
+            isInputExpanded: $isInputExpanded,
+            isSlashPickerDismissed: $isSlashPickerDismissed,
+            isRegularWidth: horizontalSizeClass == .regular,
+            bottomPadding: chatBottomPadding,
+            chatAreaHeight: chatAreaHeight,
+            onSelectWorkflow: {
+                isInputExpanded = false
+                showWorkflowTemplateSheet = true
+            },
+            onOpenAttachmentSheet: {
+                isInputFocused = false
+                showAttachmentSheet = true
+            },
+            onPreviewImageAt: { index in
+                isInputFocused = false
+                let draftImages = viewModel.selectedImageData.compactMap { UIImage(data: $0) }.map { IdentifiableImage(image: $0) }
+                previewDraftGallery = ImageGalleryData(items: draftImages, initialIndex: index)
+            },
+            onRemoveImageAt: { index in
+                removeImage(at: index)
+            },
+            onSend: handleSend,
+            onCancel: handleCancel,
+            onStartVoiceCall: handleStartVoiceCall,
+            onStartDictation: {
+                if let gwUrl = AppSettings.shared.gatewayURL {
+                    dictationManager.start(
+                        cascadeId: viewModel.cascadeId,
+                        baseURL: gwUrl,
+                        initialText: viewModel.inputText,
+                        onTranscriptUpdate: { fullText in
+                            viewModel.inputText = fullText
+                        },
+                        onError: { err in
+                            viewModel.errorMessage = err
+                        }
+                    )
+                }
+            }
+        )
     }
     // hasSendableDraft / isSendDisabled 仅在 ChatInputTextAndSendRow 内部计算：
     // 不要在 ChatView 上重新声明并在 body 中读取，否则会把 inputText 订阅带回 ChatView.body，打字时整页重绘。
@@ -474,157 +530,19 @@ private struct ChatFloatingSlashPopupHost: View {
     }
 }
 
-private struct ChatInputTextAndSendRow: View {
+private struct ChatComposerActionButton: View {
     @Bindable var viewModel: ChatViewModel
     @ObservedObject var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
-    @Binding var isInputFocused: Bool
-    @Binding var isInputExpanded: Bool
-    @Binding var isSlashPickerDismissed: Bool
-    let bottomPadding: CGFloat
-    let onOpenAttachmentSheet: () -> Void
-    let onPreviewImageAt: (Int) -> Void
-    let onRemoveImageAt: (Int) -> Void
+    let compact: Bool
+    let hasSendableDraft: Bool
+    let isSendDisabled: Bool
     let onSend: () -> Void
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
-    let onAudioRecord: () -> Void
     let onStartDictation: () -> Void
 
-    @State private var showClearConfirm = false
-
-    private var hasAttachmentTray: Bool {
-        !viewModel.selectedImageData.isEmpty
-            || !viewModel.selectedFiles.isEmpty
-            || !viewModel.selectedContextItems.isEmpty
-    }
-
-    private var hasSendableDraft: Bool {
-        !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !viewModel.selectedImageData.isEmpty
-            || !viewModel.selectedFiles.isEmpty
-            || !viewModel.selectedSlashCommands.isEmpty
-            || !viewModel.selectedContextItems.isEmpty
-    }
-
-    private var isSendDisabled: Bool {
-        viewModel.isSending
-            || viewModel.selectedFiles.contains(where: { !$0.isUploaded })
-            || !hasSendableDraft
-    }
-
-    private var placeholderText: String {
-        if viewModel.selectedSlashCommands.contains(where: { $0.name.lowercased() == "btw" }) {
-            return String(localized: "输入旁路快问（不打断主对话）...")
-        }
-        if viewModel.isActivelyRunning {
-            return String(localized: "向队列添加指令...")
-        }
-        return isInputExpanded
-            ? String(localized: "畅快输入长指令、键入 / 调用命令或点左上 + 添加图片文件...")
-            : String(localized: "发送对 Agent 的指令...")
-    }
-
-    private var activeCursorUTF16Offset: Int? {
-        let len = (viewModel.inputText as NSString).length
-        guard viewModel.inputSelectionUTF16.length == 0 else { return nil }
-        return max(0, min(viewModel.inputSelectionUTF16.location, len))
-    }
-
     var body: some View {
-        HStack(alignment: .bottom, spacing: isInputExpanded ? 0 : 10) {
-            VStack(alignment: .leading, spacing: 0) {
-                if hasAttachmentTray {
-                    attachmentTrayView
-                    Divider()
-                        .opacity(0.32)
-                        .padding(.horizontal, 12)
-                }
-
-                BracketPlaceholderUITextView(
-                    text: $viewModel.inputText,
-                    placeholder: placeholderText,
-                    isFocused: $isInputFocused,
-                    pendingSelectFirstPlaceholder: $viewModel.pendingSelectFirstPlaceholder,
-                    selectionUTF16: $viewModel.inputSelectionUTF16,
-                    isMarkedTextActive: $viewModel.isInputMarkedTextActive,
-                    pendingCursorUTF16Offset: $viewModel.pendingCursorUTF16Offset,
-                    isExpanded: isInputExpanded,
-                    fontSize: isInputExpanded ? 16.5 : 16,
-                    textContainerInset: UIEdgeInsets(
-                        top: hasAttachmentTray ? 9 : (isInputExpanded ? 13 : 11),
-                        left: isInputExpanded ? 16 : 14,
-                        bottom: isInputExpanded ? 16 : 11,
-                        right: isInputExpanded ? 16 : 14
-                    )
-                )
-                .frame(maxWidth: .infinity, maxHeight: isInputExpanded ? .infinity : nil)
-
-                if isInputExpanded {
-                    expandedQuickFooter
-                }
-            }
-            .frame(minHeight: 44, maxHeight: isInputExpanded ? .infinity : nil)
-            .background(Color(uiColor: .secondarySystemBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(Color.primary.opacity(isInputExpanded ? 0.11 : 0.06), lineWidth: 0.8)
-            )
-            .confirmationDialog(
-                String(localized: "确定清空当前编辑的草稿吗？"),
-                isPresented: $showClearConfirm,
-                titleVisibility: .visible
-            ) {
-                Button(String(localized: "清空草稿"), role: .destructive) {
-                    viewModel.inputText = ""
-                    viewModel.inputSelectionUTF16 = NSRange(location: 0, length: 0)
-                    viewModel.pendingCursorUTF16Offset = 0
-                }
-                Button(String(localized: "取消"), role: .cancel) {}
-            }
-
-            if !isInputExpanded {
-                composerActionControl(compact: false)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, bottomPadding)
-        .frame(maxHeight: isInputExpanded ? .infinity : nil)
-        .animation(.easeInOut(duration: 0.2), value: viewModel.isActivelyRunning)
-        .animation(.easeInOut(duration: 0.2), value: voiceCall.isInCall)
-        .animation(.easeInOut(duration: 0.18), value: hasSendableDraft)
-        .onChange(of: viewModel.inputText) { oldText, newText in
-            let len = (newText as NSString).length
-            let cursor = viewModel.inputSelectionUTF16.length == 0
-                ? max(0, min(viewModel.inputSelectionUTF16.location, len))
-                : len
-            let newMatch = SlashCommandFilter.match(in: newText, cursorUTF16Offset: cursor)
-            if newMatch == nil {
-                isSlashPickerDismissed = false
-            } else if let m = newMatch, m.query.isEmpty, newText.count > oldText.count {
-                // Newly typed "/" anywhere (start, middle, or end) always re-opens picker
-                isSlashPickerDismissed = false
-            }
-            detectAtMentionTyping(text: newText, cursorUTF16Offset: cursor)
-        }
-        .onChange(of: viewModel.inputSelectionUTF16) { _, newSelection in
-            guard newSelection.length == 0 else {
-                isSlashPickerDismissed = false
-                if viewModel.showMentionPicker {
-                    viewModel.closeMentionPicker()
-                }
-                return
-            }
-            if SlashCommandFilter.match(in: viewModel.inputText, cursorUTF16Offset: newSelection.location) == nil {
-                isSlashPickerDismissed = false
-            }
-            detectAtMentionTyping(text: viewModel.inputText, cursorUTF16Offset: newSelection.location)
-        }
-    }
-
-    @ViewBuilder
-    private func composerActionControl(compact: Bool) -> some View {
         let diameter: CGFloat = compact ? 36 : 44
         let arrowSize: CGFloat = compact ? 15.5 : 18
         let stopSize: CGFloat = compact ? 13 : 15
@@ -669,7 +587,7 @@ private struct ChatInputTextAndSendRow: View {
             .keyboardShortcut(.return, modifiers: .command)
             .transition(.scale.combined(with: .opacity))
         } else if viewModel.isSending || (viewModel.isActivelyRunning && viewModel.isPostSendStopGuarded) {
-            // 发送后的短暂防误触保护态：吞掉手指连点/二次回弹点击，防止把刚发送的消息误点成停止
+            // 发送后的短暂防误触保护态（0.65s）：吞掉手指连点/二次回弹点击，防止把刚发出的消息误点成停止
             Button(action: {}) {
                 ZStack {
                     Circle()
@@ -746,281 +664,528 @@ private struct ChatInputTextAndSendRow: View {
             .transition(.scale.combined(with: .opacity))
         }
     }
+}
 
-    @ViewBuilder
-    private var attachmentTrayView: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !viewModel.selectedImageData.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(Array(viewModel.selectedImageData.enumerated()), id: \.offset) { index, data in
-                            if let uiImage = UIImage(data: data) {
-                                Button {
-                                    onPreviewImageAt(index)
-                                } label: {
-                                    Image(uiImage: uiImage)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: 54, height: 54)
-                                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                                .stroke(Color.primary.opacity(0.14), lineWidth: 0.8)
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                                .overlay(alignment: .topTrailing) {
-                                    Button {
-                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                        onRemoveImageAt(index)
-                                    } label: {
-                                        ZStack {
-                                            Circle()
-                                                .fill(Color.black.opacity(0.74))
-                                                .frame(width: 20, height: 20)
-                                            Circle()
-                                                .stroke(Color.white.opacity(0.85), lineWidth: 1.1)
-                                                .frame(width: 20, height: 20)
-                                            Image(systemName: "xmark")
-                                                .font(.system(size: 9.5, weight: .bold))
-                                                .foregroundColor(.white)
+private struct ChatInputTextAndSendRow: View {
+    @Bindable var viewModel: ChatViewModel
+    @ObservedObject var voiceCall: VoiceCallManager
+    let dictationManager: AudioDictationManager
+    @Binding var isInputFocused: Bool
+    @Binding var isInputExpanded: Bool
+    @Binding var isSlashPickerDismissed: Bool
+    let bottomPadding: CGFloat
+    let onSend: () -> Void
+    let onCancel: () -> Void
+    let onStartVoiceCall: () -> Void
+    let onStartDictation: () -> Void
+
+    private var hasSendableDraft: Bool {
+        !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !viewModel.selectedImageData.isEmpty
+            || !viewModel.selectedFiles.isEmpty
+            || !viewModel.selectedSlashCommands.isEmpty
+            || !viewModel.selectedContextItems.isEmpty
+    }
+
+    private var isSendDisabled: Bool {
+        viewModel.isSending
+            || viewModel.selectedFiles.contains(where: { !$0.isUploaded })
+            || !hasSendableDraft
+    }
+
+    /// 仅当输入内容超过单行（含换行或较长草稿）时才在输入框右上角按需露出轻量的全屏展开图标；空框/短句保持零多余控件。
+    private var shouldShowInlineExpandButton: Bool {
+        !isInputExpanded && (viewModel.inputText.contains("\n") || viewModel.inputText.count >= 38)
+    }
+
+    private var placeholderText: String {
+        if viewModel.selectedSlashCommands.contains(where: { $0.name.lowercased() == "btw" }) {
+            return String(localized: "输入旁路快问（不打断主对话）...")
+        }
+        if viewModel.isActivelyRunning {
+            return String(localized: "向队列添加指令...")
+        }
+        return String(localized: "发送对 Agent 的指令...")
+    }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            ZStack(alignment: .topTrailing) {
+                BracketPlaceholderUITextView(
+                    text: $viewModel.inputText,
+                    placeholder: placeholderText,
+                    isFocused: $isInputFocused,
+                    pendingSelectFirstPlaceholder: $viewModel.pendingSelectFirstPlaceholder,
+                    selectionUTF16: $viewModel.inputSelectionUTF16,
+                    isMarkedTextActive: $viewModel.isInputMarkedTextActive,
+                    pendingCursorUTF16Offset: $viewModel.pendingCursorUTF16Offset,
+                    isExpanded: false,
+                    isActiveHost: !isInputExpanded,
+                    fontSize: 16,
+                    textContainerInset: UIEdgeInsets(
+                        top: 11,
+                        left: 14,
+                        bottom: 11,
+                        right: shouldShowInlineExpandButton ? 38 : 14
+                    )
+                )
+                .frame(maxWidth: .infinity)
+
+                if shouldShowInlineExpandButton {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                            isInputExpanded = true
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.secondary)
+                            .frame(width: 24, height: 24)
+                            .background(Color(uiColor: .tertiarySystemFill).opacity(0.8), in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 7)
+                    .padding(.trailing, 7)
+                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                    .accessibilityLabel(String(localized: "展开全屏编辑"))
+                }
+            }
+            .frame(minHeight: 44)
+            .background(Color(uiColor: .secondarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(Color.primary.opacity(0.06), lineWidth: 0.8)
+            )
+            .animation(.easeOut(duration: 0.16), value: shouldShowInlineExpandButton)
+
+            ChatComposerActionButton(
+                viewModel: viewModel,
+                voiceCall: voiceCall,
+                dictationManager: dictationManager,
+                compact: false,
+                hasSendableDraft: hasSendableDraft,
+                isSendDisabled: isSendDisabled,
+                onSend: onSend,
+                onCancel: onCancel,
+                onStartVoiceCall: onStartVoiceCall,
+                onStartDictation: onStartDictation
+            )
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, bottomPadding)
+        .animation(.easeInOut(duration: 0.2), value: viewModel.isActivelyRunning)
+        .animation(.easeInOut(duration: 0.2), value: voiceCall.isInCall)
+        .animation(.easeInOut(duration: 0.18), value: hasSendableDraft)
+        .onChange(of: viewModel.inputText) { oldText, newText in
+            let len = (newText as NSString).length
+            let cursor = viewModel.inputSelectionUTF16.length == 0
+                ? max(0, min(viewModel.inputSelectionUTF16.location, len))
+                : len
+            let newMatch = SlashCommandFilter.match(in: newText, cursorUTF16Offset: cursor)
+            if newMatch == nil {
+                isSlashPickerDismissed = false
+            } else if let m = newMatch, m.query.isEmpty, newText.count > oldText.count {
+                // Newly typed "/" anywhere (start, middle, or end) always re-opens picker
+                isSlashPickerDismissed = false
+            }
+            detectAtMentionTyping(oldText: oldText, newText: newText, cursorUTF16Offset: cursor)
+        }
+        .onChange(of: viewModel.inputSelectionUTF16) { _, newSelection in
+            guard newSelection.length == 0 else {
+                isSlashPickerDismissed = false
+                if viewModel.showMentionPicker && !viewModel.isMentionPickerManual {
+                    viewModel.closeMentionPicker(userDismissed: false)
+                }
+                return
+            }
+            if SlashCommandFilter.match(in: viewModel.inputText, cursorUTF16Offset: newSelection.location) == nil {
+                isSlashPickerDismissed = false
+            }
+            detectAtMentionTyping(oldText: viewModel.inputText, newText: viewModel.inputText, cursorUTF16Offset: newSelection.location)
+        }
+    }
+
+    private func detectAtMentionTyping(oldText: String, newText: String, cursorUTF16Offset: Int) {
+        guard !viewModel.isInputMarkedTextActive else { return }
+        if let query = SlashCommandFilter.atMentionQuery(of: newText, cursorUTF16Offset: cursorUTF16Offset) {
+            if query.isEmpty && newText.count > oldText.count {
+                // 刚敲出新的 "@" 时解除之前针对旧片段的关闭静音
+                viewModel.isMentionPickerDismissedForCurrentAt = false
+            }
+            if viewModel.isMentionPickerDismissedForCurrentAt {
+                return
+            }
+            if !viewModel.showMentionPicker {
+                viewModel.openMentionPicker(query: query, manual: false)
+            } else if !viewModel.isMentionPickerManual {
+                viewModel.scheduleMentionSearch(query: query)
+            }
+            return
+        }
+        viewModel.isMentionPickerDismissedForCurrentAt = false
+        if viewModel.showMentionPicker && !viewModel.isMentionPickerManual {
+            viewModel.closeMentionPicker(userDismissed: false)
+        }
+    }
+}
+
+/// 独立隔离在子视图中的全屏浮层附件栏：只订阅附件数组，不订阅 inputText，打字绝不触发主线程图片解码。
+private struct ChatExpandedAttachmentStrip: View {
+    @Bindable var viewModel: ChatViewModel
+    let onPreviewImageAt: (Int) -> Void
+    let onRemoveImageAt: (Int) -> Void
+
+    private var hasAnyAttachment: Bool {
+        !viewModel.selectedImageData.isEmpty
+            || !viewModel.selectedFiles.isEmpty
+            || !viewModel.selectedContextItems.isEmpty
+    }
+
+    var body: some View {
+        if hasAnyAttachment {
+            VStack(alignment: .leading, spacing: 6) {
+                if !viewModel.selectedImageData.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(viewModel.selectedImageData.enumerated()), id: \.offset) { index, data in
+                                if let uiImage = UIImage(data: data) {
+                                    ZStack(alignment: .topTrailing) {
+                                        Button {
+                                            onPreviewImageAt(index)
+                                        } label: {
+                                            Image(uiImage: uiImage)
+                                                .resizable()
+                                                .scaledToFill()
+                                                .frame(width: 44, height: 44)
+                                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                        .stroke(Color.primary.opacity(0.14), lineWidth: 0.8)
+                                                )
                                         }
-                                        .frame(width: 26, height: 26)
-                                        .contentShape(Circle())
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                            onRemoveImageAt(index)
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .font(.system(size: 14))
+                                                .foregroundColor(.white)
+                                                .background(Circle().fill(Color.black.opacity(0.68)))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .offset(x: 4, y: -4)
+                                        .accessibilityLabel(String(localized: "移除图片"))
                                     }
-                                    .buttonStyle(.plain)
-                                    .offset(x: 7, y: -7)
-                                    .accessibilityLabel(String(localized: "移除图片"))
+                                    .padding(.top, 4)
+                                    .padding(.trailing, 4)
                                 }
-                                .padding(.top, 7)
-                                .padding(.trailing, 7)
                             }
                         }
+                        .padding(.horizontal, 16)
+                    }
+                }
 
-                        if viewModel.selectedImageData.count < ChatViewModel.maxDraftImages {
-                            Button {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                onOpenAttachmentSheet()
-                            } label: {
-                                VStack(spacing: 3) {
-                                    Image(systemName: "plus")
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(.secondary)
-                                }
-                                .frame(width: 54, height: 54)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        .fill(Color(uiColor: .tertiarySystemFill).opacity(0.65))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                                        .foregroundStyle(Color.secondary.opacity(0.35))
+                if !viewModel.selectedFiles.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(viewModel.selectedFiles) { file in
+                                DraftFileChipView(
+                                    file: file,
+                                    onRemove: { viewModel.removeFile(file.id) },
+                                    onRetry: { viewModel.retryFileUpload(file.id) }
                                 )
                             }
-                            .buttonStyle(.plain)
-                            .padding(.top, 7)
-                            .accessibilityLabel(String(localized: "继续添加附件"))
                         }
+                        .padding(.horizontal, 16)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.top, 4)
-                    .padding(.bottom, 2)
                 }
-            }
 
-            if !viewModel.selectedFiles.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(viewModel.selectedFiles) { file in
-                            DraftFileChipView(
-                                file: file,
-                                onRemove: { viewModel.removeFile(file.id) },
-                                onRetry: { viewModel.retryFileUpload(file.id) }
-                            )
-                        }
-                    }
-                    .padding(.horizontal, 12)
+                if !viewModel.selectedContextItems.isEmpty {
+                    ContextMentionsChipBar(
+                        items: viewModel.selectedContextItems,
+                        onRemove: { id in viewModel.removeContextItem(id: id) }
+                    )
                 }
             }
+            .padding(.top, 8)
+            .padding(.bottom, 6)
 
-            if !viewModel.selectedContextItems.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(viewModel.selectedContextItems) { item in
-                            HStack(spacing: 4) {
-                                Image(systemName: item.type == "directory" ? "folder.fill" : (item.type == "conversation" ? "bubble.left.fill" : "doc.text.fill"))
-                                    .font(.system(size: 10))
-                                    .foregroundColor(.indigo)
-                                Text("@\(item.label)")
-                                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                                    .foregroundColor(.primary)
-                                    .lineLimit(1)
-                                Button {
-                                    viewModel.removeContextItem(id: item.id)
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.indigo.opacity(0.11), in: Capsule())
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                }
-            }
+            Divider().opacity(0.25)
         }
-        .padding(.bottom, 6)
+    }
+}
+
+/// 非破坏性全屏长文编辑浮层（叠加在对话上方，完整保留对话滚动位置、审批卡与所有 Sheet 宿主）
+private struct ChatExpandedComposerOverlay: View {
+    @Bindable var viewModel: ChatViewModel
+    @ObservedObject var voiceCall: VoiceCallManager
+    let dictationManager: AudioDictationManager
+    @Binding var isInputFocused: Bool
+    @Binding var isInputExpanded: Bool
+    @Binding var isSlashPickerDismissed: Bool
+    let isRegularWidth: Bool
+    let bottomPadding: CGFloat
+    let chatAreaHeight: CGFloat
+    let onSelectWorkflow: () -> Void
+    let onOpenAttachmentSheet: () -> Void
+    let onPreviewImageAt: (Int) -> Void
+    let onRemoveImageAt: (Int) -> Void
+    let onSend: () -> Void
+    let onCancel: () -> Void
+    let onStartVoiceCall: () -> Void
+    let onStartDictation: () -> Void
+
+    private var hasSendableDraft: Bool {
+        !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !viewModel.selectedImageData.isEmpty
+            || !viewModel.selectedFiles.isEmpty
+            || !viewModel.selectedSlashCommands.isEmpty
+            || !viewModel.selectedContextItems.isEmpty
     }
 
-    private var expandedQuickFooter: some View {
-        VStack(spacing: 0) {
-            Divider()
-                .opacity(0.28)
-                .padding(.horizontal, 12)
+    private var isSendDisabled: Bool {
+        viewModel.isSending
+            || viewModel.selectedFiles.contains(where: { !$0.isUploaded })
+            || !hasSendableDraft
+    }
 
-            HStack(spacing: 6) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        inlineSnippetButton(label: "@", hint: String(localized: "引用")) {
-                            insertAtCursor("@", ensureLeadingBoundary: true)
-                        }
-                        inlineSnippetButton(label: "/", hint: String(localized: "命令")) {
-                            isSlashPickerDismissed = false
-                            insertAtCursor("/", ensureLeadingBoundary: true)
-                        }
-                        inlineSnippetButton(label: "`code`", hint: nil) {
-                            insertAtCursor("`[代码]`", selectFirstPlaceholder: true)
-                        }
-                        inlineSnippetButton(label: "```", hint: String(localized: "代码")) {
-                            insertCodeFenceAtCursor()
-                        }
+    private var activeCursorUTF16Offset: Int? {
+        let len = (viewModel.inputText as NSString).length
+        guard viewModel.inputSelectionUTF16.length == 0 else { return nil }
+        return max(0, min(viewModel.inputSelectionUTF16.location, len))
+    }
+
+    private var expandedPlaceholderText: String {
+        if viewModel.selectedSlashCommands.contains(where: { $0.name.lowercased() == "btw" }) {
+            return String(localized: "输入旁路快问（不打断主对话）...")
+        }
+        if viewModel.isActivelyRunning {
+            return String(localized: "向队列添加指令...")
+        }
+        return String(localized: "输入较长指令，支持 @ 引用上下文或 / 调用命令...")
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.32)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    isInputFocused = false
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.90)) {
+                        isInputExpanded = false
                     }
                 }
 
-                Spacer(minLength: 4)
-
-                if !viewModel.inputText.isEmpty {
-                    Text(String(localized: "\(viewModel.inputText.count) 字"))
-                        .font(.system(size: 11.5).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
+            VStack(spacing: 0) {
+                // 顶部极简栏：标题 + 收起按钮
+                HStack(spacing: 10) {
+                    Text(String(localized: "长文本编辑"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.primary)
 
                     Button {
-                        if viewModel.inputText.count > 24 {
-                            showClearConfirm = true
-                        } else {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            viewModel.inputText = ""
-                            viewModel.inputSelectionUTF16 = NSRange(location: 0, length: 0)
-                            viewModel.pendingCursorUTF16Offset = 0
-                        }
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        onOpenAttachmentSheet()
                     } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.red.opacity(0.85))
-                            .frame(width: 26, height: 26)
-                            .background(Color.red.opacity(0.10), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "清空"))
-                }
-
-                if isInputFocused {
-                    Button {
-                        isInputFocused = false
-                    } label: {
-                        Image(systemName: "keyboard.chevron.compact.down")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                        Image(systemName: "paperclip")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(.secondary)
                             .frame(width: 28, height: 28)
-                            .background(Color(uiColor: .tertiarySystemFill).opacity(0.75), in: Circle())
+                            .background(Color(uiColor: .tertiarySystemFill).opacity(0.7), in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "收起键盘"))
+                    .accessibilityLabel(String(localized: "添加附件"))
+
+                    Spacer(minLength: 8)
+
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.90)) {
+                            isInputExpanded = false
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.down.right.and.arrow.up.left")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(String(localized: "收起"))
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        .foregroundColor(.indigo)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(Color.indigo.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "收起全屏编辑"))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+
+                Divider().opacity(0.35)
+
+                ChatExpandedAttachmentStrip(
+                    viewModel: viewModel,
+                    onPreviewImageAt: onPreviewImageAt,
+                    onRemoveImageAt: onRemoveImageAt
+                )
+
+                ZStack(alignment: .bottom) {
+                    BracketPlaceholderUITextView(
+                        text: $viewModel.inputText,
+                        placeholder: expandedPlaceholderText,
+                        isFocused: $isInputFocused,
+                        pendingSelectFirstPlaceholder: $viewModel.pendingSelectFirstPlaceholder,
+                        selectionUTF16: $viewModel.inputSelectionUTF16,
+                        isMarkedTextActive: $viewModel.isInputMarkedTextActive,
+                        pendingCursorUTF16Offset: $viewModel.pendingCursorUTF16Offset,
+                        isExpanded: true,
+                        isActiveHost: true,
+                        fontSize: 16.5,
+                        textContainerInset: UIEdgeInsets(top: 12, left: 16, bottom: 16, right: 16)
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    VStack(spacing: 0) {
+                        ChatFloatingSlashPopupHost(
+                            viewModel: viewModel,
+                            isSlashPickerDismissed: $isSlashPickerDismissed,
+                            currentViewportHeight: max(160, chatAreaHeight > 0 ? min(chatAreaHeight * 0.55, 300) : 240),
+                            onSelectWorkflow: onSelectWorkflow
+                        )
+                        ChatFloatingMentionPopupHost(
+                            viewModel: viewModel,
+                            currentViewportHeight: max(160, chatAreaHeight > 0 ? min(chatAreaHeight * 0.55, 300) : 240)
+                        )
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 4)
                 }
 
-                composerActionControl(compact: true)
-                    .padding(.leading, 2)
+                Divider().opacity(0.3)
+
+                // 克制的底栏：@ 引用 / 命令 + 字数 + 收起键盘 + 发送/停止按钮（375pt 小屏同样从容不挤）
+                HStack(spacing: 8) {
+                    quickTriggerButton(symbol: "@", label: String(localized: "引用")) {
+                        viewModel.isMentionPickerDismissedForCurrentAt = false
+                        insertTriggerAtCursor("@")
+                    }
+                    quickTriggerButton(symbol: "/", label: String(localized: "命令")) {
+                        isSlashPickerDismissed = false
+                        insertTriggerAtCursor("/")
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if !viewModel.inputText.isEmpty {
+                        Text(String(localized: "\(viewModel.inputText.count) 字"))
+                            .font(.system(size: 11.5).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
+
+                    if isInputFocused {
+                        Button {
+                            isInputFocused = false
+                        } label: {
+                            Image(systemName: "keyboard.chevron.compact.down")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 28, height: 28)
+                                .background(Color(uiColor: .tertiarySystemFill).opacity(0.75), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "收起键盘"))
+                    }
+
+                    ChatComposerActionButton(
+                        viewModel: viewModel,
+                        voiceCall: voiceCall,
+                        dictationManager: dictationManager,
+                        compact: true,
+                        hasSendableDraft: hasSendableDraft,
+                        isSendDisabled: isSendDisabled,
+                        onSend: onSend,
+                        onCancel: onCancel,
+                        onStartVoiceCall: onStartVoiceCall,
+                        onStartDictation: onStartDictation
+                    )
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .padding(.bottom, max(bottomPadding, 10))
             }
-            .padding(.leading, 12)
-            .padding(.trailing, 8)
-            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(uiColor: .systemBackground))
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 20, style: .continuous))
+            .overlay(
+                UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 20, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 0.8)
+            )
+            .shadow(color: Color.black.opacity(0.18), radius: 16, x: 0, y: -4)
+            .readableChatWidth(isRegularWidth)
+            .padding(.top, 12)
+            .ignoresSafeArea(.container, edges: .bottom)
+        }
+        .onAppear {
+            if !isInputFocused {
+                isInputFocused = true
+            }
         }
     }
 
-    private func inlineSnippetButton(label: String, hint: String?, action: @escaping () -> Void) -> some View {
+    private func quickTriggerButton(symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             action()
         } label: {
             HStack(spacing: 3) {
+                Text(symbol)
+                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.indigo)
                 Text(label)
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.primary.opacity(0.88))
-                if let hint, !hint.isEmpty {
-                    Text(hint)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 8.5)
-            .frame(height: 26)
-            .background(Color(uiColor: .tertiarySystemFill).opacity(0.72), in: Capsule())
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(Color(uiColor: .tertiarySystemFill).opacity(0.75), in: Capsule())
         }
         .buttonStyle(.plain)
     }
 
-    private func insertAtCursor(
-        _ snippet: String,
-        ensureLeadingBoundary: Bool = false,
-        selectFirstPlaceholder: Bool = false
-    ) {
+    private func insertTriggerAtCursor(_ symbol: String) {
+        guard !viewModel.isInputMarkedTextActive else { return }
         let current = viewModel.inputText
         let cursorIdx = SlashCommandFilter.resolvedCursorIndex(in: current, utf16Offset: activeCursorUTF16Offset)
         let prefix = String(current[..<cursorIdx])
         let suffix = String(current[cursorIdx...])
-        var toInsert = snippet
-        if ensureLeadingBoundary, let prev = prefix.last, prev.isASCII && (prev.isLetter || prev.isNumber) {
-            toInsert = " " + snippet
+        var toInsert = symbol
+        if let prev = prefix.last {
+            let needsBoundary: Bool
+            if symbol == "@" {
+                needsBoundary = (prev.isASCII && (prev.isLetter || prev.isNumber))
+                    || prev == "@" || prev == "." || prev == "_" || prev == "-"
+            } else {
+                needsBoundary = (prev.isASCII && (prev.isLetter || prev.isNumber))
+                    || prev == "/" || prev == ":" || prev == "." || prev == "_" || prev == "-"
+            }
+            if needsBoundary {
+                toInsert = " " + symbol
+            }
         }
         let updated = prefix + toInsert + suffix
         let nextOffset = (prefix + toInsert).utf16.count
         viewModel.inputText = updated
         viewModel.inputSelectionUTF16 = NSRange(location: nextOffset, length: 0)
         viewModel.pendingCursorUTF16Offset = nextOffset
-        if selectFirstPlaceholder {
-            viewModel.pendingSelectFirstPlaceholder = true
-        }
         if !isInputFocused {
             isInputFocused = true
-        }
-    }
-
-    private func insertCodeFenceAtCursor() {
-        let current = viewModel.inputText
-        let cursorIdx = SlashCommandFilter.resolvedCursorIndex(in: current, utf16Offset: activeCursorUTF16Offset)
-        let prefix = String(current[..<cursorIdx])
-        let leadingNewline = (prefix.isEmpty || prefix.hasSuffix("\n")) ? "" : "\n"
-        insertAtCursor("\(leadingNewline)```\n[粘贴代码]\n```\n", selectFirstPlaceholder: true)
-    }
-
-    private func detectAtMentionTyping(text: String, cursorUTF16Offset: Int) {
-        guard !viewModel.isInputMarkedTextActive else { return }
-        if let query = SlashCommandFilter.atMentionQuery(of: text, cursorUTF16Offset: cursorUTF16Offset) {
-            if !viewModel.showMentionPicker {
-                viewModel.openMentionPicker(query: query)
-            } else {
-                viewModel.scheduleMentionSearch(query: query)
-            }
-            return
-        }
-        if viewModel.showMentionPicker {
-            viewModel.closeMentionPicker()
         }
     }
 }
@@ -1525,7 +1690,7 @@ private struct MentionPickerView: View {
 
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    viewModel.closeMentionPicker()
+                    viewModel.closeMentionPicker(userDismissed: true)
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 11.5, weight: .bold))
@@ -1802,7 +1967,20 @@ private final class DraftAwareUITextView: UITextView {
         let y = textContainerInset.top
         let maxW = max(0, bounds.width - textContainerInset.left - textContainerInset.right - 2)
         let lineH = ceil(placeholderLabel.font?.lineHeight ?? 20)
-        placeholderLabel.frame = CGRect(x: x, y: y, width: maxW, height: lineH)
+        let wantLines = isExpandedMode ? 0 : 1
+        if placeholderLabel.numberOfLines != wantLines {
+            placeholderLabel.numberOfLines = wantLines
+            placeholderLabel.lineBreakMode = isExpandedMode ? .byWordWrapping : .byTruncatingTail
+        }
+        let placeholderH: CGFloat
+        if isExpandedMode && maxW > 0 {
+            let maxH = max(lineH, bounds.height - y - textContainerInset.bottom)
+            let fit = placeholderLabel.sizeThatFits(CGSize(width: maxW, height: maxH))
+            placeholderH = min(maxH, max(lineH, ceil(fit.height)))
+        } else {
+            placeholderH = lineH
+        }
+        placeholderLabel.frame = CGRect(x: x, y: y, width: maxW, height: placeholderH)
         placeholderLabel.isHidden = !((text ?? "").isEmpty)
 
         if bounds.width > 1 && bounds.height > 1 {
@@ -1907,6 +2085,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
     @Binding var isMarkedTextActive: Bool
     @Binding var pendingCursorUTF16Offset: Int?
     var isExpanded: Bool = false
+    var isActiveHost: Bool = true
     var maxCollapsedLines: Int = 5
     var fontSize: CGFloat = 16
     var textContainerInset: UIEdgeInsets = UIEdgeInsets(top: 11, left: 14, bottom: 11, right: 14)
@@ -1943,13 +2122,26 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
 
         if !text.isEmpty {
             textView.text = text
-            let end = (text as NSString).length
-            let endRange = NSRange(location: end, length: 0)
-            textView.selectedRange = endRange
-            textView.pendingInitialBottomScroll = true
+            let nsLen = (text as NSString).length
+            let initialLoc = selectionUTF16.length == 0
+                ? min(max(0, selectionUTF16.location), nsLen)
+                : nsLen
+            let targetRange = NSRange(location: initialLoc, length: 0)
+            textView.selectedRange = targetRange
+            textView.pendingInitialBottomScroll = !isExpanded && initialLoc >= nsLen
             DispatchQueue.main.async {
-                if self.selectionUTF16 != endRange {
-                    self.selectionUTF16 = endRange
+                if self.selectionUTF16 != targetRange {
+                    self.selectionUTF16 = targetRange
+                }
+            }
+        }
+
+        if isActiveHost && isFocused {
+            context.coordinator.lastParentFocused = true
+            DispatchQueue.main.async {
+                if self.isActiveHost && self.isFocused && !textView.isFirstResponder {
+                    textView.becomeFirstResponder()
+                    textView.scrollSelectionToVisibleWithPadding()
                 }
             }
         }
@@ -1979,6 +2171,22 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
 
         let wasExpanded = context.coordinator.lastExpandedState
         context.coordinator.lastExpandedState = isExpanded
+
+        let parentFocused = isFocused
+        let wasActiveHost = context.coordinator.lastIsActiveHost
+        context.coordinator.lastIsActiveHost = isActiveHost
+        let focusChangedFromParent = (parentFocused != context.coordinator.lastParentFocused) || (!wasActiveHost && isActiveHost)
+        context.coordinator.lastParentFocused = parentFocused
+
+        if !isActiveHost {
+            if uiView.markedTextRange == nil && uiView.text != text {
+                uiView.text = text
+                uiView.placeholderLabel.isHidden = !text.isEmpty
+                uiView.invalidateIntrinsicContentSize()
+                uiView.setNeedsLayout()
+            }
+            return
+        }
 
         if uiView.markedTextRange == nil && uiView.text != text {
             let requestedOffset = pendingCursorUTF16Offset
@@ -2038,10 +2246,6 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
             }
         }
 
-        let parentFocused = isFocused
-        let focusChangedFromParent = (parentFocused != context.coordinator.lastParentFocused)
-        context.coordinator.lastParentFocused = parentFocused
-
         if pendingSelectFirstPlaceholder {
             let currentText = uiView.text ?? text
             let firstRange = Self.bracketPlaceholderRanges(in: currentText).first
@@ -2064,7 +2268,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
         if focusChangedFromParent {
             if parentFocused && !uiView.isFirstResponder {
                 DispatchQueue.main.async {
-                    if self.isFocused && !uiView.isFirstResponder {
+                    if self.isActiveHost && self.isFocused && !uiView.isFirstResponder {
                         uiView.becomeFirstResponder()
                         if !context.coordinator.hasObservedUserTyping, let current = uiView.text, !current.isEmpty {
                             let endRange = NSRange(location: (current as NSString).length, length: 0)
@@ -2075,7 +2279,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
                 }
             } else if !parentFocused && uiView.isFirstResponder {
                 DispatchQueue.main.async {
-                    if !self.isFocused && uiView.isFirstResponder {
+                    if self.isActiveHost && !self.isFocused && uiView.isFirstResponder {
                         uiView.resignFirstResponder()
                     }
                 }
@@ -2095,10 +2299,10 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
         if isExpanded {
             let proposedH = proposal.height
             let targetHeight: CGFloat
-            if let h = proposedH, h.isFinite, h > 80 {
-                targetHeight = h
+            if let h = proposedH, h.isFinite, h > 0 {
+                targetHeight = max(44, h)
             } else {
-                targetHeight = 280
+                targetHeight = 200
             }
             return CGSize(width: targetWidth, height: targetHeight)
         }
@@ -2116,6 +2320,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
         var parent: BracketPlaceholderUITextView
         var lastParentFocused: Bool = false
         var lastExpandedState: Bool = false
+        var lastIsActiveHost: Bool = true
         var hasObservedUserTyping: Bool = false
 
         init(parent: BracketPlaceholderUITextView) {
@@ -2152,6 +2357,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
             let marked = textView.markedTextRange != nil
             let sel = textView.selectedRange
             DispatchQueue.main.async {
+                guard self.parent.isActiveHost else { return }
                 if self.parent.isMarkedTextActive != marked {
                     self.parent.isMarkedTextActive = marked
                 }
@@ -2165,6 +2371,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
             let marked = textView.markedTextRange != nil
             let sel = textView.selectedRange
             DispatchQueue.main.async {
+                guard self.parent.isActiveHost else { return }
                 self.lastParentFocused = true
                 if self.parent.isMarkedTextActive != marked {
                     self.parent.isMarkedTextActive = marked
@@ -2181,7 +2388,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
         func textViewDidEndEditing(_ textView: UITextView) {
             DispatchQueue.main.async {
                 self.lastParentFocused = false
-                if self.parent.isFocused {
+                if self.parent.isActiveHost && self.parent.isFocused {
                     self.parent.isFocused = false
                 }
             }

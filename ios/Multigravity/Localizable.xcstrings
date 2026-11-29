@@ -53964,6 +53964,29 @@
         }
       }
     },
+    "输入较长指令，支持 @ 引用上下文或 / 调用命令...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write a longer prompt with @ mentions or / commands..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長いプロンプトを入力（@ でコンテキスト引用、/ でコマンド）..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入較長指令，支援 @ 引用上下文或 / 呼叫命令..."
+          }
+        }
+      }
+    },
     "输入错误": {
       "localizations": {
         "en": {
@@ -56989,6 +57012,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "長按頂部「Multigravity」標題並下滑可新增或切換多台電腦閘道；綁定 2 台以上主機後，左右輕掃標題可快速輪換，清單上滑收合後輕點置中主機名稱亦可一鍵展開切換面板。"
+          }
+        }
+      }
+    },
+    "长文本编辑": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long-Text Editor"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長文エディタ"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長文本編輯"
           }
         }
       }

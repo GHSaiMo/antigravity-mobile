@@ -94,14 +94,20 @@ internal fun ChatViewModel.setPermissionPreset(preset: String, onDone: ((String)
     }
 }
 
-internal fun ChatViewModel.openMentionPicker(query: String = "") {
+internal fun ChatViewModel.openMentionPicker(query: String = "", manual: Boolean = false) {
+    isMentionPickerManual = manual
+    isMentionPickerDismissedForCurrentAt = false
     _uiState.value = _uiState.value.copy(showMentionPicker = true, mentionQuery = query)
     searchContextMentions(query)
 }
 
-internal fun ChatViewModel.closeMentionPicker() {
+internal fun ChatViewModel.closeMentionPicker(userDismissed: Boolean = false) {
     mentionSearchJob?.cancel()
     mentionSearchJob = null
+    isMentionPickerManual = false
+    if (userDismissed) {
+        isMentionPickerDismissedForCurrentAt = true
+    }
     _uiState.value = _uiState.value.copy(showMentionPicker = false, isLoadingMentions = false)
 }
 
@@ -124,6 +130,8 @@ internal fun ChatViewModel.searchContextMentions(query: String) {
 }
 
 internal fun ChatViewModel.addContextMention(item: ContextMentionItem) {
+    isMentionPickerManual = false
+    isMentionPickerDismissedForCurrentAt = false
     val cur = _uiState.value.selectedContextItems
     if (cur.none { it.id == item.id }) {
         _uiState.value = _uiState.value.copy(

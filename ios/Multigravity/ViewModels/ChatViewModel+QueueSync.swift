@@ -511,10 +511,11 @@ extension ChatViewModel {
         }
         
         isSending = true
-        armPostSendStopGuard()
+        if !isPostSendStopGuarded {
+            armPostSendStopGuard(duration: 0.65)
+        }
         defer {
             isSending = false
-            armPostSendStopGuard(duration: 0.70)
         }
         currentTurnHadRemoteApproval = false
         AppReviewManager.shared.cancelScheduledPrompt()
@@ -855,6 +856,7 @@ extension ChatViewModel {
             return true
         } catch {
             print("❌ sendMessage error: \(error)")
+            clearPostSendStopGuard()
             let errorDesc = error.localizedDescription
             errorMessage = errorDesc
             

@@ -1,6 +1,37 @@
 // --- Send Message & Actions ---
 
 let isSendingMessage = false;
+let postSendStopGuardUntil = 0;
+let postSendStopGuardTimer = null;
+
+function isPostSendStopGuarded() {
+  return isSendingMessage || Date.now() < postSendStopGuardUntil;
+}
+
+function armPostSendStopGuard(durationMs = 650) {
+  postSendStopGuardUntil = Date.now() + durationMs;
+  if (postSendStopGuardTimer) clearTimeout(postSendStopGuardTimer);
+  postSendStopGuardTimer = setTimeout(() => {
+    postSendStopGuardTimer = null;
+    if (Date.now() >= postSendStopGuardUntil) {
+      postSendStopGuardUntil = 0;
+    }
+    if (typeof updateChatControls === "function") {
+      updateChatControls(isCascadeRunning(activeCascadeId), null, false);
+    }
+  }, durationMs + 25);
+}
+
+function clearPostSendStopGuard() {
+  postSendStopGuardUntil = 0;
+  if (postSendStopGuardTimer) {
+    clearTimeout(postSendStopGuardTimer);
+    postSendStopGuardTimer = null;
+  }
+  if (typeof updateChatControls === "function") {
+    updateChatControls(isCascadeRunning(activeCascadeId), null, false);
+  }
+}
 
 async function sendMessage(options = null) {
   if ((!activeCascadeId && !activeDraftSession) || isSendingMessage) return;
@@ -15,6 +46,7 @@ async function sendMessage(options = null) {
   // Antigravity 2.33.0: /btw side-question slash command in main composer
   if (!preserveDraft && activeCascadeId && (text === "/btw" || /^\/btw\s+/i.test(text))) {
     const q = text.replace(/^\/btw\s*/i, "").trim();
+    window.Phase3?.closeExpandedComposer?.();
     inputEl.value = "";
     inputEl.style.height = "auto";
     clearTimeout(draftDebounceTimer);
@@ -41,8 +73,13 @@ async function sendMessage(options = null) {
   const hasContextItems = !preserveDraft && !!(window.Phase3?.contextItems?.length);
   if (!text && !hasImages && !hasAttachments && !hasSlash && !hasContextItems) return;
 
+  if (!preserveDraft) {
+    window.Phase3?.closeExpandedComposer?.();
+  }
+
   if (!activeCascadeId && activeDraftSession) {
     isSendingMessage = true;
+    armPostSendStopGuard(650);
     const sessionToCreate = activeDraftSession;
     activeDraftSession = null;
 
@@ -133,6 +170,7 @@ async function sendMessage(options = null) {
       navigateTo("#c=" + newCascadeId);
       loadConversations();
     } catch (err) {
+      clearPostSendStopGuard();
       activeDraftSession = sessionToCreate;
       if (draftPermMode && window.Phase3) {
         window.Phase3.localDraftPermissionMode = draftPermMode;
@@ -175,6 +213,7 @@ async function sendMessage(options = null) {
   }
 
   isSendingMessage = true;
+  armPostSendStopGuard(650);
   const isRunning = isCascadeRunning(activeCascadeId);
 
   const imagesToSend = preserveDraft ? [] : [...pendingImages];
@@ -255,6 +294,7 @@ async function sendMessage(options = null) {
         await rpc("SendUserCascadeMessage", payload, sendHeaders, rpcOpts);
       }
     } catch (err) {
+      clearPostSendStopGuard();
       if (LocalQueueManager.isCancelled(queueClientMsgId) || err?.name === "AbortError") {
         return;
       }
@@ -357,6 +397,7 @@ async function sendMessage(options = null) {
       connectStreamWs(activeCascadeId);
     }
   } catch (err) {
+    clearPostSendStopGuard();
     alert(typeof t === "function" ? t("发送失败: " + err.message) : "发送失败: " + err.message);
     const tempEl = document.getElementById(tempId);
     if (tempEl) tempEl.remove();
@@ -444,6 +485,7 @@ async function handleContinue() {
 
 async function cancelCurrentTask() {
   if (!activeCascadeId) return;
+  if (isPostSendStopGuarded()) return;
   if (!confirm(typeof t === "function" ? t("确定要终止当前 Agent 任务吗？") : "确定要终止当前 Agent 任务吗？")) return;
   currentCanProceed = false;
   updateProceedButton(false);

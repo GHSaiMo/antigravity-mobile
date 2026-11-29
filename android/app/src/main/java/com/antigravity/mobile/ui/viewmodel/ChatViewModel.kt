@@ -91,6 +91,7 @@ data class ChatUiState(
     val isNewConversation: Boolean = false,
     val isRunning: Boolean = false,
     val isAwaitingResponse: Boolean = false,
+    val isPostSendStopGuarded: Boolean = false,
     val selectedImages: List<AttachmentImage> = emptyList(),
     val selectedFiles: List<AttachmentFile> = emptyList(),
     val attachmentNotice: String? = null,
@@ -260,6 +261,26 @@ class ChatViewModel(
         internal set
 
     internal var permissionRequestGen: Int = 0
+    internal var postSendStopGuardJob: Job? = null
+    internal var isMentionPickerManual: Boolean = false
+    internal var isMentionPickerDismissedForCurrentAt: Boolean = false
+
+    fun armPostSendStopGuard(durationMs: Long = 650L) {
+        postSendStopGuardJob?.cancel()
+        _uiState.value = _uiState.value.copy(isPostSendStopGuarded = true)
+        postSendStopGuardJob = viewModelScope.launch {
+            delay(durationMs)
+            _uiState.value = _uiState.value.copy(isPostSendStopGuarded = false)
+        }
+    }
+
+    fun clearPostSendStopGuard() {
+        postSendStopGuardJob?.cancel()
+        postSendStopGuardJob = null
+        if (_uiState.value.isPostSendStopGuarded) {
+            _uiState.value = _uiState.value.copy(isPostSendStopGuarded = false)
+        }
+    }
 
     val latestAgentMessageId: String?
         get() {
@@ -463,6 +484,7 @@ class ChatViewModel(
             prefs?.clearDraftFiles(cid)
         }
         val slashes = _uiState.value.selectedSlashCommands
+        armPostSendStopGuard(650L)
         _inputText.value = ""
         _uiState.value = _uiState.value.copy(selectedImages = emptyList(), selectedFiles = emptyList(), selectedSlashCommands = emptyList())
         sendMessage(text, images, files = files, slashCommands = slashes.map { it.name }, slashOptions = slashes)

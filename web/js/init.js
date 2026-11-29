@@ -371,7 +371,8 @@ function initApp() {
   const sendBtn = document.getElementById("btn-send");
   sendBtn?.addEventListener("click", () => {
     const isRunning = isCascadeRunning(activeCascadeId);
-    const hasContent = (document.getElementById("chat-input")?.value.trim().length > 0) || (pendingImages && pendingImages.length > 0) || (typeof pendingAttachments !== "undefined" && pendingAttachments.length > 0) || !!getSelectedSlashCommand();
+    const hasContextItems = !!(window.Phase3?.contextItems?.length);
+    const hasContent = (document.getElementById("chat-input")?.value.trim().length > 0) || (pendingImages && pendingImages.length > 0) || (typeof pendingAttachments !== "undefined" && pendingAttachments.length > 0) || !!getSelectedSlashCommand() || hasContextItems;
     const inVoiceCall = typeof WebVoiceCallManager !== "undefined" && WebVoiceCallManager.isInCall;
     const voiceEnabled = typeof WebVoiceCallManager !== "undefined" && WebVoiceCallManager.isVoiceModeEnabled();
 
@@ -380,6 +381,7 @@ function initApp() {
     } else if (hasContent) {
       sendMessage();
     } else if (isRunning) {
+      if (typeof isPostSendStopGuarded === "function" && isPostSendStopGuarded()) return;
       cancelCurrentTask();
     } else if (voiceEnabled) {
       WebVoiceCallManager.startCall();
@@ -1729,7 +1731,7 @@ function initApp() {
     // Forward taps anywhere inside the 48px capsule padding synchronously to textarea
     // so iOS WebKit treats the user gesture as direct input focus and summons the keyboard.
     chatInput.closest(".textfield-wrapper")?.addEventListener("click", (e) => {
-      if (e.target !== chatInput) {
+      if (e.target !== chatInput && !e.target.closest("#btn-expand-input")) {
         chatInput.focus();
       }
     });
@@ -1747,6 +1749,7 @@ function initApp() {
       }
       const isRunning = isCascadeRunning(activeCascadeId);
       updateChatControls(isRunning, null, false);
+      window.Phase3?.syncExpandInputButton?.();
     });
 
     chatInput.addEventListener("focus", () => {

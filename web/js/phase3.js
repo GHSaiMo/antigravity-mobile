@@ -202,6 +202,7 @@
     onConversationChanged(cascadeId, isDraft = false) {
       const cid = String(cascadeId || "").trim();
       document.getElementById("phase3-perm-menu")?.classList.add("hidden");
+      this.closeExpandedComposer?.();
       this.localDraftPermissionMode = null;
       if (!cid) {
         this.conversationPermissionState = null;
@@ -2059,24 +2060,327 @@
       }
     },
 
-    // --- 4. `@` Context Mentions ---
-    bindMentionTriggers() {
+    // --- 4. `@` Context Mentions (Cursor-Aware) & Non-Destructive Long-Text Composer ---
+    isComposerExpanded: false,
+    mentionManual: false,
+    mentionDismissedForCurrentAt: false,
+    _mentionComposing: false,
+    _prevMentionTextLen: 0,
+
+    getActiveComposerInput() {
+      if (this.isComposerExpanded) {
+        const exp = document.getElementById("composer-expand-textarea");
+        if (exp) return exp;
+      }
+      return document.getElementById("chat-input");
+    },
+
+    atMentionQueryAtCursor(text, cursorPos) {
+      const str = String(text || "");
+      const cursor = Math.max(0, Math.min(typeof cursorPos === "number" ? cursorPos : str.length, str.length));
+      const prefix = str.slice(0, cursor);
+      const atIdx = prefix.lastIndexOf("@");
+      if (atIdx < 0) return null;
+      const rest = prefix.slice(atIdx + 1);
+      if (/\s/.test(rest)) return null;
+      if (atIdx > 0) {
+        const prev = prefix[atIdx - 1];
+        if (/[A-Za-z0-9@._-]/.test(prev)) return null;
+      }
+      return rest;
+    },
+
+    stripActiveAtMentionAtCursor(text, cursorPos) {
+      const str = String(text || "");
+      const cursor = Math.max(0, Math.min(typeof cursorPos === "number" ? cursorPos : str.length, str.length));
+      const prefix = str.slice(0, cursor);
+      const suffix = str.slice(cursor);
+      const atIdx = prefix.lastIndexOf("@");
+      if (atIdx < 0) return { text: str, cursor };
+      const rest = prefix.slice(atIdx + 1);
+      if (/\s/.test(rest)) return { text: str, cursor };
+      if (atIdx > 0 && /[A-Za-z0-9@._-]/.test(prefix[atIdx - 1])) {
+        return { text: str, cursor };
+      }
+      let head = prefix.slice(0, atIdx);
+      if (!suffix || /^\s/.test(suffix)) {
+        head = head.replace(/[ \t]+$/, "");
+      }
+      return { text: head + suffix, cursor: head.length };
+    },
+
+    handleMentionCursorCheck(el) {
+      if (!el || this._mentionComposing) return;
+      const val = el.value || "";
+      const start = typeof el.selectionStart === "number" ? el.selectionStart : val.length;
+      const end = typeof el.selectionEnd === "number" ? el.selectionEnd : start;
+      clearTimeout(this._mentionDebounceTimer);
+      if (start !== end) {
+        if (this.mentionOpen && !this.mentionManual) {
+          this.closeMentionPicker({ userDismissed: false });
+        }
+        this._prevMentionTextLen = val.length;
+        return;
+      }
+      const q = this.atMentionQueryAtCursor(val, start);
+      if (q !== null) {
+        if (q === "" && val.length > this._prevMentionTextLen) {
+          this.mentionDismissedForCurrentAt = false;
+        }
+        if (!this.mentionDismissedForCurrentAt) {
+          this._mentionDebounceTimer = setTimeout(() => {
+            if (!this.mentionManual) {
+              this.openMentionPicker(q, { manual: false });
+            }
+          }, 150);
+        }
+      } else {
+        this.mentionDismissedForCurrentAt = false;
+        if (this.mentionOpen && !this.mentionManual) {
+          this.closeMentionPicker({ userDismissed: false });
+        }
+      }
+      this._prevMentionTextLen = val.length;
+    },
+
+    syncExpandInputButton() {
       const inputEl = document.getElementById("chat-input");
-      if (inputEl) {
-        inputEl.addEventListener("input", () => {
-          clearTimeout(this._mentionDebounceTimer);
-          const val = inputEl.value;
-          const m = val.match(/(?:^|\s)@([^\s@]*)$/);
-          if (m) {
-            const q = m[1];
-            this._mentionDebounceTimer = setTimeout(() => {
-              this.openMentionPicker(q);
-            }, 150);
-          } else if (this.mentionOpen) {
-            this.closeMentionPicker();
+      const btn = document.getElementById("btn-expand-input");
+      const wrapper = inputEl?.closest(".textfield-wrapper");
+      if (!inputEl || !btn) return;
+      const val = inputEl.value || "";
+      const shouldShow = !this.isComposerExpanded && (val.includes("\n") || val.length >= 38 || inputEl.scrollHeight > 54);
+      btn.classList.toggle("hidden", !shouldShow);
+      wrapper?.classList.toggle("has-expand-btn", shouldShow);
+      const countEl = document.getElementById("composer-expand-count");
+      if (countEl) {
+        countEl.textContent = val.length > 0 ? `${val.length}` : "";
+      }
+    },
+
+    syncExpandComposerControls(isRunning, hasContent, stopGuarded) {
+      const btn = document.getElementById("btn-expand-send");
+      if (!btn) return;
+      const iconSend = btn.querySelector(".icon-send");
+      const iconStop = btn.querySelector(".icon-stop");
+      btn.removeAttribute("aria-disabled");
+      if (hasContent || !isRunning) {
+        btn.className = "btn-action-circle send-mode composer-expand-send-btn" + (hasContent ? " active" : "");
+        btn.disabled = !hasContent;
+        btn.title = isRunning ? tr("加入待发送队列") : tr("发送");
+        btn.setAttribute("aria-label", btn.title);
+        iconSend?.classList.remove("hidden");
+        iconStop?.classList.add("hidden");
+      } else if (stopGuarded) {
+        btn.className = "btn-action-circle stop-mode guarded composer-expand-send-btn";
+        btn.disabled = true;
+        btn.title = tr("消息发送中");
+        btn.setAttribute("aria-label", btn.title);
+        btn.setAttribute("aria-disabled", "true");
+        iconSend?.classList.add("hidden");
+        iconStop?.classList.remove("hidden");
+      } else {
+        btn.className = "btn-action-circle stop-mode composer-expand-send-btn";
+        btn.disabled = false;
+        btn.title = tr("停止任务");
+        btn.setAttribute("aria-label", btn.title);
+        iconSend?.classList.add("hidden");
+        iconStop?.classList.remove("hidden");
+      }
+    },
+
+    openExpandedComposer() {
+      const overlay = document.getElementById("composer-expand-overlay");
+      const mainInput = document.getElementById("chat-input");
+      const expInput = document.getElementById("composer-expand-textarea");
+      const popupsSlot = document.getElementById("composer-expand-popups");
+      if (!overlay || !mainInput || !expInput) return;
+      const selStart = typeof mainInput.selectionStart === "number" ? mainInput.selectionStart : mainInput.value.length;
+      const selEnd = typeof mainInput.selectionEnd === "number" ? mainInput.selectionEnd : selStart;
+      expInput.value = mainInput.value || "";
+      this.isComposerExpanded = true;
+      overlay.classList.remove("hidden");
+      if (popupsSlot) {
+        const slashEl = document.getElementById("slash-picker");
+        const mentionEl = document.getElementById("context-mention-picker");
+        if (slashEl) popupsSlot.appendChild(slashEl);
+        if (mentionEl) popupsSlot.appendChild(mentionEl);
+      }
+      this.syncExpandInputButton();
+      if (typeof updateChatControls === "function") {
+        updateChatControls(isCascadeRunning(activeCascadeId), null, false);
+      }
+      setTimeout(() => {
+        expInput.focus();
+        try {
+          expInput.setSelectionRange(selStart, selEnd);
+        } catch (_) {}
+      }, 20);
+    },
+
+    closeExpandedComposer() {
+      if (!this.isComposerExpanded) return;
+      const overlay = document.getElementById("composer-expand-overlay");
+      const mainInput = document.getElementById("chat-input");
+      const expInput = document.getElementById("composer-expand-textarea");
+      const inputBar = document.querySelector(".ios-input-bar");
+      this.isComposerExpanded = false;
+      overlay?.classList.add("hidden");
+      if (inputBar) {
+        const slashEl = document.getElementById("slash-picker");
+        if (slashEl) inputBar.insertBefore(slashEl, inputBar.firstChild);
+        const mentionEl = document.getElementById("context-mention-picker");
+        if (mentionEl) inputBar.parentElement?.insertBefore(mentionEl, inputBar);
+      }
+      if (mainInput && expInput) {
+        mainInput.value = expInput.value;
+        mainInput.style.height = "auto";
+        if (mainInput.value) {
+          mainInput.style.height = Math.min(mainInput.scrollHeight, 120) + "px";
+        }
+      }
+      this.syncExpandInputButton();
+      if (typeof updateChatControls === "function") {
+        updateChatControls(isCascadeRunning(activeCascadeId), null, false);
+      }
+    },
+
+    insertTriggerInExpanded(symbol) {
+      const expInput = document.getElementById("composer-expand-textarea");
+      const mainInput = document.getElementById("chat-input");
+      if (!expInput || this._mentionComposing) return;
+      const cur = expInput.value || "";
+      const pos = typeof expInput.selectionStart === "number" ? expInput.selectionStart : cur.length;
+      const endPos = typeof expInput.selectionEnd === "number" ? expInput.selectionEnd : pos;
+      const prefix = cur.slice(0, pos);
+      const suffix = cur.slice(endPos);
+      let toInsert = symbol;
+      if (prefix.length > 0) {
+        const prev = prefix[prefix.length - 1];
+        const needsSpace = symbol === "@"
+          ? /[A-Za-z0-9@._-]/.test(prev)
+          : /[A-Za-z0-9/:._-]/.test(prev);
+        if (needsSpace) toInsert = " " + symbol;
+      }
+      const nextVal = prefix + toInsert + suffix;
+      const nextPos = (prefix + toInsert).length;
+      expInput.value = nextVal;
+      if (mainInput) mainInput.value = nextVal;
+      expInput.focus();
+      try {
+        expInput.setSelectionRange(nextPos, nextPos);
+      } catch (_) {}
+      expInput.dispatchEvent(new Event("input", { bubbles: true }));
+    },
+
+    bindExpandedComposer() {
+      const btnExpand = document.getElementById("btn-expand-input");
+      const btnCollapse = document.getElementById("btn-expand-collapse");
+      const scrim = document.getElementById("composer-expand-scrim");
+      const expInput = document.getElementById("composer-expand-textarea");
+      const mainInput = document.getElementById("chat-input");
+      const btnAttach = document.getElementById("btn-expand-attach");
+      const btnAt = document.getElementById("btn-expand-at");
+      const btnSlash = document.getElementById("btn-expand-slash");
+      const btnSend = document.getElementById("btn-expand-send");
+
+      btnExpand?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        triggerHaptic?.("light");
+        this.openExpandedComposer();
+      });
+      btnCollapse?.addEventListener("click", () => {
+        triggerHaptic?.("light");
+        this.closeExpandedComposer();
+      });
+      scrim?.addEventListener("click", () => {
+        this.closeExpandedComposer();
+      });
+      btnAttach?.addEventListener("click", () => {
+        document.getElementById("btn-add-image")?.click();
+      });
+      btnAt?.addEventListener("click", () => {
+        this.mentionDismissedForCurrentAt = false;
+        this.insertTriggerInExpanded("@");
+      });
+      btnSlash?.addEventListener("click", () => {
+        if (typeof slashState !== "undefined") slashState.dismissedSlashIdx = -1;
+        this.insertTriggerInExpanded("/");
+      });
+      btnSend?.addEventListener("click", () => {
+        const isRunning = isCascadeRunning(activeCascadeId);
+        const hasContextItems = !!(this.contextItems?.length);
+        const hasContent = (mainInput && mainInput.value.trim().length > 0)
+          || (pendingImages && pendingImages.length > 0)
+          || (typeof pendingAttachments !== "undefined" && pendingAttachments.length > 0)
+          || !!getSelectedSlashCommand?.()
+          || hasContextItems;
+        if (hasContent) {
+          sendMessage();
+        } else if (isRunning) {
+          if (typeof isPostSendStopGuarded === "function" && isPostSendStopGuarded()) return;
+          cancelCurrentTask();
+        }
+      });
+
+      if (expInput) {
+        expInput.addEventListener("input", () => {
+          if (mainInput) {
+            mainInput.value = expInput.value;
+            mainInput.style.height = "auto";
+            if (mainInput.value) {
+              mainInput.style.height = Math.min(mainInput.scrollHeight, 120) + "px";
+            }
+          }
+          if (activeCascadeId && typeof DraftManager !== "undefined") {
+            clearTimeout(draftDebounceTimer);
+            const textToSave = expInput.value;
+            const targetId = activeCascadeId;
+            draftDebounceTimer = setTimeout(() => {
+              DraftManager.set(targetId, textToSave);
+            }, 300);
+          }
+          this.syncExpandInputButton();
+          if (typeof updateChatControls === "function") {
+            updateChatControls(isCascadeRunning(activeCascadeId), null, false);
+          }
+        });
+        expInput.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            this.closeExpandedComposer();
+            return;
+          }
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) {
+            e.preventDefault();
+            sendMessage();
           }
         });
       }
+      this.syncExpandInputButton();
+    },
+
+    bindMentionTriggers() {
+      const inputs = [
+        document.getElementById("chat-input"),
+        document.getElementById("composer-expand-textarea"),
+      ].filter(Boolean);
+      inputs.forEach((inputEl) => {
+        inputEl.addEventListener("compositionstart", () => {
+          this._mentionComposing = true;
+        });
+        inputEl.addEventListener("compositionend", () => {
+          this._mentionComposing = false;
+          this.handleMentionCursorCheck(inputEl);
+        });
+        inputEl.addEventListener("input", () => this.handleMentionCursorCheck(inputEl));
+        inputEl.addEventListener("click", () => this.handleMentionCursorCheck(inputEl));
+        inputEl.addEventListener("keyup", (e) => {
+          if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Home" || e.key === "End") {
+            this.handleMentionCursorCheck(inputEl);
+          }
+        });
+      });
 
       const addBtn = document.getElementById("btn-add-image");
       if (addBtn) {
@@ -2087,13 +2391,13 @@
           lpTimer = setTimeout(() => {
             held = true;
             triggerHaptic?.("light");
-            this.openMentionPicker("");
+            this.openMentionPicker("", { manual: true });
           }, 420);
         }, { passive: true });
         addBtn.addEventListener("touchend", () => clearTimeout(lpTimer));
         addBtn.addEventListener("contextmenu", (e) => {
           e.preventDefault();
-          this.openMentionPicker("");
+          this.openMentionPicker("", { manual: true });
         });
         addBtn.addEventListener("click", (e) => {
           if (held) {
@@ -2102,23 +2406,34 @@
           }
         }, true);
       }
+
+      this.bindExpandedComposer();
     },
 
-    async openMentionPicker(query) {
+    async openMentionPicker(query, opts = null) {
+      const manual = Boolean(opts && opts.manual);
+      if (manual) this.mentionManual = true;
+      this.mentionDismissedForCurrentAt = false;
       const reqSeq = (this._mentionReqSeq = (this._mentionReqSeq || 0) + 1);
       let picker = document.getElementById("context-mention-picker");
       if (!picker) {
         picker = document.createElement("div");
         picker.id = "context-mention-picker";
         picker.className = "p3-mention-picker hidden";
-        const bar = document.getElementById("input-bar-wrapper") || document.querySelector(".chat-input-bar");
-        if (bar) bar.parentElement?.insertBefore(picker, bar);
-        else document.body.appendChild(picker);
+        if (this.isComposerExpanded) {
+          const slot = document.getElementById("composer-expand-popups");
+          if (slot) slot.appendChild(picker);
+          else document.body.appendChild(picker);
+        } else {
+          const bar = document.getElementById("input-bar-wrapper") || document.querySelector(".ios-input-bar") || document.querySelector(".chat-input-bar");
+          if (bar) bar.parentElement?.insertBefore(picker, bar);
+          else document.body.appendChild(picker);
+        }
       }
       this.mentionOpen = true;
       picker.classList.remove("hidden");
       picker.innerHTML = `<div class="p3-mention-head"><span>@ 引用文件 / 目录 / 历史会话</span><button type="button" id="btn-mention-close" class="p3-mini-btn">关闭</button></div><div class="p3-mention-list"><div class="p3-empty">搜索中…</div></div>`;
-      document.getElementById("btn-mention-close")?.addEventListener("click", () => this.closeMentionPicker());
+      document.getElementById("btn-mention-close")?.addEventListener("click", () => this.closeMentionPicker({ userDismissed: true }));
 
       const wsUri = (typeof currentTrajectories === "object" && activeCascadeId && currentTrajectories[activeCascadeId]?.workspaceUris?.[0]) || "";
       try {
@@ -2151,21 +2466,49 @@
     },
 
     selectMention(item) {
-      const inputEl = document.getElementById("chat-input");
-      if (inputEl) {
-        inputEl.value = inputEl.value.replace(/(?:^|\s)@[^\s@]*$/, (m) => (m.startsWith(" ") ? " " : ""));
-        inputEl.focus();
+      const activeEl = this.getActiveComposerInput();
+      const mainEl = document.getElementById("chat-input");
+      if (activeEl) {
+        const val = activeEl.value || "";
+        const cursor = typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : val.length;
+        const stripped = this.stripActiveAtMentionAtCursor(val, cursor);
+        if (stripped.text !== val) {
+          activeEl.value = stripped.text;
+          if (mainEl && mainEl !== activeEl) {
+            mainEl.value = stripped.text;
+            mainEl.style.height = "auto";
+            if (mainEl.value) mainEl.style.height = Math.min(mainEl.scrollHeight, 120) + "px";
+          } else if (mainEl) {
+            mainEl.style.height = "auto";
+            if (mainEl.value) mainEl.style.height = Math.min(mainEl.scrollHeight, 120) + "px";
+          }
+          activeEl.focus();
+          try {
+            activeEl.setSelectionRange(stripped.cursor, stripped.cursor);
+          } catch (_) {}
+        } else {
+          activeEl.focus();
+        }
       }
       if (!this.contextItems.some((x) => x.id === item.id)) {
         this.contextItems.push(item);
       }
-      this.closeMentionPicker();
+      this.mentionDismissedForCurrentAt = false;
+      this.closeMentionPicker({ userDismissed: false });
       this.renderContextChips();
+      this.syncExpandInputButton();
+      if (typeof updateChatControls === "function") {
+        updateChatControls(isCascadeRunning(activeCascadeId), null, false);
+      }
     },
 
-    closeMentionPicker() {
+    closeMentionPicker(opts = null) {
       clearTimeout(this._mentionDebounceTimer);
       this.mentionOpen = false;
+      this.mentionManual = false;
+      if (opts && opts.userDismissed) {
+        this.mentionDismissedForCurrentAt = true;
+      }
       document.getElementById("context-mention-picker")?.classList.add("hidden");
     },
 
@@ -2188,6 +2531,9 @@
         b.addEventListener("click", () => {
           this.contextItems.splice(Number(b.getAttribute("data-ctx-rm")), 1);
           this.renderContextChips();
+          if (typeof updateChatControls === "function") {
+            updateChatControls(isCascadeRunning(activeCascadeId), null, false);
+          }
         });
       });
       this.renderSuggestedResponses();
