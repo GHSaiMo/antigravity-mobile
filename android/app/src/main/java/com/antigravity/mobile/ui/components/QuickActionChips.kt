@@ -497,9 +497,10 @@ fun QuickActionChips(
                 ) {
                     Box(
                         modifier = Modifier
-                            .shadow(4.dp, RoundedCornerShape(8.dp))
+                            .shadow(6.dp, RoundedCornerShape(8.dp))
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xE6222222))
+                            .background(Color(0xFF202227))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
                             .clickable { dismissTip() }
                             .padding(horizontal = 9.dp, vertical = 6.dp)
                     ) {

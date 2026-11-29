@@ -48,7 +48,7 @@ enum class TooltipArrowEdge {
     BOTTOM
 }
 
-private val TooltipSurfaceColor = Color(0xE6222222)
+private val TooltipSurfaceColor = Color(0xFF202227)
 
 /**
  * 轻量一次性引导气泡（非模态，不拦截外部点击，风格与模型胶囊长按提示一致）。
@@ -131,10 +131,10 @@ fun DiscoveryTooltipBubble(
             Box(
                 modifier = Modifier
                     .widthIn(max = maxBubbleWidth)
-                    .shadow(4.dp, RoundedCornerShape(8.dp))
+                    .shadow(6.dp, RoundedCornerShape(8.dp))
                     .clip(RoundedCornerShape(8.dp))
                     .background(TooltipSurfaceColor)
-                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Row(
