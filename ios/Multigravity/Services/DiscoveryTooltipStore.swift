@@ -154,7 +154,7 @@ public struct DiscoveryTooltipBubbleView: View {
     }
 
     public var body: some View {
-        let fillColor = Color(uiColor: .darkGray).opacity(0.94)
+        let fillColor = Color(red: 0.14, green: 0.15, blue: 0.17)
         VStack(alignment: arrowHorizontalAlignment, spacing: 0) {
             if arrowEdge == .top {
                 Image(systemName: "arrowtriangle.up.fill")

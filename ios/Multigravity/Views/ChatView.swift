@@ -273,26 +273,8 @@ public struct ChatView: View {
                         }
                         contentArea
                         errorBanner
-                        if showVoiceTroubleshootBubble && !voiceCall.isInCall && chatAreaHeight > 0 {
-                            let maxCardsHeight = max(200, chatAreaHeight - ((viewModel.swarmBrief?.active == true) ? 62 : 10))
-                            ViewThatFits(in: .vertical) {
-                                VStack(spacing: 0) {
-                                    floatingCards
-                                }
-                                .readableChatWidth(horizontalSizeClass == .regular)
-
-                                ScrollView(.vertical, showsIndicators: false) {
-                                    VStack(spacing: 0) {
-                                        floatingCards
-                                    }
-                                    .readableChatWidth(horizontalSizeClass == .regular)
-                                }
-                                .frame(maxHeight: maxCardsHeight)
-                            }
-                        } else {
-                            floatingCards
-                                .readableChatWidth(horizontalSizeClass == .regular)
-                        }
+                        floatingCards
+                            .readableChatWidth(horizontalSizeClass == .regular)
                     }
                     .clipped()
                     

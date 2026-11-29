@@ -5,7 +5,9 @@ import AVFoundation
 extension ChatView {
     @ViewBuilder
     var floatingCards: some View {
-        if !viewModel.runningTasks.isEmpty {
+        let suppressAuxCardsForVoiceTip = showVoiceTroubleshootBubble && !voiceCall.isInCall
+
+        if !viewModel.runningTasks.isEmpty && !suppressAuxCardsForVoiceTip {
             RunningTasksCardView(
                 cascadeId: viewModel.cascadeId,
                 items: viewModel.runningTasks,
@@ -28,7 +30,7 @@ extension ChatView {
         
         // 底部只放仍在运行的子代理（方便随时关停）；已结束的留在消息流里的内联卡片中，不占底部位置
         let runningSubagents = viewModel.subagents.filter(\.isRunning)
-        if !runningSubagents.isEmpty {
+        if !runningSubagents.isEmpty && !suppressAuxCardsForVoiceTip {
             SubagentsCardView(
                 items: runningSubagents,
                 canStop: GatewayCompatStore.shared.isAvailable(GatewayFeature.subagents),
@@ -42,7 +44,7 @@ extension ChatView {
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
 
-        if !viewModel.queuedMessages.isEmpty {
+        if !viewModel.queuedMessages.isEmpty && !suppressAuxCardsForVoiceTip {
             let activeSubagents = viewModel.subagents.filter { $0.isRunning }
             let blockingTasks = viewModel.runningTasks.filter { $0.isDaemon != true }
             let effectiveTasks = blockingTasks.isEmpty ? viewModel.runningTasks : blockingTasks
@@ -98,7 +100,7 @@ extension ChatView {
         if showVoiceTroubleshootBubble && !voiceCall.isInCall {
             let voiceBannerReserve: CGFloat = (viewModel.swarmBrief?.active == true) ? 52 : 0
             let availableVoiceBubbleHeight: CGFloat? = chatAreaHeight > 0
-                ? max(180, chatAreaHeight - voiceBannerReserve - 16)
+                ? max(200, chatAreaHeight - voiceBannerReserve - 16)
                 : nil
             VoiceTroubleshootBubbleView(
                 maxAvailableHeight: availableVoiceBubbleHeight,
@@ -112,6 +114,7 @@ extension ChatView {
                     }
                 }
             )
+            .layoutPriority(1)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
 
