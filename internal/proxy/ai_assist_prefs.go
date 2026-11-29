@@ -23,6 +23,7 @@ type AIAssistPrefs struct {
 	TitleTranslateLangName      string `json:"titleTranslateLangName,omitempty"`  // English display name (e.g. "Simplified Chinese", "Portuguese")
 	StepPlanTranslateEnabled    bool   `json:"stepPlanTranslateEnabled"`
 	FocusTranslateEnabled       bool   `json:"focusTranslateEnabled"`
+	StepDetailTranslateEnabled  bool   `json:"stepDetailTranslateEnabled"`
 	NextPromptEnabled           bool   `json:"nextPromptEnabled"`
 	PostCompactRehydrateEnabled bool   `json:"postCompactRehydrateEnabled"`
 }
@@ -34,6 +35,7 @@ type AIAssistPrefsPatch struct {
 	TitleTranslateLangName      *string `json:"titleTranslateLangName,omitempty"`
 	StepPlanTranslateEnabled    *bool   `json:"stepPlanTranslateEnabled,omitempty"`
 	FocusTranslateEnabled       *bool   `json:"focusTranslateEnabled,omitempty"`
+	StepDetailTranslateEnabled  *bool   `json:"stepDetailTranslateEnabled,omitempty"`
 	NextPromptEnabled           *bool   `json:"nextPromptEnabled,omitempty"`
 	PostCompactRehydrateEnabled *bool   `json:"postCompactRehydrateEnabled,omitempty"`
 }
@@ -76,6 +78,7 @@ func defaultAIAssistPrefs() AIAssistPrefs {
 		TitleTranslateEnabledAt:     enabledAt,
 		StepPlanTranslateEnabled:    envBoolDefaultFalse("MGY_AI_STEP_PLAN_TRANSLATE"),
 		FocusTranslateEnabled:       envBoolDefaultFalse("MGY_AI_FOCUS_TRANSLATE"),
+		StepDetailTranslateEnabled:  envBoolDefaultFalse("MGY_AI_STEP_DETAIL_TRANSLATE"),
 		NextPromptEnabled:           envBoolDefaultFalse("MGY_AI_NEXT_PROMPT"),
 		PostCompactRehydrateEnabled: envBoolDefaultFalse("MGY_POST_COMPACT_REHYDRATE"),
 	}
@@ -170,6 +173,9 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, patch AIAssistPrefsPatch) {
 	}
 	if patch.FocusTranslateEnabled != nil {
 		dst.FocusTranslateEnabled = *patch.FocusTranslateEnabled
+	}
+	if patch.StepDetailTranslateEnabled != nil {
+		dst.StepDetailTranslateEnabled = *patch.StepDetailTranslateEnabled
 	}
 	if patch.NextPromptEnabled != nil {
 		dst.NextPromptEnabled = *patch.NextPromptEnabled

@@ -7,6 +7,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     public var titleTranslateLangName: String?
     public var stepPlanTranslateEnabled: Bool
     public var focusTranslateEnabled: Bool
+    public var stepDetailTranslateEnabled: Bool
     public var nextPromptEnabled: Bool
     public var postCompactRehydrateEnabled: Bool
 
@@ -16,6 +17,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         titleTranslateLangName: nil,
         stepPlanTranslateEnabled: false,
         focusTranslateEnabled: false,
+        stepDetailTranslateEnabled: false,
         nextPromptEnabled: false,
         postCompactRehydrateEnabled: false
     )
@@ -26,6 +28,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         titleTranslateLangName: String? = nil,
         stepPlanTranslateEnabled: Bool = false,
         focusTranslateEnabled: Bool = false,
+        stepDetailTranslateEnabled: Bool = false,
         nextPromptEnabled: Bool = false,
         postCompactRehydrateEnabled: Bool = false
     ) {
@@ -34,13 +37,14 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.titleTranslateLangName = titleTranslateLangName
         self.stepPlanTranslateEnabled = stepPlanTranslateEnabled
         self.focusTranslateEnabled = focusTranslateEnabled
+        self.stepDetailTranslateEnabled = stepDetailTranslateEnabled
         self.nextPromptEnabled = nextPromptEnabled
         self.postCompactRehydrateEnabled = postCompactRehydrateEnabled
     }
 
     enum CodingKeys: String, CodingKey {
         case titleTranslateEnabled, titleTranslateLang, titleTranslateLangName
-        case stepPlanTranslateEnabled, focusTranslateEnabled
+        case stepPlanTranslateEnabled, focusTranslateEnabled, stepDetailTranslateEnabled
         case nextPromptEnabled, postCompactRehydrateEnabled
     }
 
@@ -51,6 +55,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.titleTranslateLangName = try c.decodeIfPresent(String.self, forKey: .titleTranslateLangName)
         self.stepPlanTranslateEnabled = try c.decodeIfPresent(Bool.self, forKey: .stepPlanTranslateEnabled) ?? false
         self.focusTranslateEnabled = try c.decodeIfPresent(Bool.self, forKey: .focusTranslateEnabled) ?? false
+        self.stepDetailTranslateEnabled = try c.decodeIfPresent(Bool.self, forKey: .stepDetailTranslateEnabled) ?? false
         self.nextPromptEnabled = try c.decodeIfPresent(Bool.self, forKey: .nextPromptEnabled) ?? false
         self.postCompactRehydrateEnabled = try c.decodeIfPresent(Bool.self, forKey: .postCompactRehydrateEnabled) ?? false
     }
@@ -176,6 +181,8 @@ public final class AIAssistManager {
     public private(set) var isLoading: Bool = false
     public private(set) var syncError: String? = nil
 
+    private var stepDetailCache: [String: String] = [:]
+
     private init() {}
 
     public var deviceLanguage: DeviceTitleTargetLanguage {
@@ -191,9 +198,10 @@ public final class AIAssistManager {
         let titleOn = showTrans && prefs.titleTranslateEnabled
         let stepOn = showTrans && prefs.stepPlanTranslateEnabled
         let focusOn = showTrans && prefs.focusTranslateEnabled
+        let detailOn = showTrans && prefs.stepDetailTranslateEnabled
         let nextOn = prefs.nextPromptEnabled
         let rehydrateOn = prefs.postCompactRehydrateEnabled
-        let count = [titleOn, stepOn, focusOn, nextOn, rehydrateOn].filter { $0 }.count
+        let count = [titleOn, stepOn, focusOn, detailOn, nextOn, rehydrateOn].filter { $0 }.count
         if count >= 2 {
             return String(localized: "已开启 \(count) 项")
         }
@@ -205,6 +213,9 @@ public final class AIAssistManager {
         }
         if focusOn {
             return String(localized: "状态翻译")
+        }
+        if detailOn {
+            return String(localized: "展开翻译")
         }
         if nextOn {
             return String(localized: "提示词建议")
@@ -297,6 +308,146 @@ public final class AIAssistManager {
             next.titleTranslateLangName = dev.englishDisplayName
         }
         await patchPrefs(optimistic: next, previous: prev, body: body)
+    }
+
+    public func setStepDetailTranslateEnabled(_ enabled: Bool) async {
+        let prev = prefs
+        let dev = deviceLanguage
+        var body: [String: Any] = ["stepDetailTranslateEnabled": enabled]
+        var next = prefs
+        next.stepDetailTranslateEnabled = enabled
+        if enabled && !dev.isEnglish {
+            body["titleTranslateLang"] = dev.bcp47Tag
+            body["titleTranslateLangName"] = dev.englishDisplayName
+            next.titleTranslateLang = dev.bcp47Tag
+            next.titleTranslateLangName = dev.englishDisplayName
+        }
+        await patchPrefs(optimistic: next, previous: prev, body: body)
+    }
+
+    /// Quick client-side check so already-localized Chinese/Japanese text or bare paths/JSON never trigger UI badges or requests.
+    public static func needsStepDetailTranslation(_ raw: String) -> Bool {
+        let dev = DeviceTitleTargetLanguage.current()
+        guard !dev.isEnglish else { return false }
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return false }
+        if (t.hasPrefix("{") && t.hasSuffix("}")) || (t.hasPrefix("[") && t.hasSuffix("]")) {
+            return false
+        }
+        if !t.contains(" ") && (t.hasPrefix("/") || t.contains("/Users/") || t.contains("/home/")) {
+            return false
+        }
+
+        var hanCount = 0
+        var kanaCount = 0
+        var latinCount = 0
+        for scalar in t.unicodeScalars {
+            let v = scalar.value
+            if (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v) {
+                hanCount += 1
+            } else if (0x3040...0x30FF).contains(v) || (0x31F0...0x31FF).contains(v) {
+                kanaCount += 1
+            } else if (0x41...0x5A).contains(v) || (0x61...0x7A).contains(v) {
+                latinCount += 1
+            }
+        }
+
+        switch dev.kind {
+        case .english:
+            return false
+        case .simplifiedChinese, .traditionalChinese:
+            if hanCount > 0 && hanCount * 3 >= (hanCount + latinCount) {
+                return false
+            }
+            return latinCount >= 4 || kanaCount >= 2
+        case .japanese:
+            if kanaCount >= 2 && (kanaCount + hanCount) * 3 >= (kanaCount + hanCount + latinCount) {
+                return false
+            }
+            return latinCount >= 4 || hanCount >= 2
+        case .otherNonEnglish:
+            return latinCount >= 4 || hanCount >= 2 || kanaCount >= 2
+        }
+    }
+
+    private func detailCacheKey(kind: String, text: String) -> String {
+        "\(kind)|\(deviceLanguage.bcp47Tag)|\(text.trimmingCharacters(in: .whitespacesAndNewlines))"
+    }
+
+    public func cachedStepDetailTranslation(kind: String, text: String) -> String? {
+        stepDetailCache[detailCacheKey(kind: kind, text: text)]
+    }
+
+    /// Translates an array of `(id, kind, text)` on demand when the user expands a step/thinking block.
+    /// Hits local memory cache first and batches only uncached items in a single `/gateway/ai-assist/translate` call.
+    public func translateStepDetailsOnDemand(
+        items: [(id: String, kind: String, text: String)],
+        force: Bool = false
+    ) async -> [String: String] {
+        guard shouldShowSmartTranslation, isAvailable else { return [:] }
+        if !force && !prefs.stepDetailTranslateEnabled {
+            return [:]
+        }
+
+        var resolved: [String: String] = [:]
+        var reqItems: [[String: String]] = []
+        var keyByItemID: [String: String] = [:]
+
+        for entry in items {
+            let clean = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard Self.needsStepDetailTranslation(clean) else { continue }
+            let cKey = detailCacheKey(kind: entry.kind, text: clean)
+            if let hit = stepDetailCache[cKey] {
+                resolved[entry.id] = hit
+            } else {
+                keyByItemID[entry.id] = cKey
+                reqItems.append([
+                    "id": entry.id,
+                    "kind": entry.kind,
+                    "text": clean
+                ])
+            }
+        }
+
+        guard !reqItems.isEmpty else { return resolved }
+        guard var req = makeRequest(path: "gateway/ai-assist/translate", method: "POST", timeout: 24.0) else {
+            return resolved
+        }
+
+        let payload: [String: Any] = [
+            "items": reqItems,
+            "targetLang": deviceLanguage.bcp47Tag,
+            "force": force
+        ]
+        guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else {
+            return resolved
+        }
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = bodyData
+
+        struct TranslateResp: Decodable {
+            let translations: [String: String]?
+        }
+
+        do {
+            let (data, resp) = try await NetworkTransport.shared.send(request: req)
+            if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let decoded = try? JSONDecoder().decode(TranslateResp.self, from: data),
+               let map = decoded.translations {
+                for (id, tr) in map where !tr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    resolved[id] = tr
+                    if let cKey = keyByItemID[id] {
+                        if stepDetailCache.count > 600 {
+                            stepDetailCache.removeAll(keepingCapacity: true)
+                        }
+                        stepDetailCache[cKey] = tr
+                    }
+                }
+            }
+        } catch {
+            // Silently ignore transient translation errors; user still sees original text.
+        }
+        return resolved
     }
 
     public func setNextPromptEnabled(_ enabled: Bool) async {

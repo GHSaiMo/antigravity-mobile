@@ -695,6 +695,10 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			h.handleHubAIAssistPrefs(w, r, local)
 			return
 		}
+		if path == "/gateway/ai-assist/translate" {
+			local.ServeHTTP(w, r)
+			return
+		}
 
 		// 10. Phase 2: Attachments upload (Hub inbox staging + direct routing if cascadeId/node known)
 		if path == "/api/v1/attachments" && r.Method == http.MethodPost {

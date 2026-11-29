@@ -98,6 +98,32 @@ struct AIAssistSettingsView: View {
         }
     }
 
+    private var stepDetailToggleLabel: String {
+        switch devLang.kind {
+        case .simplifiedChinese:
+            return "展开步骤与思考时按需翻译"
+        case .traditionalChinese:
+            return "展開步驟與思考時按需翻譯"
+        case .japanese:
+            return "展開した思考・ステップをオンデマンド翻訳"
+        default:
+            return "Translate Expanded Thoughts & Steps"
+        }
+    }
+
+    private var stepDetailToggleSubtitle: String {
+        switch devLang.kind {
+        case .simplifiedChinese:
+            return "仅在您手动展开执行步骤或思考过程时才触发翻译，避免后台 Token 爆炸"
+        case .traditionalChinese:
+            return "僅在您手動展開執行步驟或思考過程時才觸發翻譯，避免背景 Token 爆炸"
+        case .japanese:
+            return "ステップや思考プロセスを手動で展開した時のみ翻訳を実行し、トークン浪費を防止"
+        default:
+            return "Only translates when you actively expand a step or thought block to prevent token waste"
+        }
+    }
+
     private var translationSectionFooter: String {
         switch devLang.kind {
         case .simplifiedChinese:
@@ -161,6 +187,22 @@ struct AIAssistSettingsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(focusToggleLabel)
                             Text(focusToggleSubtitle)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .disabled(settings.isDemoMode || !manager.isAvailable)
+
+                    Toggle(isOn: Binding(
+                        get: { manager.prefs.stepDetailTranslateEnabled },
+                        set: { newVal in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            Task { await manager.setStepDetailTranslateEnabled(newVal) }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(stepDetailToggleLabel)
+                            Text(stepDetailToggleSubtitle)
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
