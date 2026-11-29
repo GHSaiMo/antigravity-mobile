@@ -163,7 +163,12 @@ data class PermissionStateResponse(
     val mode: String = "", // "strict" | "default" | "auto" | "turbo"
     val preset: String = "strict", // legacy: "strict" | "sandbox" | "auto"
     val label: String = "严格审批".loc,
-    val isUnlocked: Boolean = false
+    val isUnlocked: Boolean = false,
+    val globalMode: String? = null,
+    val globalLabel: String? = null,
+    val cascadeId: String? = null,
+    val cascadeMode: String? = null,
+    val isCascadeOverride: Boolean? = null
 ) {
     val effectiveMode: String
         get() = when (mode.trim().lowercase()) {
@@ -175,6 +180,44 @@ data class PermissionStateResponse(
                 else -> "strict"
             }
         }
+
+    val effectiveGlobalMode: String
+        get() {
+            val g = globalMode?.trim()?.lowercase().orEmpty()
+            return if (g in setOf("strict", "default", "auto", "turbo")) g else effectiveMode
+        }
+
+    val hasConversationOverride: Boolean
+        get() = isCascadeOverride == true || !cascadeMode.isNullOrBlank()
+
+    val localizedGlobalLabel: String
+        get() = localizedLabel(effectiveGlobalMode)
+
+    val localizedEffectiveLabel: String
+        get() = localizedLabel(effectiveMode)
+
+    companion object {
+        fun canonicalMode(raw: String?): String = when (raw?.trim()?.lowercase().orEmpty()) {
+            "turbo", "agent_permission_preset_turbo" -> "turbo"
+            "auto", "smart_auto", "auto_sandbox", "agent_permission_preset_auto" -> "auto"
+            "default", "sandbox", "agent_permission_preset_default" -> "default"
+            else -> "strict"
+        }
+
+        fun localizedLabel(mode: String): String = when (canonicalMode(mode)) {
+            "turbo" -> "全自动 (无沙箱)".loc
+            "auto" -> "智能自动 (沙箱)".loc
+            "default" -> "默认沙箱".loc
+            else -> "严格审批".loc
+        }
+
+        fun compactLabel(mode: String): String = when (canonicalMode(mode)) {
+            "turbo" -> "Turbo"
+            "auto" -> "智能自动".loc
+            "default" -> "默认沙箱".loc
+            else -> "严格审批".loc
+        }
+    }
 }
 
 @Serializable

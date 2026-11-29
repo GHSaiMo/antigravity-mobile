@@ -11509,6 +11509,35 @@
         }
       }
     },
+    "会话内快捷入口": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In-Chat Quick Control"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "チャット内クイック切替"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话内快捷入口"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "對話內快捷入口"
+          }
+        }
+      }
+    },
     "会话列表管理": {
       "localizations": {
         "en": {
@@ -11617,6 +11646,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "對話手勢、模型切換、資料夾篩選、工具看板等"
+          }
+        }
+      }
+    },
+    "会话排序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversation Order"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "チャット並び順"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话排序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "會話排序"
           }
         }
       }
@@ -13386,6 +13443,35 @@
         }
       }
     },
+    "全局默认权限": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global Default Permission"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "グローバル既定権限"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局默认权限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全域預設權限"
+          }
+        }
+      }
+    },
     "全屏操作": {
       "localizations": {
         "en": {
@@ -14335,6 +14421,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "關閉斜線指令選單"
+          }
+        }
+      }
+    },
+    "关闭终端沙箱并自动放行命令与跨区写入": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disable sandbox; auto-run commands & external writes"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サンドボックスを無効化し、コマンドと範囲外書込を自動許可"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭终端沙箱并自动放行命令与跨区写入"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉終端機沙盒並自動放行指令與跨區寫入"
           }
         }
       }
@@ -15609,6 +15724,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "建立檔案"
+          }
+        }
+      }
+    },
+    "创建时间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Created Time"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作成日時"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建时间"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建立時間"
           }
         }
       }
@@ -17993,6 +18136,35 @@
         }
       }
     },
+    "同步作用于电脑端所有未单独覆盖权限的会话。进入单个对话后，长按右上角工具按钮可按需单独调整该对话权限。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applies to all desktop conversations without a per-chat override. Long-press the top-right tools button inside any chat to adjust that conversation individually."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "個別設定がないデスクトップ上の全会話に適用されます。会話内で右上のツールボタンを長押しすると、その会話だけの権限を個別に変更できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步作用于电脑端所有未单独覆盖权限的会话。进入单个对话后，长按右上角工具按钮可按需单独调整该对话权限。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步套用於電腦端所有未單獨覆寫權限的對話。進入單一對話後，長按右上角工具按鈕可按需單獨調整該對話權限。"
+          }
+        }
+      }
+    },
     "同步失败，请检查网关连接": {
       "extractionState": "manual",
       "localizations": {
@@ -18780,6 +18952,35 @@
         }
       }
     },
+    "命令与文件修改前均需确认": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask before running commands or editing files"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コマンド実行やファイル編集の前に確認する"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令与文件修改前均需确认"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行指令與修改檔案前均須確認"
+          }
+        }
+      }
+    },
     "命令审批、文件权限或计划待确认时播放，建议使用辨识度较高的提醒音。": {
       "localizations": {
         "en": {
@@ -19296,6 +19497,35 @@
         }
       }
     },
+    "在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure default desktop permissions, toggle the in-chat permission chip, and inspect MCP tools & skills. Long-press the top-right tools button inside any chat to change that conversation's permission."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デスクトップの既定権限や入力欄の会話別権限チップを設定し、MCP ツールとスキルを確認できます。会話内で右上のツールボタンを長押しすると、その会話の権限を変更できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此設定電腦端全域預設權限、輸入欄單對話權限入口並檢視 MCP 工具與技能；進入對話後長按右上角工具按鈕可隨時調整目前對話權限。"
+          }
+        }
+      }
+    },
     "在此配置电脑端全局默认权限并查看 MCP 工具与技能；进入会话后长按右上角工具按钮也可随时切换该全局权限。": {
       "localizations": {
         "en": {
@@ -19544,6 +19774,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "在電腦瀏覽器中接管登入（推薦）"
+          }
+        }
+      }
+    },
+    "在终端沙箱保护下自动推进": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proceed automatically inside terminal sandbox"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルサンドボックス内で自動進行"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在终端沙箱保护下自动推进"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在終端機沙盒保護下自動推進"
           }
         }
       }
@@ -20974,6 +21233,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "它正在進行的工作會被中斷，已完成的內容會保留。"
+          }
+        }
+      }
+    },
+    "安全命令自动执行，其余需确认": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-run safe commands; confirm others"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全なコマンドは自動実行、その他は確認"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全命令自动执行，其余需确认"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全指令自動執行，其餘須確認"
           }
         }
       }
@@ -26643,6 +26931,35 @@
         }
       }
     },
+    "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，点击可随时切换单会话审批模式；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows a per-conversation permission chip next to the model selector in the input bar. Keep it off for a cleaner bar—you can always long-press the top-right tools button."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。オフでも右上のツールボタン長押しでいつでも変更できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，点击可随时切换单会话审批模式；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後在聊天底邊欄模型膠囊旁顯示目前對話權限膠囊，點擊可隨時切換單對話審核模式；關閉時保持底邊欄簡潔，仍可長按右上角工具按鈕修改目前對話權限。"
+          }
+        }
+      }
+    },
     "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。": {
       "localizations": {
         "en": {
@@ -27817,6 +28134,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "目前沒有正在執行的背景任務"
+          }
+        }
+      }
+    },
+    "当前电脑端网关版本暂不支持单会话权限，请升级 mgy 网关": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This desktop gateway version does not support per-conversation permissions yet. Please upgrade mgy."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在のデスクトップゲートウェイは会話ごとの権限設定に未対応です。mgy をアップデートしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前电脑端网关版本暂不支持单会话权限，请升级 mgy 网关"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前電腦端閘道版本暫不支援單對話權限，請升級 mgy 閘道"
           }
         }
       }
@@ -36128,6 +36474,34 @@
         }
       }
     },
+    "最近活跃": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recently Active"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近のアクティビティ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近活跃"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近活躍"
+          }
+        }
+      }
+    },
     "最近触发记录": {
       "localizations": {
         "en": {
@@ -44245,6 +44619,35 @@
         }
       }
     },
+    "短按打开工具与任务看板，长按切换当前对话审核模式": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to open Tools & Tasks board; long-press to switch current conversation review mode"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップでツールとタスクを表示、長押しでこの会話の権限モードを切替"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按打开工具与任务看板，长按切换当前对话审核模式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按開啟工具與任務看板，長按切換目前對話審核模式"
+          }
+        }
+      }
+    },
     "短按打开工具与任务看板，长按切换当前对话或全局审核模式": {
       "localizations": {
         "en": {
@@ -44301,6 +44704,34 @@
         }
       }
     },
+    "短按打开设置，长按切换会话排序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to open Settings, long-press to change conversation order"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップで設定を開き、長押しでチャットの並び順を切替"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按打开设置，长按切换会话排序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按開啟設定，長按切換會話排序"
+          }
+        }
+      }
+    },
     "短按模型胶囊": {
       "localizations": {
         "en": {
@@ -44325,6 +44756,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "短按模型膠囊"
+          }
+        }
+      }
+    },
+    "短按首页左上角齿轮打开设置；长按可快捷切换列表排序（最近活跃 / 创建时间），多任务并行时切为「创建时间」可固定顺序不跳动。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap the top-left gear on Home to open Settings; long-press it to quickly switch between Recently Active and Created Time. Created Time keeps parallel conversations pinned in place without jumping."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホーム左上の歯車をタップで設定を開き、長押しで「最近のアクティビティ / 作成日時」の並び順を素早く切り替えられます。「作成日時」にすると複数タスク並列時も順番が動かず固定されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按首页左上角齿轮打开设置；长按可快捷切换列表排序（最近活跃 / 创建时间），多任务并行时切为「创建时间」可固定顺序不跳动。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "短按首頁左上角齒輪開啟設定；長按可快捷切換清單排序（最近活躍 / 建立時間），多任務並行時切為「建立時間」可固定順序不跳動。"
           }
         }
       }
@@ -50141,6 +50600,34 @@
         }
       }
     },
+    "设置（长按切换会话排序）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings (long-press to change sort order)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定（長押しで並び順を切替）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置（长按切换会话排序）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定（長按切換會話排序）"
+          }
+        }
+      }
+    },
     "访问最近照片": {
       "localizations": {
         "en": {
@@ -52074,6 +52561,34 @@
         }
       }
     },
+    "轻点图标按项目筛选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap icon to filter by project"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アイコンをタップでプロジェクト絞込"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点图标按项目筛选"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點圖示按專案篩選"
+          }
+        }
+      }
+    },
     "轻点填入输入框，长按 1.5 秒直接发送": {
       "localizations": {
         "en": {
@@ -52182,6 +52697,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "輕點即開控制看板，隨時查看目前 MCP 工具、系統技能與背景任務；長按可快速切換全域權限模式（嚴格審批 / 沙盒 / 全自動）或開啟旁路快問。"
+          }
+        }
+      }
+    },
+    "轻点秒开控制看板，随时查看当前 MCP 工具、系统技能与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 沙箱 / 全自动）或开启旁路快问。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to open the Tools & Tasks board for MCP tools, skills, and background tasks; long-press to switch the current conversation's permission mode or ask a side question."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップで MCP ツール・スキル・バックグラウンドタスクを開き、長押しでこの会話の権限モード切替やサイド質問ができます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点秒开控制看板，随时查看当前 MCP 工具、系统技能与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 沙箱 / 全自动）或开启旁路快问。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點秒開控制看板，隨時檢視目前 MCP 工具、系統技能與背景任務；長按可快速切換目前對話權限模式（嚴格審核 / 沙盒 / 全自動）或開啟旁路快問。"
           }
         }
       }
@@ -52687,6 +53231,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "輸入本機目錄路徑"
+          }
+        }
+      }
+    },
+    "输入栏显示单会话权限胶囊": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Per-Chat Permission Chip"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力欄に会話別権限チップを表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入栏显示单会话权限胶囊"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入欄顯示單對話權限膠囊"
           }
         }
       }
@@ -55580,6 +56153,34 @@
         }
       }
     },
+    "长按可快切 Agent 权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long-press to switch Agent permissions"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長押しでエージェント権限を切替"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按可快切 Agent 权限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長按可快切 Agent 權限"
+          }
+        }
+      }
+    },
     "长按快捷菜单": {
       "localizations": {
         "en": {
@@ -55716,6 +56317,62 @@
           "stringUnit": {
             "state": "translated",
             "value": "長按聊天欄 Workflow 上滑直達"
+          }
+        }
+      }
+    },
+    "长按设置切换会话排序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long-Press Settings to Sort Chats"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定長押しでチャット並び順切替"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按设置切换会话排序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長按設定切換會話排序"
+          }
+        }
+      }
+    },
+    "长按设置可切换会话排序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long-press Settings to sort chats"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定を長押しで並び順を切替"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按设置可切换会话排序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長按設定可切換會話排序"
           }
         }
       }
@@ -57499,286 +58156,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "🚨 高危操作審批"
-          }
-        }
-      }
-    },
-    "会话排序": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conversation Order"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "チャット並び順"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "会话排序"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "會話排序"
-          }
-        }
-      }
-    },
-    "最近活跃": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recently Active"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最近のアクティビティ"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最近活跃"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最近活躍"
-          }
-        }
-      }
-    },
-    "创建时间": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Created Time"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "作成日時"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "创建时间"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "建立時間"
-          }
-        }
-      }
-    },
-    "短按打开设置，长按切换会话排序": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap to open Settings, long-press to change conversation order"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "タップで設定を開き、長押しでチャットの並び順を切替"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "短按打开设置，长按切换会话排序"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "短按開啟設定，長按切換會話排序"
-          }
-        }
-      }
-    },
-    "设置（长按切换会话排序）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Settings (long-press to change sort order)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定（長押しで並び順を切替）"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "设置（长按切换会话排序）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定（長按切換會話排序）"
-          }
-        }
-      }
-    },
-    "轻点图标按项目筛选": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap icon to filter by project"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アイコンをタップでプロジェクト絞込"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "轻点图标按项目筛选"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "輕點圖示按專案篩選"
-          }
-        }
-      }
-    },
-    "长按设置可切换会话排序": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Long-press Settings to sort chats"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定を長押しで並び順を切替"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "长按设置可切换会话排序"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "長按設定可切換會話排序"
-          }
-        }
-      }
-    },
-    "长按可快切 Agent 权限": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Long-press to switch Agent permissions"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "長押しでエージェント権限を切替"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "长按可快切 Agent 权限"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "長按可快切 Agent 權限"
-          }
-        }
-      }
-    },
-    "长按设置切换会话排序": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Long-Press Settings to Sort Chats"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定長押しでチャット並び順切替"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "长按设置切换会话排序"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "長按設定切換會話排序"
-          }
-        }
-      }
-    },
-    "短按首页左上角齿轮打开设置；长按可快捷切换列表排序（最近活跃 / 创建时间），多任务并行时切为「创建时间」可固定顺序不跳动。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap the top-left gear on Home to open Settings; long-press it to quickly switch between Recently Active and Created Time. Created Time keeps parallel conversations pinned in place without jumping."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ホーム左上の歯車をタップで設定を開き、長押しで「最近のアクティビティ / 作成日時」の並び順を素早く切り替えられます。「作成日時」にすると複数タスク並列時も順番が動かず固定されます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "短按首页左上角齿轮打开设置；长按可快捷切换列表排序（最近活跃 / 创建时间），多任务并行时切为「创建时间」可固定顺序不跳动。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "短按首頁左上角齒輪開啟設定；長按可快捷切換清單排序（最近活躍 / 建立時間），多任務並行時切為「建立時間」可固定順序不跳動。"
           }
         }
       }

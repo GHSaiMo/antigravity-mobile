@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Check
@@ -175,6 +176,7 @@ import com.antigravity.mobile.ui.viewmodel.sendTaskToBackground
 import com.antigravity.mobile.ui.viewmodel.trustCurrentProject
 import com.antigravity.mobile.ui.viewmodel.startBtwAndOpen
 import com.antigravity.mobile.ui.viewmodel.insertConclusionIntoParent
+import com.antigravity.mobile.ui.viewmodel.setConversationPermissionMode
 import com.antigravity.mobile.ui.viewmodel.setPermissionPreset
 import com.antigravity.mobile.ui.components.BranchOriginBanner
 import com.antigravity.mobile.ui.components.BranchForkDivider
@@ -804,6 +806,7 @@ fun ChatScreen(
     val compactCollapseTasks by voicePrefs.compactCollapseTasksFlow.collectAsState()
     val compactHideHealthyContext by voicePrefs.compactHideHealthyContextFlow.collectAsState()
     val newChatLaunchpadEnabled by voicePrefs.newChatLaunchpadEnabledFlow.collectAsState()
+    val showInputBarPermissionChip by voicePrefs.showInputBarPermissionChipFlow.collectAsState()
     val selectedQuotaBucket by voicePrefs.selectedQuotaBucketFlow.collectAsState()
     val modelCatalog by voicePrefs.modelCatalogFlow.collectAsState()
 
@@ -1118,8 +1121,11 @@ fun ChatScreen(
     val isScreenResumed = lifecycleState == Lifecycle.State.RESUMED
     val isSessionMismatched = uiState.cascadeId != cascadeId
     LaunchedEffect(isScreenResumed, isSessionMismatched) {
-        if (isScreenResumed && isSessionMismatched && !cascadeId.startsWith("local_draft_") && !isNewConversation) {
-            enterSession()
+        if (isScreenResumed) {
+            if (isSessionMismatched && !cascadeId.startsWith("local_draft_") && !isNewConversation) {
+                enterSession()
+            }
+            viewModel.refreshPermissionSettings()
         }
     }
 
@@ -1633,10 +1639,11 @@ fun ChatScreen(
                                     )
                                 }
                             } else {
+                                val isSessionTurbo = uiState.effectiveConversationPermissionMode == "turbo"
                                 Icon(
-                                    imageVector = Icons.Default.Build,
+                                    imageVector = if (isSessionTurbo) Icons.Default.Bolt else Icons.Default.Build,
                                     contentDescription = "MCP 工具与技能看板".loc,
-                                    tint = colors.accentBlue
+                                    tint = if (isSessionTurbo) colors.accentOrange else colors.accentBlue
                                 )
                             }
                         }
@@ -1675,39 +1682,64 @@ fun ChatScreen(
                                 }
                             )
                             HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
-                            if (uiState.isRunning) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "运行中 · 权限切换下轮生效".loc,
-                                            fontSize = 11.5.sp,
-                                            color = colors.accentOrange,
-                                            fontWeight = FontWeight.Medium
+                            val curSessionMode = uiState.effectiveConversationPermissionMode
+                            val hasSessionOverride = uiState.isConversationPermissionOverridden
+                            DropdownMenuItem(
+                                text = {
+                                    val suffix = if (uiState.isRunning) " · 下轮生效".loc else ""
+                                    Text(
+                                        text = "当前对话审核模式".loc + suffix,
+                                        fontSize = 11.5.sp,
+                                        color = if (uiState.isRunning) colors.accentOrange else colors.textMuted,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
+                                enabled = false,
+                                onClick = {}
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "跟随全局默认 (%s)".loc(uiState.permissionState.localizedGlobalLabel),
+                                        fontWeight = if (!hasSessionOverride) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = colors.textPrimary
+                                    )
+                                },
+                                trailingIcon = if (!hasSessionOverride) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = colors.accentIndigo,
+                                            modifier = Modifier.size(16.dp)
                                         )
-                                    },
-                                    enabled = false,
-                                    onClick = {}
-                                )
-                            }
+                                    }
+                                } else null,
+                                onClick = {
+                                    showPermissionMenu = false
+                                    pendingTurboModeConfirm = false
+                                    viewModel.setConversationPermissionMode("inherit") { msg -> phase3Notice = msg }
+                                }
+                            )
                             listOf(
                                 Triple("strict", "严格审批".loc, "每步高危命令需确认".loc),
                                 Triple("default", "默认沙箱".loc, "工作区安全操作自动放行".loc),
-                                Triple("auto", "智能自动 · 沙箱".loc, "Antigravity 2.35 自动模式".loc),
-                                Triple("turbo", "全自动 · 无沙箱".loc, "命令与编辑全自动放行".loc)
+                                Triple("auto", "智能自动 (沙箱)".loc, "Antigravity 2.35 自动模式".loc),
+                                Triple("turbo", "全自动 (无沙箱)".loc, "命令与编辑全自动放行".loc)
                             ).forEach { (mode, label, _) ->
-                                val selected = uiState.permissionState.effectiveMode == mode
+                                val selected = hasSessionOverride && curSessionMode == mode
                                 val selectedTint = when (mode) {
                                     "strict" -> colors.accentIndigo
                                     "default" -> colors.accentBlue
-                                    "turbo" -> colors.accentRed
-                                    else -> Color(0xFFFF9F0A)
+                                    "turbo" -> colors.accentOrange
+                                    else -> colors.accentIndigo
                                 }
                                 DropdownMenuItem(
                                     text = {
                                         Text(
                                             text = label,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (selected && mode != "strict") selectedTint else colors.textPrimary
+                                            color = if (selected && mode == "turbo") colors.accentOrange else colors.textPrimary
                                         )
                                     },
                                     trailingIcon = if (selected) {
@@ -1722,11 +1754,11 @@ fun ChatScreen(
                                     } else null,
                                     onClick = {
                                         showPermissionMenu = false
-            pendingTurboModeConfirm = false
-                                        if (mode == "turbo") {
+                                        pendingTurboModeConfirm = false
+                                        if (mode == "turbo" && !(hasSessionOverride && curSessionMode == "turbo")) {
                                             pendingTurboModeConfirm = true
                                         } else {
-                                            viewModel.setPermissionPreset(mode) { msg -> phase3Notice = msg }
+                                            viewModel.setConversationPermissionMode(mode) { msg -> phase3Notice = msg }
                                         }
                                     }
                                 )
@@ -2774,6 +2806,20 @@ fun ChatScreen(
                                 dismissKeyboard()
                                 viewModel.proceedArtifact()
                             },
+                            showPermissionChip = showInputBarPermissionChip,
+                            effectivePermissionMode = uiState.effectiveConversationPermissionMode,
+                            isPermissionOverridden = uiState.isConversationPermissionOverridden,
+                            globalPermissionLabel = uiState.permissionState.localizedGlobalLabel,
+                            isRunning = uiState.isRunning,
+                            onSelectPermissionMode = { chosen ->
+                                showToolsPermissionTip = false
+                                com.antigravity.mobile.data.service.DiscoveryTooltipManager.markChatToolsPermissionTipSeen(context)
+                                if (chosen == "turbo" && !(uiState.isConversationPermissionOverridden && uiState.effectiveConversationPermissionMode == "turbo")) {
+                                    pendingTurboModeConfirm = true
+                                } else {
+                                    viewModel.setConversationPermissionMode(chosen) { msg -> phase3Notice = msg }
+                                }
+                            },
                             onLongPressTipShown = {
                                 shownModelTipThisVisit = true
                             }
@@ -3474,7 +3520,7 @@ fun ChatScreen(
             title = { Text("开启全自动 · 无沙箱？".loc, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "开启后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。建议仅在可信或隔离环境中使用。".loc,
+                    "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。".loc,
                     fontSize = 13.5.sp,
                     color = colors.textSecondary
                 )
@@ -3483,7 +3529,7 @@ fun ChatScreen(
                 Button(
                     onClick = {
                         pendingTurboModeConfirm = false
-                        viewModel.setPermissionPreset("turbo") { msg -> phase3Notice = msg }
+                        viewModel.setConversationPermissionMode("turbo") { msg -> phase3Notice = msg }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentRed)
                 ) { Text("确认开启".loc) }

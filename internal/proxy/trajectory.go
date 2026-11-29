@@ -471,6 +471,7 @@ func SetLastKnownCascadeConfig(cfg json.RawMessage) {
 	if len(cfg) == 0 || string(cfg) == "null" || string(cfg) == "{}" {
 		return
 	}
+	cfg = stripPermissionFieldsFromCascadeConfigBytes(cfg)
 	defaultTrajCache.lastKnownConfigMu.Lock()
 	defaultTrajCache.lastKnownConfig = cfg
 	defaultTrajCache.lastKnownConfigMu.Unlock()

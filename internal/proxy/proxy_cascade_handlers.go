@@ -515,8 +515,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		_, hasModel := rawMap["model"]
 		_, hasCfgRaw := rawMap["cascadeConfigRaw"]
 		_, hasText := rawMap["text"]
-		cascadePermOverride := GetCascadePermissionMode(cascadeID)
-		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasText || cascadePermOverride != "" || attachmentsApplied || slashApplied || clientIDApplied || tagApplied || imagesDropped
+		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasText || attachmentsApplied || slashApplied || clientIDApplied || tagApplied || imagesDropped
 
 		if !needsModification {
 			// No changes required — forward original bytes as-is.
@@ -581,11 +580,6 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 				canonicalName = targetModel
 			}
 
-			effectivePermMode := cascadePermOverride
-			if effectivePermMode == "" {
-				effectivePermMode = readLocalPermissionState().Mode
-			}
-
 			if len(configToUse) > 0 {
 				var cfgObj interface{}
 				if err := json.Unmarshal(configToUse, &cfgObj); err == nil {
@@ -596,37 +590,29 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 							slog.Info(fmt.Sprintf("[Proxy] SendUserCascadeMessage: applied model %s (%s) to cascade %s", targetModel, modelEnum, shortCascadeID(cascadeID)))
 						}
 					}
-					cfgObj = applyPermissionModeToCascadeConfig(cfgObj, effectivePermMode, cascadePermOverride != "")
+					// Strip stale toolConfig permission/runCommand snapshots so Antigravity language_server
+					// always resolves authoritative permissions from ConversationAnnotations -> global preset.
+					cfgObj = stripPermissionFieldsFromCascadeConfig(cfgObj)
 					if updatedBytes, err := json.Marshal(cfgObj); err == nil {
 						configToUse = updatedBytes
 					}
 					rawMap["cascadeConfig"] = cfgObj
 					applyOrchestratorAgentSpec(rawMap, cfgObj)
 				}
-				if cascadePermOverride == "" {
-					SetLastKnownCascadeConfig(configToUse)
-				}
+				SetLastKnownCascadeConfig(configToUse)
 				if canonicalName != "" {
 					SetCascadeModel(cascadeID, canonicalName, configToUse)
 				}
-			} else if modelEnum != "" || cascadePermOverride != "" {
-				var cfgObj interface{}
-				if modelEnum != "" {
-					cfgObj = applyModelToCascadeConfig(nil, modelEnum, canonicalName)
-					canonicalName = effectiveCascadeModelName(cfgObj, canonicalName)
-				}
-				cfgObj = applyPermissionModeToCascadeConfig(cfgObj, effectivePermMode, cascadePermOverride != "")
+			} else if modelEnum != "" {
+				cfgObj := applyModelToCascadeConfig(nil, modelEnum, canonicalName)
+				canonicalName = effectiveCascadeModelName(cfgObj, canonicalName)
 				rawMap["cascadeConfig"] = cfgObj
 				applyOrchestratorAgentSpec(rawMap, cfgObj)
 				if updatedBytes, err := json.Marshal(cfgObj); err == nil {
-					if cascadePermOverride == "" {
-						SetLastKnownCascadeConfig(updatedBytes)
-					}
-					if canonicalName != "" {
-						SetCascadeModel(cascadeID, canonicalName, updatedBytes)
-					}
+					SetLastKnownCascadeConfig(updatedBytes)
+					SetCascadeModel(cascadeID, canonicalName, updatedBytes)
 				}
-				if verboseRPC && modelEnum != "" {
+				if verboseRPC {
 					slog.Info(fmt.Sprintf("[Proxy] SendUserCascadeMessage: synthesized cascadeConfig with model %s (%s) for cascade %s", targetModel, modelEnum, shortCascadeID(cascadeID)))
 				}
 			}
@@ -1142,12 +1128,10 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 			p.invalidateAllTrajectories()
 		}
 
+		var pendingPermPreset *string
 		if payload.Annotations.PermissionPreset != nil {
-			for _, cid := range activeIDs {
-				if cid != "" {
-					_ = SetCascadePermissionMode(cid, *payload.Annotations.PermissionPreset)
-				}
-			}
+			v := strings.TrimSpace(*payload.Annotations.PermissionPreset)
+			pendingPermPreset = &v
 		}
 
 		// Backward compatibility: normalize legacy SetCascadeTrajectoryMetadata for upstream
@@ -1160,6 +1144,40 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 			})
 			bodyBytes = normalizedBody
 		}
+
+		p.SuppressDesktopFocus(AntiReflectionDuration)
+
+		fwdReq := r.Clone(r.Context())
+		fwdReq.URL.Path = reqPath
+		fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+		fwdReq.ContentLength = int64(len(bodyBytes))
+		if pendingPermPreset != nil {
+			rw := newBufferedResponseWriter()
+			defer rw.release()
+			rp.ServeHTTP(rw, fwdReq)
+			if rw.statusCode >= 200 && rw.statusCode < 400 {
+				upPreset := upstreamPresetForCanonicalMode(*pendingPermPreset)
+				for _, cid := range activeIDs {
+					if cid != "" {
+						writeAnnotationPermissionPreset(cid, upPreset)
+						ObserveUpstreamCascadePermissionPreset(cid, upPreset)
+						stripCachedCascadePermissionConfig(cid)
+						ClearTrajectoryCache(cid)
+					}
+				}
+				p.invalidateAllTrajectories()
+			}
+			for k, vals := range rw.header {
+				for _, v := range vals {
+					w.Header().Add(k, v)
+				}
+			}
+			w.WriteHeader(rw.statusCode)
+			_, _ = w.Write(rw.body.Bytes())
+			return
+		}
+		rp.ServeHTTP(w, fwdReq)
+		return
 	}
 
 	p.SuppressDesktopFocus(AntiReflectionDuration)

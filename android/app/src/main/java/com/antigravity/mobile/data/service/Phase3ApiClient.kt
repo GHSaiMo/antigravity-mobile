@@ -292,10 +292,39 @@ suspend fun ApiClient.createProjectWorkspace(
     }
 }
 
-suspend fun ApiClient.fetchPermissionSettings(): Result<PermissionStateResponse> {
+suspend fun ApiClient.fetchPermissionSettings(cascadeId: String? = null): Result<PermissionStateResponse> {
+    val cid = cascadeId?.trim().orEmpty()
+    if (cid.isNotEmpty() && !cid.startsWith("local_draft_") && !cid.startsWith("draft_")) {
+        val q = URLEncoder.encode(cid, "UTF-8")
+        val cascadeRes = p3Get("/gateway/cascade/permissions?cascadeId=$q").mapCatching { body ->
+            json.decodeFromString<PermissionStateResponse>(body)
+        }
+        if (cascadeRes.isSuccess) return cascadeRes
+        val msg = cascadeRes.exceptionOrNull()?.message.orEmpty()
+        if (!msg.contains("404") && !msg.lowercase().contains("not found")) {
+            return cascadeRes
+        }
+    }
     return p3Get("/gateway/permissions").mapCatching { body ->
         json.decodeFromString<PermissionStateResponse>(body)
     }
+}
+
+suspend fun ApiClient.updateCascadePermissionPreset(cascadeId: String, mode: String): Result<PermissionStateResponse> {
+    val normalized = mode.trim().lowercase()
+    val res = p3PostJson("/gateway/cascade/permissions", buildJsonObject {
+        put("cascadeId", cascadeId.trim())
+        put("mode", normalized)
+    }).mapCatching { body ->
+        json.decodeFromString<PermissionStateResponse>(body)
+    }
+    if (res.isFailure) {
+        val msg = res.exceptionOrNull()?.message.orEmpty()
+        if (msg.contains("404") || msg.lowercase().contains("not found")) {
+            return Result.failure(IllegalStateException("当前电脑端网关版本暂不支持单会话权限，请升级 mgy 网关".loc))
+        }
+    }
+    return res
 }
 
 suspend fun ApiClient.updatePermissionPreset(modeOrPreset: String): Result<PermissionStateResponse> {
@@ -303,7 +332,8 @@ suspend fun ApiClient.updatePermissionPreset(modeOrPreset: String): Result<Permi
     val legacyPreset = when (normalized) {
         "strict" -> "strict"
         "default", "sandbox" -> "sandbox"
-        "auto", "turbo" -> "auto"
+        "auto" -> "smart_auto"
+        "turbo" -> "auto"
         else -> normalized
     }
     return p3PostJson("/gateway/permissions", buildJsonObject {

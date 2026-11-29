@@ -150,24 +150,29 @@ extension ChatView {
                         }
                     )
 
-                    // 2.1 当前对话 Agent 审核模式快捷胶囊（仅作用于当前对话，与桌面端底部审核选择器对齐）
-                    ConversationReviewModeChip(
-                        effectiveMode: viewModel.effectiveConversationPermissionMode,
-                        compactLabel: viewModel.conversationPermissionCompactLabel,
-                        isOverridden: viewModel.isConversationPermissionOverridden,
-                        globalLabel: viewModel.permissionState.localizedGlobalLabel,
-                        isRunning: viewModel.isRunning,
-                        onSelectMode: { chosen in
-                            if chosen == "turbo" && !(viewModel.isConversationPermissionOverridden && viewModel.effectiveConversationPermissionMode == "turbo") {
-                                pendingTurboForGlobal = false
-                                showAutoPermissionConfirm = true
-                            } else {
-                                Task {
-                                    await viewModel.updateConversationPermissionMode(chosen)
+                    // 2.1 当前对话 Agent 审核模式快捷胶囊（默认关闭，需在「设置 → Agent 权限模式」中开启，避免平时占用底边栏空间）
+                    if AppSettings.shared.showInputBarPermissionChip {
+                        ConversationReviewModeChip(
+                            effectiveMode: viewModel.effectiveConversationPermissionMode,
+                            compactLabel: viewModel.conversationPermissionCompactLabel,
+                            isOverridden: viewModel.isConversationPermissionOverridden,
+                            globalLabel: viewModel.permissionState.localizedGlobalLabel,
+                            isRunning: viewModel.isRunning,
+                            onSelectMode: { chosen in
+                                markChatToolsPermissionTipSeen()
+                                if modelPickerState.isPresented { modelPickerState.dismiss() }
+                                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                                if commitPickerState.isPresented { commitPickerState.dismiss() }
+                                if chosen == "turbo" && !(viewModel.isConversationPermissionOverridden && viewModel.effectiveConversationPermissionMode == "turbo") {
+                                    showAutoPermissionConfirm = true
+                                } else {
+                                    Task {
+                                        await viewModel.updateConversationPermissionMode(chosen)
+                                    }
                                 }
                             }
-                        }
-                    )
+                        )
+                    }
 
                     // 2a. 已选中的斜杠命令胶囊（按选择顺序排在模型与 Workflow 之间，样式同高对齐，右上角带小叉，轻点移除单个）
                     ForEach(viewModel.selectedSlashCommands) { command in
@@ -1680,6 +1685,14 @@ private struct ConversationReviewModeChip: View {
         }
     }
 
+    private var overrideTintColor: Color {
+        switch effectiveMode {
+        case "turbo": return .orange
+        case "default": return .teal
+        default: return .indigo
+        }
+    }
+
     var body: some View {
         let runningSuffix = isRunning ? String(localized: " · 下轮生效") : ""
         Menu {
@@ -1740,7 +1753,7 @@ private struct ConversationReviewModeChip: View {
                     .lineLimit(1)
                 if isOverridden {
                     Circle()
-                        .fill(effectiveMode == "turbo" ? Color.orange : Color.indigo)
+                        .fill(overrideTintColor)
                         .frame(width: 5, height: 5)
                 }
             }
@@ -1749,14 +1762,14 @@ private struct ConversationReviewModeChip: View {
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(isOverridden
-                          ? (effectiveMode == "turbo" ? Color.orange.opacity(0.13) : Color.indigo.opacity(0.10))
+                          ? overrideTintColor.opacity(effectiveMode == "turbo" ? 0.13 : 0.10)
                           : Color(uiColor: .secondarySystemBackground))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(
                         isOverridden
-                            ? (effectiveMode == "turbo" ? Color.orange.opacity(0.45) : Color.indigo.opacity(0.35))
+                            ? overrideTintColor.opacity(effectiveMode == "turbo" ? 0.45 : 0.35)
                             : Color.secondary.opacity(0.25),
                         lineWidth: 1
                     )

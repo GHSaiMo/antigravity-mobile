@@ -40,7 +40,6 @@ public struct ChatView: View {
     @State var showWorkflowTemplateSheet = false
     @State var showDraftWorkspaceSwitcher = false
     @State var showAutoPermissionConfirm = false
-    @State var pendingTurboForGlobal = false
     @State var workflowSheetStartInEditMode = false
     @State var modelPickerState = ModelSlidePickerState()
     @State var workflowPickerState = WorkflowSlidePickerState()
@@ -433,7 +432,6 @@ public struct ChatView: View {
         ToolbarItem(placement: .topBarTrailing) {
             let curSessionMode = viewModel.effectiveConversationPermissionMode
             let hasSessionOverride = viewModel.isConversationPermissionOverridden
-            let curGlobalMode = viewModel.permissionState.effectiveGlobalMode
             let isTurboPermission = curSessionMode == "turbo"
             let runningPermSuffix = viewModel.isRunning ? String(localized: " · 运行中，下轮生效") : ""
             Menu {
@@ -470,48 +468,11 @@ public struct ChatView: View {
                         if hasSessionOverride && curSessionMode == "turbo" {
                             Task { await viewModel.updateConversationPermissionMode("turbo") }
                         } else {
-                            pendingTurboForGlobal = false
                             showAutoPermissionConfirm = true
                         }
                     } label: {
                         Label("全自动 (无沙箱)", systemImage: (hasSessionOverride && curSessionMode == "turbo") ? "checkmark" : "bolt.shield")
                     }
-                }
-                Menu {
-                    Button {
-                        markChatToolsPermissionTipSeen()
-                        Task { await viewModel.updatePermissionPreset("strict") }
-                    } label: {
-                        Label("严格审批", systemImage: curGlobalMode == "strict" ? "checkmark" : "lock.shield")
-                    }
-                    Button {
-                        markChatToolsPermissionTipSeen()
-                        Task { await viewModel.updatePermissionPreset("default") }
-                    } label: {
-                        Label("默认沙箱", systemImage: curGlobalMode == "default" ? "checkmark" : "shield.lefthalf.filled")
-                    }
-                    Button {
-                        markChatToolsPermissionTipSeen()
-                        Task { await viewModel.updatePermissionPreset("auto") }
-                    } label: {
-                        Label("智能自动 (沙箱)", systemImage: curGlobalMode == "auto" ? "checkmark" : "sparkles")
-                    }
-                    Button {
-                        markChatToolsPermissionTipSeen()
-                        if curGlobalMode == "turbo" {
-                            Task { await viewModel.updatePermissionPreset("turbo") }
-                        } else {
-                            pendingTurboForGlobal = true
-                            showAutoPermissionConfirm = true
-                        }
-                    } label: {
-                        Label("全自动 (无沙箱)", systemImage: curGlobalMode == "turbo" ? "checkmark" : "bolt.shield")
-                    }
-                } label: {
-                    Label(
-                        String(localized: "修改全局默认 (\(viewModel.permissionState.localizedGlobalLabel))"),
-                        systemImage: "globe"
-                    )
                 }
                 Divider()
                 Button {
@@ -541,7 +502,7 @@ public struct ChatView: View {
             }
             .accessibilityLabel(viewModel.hasAnyBackgroundTasks ? String(localized: "打开后台任务与工具看板") : String(localized: "打开已连接工具与技能看板"))
             .accessibilityValue(viewModel.conversationPermissionLabel)
-            .accessibilityHint(String(localized: "短按打开工具与任务看板，长按切换当前对话或全局审核模式"))
+            .accessibilityHint(String(localized: "短按打开工具与任务看板，长按切换当前对话审核模式"))
         }
     }
 
@@ -549,8 +510,9 @@ public struct ChatView: View {
         ChatViewModel.activeCascadeId = viewModel.cascadeId
         if restoredFromSessionStore && (!viewModel.messages.isEmpty || viewModel.isDraftConversation) {
             // Re-attached after a live container resize (e.g. folding/unfolding iPhone Duo):
-            // keep the live message stream and draft state intact without flashing a full reload.
+            // keep the live message stream and draft state intact, and refresh Desktop permission truth.
             viewModel.connectStream()
+            Task { await viewModel.refreshPermissionSettings() }
             return
         }
         // 新建本地草稿页：让路给 350ms 导航横向推入动画，落定后再并发拉取模型/模板/权限/信任状态，避免推入中途主线程布局抖动。
@@ -956,19 +918,12 @@ public struct ChatView: View {
             .alert("开启全自动 (无沙箱)？", isPresented: $showAutoPermissionConfirm) {
                 Button("取消", role: .cancel) {}
                 Button("确认开启", role: .destructive) {
-                    let applyGlobal = pendingTurboForGlobal
                     Task {
-                        if applyGlobal {
-                            await viewModel.updatePermissionPreset("turbo")
-                        } else {
-                            await viewModel.updateConversationPermissionMode("turbo")
-                        }
+                        await viewModel.updateConversationPermissionMode("turbo")
                     }
                 }
             } message: {
-                Text(pendingTurboForGlobal
-                     ? String(localized: "开启后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。建议仅在可信或隔离环境中使用。")
-                     : String(localized: "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。"))
+                Text(String(localized: "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。"))
             }
             .onReceive(NotificationCenter.default.publisher(for: .dismissAllPresentedModals)) { _ in
                 dismissChatModals()
@@ -1147,7 +1102,7 @@ public struct ChatView: View {
         scheduleToolsPermissionTipIfNeeded()
     }
 
-    private func markChatToolsPermissionTipSeen() {
+    func markChatToolsPermissionTipSeen() {
         DiscoveryTooltipStore.shared.markChatToolsPermissionUsed()
         dismissToolsPermissionTip()
     }

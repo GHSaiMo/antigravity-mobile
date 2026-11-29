@@ -4709,8 +4709,14 @@ const WebVoiceCallManager = {
         const data = await res.json();
         if (data && data.cascadeId) {
           targetCascadeId = data.cascadeId;
+          const draftPermMode = window.Phase3?.localDraftPermissionMode || null;
+          if (draftPermMode && window.Phase3?.applyDraftPermissionToCascade) {
+            await window.Phase3.applyDraftPermissionToCascade(targetCascadeId, draftPermMode);
+            window.Phase3.localDraftPermissionMode = null;
+          }
           activeCascadeId = targetCascadeId;
           window.history.replaceState({}, document.title, `#c=${targetCascadeId}`);
+          window.Phase3?.onConversationChanged?.(targetCascadeId, false);
           connectStreamWs(targetCascadeId);
         }
       } catch (e) {

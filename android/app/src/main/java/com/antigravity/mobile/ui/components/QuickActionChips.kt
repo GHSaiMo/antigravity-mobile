@@ -26,8 +26,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -110,6 +117,12 @@ fun QuickActionChips(
     showProceed: Boolean,
     onProceed: () -> Unit,
     onLongPressTipShown: () -> Unit = {},
+    showPermissionChip: Boolean = false,
+    effectivePermissionMode: String = "strict",
+    isPermissionOverridden: Boolean = false,
+    globalPermissionLabel: String = "严格审批".loc,
+    isRunning: Boolean = false,
+    onSelectPermissionMode: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
@@ -507,6 +520,22 @@ fun QuickActionChips(
             }
         }
 
+        // 2.1 当前对话权限快捷胶囊（默认关闭，需在「设置 → Agent 权限模式」开启）
+        if (showPermissionChip && onSelectPermissionMode != null) {
+            ConversationPermissionChip(
+                effectiveMode = effectivePermissionMode,
+                isOverridden = isPermissionOverridden,
+                globalLabel = globalPermissionLabel,
+                isRunning = isRunning,
+                onSelectMode = { chosen ->
+                    modelSlidePickerState?.dismiss()
+                    workflowSlidePickerState?.dismiss()
+                    commitSlidePickerState?.dismiss()
+                    onSelectPermissionMode(chosen)
+                }
+            )
+        }
+
         // 2a. 已选中的斜杠命令胶囊（按选择顺序排在模型与 Workflow 之间，样式同高对齐，右上角带小叉，轻点移除单个）
         selectedSlashCommands.forEach { command ->
             SlashCommandChip(
@@ -841,6 +870,160 @@ private fun SuggestedReplyChip(
                         modifier = Modifier.size(10.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConversationPermissionChip(
+    effectiveMode: String,
+    isOverridden: Boolean,
+    globalLabel: String,
+    isRunning: Boolean,
+    onSelectMode: (String) -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val haptic = com.antigravity.mobile.ui.util.rememberHaptic()
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val compactLabel = com.antigravity.mobile.data.model.PermissionStateResponse.compactLabel(effectiveMode)
+    val iconVec = when (effectiveMode) {
+        "turbo" -> Icons.Default.Bolt
+        "auto" -> Icons.Default.AutoAwesome
+        "default" -> Icons.Default.Shield
+        else -> Icons.Default.Lock
+    }
+    val tintColor = when (effectiveMode) {
+        "turbo" -> colors.accentOrange
+        "default" -> colors.accentBlue
+        else -> colors.accentIndigo
+    }
+    val iconTint = when {
+        effectiveMode == "turbo" -> colors.accentOrange
+        isOverridden -> tintColor
+        else -> colors.textSecondary
+    }
+    val textColor = if (effectiveMode == "turbo") colors.accentOrange else colors.textPrimary
+    val bgColor = if (isOverridden) tintColor.copy(alpha = if (effectiveMode == "turbo") 0.14f else 0.10f) else colors.surface
+    val borderColor = if (isOverridden) tintColor.copy(alpha = if (effectiveMode == "turbo") 0.45f else 0.35f) else colors.border
+
+    Box {
+        Row(
+            modifier = Modifier
+                .height(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(bgColor)
+                .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+                .clickable {
+                    haptic.light()
+                    menuExpanded = true
+                }
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = iconVec,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = compactLabel,
+                color = textColor,
+                fontSize = 12.5.sp,
+                fontWeight = if (isOverridden) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
+            )
+            if (isOverridden) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(tintColor)
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            containerColor = colors.surface
+        ) {
+            DropdownMenuItem(
+                text = {
+                    val suffix = if (isRunning) " · 下轮生效".loc else ""
+                    Text(
+                        text = "本对话审核模式".loc + suffix,
+                        fontSize = 11.5.sp,
+                        color = if (isRunning) colors.accentOrange else colors.textMuted,
+                        fontWeight = FontWeight.Medium
+                    )
+                },
+                enabled = false,
+                onClick = {}
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "跟随全局默认 (%s)".loc(globalLabel),
+                        fontWeight = if (!isOverridden) FontWeight.SemiBold else FontWeight.Normal,
+                        color = colors.textPrimary
+                    )
+                },
+                trailingIcon = if (!isOverridden) {
+                    {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = colors.accentIndigo,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                } else null,
+                onClick = {
+                    menuExpanded = false
+                    onSelectMode("inherit")
+                }
+            )
+            HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
+            listOf(
+                Pair("strict", "严格审批".loc),
+                Pair("default", "默认沙箱".loc),
+                Pair("auto", "智能自动 (沙箱)".loc),
+                Pair("turbo", "全自动 (无沙箱)".loc)
+            ).forEach { (mode, label) ->
+                val selected = isOverridden && effectiveMode == mode
+                val itemTint = when (mode) {
+                    "turbo" -> colors.accentOrange
+                    "default" -> colors.accentBlue
+                    else -> colors.accentIndigo
+                }
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = label,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected && mode == "turbo") colors.accentOrange else colors.textPrimary
+                        )
+                    },
+                    trailingIcon = if (selected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = itemTint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    } else null,
+                    onClick = {
+                        menuExpanded = false
+                        onSelectMode(mode)
+                    }
+                )
             }
         }
     }

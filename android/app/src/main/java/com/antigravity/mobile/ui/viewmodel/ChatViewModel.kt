@@ -157,6 +157,7 @@ data class ChatUiState(
     val isLoadingMentions: Boolean = false,
     val showMentionPicker: Boolean = false,
     val permissionState: PermissionStateResponse = PermissionStateResponse(),
+    val localDraftPermissionMode: String? = null,
     val trustStatus: ProjectTrustStatusResponse? = null,
     val isUpdatingTrust: Boolean = false,
     val branchOrigin: SideQuestionOrigin? = null,
@@ -166,6 +167,26 @@ data class ChatUiState(
 ) {
     val isPredictedSuggestion: Boolean
         get() = suggestedResponseSource == "predicted"
+
+    val isPermissionDraftSession: Boolean
+        get() = cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")
+
+    val effectiveConversationPermissionMode: String
+        get() = if (isPermissionDraftSession && !localDraftPermissionMode.isNullOrBlank()) {
+            PermissionStateResponse.canonicalMode(localDraftPermissionMode)
+        } else {
+            permissionState.effectiveMode
+        }
+
+    val isConversationPermissionOverridden: Boolean
+        get() = if (isPermissionDraftSession && !localDraftPermissionMode.isNullOrBlank()) {
+            true
+        } else {
+            permissionState.hasConversationOverride
+        }
+
+    val conversationPermissionCompactLabel: String
+        get() = PermissionStateResponse.compactLabel(effectiveConversationPermissionMode)
 
     fun isScheduledTaskPromptMessage(msg: GatewayMessageItem): Boolean {
         if (!msg.isUser) return false
@@ -237,6 +258,8 @@ class ChatViewModel(
 
     var currentDraftProject: ProjectItem? = null
         internal set
+
+    internal var permissionRequestGen: Int = 0
 
     val latestAgentMessageId: String?
         get() {

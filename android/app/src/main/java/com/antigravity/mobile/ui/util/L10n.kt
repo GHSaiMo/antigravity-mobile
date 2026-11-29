@@ -2118,6 +2118,18 @@ object L10n {
     }
 
         private fun populateEnChunk7(map: HashMap<String, String>) {
+        map["当前电脑端网关版本暂不支持单会话权限，请升级 mgy 网关"] = "This desktop gateway version does not support per-conversation permissions yet. Please upgrade mgy."
+        map["单对话审核模式切换失败: %s"] = "Failed to switch conversation review mode: %s"
+        map["跟随全局默认 (%s)"] = "Follow Global Default (%s)"
+        map["本对话审核模式"] = "Conversation Review Mode"
+        map["当前对话审核模式"] = "Current Conversation Review Mode"
+        map[" · 下轮生效"] = " · Next turn"
+        map["智能自动"] = "Smart Auto"
+        map["智能自动 (沙箱)"] = "Smart Auto (Sandbox)"
+        map["全自动 (无沙箱)"] = "Full Auto (No Sandbox)"
+        map["开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。"] = "Agent will automatically run terminal commands and access files outside the workspace in this conversation only."
+        map["在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。"] = "Configure default desktop permissions, toggle the in-chat permission chip, and inspect MCP tools & skills. Long-press the top-right tools button inside any chat to adjust that conversation's permission."
+
         map["无效的会话 ID"] = "Invalid conversation ID"
         map["无效的文件链接"] = "Invalid file link"
         map["页内搜索"] = "Find in page"
@@ -4445,6 +4457,18 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
     }
 
     private fun populateJaChunk7(map: HashMap<String, String>) {
+        map["当前电脑端网关版本暂不支持单会话权限，请升级 mgy 网关"] = "現在のデスクトップゲートウェイは会話ごとの権限設定に未対応です。mgy をアップデートしてください。"
+        map["单对话审核模式切换失败: %s"] = "会話の権限モード切替に失敗しました: %s"
+        map["跟随全局默认 (%s)"] = "グローバル既定に従う (%s)"
+        map["本对话审核模式"] = "この会話の権限モード"
+        map["当前对话审核模式"] = "現在の会話の権限モード"
+        map[" · 下轮生效"] = " · 次のターンから適用"
+        map["智能自动"] = "スマート自動"
+        map["智能自动 (沙箱)"] = "スマート自動（サンドボックス）"
+        map["全自动 (无沙箱)"] = "フル自動（サンドボックスなし）"
+        map["开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。"] = "この会話でのみ、Agent がターミナルコマンドを自動実行しワークスペース外のファイルにもアクセスします（他の会話には影響しません）。"
+        map["在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。"] = "デスクトップの既定権限や入力欄の会話別権限チップを設定し、MCP ツールとスキルを確認できます。会話内で右上のツールボタンを長押しすると、その会話の権限を変更できます。"
+
         map["无效的会话 ID"] = "無効な会話 ID です"
         map["无效的文件链接"] = "無効なファイルリンクです"
         map["页内搜索"] = "ページ内検索"
@@ -6772,6 +6796,18 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
     }
 
     private fun populateZhHantChunk7(map: HashMap<String, String>) {
+        map["当前电脑端网关版本暂不支持单会话权限，请升级 mgy 网关"] = "目前電腦端閘道版本暫不支援單對話權限，請升級 mgy 閘道"
+        map["单对话审核模式切换失败: %s"] = "單對話審核模式切換失敗: %s"
+        map["跟随全局默认 (%s)"] = "跟隨全域預設 (%s)"
+        map["本对话审核模式"] = "本對話審核模式"
+        map["当前对话审核模式"] = "目前對話審核模式"
+        map[" · 下轮生效"] = " · 下輪生效"
+        map["智能自动"] = "智慧自動"
+        map["智能自动 (沙箱)"] = "智慧自動 (沙盒)"
+        map["全自动 (无沙箱)"] = "全自動 (無沙盒)"
+        map["开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。"] = "開啟後目前對話中的 Agent 將自動執行終端機指令並存取工作區外檔案（僅作用於目前對話，不影響其他對話）。"
+        map["在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。"] = "在此設定電腦端全域預設權限、輸入欄單對話權限入口並檢視 MCP 工具與技能；進入對話後長按右上角工具按鈕可隨時調整目前對話權限。"
+
         map["无效的会话 ID"] = "無效的對話 ID"
         map["无效的文件链接"] = "無效的檔案連結"
         map["页内搜索"] = "頁內搜尋"

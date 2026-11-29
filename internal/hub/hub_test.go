@@ -753,6 +753,16 @@ func TestPhase2CrossNodeFilesSearchTasksAndPermissions(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			remotePermPreset = req["mode"]
 			writeJSON(w, http.StatusOK, map[string]any{"mode": remotePermPreset})
+		case "/gateway/cascade/permissions":
+			var req map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":                true,
+				"cascadeId":         req["cascadeId"],
+				"mode":              req["mode"],
+				"isCascadeOverride": req["mode"] != "inherit",
+				"source":            "m1-remote",
+			})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -838,6 +848,19 @@ func TestPhase2CrossNodeFilesSearchTasksAndPermissions(t *testing.T) {
 	handler.ServeHTTP(permRec, httptest.NewRequest(http.MethodPost, "/gateway/permissions", strings.NewReader(`{"mode":"turbo"}`)))
 	if permRec.Code != http.StatusOK || localPermPreset != "turbo" || remotePermPreset != "turbo" {
 		t.Fatalf("expected permissions synced to both local and M1, code=%d local=%q remote=%q", permRec.Code, localPermPreset, remotePermPreset)
+	}
+
+	// 6. Per-conversation permissions route exclusively to owning node (M1) without broadcasting locally
+	var localCascadePermHit bool
+	localMux.HandleFunc("/gateway/cascade/permissions", func(w http.ResponseWriter, r *http.Request) {
+		localCascadePermHit = true
+		writeJSON(w, http.StatusOK, map[string]any{"source": "local"})
+	})
+	cPermRec := httptest.NewRecorder()
+	handler.ServeHTTP(cPermRec, httptest.NewRequest(http.MethodPost, "/gateway/cascade/permissions",
+		strings.NewReader(`{"cascadeId":"aaaaaaaa-1111-2222-3333-444444444444","mode":"strict"}`)))
+	if cPermRec.Code != http.StatusOK || !strings.Contains(cPermRec.Body.String(), `"source":"m1-remote"`) || localCascadePermHit {
+		t.Fatalf("expected /gateway/cascade/permissions routed strictly to M1, code=%d localHit=%v body=%s", cPermRec.Code, localCascadePermHit, cPermRec.Body.String())
 	}
 }
 

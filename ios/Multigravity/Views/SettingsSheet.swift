@@ -207,20 +207,23 @@ public struct SettingsSheet: View {
                 // MARK: - 4. 扩展与能力
                 Section(
                     header: Text("扩展与能力"),
-                    footer: Text("在此配置电脑端全局默认权限并查看 MCP 工具与技能；进入会话后长按右上角工具按钮也可随时切换该全局权限。")
+                    footer: Text("在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。")
                 ) {
-                    Picker("Agent 权限模式", selection: $permissionPreset) {
-                        Text("严格审批").tag("strict")
-                        Text("默认沙箱").tag("default")
-                        Text("智能自动 (沙箱)").tag("auto")
-                        Text("全自动 (无沙箱)").tag("turbo")
-                    }
-                    .onChange(of: permissionPreset) { _, next in
-                        guard next != confirmedPermissionPreset else { return }
-                        if next == "turbo" {
-                            showAutoPermissionConfirm = true
-                        } else {
-                            applyPermissionPreset(next)
+                    NavigationLink {
+                        AgentPermissionSettingsView(
+                            confirmedPermissionPreset: $confirmedPermissionPreset,
+                            onApplyPreset: { next in
+                                applyPermissionPreset(next)
+                            }
+                        )
+                    } label: {
+                        HStack {
+                            Text("Agent 权限模式")
+                            Spacer()
+                            Text(PermissionStateResponse.compactChipLabel(forMode: confirmedPermissionPreset))
+                                .font(.subheadline)
+                                .foregroundColor(confirmedPermissionPreset == "turbo" ? .orange : .secondary)
+                                .lineLimit(1)
                         }
                     }
                     Button(action: {
@@ -587,14 +590,7 @@ public struct SettingsSheet: View {
         .onAppear {
             lanAddress = settings.lanServerURL ?? ""
             customAddress = settings.customServerURL ?? ""
-            let normCached: String = {
-                switch settings.cachedPermissionPreset.lowercased() {
-                case "sandbox", "default": return "default"
-                case "smart_auto": return "auto"
-                case "auto", "turbo": return "turbo"
-                default: return "strict"
-                }
-            }()
+            let normCached = PermissionStateResponse.canonicalMode(from: settings.cachedPermissionPreset)
             permissionPreset = normCached
             confirmedPermissionPreset = normCached
         }
@@ -1347,5 +1343,118 @@ private struct OpenSourceLicensesSheet: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDragIndicator(.visible)
+    }
+}
+
+private struct AgentPermissionSettingsView: View {
+    @Bindable var settings = AppSettings.shared
+    @Binding var confirmedPermissionPreset: String
+    @State private var showTurboConfirm = false
+    let onApplyPreset: (String) -> Void
+
+    private struct PresetOption: Identifiable {
+        let id: String
+        let title: String
+        let subtitle: String
+        let icon: String
+        let tint: Color
+    }
+
+    private var presetOptions: [PresetOption] {
+        [
+            PresetOption(
+                id: "strict",
+                title: String(localized: "严格审批"),
+                subtitle: String(localized: "命令与文件修改前均需确认"),
+                icon: "lock.shield",
+                tint: .secondary
+            ),
+            PresetOption(
+                id: "default",
+                title: String(localized: "默认沙箱"),
+                subtitle: String(localized: "安全命令自动执行，其余需确认"),
+                icon: "shield.lefthalf.filled",
+                tint: .teal
+            ),
+            PresetOption(
+                id: "auto",
+                title: String(localized: "智能自动 (沙箱)"),
+                subtitle: String(localized: "在终端沙箱保护下自动推进"),
+                icon: "sparkles",
+                tint: .indigo
+            ),
+            PresetOption(
+                id: "turbo",
+                title: String(localized: "全自动 (无沙箱)"),
+                subtitle: String(localized: "关闭终端沙箱并自动放行命令与跨区写入"),
+                icon: "bolt.shield",
+                tint: .orange
+            )
+        ]
+    }
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text("全局默认权限"),
+                footer: Text("同步作用于电脑端所有未单独覆盖权限的会话。进入单个对话后，长按右上角工具按钮可按需单独调整该对话权限。")
+            ) {
+                ForEach(presetOptions) { opt in
+                    let isSelected = confirmedPermissionPreset == opt.id
+                    Button {
+                        guard !isSelected else { return }
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        if opt.id == "turbo" {
+                            showTurboConfirm = true
+                        } else {
+                            onApplyPreset(opt.id)
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: opt.icon)
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(opt.tint)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(opt.title)
+                                    .font(.body)
+                                    .foregroundColor(opt.id == "turbo" && isSelected ? .orange : .primary)
+                                Text(opt.subtitle)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            if isSelected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(opt.id == "turbo" ? .orange : .indigo)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Section(
+                header: Text("会话内快捷入口"),
+                footer: Text("开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，点击可随时切换单会话审批模式；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。")
+            ) {
+                Toggle("输入栏显示单会话权限胶囊", isOn: $settings.showInputBarPermissionChip)
+                    .onChange(of: settings.showInputBarPermissionChip) { _, _ in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
+            }
+        }
+        .navigationTitle("Agent 权限模式")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("开启全自动 (无沙箱)？", isPresented: $showTurboConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("确认开启", role: .destructive) {
+                onApplyPreset("turbo")
+            }
+        } message: {
+            Text("开启后 Agent 将关闭终端沙箱并自动执行命令与工作区外写入（同步作用于桌面端全部会话）。日常离席推荐改用「智能自动 (沙箱)」。")
+        }
     }
 }

@@ -54,7 +54,8 @@ async function sendMessage(options = null) {
 
     const sentSlashes = [...slashSelected];
     const ctxItems = window.Phase3?.consumeContextItems?.() || [];
-    const needsSeparateMessage = imagesToSend.length > 0 || attachmentsToSend.length > 0 || sentSlashes.length > 0 || ctxItems.length > 0;
+    const draftPermMode = window.Phase3?.localDraftPermissionMode || null;
+    const needsSeparateMessage = imagesToSend.length > 0 || attachmentsToSend.length > 0 || sentSlashes.length > 0 || ctxItems.length > 0 || Boolean(draftPermMode);
     const effectiveText = text || (attachmentsToSend.length > 0 && !imagesToSend.length ? (typeof t === "function" ? t("请查收附件") : "请查收附件") : "");
     const items = needsSeparateMessage ? buildSendItems(effectiveText, sentSlashes) : null;
     if (sentSlashes.length > 0) {
@@ -94,6 +95,10 @@ async function sendMessage(options = null) {
       }
 
       const newCascadeId = data.cascadeId;
+      if (draftPermMode && window.Phase3?.applyDraftPermissionToCascade) {
+        await window.Phase3.applyDraftPermissionToCascade(newCascadeId, draftPermMode);
+        window.Phase3.localDraftPermissionMode = null;
+      }
       if (needsSeparateMessage) {
         const mediaPayload = imagesToSend.map(img => ({
           inlineData: img.base64Data,
@@ -129,6 +134,10 @@ async function sendMessage(options = null) {
       loadConversations();
     } catch (err) {
       activeDraftSession = sessionToCreate;
+      if (draftPermMode && window.Phase3) {
+        window.Phase3.localDraftPermissionMode = draftPermMode;
+        window.Phase3.renderPermissionUI?.();
+      }
       inputEl.value = text;
       pendingImages = imagesToSend;
       if (typeof pendingAttachments !== "undefined") pendingAttachments = attachmentsToSend;
@@ -1333,6 +1342,7 @@ function openSettingsSheet() {
   window.V233?.openSettingsSubpage?.(null);
   checkGatewayStatus();
   updateAuthUI();
+  window.Phase3?.fetchGlobalPermissions?.();
   if (typeof loadModelCatalog === "function") loadModelCatalog(false);
   const sheet = document.getElementById("sheet-settings");
   if (sheet) sheet.classList.remove("hidden");

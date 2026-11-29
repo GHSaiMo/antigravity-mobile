@@ -426,9 +426,22 @@ public final class ChatViewModel {
     public var isLoadingMentions: Bool = false
     public var showMentionPicker: Bool = false
     public var mentionQuery: String = ""
-    public var permissionState: PermissionStateResponse = PermissionStateResponse()
+    public var permissionState: PermissionStateResponse = {
+        let cached = PermissionStateResponse.canonicalMode(from: AppSettings.shared.cachedPermissionPreset)
+        let label = PermissionStateResponse.localizedLabel(forMode: cached)
+        return PermissionStateResponse(
+            ok: true,
+            preset: cached == "strict" ? "strict" : (cached == "default" ? "sandbox" : "auto"),
+            mode: cached,
+            label: label,
+            isUnlocked: cached != "strict",
+            globalMode: cached,
+            globalLabel: label
+        )
+    }()
     /// 本地草稿会话在首轮发送前预设的本对话独立审核模式（nil 表示跟随全局默认）
     public var localDraftPermissionMode: String? = nil
+    @ObservationIgnored var permissionRequestGen: Int = 0
     public var trustStatus: ProjectTrustStatusResponse? = nil
     public var isUpdatingTrust: Bool = false
     public var btwEntries: [BtwSideQuestionEntry] = []

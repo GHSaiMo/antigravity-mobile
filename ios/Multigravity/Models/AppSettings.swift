@@ -90,6 +90,7 @@ public final class AppSettings {
     private let demoModeKey = "antigravity.demo_mode"
     private let workspaceNotesKey = "antigravity.workspace_notes"
     private let cachedPermissionPresetKey = "antigravity.cached_permission_preset"
+    private let showInputBarPermissionChipKey = "antigravity.show_input_bar_permission_chip"
 
     /// Guard flag set during atomic gateway profile switches so intermediate property assignments
     /// do not recursively write back or trigger redundant route-change broadcasts.
@@ -442,11 +443,18 @@ public final class AppSettings {
         }
     }
 
-    /// 电脑端同步缓存的 Agent 权限预设模式（"strict" / "sandbox" / "auto"），避免每次打开设置跳变刷新
+    /// 电脑端同步缓存的 Agent 权限预设模式（"strict" / "default" / "auto" / "turbo"），避免每次打开设置跳变刷新
     public var cachedPermissionPreset: String {
         didSet {
             UserDefaults.standard.set(cachedPermissionPreset, forKey: cachedPermissionPresetKey)
             mirrorToActiveGatewayProfileIfNeeded()
+        }
+    }
+
+    /// 是否在聊天底边栏显示单会话权限快捷胶囊（默认关闭，保持底边栏零侵入；关闭时仍可长按右上角工具按钮修改当前会话权限）
+    public var showInputBarPermissionChip: Bool {
+        didSet {
+            UserDefaults.standard.set(showInputBarPermissionChip, forKey: showInputBarPermissionChipKey)
         }
     }
 
@@ -1101,6 +1109,7 @@ public final class AppSettings {
         self.gatewayPlatform = UserDefaults.standard.string(forKey: gatewayPlatformKey)
         self.workspaceNotes = (UserDefaults.standard.dictionary(forKey: workspaceNotesKey) as? [String: String]) ?? [:]
         self.cachedPermissionPreset = UserDefaults.standard.string(forKey: cachedPermissionPresetKey) ?? "strict"
+        self.showInputBarPermissionChip = UserDefaults.standard.bool(forKey: showInputBarPermissionChipKey)
         syncWidgetConfiguration(reloadWidget: false)
     }
 }

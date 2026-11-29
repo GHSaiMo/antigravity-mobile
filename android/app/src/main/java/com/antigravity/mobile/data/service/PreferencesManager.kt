@@ -322,6 +322,17 @@ class PreferencesManager(context: Context) {
     private val _newChatLaunchpadEnabledFlow = MutableStateFlow(newChatLaunchpadEnabled)
     val newChatLaunchpadEnabledFlow: StateFlow<Boolean> = _newChatLaunchpadEnabledFlow.asStateFlow()
 
+    /** 是否在聊天底边栏显示单会话权限胶囊（默认关闭；关闭时仍可长按右上角工具按钮修改当前会话权限） */
+    var showInputBarPermissionChip: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_INPUT_BAR_PERMISSION_CHIP, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_INPUT_BAR_PERMISSION_CHIP, value).apply()
+            _showInputBarPermissionChipFlow.value = value
+        }
+
+    private val _showInputBarPermissionChipFlow = MutableStateFlow(showInputBarPermissionChip)
+    val showInputBarPermissionChipFlow: StateFlow<Boolean> = _showInputBarPermissionChipFlow.asStateFlow()
+
     var cockpitEmailMasked: Boolean
         get() = prefs.getBoolean(KEY_COCKPIT_EMAIL_MASKED, false)
         set(value) {
@@ -1395,6 +1406,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_COMPACT_COLLAPSE_TASKS = "compact_collapse_tasks"
         private const val KEY_COMPACT_HIDE_HEALTHY_CONTEXT = "compact_hide_healthy_context"
         private const val KEY_NEW_CHAT_LAUNCHPAD_ENABLED = "new_chat_launchpad_enabled"
+        private const val KEY_SHOW_INPUT_BAR_PERMISSION_CHIP = "show_input_bar_permission_chip"
         private const val KEY_FAVORITE_MODEL_1 = "favorite_model_1"
         private const val KEY_FAVORITE_MODEL_2 = "favorite_model_2"
         private const val KEY_DEFAULT_GEMINI_MODEL = "default_gemini_model"

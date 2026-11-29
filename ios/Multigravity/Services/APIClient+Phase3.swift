@@ -190,27 +190,50 @@ extension APIClient {
     // MARK: - Permissions
 
     public func fetchPermissionSettings(cascadeId: String? = nil, baseURL: URL) async throws -> PermissionStateResponse {
-        var path = "gateway/permissions"
         if let cid = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines),
            !cid.isEmpty,
            !cid.hasPrefix("local_draft_"),
-           !cid.hasPrefix("draft_"),
-           let encoded = cid.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-            path += "?cascadeId=\(encoded)"
+           !cid.hasPrefix("draft_") {
+            var comps = URLComponents()
+            comps.queryItems = [URLQueryItem(name: "cascadeId", value: cid)]
+            let query = comps.percentEncodedQuery ?? ""
+            let cascadePath = query.isEmpty ? "gateway/cascade/permissions" : "gateway/cascade/permissions?\(query)"
+            do {
+                return try await p3Get(pathAndQuery: cascadePath, baseURL: baseURL)
+            } catch {
+                // Backward compatibility: older gateways without /gateway/cascade/permissions fall back to global GET.
+                let desc = error.localizedDescription
+                if desc.contains("404") || desc.lowercased().contains("not found") {
+                    return try await p3Get(pathAndQuery: "gateway/permissions", baseURL: baseURL)
+                }
+                throw error
+            }
         }
-        return try await p3Get(pathAndQuery: path, baseURL: baseURL)
+        return try await p3Get(pathAndQuery: "gateway/permissions", baseURL: baseURL)
     }
 
     public func updateCascadePermissionPreset(cascadeId: String, mode: String, baseURL: URL) async throws -> PermissionStateResponse {
         let norm = mode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return try await p3PostJSON(
-            path: "gateway/permissions",
-            payload: [
-                "cascadeId": .string(cascadeId),
-                "mode": .string(norm)
-            ],
-            baseURL: baseURL
-        )
+        do {
+            return try await p3PostJSON(
+                path: "gateway/cascade/permissions",
+                payload: [
+                    "cascadeId": .string(cascadeId),
+                    "mode": .string(norm)
+                ],
+                baseURL: baseURL
+            )
+        } catch {
+            let desc = error.localizedDescription
+            if desc.contains("404") || desc.lowercased().contains("not found") {
+                throw NSError(
+                    domain: "Multigravity.Permissions",
+                    code: 404,
+                    userInfo: [NSLocalizedDescriptionKey: String(localized: "当前电脑端网关版本暂不支持单会话权限，请升级 mgy 网关")]
+                )
+            }
+            throw error
+        }
     }
 
     public func updatePermissionPreset(preset: String, baseURL: URL) async throws -> PermissionStateResponse {

@@ -713,3 +713,78 @@ func readAnnotationStarred(cascadeID string) (bool, bool) {
 	return string(m[1]) == "true", true
 }
 
+var permissionPresetRegex = regexp.MustCompile(`\s*permission_preset:\s*(AGENT_PERMISSION_PRESET_[A-Z_]+)`)
+
+func readAnnotationPermissionPreset(cascadeID string) string {
+	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
+		return ""
+	}
+	p := resolveAntigravitySubPath("annotations", cascadeID+".pbtxt")
+	if p == "" {
+		return ""
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	m := permissionPresetRegex.FindSubmatch(b)
+	if len(m) < 2 {
+		return ""
+	}
+	raw := strings.TrimSpace(string(m[1]))
+	if strings.EqualFold(raw, "AGENT_PERMISSION_PRESET_UNSPECIFIED") {
+		return ""
+	}
+	return raw
+}
+
+func writeAnnotationPermissionPreset(cascadeID, upPreset string) {
+	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
+		return
+	}
+	p := resolveAntigravitySubPath("annotations", cascadeID+".pbtxt")
+	if p == "" {
+		return
+	}
+	trimmed := strings.TrimSpace(upPreset)
+	clearField := trimmed == "" || strings.EqualFold(trimmed, "AGENT_PERMISSION_PRESET_UNSPECIFIED")
+	b, err := os.ReadFile(p)
+	if clearField {
+		if err != nil {
+			return
+		}
+		s := string(b)
+		if !permissionPresetRegex.MatchString(s) {
+			return
+		}
+		cleaned := strings.TrimSpace(permissionPresetRegex.ReplaceAllString(s, ""))
+		if cleaned != "" {
+			cleaned += "\n"
+		}
+		_ = os.WriteFile(p, []byte(cleaned), 0600)
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(p), 0700)
+	entry := "permission_preset:" + trimmed
+	if err != nil {
+		_ = os.WriteFile(p, []byte(entry+"\n"), 0600)
+		return
+	}
+	s := string(b)
+	if permissionPresetRegex.MatchString(s) {
+		newContent := permissionPresetRegex.ReplaceAllString(s, " "+entry)
+		newContent = strings.TrimLeft(newContent, " ")
+		if !strings.HasSuffix(newContent, "\n") {
+			newContent += "\n"
+		}
+		_ = os.WriteFile(p, []byte(newContent), 0600)
+		return
+	}
+	base := strings.TrimRight(s, "\r\n")
+	if base == "" {
+		_ = os.WriteFile(p, []byte(entry+"\n"), 0600)
+	} else {
+		_ = os.WriteFile(p, []byte(base+" "+entry+"\n"), 0600)
+	}
+}
+

@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.*
 import com.antigravity.mobile.data.service.AttachmentRules
+import com.antigravity.mobile.data.service.updateCascadePermissionPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -428,7 +429,9 @@ internal fun ChatViewModel.sendMessage(
         val isPure = project.isPureChat
         val pid = if (isPure) "outside-of-project" else (project.rawId ?: (if (project.id != project.uri) project.id else null))
         val wsUri = if (isPure) "" else project.uri
-        val initialPrompt = if (attachments.isEmpty() && files.isEmpty() && cleanSlashes.isEmpty() && ctxItems.isEmpty()) text else ""
+        val capturedDraftPermMode = _uiState.value.localDraftPermissionMode?.takeIf { it.isNotBlank() }
+        val needsSeparateSend = attachments.isNotEmpty() || files.isNotEmpty() || cleanSlashes.isNotEmpty() || ctxItems.isNotEmpty() || capturedDraftPermMode != null
+        val initialPrompt = if (needsSeparateSend) "" else text
 
         viewModelScope.launch {
             val createRes = apiClient.createCascade(
@@ -438,6 +441,34 @@ internal fun ChatViewModel.sendMessage(
                 projectId = pid
             )
             createRes.onSuccess { newCascadeId ->
+                if (capturedDraftPermMode != null) {
+                    // Fail-closed: apply pre-selected per-conversation permission in Desktop before sending the first prompt.
+                    val permRes = apiClient.updateCascadePermissionPreset(newCascadeId, capturedDraftPermMode)
+                    if (permRes.isFailure) {
+                        val err = permRes.exceptionOrNull()
+                        awaitingStartedAtMs = 0L
+                        lastLocalSendAtMs = 0L
+                        hasObservedServerRunningForAwaiting = false
+                        stopRunningFallbackPolling()
+                        if (text.isNotBlank()) {
+                            _inputText.value = text
+                        }
+                        _uiState.value = _uiState.value.copy(
+                            messages = _uiState.value.messages.filterNot { it.id == optId },
+                            errorMessage = "单对话审核模式切换失败: %s".loc(err?.message.orEmpty()),
+                            isRunning = false,
+                            isAwaitingResponse = false
+                        )
+                        return@onSuccess
+                    }
+                    permRes.getOrNull()?.let { updatedPerm ->
+                        _uiState.value = _uiState.value.copy(
+                            permissionState = updatedPerm,
+                            localDraftPermissionMode = null
+                        )
+                    }
+                }
+
                 val oldDraftId = cascadeId
                 currentDraftProject = null
                 prefs?.let { p ->
@@ -488,7 +519,7 @@ internal fun ChatViewModel.sendMessage(
                 ensureWebSocketObserving()
                 ensureRunningFallbackPolling()
 
-                if (attachments.isNotEmpty() || files.isNotEmpty() || cleanSlashes.isNotEmpty() || ctxItems.isNotEmpty()) {
+                if (needsSeparateSend) {
                     val imagePayloads = attachments.map { Pair(it.byteArray, it.mimeType) }
                     val sendResult = apiClient.sendMessage(
                         newCascadeId, text, model, imagePayloads,

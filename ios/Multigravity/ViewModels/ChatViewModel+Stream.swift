@@ -572,8 +572,9 @@ extension ChatViewModel {
         let shouldForceReconnect = !(hadActiveGraceWindow && streamClient.status == .connected)
         connectStream(force: shouldForceReconnect)
         
-        // 2. Concurrently fetch latest trajectory over HTTP for instantaneous UI refresh
+        // 2. Concurrently fetch latest trajectory and Desktop permission state for instantaneous UI refresh
         await loadMessages(isBackgroundPoll: true)
+        await refreshPermissionSettings()
         await checkAndRefreshTitle()
     }
     

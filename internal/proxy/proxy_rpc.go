@@ -728,11 +728,18 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 		}
 		ann, ok := s["annotations"].(map[string]interface{})
 		if !ok || ann == nil {
+			// Clear any stale observed permissionPreset when upstream has no annotations
+			ObserveUpstreamCascadePermissionPreset(parentID, readAnnotationPermissionPreset(parentID))
 			continue
 		}
-		if rawPreset, ok := ann["permissionPreset"].(string); ok && strings.TrimSpace(rawPreset) != "" {
-			ObserveUpstreamCascadePermissionPreset(parentID, rawPreset)
+		rawPreset, _ := ann["permissionPreset"].(string)
+		if strings.TrimSpace(rawPreset) == "" {
+			rawPreset = readAnnotationPermissionPreset(parentID)
+			if rawPreset != "" {
+				ann["permissionPreset"] = rawPreset
+			}
 		}
+		ObserveUpstreamCascadePermissionPreset(parentID, rawPreset)
 		if rawIDs, ok := ann["sideQuestionCascadeIds"].([]interface{}); ok {
 			for _, rawID := range rawIDs {
 				if sid, ok := rawID.(string); ok && strings.TrimSpace(sid) != "" {

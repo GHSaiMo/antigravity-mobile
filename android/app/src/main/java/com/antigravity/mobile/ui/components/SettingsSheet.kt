@@ -85,6 +85,7 @@ private enum class SettingsSubpage {
     MAIN,
     COMPACT,
     QUOTA_DISPLAY,
+    AGENT_PERMISSIONS,
     NOTIFICATION_ALERTS,
     AI_ASSIST,
     TIPS,
@@ -95,6 +96,7 @@ private enum class SettingsSubpage {
             MAIN -> "设置".loc
             COMPACT -> "精简模式".loc
             QUOTA_DISPLAY -> "额度显示".loc
+            AGENT_PERMISSIONS -> "Agent 权限模式".loc
             NOTIFICATION_ALERTS -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Alert Types"
                 L10n.AppLang.JA -> "通知項目"
@@ -169,9 +171,41 @@ fun SettingsSheet(
     var isHostUpdatesBusy by remember { mutableStateOf(false) }
     var activeSubpage by remember { mutableStateOf(SettingsSubpage.MAIN) }
     val sheetScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val permPrefs = remember { context.getSharedPreferences("antigravity_tips", Context.MODE_PRIVATE) }
+    var permMode by remember {
+        val saved = permPrefs.getString("cached_permission_preset", "strict") ?: "strict"
+        mutableStateOf(com.antigravity.mobile.data.model.PermissionStateResponse.canonicalMode(saved))
+    }
+    var permSyncError by remember { mutableStateOf<String?>(null) }
+
+    fun applyGlobalPermissionMode(key: String) {
+        val prev = permMode
+        permMode = key
+        permSyncError = null
+        permPrefs.edit().putString("cached_permission_preset", key).apply()
+        sheetScope.launch {
+            val res = ApiClient.defaultInstance?.updatePermissionPreset(key)
+            if (res != null && res.isSuccess) {
+                val resolved = res.getOrThrow().effectiveGlobalMode
+                permMode = resolved
+                permPrefs.edit().putString("cached_permission_preset", resolved).apply()
+            } else if (res != null) {
+                permMode = prev
+                permPrefs.edit().putString("cached_permission_preset", prev).apply()
+                permSyncError = res.exceptionOrNull()?.message ?: "权限设置更新失败".loc
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (prefs.isPaired()) {
+            launch {
+                ApiClient.defaultInstance?.fetchPermissionSettings()?.onSuccess {
+                    permMode = it.effectiveGlobalMode
+                    permPrefs.edit().putString("cached_permission_preset", it.effectiveGlobalMode).apply()
+                }
+            }
             launch {
                 ApiClient.defaultInstance?.fetchAlertPreferences()?.onSuccess {
                     alertPrefs = it
@@ -211,7 +245,6 @@ fun SettingsSheet(
         }
     }
     val colors = AntigravityTheme.colors
-    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val connectionManager = remember { ConnectionManager(context) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -293,11 +326,24 @@ fun SettingsSheet(
                                 currentThemeMode = currentThemeMode,
                                 alertPrefs = alertPrefs,
                                 aiAssistStatus = aiAssistStatus,
+                                globalPermMode = permMode,
                                 desktopUpdateStatus = desktopUpdateStatus,
                                 gatewayUpdateStatus = gatewayUpdateStatus,
                                 onThemeModeChange = onThemeModeChange,
                                 onOpenCompactSettings = { openSubpage(SettingsSubpage.COMPACT) },
                                 onOpenQuotaDisplay = { openSubpage(SettingsSubpage.QUOTA_DISPLAY) },
+                                onOpenAgentPermissions = {
+                                    permSyncError = null
+                                    openSubpage(SettingsSubpage.AGENT_PERMISSIONS)
+                                    if (prefs.isPaired()) {
+                                        sheetScope.launch {
+                                            ApiClient.defaultInstance?.fetchPermissionSettings()?.onSuccess {
+                                                permMode = it.effectiveGlobalMode
+                                                permPrefs.edit().putString("cached_permission_preset", it.effectiveGlobalMode).apply()
+                                            }
+                                        }
+                                    }
+                                },
                                 onOpenAIAssist = {
                                     openSubpage(SettingsSubpage.AI_ASSIST)
                                     if (prefs.isPaired()) {
@@ -445,6 +491,12 @@ fun SettingsSheet(
                                                 }
                                             }
                                         }
+                                    )
+                                    SettingsSubpage.AGENT_PERMISSIONS -> AgentPermissionsSubpageContent(
+                                        prefs = prefs,
+                                        globalPermMode = permMode,
+                                        syncError = permSyncError,
+                                        onApplyGlobalMode = { applyGlobalPermissionMode(it) }
                                     )
                                     SettingsSubpage.AI_ASSIST -> AIAssistSubpageContent(
                                         status = aiAssistStatus,
@@ -630,11 +682,13 @@ private fun MainSettingsContent(
     currentThemeMode: String,
     alertPrefs: ApiClient.AlertPreferencesPayload,
     aiAssistStatus: com.antigravity.mobile.data.service.AIAssistStatusPayload,
+    globalPermMode: String,
     desktopUpdateStatus: com.antigravity.mobile.data.model.DesktopUpdateStatus?,
     gatewayUpdateStatus: com.antigravity.mobile.data.model.GatewaySelfUpdateStatus?,
     onThemeModeChange: (String) -> Unit,
     onOpenCompactSettings: () -> Unit,
     onOpenQuotaDisplay: () -> Unit,
+    onOpenAgentPermissions: () -> Unit,
     onOpenAIAssist: () -> Unit,
     onOpenNotificationAlerts: () -> Unit,
     onOpenTipsGuide: () -> Unit,
@@ -1042,49 +1096,12 @@ private fun MainSettingsContent(
             onSaveFavoriteModels = onSaveFavoriteModels
         )
 
-        // MARK: - 4. 扩展与能力（Agent 权限模式 + MCP 工具与技能看板）
-        val permPrefs = remember { localContext.getSharedPreferences("antigravity_tips", android.content.Context.MODE_PRIVATE) }
-        var permMode by remember {
-            val saved = permPrefs.getString("cached_permission_preset", "strict") ?: "strict"
-            mutableStateOf(
-                when (saved.lowercase()) {
-                    "sandbox" -> "default"
-                    "strict", "default", "auto", "turbo" -> saved.lowercase()
-                    else -> "strict"
-                }
-            )
-        }
-        var pendingTurboConfirm by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
-            ApiClient.defaultInstance?.fetchPermissionSettings()?.onSuccess {
-                permMode = it.effectiveMode
-                permPrefs.edit().putString("cached_permission_preset", it.effectiveMode).apply()
-            }
-        }
-        val currentLang = L10n.currentLang
-        val permissionOptions = remember(colors, currentLang) {
-            listOf(
-                PickerMenuOption("strict", "严格审批".loc, accentColor = colors.accentIndigo),
-                PickerMenuOption("default", "默认沙箱".loc, accentColor = colors.accentBlue),
-                PickerMenuOption("auto", "智能自动 · 沙箱".loc, accentColor = colors.accentOrange),
-                PickerMenuOption("turbo", "全自动 · 无沙箱".loc, accentColor = colors.accentRed)
-            )
-        }
-        fun applyPermissionMode(key: String) {
-            permMode = key
-            permPrefs.edit().putString("cached_permission_preset", key).apply()
-            coroutineScope.launch {
-                ApiClient.defaultInstance?.updatePermissionPreset(key)?.onSuccess {
-                    permMode = it.effectiveMode
-                    permPrefs.edit().putString("cached_permission_preset", it.effectiveMode).apply()
-                }
-            }
-        }
+        // MARK: - 4. 扩展与能力（Agent 权限模式二级入口 + MCP 工具与技能看板）
         val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
         val launchpadHaptic = rememberHaptic()
         SettingsSection(
             title = "扩展与能力".loc,
-            footer = "在此配置默认权限并查看 MCP 工具与技能；进入会话后，长按右上角工具按钮也可以随时改变该会话的权限。".loc
+            footer = "在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。".loc
         ) {
             Column(
                 modifier = Modifier
@@ -1093,51 +1110,32 @@ private fun MainSettingsContent(
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
-                SettingsMenuPickerRow(
-                    label = "Agent 权限模式".loc,
-                    selectedLabel = permissionOptions.firstOrNull { it.id == permMode }?.label ?: "严格审批".loc,
-                    selectedId = permMode,
-                    selectedColor = when (permMode) {
-                        "strict" -> colors.accentIndigo
-                        "default" -> colors.accentBlue
-                        "turbo" -> colors.accentRed
-                        else -> colors.accentOrange
-                    },
-                    options = permissionOptions,
-                    onSelect = { key ->
-                        if (key == "turbo") {
-                            pendingTurboConfirm = true
-                        } else {
-                            applyPermissionMode(key)
-                        }
-                    }
-                )
-                if (pendingTurboConfirm) {
-                    AlertDialog(
-                        onDismissRequest = { pendingTurboConfirm = false },
-                        containerColor = colors.surface,
-                        title = { Text("开启全自动 · 无沙箱？".loc, fontWeight = FontWeight.Bold) },
-                        text = {
-                            Text(
-                                "开启后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。建议仅在可信或隔离环境中使用。".loc,
-                                fontSize = 13.5.sp,
-                                color = colors.textSecondary
-                            )
-                        },
-                        confirmButton = {
-                            Button(
-                                onClick = {
-                                    pendingTurboConfirm = false
-                                    applyPermissionMode("turbo")
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.accentRed)
-                            ) { Text("确认开启".loc) }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { pendingTurboConfirm = false }) {
-                                Text("取消".loc, color = colors.textSecondary)
-                            }
-                        }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenAgentPermissions() }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Agent 权限模式".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = com.antigravity.mobile.data.model.PermissionStateResponse.compactLabel(globalPermMode),
+                        color = if (globalPermMode == "turbo") colors.accentOrange else colors.textSecondary,
+                        fontSize = 13.5.sp,
+                        maxLines = 1,
+                        modifier = Modifier.padding(end = 6.dp)
+                    )
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
                 HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
@@ -1470,6 +1468,7 @@ private fun MainSettingsContent(
         }
 
         // MARK: - 5. 外观与主题
+        val currentLang = L10n.currentLang
         val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
         val currentFontScale by prefs.fontSizeScaleFlow.collectAsState()
         val knowledgeMode by prefs.knowledgeModeFlow.collectAsState()
@@ -3363,5 +3362,211 @@ private fun AIAssistSubpageContent(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun AgentPermissionsSubpageContent(
+    prefs: PreferencesManager,
+    globalPermMode: String,
+    syncError: String?,
+    onApplyGlobalMode: (String) -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    val showInputBarChip by prefs.showInputBarPermissionChipFlow.collectAsState()
+    var pendingTurboConfirm by remember { mutableStateOf(false) }
+
+    fun t4Perm(zh: String, zhHant: String, en: String, ja: String): String = when (L10n.currentLang) {
+        L10n.AppLang.EN -> en
+        L10n.AppLang.JA -> ja
+        L10n.AppLang.ZH_HANT -> zhHant
+        L10n.AppLang.ZH -> zh
+    }
+
+    data class PermOpt(
+        val id: String,
+        val title: String,
+        val subtitle: String,
+        val icon: ImageVector,
+        val tint: Color
+    )
+
+    val options = listOf(
+        PermOpt(
+            id = "strict",
+            title = "严格审批".loc,
+            subtitle = t4Perm("命令与文件修改前均需确认", "執行指令與修改檔案前均須確認", "Ask before running commands or editing files", "コマンド実行やファイル編集の前に確認する"),
+            icon = Icons.Default.Lock,
+            tint = colors.textSecondary
+        ),
+        PermOpt(
+            id = "default",
+            title = "默认沙箱".loc,
+            subtitle = t4Perm("安全命令自动执行，其余需确认", "安全指令自動執行，其餘須確認", "Auto-run safe commands; confirm others", "安全なコマンドは自動実行、その他は確認"),
+            icon = Icons.Default.Shield,
+            tint = colors.accentBlue
+        ),
+        PermOpt(
+            id = "auto",
+            title = "智能自动 (沙箱)".loc,
+            subtitle = t4Perm("在终端沙箱保护下自动推进", "在終端機沙盒保護下自動推進", "Proceed automatically inside terminal sandbox", "ターミナルサンドボックス内で自動進行"),
+            icon = Icons.Default.AutoAwesome,
+            tint = colors.accentIndigo
+        ),
+        PermOpt(
+            id = "turbo",
+            title = "全自动 (无沙箱)".loc,
+            subtitle = t4Perm("关闭终端沙箱并自动放行命令与跨区写入", "關閉終端機沙盒並自動放行指令與跨區寫入", "Disable sandbox; auto-run commands & external writes", "サンドボックスを無効化し、コマンドと範囲外書込を自動許可"),
+            icon = Icons.Default.Bolt,
+            tint = colors.accentOrange
+        )
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        SettingsSection(
+            title = t4Perm("全局默认权限", "全域預設權限", "Global Default Permission", "グローバル既定権限"),
+            footer = syncError ?: t4Perm(
+                "同步作用于电脑端所有未单独覆盖权限的会话。进入单个对话后，长按右上角工具按钮可按需单独调整该对话权限。",
+                "同步套用於電腦端所有未單獨覆寫權限的對話。進入單一對話後，長按右上角工具按鈕可按需單獨調整該對話權限。",
+                "Applies to all desktop conversations without a per-chat override. Long-press the top-right tools button inside any chat to adjust that conversation individually.",
+                "個別設定がないデスクトップ上の全会話に適用されます。会話内で右上のツールボタンを長押しすると、その会話だけの権限を個別に変更できます。"
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                options.forEachIndexed { idx, opt ->
+                    if (idx > 0) {
+                        HorizontalDivider(
+                            color = colors.separator.copy(alpha = 0.35f),
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 48.dp)
+                        )
+                    }
+                    val selected = globalPermMode == opt.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (!selected) {
+                                    haptic.light()
+                                    if (opt.id == "turbo") {
+                                        pendingTurboConfirm = true
+                                    } else {
+                                        onApplyGlobalMode(opt.id)
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = opt.icon,
+                            contentDescription = null,
+                            tint = opt.tint,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = opt.title,
+                                color = if (selected && opt.id == "turbo") colors.accentOrange else colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                            Text(
+                                text = opt.subtitle,
+                                color = colors.textMuted,
+                                fontSize = 12.sp
+                            )
+                        }
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = if (opt.id == "turbo") colors.accentOrange else colors.accentIndigo,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        SettingsSection(
+            title = t4Perm("会话内快捷入口", "對話內快捷入口", "In-Chat Quick Control", "チャット内クイック切替"),
+            footer = t4Perm(
+                "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，点击可随时切换单会话审批模式；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。",
+                "開啟後在聊天底邊欄模型膠囊旁顯示目前對話權限膠囊，點擊可隨時切換單對話審核模式；關閉時保持底邊欄簡潔，仍可長按右上角工具按鈕修改目前對話權限。",
+                "Shows a per-conversation permission chip next to the model selector in the input bar. Keep it off for a cleaner bar—you can always long-press the top-right tools button.",
+                "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。オフでも右上のツールボタン長押しでいつでも変更できます。"
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                CompactSubpageToggleRow(
+                    title = t4Perm("输入栏显示单会话权限胶囊", "輸入欄顯示單對話權限膠囊", "Show Per-Chat Permission Chip", "入力欄に会話別権限チップを表示"),
+                    subtitle = t4Perm(
+                        "在底边栏模型胶囊旁快捷切换当前会话权限",
+                        "在底邊欄模型膠囊旁快捷切換目前對話權限",
+                        "Quick-switch per-chat permission next to the model chip",
+                        "モデルチップ横で会話ごとの権限を素早く切替"
+                    ),
+                    checked = showInputBarChip,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.showInputBarPermissionChip = it
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    if (pendingTurboConfirm) {
+        AlertDialog(
+            onDismissRequest = { pendingTurboConfirm = false },
+            containerColor = colors.surface,
+            title = { Text("开启全自动 · 无沙箱？".loc, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "开启后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。建议仅在可信或隔离环境中使用。".loc,
+                    fontSize = 13.5.sp,
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingTurboConfirm = false
+                        onApplyGlobalMode("turbo")
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentRed)
+                ) { Text("确认开启".loc) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTurboConfirm = false }) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
+            }
+        )
     }
 }

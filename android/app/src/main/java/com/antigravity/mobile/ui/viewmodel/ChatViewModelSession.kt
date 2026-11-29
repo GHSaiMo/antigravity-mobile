@@ -321,6 +321,8 @@ internal fun ChatViewModel.prepareSession(
                 _uiState.value.selectedImages
             }
             if (coldSession != null && _uiState.value.messages.isEmpty()) {
+                val prevPerm = _uiState.value.permissionState
+                val prevDraftPerm = _uiState.value.localDraftPermissionMode
                 _uiState.value = buildStateFromCachedSession(
                     cascadeId = cascadeId,
                     cached = coldSession,
@@ -329,6 +331,9 @@ internal fun ChatViewModel.prepareSession(
                     resolvedWs = resolvedWs,
                     isDraft = isDraft,
                     attachments = resolvedAttachments
+                ).copy(
+                    permissionState = prevPerm,
+                    localDraftPermissionMode = if (isDraft) prevDraftPerm else null
                 )
             } else if (resolvedAttachments !== _uiState.value.selectedImages) {
                 _uiState.value = _uiState.value.copy(selectedImages = resolvedAttachments)

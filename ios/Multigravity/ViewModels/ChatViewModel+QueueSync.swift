@@ -753,14 +753,15 @@ extension ChatViewModel {
                 )
 
                 if let draftPerm = capturedDraftPermMode, !draftPerm.isEmpty {
-                    if let updatedPerm = try? await apiClient.updateCascadePermissionPreset(
+                    // Fail-closed: if applying a pre-selected per-conversation permission mode fails,
+                    // abort sending the first message so it cannot silently execute under the wrong global mode.
+                    let updatedPerm = try await apiClient.updateCascadePermissionPreset(
                         cascadeId: newCascadeId,
                         mode: draftPerm,
                         baseURL: url
-                    ) {
-                        self.permissionState = updatedPerm
-                        self.localDraftPermissionMode = nil
-                    }
+                    )
+                    self.permissionState = updatedPerm
+                    self.localDraftPermissionMode = nil
                 }
                 
                 var draftKeysToPurge = Set<String>()

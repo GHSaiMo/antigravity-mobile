@@ -11,8 +11,13 @@ extension ChatViewModel {
     // MARK: - Phase 3: Permissions
 
     @MainActor
+    private var isPermissionDraftSession: Bool {
+        isDraftConversation || cascadeId.isEmpty || cascadeId.hasPrefix("local_draft_") || cascadeId.hasPrefix("draft_")
+    }
+
+    @MainActor
     public var effectiveConversationPermissionMode: String {
-        if let draftMode = localDraftPermissionMode, !draftMode.isEmpty {
+        if isPermissionDraftSession, let draftMode = localDraftPermissionMode, !draftMode.isEmpty {
             return PermissionStateResponse.canonicalMode(from: draftMode)
         }
         return permissionState.effectiveMode
@@ -20,7 +25,7 @@ extension ChatViewModel {
 
     @MainActor
     public var isConversationPermissionOverridden: Bool {
-        if let draftMode = localDraftPermissionMode, !draftMode.isEmpty {
+        if isPermissionDraftSession, let draftMode = localDraftPermissionMode, !draftMode.isEmpty {
             return true
         }
         return permissionState.hasConversationOverride
@@ -39,8 +44,11 @@ extension ChatViewModel {
     @MainActor
     public func refreshPermissionSettings() async {
         guard let url = settings.gatewayURL else { return }
-        let queryCid = (isDraftConversation || cascadeId.isEmpty) ? nil : cascadeId
+        permissionRequestGen += 1
+        let gen = permissionRequestGen
+        let queryCid = isPermissionDraftSession ? nil : cascadeId
         if let state = try? await apiClient.fetchPermissionSettings(cascadeId: queryCid, baseURL: url) {
+            guard gen == permissionRequestGen else { return }
             permissionState = state
             settings.cachedPermissionPreset = state.effectiveGlobalMode
         }
@@ -52,8 +60,7 @@ extension ChatViewModel {
         let norm = mode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
 
-        let isDraft = isDraftConversation || cascadeId.isEmpty || cascadeId.hasPrefix("local_draft_") || cascadeId.hasPrefix("draft_")
-        if isDraft {
+        if isPermissionDraftSession {
             if norm == "inherit" || norm == "global" || norm.isEmpty {
                 localDraftPermissionMode = nil
             } else {
@@ -63,14 +70,18 @@ extension ChatViewModel {
         }
 
         guard let url = settings.gatewayURL else { return }
+        permissionRequestGen += 1
+        let gen = permissionRequestGen
         do {
             let state = try await apiClient.updateCascadePermissionPreset(
                 cascadeId: cascadeId,
                 mode: norm,
                 baseURL: url
             )
+            guard gen == permissionRequestGen else { return }
             localDraftPermissionMode = nil
             permissionState = state
+            settings.cachedPermissionPreset = state.effectiveGlobalMode
         } catch {
             errorMessage = String(localized: "单对话审核模式切换失败: \(error.localizedDescription)")
         }

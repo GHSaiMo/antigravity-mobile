@@ -8744,6 +8744,8 @@ body.font-comfortable pre, body.font-comfortable code {
 
 /* ==================== Phase 3 Native Pack Styles ==================== */
 .p3-tools-nav-btn { position: relative; }
+.p3-tools-nav-btn.is-perm-turbo { color: #f59e0b; }
+.p3-tools-nav-btn.is-perm-override { color: #6366f1; }
 .p3-amber-dot {
   position: absolute;
   top: 6px;
@@ -8770,6 +8772,11 @@ body.font-comfortable pre, body.font-comfortable code {
   color: var(--ios-secondary-label);
   padding: 6px 10px 4px;
 }
+.p3-pop-divider {
+  height: 1px;
+  background: var(--ios-separator-subtle);
+  margin: 4px 8px;
+}
 .p3-pop-item {
   width: 100%;
   text-align: left;
@@ -8785,6 +8792,94 @@ body.font-comfortable pre, body.font-comfortable code {
 }
 .p3-pop-label { font-size: 13px; font-weight: 600; }
 .p3-pop-sub { font-size: 11px; color: var(--ios-secondary-label); margin-top: 2px; }
+
+/* Optional Single-Session Permission Chip (default OFF) */
+.chip-perm {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  font-weight: 500;
+  color: var(--ios-secondary-label);
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.chip-perm .perm-chip-icon {
+  display: inline-flex;
+  align-items: center;
+}
+.chip-perm .perm-chip-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+.chip-perm.is-overridden.perm-mode-strict,
+.chip-perm.is-overridden.perm-mode-auto {
+  border-color: rgba(99, 102, 241, 0.45);
+  background: rgba(99, 102, 241, 0.12);
+  color: #6366f1;
+}
+.chip-perm.is-overridden.perm-mode-default {
+  border-color: rgba(20, 184, 166, 0.45);
+  background: rgba(20, 184, 166, 0.12);
+  color: #14b8a6;
+}
+.chip-perm.is-overridden.perm-mode-turbo,
+.chip-perm.perm-mode-turbo {
+  border-color: rgba(245, 158, 11, 0.48);
+  background: rgba(245, 158, 11, 0.13);
+  color: #f59e0b;
+}
+
+/* Settings Permissions Subpage Rows */
+.perm-option-row {
+  padding-top: 11px;
+  padding-bottom: 11px;
+  text-align: left;
+}
+.perm-option-leading {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+.perm-option-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.perm-tint-strict {
+  background: rgba(100, 116, 139, 0.14);
+  color: var(--ios-secondary-label);
+}
+.perm-tint-default {
+  background: rgba(20, 184, 166, 0.14);
+  color: #14b8a6;
+}
+.perm-tint-auto {
+  background: rgba(99, 102, 241, 0.14);
+  color: #6366f1;
+}
+.perm-tint-turbo {
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+}
+.perm-option-check {
+  color: var(--ios-blue);
+  font-weight: 700;
+  font-size: 15px;
+  opacity: 0;
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+.perm-option-row.active .perm-option-check {
+  opacity: 1;
+}
 
 .p3-tools-card { max-height: 86vh; }
 .p3-tab-bar {

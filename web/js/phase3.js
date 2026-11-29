@@ -4,8 +4,30 @@
 // Worktree/Clone, Suggested Responses, Fork, Narration playback, <agent-embed>/sidecar:// bridge, Git branch/discard.
 
 (function () {
+  const PERM_CHIP_STORAGE_KEY = "agy_show_input_bar_perm_chip";
+  const PERM_WRENCH_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>`;
+  const PERM_BOLT_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>`;
+  const PERM_CHIP_ICONS = {
+    strict: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>`,
+    default: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>`,
+    auto: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path></svg>`,
+    turbo: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>`,
+  };
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+
   const Phase3 = {
-    permissionState: { preset: "strict", label: "严格审批", isUnlocked: false },
+    permissionState: { mode: "strict", preset: "strict", label: "严格审批", isUnlocked: false },
+    globalPermissionState: { mode: "strict", preset: "strict", label: "严格审批", isUnlocked: false },
+    conversationPermissionState: null,
+    localDraftPermissionMode: null,
+    showInputBarPermissionChip: (() => {
+      try {
+        return localStorage.getItem(PERM_CHIP_STORAGE_KEY) === "1";
+      } catch (_) {
+        return false;
+      }
+    })(),
+    permissionRequestGen: 0,
     contextItems: [], // Selected @ mentions for active draft
     mentionItems: [],
     mentionOpen: false,
@@ -41,45 +63,28 @@
       this.bindDictationLongPress();
       this.bindAgentEmbedBridge();
       this.bindSidecarLinks();
-      this.fetchPermissions();
-    },
-
-    // --- 1. Permissions + Amber Dot Badge ---
-    async fetchPermissions() {
-      try {
-        const res = await fetch("/gateway/permissions");
-        if (!res.ok) return;
-        const st = await res.json();
-        this.applyPermissionState(st);
-      } catch (_) {}
-    },
-
-    async setPermissionPreset(modeOrPreset) {
-      const normalized = String(modeOrPreset || "strict").trim().toLowerCase();
-      if (normalized === "turbo") {
-        const msg = typeof t === "function"
-          ? t("开启「全自动 · 无沙箱」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？")
-          : "开启「全自动 · 无沙箱」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？";
-        if (!confirm(msg)) {
-          this.applyPermissionState(this.permissionState);
-          return;
+      this.renderPermissionUI();
+      this.fetchGlobalPermissions();
+      if (typeof activeCascadeId === "string" && activeCascadeId) {
+        this.fetchConversationPermissions(activeCascadeId);
+      }
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState !== "visible") return;
+        if (typeof activeCascadeId === "string" && activeCascadeId) {
+          this.fetchConversationPermissions(activeCascadeId);
+        } else {
+          this.fetchGlobalPermissions();
         }
-      }
-      const legacyPreset = normalized === "strict" ? "strict" : (normalized === "default" || normalized === "sandbox" ? "sandbox" : "auto");
-      try {
-        const res = await fetch("/gateway/permissions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: normalized, preset: legacyPreset }),
-        });
-        const st = await res.json();
-        if (!res.ok || st.ok === false) throw new Error(st.error || "切换失败");
-        this.applyPermissionState(st);
-        const runningSuffix = typeof isCascadeRunning === "function" && activeCascadeId && isCascadeRunning(activeCascadeId) ? "（下轮生效）" : "";
-        showToast?.(`权限档位已切换为「${st.label}」${runningSuffix}`);
-      } catch (err) {
-        showToast?.("切换权限失败: " + err.message, 2800);
-      }
+      });
+    },
+
+    // --- 1. Permissions (Global Default + Per-Conversation Desktop Sync) ---
+    canonicalPermissionMode(raw) {
+      const m = String(raw || "").trim().toLowerCase();
+      if (m === "strict" || m === "default" || m === "auto" || m === "turbo") return m;
+      if (m === "sandbox") return "default";
+      if (m === "smart_auto") return "auto";
+      return "strict";
     },
 
     effectivePermissionMode(st) {
@@ -87,30 +92,413 @@
       if (m === "strict" || m === "default" || m === "auto" || m === "turbo") return m;
       const p = String(st?.preset || "strict").trim().toLowerCase();
       if (p === "sandbox") return "default";
+      if (p === "smart_auto") return "auto";
       if (p === "auto") return "turbo";
       return "strict";
     },
 
+    permissionModeLabel(mode) {
+      switch (this.canonicalPermissionMode(mode)) {
+        case "default": return tr("默认沙箱");
+        case "auto": return tr("智能自动 · 沙箱");
+        case "turbo": return tr("全自动 · 无沙箱");
+        default: return tr("严格审批");
+      }
+    },
+
+    permissionCompactLabel(mode) {
+      switch (this.canonicalPermissionMode(mode)) {
+        case "default": return tr("默认沙箱");
+        case "auto": return tr("智能自动");
+        case "turbo": return tr("全自动");
+        default: return tr("严格审批");
+      }
+    },
+
+    isDraftConversation() {
+      return (!activeCascadeId || String(activeCascadeId).trim() === "") && Boolean(typeof activeDraftSession !== "undefined" && activeDraftSession);
+    },
+
+    currentGlobalMode() {
+      const cid = typeof activeCascadeId === "string" ? activeCascadeId : "";
+      if (cid && this.conversationPermissionState && this.conversationPermissionState.cascadeId === cid && this.conversationPermissionState.globalMode) {
+        return this.canonicalPermissionMode(this.conversationPermissionState.globalMode);
+      }
+      return this.effectivePermissionMode(this.globalPermissionState);
+    },
+
+    currentEffectiveMode() {
+      if (this.isDraftConversation() && this.localDraftPermissionMode) {
+        return this.canonicalPermissionMode(this.localDraftPermissionMode);
+      }
+      const cid = typeof activeCascadeId === "string" ? activeCascadeId : "";
+      if (cid && this.conversationPermissionState && this.conversationPermissionState.cascadeId === cid) {
+        return this.effectivePermissionMode(this.conversationPermissionState);
+      }
+      return this.currentGlobalMode();
+    },
+
+    isCurrentConversationOverridden() {
+      if (this.isDraftConversation()) {
+        return Boolean(this.localDraftPermissionMode);
+      }
+      const cid = typeof activeCascadeId === "string" ? activeCascadeId : "";
+      if (cid && this.conversationPermissionState && this.conversationPermissionState.cascadeId === cid) {
+        return Boolean(this.conversationPermissionState.isCascadeOverride);
+      }
+      return false;
+    },
+
+    async fetchPermissions() {
+      if (typeof activeCascadeId === "string" && activeCascadeId) {
+        return this.fetchConversationPermissions(activeCascadeId);
+      }
+      return this.fetchGlobalPermissions();
+    },
+
+    async fetchGlobalPermissions() {
+      try {
+        const res = await fetch("/gateway/permissions");
+        if (!res.ok) return;
+        const st = await res.json();
+        this.globalPermissionState = st;
+        this.permissionState = st;
+        this.renderPermissionUI();
+      } catch (_) {}
+    },
+
+    async fetchConversationPermissions(cascadeId) {
+      const cid = String(cascadeId || "").trim();
+      const gen = ++this.permissionRequestGen;
+      if (!cid) {
+        await this.fetchGlobalPermissions();
+        return;
+      }
+      try {
+        let res = await fetch(`/gateway/cascade/permissions?cascadeId=${encodeURIComponent(cid)}`);
+        if (res.status === 404) {
+          res = await fetch("/gateway/permissions");
+        }
+        if (!res.ok) return;
+        const st = await res.json();
+        if (gen !== this.permissionRequestGen) return;
+        if (typeof activeCascadeId === "string" && activeCascadeId !== cid) return;
+        const normalizedSt = Object.assign({}, st, { cascadeId: st.cascadeId || cid });
+        this.conversationPermissionState = normalizedSt;
+        this.permissionState = normalizedSt;
+        if (st.globalMode || !st.isCascadeOverride) {
+          const gMode = st.globalMode ? this.canonicalPermissionMode(st.globalMode) : this.effectivePermissionMode(st);
+          this.globalPermissionState = {
+            mode: gMode,
+            preset: gMode === "strict" ? "strict" : (gMode === "default" ? "sandbox" : (gMode === "auto" ? "smart_auto" : "auto")),
+            label: st.globalLabel || this.permissionModeLabel(gMode),
+            isUnlocked: gMode !== "strict",
+          };
+        }
+        this.renderPermissionUI();
+      } catch (_) {}
+    },
+
+    onConversationChanged(cascadeId, isDraft = false) {
+      const cid = String(cascadeId || "").trim();
+      document.getElementById("phase3-perm-menu")?.classList.add("hidden");
+      this.localDraftPermissionMode = null;
+      if (!cid) {
+        this.conversationPermissionState = null;
+        this.renderPermissionUI();
+        if (isDraft) {
+          this.fetchGlobalPermissions();
+        }
+        return;
+      }
+      if (this.conversationPermissionState && this.conversationPermissionState.cascadeId !== cid) {
+        this.conversationPermissionState = null;
+      }
+      this.renderPermissionUI();
+      this.fetchConversationPermissions(cid);
+    },
+
+    async setPermissionPreset(modeOrPreset) {
+      return this.setGlobalPermissionPreset(modeOrPreset);
+    },
+
+    async setGlobalPermissionPreset(modeOrPreset) {
+      const normalized = this.canonicalPermissionMode(modeOrPreset);
+      if (normalized === "turbo") {
+        const msg = tr("开启「全自动 · 无沙箱」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？");
+        if (!confirm(msg)) {
+          this.renderPermissionUI();
+          return;
+        }
+      }
+      const legacyPreset = normalized === "strict"
+        ? "strict"
+        : (normalized === "default" ? "sandbox" : (normalized === "auto" ? "smart_auto" : "auto"));
+      try {
+        const res = await fetch("/gateway/permissions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: normalized, preset: legacyPreset }),
+        });
+        const st = await res.json();
+        if (!res.ok || st.ok === false) throw new Error(st.error || tr("切换失败"));
+        this.globalPermissionState = st;
+        this.permissionState = st;
+        if (typeof activeCascadeId === "string" && activeCascadeId) {
+          if (this.conversationPermissionState && this.conversationPermissionState.cascadeId === activeCascadeId) {
+            this.conversationPermissionState.globalMode = this.effectivePermissionMode(st);
+            this.conversationPermissionState.globalLabel = st.label || this.permissionModeLabel(normalized);
+            if (!this.conversationPermissionState.isCascadeOverride) {
+              this.conversationPermissionState.mode = this.effectivePermissionMode(st);
+              this.conversationPermissionState.label = st.label || this.permissionModeLabel(normalized);
+              this.conversationPermissionState.isUnlocked = Boolean(st.isUnlocked);
+            }
+          }
+        }
+        this.renderPermissionUI();
+        const label = this.permissionModeLabel(normalized);
+        showToast?.(tr("全局默认权限已切换为「%s」").replace("%s", label));
+      } catch (err) {
+        showToast?.(tr("切换权限失败: ") + err.message, 2800);
+      }
+    },
+
+    async setConversationPermissionMode(modeOrEmpty) {
+      const raw = String(modeOrEmpty || "").trim().toLowerCase();
+      const normalized = raw ? this.canonicalPermissionMode(raw) : "";
+      if (normalized === "turbo") {
+        const msg = tr("开启当前会话的「全自动 · 无沙箱」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？");
+        if (!confirm(msg)) return;
+      }
+
+      if (this.isDraftConversation()) {
+        this.localDraftPermissionMode = normalized || null;
+        this.renderPermissionUI();
+        if (normalized) {
+          showToast?.(tr("当前会话权限已切换为「%s」").replace("%s", this.permissionModeLabel(normalized)));
+        } else {
+          showToast?.(tr("当前会话已恢复跟随全局默认"));
+        }
+        return;
+      }
+
+      const cid = typeof activeCascadeId === "string" ? activeCascadeId.trim() : "";
+      if (!cid) {
+        return this.setGlobalPermissionPreset(normalized || "strict");
+      }
+
+      const gen = ++this.permissionRequestGen;
+      try {
+        const res = await fetch("/gateway/cascade/permissions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cascadeId: cid, mode: normalized }),
+        });
+        if (res.status === 404) {
+          throw new Error(tr("当前网关版本不支持单会话权限，请先更新本机 mgy 网关"));
+        }
+        const st = await res.json();
+        if (!res.ok || st.ok === false) throw new Error(st.error || tr("切换失败"));
+        if (gen !== this.permissionRequestGen || activeCascadeId !== cid) return;
+        this.conversationPermissionState = Object.assign({}, st, { cascadeId: st.cascadeId || cid });
+        this.permissionState = this.conversationPermissionState;
+        if (st.globalMode) {
+          const gMode = this.canonicalPermissionMode(st.globalMode);
+          this.globalPermissionState = {
+            mode: gMode,
+            preset: gMode === "strict" ? "strict" : (gMode === "default" ? "sandbox" : (gMode === "auto" ? "smart_auto" : "auto")),
+            label: st.globalLabel || this.permissionModeLabel(gMode),
+            isUnlocked: gMode !== "strict",
+          };
+        }
+        this.renderPermissionUI();
+        const isRunning = typeof isCascadeRunning === "function" && isCascadeRunning(cid);
+        if (!normalized) {
+          showToast?.(tr("当前会话已恢复跟随全局默认") + (isRunning ? tr("（下轮生效）") : ""));
+        } else {
+          const label = this.permissionModeLabel(normalized);
+          showToast?.(tr("当前会话权限已切换为「%s」").replace("%s", label) + (isRunning ? tr("（下轮生效）") : ""));
+        }
+      } catch (err) {
+        showToast?.(tr("切换权限失败: ") + err.message, 2800);
+      }
+    },
+
+    async applyDraftPermissionToCascade(cascadeId, mode) {
+      const cid = String(cascadeId || "").trim();
+      const normalized = this.canonicalPermissionMode(mode);
+      if (!cid || !mode) return;
+      const res = await fetch("/gateway/cascade/permissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cascadeId: cid, mode: normalized }),
+      });
+      if (res.status === 404) {
+        throw new Error(tr("当前网关版本不支持单会话权限，请先更新本机 mgy 网关"));
+      }
+      const st = await res.json();
+      if (!res.ok || st.ok === false) {
+        throw new Error(st.error || tr("应用会话权限失败"));
+      }
+      this.conversationPermissionState = Object.assign({}, st, { cascadeId: st.cascadeId || cid });
+      this.permissionState = this.conversationPermissionState;
+    },
+
     applyPermissionState(st) {
       if (!st) return;
+      this.globalPermissionState = st;
       this.permissionState = st;
-      const mode = this.effectivePermissionMode(st);
-      const dot = document.getElementById("btn-tools-perm-dot");
-      if (dot) dot.classList.toggle("hidden", !st.isUnlocked && mode === "strict");
+      this.renderPermissionUI();
+    },
+
+    renderPermissionUI() {
+      const globalMode = this.currentGlobalMode();
+      const effectiveMode = this.currentEffectiveMode();
+      const isOverridden = this.isCurrentConversationOverridden();
+
+      // 1. Settings main page summary
+      const summaryEl = document.getElementById("settings-permission-summary");
+      if (summaryEl) {
+        summaryEl.textContent = this.permissionModeLabel(globalMode);
+      }
+
+      // 2. Settings subpage radio rows + chip toggle
+      document.querySelectorAll("#settings-perm-options-list .perm-option-row").forEach((row) => {
+        const active = row.getAttribute("data-global-perm") === globalMode;
+        row.classList.toggle("active", active);
+        row.setAttribute("aria-checked", active ? "true" : "false");
+      });
+      const chipToggle = document.getElementById("settings-show-input-perm-chip");
+      if (chipToggle) {
+        chipToggle.checked = Boolean(this.showInputBarPermissionChip);
+      }
+
+      // 3. Chat top-right tools button
       const toolsBtn = document.getElementById("btn-chat-tools");
       if (toolsBtn) {
-        const rawTitle = `工具与任务 (${st.label || "严格审批"}，长按/右键快切权限)`;
-        toolsBtn.title = typeof t === "function" ? t(rawTitle) : rawTitle;
+        const isTurbo = effectiveMode === "turbo";
+        toolsBtn.classList.toggle("is-perm-turbo", isTurbo);
+        toolsBtn.classList.toggle("is-perm-override", isOverridden && !isTurbo);
+        const wantIcon = isTurbo ? "bolt" : "wrench";
+        if (toolsBtn.dataset.permIcon !== wantIcon) {
+          toolsBtn.dataset.permIcon = wantIcon;
+          toolsBtn.innerHTML = isTurbo ? PERM_BOLT_SVG : PERM_WRENCH_SVG;
+        }
+        const rawTitle = `工具与任务 (${this.permissionModeLabel(effectiveMode)}，长按/右键快切权限)`;
+        toolsBtn.title = tr(rawTitle);
       }
-      const sel = document.getElementById("settings-permission-preset");
-      if (sel) sel.value = mode;
+
+      // 4. Optional input-bar single-session permission chip (default OFF)
+      const chip = document.getElementById("btn-perm-chip");
+      if (chip) {
+        chip.classList.toggle("hidden", !this.showInputBarPermissionChip);
+        chip.classList.toggle("is-overridden", isOverridden);
+        chip.classList.remove("perm-mode-strict", "perm-mode-default", "perm-mode-auto", "perm-mode-turbo");
+        chip.classList.add(`perm-mode-${effectiveMode}`);
+        const iconEl = document.getElementById("perm-chip-icon");
+        if (iconEl) iconEl.innerHTML = PERM_CHIP_ICONS[effectiveMode] || PERM_CHIP_ICONS.strict;
+        const textEl = document.getElementById("perm-chip-text");
+        if (textEl) textEl.textContent = this.permissionCompactLabel(effectiveMode);
+        const dotEl = document.getElementById("perm-chip-dot");
+        if (dotEl) dotEl.classList.toggle("hidden", !isOverridden);
+      }
+    },
+
+    openPermMenu(anchorRect, preferredPlacement = "below") {
+      window.MgyDiscoveryTips?.markChatToolsPermissionSeen?.();
+      const menu = document.getElementById("phase3-perm-menu");
+      if (!menu) return;
+      const cur = this.currentEffectiveMode();
+      const globalMode = this.currentGlobalMode();
+      const isOverridden = this.isCurrentConversationOverridden();
+      const globalCompact = this.permissionCompactLabel(globalMode);
+
+      const presets = [
+        { id: "strict", title: tr("严格审批"), sub: tr("命令/非工作区文件每次确认") },
+        { id: "default", title: tr("默认沙箱"), sub: tr("沙箱内基础安全操作自动放行") },
+        { id: "auto", title: tr("智能自动 · 沙箱"), sub: tr("Antigravity 2.35 沙箱内智能放行") },
+        { id: "turbo", title: tr("全自动 · 无沙箱"), sub: tr("允许自动执行与跨区文件写入") },
+      ];
+      const isTurnRunning = typeof isCascadeRunning === "function" && activeCascadeId && isCascadeRunning(activeCascadeId);
+      const runningHint = isTurnRunning ? `<div style="font-size:11px;color:#f59e0b;margin-top:2px;font-weight:500;">${escapeHtml(tr("运行中 · 切换下轮生效"))}</div>` : "";
+      const followTitle = tr("跟随全局默认") + ` (${globalCompact})`;
+      const followSub = tr("同步桌面端全局默认权限");
+
+      menu.innerHTML = `
+        <div class="p3-pop-title">${escapeHtml(tr("当前对话审核模式"))}${runningHint}</div>
+        <button type="button" class="p3-pop-item ${!isOverridden ? "active" : ""}" data-conv-perm="">
+          <div>
+            <div class="p3-pop-label">${escapeHtml(followTitle)}${!isOverridden ? " ✓" : ""}</div>
+            <div class="p3-pop-sub">${escapeHtml(followSub)}</div>
+          </div>
+        </button>
+        <div class="p3-pop-divider"></div>
+      ` + presets.map((p) => {
+        const selected = isOverridden && cur === p.id;
+        return `
+          <button type="button" class="p3-pop-item ${selected ? "active" : ""}" data-conv-perm="${p.id}">
+            <div>
+              <div class="p3-pop-label">${escapeHtml(p.title)}${selected ? " ✓" : ""}</div>
+              <div class="p3-pop-sub">${escapeHtml(p.sub)}</div>
+            </div>
+          </button>`;
+      }).join("");
+
+      menu.classList.remove("hidden");
+      if (preferredPlacement === "above" && anchorRect) {
+        menu.style.top = "auto";
+        menu.style.right = "auto";
+        const bottom = Math.max(12, window.innerHeight - anchorRect.top + 8);
+        const left = Math.min(Math.max(12, anchorRect.left), Math.max(12, window.innerWidth - 260));
+        menu.style.bottom = `${bottom}px`;
+        menu.style.left = `${left}px`;
+      } else {
+        menu.style.bottom = "auto";
+        menu.style.left = "auto";
+        const top = Math.min((anchorRect?.bottom || 56) + 8, Math.max(56, window.innerHeight - 310));
+        menu.style.top = `${top}px`;
+        menu.style.right = "12px";
+      }
+
+      menu.querySelectorAll("[data-conv-perm]").forEach((el) => {
+        el.onclick = () => {
+          menu.classList.add("hidden");
+          this.setConversationPermissionMode(el.getAttribute("data-conv-perm") || "");
+        };
+      });
     },
 
     bindPermissionsSettings() {
-      const sel = document.getElementById("settings-permission-preset");
-      if (sel) {
-        sel.addEventListener("change", (e) => {
-          this.setPermissionPreset(e.target.value);
+      document.querySelectorAll("#settings-perm-options-list .perm-option-row").forEach((row) => {
+        row.addEventListener("click", () => {
+          const mode = row.getAttribute("data-global-perm");
+          if (mode) this.setGlobalPermissionPreset(mode);
+        });
+      });
+
+      const chipToggle = document.getElementById("settings-show-input-perm-chip");
+      if (chipToggle) {
+        chipToggle.checked = Boolean(this.showInputBarPermissionChip);
+        chipToggle.addEventListener("change", () => {
+          this.showInputBarPermissionChip = Boolean(chipToggle.checked);
+          try {
+            localStorage.setItem(PERM_CHIP_STORAGE_KEY, this.showInputBarPermissionChip ? "1" : "0");
+          } catch (_) {}
+          this.renderPermissionUI();
+        });
+      }
+
+      const permChip = document.getElementById("btn-perm-chip");
+      if (permChip) {
+        permChip.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const menu = document.getElementById("phase3-perm-menu");
+          if (menu && !menu.classList.contains("hidden") && menu.dataset.anchor === "chip") {
+            menu.classList.add("hidden");
+            return;
+          }
+          if (menu) menu.dataset.anchor = "chip";
+          this.openPermMenu(permChip.getBoundingClientRect(), "above");
         });
       }
     },
@@ -121,36 +509,10 @@
       let lpTimer = 0;
       let longPressed = false;
 
-      const openPermMenu = (anchorRect) => {
-        window.MgyDiscoveryTips?.markChatToolsPermissionSeen?.();
+      const openFromTools = (anchorRect) => {
         const menu = document.getElementById("phase3-perm-menu");
-        if (!menu) return;
-        const cur = this.effectivePermissionMode(this.permissionState);
-        const presets = [
-          { id: "strict", title: "严格审批", sub: "命令/非工作区文件每次确认" },
-          { id: "default", title: "默认沙箱", sub: "沙箱内基础安全操作自动放行" },
-          { id: "auto", title: "智能自动 · 沙箱", sub: "Antigravity 2.35 沙箱内智能放行" },
-          { id: "turbo", title: "全自动 · 无沙箱", sub: "允许自动执行与跨区文件写入" },
-        ];
-        const isTurnRunning = typeof isCascadeRunning === "function" && activeCascadeId && isCascadeRunning(activeCascadeId);
-        const runningHint = isTurnRunning ? `<div style="font-size:11px;color:#f59e0b;margin-top:2px;font-weight:500;">运行中 · 切换下轮生效</div>` : "";
-        menu.innerHTML = `<div class="p3-pop-title">Agent 执行权限预设${runningHint}</div>` + presets.map((p) => `
-          <button type="button" class="p3-pop-item ${cur === p.id ? "active" : ""}" data-preset="${p.id}">
-            <div>
-              <div class="p3-pop-label">${p.title}${cur === p.id ? " ✓" : ""}</div>
-              <div class="p3-pop-sub">${p.sub}</div>
-            </div>
-          </button>`).join("");
-        menu.classList.remove("hidden");
-        const top = Math.min((anchorRect?.bottom || 56) + 8, window.innerHeight - 210);
-        menu.style.top = `${top}px`;
-        menu.style.right = "12px";
-        menu.querySelectorAll("[data-preset]").forEach((el) => {
-          el.onclick = () => {
-            menu.classList.add("hidden");
-            this.setPermissionPreset(el.getAttribute("data-preset"));
-          };
-        });
+        if (menu) menu.dataset.anchor = "tools";
+        this.openPermMenu(anchorRect, "below");
       };
 
       btn.addEventListener("touchstart", () => {
@@ -158,14 +520,14 @@
         lpTimer = setTimeout(() => {
           longPressed = true;
           triggerHaptic?.("medium");
-          openPermMenu(btn.getBoundingClientRect());
+          openFromTools(btn.getBoundingClientRect());
         }, 420);
       }, { passive: true });
       btn.addEventListener("touchend", () => clearTimeout(lpTimer));
       btn.addEventListener("touchcancel", () => clearTimeout(lpTimer));
       btn.addEventListener("contextmenu", (e) => {
         e.preventDefault();
-        openPermMenu(btn.getBoundingClientRect());
+        openFromTools(btn.getBoundingClientRect());
       });
       btn.addEventListener("click", () => {
         if (longPressed) {
@@ -178,7 +540,13 @@
 
       document.addEventListener("click", (e) => {
         const menu = document.getElementById("phase3-perm-menu");
-        if (menu && !menu.classList.contains("hidden") && !e.target.closest("#phase3-perm-menu") && !e.target.closest("#btn-chat-tools")) {
+        if (
+          menu &&
+          !menu.classList.contains("hidden") &&
+          !e.target.closest("#phase3-perm-menu") &&
+          !e.target.closest("#btn-chat-tools") &&
+          !e.target.closest("#btn-perm-chip")
+        ) {
           menu.classList.add("hidden");
         }
       });

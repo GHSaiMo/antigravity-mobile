@@ -388,6 +388,12 @@
               <span id="model-switch-text" class="model-switch-text">Gemini</span>
             </button>
 
+            <button id="btn-perm-chip" class="chip-pill chip-perm hidden" type="button" title="切换当前会话审核模式">
+              <span id="perm-chip-icon" class="perm-chip-icon" aria-hidden="true"></span>
+              <span id="perm-chip-text" class="perm-chip-text">严格审批</span>
+              <span id="perm-chip-dot" class="perm-chip-dot hidden" aria-hidden="true"></span>
+            </button>
+
             <div id="slash-chip" class="slash-chips hidden" data-feature="slash"></div>
 
             <button id="btn-workflow-templates" class="chip-pill" type="button" title="单击打开 Workflow 模板，长按上滑快捷输入">
@@ -559,15 +565,13 @@
           <!-- 扩展与能力 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;">扩展与能力</div>
           <div class="ios-grouped-section">
-            <div class="ios-cell between">
+            <button id="btn-open-permissions-settings" class="ios-cell-button between settings-nav-row" type="button">
               <span class="cell-label">Agent 权限模式</span>
-              <select id="settings-permission-preset" class="settings-select" aria-label="Agent 权限模式">
-                <option value="strict">严格审批</option>
-                <option value="default">默认沙箱</option>
-                <option value="auto">智能自动 · 沙箱</option>
-                <option value="turbo">全自动 · 无沙箱</option>
-              </select>
-            </div>
+              <span class="settings-nav-trailing">
+                <span id="settings-permission-summary" class="cell-value">严格审批</span>
+                <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </span>
+            </button>
             <button id="btn-settings-open-tools" class="ios-cell-button" type="button" onclick="window.Phase3?.openToolsBoard?.('mcp')">
               <span>MCP 工具与技能看板</span>
             </button>
@@ -582,7 +586,7 @@
               <span class="cell-label">新建对话启动台</span>
               <input type="checkbox" id="settings-new-chat-launchpad" class="ios-switch-input" checked />
             </label>
-            <div class="settings-note">在此配置电脑端全局默认权限并查看 MCP 工具与技能；进入会话后长按右上角工具按钮也可随时切换该全局权限。</div>
+            <div class="settings-note">在此配置默认权限并查看 MCP 工具与技能；进入会话后，长按右上角工具按钮也可以随时改变该会话的权限。</div>
           </div>
 
           <!-- 语音 -->
@@ -864,6 +868,72 @@
               </div>
             </div>
             <div id="settings-ai-engine-footer" class="settings-note" style="margin: 6px 4px 14px;">通过本机 Antigravity 原生接口无状态执行，不产生额外会话，微量共享当前账号 Gemini 额度，开关跨设备同步至网关。</div>
+          </div>
+          <div id="settings-sub-permissions" class="hidden">
+            <div class="quota-section-header" style="margin: 6px 4px 6px;">全局默认权限</div>
+            <div class="ios-grouped-section compact-subpanel" id="settings-perm-options-list">
+              <button type="button" class="ios-cell-button between perm-option-row" data-global-perm="strict">
+                <div class="perm-option-leading">
+                  <span class="perm-option-icon perm-tint-strict" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
+                  </span>
+                  <div class="compact-subtext">
+                    <span class="cell-label">严格审批</span>
+                    <span class="compact-subdesc">命令/非工作区文件每次确认</span>
+                  </div>
+                </div>
+                <span class="perm-option-check" aria-hidden="true">✓</span>
+              </button>
+              <button type="button" class="ios-cell-button between perm-option-row" data-global-perm="default">
+                <div class="perm-option-leading">
+                  <span class="perm-option-icon perm-tint-default" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+                  </span>
+                  <div class="compact-subtext">
+                    <span class="cell-label">默认沙箱</span>
+                    <span class="compact-subdesc">沙箱内基础安全操作自动放行</span>
+                  </div>
+                </div>
+                <span class="perm-option-check" aria-hidden="true">✓</span>
+              </button>
+              <button type="button" class="ios-cell-button between perm-option-row" data-global-perm="auto">
+                <div class="perm-option-leading">
+                  <span class="perm-option-icon perm-tint-auto" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path></svg>
+                  </span>
+                  <div class="compact-subtext">
+                    <span class="cell-label">智能自动 · 沙箱</span>
+                    <span class="compact-subdesc">Antigravity 2.35 沙箱内智能放行</span>
+                  </div>
+                </div>
+                <span class="perm-option-check" aria-hidden="true">✓</span>
+              </button>
+              <button type="button" class="ios-cell-button between perm-option-row" data-global-perm="turbo">
+                <div class="perm-option-leading">
+                  <span class="perm-option-icon perm-tint-turbo" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+                  </span>
+                  <div class="compact-subtext">
+                    <span class="cell-label">全自动 · 无沙箱</span>
+                    <span class="compact-subdesc">允许自动执行与跨区文件写入</span>
+                  </div>
+                </div>
+                <span class="perm-option-check" aria-hidden="true">✓</span>
+              </button>
+            </div>
+            <div class="settings-note" style="margin: 6px 4px 14px;">同步写入桌面端全局默认权限；未单独覆盖的会话将自动跟随此处设定。</div>
+
+            <div class="quota-section-header" style="margin: 6px 4px 6px;">会话内快捷入口</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-show-input-perm-chip" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">输入栏显示单会话权限胶囊</span>
+                  <span class="compact-subdesc">默认关闭；开启后在模型胶囊右侧显示当前会话审核模式，轻点可单独调整</span>
+                </div>
+                <input type="checkbox" id="settings-show-input-perm-chip" class="ios-switch-input" />
+              </label>
+            </div>
+            <div class="settings-note" style="margin: 6px 4px 14px;">关闭状态下输入框保持极简；随时可通过长按会话右上角工具按钮调整当前会话的权限模式，并与桌面端双向同步。</div>
           </div>
           <div id="settings-sub-host-updates" class="hidden"></div>
         </div>

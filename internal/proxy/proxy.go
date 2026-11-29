@@ -950,6 +950,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/gateway/permissions":
 		p.HandlePermissions(w, r)
 		return
+	case r.URL.Path == "/gateway/cascade/permissions":
+		p.HandleCascadePermissions(w, r)
+		return
 	case r.URL.Path == "/gateway/memories":
 		p.HandleMemories(w, r)
 		return

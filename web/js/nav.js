@@ -93,6 +93,7 @@ function renderRoute() {
       Phase3.dismissedPredictedSuggestion = null;
       Phase3.renderContextChips?.();
       Phase3.renderSuggestedResponses?.();
+      Phase3.onConversationChanged?.(newCascadeId, false);
     }
 
     // Title resolution
@@ -225,6 +226,7 @@ function renderRoute() {
       Phase3.dismissedPredictedSuggestion = null;
       Phase3.renderContextChips?.();
       Phase3.renderSuggestedResponses?.();
+      Phase3.onConversationChanged?.(null, true);
     }
     window.V233?.checkWorkspaceTrust?.("", activeDraftSession?.isPure ? "" : (activeDraftSession?.uri || ""));
 
@@ -315,6 +317,7 @@ function renderRoute() {
       Phase3.dismissedPredictedSuggestion = null;
       Phase3.renderContextChips?.();
       Phase3.renderSuggestedResponses?.();
+      Phase3.onConversationChanged?.(null, false);
     }
     window.V233?.checkWorkspaceTrust?.("", "");
 
