@@ -5,6 +5,14 @@ struct AIAssistSettingsView: View {
     @State private var manager = AIAssistManager.shared
     @State private var settings = AppSettings.shared
 
+    @State private var selectedEngineMode: AIAssistEngineMode = .builtin
+    @State private var draftApiKey: String = ""
+    @State private var draftBaseURL: String = ""
+    @State private var draftModel: String = ""
+    @State private var revealApiKey: Bool = false
+    @State private var hasSyncedDraftFromServer: Bool = false
+    @State private var showRemoteModelSheet: Bool = false
+
     private var devLang: DeviceTitleTargetLanguage { manager.deviceLanguage }
 
     private var translationSectionHeader: String {
@@ -109,6 +117,21 @@ struct AIAssistSettingsView: View {
         default:
             return "Title translation overwrites new conversations going forward without modifying existing ones. Step and status translations are display-only."
         }
+    }
+
+    private var activeProviderSpec: AIAssistProviderSpec? {
+        manager.providerSpec(for: selectedEngineMode)
+    }
+
+    private var gatewayEndpointPresets: [AIAssistEndpointPreset] {
+        activeProviderSpec?.endpointPresets ?? []
+    }
+
+    private var modelQuickPresets: [String] {
+        if !manager.remoteModels.isEmpty {
+            return Array(manager.remoteModels.prefix(8).map(\.id))
+        }
+        return activeProviderSpec?.recommendedModels ?? []
     }
 
     var body: some View {
@@ -217,31 +240,455 @@ struct AIAssistSettingsView: View {
                 .disabled(settings.isDemoMode)
             }
 
-            // MARK: - 4. 底层引擎信息
+            // MARK: - 4. 推理引擎与自有 API Key
             Section(
-                header: Text("推理引擎"),
-                footer: Text(
-                    manager.syncError
-                        ?? (settings.isDemoMode
-                            ? String(localized: "演示模式下仅预览开关状态，配对网关后实时生效。")
-                            : (!manager.isAvailable
-                                ? String(localized: "当前 Antigravity 版本不支持原生 GetModelResponse 接口。")
-                                : String(localized: "通过本机 Antigravity 原生接口无状态执行，不产生额外会话，微量共享当前账号 Gemini 额度，开关跨设备同步至网关。")))
-                )
+                header: Text(String(localized: "推理引擎与自有 API Key")),
+                footer: Text(engineFooterText)
             ) {
+                Picker(String(localized: "引擎来源"), selection: $selectedEngineMode) {
+                    ForEach(AIAssistEngineMode.allCases, id: \.self) { mode in
+                        Text(mode.displayTitle).tag(mode)
+                    }
+                }
+                .disabled(settings.isDemoMode)
+                .onChange(of: selectedEngineMode) { oldMode, newMode in
+                    guard hasSyncedDraftFromServer, oldMode != newMode else { return }
+                    manager.clearTestFeedback()
+                    manager.clearRemoteModels()
+                    let oldSpec = manager.providerSpec(for: oldMode)
+                    let newSpec = manager.providerSpec(for: newMode)
+                    let oldDefaultModel = oldSpec?.defaultModel ?? oldMode.defaultModelPlaceholder
+                    let oldDefaultBase = oldSpec?.defaultBaseUrl ?? oldMode.defaultBaseURLPlaceholder
+                    let newDefaultModel = newSpec?.defaultModel ?? newMode.defaultModelPlaceholder
+                    let newDefaultBase = newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder
+
+                    if newMode == .builtin {
+                        Task {
+                            await manager.updateCustomEngine(
+                                mode: .builtin,
+                                baseURL: draftBaseURL,
+                                model: draftModel,
+                                newApiKey: nil,
+                                testConnection: false
+                            )
+                        }
+                    } else {
+                        if draftModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || draftModel == oldDefaultModel {
+                            draftModel = newDefaultModel
+                        }
+                        if draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || draftBaseURL == oldDefaultBase {
+                            draftBaseURL = newDefaultBase
+                        }
+                        if manager.hasCustomApiKey && draftApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Task {
+                                await manager.updateCustomEngine(
+                                    mode: newMode,
+                                    baseURL: draftBaseURL,
+                                    model: draftModel,
+                                    newApiKey: nil,
+                                    testConnection: false
+                                )
+                            }
+                        }
+                    }
+                }
+
                 HStack {
-                    Text("轻量模型")
+                    Text(String(localized: "当前生效模型"))
                     Spacer()
                     Text(manager.modelName)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+
+                if selectedEngineMode != .builtin {
+                    if !gatewayEndpointPresets.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(String(localized: "网关下发的服务商预设"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(gatewayEndpointPresets) { preset in
+                                        let isSelected = draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines) == preset.baseUrl
+                                        Button {
+                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                            draftBaseURL = preset.baseUrl
+                                            draftModel = preset.defaultModel
+                                            manager.clearTestFeedback()
+                                            manager.clearRemoteModels()
+                                        } label: {
+                                            Text(preset.label)
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .foregroundColor(isSelected ? .white : .indigo)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 5)
+                                                .background(
+                                                    Capsule()
+                                                        .fill(isSelected ? Color.indigo : Color.indigo.opacity(0.12))
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("API Key")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            Spacer()
+                            if manager.hasCustomApiKey && draftApiKey.isEmpty {
+                                HStack(spacing: 6) {
+                                    Text(String(localized: "已保存 \(manager.maskedApiKey)"))
+                                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                        .foregroundColor(.green)
+                                    Button(String(localized: "清除")) {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        Task {
+                                            await manager.updateCustomEngine(
+                                                mode: selectedEngineMode,
+                                                baseURL: draftBaseURL,
+                                                model: draftModel,
+                                                newApiKey: "",
+                                                testConnection: false
+                                            )
+                                        }
+                                    }
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.red)
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            Group {
+                                if revealApiKey {
+                                    TextField(apiKeyPlaceholder, text: $draftApiKey)
+                                } else {
+                                    SecureField(apiKeyPlaceholder, text: $draftApiKey)
+                                }
+                            }
+                            .font(.system(size: 14, design: .monospaced))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+
+                            if !draftApiKey.isEmpty {
+                                Button {
+                                    draftApiKey = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundColor(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            Button {
+                                revealApiKey.toggle()
+                            } label: {
+                                Image(systemName: revealApiKey ? "eye.slash" : "eye")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(String(localized: "模型 ID"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            Spacer()
+                            if activeProviderSpec?.supportsModelFetch ?? true {
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    Task {
+                                        let ok = await manager.fetchRemoteModels(
+                                            mode: selectedEngineMode,
+                                            baseURL: draftBaseURL,
+                                            apiKeyInput: draftApiKey
+                                        )
+                                        if ok {
+                                            showRemoteModelSheet = true
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        if manager.isFetchingRemoteModels {
+                                            ProgressView()
+                                                .controlSize(.mini)
+                                                .scaleEffect(0.75)
+                                        } else {
+                                            Image(systemName: "arrow.triangle.2.circlepath")
+                                                .font(.system(size: 10.5, weight: .semibold))
+                                        }
+                                        Text(
+                                            manager.remoteModels.isEmpty
+                                                ? String(localized: "拉取可用模型")
+                                                : String(localized: "选择模型 (\(manager.remoteModels.count))")
+                                        )
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                    }
+                                    .foregroundColor(.indigo)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color.indigo.opacity(0.12), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(settings.isDemoMode || manager.isFetchingRemoteModels)
+                            }
+                        }
+
+                        TextField(activeProviderSpec?.defaultModel ?? selectedEngineMode.defaultModelPlaceholder, text: $draftModel)
+                            .font(.system(size: 14, design: .monospaced))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+
+                        if let fetchErr = manager.remoteModelsError, !fetchErr.isEmpty {
+                            Text(fetchErr)
+                                .font(.system(size: 11.5))
+                                .foregroundColor(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        if !modelQuickPresets.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(modelQuickPresets, id: \.self) { m in
+                                        Button {
+                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                            draftModel = m
+                                        } label: {
+                                            Text(m)
+                                                .font(.system(size: 11.5, design: .monospaced))
+                                                .foregroundColor(draftModel == m ? .indigo : .secondary)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 3.5)
+                                                .background(
+                                                    Capsule()
+                                                        .fill(draftModel == m ? Color.indigo.opacity(0.14) : Color(uiColor: .tertiarySystemFill))
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(String(localized: "接口地址 Base URL（留空使用默认官方地址）"))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        TextField(activeProviderSpec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder, text: $draftBaseURL)
+                            .font(.system(size: 13.5, design: .monospaced))
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+                    .padding(.vertical, 2)
+
+                    HStack(spacing: 12) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            saveCustomConfig(testAfterSave: false)
+                        } label: {
+                            Text(String(localized: "保存配置"))
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(settings.isDemoMode || manager.isTestingConnection)
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            saveCustomConfig(testAfterSave: true)
+                        } label: {
+                            HStack(spacing: 6) {
+                                if manager.isTestingConnection {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Image(systemName: "bolt.horizontal.circle.fill")
+                                }
+                                Text(String(localized: "保存并测试"))
+                                    .font(.system(size: 14, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.indigo)
+                        .disabled(settings.isDemoMode || manager.isTestingConnection)
+                    }
+                    .padding(.vertical, 2)
+
+                    if let testOk = manager.lastTestSucceeded, let msg = manager.lastTestMessage {
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: testOk ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .foregroundColor(testOk ? .green : .red)
+                                .font(.system(size: 14))
+                            Text(msg)
+                                .font(.system(size: 12.5))
+                                .foregroundColor(testOk ? .green : .red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 2)
+                    }
                 }
             }
         }
         .navigationTitle("智能辅助")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showRemoteModelSheet) {
+            AIAssistRemoteModelPickerSheet(
+                models: manager.remoteModels,
+                selectedModelID: draftModel
+            ) { chosen in
+                draftModel = chosen
+                showRemoteModelSheet = false
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
         .task {
             await manager.fetchStatus()
+            syncDraftFieldsFromManager()
+        }
+    }
+
+    private var apiKeyPlaceholder: String {
+        if manager.hasCustomApiKey {
+            return String(localized: "已加密保存在网关，留空保持不变")
+        }
+        if let ph = activeProviderSpec?.keyPlaceholder, !ph.isEmpty {
+            return ph
+        }
+        switch selectedEngineMode {
+        case .gemini:
+            return "AIzaSy..."
+        case .openai:
+            return "sk-..."
+        case .anthropic:
+            return "sk-ant-..."
+        case .builtin:
+            return ""
+        }
+    }
+
+    private var engineFooterText: String {
+        if let err = manager.syncError {
+            return err
+        }
+        if settings.isDemoMode {
+            return String(localized: "演示模式下仅预览开关状态，配对网关后实时生效。")
+        }
+        if selectedEngineMode != .builtin {
+            return String(localized: "API Key 仅以 0600 权限保存在您的电脑本机网关（~/.multigravity/ai_assist_prefs.json），不会回传明文，也不消耗 Antigravity 账号额度。")
+        }
+        if !manager.isAvailable {
+            return String(localized: "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可在上方切换为自有 API Key 继续使用全部智能辅助能力。")
+        }
+        return String(localized: "默认通过本机 Antigravity 原生接口无状态执行，微量共享当前账号 Gemini 额度；也可切换为自有 API Key 独立计费。")
+    }
+
+    private func syncDraftFieldsFromManager() {
+        selectedEngineMode = manager.prefs.resolvedEngineMode
+        draftBaseURL = manager.prefs.customBaseUrl ?? ""
+        draftModel = manager.prefs.customModel ?? ""
+        if selectedEngineMode != .builtin && draftModel.isEmpty {
+            draftModel = selectedEngineMode.defaultModelPlaceholder
+        }
+        hasSyncedDraftFromServer = true
+    }
+
+    private func saveCustomConfig(testAfterSave: Bool) {
+        let trimmedNewKey = draftApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keyParam: String? = trimmedNewKey.isEmpty ? nil : trimmedNewKey
+        Task {
+            await manager.updateCustomEngine(
+                mode: selectedEngineMode,
+                baseURL: draftBaseURL,
+                model: draftModel,
+                newApiKey: keyParam,
+                testConnection: testAfterSave
+            )
+            if manager.syncError == nil && !trimmedNewKey.isEmpty {
+                draftApiKey = ""
+            }
+        }
+    }
+}
+
+
+private struct AIAssistRemoteModelPickerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let models: [AIAssistRemoteModelItem]
+    let selectedModelID: String
+    let onSelect: (String) -> Void
+
+    @State private var query: String = ""
+
+    private var filtered: [AIAssistRemoteModelItem] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return models }
+        return models.filter {
+            $0.id.lowercased().contains(q) || $0.displayName.lowercased().contains(q)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List(filtered) { item in
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onSelect(item.id)
+                } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.id)
+                                .font(.system(size: 14, weight: .medium, design: .monospaced))
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                            if item.displayName != item.id {
+                                Text(item.displayName)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 6)
+                        if item.id == selectedModelID {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.indigo)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .searchable(text: $query, prompt: String(localized: "搜索模型 ID..."))
+            .navigationTitle(String(localized: "选择可用模型"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "关闭")) {
+                        dismiss()
+                    }
+                }
+            }
         }
     }
 }

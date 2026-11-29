@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -14,8 +15,17 @@ import (
 	"antigravity-mobile/internal/config"
 )
 
+const (
+	AIAssistEngineBuiltin   = "builtin"
+	AIAssistEngineGemini    = "gemini"
+	AIAssistEngineOpenAI    = "openai"
+	AIAssistEngineAnthropic = "anthropic"
+)
+
 // AIAssistPrefs holds gateway-persisted, cross-device AI Assist preferences.
 // All capabilities default to opt-in (false) so no extra model calls are issued unexpectedly.
+// Note: CustomAPIKey is intentionally omitted from AIAssistPrefs JSON responses so secrets
+// are never echoed back in cleartext; clients inspect HasCustomAPIKey / MaskedAPIKey instead.
 type AIAssistPrefs struct {
 	TitleTranslateEnabled       bool   `json:"titleTranslateEnabled"`
 	TitleTranslateEnabledAt     string `json:"titleTranslateEnabledAt,omitempty"` // RFC3339 timestamp; only conversations created after enabling are auto-translated
@@ -25,6 +35,10 @@ type AIAssistPrefs struct {
 	FocusTranslateEnabled       bool   `json:"focusTranslateEnabled"`
 	NextPromptEnabled           bool   `json:"nextPromptEnabled"`
 	PostCompactRehydrateEnabled bool   `json:"postCompactRehydrateEnabled"`
+
+	EngineMode    string `json:"engineMode,omitempty"`    // "builtin" (default), "gemini", "openai", "anthropic"
+	CustomBaseURL string `json:"customBaseUrl,omitempty"` // Optional custom endpoint URL
+	CustomModel   string `json:"customModel,omitempty"`   // Optional custom model ID
 }
 
 // AIAssistPrefsPatch supports partial updates from mobile/web settings clients.
@@ -36,24 +50,67 @@ type AIAssistPrefsPatch struct {
 	FocusTranslateEnabled       *bool   `json:"focusTranslateEnabled,omitempty"`
 	NextPromptEnabled           *bool   `json:"nextPromptEnabled,omitempty"`
 	PostCompactRehydrateEnabled *bool   `json:"postCompactRehydrateEnabled,omitempty"`
+
+	EngineMode     *string `json:"engineMode,omitempty"`
+	CustomBaseURL  *string `json:"customBaseUrl,omitempty"`
+	CustomModel    *string `json:"customModel,omitempty"`
+	CustomAPIKey   *string `json:"customApiKey,omitempty"`   // "" clears saved key; non-empty updates key; nil preserves existing key
+	TestConnection *bool   `json:"testConnection,omitempty"` // When true, runs a live connectivity check and populates TestOK/TestMessage
+}
+
+// AIAssistEndpointPreset describes a gateway-dispatched quick endpoint preset (e.g. DeepSeek, OpenRouter).
+type AIAssistEndpointPreset struct {
+	ID           string `json:"id"`
+	Label        string `json:"label"`
+	BaseURL      string `json:"baseUrl"`
+	DefaultModel string `json:"defaultModel"`
+}
+
+// AIAssistProviderSpec describes an inference engine provider dispatched by the gateway so iOS/Web/Android
+// clients stay synchronized without hardcoding URLs or model catalogs.
+type AIAssistProviderSpec struct {
+	ID                 string                   `json:"id"`
+	Name               string                   `json:"name"`
+	DefaultBaseURL     string                   `json:"defaultBaseUrl,omitempty"`
+	DefaultModel       string                   `json:"defaultModel,omitempty"`
+	KeyPlaceholder     string                   `json:"keyPlaceholder,omitempty"`
+	RecommendedModels  []string                 `json:"recommendedModels,omitempty"`
+	EndpointPresets    []AIAssistEndpointPreset `json:"endpointPresets,omitempty"`
+	SupportsModelFetch bool                     `json:"supportsModelFetch"`
+	RequiresAPIKey     bool                     `json:"requiresApiKey"`
 }
 
 // AIAssistStatusResponse is returned by GET and POST /gateway/ai-assist/prefs.
 type AIAssistStatusResponse struct {
-	Prefs                  AIAssistPrefs `json:"prefs"`
-	ModelID                string        `json:"modelId"`
-	ModelName              string        `json:"modelName"`
-	ResolvedLang           string        `json:"resolvedLang"`
-	ResolvedLangName       string        `json:"resolvedLangName"`
-	Available              bool          `json:"available"`
-	RehydrateHookInstalled bool          `json:"rehydrateHookInstalled"`
+	Prefs                  AIAssistPrefs          `json:"prefs"`
+	ModelID                string                 `json:"modelId"`
+	ModelName              string                 `json:"modelName"`
+	ResolvedLang           string                 `json:"resolvedLang"`
+	ResolvedLangName       string                 `json:"resolvedLangName"`
+	Available              bool                   `json:"available"`
+	RehydrateHookInstalled bool                   `json:"rehydrateHookInstalled"`
+
+	HasCustomAPIKey   bool                   `json:"hasCustomApiKey"`
+	MaskedAPIKey      string                 `json:"maskedApiKey,omitempty"`
+	UsingCustomEngine bool                   `json:"usingCustomEngine"`
+	Providers         []AIAssistProviderSpec `json:"providers,omitempty"`
+
+	TestOK        *bool  `json:"testOk,omitempty"`
+	TestMessage   string `json:"testMessage,omitempty"`
+	TestLatencyMs int64  `json:"testLatencyMs,omitempty"`
+}
+
+type aiAssistPrefsDisk struct {
+	AIAssistPrefs
+	CustomAPIKey string `json:"customApiKey,omitempty"`
 }
 
 type aiAssistPrefsStore struct {
-	mu     sync.RWMutex
-	loaded bool
-	path   string
-	prefs  AIAssistPrefs
+	mu           sync.RWMutex
+	loaded       bool
+	path         string
+	prefs        AIAssistPrefs
+	customAPIKey string
 }
 
 func envBoolDefaultFalse(key string) bool {
@@ -65,11 +122,45 @@ func envBoolDefaultFalse(key string) bool {
 	}
 }
 
+func normalizeAIAssistEngineMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case AIAssistEngineGemini, "google":
+		return AIAssistEngineGemini
+	case AIAssistEngineOpenAI, "openai-compatible", "compatible":
+		return AIAssistEngineOpenAI
+	case AIAssistEngineAnthropic, "claude":
+		return AIAssistEngineAnthropic
+	default:
+		return AIAssistEngineBuiltin
+	}
+}
+
+func maskSecretAPIKey(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	runes := []rune(trimmed)
+	n := len(runes)
+	if n <= 8 {
+		return "••••••••"
+	}
+	prefixLen := 4
+	if strings.HasPrefix(trimmed, "sk-") && n > 10 {
+		prefixLen = 5
+	}
+	return string(runes[:prefixLen]) + "••••••" + string(runes[n-4:])
+}
+
 func defaultAIAssistPrefs() AIAssistPrefs {
 	titleEnabled := envBoolDefaultFalse("MGY_AI_TITLE_TRANSLATE")
 	enabledAt := ""
 	if titleEnabled {
 		enabledAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	mode := normalizeAIAssistEngineMode(os.Getenv("MGY_AI_ASSIST_ENGINE"))
+	if mode == AIAssistEngineBuiltin {
+		mode = ""
 	}
 	return AIAssistPrefs{
 		TitleTranslateEnabled:       titleEnabled,
@@ -78,7 +169,17 @@ func defaultAIAssistPrefs() AIAssistPrefs {
 		FocusTranslateEnabled:       envBoolDefaultFalse("MGY_AI_FOCUS_TRANSLATE"),
 		NextPromptEnabled:           envBoolDefaultFalse("MGY_AI_NEXT_PROMPT"),
 		PostCompactRehydrateEnabled: envBoolDefaultFalse("MGY_POST_COMPACT_REHYDRATE"),
+		EngineMode:                  mode,
+		CustomBaseURL:               strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_BASE_URL")),
+		CustomModel:                 strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_MODEL")),
 	}
+}
+
+func defaultEnvAIAssistAPIKey() string {
+	if v := strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_API_KEY")); v != "" {
+		return v
+	}
+	return ""
 }
 
 func aiAssistPrefsFilePath() string {
@@ -92,7 +193,11 @@ func (s *aiAssistPrefsStore) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(s.prefs, "", "  ")
+	diskPayload := aiAssistPrefsDisk{
+		AIAssistPrefs: s.prefs,
+		CustomAPIKey:  s.customAPIKey,
+	}
+	data, err := json.MarshalIndent(diskPayload, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -114,6 +219,7 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	}
 	s.path = wantPath
 	s.prefs = defaultAIAssistPrefs()
+	s.customAPIKey = defaultEnvAIAssistAPIKey()
 	s.loaded = true
 
 	data, err := os.ReadFile(wantPath)
@@ -128,7 +234,7 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 		slog.Warn("[AIAssist] Failed to parse ai_assist_prefs.json, using defaults", "err", err)
 		return
 	}
-	applyAIAssistPrefsPatch(&s.prefs, disk.AIAssistPrefsPatch)
+	applyAIAssistPrefsPatch(&s.prefs, &s.customAPIKey, disk.AIAssistPrefsPatch)
 	if s.prefs.TitleTranslateEnabled {
 		if _, ok := parseSummaryTimestamp(disk.TitleTranslateEnabledAt); ok {
 			s.prefs.TitleTranslateEnabledAt = strings.TrimSpace(disk.TitleTranslateEnabledAt)
@@ -142,7 +248,7 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	}
 }
 
-func applyAIAssistPrefsPatch(dst *AIAssistPrefs, patch AIAssistPrefsPatch) {
+func applyAIAssistPrefsPatch(dst *AIAssistPrefs, dstKey *string, patch AIAssistPrefsPatch) {
 	if patch.TitleTranslateEnabled != nil {
 		dst.TitleTranslateEnabled = *patch.TitleTranslateEnabled
 	}
@@ -177,6 +283,32 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, patch AIAssistPrefsPatch) {
 	if patch.PostCompactRehydrateEnabled != nil {
 		dst.PostCompactRehydrateEnabled = *patch.PostCompactRehydrateEnabled
 	}
+	if patch.EngineMode != nil {
+		mode := normalizeAIAssistEngineMode(*patch.EngineMode)
+		if mode == AIAssistEngineBuiltin {
+			dst.EngineMode = ""
+		} else {
+			dst.EngineMode = mode
+		}
+	}
+	if patch.CustomBaseURL != nil {
+		u := strings.TrimSpace(*patch.CustomBaseURL)
+		if len(u) <= 512 {
+			dst.CustomBaseURL = u
+		}
+	}
+	if patch.CustomModel != nil {
+		m := strings.TrimSpace(*patch.CustomModel)
+		if len(m) <= 128 {
+			dst.CustomModel = m
+		}
+	}
+	if patch.CustomAPIKey != nil && dstKey != nil {
+		k := strings.TrimSpace(*patch.CustomAPIKey)
+		if len(k) <= 512 {
+			*dstKey = k
+		}
+	}
 }
 
 func (s *aiAssistPrefsStore) Get() AIAssistPrefs {
@@ -186,12 +318,19 @@ func (s *aiAssistPrefsStore) Get() AIAssistPrefs {
 	return s.prefs
 }
 
+func (s *aiAssistPrefsStore) GetWithSecret() (AIAssistPrefs, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked()
+	return s.prefs, s.customAPIKey
+}
+
 func (s *aiAssistPrefsStore) Update(patch AIAssistPrefsPatch) (AIAssistPrefs, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
 	wasEnabled := s.prefs.TitleTranslateEnabled
-	applyAIAssistPrefsPatch(&s.prefs, patch)
+	applyAIAssistPrefsPatch(&s.prefs, &s.customAPIKey, patch)
 	if s.prefs.TitleTranslateEnabled {
 		if !wasEnabled || strings.TrimSpace(s.prefs.TitleTranslateEnabledAt) == "" {
 			s.prefs.TitleTranslateEnabledAt = time.Now().UTC().Format(time.RFC3339Nano)
@@ -215,8 +354,15 @@ func (p *Proxy) AIAssistPrefs() AIAssistPrefs {
 	return p.aiAssistPrefs.Get()
 }
 
+func (p *Proxy) aiAssistPrefsWithSecret() (AIAssistPrefs, string) {
+	if p == nil {
+		return defaultAIAssistPrefs(), defaultEnvAIAssistAPIKey()
+	}
+	return p.aiAssistPrefs.GetWithSecret()
+}
+
 func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
-	prefs := p.AIAssistPrefs()
+	prefs, apiKey := p.aiAssistPrefsWithSecret()
 	model := p.ResolveAIAssistModel(r.Context())
 	var resolvedLang, resolvedLangName string
 	if strings.TrimSpace(prefs.TitleTranslateLang) != "" {
@@ -224,6 +370,7 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 	} else {
 		resolvedLang, resolvedLangName = normalizeTitleTargetLang(resolveRequestNativeLocale(r), "")
 	}
+	_, _, _, _, _, customActive := p.activeCustomAIAssistConfig()
 	return AIAssistStatusResponse{
 		Prefs:                  prefs,
 		ModelID:                model.ID,
@@ -232,6 +379,10 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 		ResolvedLangName:       resolvedLangName,
 		Available:              p.IsAIAssistAvailable(),
 		RehydrateHookInstalled: IsPostCompactRehydrateHookInstalled(),
+		HasCustomAPIKey:        strings.TrimSpace(apiKey) != "",
+		MaskedAPIKey:           maskSecretAPIKey(apiKey),
+		UsingCustomEngine:      customActive,
+		Providers:              buildAIAssistProviderSpecs(),
 	}
 }
 
@@ -246,12 +397,14 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, "invalid request body: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-		prev := p.AIAssistPrefs()
+		prev, prevKey := p.aiAssistPrefsWithSecret()
 		updated, err := p.aiAssistPrefs.Update(patch)
 		if err != nil {
 			writeJSONError(w, "failed to save preferences: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
+		_, updatedKey := p.aiAssistPrefsWithSecret()
+
 		if !prev.TitleTranslateEnabled && updated.TitleTranslateEnabled {
 			p.onTitleTranslateEnabled()
 		} else if prev.TitleTranslateEnabled && !updated.TitleTranslateEnabled {
@@ -265,7 +418,6 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		if patch.PostCompactRehydrateEnabled != nil {
 			if hErr := SyncPostCompactRehydrateHook(updated.PostCompactRehydrateEnabled); hErr != nil {
 				slog.Warn("[AIAssist] Failed to sync post-compact rehydration hook", "enabled", updated.PostCompactRehydrateEnabled, "err", hErr)
-				// Roll back pref if hook registration failed so UI never claims active when hooks.json wasn't updated.
 				if updated.PostCompactRehydrateEnabled {
 					f := false
 					_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{PostCompactRehydrateEnabled: &f})
@@ -274,17 +426,46 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		// If live step-plan / focus translation switches or target language changed, immediately wake active streams.
-		if prev.TitleTranslateLang != updated.TitleTranslateLang {
+
+		engineChanged := prev.EngineMode != updated.EngineMode ||
+			prev.CustomBaseURL != updated.CustomBaseURL ||
+			prev.CustomModel != updated.CustomModel ||
+			prevKey != updatedKey
+
+		// If live step-plan / focus translation switches, target language, or custom engine changed, immediately wake active streams.
+		if prev.TitleTranslateLang != updated.TitleTranslateLang || engineChanged {
 			p.clearTitleTranslateBackoff()
 		}
 		if prev.StepPlanTranslateEnabled != updated.StepPlanTranslateEnabled ||
 			prev.FocusTranslateEnabled != updated.FocusTranslateEnabled ||
-			prev.TitleTranslateLang != updated.TitleTranslateLang {
+			prev.TitleTranslateLang != updated.TitleTranslateLang ||
+			engineChanged {
 			p.liveTextTranslator.BumpPrefsVersion()
 			p.notifyAllStreamTouch()
 		}
-		writeJSONOK(w, p.buildAIAssistStatus(r))
+
+		status := p.buildAIAssistStatus(r)
+		if patch.TestConnection != nil && *patch.TestConnection {
+			tCtx, cancel := context.WithTimeout(r.Context(), 16*time.Second)
+			start := time.Now()
+			reply, usedModel, testErr := p.TestAIAssistConnection(tCtx)
+			elapsedMs := time.Since(start).Milliseconds()
+			cancel()
+			ok := testErr == nil
+			status.TestOK = &ok
+			status.TestLatencyMs = elapsedMs
+			if testErr != nil {
+				status.TestMessage = testErr.Error()
+			} else {
+				preview := strings.TrimSpace(reply)
+				if len([]rune(preview)) > 48 {
+					preview = string([]rune(preview)[:48]) + "..."
+				}
+				status.TestMessage = usedModel.Name + " · " + preview
+			}
+		}
+
+		writeJSONOK(w, status)
 	default:
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 	}
