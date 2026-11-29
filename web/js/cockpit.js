@@ -398,6 +398,102 @@ function renderPacedMetricBox(title, titleClass, bucket, tier, options = {}) {
   `;
 }
 
+function formatBankedResetBucketName(raw) {
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  const s = String(raw || "").trim();
+  const lower = s.toLowerCase();
+  if (lower === "gemini-5h" || lower === "gemini_5h") return "Gemini";
+  if (lower === "gemini-weekly" || lower === "gemini_weekly") return tr("Gemini Weekly");
+  if (lower === "3p-5h" || lower === "claude-5h" || lower === "claude_5h") return "Claude";
+  if (lower === "3p-weekly" || lower === "claude-weekly" || lower === "claude_weekly") return tr("Claude Weekly");
+  if (lower.includes("argon")) return "Argon";
+  return s;
+}
+
+function formatBankedResetExpire(isoStr) {
+  if (!isoStr) return { text: "", expiringSoon: false, expired: false };
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return { text: "", expiringSoon: false, expired: false };
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mmdd = `${mm}/${dd}`;
+  const remMs = d.getTime() - Date.now();
+  const expired = remMs <= 0;
+  const expiringSoon = !expired && remMs > 0 && remMs <= 24 * 3600 * 1000;
+  const text = typeof t === "function"
+    ? t("{date} 过期", { date: mmdd })
+    : `${mmdd} 过期`;
+  return { text, expiringSoon, expired };
+}
+
+function renderBankedResetsSection(acc) {
+  const list = Array.isArray(acc?.banked_resets)
+    ? acc.banked_resets.filter((c) => c && Number(c.remaining_count || 0) > 0)
+    : [];
+  if (list.length === 0) return "";
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+
+  const rowsHtml = list.map((card) => {
+    const title = (card.display_label && String(card.display_label).trim())
+      ? String(card.display_label).trim()
+      : tr("重置卡");
+    const count = Number(card.remaining_count || 0);
+    const reason = String(card.ineligible_reason || "").trim().toUpperCase();
+    const exp = formatBankedResetExpire(card.expire_time);
+    const isExpired = exp.expired || reason.includes("EXPIRED");
+    const effectiveClaimable = Boolean(card.claimable) && !isExpired;
+    const isExpiringSoon = !isExpired && exp.expiringSoon;
+    const statusText = isExpired
+      ? tr("已过期")
+      : (effectiveClaimable
+          ? tr("可核销")
+          : (reason.includes("USAGE_BELOW_THRESHOLD") ? tr("未达阈值") : tr("暂不可用")));
+
+    const bucketLabels = [];
+    const seen = new Set();
+    for (const bid of (Array.isArray(card.bucket_ids) ? card.bucket_ids : [])) {
+      const lbl = formatBankedResetBucketName(bid);
+      if (lbl && !seen.has(lbl)) {
+        seen.add(lbl);
+        bucketLabels.push(lbl);
+      }
+    }
+    const scopeText = bucketLabels.join(" / ");
+
+    const metaParts = [];
+    if (scopeText) {
+      metaParts.push(`<span class="quota-banked-reset-scope" title="${escapeHtml(scopeText)}">${escapeHtml(scopeText)}</span>`);
+    }
+    if (exp.text) {
+      metaParts.push(`<span class="quota-banked-reset-expire ${isExpiringSoon ? "is-soon" : ""}">${escapeHtml(exp.text)}</span>`);
+    }
+    const metaHtml = metaParts.length > 0
+      ? `<div class="quota-banked-reset-meta">${metaParts.join(`<span class="quota-banked-reset-dot" aria-hidden="true">·</span>`)}</div>`
+      : "";
+
+    return `
+      <div class="quota-banked-reset-row ${effectiveClaimable ? "is-claimable" : ""}">
+        <span class="quota-banked-reset-icon" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+        </span>
+        <div class="quota-banked-reset-info">
+          <div class="quota-banked-reset-title-row">
+            <span class="quota-banked-reset-title" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
+            <span class="quota-banked-reset-count">×${count}</span>
+          </div>
+          ${metaHtml}
+        </div>
+        <span class="quota-banked-reset-status">${escapeHtml(statusText)}</span>
+      </div>
+    `;
+  }).join("");
+
+  return `<div class="quota-banked-resets">${rowsHtml}</div>`;
+}
+
 function buildAccountQuotaCard(acc, isCurrent) {
   const g5h = acc.gemini_5h || { remaining_percent: 0, reset_friendly: "未知" };
   const gWk = acc.gemini_weekly || { remaining_percent: 0, reset_friendly: "未知" };
@@ -451,6 +547,7 @@ function buildAccountQuotaCard(acc, isCurrent) {
     <div class="quota-metrics-grid">
       ${metricsHtml}
     </div>
+    ${renderBankedResetsSection(acc)}
   `;
 
   if (isCurrent) {

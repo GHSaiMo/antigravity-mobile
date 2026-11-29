@@ -4,6 +4,12 @@ import com.antigravity.mobile.ui.util.loc
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.*
 
 @Serializable
@@ -135,6 +141,93 @@ enum class QuotaBucketKind(val key: String, val displayTitle: String) {
 }
 
 @Serializable
+data class BankedQuotaReset(
+    @SerialName("reset_id") val resetId: String = "",
+    @SerialName("display_label") val displayLabel: String? = null,
+    @SerialName("expire_time") val expireTime: String? = null,
+    val claimable: Boolean = false,
+    @SerialName("ineligible_reason") val ineligibleReason: String? = null,
+    @SerialName("remaining_count") val remainingCount: Int = 0,
+    @SerialName("bucket_ids") val bucketIds: List<String> = emptyList()
+) {
+    val resolvedTitle: String
+        get() = displayLabel?.trim()?.takeIf { it.isNotEmpty() } ?: "重置卡".loc
+
+    val formattedBuckets: String?
+        get() {
+            if (bucketIds.isEmpty()) return null
+            val labels = LinkedHashSet<String>()
+            for (raw in bucketIds) {
+                val label = displayBucketName(raw)
+                if (label.isNotEmpty()) labels.add(label)
+            }
+            return if (labels.isEmpty()) null else labels.joinToString(" / ")
+        }
+
+    private fun parseExpireInstant(): Instant? {
+        val raw = expireTime?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val normalized = raw.uppercase(Locale.US)
+        return try {
+            Instant.parse(normalized)
+        } catch (_: Exception) {
+            try {
+                OffsetDateTime.parse(normalized).toInstant()
+            } catch (_: Exception) {
+                try {
+                    LocalDateTime.parse(normalized).toInstant(ZoneOffset.UTC)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+    }
+
+    val isExpired: Boolean
+        get() {
+            val expiredByTime = parseExpireInstant()?.let { !it.isAfter(Instant.now()) } == true
+            val expiredByReason = ineligibleReason?.uppercase(Locale.US)?.contains("EXPIRED") == true
+            return expiredByTime || expiredByReason
+        }
+
+    val effectiveClaimable: Boolean
+        get() = claimable && !isExpired
+
+    val isExpiringSoon: Boolean
+        get() {
+            if (isExpired) return false
+            val instant = parseExpireInstant() ?: return false
+            val remMs = instant.toEpochMilli() - System.currentTimeMillis()
+            return remMs in 1L..(24L * 3600L * 1000L)
+        }
+
+    val formattedExpireMmDd: String?
+        get() {
+            val instant = parseExpireInstant() ?: return null
+            return EXPIRE_MM_DD_FORMATTER.format(instant.atZone(ZoneId.systemDefault()))
+        }
+
+    val isUsageBelowThreshold: Boolean
+        get() = !effectiveClaimable && !isExpired &&
+            (ineligibleReason?.uppercase(Locale.US)?.contains("USAGE_BELOW_THRESHOLD") == true)
+
+    companion object {
+        private val EXPIRE_MM_DD_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("MM/dd", Locale.US)
+
+        private fun displayBucketName(raw: String): String {
+            val trimmed = raw.trim()
+            return when (trimmed.lowercase(Locale.US)) {
+                "gemini-5h", "gemini_5h" -> "Gemini"
+                "gemini-weekly", "gemini_weekly" -> "Gemini Weekly".loc
+                "3p-5h", "claude-5h", "claude_5h" -> "Claude"
+                "3p-weekly", "claude-weekly", "claude_weekly" -> "Claude Weekly".loc
+                else -> if (trimmed.contains("argon", ignoreCase = true)) "Argon" else trimmed
+            }
+        }
+    }
+}
+
+@Serializable
 data class CockpitAccountQuota(
     val id: String,
     val email: String = "",
@@ -146,8 +239,11 @@ data class CockpitAccountQuota(
     @SerialName("gemini_5h") val gemini5h: CockpitQuotaBucket? = null,
     @SerialName("gemini_weekly") val geminiWeekly: CockpitQuotaBucket? = null,
     @SerialName("gemini_4_argon") val gemini4Argon: CockpitQuotaBucket? = null,
+    @SerialName("banked_resets") val bankedResets: List<BankedQuotaReset> = emptyList(),
     @SerialName("updated_at") val updatedAt: Long = 0
 ) {
+    val activeBankedResets: List<BankedQuotaReset>
+        get() = bankedResets.filter { it.remainingCount > 0 }
     val displayName: String
         get() = if (name.isNotBlank()) "$name ($email)" else email
 

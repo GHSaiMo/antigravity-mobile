@@ -116,7 +116,8 @@ func FetchRemoteQuotaForAccount(detail *CockpitAccountDetail) error {
 	}
 
 	var summaryData struct {
-		Groups []quotaSummaryGroup `json:"groups"`
+		Groups       []quotaSummaryGroup       `json:"groups"`
+		BankedResets []quotaSummaryBankedReset `json:"bankedResets"`
 	}
 	_ = json.Unmarshal(summaryBody, &summaryData)
 
@@ -160,6 +161,7 @@ func FetchRemoteQuotaForAccount(detail *CockpitAccountDetail) error {
 	cp.UpdatedAt = time.Now().UnixMilli()
 	cp.Payload.Models = modelsMap
 	cp.Payload.QuotaSummary.Groups = summaryData.Groups
+	cp.Payload.QuotaSummary.BankedResets = summaryData.BankedResets
 
 	dataDir, err := GetCockpitDataDir()
 	if err != nil {

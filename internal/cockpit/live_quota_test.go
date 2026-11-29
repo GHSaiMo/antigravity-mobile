@@ -159,3 +159,43 @@ func TestFetchLiveQuotaSuppressesMergedArgon(t *testing.T) {
 		t.Fatalf("expected merged Gemini4Argon to be suppressed (nil), got %+v", acc.Gemini4Argon)
 	}
 }
+
+func TestFetchLiveQuotaParsesBankedResetsReadOnly(t *testing.T) {
+	const summaryWithBanked = `{"response":{"groups":[
+ {"buckets":[{"bucketId":"gemini-weekly","remainingFraction":0.66,"resetTime":"2030-01-02T00:00:00Z"},{"bucketId":"gemini-5h","remainingFraction":0.12,"resetTime":"2030-01-01T00:00:00Z"}]}
+],"bankedResets":[
+ {"resetId":"rst-gemini-1","displayLabel":"Gemini 5h Reset","expireTime":"2030-01-15T00:00:00Z","claimable":true,"ineligibleReason":"QUOTA_SUMMARY_BANKED_RESET_INELIGIBLE_REASON_UNSPECIFIED","remainingCount":2,"bucketIds":["gemini-5h","gemini-5h"]},
+ {"resetId":"rst-claude-1","displayLabel":"Claude Reset","expireTime":"2030-01-20T00:00:00Z","claimable":false,"ineligibleReason":"QUOTA_SUMMARY_BANKED_RESET_INELIGIBLE_REASON_USAGE_BELOW_THRESHOLD","remainingCount":1,"bucketIds":["3p-5h"]},
+ {"resetId":"rst-empty","displayLabel":"Used Up","claimable":false,"remainingCount":0,"bucketIds":["gemini-5h"]}
+]}}`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetUserStatus"):
+			_, _ = w.Write([]byte(fakeUserStatus))
+		case strings.HasSuffix(r.URL.Path, "/RetrieveUserQuotaSummary"):
+			_, _ = w.Write([]byte(summaryWithBanked))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	acc, err := FetchLiveQuota(srv.Client(), srv.URL, "tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(acc.BankedResets) != 2 {
+		t.Fatalf("expected 2 active banked resets (zero-count filtered), got %+v", acc.BankedResets)
+	}
+	first := acc.BankedResets[0]
+	if first.ResetID != "rst-gemini-1" || first.DisplayLabel != "Gemini 5h Reset" || !first.Claimable ||
+		first.IneligibleReason != "" || first.RemainingCount != 2 || len(first.BucketIDs) != 1 || first.BucketIDs[0] != "gemini-5h" {
+		t.Fatalf("unexpected first banked reset: %+v", first)
+	}
+	second := acc.BankedResets[1]
+	if second.ResetID != "rst-claude-1" || second.Claimable || second.IneligibleReason != "USAGE_BELOW_THRESHOLD" ||
+		second.RemainingCount != 1 || len(second.BucketIDs) != 1 || second.BucketIDs[0] != "3p-5h" {
+		t.Fatalf("unexpected second banked reset: %+v", second)
+	}
+}

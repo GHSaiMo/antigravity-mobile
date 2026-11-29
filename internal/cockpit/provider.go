@@ -39,19 +39,34 @@ type QuotaMetric struct {
 	IsPlaceholder bool `json:"-"`
 }
 
+// BankedQuotaReset represents a read-only banked quota reset card reported by
+// upstream RetrieveUserQuotaSummary. Multigravity intentionally exposes these
+// cards read-only and never invokes ClaimBankedQuotaReset on the user's behalf.
+type BankedQuotaReset struct {
+	ResetID          string   `json:"reset_id"`
+	DisplayLabel     string   `json:"display_label,omitempty"`
+	ExpireTime       string   `json:"expire_time,omitempty"`
+	Claimable        bool     `json:"claimable"`
+	IneligibleReason string   `json:"ineligible_reason,omitempty"`
+	RemainingCount   int32    `json:"remaining_count"`
+	BucketIDs        []string `json:"bucket_ids,omitempty"`
+}
+
 // AccountQuota represents an Antigravity account and its quota dimensions.
 type AccountQuota struct {
-	ID               string       `json:"id"`
-	Email            string       `json:"email"`
-	Name             string       `json:"name"`
-	SubscriptionTier string       `json:"subscription_tier,omitempty"`
-	IsCurrent        bool         `json:"is_current"`
-	Claude5h         *QuotaMetric `json:"claude_5h"`
-	ClaudeWeekly     *QuotaMetric `json:"claude_weekly"`
-	Gemini5h         *QuotaMetric `json:"gemini_5h"`
-	GeminiWeekly     *QuotaMetric `json:"gemini_weekly"`
-	Gemini4Argon     *QuotaMetric `json:"gemini_4_argon,omitempty"`
-	UpdatedAt        int64        `json:"updated_at"`
+	ID                  string             `json:"id"`
+	Email               string             `json:"email"`
+	Name                string             `json:"name"`
+	SubscriptionTier    string             `json:"subscription_tier,omitempty"`
+	IsCurrent           bool               `json:"is_current"`
+	Claude5h            *QuotaMetric       `json:"claude_5h"`
+	ClaudeWeekly        *QuotaMetric       `json:"claude_weekly"`
+	Gemini5h            *QuotaMetric       `json:"gemini_5h"`
+	GeminiWeekly        *QuotaMetric       `json:"gemini_weekly"`
+	Gemini4Argon        *QuotaMetric       `json:"gemini_4_argon,omitempty"`
+	BankedResets        []BankedQuotaReset `json:"banked_resets,omitempty"`
+	UpdatedAt           int64              `json:"updated_at"`
+	hasLiveBankedResets bool               `json:"-"`
 }
 
 // CockpitQuotaResponse is the payload returned to mobile clients.
@@ -257,9 +272,106 @@ type cachePayload struct {
 			} `json:"quotaInfo"`
 		} `json:"models"`
 		QuotaSummary struct {
-			Groups []quotaSummaryGroup `json:"groups"`
+			Groups            []quotaSummaryGroup       `json:"groups"`
+			BankedResets      []quotaSummaryBankedReset `json:"bankedResets,omitempty"`
+			BankedResetsSnake []quotaSummaryBankedReset `json:"banked_resets,omitempty"`
 		} `json:"quota_summary"`
 	} `json:"payload"`
+}
+
+type quotaSummaryBankedReset struct {
+	ResetID          string   `json:"resetId"`
+	ResetIDSnake     string   `json:"reset_id,omitempty"`
+	DisplayLabel     string   `json:"displayLabel"`
+	DisplayLabelSnk  string   `json:"display_label,omitempty"`
+	ExpireTime       string   `json:"expireTime"`
+	ExpireTimeSnake  string   `json:"expire_time,omitempty"`
+	Claimable        bool     `json:"claimable"`
+	IneligibleReason string   `json:"ineligibleReason"`
+	IneligibleSnake  string   `json:"ineligible_reason,omitempty"`
+	RemainingCount   int32    `json:"remainingCount"`
+	RemainingSnake   int32    `json:"remaining_count,omitempty"`
+	BucketIDs        []string `json:"bucketIds"`
+	BucketIDsSnake   []string `json:"bucket_ids,omitempty"`
+}
+
+func normalizeBankedResetIneligibleReason(raw string) string {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	s = strings.TrimPrefix(s, "QUOTA_SUMMARY_BANKED_RESET_INELIGIBLE_REASON_")
+	s = strings.TrimPrefix(s, "BANKED_QUOTA_RESET_INELIGIBLE_REASON_")
+	if s == "" || s == "UNSPECIFIED" {
+		return ""
+	}
+	return s
+}
+
+func normalizeBankedResets(raw []quotaSummaryBankedReset) []BankedQuotaReset {
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]BankedQuotaReset, 0, len(raw))
+	for _, r := range raw {
+		count := r.RemainingCount
+		if count <= 0 && r.RemainingSnake > 0 {
+			count = r.RemainingSnake
+		}
+		if count <= 0 {
+			continue
+		}
+		resetID := strings.TrimSpace(r.ResetID)
+		if resetID == "" {
+			resetID = strings.TrimSpace(r.ResetIDSnake)
+		}
+		label := strings.TrimSpace(r.DisplayLabel)
+		if label == "" {
+			label = strings.TrimSpace(r.DisplayLabelSnk)
+		}
+		expire := strings.TrimSpace(r.ExpireTime)
+		if expire == "" {
+			expire = strings.TrimSpace(r.ExpireTimeSnake)
+		}
+		reasonRaw := strings.TrimSpace(r.IneligibleReason)
+		if reasonRaw == "" {
+			reasonRaw = strings.TrimSpace(r.IneligibleSnake)
+		}
+		reason := ""
+		if !r.Claimable {
+			reason = normalizeBankedResetIneligibleReason(reasonRaw)
+		}
+		rawBuckets := r.BucketIDs
+		if len(rawBuckets) == 0 {
+			rawBuckets = r.BucketIDsSnake
+		}
+		var buckets []string
+		seen := make(map[string]struct{}, len(rawBuckets))
+		for _, bid := range rawBuckets {
+			bid = strings.TrimSpace(bid)
+			if bid == "" {
+				continue
+			}
+			if _, ok := seen[bid]; ok {
+				continue
+			}
+			seen[bid] = struct{}{}
+			buckets = append(buckets, bid)
+		}
+		if resetID == "" {
+			resetID = fmt.Sprintf("reset-%d", len(out)+1)
+		}
+		out = append(out, BankedQuotaReset{
+			ResetID:          resetID,
+			DisplayLabel:     label,
+			ExpireTime:       expire,
+			Claimable:        r.Claimable,
+			IneligibleReason: reason,
+			RemainingCount:   count,
+			BucketIDs:        buckets,
+		})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 type storedAccountQuota struct {
@@ -761,6 +873,11 @@ func GetQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 					if groupHasGemini && groupMentionsArgon(g.DisplayName, g.Description) {
 						argonMergedInGeminiGroup = true
 					}
+				}
+				if len(cp.Payload.QuotaSummary.BankedResets) > 0 {
+					item.BankedResets = normalizeBankedResets(cp.Payload.QuotaSummary.BankedResets)
+				} else if len(cp.Payload.QuotaSummary.BankedResetsSnake) > 0 {
+					item.BankedResets = normalizeBankedResets(cp.Payload.QuotaSummary.BankedResetsSnake)
 				}
 
 				// 3. Fallbacks to model-level quotaInfo if bucket was not populated

@@ -3498,6 +3498,132 @@ a.ios-cell-button.between {
   margin-top: 10px;
 }
 
+.quota-banked-resets {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--ios-separator-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quota-banked-reset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--q-reset-bg, var(--q-cell, #2c2c2e));
+  border: 0.5px solid var(--q-reset-border, rgba(255, 255, 255, 0.08));
+}
+
+.quota-banked-reset-row.is-claimable {
+  border-color: var(--q-reset-claimable-border, rgba(20, 184, 166, 0.42));
+}
+
+.quota-banked-reset-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--q-reset-meta-fg, #a1a1aa);
+  flex-shrink: 0;
+}
+
+.quota-banked-reset-row.is-claimable .quota-banked-reset-icon {
+  color: var(--q-reset-claimable-fg, #14b8a6);
+}
+
+.quota-banked-reset-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.quota-banked-reset-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.quota-banked-reset-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ios-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quota-banked-reset-count {
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 0.5px solid transparent;
+  background: var(--q-reset-pill-bg, rgba(148, 163, 184, 0.18));
+  color: var(--q-reset-pill-fg, #cbd5e1);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.quota-banked-reset-row.is-claimable .quota-banked-reset-count {
+  background: var(--q-reset-claimable-pill-bg, rgba(20, 184, 166, 0.14));
+  color: var(--q-reset-claimable-fg, #14b8a6);
+}
+
+.quota-banked-reset-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--q-reset-meta-fg, #a1a1aa);
+  min-width: 0;
+}
+
+.quota-banked-reset-scope {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.quota-banked-reset-dot {
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.quota-banked-reset-expire {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.quota-banked-reset-expire.is-soon {
+  color: var(--q-reset-soon-fg, #f59e0b);
+  font-weight: 600;
+}
+
+.quota-banked-reset-status {
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  padding: 2.5px 8px;
+  border-radius: 999px;
+  border: 0.5px solid transparent;
+  background: var(--q-reset-pill-bg, rgba(148, 163, 184, 0.18));
+  color: var(--q-reset-pill-fg, #cbd5e1);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.quota-banked-reset-row.is-claimable .quota-banked-reset-status {
+  background: var(--q-reset-claimable-pill-bg, rgba(20, 184, 166, 0.14));
+  color: var(--q-reset-claimable-fg, #14b8a6);
+}
+
 .metric-box {
   background: rgba(0, 0, 0, 0.25);
   border-radius: 10px;
@@ -6372,11 +6498,29 @@ html[data-kb-open] .ios-sheet-overlay {
 /* ---- 额度：复刻原生 iOS（AccountQuotaSheet / QuotaStatusBarView）---- */
 :root {
   --q-cell: #2c2c2e;
+  --q-reset-bg: var(--q-cell);
+  --q-reset-border: rgba(255, 255, 255, 0.08);
+  --q-reset-claimable-border: rgba(20, 184, 166, 0.42);
+  --q-reset-claimable-fg: #14b8a6;
+  --q-reset-claimable-pill-bg: rgba(20, 184, 166, 0.14);
+  --q-reset-pill-bg: rgba(148, 163, 184, 0.18);
+  --q-reset-pill-fg: #cbd5e1;
+  --q-reset-meta-fg: #a1a1aa;
+  --q-reset-soon-fg: #f59e0b;
 }
 
 @media (prefers-color-scheme: light) {
   :root {
     --q-cell: #f2f2f7;
+    --q-reset-bg: var(--q-cell);
+    --q-reset-border: rgba(15, 23, 42, 0.08);
+    --q-reset-claimable-border: rgba(13, 148, 136, 0.38);
+    --q-reset-claimable-fg: #0d9488;
+    --q-reset-claimable-pill-bg: rgba(13, 148, 136, 0.12);
+    --q-reset-pill-bg: rgba(15, 23, 42, 0.08);
+    --q-reset-pill-fg: #475569;
+    --q-reset-meta-fg: #52525b;
+    --q-reset-soon-fg: #d97706;
   }
 }
 
@@ -9992,7 +10136,9 @@ body.font-comfortable pre, body.font-comfortable code {
   color-scheme: light dark;
 }
 
-:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+:root:has(> head > meta[name="color-scheme"][content="dark"]),
+:root[data-theme="dark"] {
+  color-scheme: dark;
   --ios-bg: #000000;
   --ios-secondary-bg: #1c1c1e;
   --ios-tertiary-bg: #2c2c2e;
@@ -10000,6 +10146,17 @@ body.font-comfortable pre, body.font-comfortable code {
   --ios-fill: rgba(120, 120, 128, 0.24);
   --ios-separator: rgba(84, 84, 88, 0.65);
   --ios-separator-subtle: rgba(84, 84, 88, 0.36);
+
+  --q-cell: #2c2c2e;
+  --q-reset-bg: var(--q-cell);
+  --q-reset-border: rgba(255, 255, 255, 0.08);
+  --q-reset-claimable-border: rgba(20, 184, 166, 0.42);
+  --q-reset-claimable-fg: #14b8a6;
+  --q-reset-claimable-pill-bg: rgba(20, 184, 166, 0.14);
+  --q-reset-pill-bg: rgba(148, 163, 184, 0.18);
+  --q-reset-pill-fg: #cbd5e1;
+  --q-reset-meta-fg: #a1a1aa;
+  --q-reset-soon-fg: #f59e0b;
 
   --ios-label: #ffffff;
   --ios-secondary-label: #8e8e93;
@@ -10046,7 +10203,9 @@ body.font-comfortable pre, body.font-comfortable code {
   background-color: rgba(30, 30, 34, 0.94);
 }
 
-:root:has(> head > meta[name="color-scheme"][content="light"]) {
+:root:has(> head > meta[name="color-scheme"][content="light"]),
+:root[data-theme="light"] {
+  color-scheme: light;
   --ios-bg: #f2f2f7;
   --ios-secondary-bg: #ffffff;
   --ios-tertiary-bg: #e5e5ea;
@@ -10054,6 +10213,17 @@ body.font-comfortable pre, body.font-comfortable code {
   --ios-fill: rgba(118, 118, 128, 0.12);
   --ios-separator: rgba(60, 60, 67, 0.29);
   --ios-separator-subtle: rgba(60, 60, 67, 0.14);
+
+  --q-cell: #f2f2f7;
+  --q-reset-bg: var(--q-cell);
+  --q-reset-border: rgba(15, 23, 42, 0.08);
+  --q-reset-claimable-border: rgba(13, 148, 136, 0.38);
+  --q-reset-claimable-fg: #0d9488;
+  --q-reset-claimable-pill-bg: rgba(13, 148, 136, 0.12);
+  --q-reset-pill-bg: rgba(15, 23, 42, 0.08);
+  --q-reset-pill-fg: #475569;
+  --q-reset-meta-fg: #52525b;
+  --q-reset-soon-fg: #d97706;
 
   --ios-label: #000000;
   --ios-secondary-label: #8a8a8e;

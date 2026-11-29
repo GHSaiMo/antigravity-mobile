@@ -966,6 +966,169 @@ private fun AccountQuotaCard(
                 }
             }
         }
+
+        val activeResets = account.activeBankedResets
+        if (activeResets.isNotEmpty()) {
+            HorizontalDivider(color = colors.separator.copy(alpha = 0.25f), thickness = 0.5.dp)
+            BankedResetsReadOnlySection(resets = activeResets)
+        }
+    }
+}
+
+@Composable
+private fun BankedResetsReadOnlySection(
+    resets: List<com.antigravity.mobile.data.model.BankedQuotaReset>
+) {
+    val colors = AntigravityTheme.colors
+    val isDark = colors.isDark
+    val tealAccent = if (isDark) Color(0xFF14B8A6) else Color(0xFF0D9488)
+    val amberWarn = if (isDark) Color(0xFFF59E0B) else Color(0xFFD97706)
+    val inactiveBadgeBg = colors.textSecondary.copy(alpha = if (isDark) 0.18f else 0.13f)
+    val inactiveBadgeText = colors.textPrimary.copy(alpha = if (isDark) 0.76f else 0.68f)
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        resets.forEach { card ->
+            val isClaimable = card.effectiveClaimable
+            val scopeText = card.formattedBuckets
+            val expireText = card.formattedExpireMmDd?.let { mmdd ->
+                "%s 过期".loc(mmdd)
+            }
+            val statusText = when {
+                card.isExpired -> "已过期".loc
+                isClaimable -> "可核销".loc
+                card.isUsageBelowThreshold -> "未达阈值".loc
+                else -> "暂不可用".loc
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(colors.surfaceVariant.copy(alpha = if (isDark) 0.85f else 0.55f))
+                    .border(
+                        width = if (isClaimable) 0.8.dp else 0.5.dp,
+                        color = if (isClaimable) tealAccent.copy(alpha = 0.35f) else colors.border,
+                        shape = RoundedCornerShape(9.dp)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    tint = if (isClaimable) tealAccent else colors.textSecondary,
+                    modifier = Modifier.size(15.dp)
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = card.resolvedTitle,
+                            color = colors.textPrimary,
+                            fontSize = 12.5.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = CompactTextStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (isClaimable) tealAccent.copy(alpha = 0.14f)
+                                    else inactiveBadgeBg
+                                )
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "×${card.remainingCount}",
+                                color = if (isClaimable) tealAccent else inactiveBadgeText,
+                                fontSize = 10.5.sp,
+                                lineHeight = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                style = CompactTextStyle,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    if (scopeText != null || expireText != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (scopeText != null) {
+                                Text(
+                                    text = scopeText,
+                                    color = colors.textSecondary,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 13.sp,
+                                    style = CompactTextStyle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                            if (scopeText != null && expireText != null) {
+                                Text(
+                                    text = "·",
+                                    color = colors.textMuted,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 13.sp,
+                                    style = CompactTextStyle
+                                )
+                            }
+                            if (expireText != null) {
+                                Text(
+                                    text = expireText,
+                                    color = if (card.isExpiringSoon) amberWarn else colors.textSecondary,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 13.sp,
+                                    fontWeight = if (card.isExpiringSoon) FontWeight.SemiBold else FontWeight.Normal,
+                                    style = CompactTextStyle,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (isClaimable) tealAccent.copy(alpha = 0.14f)
+                            else inactiveBadgeBg
+                        )
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = statusText,
+                        color = if (isClaimable) tealAccent else inactiveBadgeText,
+                        fontSize = 10.5.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = CompactTextStyle,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
     }
 }
 

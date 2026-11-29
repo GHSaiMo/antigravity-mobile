@@ -41,6 +41,126 @@ public enum QuotaBucketKind: String, CaseIterable, Codable, Sendable {
     }
 }
 
+public struct BankedQuotaReset: Codable, Identifiable, Sendable, Equatable {
+    public let resetId: String
+    public let displayLabel: String?
+    public let expireTime: String?
+    public let claimable: Bool
+    public let ineligibleReason: String?
+    public let remainingCount: Int
+    public let bucketIds: [String]?
+
+    public var id: String { resetId }
+
+    enum CodingKeys: String, CodingKey {
+        case resetId = "reset_id"
+        case displayLabel = "display_label"
+        case expireTime = "expire_time"
+        case claimable
+        case ineligibleReason = "ineligible_reason"
+        case remainingCount = "remaining_count"
+        case bucketIds = "bucket_ids"
+    }
+
+    public var resolvedTitle: String {
+        let trimmed = displayLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? String(localized: "重置卡") : trimmed
+    }
+
+    public var formattedBuckets: String? {
+        guard let ids = bucketIds, !ids.isEmpty else { return nil }
+        var seen = Set<String>()
+        var labels: [String] = []
+        for raw in ids {
+            let label = Self.displayBucketName(raw)
+            if !label.isEmpty && seen.insert(label).inserted {
+                labels.append(label)
+            }
+        }
+        return labels.isEmpty ? nil : labels.joined(separator: " / ")
+    }
+
+    private static let isoFormatterWithFraction: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    private static let isoFormatterBasic: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private static let expireDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .autoupdatingCurrent
+        f.dateFormat = "MM/dd"
+        return f
+    }()
+
+    public var expireDate: Date? {
+        guard let raw = expireTime?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        if let d = Self.isoFormatterWithFraction.date(from: raw) { return d }
+        if let d = Self.isoFormatterBasic.date(from: raw) { return d }
+        return nil
+    }
+
+    public var isExpired: Bool {
+        if let d = expireDate, d.timeIntervalSinceNow <= 0 {
+            return true
+        }
+        let reason = (ineligibleReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return reason.contains("EXPIRED")
+    }
+
+    public var effectiveClaimable: Bool {
+        claimable && !isExpired
+    }
+
+    public var isExpiringSoon: Bool {
+        guard !isExpired, let d = expireDate else { return false }
+        let rem = d.timeIntervalSinceNow
+        return rem > 0 && rem <= 24 * 3600
+    }
+
+    public var formattedExpireLabel: String? {
+        guard let d = expireDate else { return nil }
+        let mmdd = Self.expireDateFormatter.string(from: d)
+        return String(localized: "\(mmdd) 过期")
+    }
+
+    public var statusLabel: String {
+        if isExpired {
+            return String(localized: "已过期")
+        }
+        if effectiveClaimable {
+            return String(localized: "可核销")
+        }
+        let reason = (ineligibleReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if reason.contains("USAGE_BELOW_THRESHOLD") {
+            return String(localized: "未达阈值")
+        }
+        return String(localized: "暂不可用")
+    }
+
+    private static func displayBucketName(_ raw: String) -> String {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch lower {
+        case "gemini-5h", "gemini_5h": return "Gemini"
+        case "gemini-weekly", "gemini_weekly": return String(localized: "Gemini Weekly")
+        case "3p-5h", "claude-5h", "claude_5h": return "Claude"
+        case "3p-weekly", "claude-weekly", "claude_weekly": return String(localized: "Claude Weekly")
+        default:
+            if lower.contains("argon") { return "Argon" }
+            return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+}
+
 public struct CockpitAccountQuota: Codable, Identifiable, Sendable {
     public let id: String
     public let email: String
@@ -52,6 +172,7 @@ public struct CockpitAccountQuota: Codable, Identifiable, Sendable {
     public let gemini5h: CockpitQuotaBucket?
     public let geminiWeekly: CockpitQuotaBucket?
     public let gemini4Argon: CockpitQuotaBucket?
+    public let bankedResets: [BankedQuotaReset]?
     public let updatedAt: Int64
     
     enum CodingKeys: String, CodingKey {
@@ -63,7 +184,12 @@ public struct CockpitAccountQuota: Codable, Identifiable, Sendable {
         case gemini5h = "gemini_5h"
         case geminiWeekly = "gemini_weekly"
         case gemini4Argon = "gemini_4_argon"
+        case bankedResets = "banked_resets"
         case updatedAt = "updated_at"
+    }
+
+    public var activeBankedResets: [BankedQuotaReset] {
+        (bankedResets ?? []).filter { $0.remainingCount > 0 }
     }
     
     public var displayName: String {

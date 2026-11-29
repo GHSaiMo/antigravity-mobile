@@ -123,9 +123,12 @@ func FetchLiveQuota(client *http.Client, baseURL, token string) (*AccountQuota, 
 						ResetTime         string   `json:"resetTime"`
 					} `json:"buckets"`
 				} `json:"groups"`
+				BankedResets []quotaSummaryBankedReset `json:"bankedResets"`
 			} `json:"response"`
 		}
 		if json.Unmarshal(sumBody, &qs) == nil {
+			acc.BankedResets = normalizeBankedResets(qs.Response.BankedResets)
+			acc.hasLiveBankedResets = true
 			for _, g := range qs.Response.Groups {
 				groupHasGemini := false
 				for _, b := range g.Buckets {
@@ -272,6 +275,9 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 			}
 			if isArgonMergedIntoGemini(&merged, false, false) {
 				merged.Gemini4Argon = nil
+			}
+			if live.hasLiveBankedResets || len(live.BankedResets) > 0 {
+				merged.BankedResets = live.BankedResets
 			}
 			merged.UpdatedAt = live.UpdatedAt
 			out.CurrentAccount = &merged

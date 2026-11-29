@@ -633,6 +633,13 @@ public struct AccountQuotaSheet: View {
                     }
                 }
             }
+
+            let resets = acc.activeBankedResets
+            if !resets.isEmpty {
+                Divider()
+                    .opacity(0.6)
+                bankedResetsSection(resets)
+            }
         }
         .padding(14)
         .background(
@@ -644,6 +651,106 @@ public struct AccountQuotaSheet: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(isCurrent ? Color.blue.opacity(0.35) : Color.primary.opacity(0.06), lineWidth: isCurrent ? 1.5 : 0.5)
         )
+    }
+
+    @ViewBuilder
+    private func bankedResetsSection(_ resets: [BankedQuotaReset]) -> some View {
+        let tealAccent = colorScheme == .dark
+            ? Color(red: 20.0 / 255.0, green: 184.0 / 255.0, blue: 166.0 / 255.0)
+            : Color(red: 13.0 / 255.0, green: 148.0 / 255.0, blue: 136.0 / 255.0)
+        let amberWarn = colorScheme == .dark
+            ? Color(red: 245.0 / 255.0, green: 158.0 / 255.0, blue: 11.0 / 255.0)
+            : Color(red: 217.0 / 255.0, green: 119.0 / 255.0, blue: 6.0 / 255.0)
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(resets.enumerated()), id: \.offset) { _, card in
+                let isReady = card.effectiveClaimable
+                HStack(alignment: .center, spacing: 8) {
+                    Image(systemName: "arrow.counterclockwise.circle.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(isReady ? tealAccent : .secondary)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Text(card.resolvedTitle)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+
+                            Text("×\(card.remainingCount)")
+                                .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                .foregroundColor(isReady ? tealAccent : .secondary)
+                                .lineLimit(1)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(
+                                    isReady ? tealAccent.opacity(0.14) : Color(uiColor: .tertiarySystemFill)
+                                )
+                                .clipShape(Capsule())
+                                .fixedSize(horizontal: true, vertical: false)
+                                .layoutPriority(1)
+                        }
+
+                        if card.formattedBuckets != nil || card.formattedExpireLabel != nil {
+                            HStack(spacing: 4) {
+                                if let scope = card.formattedBuckets {
+                                    Text(scope)
+                                        .font(.system(size: 10.5))
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                }
+                                if card.formattedBuckets != nil && card.formattedExpireLabel != nil {
+                                    Text("·")
+                                        .font(.system(size: 10.5))
+                                        .foregroundColor(.secondary.opacity(0.7))
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .accessibilityHidden(true)
+                                }
+                                if let exp = card.formattedExpireLabel {
+                                    Text(exp)
+                                        .font(.system(size: 10.5, weight: card.isExpiringSoon ? .semibold : .regular))
+                                        .foregroundColor(card.isExpiringSoon ? amberWarn : .secondary)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .layoutPriority(1)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Text(card.statusLabel)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(isReady ? tealAccent : .secondary)
+                        .lineLimit(1)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            isReady
+                                ? tealAccent.opacity(0.14)
+                                : Color(uiColor: .tertiarySystemFill)
+                        )
+                        .clipShape(Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color(uiColor: .tertiarySystemGroupedBackground))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(
+                            isReady ? tealAccent.opacity(0.32) : Color.primary.opacity(0.05),
+                            lineWidth: isReady ? 0.8 : 0.5
+                        )
+                )
+            }
+        }
     }
     
     private func carbonAuroraGradientColors(isDark: Bool) -> [Color] {
