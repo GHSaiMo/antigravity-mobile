@@ -446,6 +446,7 @@ public final class ChatViewModel {
     /// 本地草稿会话在首轮发送前预设的本对话独立审核模式（nil 表示跟随全局默认）
     public var localDraftPermissionMode: String? = nil
     @ObservationIgnored var permissionRequestGen: Int = 0
+    @ObservationIgnored var lastConfirmedPermissionState: PermissionStateResponse? = nil
     public var trustStatus: ProjectTrustStatusResponse? = nil
     public var isUpdatingTrust: Bool = false
     public var btwEntries: [BtwSideQuestionEntry] = []

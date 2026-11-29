@@ -17,6 +17,7 @@ internal fun ChatViewModel.refreshPermissionSettings() {
     viewModelScope.launch {
         apiClient.fetchPermissionSettings(cascadeId = queryCid).onSuccess { st ->
             if (gen == permissionRequestGen) {
+                lastConfirmedPermissionState = st
                 _uiState.value = _uiState.value.copy(permissionState = st)
             }
         }
@@ -70,15 +71,47 @@ internal fun ChatViewModel.setConversationPermissionMode(mode: String, onDone: (
         return
     }
     val cid = cur.cascadeId
+    val rollbackState = lastConfirmedPermissionState ?: cur.permissionState
+    val previousDraftMode = cur.localDraftPermissionMode
+    val globalMode = rollbackState.effectiveGlobalMode
+    val globalLabel = com.antigravity.mobile.data.model.PermissionStateResponse.localizedLabel(globalMode)
+    val isInherit = norm.isEmpty() || norm == "inherit" || norm == "global"
+    val targetMode = if (isInherit) globalMode else com.antigravity.mobile.data.model.PermissionStateResponse.canonicalMode(norm)
+    val targetLabel = com.antigravity.mobile.data.model.PermissionStateResponse.localizedLabel(targetMode)
+    val optimisticState = com.antigravity.mobile.data.model.PermissionStateResponse(
+        ok = true,
+        mode = targetMode,
+        preset = when (targetMode) {
+            "strict" -> "strict"
+            "default" -> "sandbox"
+            else -> "auto"
+        },
+        label = targetLabel,
+        isUnlocked = targetMode != "strict",
+        globalMode = globalMode,
+        globalLabel = globalLabel,
+        cascadeId = cid,
+        cascadeMode = if (isInherit) null else targetMode,
+        isCascadeOverride = !isInherit
+    )
+
     val gen = ++permissionRequestGen
+    _uiState.value = cur.copy(permissionState = optimisticState, localDraftPermissionMode = null)
     viewModelScope.launch {
         apiClient.updateCascadePermissionPreset(cid, norm).onSuccess { st ->
             if (gen == permissionRequestGen) {
+                lastConfirmedPermissionState = st
                 _uiState.value = _uiState.value.copy(permissionState = st, localDraftPermissionMode = null)
             }
             onDone?.invoke("权限档位已切换为「%s」".loc(st.localizedEffectiveLabel))
         }.onFailure { err ->
-            _uiState.value = _uiState.value.copy(attachmentNotice = "单对话审核模式切换失败: %s".loc(err.message.orEmpty()))
+            if (gen == permissionRequestGen) {
+                _uiState.value = _uiState.value.copy(
+                    permissionState = rollbackState,
+                    localDraftPermissionMode = previousDraftMode,
+                    attachmentNotice = "单对话审核模式切换失败: %s".loc(err.message.orEmpty())
+                )
+            }
         }
     }
 }
@@ -86,6 +119,7 @@ internal fun ChatViewModel.setConversationPermissionMode(mode: String, onDone: (
 internal fun ChatViewModel.setPermissionPreset(preset: String, onDone: ((String) -> Unit)? = null) {
     viewModelScope.launch {
         apiClient.updatePermissionPreset(preset).onSuccess { st ->
+            lastConfirmedPermissionState = st
             _uiState.value = _uiState.value.copy(permissionState = st)
             onDone?.invoke("权限档位已切换为「%s」".loc(st.localizedEffectiveLabel))
         }.onFailure { err ->

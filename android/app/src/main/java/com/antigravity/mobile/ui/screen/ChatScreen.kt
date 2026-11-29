@@ -273,6 +273,7 @@ fun ChatScreen(
     var workflowSheetStartEditing by remember { mutableStateOf(false) }
     var pendingSelectFirstPlaceholder by remember { mutableStateOf(false) }
     val modelSlidePickerState = remember { com.antigravity.mobile.ui.components.ModelSlidePickerState() }
+    val permissionSlidePickerState = remember { com.antigravity.mobile.ui.components.PermissionSlidePickerState() }
     val workflowSlidePickerState = remember { com.antigravity.mobile.ui.components.WorkflowSlidePickerState() }
     val commitSlidePickerState = remember { com.antigravity.mobile.ui.components.CommitSlidePickerState() }
     var workflowTemplates by remember { mutableStateOf(com.antigravity.mobile.ui.components.WorkflowTemplateLocalCache.load(context)) }
@@ -289,13 +290,31 @@ fun ChatScreen(
         }
     }
     LaunchedEffect(modelSlidePickerState.isPresented) {
-        if (modelSlidePickerState.isPresented && workflowSlidePickerState.isPresented) {
-            workflowSlidePickerState.dismiss()
+        if (modelSlidePickerState.isPresented) {
+            if (permissionSlidePickerState.isPresented) permissionSlidePickerState.dismiss()
+            if (workflowSlidePickerState.isPresented) workflowSlidePickerState.dismiss()
+            if (commitSlidePickerState.isPresented) commitSlidePickerState.dismiss()
+        }
+    }
+    LaunchedEffect(permissionSlidePickerState.isPresented) {
+        if (permissionSlidePickerState.isPresented) {
+            if (modelSlidePickerState.isPresented) modelSlidePickerState.dismiss()
+            if (workflowSlidePickerState.isPresented) workflowSlidePickerState.dismiss()
+            if (commitSlidePickerState.isPresented) commitSlidePickerState.dismiss()
         }
     }
     LaunchedEffect(workflowSlidePickerState.isPresented) {
-        if (workflowSlidePickerState.isPresented && modelSlidePickerState.isPresented) {
-            modelSlidePickerState.dismiss()
+        if (workflowSlidePickerState.isPresented) {
+            if (modelSlidePickerState.isPresented) modelSlidePickerState.dismiss()
+            if (permissionSlidePickerState.isPresented) permissionSlidePickerState.dismiss()
+            if (commitSlidePickerState.isPresented) commitSlidePickerState.dismiss()
+        }
+    }
+    LaunchedEffect(commitSlidePickerState.isPresented) {
+        if (commitSlidePickerState.isPresented) {
+            if (modelSlidePickerState.isPresented) modelSlidePickerState.dismiss()
+            if (permissionSlidePickerState.isPresented) permissionSlidePickerState.dismiss()
+            if (workflowSlidePickerState.isPresented) workflowSlidePickerState.dismiss()
         }
     }
     var inputFieldValue by remember { mutableStateOf(TextFieldValue(inputText)) }
@@ -1467,6 +1486,7 @@ fun ChatScreen(
             .fillMaxSize()
             .onGloballyPositioned {
                 modelSlidePickerState.containerSize = it.size
+                permissionSlidePickerState.containerSize = it.size
                 workflowSlidePickerState.containerSize = it.size
                 commitSlidePickerState.containerSize = it.size
             }
@@ -2825,6 +2845,7 @@ fun ChatScreen(
                         QuickActionChips(
                             activeModel = uiState.activeModel,
                             onToggleModel = {
+                                permissionSlidePickerState.dismiss()
                                 workflowSlidePickerState.dismiss()
                                 commitSlidePickerState.dismiss()
                                 viewModel.toggleModel()
@@ -2874,6 +2895,7 @@ fun ChatScreen(
                             onShowWorkflowTemplates = {
                                 dismissKeyboard()
                                 modelSlidePickerState.dismiss()
+                                permissionSlidePickerState.dismiss()
                                 workflowSlidePickerState.dismiss()
                                 commitSlidePickerState.dismiss()
                                 workflowSheetStartEditing = false
@@ -2888,6 +2910,7 @@ fun ChatScreen(
                             onOpenWorkflowSetup = {
                                 dismissKeyboard()
                                 modelSlidePickerState.dismiss()
+                                permissionSlidePickerState.dismiss()
                                 workflowSlidePickerState.dismiss()
                                 commitSlidePickerState.dismiss()
                                 workflowSheetStartEditing = true
@@ -2907,16 +2930,12 @@ fun ChatScreen(
                             showPermissionChip = showInputBarPermissionChip,
                             effectivePermissionMode = uiState.effectiveConversationPermissionMode,
                             isPermissionOverridden = uiState.isConversationPermissionOverridden,
-                            globalPermissionLabel = uiState.permissionState.localizedGlobalLabel,
-                            isRunning = uiState.isRunning,
+                            globalPermissionMode = uiState.permissionState.effectiveGlobalMode,
+                            permissionSlidePickerState = permissionSlidePickerState,
                             onSelectPermissionMode = { chosen ->
                                 showToolsPermissionTip = false
                                 com.antigravity.mobile.data.service.DiscoveryTooltipManager.markChatToolsPermissionTipSeen(context)
-                                if (chosen == "turbo" && !(uiState.isConversationPermissionOverridden && uiState.effectiveConversationPermissionMode == "turbo")) {
-                                    pendingTurboModeConfirm = true
-                                } else {
-                                    viewModel.setConversationPermissionMode(chosen) { msg -> phase3Notice = msg }
-                                }
+                                viewModel.setConversationPermissionMode(chosen) { msg -> phase3Notice = msg }
                             },
                             onLongPressTipShown = {
                                 shownModelTipThisVisit = true
@@ -3878,6 +3897,17 @@ fun ChatScreen(
         state = modelSlidePickerState,
         onSelectModel = { viewModel.selectModel(it) },
         isRunning = uiState.isRunning
+    )
+
+    // 当前对话权限长按上滑快速选择器
+    com.antigravity.mobile.ui.components.PermissionSlidePickerOverlay(
+        state = permissionSlidePickerState,
+        isRunning = uiState.isRunning,
+        onSelectMode = { chosen ->
+            showToolsPermissionTip = false
+            com.antigravity.mobile.data.service.DiscoveryTooltipManager.markChatToolsPermissionTipSeen(context)
+            viewModel.setConversationPermissionMode(chosen) { msg -> phase3Notice = msg }
+        }
     )
 
     // Workflow 长按上滑快捷模板菜单

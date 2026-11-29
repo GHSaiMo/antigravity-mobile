@@ -43,6 +43,7 @@ public struct ChatView: View {
     @State var showAutoPermissionConfirm = false
     @State var workflowSheetStartInEditMode = false
     @State var modelPickerState = ModelSlidePickerState()
+    @State var permissionPickerState = PermissionSlidePickerState()
     @State var workflowPickerState = WorkflowSlidePickerState()
     @State var commitPickerState = CommitSlidePickerState()
     @State var selectedSubagentDetail: SubagentItem? = nil
@@ -314,6 +315,9 @@ public struct ChatView: View {
                 if modelPickerState.containerSize != newSize {
                     modelPickerState.containerSize = newSize
                 }
+                if permissionPickerState.containerSize != newSize {
+                    permissionPickerState.containerSize = newSize
+                }
                 if workflowPickerState.containerSize != newSize {
                     workflowPickerState.containerSize = newSize
                 }
@@ -325,6 +329,12 @@ public struct ChatView: View {
                 ModelSlidePickerOverlay(state: modelPickerState, isRunning: viewModel.isRunning) { modelId in
                     withAnimation(.easeInOut(duration: 0.15)) {
                         viewModel.selectModel(modelId)
+                    }
+                }
+                PermissionSlidePickerOverlay(state: permissionPickerState, isRunning: viewModel.isRunning) { chosen in
+                    markChatToolsPermissionTipSeen()
+                    Task {
+                        await viewModel.updateConversationPermissionMode(chosen, triggerHaptic: false)
                     }
                 }
                 WorkflowSlidePickerOverlay(
@@ -412,6 +422,14 @@ public struct ChatView: View {
         }
         .onChange(of: modelPickerState.isPresented) { _, presented in
             if presented {
+                if permissionPickerState.isPresented { permissionPickerState.dismiss() }
+                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                if commitPickerState.isPresented { commitPickerState.dismiss() }
+            }
+        }
+        .onChange(of: permissionPickerState.isPresented) { _, presented in
+            if presented {
+                if modelPickerState.isPresented { modelPickerState.dismiss() }
                 if workflowPickerState.isPresented { workflowPickerState.dismiss() }
                 if commitPickerState.isPresented { commitPickerState.dismiss() }
             }
@@ -419,12 +437,14 @@ public struct ChatView: View {
         .onChange(of: workflowPickerState.isPresented) { _, presented in
             if presented {
                 if modelPickerState.isPresented { modelPickerState.dismiss() }
+                if permissionPickerState.isPresented { permissionPickerState.dismiss() }
                 if commitPickerState.isPresented { commitPickerState.dismiss() }
             }
         }
         .onChange(of: commitPickerState.isPresented) { _, presented in
             if presented {
                 if modelPickerState.isPresented { modelPickerState.dismiss() }
+                if permissionPickerState.isPresented { permissionPickerState.dismiss() }
                 if workflowPickerState.isPresented { workflowPickerState.dismiss() }
             }
         }
@@ -613,7 +633,7 @@ public struct ChatView: View {
         content
             .background(
                 SwipeBackEnabler(
-                    isDisabled: isInputExpanded || modelPickerState.isPresented || workflowPickerState.isPresented || commitPickerState.isPresented,
+                    isDisabled: isInputExpanded || modelPickerState.isPresented || permissionPickerState.isPresented || workflowPickerState.isPresented || commitPickerState.isPresented,
                     isSplitDetail: isSplitDetail,
                     onPushTransitionComplete: {
                         handlePushTransitionComplete()
@@ -647,6 +667,7 @@ public struct ChatView: View {
                     } else {
                         viewModel.permissionState = state
                     }
+                    viewModel.lastConfirmedPermissionState = viewModel.permissionState
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .btwInsertedIntoParentDraft)) { notif in
@@ -1036,6 +1057,10 @@ public struct ChatView: View {
         showSendQueuedNowConfirmAlert = false
         queuedItemToSendNow = nil
         showAutoPermissionConfirm = false
+        if modelPickerState.isPresented { modelPickerState.dismiss() }
+        if permissionPickerState.isPresented { permissionPickerState.dismiss() }
+        if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+        if commitPickerState.isPresented { commitPickerState.dismiss() }
 
         viewModel.closeMarkdownViewer()
         viewModel.closeQuickLook()

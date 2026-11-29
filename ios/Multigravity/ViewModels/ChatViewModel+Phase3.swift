@@ -49,6 +49,7 @@ extension ChatViewModel {
         let queryCid = isPermissionDraftSession ? nil : cascadeId
         if let state = try? await apiClient.fetchPermissionSettings(cascadeId: queryCid, baseURL: url) {
             guard gen == permissionRequestGen else { return }
+            lastConfirmedPermissionState = state
             permissionState = state
             settings.cachedPermissionPreset = state.effectiveGlobalMode
         }
@@ -56,9 +57,11 @@ extension ChatViewModel {
 
     /// 切换当前单个对话的 Agent 审核模式（"inherit" 跟随全局，或 "strict" | "default" | "auto" | "turbo" 仅对当前会话生效）。
     @MainActor
-    public func updateConversationPermissionMode(_ mode: String) async {
+    public func updateConversationPermissionMode(_ mode: String, triggerHaptic: Bool = true) async {
         let norm = mode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if triggerHaptic {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
 
         if isPermissionDraftSession {
             if norm == "inherit" || norm == "global" || norm.isEmpty {
@@ -70,8 +73,31 @@ extension ChatViewModel {
         }
 
         guard let url = settings.gatewayURL else { return }
+        let rollbackState = lastConfirmedPermissionState ?? permissionState
+        let previousDraftMode = localDraftPermissionMode
+        let globalM = rollbackState.effectiveGlobalMode
+        let globalL = PermissionStateResponse.localizedLabel(forMode: globalM)
+        let isInherit = norm == "inherit" || norm == "global" || norm.isEmpty
+        let targetMode = isInherit ? globalM : PermissionStateResponse.canonicalMode(from: norm)
+        let targetLabel = PermissionStateResponse.localizedLabel(forMode: targetMode)
+        let optimisticState = PermissionStateResponse(
+            ok: true,
+            preset: targetMode == "strict" ? "strict" : (targetMode == "default" ? "sandbox" : "auto"),
+            mode: targetMode,
+            label: targetLabel,
+            isUnlocked: targetMode != "strict",
+            globalMode: globalM,
+            globalLabel: globalL,
+            cascadeId: cascadeId,
+            cascadeMode: isInherit ? nil : targetMode,
+            isCascadeOverride: !isInherit
+        )
+
         permissionRequestGen += 1
         let gen = permissionRequestGen
+        localDraftPermissionMode = nil
+        permissionState = optimisticState
+
         do {
             let state = try await apiClient.updateCascadePermissionPreset(
                 cascadeId: cascadeId,
@@ -79,10 +105,14 @@ extension ChatViewModel {
                 baseURL: url
             )
             guard gen == permissionRequestGen else { return }
+            lastConfirmedPermissionState = state
             localDraftPermissionMode = nil
             permissionState = state
             settings.cachedPermissionPreset = state.effectiveGlobalMode
         } catch {
+            guard gen == permissionRequestGen else { return }
+            permissionState = rollbackState
+            localDraftPermissionMode = previousDraftMode
             errorMessage = String(localized: "单对话审核模式切换失败: \(error.localizedDescription)")
         }
     }
@@ -109,6 +139,7 @@ extension ChatViewModel {
             } else {
                 permissionState = state
             }
+            lastConfirmedPermissionState = permissionState
             settings.cachedPermissionPreset = state.effectiveMode
             NotificationCenter.default.post(name: .permissionPresetDidChange, object: state)
         } catch {

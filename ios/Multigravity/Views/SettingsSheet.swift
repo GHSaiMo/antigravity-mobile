@@ -1438,7 +1438,7 @@ private struct AgentPermissionSettingsView: View {
 
             Section(
                 header: Text("会话内快捷入口"),
-                footer: Text("开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，点击可随时切换单会话审批模式；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。")
+                footer: Text("开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。")
             ) {
                 Toggle("输入栏显示单会话权限胶囊", isOn: $settings.showInputBarPermissionChip)
                     .onChange(of: settings.showInputBarPermissionChip) { _, _ in

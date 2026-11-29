@@ -120,8 +120,8 @@ fun QuickActionChips(
     showPermissionChip: Boolean = false,
     effectivePermissionMode: String = "strict",
     isPermissionOverridden: Boolean = false,
-    globalPermissionLabel: String = "严格审批".loc,
-    isRunning: Boolean = false,
+    globalPermissionMode: String = "strict",
+    permissionSlidePickerState: PermissionSlidePickerState? = null,
     onSelectPermissionMode: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -137,11 +137,16 @@ fun QuickActionChips(
     val hapticFeedback = LocalHapticFeedback.current
     val density = LocalDensity.current
     var chipBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var permissionChipBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var workflowChipBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var commitChipBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var rowViewportWidthDp by remember { mutableStateOf(0.dp) }
     val latestWorkflowTemplates by rememberUpdatedState(workflowTemplates)
     val latestOnLongPressTipShown by rememberUpdatedState(onLongPressTipShown)
+    val latestEffectivePermissionMode by rememberUpdatedState(effectivePermissionMode)
+    val latestIsPermissionOverridden by rememberUpdatedState(isPermissionOverridden)
+    val latestGlobalPermissionMode by rememberUpdatedState(globalPermissionMode)
+    val latestOnSelectPermissionMode by rememberUpdatedState(onSelectPermissionMode)
     val maxSuggestionBubbleWidth = if (rowViewportWidthDp > 0.dp) {
         // 左右 16dp*2 内边距 + 34dp (+) + 8dp 间距 + 6dp 右上角小叉留白；优先单行向右延伸挤出模型胶囊，占满可视宽度后再折行
         (rowViewportWidthDp - 32.dp - 34.dp - 8.dp - 6.dp).coerceAtLeast(180.dp)
@@ -427,7 +432,9 @@ fun QuickActionChips(
                             onDragStart = {
                                 dismissTip()
                                 haptic.medium()
+                                permissionSlidePickerState?.dismiss()
                                 workflowSlidePickerState?.dismiss()
+                                commitSlidePickerState?.dismiss()
                                 modelSlidePickerState.open(
                                     activeModel = activeModel,
                                     options = modelCatalog?.models.orEmpty()
@@ -520,18 +527,42 @@ fun QuickActionChips(
             }
         }
 
-        // 2.1 当前对话权限快捷胶囊（默认关闭，需在「设置 → Agent 权限模式」开启）
+        // 2.1 当前对话权限快捷胶囊（默认关闭，需在「设置 → Agent 权限模式」开启；轻点循环四种权限，长按上滑快捷直选）
         if (showPermissionChip && onSelectPermissionMode != null) {
             ConversationPermissionChip(
                 effectiveMode = effectivePermissionMode,
                 isOverridden = isPermissionOverridden,
-                globalLabel = globalPermissionLabel,
-                isRunning = isRunning,
-                onSelectMode = { chosen ->
+                pickerState = permissionSlidePickerState,
+                onBoundsChanged = { rect ->
+                    permissionChipBoundsInRoot = rect
+                    permissionSlidePickerState?.anchorRect = rect
+                },
+                boundsProvider = { permissionChipBoundsInRoot },
+                onTapCycle = {
+                    if (permissionSlidePickerState?.isPresented == true) {
+                        permissionSlidePickerState.dismiss()
+                    } else {
+                        modelSlidePickerState?.dismiss()
+                        workflowSlidePickerState?.dismiss()
+                        commitSlidePickerState?.dismiss()
+                        val nextMode = PermissionSlidePickerState.nextMode(latestEffectivePermissionMode)
+                        latestOnSelectPermissionMode?.invoke(nextMode)
+                    }
+                },
+                onWillOpen = {
                     modelSlidePickerState?.dismiss()
                     workflowSlidePickerState?.dismiss()
                     commitSlidePickerState?.dismiss()
-                    onSelectPermissionMode(chosen)
+                },
+                onOpenPicker = {
+                    permissionSlidePickerState?.open(
+                        effectiveMode = latestEffectivePermissionMode,
+                        isOverridden = latestIsPermissionOverridden,
+                        globalMode = latestGlobalPermissionMode
+                    )
+                },
+                onSelectMode = { chosen ->
+                    latestOnSelectPermissionMode?.invoke(chosen)
                 }
             )
         }
@@ -578,6 +609,8 @@ fun QuickActionChips(
                             onDragStart = {
                                 haptic.medium()
                                 modelSlidePickerState?.dismiss()
+                                permissionSlidePickerState?.dismiss()
+                                commitSlidePickerState?.dismiss()
                                 workflowSlidePickerState.open(latestWorkflowTemplates)
                             },
                             onDrag = { change, _ ->
@@ -638,6 +671,7 @@ fun QuickActionChips(
                                 onDragStart = {
                                     haptic.medium()
                                     modelSlidePickerState?.dismiss()
+                                    permissionSlidePickerState?.dismiss()
                                     workflowSlidePickerState?.dismiss()
                                     commitSlidePickerState.open()
                                 },
@@ -879,26 +913,22 @@ private fun SuggestedReplyChip(
 private fun ConversationPermissionChip(
     effectiveMode: String,
     isOverridden: Boolean,
-    globalLabel: String,
-    isRunning: Boolean,
+    pickerState: PermissionSlidePickerState?,
+    onBoundsChanged: (Rect) -> Unit,
+    boundsProvider: () -> Rect,
+    onTapCycle: () -> Unit,
+    onWillOpen: () -> Unit,
+    onOpenPicker: () -> Unit,
     onSelectMode: (String) -> Unit
 ) {
     val colors = AntigravityTheme.colors
     val haptic = com.antigravity.mobile.ui.util.rememberHaptic()
-    var menuExpanded by remember { mutableStateOf(false) }
+    val hapticFeedback = LocalHapticFeedback.current
+    val density = LocalDensity.current
 
     val compactLabel = com.antigravity.mobile.data.model.PermissionStateResponse.compactLabel(effectiveMode)
-    val iconVec = when (effectiveMode) {
-        "turbo" -> Icons.Default.Bolt
-        "auto" -> Icons.Default.AutoAwesome
-        "default" -> Icons.Default.Shield
-        else -> Icons.Default.Lock
-    }
-    val tintColor = when (effectiveMode) {
-        "turbo" -> colors.accentOrange
-        "default" -> colors.accentBlue
-        else -> colors.accentIndigo
-    }
+    val iconVec = PermissionSlidePickerState.iconForMode(effectiveMode)
+    val tintColor = PermissionSlidePickerState.tintColor(effectiveMode, colors)
     val iconTint = when {
         effectiveMode == "turbo" -> colors.accentOrange
         isOverridden -> tintColor
@@ -908,123 +938,69 @@ private fun ConversationPermissionChip(
     val bgColor = if (isOverridden) tintColor.copy(alpha = if (effectiveMode == "turbo") 0.14f else 0.10f) else colors.surface
     val borderColor = if (isOverridden) tintColor.copy(alpha = if (effectiveMode == "turbo") 0.45f else 0.35f) else colors.border
 
-    Box {
-        Row(
-            modifier = Modifier
-                .height(32.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(bgColor)
-                .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-                .clickable {
-                    haptic.light()
-                    menuExpanded = true
-                }
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = iconVec,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(13.dp)
-            )
-            Text(
-                text = compactLabel,
-                color = textColor,
-                fontSize = 12.5.sp,
-                fontWeight = if (isOverridden) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                softWrap = false
-            )
-            if (isOverridden) {
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(tintColor)
-                )
+    Row(
+        modifier = Modifier
+            .height(32.dp)
+            .onGloballyPositioned { coords ->
+                onBoundsChanged(coords.boundsInRoot())
             }
-        }
-
-        DropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-            containerColor = colors.surface
-        ) {
-            DropdownMenuItem(
-                text = {
-                    val suffix = if (isRunning) " · 下轮生效".loc else ""
-                    Text(
-                        text = "本对话审核模式".loc + suffix,
-                        fontSize = 11.5.sp,
-                        color = if (isRunning) colors.accentOrange else colors.textMuted,
-                        fontWeight = FontWeight.Medium
-                    )
-                },
-                enabled = false,
-                onClick = {}
-            )
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = "跟随全局默认 (%s)".loc(globalLabel),
-                        fontWeight = if (!isOverridden) FontWeight.SemiBold else FontWeight.Normal,
-                        color = colors.textPrimary
-                    )
-                },
-                trailingIcon = if (!isOverridden) {
-                    {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            tint = colors.accentIndigo,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                } else null,
-                onClick = {
-                    menuExpanded = false
-                    onSelectMode("inherit")
-                }
-            )
-            HorizontalDivider(color = colors.border.copy(alpha = 0.4f))
-            listOf(
-                Pair("strict", "严格审批".loc),
-                Pair("default", "默认沙箱".loc),
-                Pair("auto", "智能自动 (沙箱)".loc),
-                Pair("turbo", "全自动 (无沙箱)".loc)
-            ).forEach { (mode, label) ->
-                val selected = isOverridden && effectiveMode == mode
-                val itemTint = when (mode) {
-                    "turbo" -> colors.accentOrange
-                    "default" -> colors.accentBlue
-                    else -> colors.accentIndigo
-                }
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = label,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected && mode == "turbo") colors.accentOrange else colors.textPrimary
-                        )
+            .clip(RoundedCornerShape(10.dp))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+            .clickable {
+                haptic.light()
+                onTapCycle()
+            }
+            .pointerInput(pickerState) {
+                if (pickerState == null) return@pointerInput
+                detectDragGesturesAfterLongPress(
+                    onDragStart = {
+                        haptic.medium()
+                        onWillOpen()
+                        onOpenPicker()
                     },
-                    trailingIcon = if (selected) {
-                        {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                tint = itemTint,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    } else null,
-                    onClick = {
-                        menuExpanded = false
-                        onSelectMode(mode)
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val bounds = boundsProvider()
+                        val rootPoint = Offset(
+                            x = bounds.left + change.position.x,
+                            y = bounds.top + change.position.y
+                        )
+                        pickerState.updateDrag(rootPoint, density, hapticFeedback)
+                    },
+                    onDragEnd = {
+                        pickerState.endDrag(onSelectMode = onSelectMode)
+                    },
+                    onDragCancel = {
+                        pickerState.dismiss()
                     }
                 )
             }
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(
+            imageVector = iconVec,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = compactLabel,
+            color = textColor,
+            fontSize = 13.sp,
+            fontWeight = if (isOverridden) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
+        )
+        if (isOverridden) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(tintColor)
+            )
         }
     }
 }

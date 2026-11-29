@@ -150,26 +150,34 @@ extension ChatView {
                         }
                     )
 
-                    // 2.1 当前对话 Agent 审核模式快捷胶囊（默认关闭，需在「设置 → Agent 权限模式」中开启，避免平时占用底边栏空间）
+                    // 2.1 当前对话 Agent 审核模式快捷胶囊（默认关闭，需在「设置 → Agent 权限模式」中开启；轻点单会话循环四种权限，长按上滑快捷直选）
                     if AppSettings.shared.showInputBarPermissionChip {
-                        ConversationReviewModeChip(
+                        PermissionChipButton(
                             effectiveMode: viewModel.effectiveConversationPermissionMode,
                             compactLabel: viewModel.conversationPermissionCompactLabel,
                             isOverridden: viewModel.isConversationPermissionOverridden,
-                            globalLabel: viewModel.permissionState.localizedGlobalLabel,
-                            isRunning: viewModel.isRunning,
-                            onSelectMode: { chosen in
+                            globalMode: viewModel.permissionState.effectiveGlobalMode,
+                            pickerState: permissionPickerState,
+                            onCycleMode: {
                                 markChatToolsPermissionTipSeen()
                                 if modelPickerState.isPresented { modelPickerState.dismiss() }
                                 if workflowPickerState.isPresented { workflowPickerState.dismiss() }
                                 if commitPickerState.isPresented { commitPickerState.dismiss() }
-                                if chosen == "turbo" && !(viewModel.isConversationPermissionOverridden && viewModel.effectiveConversationPermissionMode == "turbo") {
-                                    showAutoPermissionConfirm = true
-                                } else {
-                                    Task {
-                                        await viewModel.updateConversationPermissionMode(chosen)
-                                    }
+                                let nextMode = PermissionSlidePickerState.nextMode(after: viewModel.effectiveConversationPermissionMode)
+                                Task {
+                                    await viewModel.updateConversationPermissionMode(nextMode, triggerHaptic: false)
                                 }
+                            },
+                            onSelectMode: { chosen in
+                                markChatToolsPermissionTipSeen()
+                                Task {
+                                    await viewModel.updateConversationPermissionMode(chosen, triggerHaptic: false)
+                                }
+                            },
+                            onWillOpen: {
+                                if modelPickerState.isPresented { modelPickerState.dismiss() }
+                                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                                if commitPickerState.isPresented { commitPickerState.dismiss() }
                             }
                         )
                     }
@@ -207,6 +215,9 @@ extension ChatView {
                             if modelPickerState.isPresented {
                                 modelPickerState.dismiss()
                             }
+                            if permissionPickerState.isPresented {
+                                permissionPickerState.dismiss()
+                            }
                         }
                     )
                     
@@ -226,6 +237,7 @@ extension ChatView {
                             },
                             onWillOpen: {
                                 if modelPickerState.isPresented { modelPickerState.dismiss() }
+                                if permissionPickerState.isPresented { permissionPickerState.dismiss() }
                                 if workflowPickerState.isPresented { workflowPickerState.dismiss() }
                             }
                         )
@@ -2443,120 +2455,5 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
                 textView.selectedRange = targetRange
             }
         }
-    }
-}
-
-// MARK: - Per-Conversation Agent Review Mode Chip
-
-private struct ConversationReviewModeChip: View {
-    let effectiveMode: String
-    let compactLabel: String
-    let isOverridden: Bool
-    let globalLabel: String
-    let isRunning: Bool
-    let onSelectMode: (String) -> Void
-
-    private var accentColor: Color {
-        switch effectiveMode {
-        case "turbo": return .orange
-        case "auto": return .indigo
-        case "default": return .teal
-        default: return .secondary
-        }
-    }
-
-    private var overrideTintColor: Color {
-        switch effectiveMode {
-        case "turbo": return .orange
-        case "default": return .teal
-        default: return .indigo
-        }
-    }
-
-    var body: some View {
-        let runningSuffix = isRunning ? String(localized: " · 下轮生效") : ""
-        Menu {
-            Section(String(localized: "本对话 Agent 审核模式\(runningSuffix)")) {
-                Button {
-                    onSelectMode("inherit")
-                } label: {
-                    Label(
-                        String(localized: "跟随全局默认 (\(globalLabel))"),
-                        systemImage: !isOverridden ? "checkmark" : "arrow.triangle.branch"
-                    )
-                }
-
-                Button {
-                    onSelectMode("strict")
-                } label: {
-                    Label(
-                        String(localized: "严格审批（命令/修改需确认）"),
-                        systemImage: (isOverridden && effectiveMode == "strict") ? "checkmark" : "lock.shield"
-                    )
-                }
-
-                Button {
-                    onSelectMode("default")
-                } label: {
-                    Label(
-                        String(localized: "默认沙箱（安全命令自动执行）"),
-                        systemImage: (isOverridden && effectiveMode == "default") ? "checkmark" : "shield.lefthalf.filled"
-                    )
-                }
-
-                Button {
-                    onSelectMode("auto")
-                } label: {
-                    Label(
-                        String(localized: "智能自动（沙箱保护自动推进）"),
-                        systemImage: (isOverridden && effectiveMode == "auto") ? "checkmark" : "sparkles"
-                    )
-                }
-
-                Button {
-                    onSelectMode("turbo")
-                } label: {
-                    Label(
-                        String(localized: "全自动 Turbo（无沙箱全放行）"),
-                        systemImage: (isOverridden && effectiveMode == "turbo") ? "checkmark" : "bolt.shield"
-                    )
-                }
-            }
-        } label: {
-            HStack(spacing: 4.5) {
-                Image(systemName: PermissionStateResponse.systemIcon(forMode: effectiveMode))
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(effectiveMode == "turbo" ? Color.orange : (isOverridden ? accentColor : Color.secondary))
-                Text(compactLabel)
-                    .font(.system(size: 12.5, weight: isOverridden ? .semibold : .medium))
-                    .foregroundStyle(effectiveMode == "turbo" ? Color.orange : (isOverridden ? Color.primary : Color.primary.opacity(0.88)))
-                    .lineLimit(1)
-                if isOverridden {
-                    Circle()
-                        .fill(overrideTintColor)
-                        .frame(width: 5, height: 5)
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 32)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isOverridden
-                          ? overrideTintColor.opacity(effectiveMode == "turbo" ? 0.13 : 0.10)
-                          : Color(uiColor: .secondarySystemBackground))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(
-                        isOverridden
-                            ? overrideTintColor.opacity(effectiveMode == "turbo" ? 0.45 : 0.35)
-                            : Color.secondary.opacity(0.25),
-                        lineWidth: 1
-                    )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "当前对话审核模式：\(compactLabel)"))
     }
 }

@@ -261,6 +261,7 @@ class ChatViewModel(
         internal set
 
     internal var permissionRequestGen: Int = 0
+    internal var lastConfirmedPermissionState: PermissionStateResponse? = null
     internal var postSendStopGuardJob: Job? = null
     internal var isMentionPickerManual: Boolean = false
     internal var isMentionPickerDismissedForCurrentAt: Boolean = false

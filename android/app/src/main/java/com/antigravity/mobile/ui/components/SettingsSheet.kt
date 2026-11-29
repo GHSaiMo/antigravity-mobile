@@ -4618,10 +4618,10 @@ private fun AgentPermissionsSubpageContent(
         SettingsSection(
             title = t4Perm("会话内快捷入口", "對話內快捷入口", "In-Chat Quick Control", "チャット内クイック切替"),
             footer = t4Perm(
-                "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，点击可随时切换单会话审批模式；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。",
-                "開啟後在聊天底邊欄模型膠囊旁顯示目前對話權限膠囊，點擊可隨時切換單對話審核模式；關閉時保持底邊欄簡潔，仍可長按右上角工具按鈕修改目前對話權限。",
-                "Shows a per-conversation permission chip next to the model selector in the input bar. Keep it off for a cleaner bar—you can always long-press the top-right tools button.",
-                "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。オフでも右上のツールボタン長押しでいつでも変更できます。"
+                "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。",
+                "開啟後在聊天底邊欄模型膠囊旁顯示目前對話權限膠囊，輕點循環切換四種權限，長按上滑可快速直選；關閉時保持底邊欄簡潔，仍可長按右上角工具按鈕修改目前對話權限。",
+                "Shows a per-conversation permission chip next to the model selector in the input bar. Tap to cycle the 4 modes, or press and slide up to pick directly. Keep it off for a cleaner bar—you can always long-press the top-right tools button.",
+                "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。タップで4つの権限を循環切替、長押し上スワイプで直接選択できます。オフでも右上のツールボタン長押しでいつでも変更できます。"
             )
         ) {
             Column(
