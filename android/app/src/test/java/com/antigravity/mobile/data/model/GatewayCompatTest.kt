@@ -69,4 +69,15 @@ class GatewayCompatTest {
         assertTrue(GatewayCompatStore.isAvailable(GatewayFeature.SEARCH))
         assertNull(GatewayCompatStore.state.value.version)
     }
+
+    @Test
+    fun markUnavailableMarksVoiceCallDisabledWithoutAffectingOtherFeatures() {
+        assertTrue(GatewayCompatStore.isAvailable(GatewayFeature.VOICE_CALL))
+        GatewayCompatStore.markUnavailable(GatewayFeature.VOICE_CALL)
+        GatewayCompatStore.markUnavailable(GatewayFeature.VOICE_CALL) // idempotent
+        assertFalse(GatewayCompatStore.isAvailable(GatewayFeature.VOICE_CALL))
+        assertTrue(GatewayCompatStore.isAvailable(GatewayFeature.SEARCH))
+        assertFalse(GatewayCompatStore.state.value.isIncompatible)
+        assertEquals(listOf(GatewayFeature.VOICE_CALL), GatewayCompatStore.state.value.unavailable)
+    }
 }

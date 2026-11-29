@@ -16,6 +16,7 @@ object GatewayFeature {
     const val SLASH = "slash"
     const val SUBAGENTS = "subagents"
     const val MCP = "mcp"
+    const val VOICE_CALL = "voice_call"
 }
 
 /**
@@ -67,5 +68,13 @@ object GatewayCompatStore {
 
     fun update(value: GatewayCompat) { _state.value = value }
     fun isAvailable(featureId: String): Boolean = _state.value.isAvailable(featureId)
+    fun markUnavailable(featureId: String) {
+        val cur = _state.value
+        val nextUnavail = if (cur.unavailable.contains(featureId)) cur.unavailable else cur.unavailable + featureId
+        val next = cur.copy(checked = true, unavailable = nextUnavail)
+        if (cur != next) {
+            _state.value = next
+        }
+    }
     internal fun resetForTest() { _state.value = GatewayCompat() }
 }

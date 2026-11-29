@@ -4527,6 +4527,7 @@ function getVoiceTroubleshootPrompt() {
       "   - 確認系統麥克風權限已授予桌面用戶端，且預設輸入裝置正常、未被其他程式佔用",
       "4. 閘道鏈路：",
       "   - 檢查本機閘道語音 WebSocket（/voice/ws）鏈路與日誌（mgy 執行輸出）",
+      "   - 若上游 /voice/ws 回傳 HTTP 404，表示目前後端未開啟即時語音中繼（例如 agy CLI 的 remote-control serve 模式）",
       "",
       "【輸出要求】",
       "- 先給出根因判斷與證據（日誌或命令輸出），再提供修復步驟",
@@ -4553,6 +4554,7 @@ function getVoiceTroubleshootPrompt() {
       "   - 确认系统麦克风权限已授予桌面客户端，且默认输入设备正常、未被其他程序占用",
       "4. 网关链路：",
       "   - 检查本地网关语音 WebSocket（/voice/ws）链路与日志（mgy 会话输出）",
+      "   - 若上游 /voice/ws 返回 HTTP 404，说明当前后端未启用实时语音中继（例如 agy CLI 的 remote-control serve 模式）",
       "",
       "【输出要求】",
       "- 先给出根因判断与证据（日志或命令输出），再给修复步骤",
@@ -4579,6 +4581,7 @@ function getVoiceTroubleshootPrompt() {
       "   - OS のマイクアクセス権限がデスクトップアプリに許可されていること、および既定の入力デバイスが正常で他アプリに占有されていないことを確認してください。",
       "4. ゲートウェイ接続：",
       "   - ローカルゲートウェイの `/voice/ws` WebSocket 経路および `mgy` ログを確認してください。",
+      "   - 上流の `/voice/ws` が HTTP 404 を返す場合、現在のバックエンド（`agy remote-control serve` など）でリアルタイム音声リレーが無効になっています。",
       "",
       "【出力要件】",
       "- まず原因の特定結果と根拠（ログやコマンド出力）を示し、その後に修復手順を提示してください。",
@@ -4604,6 +4607,7 @@ function getVoiceTroubleshootPrompt() {
     "   - Verify that microphone access is granted to the desktop client and that the default input device is active and not exclusively held by another app.",
     "4. Local Gateway Link:",
     "   - Check the local gateway `/voice/ws` WebSocket relay and `mgy` logs for upstream errors.",
+    "   - If upstream `/voice/ws` returns HTTP 404, real-time voice relay is disabled by this backend (e.g. `agy remote-control serve`).",
     "",
     "[Output Requirements]",
     "- Report the root cause with concrete evidence (logs or command output) first, followed by fix steps.",
@@ -4689,9 +4693,15 @@ const WebVoiceCallManager = {
     });
   },
 
+  FAILURE_REASON_RELAY_DISABLED: 100,
+
   async startCall() {
     if (this.isInCall) {
       this.endCall();
+      return;
+    }
+    if (typeof isFeatureAvailable === "function" && typeof GATEWAY_FEATURE !== "undefined" && !isFeatureAvailable(GATEWAY_FEATURE.VOICE_CALL)) {
+      showToast("当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。", 4500);
       return;
     }
     this.initUI();
@@ -5078,6 +5088,7 @@ const WebVoiceCallManager = {
   handleStatus(sub) {
     const st = { offset: 0 };
     let stateVal = 0;
+    let failureReason = 0;
     while (st.offset < sub.length) {
       const tag = this.readVarint(sub, st);
       if (tag === null) break;
@@ -5086,6 +5097,7 @@ const WebVoiceCallManager = {
       if (wt === 0) {
         const v = this.readVarint(sub, st);
         if (f === 1) stateVal = v;
+        else if (f === 2) failureReason = v;
       } else if (wt === 2) {
         const len = this.readVarint(sub, st);
         st.offset += (len || 0);
@@ -5107,7 +5119,14 @@ const WebVoiceCallManager = {
       this.endCall();
     } else if (stateVal === 5) {
       this.endCall();
-      this.showTroubleshootBubble();
+      if (failureReason === this.FAILURE_REASON_RELAY_DISABLED) {
+        if (typeof markFeatureUnavailable === "function" && typeof GATEWAY_FEATURE !== "undefined") {
+          markFeatureUnavailable(GATEWAY_FEATURE.VOICE_CALL);
+        }
+        showToast("当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。", 4500);
+      } else {
+        this.showTroubleshootBubble();
+      }
     }
   },
 

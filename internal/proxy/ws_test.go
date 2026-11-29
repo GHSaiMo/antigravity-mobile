@@ -3,10 +3,14 @@ package proxy
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/inspector"
 
 	"github.com/gorilla/websocket"
 )
@@ -281,6 +285,145 @@ func TestVoiceUpgraderSubprotocolAndBinaryFrames(t *testing.T) {
 	}
 	if msgType != websocket.BinaryMessage || string(echoed) != string(frame) {
 		t.Errorf("binary frame mismatch: type=%d len=%d", msgType, len(echoed))
+	}
+}
+
+func decodeTestVoiceSessionStatus(t *testing.T, frame []byte) (state uint64, failureReason uint64, message string) {
+	t.Helper()
+	readVarint := func(b []byte, off *int) uint64 {
+		var res uint64
+		var shift uint
+		for *off < len(b) {
+			v := b[*off]
+			*off++
+			res |= uint64(v&0x7F) << shift
+			if (v & 0x80) == 0 {
+				return res
+			}
+			shift += 7
+		}
+		t.Fatalf("truncated varint in %x", b)
+		return 0
+	}
+
+	off := 0
+	var statusPayload []byte
+	for off < len(frame) {
+		tag := readVarint(frame, &off)
+		field := tag >> 3
+		wt := tag & 0x07
+		if wt != 2 {
+			t.Fatalf("unexpected outer wire type %d", wt)
+		}
+		n := int(readVarint(frame, &off))
+		if field == 2 {
+			statusPayload = frame[off : off+n]
+		}
+		off += n
+	}
+	if len(statusPayload) == 0 {
+		t.Fatalf("missing VoiceServerMessage.status (field 2) in %x", frame)
+	}
+
+	off = 0
+	for off < len(statusPayload) {
+		tag := readVarint(statusPayload, &off)
+		field := tag >> 3
+		wt := tag & 0x07
+		switch wt {
+		case 0:
+			v := readVarint(statusPayload, &off)
+			if field == 1 {
+				state = v
+			} else if field == 2 {
+				failureReason = v
+			}
+		case 2:
+			n := int(readVarint(statusPayload, &off))
+			if field == 3 {
+				message = string(statusPayload[off : off+n])
+			}
+			off += n
+		default:
+			t.Fatalf("unexpected status wire type %d", wt)
+		}
+	}
+	return state, failureReason, message
+}
+
+func TestEncodeVoiceSessionFailedFrame(t *testing.T) {
+	frame := encodeVoiceSessionFailedFrame(voiceFailureReasonRelayDisabled, voiceRelayDisabledDefaultMessage)
+	state, reason, msg := decodeTestVoiceSessionStatus(t, frame)
+	if state != 5 {
+		t.Errorf("expected state=5 (FAILED), got %d", state)
+	}
+	if reason != voiceFailureReasonRelayDisabled {
+		t.Errorf("expected failure_reason=%d, got %d", voiceFailureReasonRelayDisabled, reason)
+	}
+	if msg != voiceRelayDisabledDefaultMessage {
+		t.Errorf("expected message %q, got %q", voiceRelayDisabledDefaultMessage, msg)
+	}
+}
+
+func TestHandleVoiceWebSocket_Upstream404EmitsSessionFailedAndMarksCompat(t *testing.T) {
+	// Simulate agy CLI `remote-control serve` where routeVoice returns 404 for /voice/*.
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer upstream.Close()
+
+	u, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstreamPort, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := NewProxy(inspector.NewInspector(time.Hour))
+	p.mu.Lock()
+	p.activePort = upstreamPort
+	p.activeToken = "test-csrf"
+	p.mu.Unlock()
+
+	gw := httptest.NewServer(http.HandlerFunc(p.HandleVoiceWebSocket))
+	defer gw.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(gw.URL, "http") + "/voice/ws?conversation_id=cid-1&plan_model=1532&sample_rate=16000"
+	header := http.Header{"Origin": []string{gw.URL}}
+	dialer := websocket.Dialer{Subprotocols: []string{"jetski-voice-proto"}}
+	client, _, err := dialer.Dial(wsURL, header)
+	if err != nil {
+		t.Fatalf("failed to dial gateway voice ws: %v", err)
+	}
+	defer client.Close()
+
+	_ = client.SetReadDeadline(time.Now().Add(3 * time.Second))
+	msgType, frame, err := client.ReadMessage()
+	if err != nil {
+		t.Fatalf("expected binary SessionStatus failure frame, got err=%v", err)
+	}
+	if msgType != websocket.BinaryMessage {
+		t.Fatalf("expected BinaryMessage, got %d", msgType)
+	}
+	state, reason, msg := decodeTestVoiceSessionStatus(t, frame)
+	if state != 5 || reason != voiceFailureReasonRelayDisabled || msg == "" {
+		t.Fatalf("unexpected SessionStatus: state=%d reason=%d msg=%q", state, reason, msg)
+	}
+
+	_, _, err = client.ReadMessage()
+	ce, ok := err.(*websocket.CloseError)
+	if !ok {
+		t.Fatalf("expected CloseError after failure frame, got %T (%v)", err, err)
+	}
+	if ce.Code != voiceCloseCodeRelayDisabled || ce.Text != "voice_relay_disabled" {
+		t.Errorf("expected close %d/voice_relay_disabled, got %d/%q", voiceCloseCodeRelayDisabled, ce.Code, ce.Text)
+	}
+
+	compat := p.currentCompatibility(nil)
+	if !compat.Checked || !compat.CoreOK || strings.Join(compat.Unavailable, ",") != FeatureVoiceCall {
+		t.Errorf("expected compat to mark %s unavailable, got %+v", FeatureVoiceCall, compat)
 	}
 }
 

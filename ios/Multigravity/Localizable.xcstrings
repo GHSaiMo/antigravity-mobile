@@ -28054,6 +28054,34 @@
         }
       }
     },
+    "当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Real-time voice is disabled by this backend (e.g. agy CLI mode). Hold the mic button for streaming dictation instead."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバックエンドではリアルタイム音声が無効です（agy CLI モードなど）。マイク長押しで音声入力を利用できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前後端未開啟即時語音（如 agy CLI 模式），長按麥克風仍可使用串流語音聽寫。"
+          }
+        }
+      }
+    },
     "当前无法连接语音": {
       "localizations": {
         "en": {

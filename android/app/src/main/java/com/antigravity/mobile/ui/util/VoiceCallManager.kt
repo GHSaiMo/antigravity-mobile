@@ -57,6 +57,11 @@ enum class VoiceTranscriptRole {
     AI
 }
 
+data class VoiceFailureEvent(
+    val reasonCode: Int = 0,
+    val message: String = ""
+)
+
 class VoiceCallManager(private val context: Context) {
     private val prefs by lazy { PreferencesManager(context) }
 
@@ -84,6 +89,7 @@ class VoiceCallManager(private val context: Context) {
                 |   - 确认系统麦克风权限已授予桌面客户端，且默认输入设备正常、未被其他程序占用
                 |4. 网关链路：
                 |   - 检查本地网关语音 WebSocket（/voice/ws）链路与日志（mgy 会话输出）
+                |   - 若上游 /voice/ws 返回 HTTP 404，说明当前后端未启用实时语音中继（例如 agy CLI 的 remote-control serve 模式）
                 |
                 |【输出要求】
                 |- 先给出根因判断与证据（日志或命令输出），再给修复步骤
@@ -109,6 +115,7 @@ class VoiceCallManager(private val context: Context) {
                 |   - 確認系統麥克風權限已授予桌面用戶端，且預設輸入裝置正常、未被其他程式佔用
                 |4. 閘道連線：
                 |   - 檢查本機閘道語音 WebSocket（/voice/ws）連線與日誌（mgy 輸出）
+                |   - 若上游 /voice/ws 回傳 HTTP 404，表示目前後端未開啟即時語音中繼（例如 agy CLI 的 remote-control serve 模式）
                 |
                 |【輸出要求】
                 |- 先給出根因判斷與證據（日誌或指令輸出），再給修復步驟
@@ -134,6 +141,7 @@ class VoiceCallManager(private val context: Context) {
                 |   - OS のマイクアクセス権限がデスクトップアプリに許可されていること、および既定の入力デバイスが正常で他アプリに占有されていないことを確認してください。
                 |4. ゲートウェイ接続：
                 |   - ローカルゲートウェイの `/voice/ws` WebSocket 経路および `mgy` ログを確認してください。
+                |   - 上流の `/voice/ws` が HTTP 404 を返す場合、現在のバックエンド（`agy remote-control serve` など）でリアルタイム音声リレーが無効になっています。
                 |
                 |【出力要件】
                 |- まず原因の特定結果と根拠（ログやコマンド出力）を示し、その後に修復手順を提示してください。
@@ -159,6 +167,7 @@ class VoiceCallManager(private val context: Context) {
                 |   - Verify that microphone access is granted to the desktop client and that the default input device is active and not exclusively held by another app.
                 |4. Local Gateway Link:
                 |   - Check the local gateway `/voice/ws` WebSocket relay and `mgy` logs for upstream errors.
+                |   - If upstream `/voice/ws` returns HTTP 404, real-time voice relay is disabled by this backend (e.g. `agy remote-control serve`).
                 |
                 |[Output Requirements]
                 |- Report the root cause with concrete evidence (logs or command output) first, followed by fix steps.
@@ -166,6 +175,9 @@ class VoiceCallManager(private val context: Context) {
                 |- Verify whether voice connectivity is restored after the fix.
             """.trimMargin()
         }
+
+        /** 网关检测到上游 /voice/ws 返回 HTTP 404（例如 agy CLI remote-control serve）时下发的失败码。 */
+        const val FAILURE_REASON_RELAY_DISABLED = 100
 
         val SUPPORTED_SPEEDS = listOf(0.75, 1.0, 1.25, 1.5, 1.75, 2.0)
         private const val MIC_SAMPLE_RATE = 16000
@@ -222,9 +234,9 @@ class VoiceCallManager(private val context: Context) {
     private val _isInCall = MutableStateFlow(false)
     val isInCall: StateFlow<Boolean> = _isInCall.asStateFlow()
 
-    /** 连接明确失败（endCall 会把状态复位为 IDLE，因此单独用事件通知 UI 弹出排查气泡）。 */
-    private val _failureEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val failureEvents: SharedFlow<Unit> = _failureEvents.asSharedFlow()
+    /** 连接明确失败（endCall 会把状态复位为 IDLE，因此单独用事件通知 UI 弹出排查气泡或精准提示）。 */
+    private val _failureEvents = MutableSharedFlow<VoiceFailureEvent>(extraBufferCapacity = 1)
+    val failureEvents: SharedFlow<VoiceFailureEvent> = _failureEvents.asSharedFlow()
 
     private val _callState = MutableStateFlow(VoiceCallState.IDLE)
     val callState: StateFlow<VoiceCallState> = _callState.asStateFlow()
@@ -256,7 +268,9 @@ class VoiceCallManager(private val context: Context) {
     var onCascadeBound: ((String) -> Unit)? = null
 
     private var webSocket: WebSocket? = null
+    @Volatile
     private var isSocketReady = false
+    @Volatile
     private var isIntentionallyClosed = false
     private var activeCascadeId = ""
 
@@ -314,7 +328,7 @@ class VoiceCallManager(private val context: Context) {
 
         if (!setupAudioPipeline()) {
             _callState.value = VoiceCallState.FAILED
-            _failureEvents.tryEmit(Unit)
+            _failureEvents.tryEmit(VoiceFailureEvent())
             endCall()
             return false
         }
@@ -599,7 +613,7 @@ class VoiceCallManager(private val context: Context) {
                 webSocket.close(1000, null)
                 if (!isIntentionallyClosed) {
                     scope.launch {
-                        _failureEvents.tryEmit(Unit)
+                        _failureEvents.tryEmit(VoiceFailureEvent())
                         endCall()
                     }
                 }
@@ -610,7 +624,7 @@ class VoiceCallManager(private val context: Context) {
                 if (!isIntentionallyClosed) {
                     scope.launch {
                         _callState.value = VoiceCallState.FAILED
-                        _failureEvents.tryEmit(Unit)
+                        _failureEvents.tryEmit(VoiceFailureEvent())
                         endCall()
                     }
                 }
@@ -823,6 +837,7 @@ class VoiceCallManager(private val context: Context) {
         val idx = intArrayOf(0)
         var stateVal = 0
         var failureReason = 0
+        var messageText = ""
         var returnedCascadeId = ""
 
         while (idx[0] < bytes.size) {
@@ -842,7 +857,9 @@ class VoiceCallManager(private val context: Context) {
                     if (len < 0 || idx[0] + len > bytes.size) return
                     val slice = bytes.copyOfRange(idx[0], idx[0] + len)
                     idx[0] += len
-                    if (field == 6) {
+                    if (field == 3) {
+                        messageText = slice.toString(Charsets.UTF_8)
+                    } else if (field == 6) {
                         returnedCascadeId = slice.toString(Charsets.UTF_8)
                     }
                 }
@@ -857,16 +874,28 @@ class VoiceCallManager(private val context: Context) {
 
         if (failureReason == 5) {
             Log.w("VoiceCallManager", "Voice session access denied: OAuth token may be expired (reason 5)")
+        } else if (failureReason == FAILURE_REASON_RELAY_DISABLED) {
+            Log.w("VoiceCallManager", "Voice relay disabled by backend (reason $FAILURE_REASON_RELAY_DISABLED): $messageText")
+            com.antigravity.mobile.data.model.GatewayCompatStore.markUnavailable(
+                com.antigravity.mobile.data.model.GatewayFeature.VOICE_CALL
+            )
         }
 
         when (stateVal) {
             1, 2 -> _callState.value = VoiceCallState.LISTENING
             3 -> _callState.value = VoiceCallState.RECONNECTING
-            4 -> scope.launch { endCall() }
-            5 -> scope.launch {
-                _callState.value = VoiceCallState.FAILED
-                _failureEvents.tryEmit(Unit)
-                endCall()
+            4 -> {
+                isIntentionallyClosed = true
+                scope.launch { endCall() }
+            }
+            5 -> {
+                // Prevent a trailing WebSocket close frame from emitting a second generic failure event.
+                isIntentionallyClosed = true
+                scope.launch {
+                    _callState.value = VoiceCallState.FAILED
+                    _failureEvents.tryEmit(VoiceFailureEvent(reasonCode = failureReason, message = messageText))
+                    endCall()
+                }
             }
         }
     }

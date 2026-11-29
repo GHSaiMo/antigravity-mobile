@@ -774,9 +774,15 @@ fun ChatScreen(
     val isInVoiceCall by voiceCall.isInCall.collectAsState()
     var showVoiceTroubleshootBubble by remember { mutableStateOf(false) }
 
-    // 语音明确失败（此时通话已被自动挂断）后弹出排查气泡；安装后永久只弹出一次
+    var phase3Notice by remember { mutableStateOf<String?>(null) }
+
+    // 语音明确失败（此时通话已被自动挂断）后弹出排查气泡；后端禁用实时语音时直接提示替代方案而不弹桌面排查气泡
     LaunchedEffect(voiceCall) {
-        voiceCall.failureEvents.collect {
+        voiceCall.failureEvents.collect { event ->
+            if (event.reasonCode == VoiceCallManager.FAILURE_REASON_RELAY_DISABLED) {
+                phase3Notice = "当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。".loc
+                return@collect
+            }
             if (!voicePrefs.hasShownVoiceTroubleshootBubble) {
                 voicePrefs.hasShownVoiceTroubleshootBubble = true
                 showVoiceTroubleshootBubble = true
@@ -859,7 +865,12 @@ fun ChatScreen(
     }
 
     val launchVoiceCall: () -> Unit = {
-        if (androidx.core.content.ContextCompat.checkSelfPermission(
+        if (!com.antigravity.mobile.data.model.GatewayCompatStore.isAvailable(
+                com.antigravity.mobile.data.model.GatewayFeature.VOICE_CALL
+            )
+        ) {
+            phase3Notice = "当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。".loc
+        } else if (androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.RECORD_AUDIO
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
@@ -929,7 +940,6 @@ fun ChatScreen(
     var btwAnchorPreview by remember { mutableStateOf<String?>(null) }
     var showSharedBranchContext by remember(cascadeId) { mutableStateOf(false) }
     var selectedGitHubPRUrl by remember { mutableStateOf<String?>(null) }
-    var phase3Notice by remember { mutableStateOf<String?>(null) }
     var dictationBaseText by remember { mutableStateOf("") }
 
     var lastSeenDismissTrigger by remember { mutableIntStateOf(dismissModalsTrigger) }
@@ -995,8 +1005,9 @@ fun ChatScreen(
     }
 
     LaunchedEffect(phase3Notice) {
-        if (phase3Notice != null) {
-            kotlinx.coroutines.delay(2600)
+        val msg = phase3Notice
+        if (msg != null) {
+            kotlinx.coroutines.delay(if (msg.length > 24) 4500L else 2600L)
             phase3Notice = null
         }
     }

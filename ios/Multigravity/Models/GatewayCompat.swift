@@ -10,6 +10,7 @@ public enum GatewayFeature {
     public static let slash = "slash"
     public static let subagents = "subagents"
     public static let mcp = "mcp"
+    public static let voiceCall = "voice_call"
 }
 
 /// 升级自检结果（/gateway/status 的 compat 字段）。
@@ -72,4 +73,15 @@ public final class GatewayCompatStore {
         if compat != value { compat = value }
     }
     public func isAvailable(_ featureId: String) -> Bool { compat.isAvailable(featureId) }
+
+    public func markUnavailable(_ featureId: String) {
+        var next = compat
+        next.checked = true
+        if !next.unavailable.contains(featureId) {
+            next.unavailable.append(featureId)
+        }
+        if compat != next {
+            compat = next
+        }
+    }
 }

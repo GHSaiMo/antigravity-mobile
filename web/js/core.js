@@ -690,6 +690,7 @@ const GATEWAY_FEATURE = {
   REVERT: "revert",
   SLASH: "slash",
   SUBAGENTS: "subagents",
+  VOICE_CALL: "voice_call",
 };
 
 let gatewayCompat = { version: "", checked: false, coreOk: true, unavailable: [] };
@@ -708,6 +709,15 @@ function parseGatewayCompat(data) {
 
 function isFeatureAvailable(featureId) {
   return !(gatewayCompat.checked && gatewayCompat.unavailable.includes(featureId));
+}
+
+function markFeatureUnavailable(featureId) {
+  if (!featureId) return;
+  gatewayCompat.checked = true;
+  if (!gatewayCompat.unavailable.includes(featureId)) {
+    gatewayCompat.unavailable = [...gatewayCompat.unavailable, featureId];
+  }
+  applyGatewayCompat();
 }
 
 function isGatewayIncompatible() {

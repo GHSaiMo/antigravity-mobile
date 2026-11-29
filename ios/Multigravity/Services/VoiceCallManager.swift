@@ -34,6 +34,7 @@ public final class VoiceCallManager: ObservableObject {
                - 確認系統麥克風權限已授予桌面用戶端，且預設輸入裝置正常、未被其他程式佔用
             4. 閘道鏈路：
                - 檢查本機閘道語音 WebSocket（/voice/ws）鏈路與日誌（mgy 對話輸出）
+               - 若上游 /voice/ws 回傳 HTTP 404，表示目前後端未開啟即時語音中繼（例如 agy CLI 的 remote-control serve 模式）
 
             【輸出要求】
             - 先給出根因判斷與證據（日誌或指令輸出），再提供修復步驟
@@ -59,6 +60,7 @@ public final class VoiceCallManager: ObservableObject {
                - 确认系统麦克风权限已授予桌面客户端，且默认输入设备正常、未被其他程序占用
             4. 网关链路：
                - 检查本地网关语音 WebSocket（/voice/ws）链路与日志（mgy 会话输出）
+               - 若上游 /voice/ws 返回 HTTP 404，说明当前后端未启用实时语音中继（例如 agy CLI 的 remote-control serve 模式）
 
             【输出要求】
             - 先给出根因判断与证据（日志或命令输出），再给修复步骤
@@ -84,6 +86,7 @@ public final class VoiceCallManager: ObservableObject {
                - OS のマイクアクセス権限がデスクトップアプリに許可されていること、および既定の入力デバイスが正常で他アプリに占有されていないことを確認してください。
             4. ゲートウェイ接続：
                - ローカルゲートウェイの `/voice/ws` WebSocket 経路および `mgy` ログを確認してください。
+               - 上流の `/voice/ws` が HTTP 404 を返す場合、現在のバックエンド（`agy remote-control serve` など）でリアルタイム音声リレーが無効になっています。
 
             【出力要件】
             - まず原因の特定結果と根拠（ログやコマンド出力）を示し、その後に修復手順を提示してください。
@@ -109,6 +112,7 @@ public final class VoiceCallManager: ObservableObject {
                - Verify that microphone access is granted to the desktop client and that the default input device is active and not exclusively held by another app.
             4. Local Gateway Link:
                - Check the local gateway `/voice/ws` WebSocket relay and `mgy` logs for upstream errors.
+               - If upstream `/voice/ws` returns HTTP 404, real-time voice relay is disabled by this backend (e.g. `agy remote-control serve`).
 
             [Output Requirements]
             - Report the root cause with concrete evidence (logs or command output) first, followed by fix steps.
@@ -132,9 +136,12 @@ public final class VoiceCallManager: ObservableObject {
     }
 
     public static let supportedSpeeds: [Double] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+    /// 网关在检测到上游 /voice/ws 返回 HTTP 404（例如 agy CLI remote-control serve 模式）时下发的失败码。
+    public static let failureReasonRelayDisabled: Int = 100
 
     @Published public private(set) var isInCall: Bool = false
     @Published public private(set) var callState: CallState = .idle
+    @Published public private(set) var lastFailureReasonCode: Int = 0
     @Published public private(set) var activeCascadeId: String = ""
     @Published public private(set) var duration: TimeInterval = 0
     @Published public private(set) var isMicMuted: Bool = false
@@ -198,6 +205,7 @@ public final class VoiceCallManager: ObservableObject {
 
         isIntentionallyClosed = false
         isSocketReady = false
+        lastFailureReasonCode = 0
         activeCascadeId = cascadeId
         isInCall = true
         UIApplication.shared.isIdleTimerDisabled = true
@@ -266,6 +274,7 @@ public final class VoiceCallManager: ObservableObject {
         soundLevels = Array(repeating: 0.12, count: 18)
         if !preserveFailure {
             callState = .idle
+            lastFailureReasonCode = 0
             activeCascadeId = ""
         }
 
@@ -924,8 +933,12 @@ public final class VoiceCallManager: ObservableObject {
         case 4: // STOPPING
             endCall()
         case 5: // FAILED
+            lastFailureReasonCode = failureReason
             var errMsg = messageText.isEmpty ? String(localized: "语音会话启动失败") : messageText
-            if failureReason == 5 {
+            if failureReason == Self.failureReasonRelayDisabled {
+                GatewayCompatStore.shared.markUnavailable(GatewayFeature.voiceCall)
+                errMsg = String(localized: "当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。")
+            } else if failureReason == 5 {
                 errMsg = String(localized: "桌面端账号授权已过期，请在电脑端重新登录后再发起语音")
             } else if failureReason == 2 {
                 errMsg = String(localized: "语音服务并发受限，请稍后重试")

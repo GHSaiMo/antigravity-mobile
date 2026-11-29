@@ -2,9 +2,11 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"sort"
 	"strings"
@@ -24,6 +26,19 @@ import (
 //   - 核心功能缺失：客户端在首页显示「网关与当前 Antigravity 版本不兼容」提示条。
 //
 // 读不到二进制（Linux 无头/daemon 模式、权限不足等）时一律视为「未知」：不隐藏任何入口。
+
+// FeatureVoiceCall identifies real-time full-duplex voice (/voice/ws).
+// Unlike RPC-based entries in Features, its availability depends on the runtime backend mode
+// (e.g. agy CLI `remote-control serve` sets SubclientType="cli" and returns HTTP 404 for /voice/*).
+const FeatureVoiceCall = "voice_call"
+
+type voiceRelayProbeResult int
+
+const (
+	voiceRelayUnknown voiceRelayProbeResult = iota
+	voiceRelayEnabled
+	voiceRelayDisabled
+)
 
 // Feature groups the language_server RPCs one user-visible capability depends on.
 type Feature struct {
@@ -224,6 +239,54 @@ var lookupProcessDetails = inspector.LookupProcessDetails
 // scanMethods is a seam for tests.
 var scanMethods = scanBinaryMethods
 
+// probeVoiceRelay is a seam for tests.
+var probeVoiceRelay = defaultProbeVoiceRelay
+
+func defaultProbeVoiceRelay(client *http.Client, port int, csrfToken string) voiceRelayProbeResult {
+	if client == nil || port <= 0 {
+		return voiceRelayUnknown
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("https://127.0.0.1:%d/voice/health", port), nil)
+	if err != nil {
+		return voiceRelayUnknown
+	}
+	if csrfToken != "" {
+		req.Header.Set("x-codeium-csrf-token", csrfToken)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return voiceRelayUnknown
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	_ = resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return voiceRelayDisabled
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return voiceRelayEnabled
+	}
+	return voiceRelayUnknown
+}
+
+func applyVoiceRelayProbe(c *Compatibility, probe voiceRelayProbeResult) {
+	if probe != voiceRelayDisabled {
+		return
+	}
+	// An explicit HTTP 404 on /voice/health proves real-time voice relay is disabled on this
+	// backend even when the binary cannot be inspected; all other features remain permissive.
+	c.Checked = true
+	for _, id := range c.Unavailable {
+		if id == FeatureVoiceCall {
+			return
+		}
+	}
+	c.Unavailable = append(append([]string(nil), c.Unavailable...), FeatureVoiceCall)
+}
+
 type compatState struct {
 	mu      sync.RWMutex
 	current Compatibility
@@ -231,22 +294,81 @@ type compatState struct {
 	ready   bool
 }
 
+func cloneCompatibility(v Compatibility) Compatibility {
+	if len(v.Unavailable) > 0 {
+		v.Unavailable = append([]string(nil), v.Unavailable...)
+	}
+	if len(v.MissingRPCs) > 0 {
+		v.MissingRPCs = append([]string(nil), v.MissingRPCs...)
+	}
+	return v
+}
+
 func (c *compatState) get() (Compatibility, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.current, c.ready
+	return cloneCompatibility(c.current), c.ready
 }
 
 func (c *compatState) set(key string, v Compatibility) {
 	c.mu.Lock()
-	c.current, c.key, c.ready = v, key, true
+	c.current, c.key, c.ready = cloneCompatibility(v), key, true
 	c.mu.Unlock()
+}
+
+func (c *compatState) setFeatureUnavailable(featureID string, unavailable bool) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	cur := cloneCompatibility(c.current)
+	if !c.ready {
+		cur = unknownCompatibility("")
+	}
+	idx := -1
+	for i, id := range cur.Unavailable {
+		if id == featureID {
+			idx = i
+			break
+		}
+	}
+	if unavailable {
+		if idx >= 0 && cur.Checked {
+			return false
+		}
+		cur.Checked = true
+		if idx < 0 {
+			cur.Unavailable = append(cur.Unavailable, featureID)
+		}
+		c.current = cur
+		c.ready = true
+		return true
+	}
+	if idx < 0 {
+		return false
+	}
+	next := make([]string, 0, len(cur.Unavailable)-1)
+	next = append(next, cur.Unavailable[:idx]...)
+	next = append(next, cur.Unavailable[idx+1:]...)
+	cur.Unavailable = next
+	c.current = cur
+	return true
 }
 
 func (c *compatState) hasKey(key string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.ready && c.key == key
+}
+
+// markVoiceRelayDisabled records that the active backend returned HTTP 404 for /voice/ws,
+// so subsequent /gateway/status checks immediately inform clients without waiting for a restart.
+func (p *Proxy) markVoiceRelayDisabled() {
+	p.compat.setFeatureUnavailable(FeatureVoiceCall, true)
+}
+
+// markVoiceRelayEnabled clears any cached voice_call unavailability after a successful /voice/ws dial.
+func (p *Proxy) markVoiceRelayEnabled() {
+	p.compat.setFeatureUnavailable(FeatureVoiceCall, false)
 }
 
 // refreshCompatibility inspects the instance (once per PID/version/binary) and stores the verdict.
@@ -269,20 +391,34 @@ func (p *Proxy) refreshCompatibility(info inspector.InstanceInfo) {
 		return
 	}
 
+	voiceProbe := voiceRelayUnknown
+	if info.Port > 0 {
+		voiceProbe = probeVoiceRelay(p.shortClient, info.Port, info.CSRFToken)
+	}
+
 	if details.ExecutablePath == "" || stamp == "" {
-		p.compat.set(key, unknownCompatibility(version))
-		slog.Info("[Compat] 无法定位 language_server 二进制，跳过升级自检（所有功能按可用处理）", "version", version)
+		result := unknownCompatibility(version)
+		applyVoiceRelayProbe(&result, voiceProbe)
+		p.compat.set(key, result)
+		if voiceProbe == voiceRelayDisabled {
+			slog.Info("[Compat] ℹ️  无法定位 language_server 二进制，但探测到上游未启用实时语音中继（/voice/health 返回 404，常见于 agy CLI remote-control serve 模式）", "version", version)
+		} else {
+			slog.Info("[Compat] 无法定位 language_server 二进制，跳过升级自检（所有功能按可用处理）", "version", version)
+		}
 		return
 	}
 
 	start := time.Now()
 	methods, err := scanMethods(details.ExecutablePath)
 	if err != nil {
-		p.compat.set(key, unknownCompatibility(version))
+		result := unknownCompatibility(version)
+		applyVoiceRelayProbe(&result, voiceProbe)
+		p.compat.set(key, result)
 		slog.Warn("[Compat] 读取 language_server 方法清单失败，跳过升级自检", "err", err)
 		return
 	}
 	result := evaluateCompatibility(methods, version)
+	applyVoiceRelayProbe(&result, voiceProbe)
 	p.compat.set(key, result)
 
 	label := version
@@ -292,6 +428,9 @@ func (p *Proxy) refreshCompatibility(info inspector.InstanceInfo) {
 	switch {
 	case !result.CoreOK:
 		slog.Error(fmt.Sprintf("[Compat] ❌ Antigravity %s 缺少核心接口，网关与它不兼容: %s（需要升级 mgy）", label, strings.Join(result.MissingRPCs, ", ")))
+	case len(result.MissingRPCs) == 0 && voiceProbe == voiceRelayDisabled:
+		slog.Info(fmt.Sprintf("[Compat] ℹ️  Antigravity %s：依赖的 %d 个 RPC 接口均存在，但上游未启用实时语音中继（/voice/health 返回 404，常见于 agy CLI remote-control serve 模式）；移动端仍可使用长按语音听写（扫描耗时 %s）",
+			label, countFeatureRPCs(), time.Since(start).Round(time.Millisecond)))
 	case len(result.Unavailable) > 0:
 		slog.Warn(fmt.Sprintf("[Compat] ⚠️ Antigravity %s 缺少部分接口，相关功能已在客户端隐藏: %s（缺少 %s）",
 			label, strings.Join(result.Unavailable, ", "), strings.Join(result.MissingRPCs, ", ")))

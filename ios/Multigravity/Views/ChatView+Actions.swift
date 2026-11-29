@@ -210,6 +210,12 @@ extension ChatView {
     /// 安装后永久只弹出一次，避免后续偶发断线反复打扰。
     func handleVoiceCallStateChange(_ state: VoiceCallManager.CallState) {
         guard case .failed(let reason) = state else { return }
+        // 后端主动禁用实时语音中继（如 agy CLI 返回 404）：直接复用错误横幅告知原因与替代方案，
+        // 不弹出面向桌面客户端的排查气泡，也不消耗一次性排查气泡标记。
+        if voiceCall.lastFailureReasonCode == VoiceCallManager.failureReasonRelayDisabled {
+            viewModel.errorMessage = reason
+            return
+        }
         // 未配置服务器地址属于本地配置问题，与语音链路无关
         guard reason != "未配置服务器地址", reason != String(localized: "未配置服务器地址") else { return }
         guard !AppSettings.shared.hasShownVoiceTroubleshootBubble else { return }
@@ -220,6 +226,10 @@ extension ChatView {
     func handleStartVoiceCall() {
         if AppSettings.shared.isDemoMode {
             viewModel.errorMessage = String(localized: "演示模式暂不支持实时语音通话，请发送文字或体验离线演示对话")
+            return
+        }
+        if !GatewayCompatStore.shared.isAvailable(GatewayFeature.voiceCall) {
+            viewModel.errorMessage = String(localized: "当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。")
             return
         }
         if audioRecorder.isRecording {

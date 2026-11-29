@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/localtls"
 )
 
 // ---- scanning the binary ------------------------------------------------------
@@ -162,7 +165,7 @@ func TestUnknownCompatibilityHidesNothing(t *testing.T) {
 
 func withSeams(t *testing.T, details inspector.ProcessDetails, methods map[string]bool, scanErr error, scans *int) {
 	t.Helper()
-	origLookup, origScan := lookupProcessDetails, scanMethods
+	origLookup, origScan, origProbe := lookupProcessDetails, scanMethods, probeVoiceRelay
 	lookupProcessDetails = func(pid int) inspector.ProcessDetails { return details }
 	scanMethods = func(path string) (map[string]bool, error) {
 		if scans != nil {
@@ -170,7 +173,10 @@ func withSeams(t *testing.T, details inspector.ProcessDetails, methods map[strin
 		}
 		return methods, scanErr
 	}
-	t.Cleanup(func() { lookupProcessDetails, scanMethods = origLookup, origScan })
+	probeVoiceRelay = func(_ *http.Client, _ int, _ string) voiceRelayProbeResult {
+		return voiceRelayUnknown
+	}
+	t.Cleanup(func() { lookupProcessDetails, scanMethods, probeVoiceRelay = origLookup, origScan, origProbe })
 }
 
 func tempBinary(t *testing.T) string {
@@ -297,6 +303,121 @@ func TestStatusEndpointBeforeAnyInspectionIsPermissive(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &body)
 	if body.Compat == nil || body.Compat.Checked || !body.Compat.CoreOK || len(body.Compat.Unavailable) != 0 {
 		t.Errorf("before inspection clients must assume everything works: %s", rec.Body.String())
+	}
+}
+
+func TestDefaultProbeVoiceRelay(t *testing.T) {
+	var statusCode int
+	var gotCSRF string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/voice/health" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		gotCSRF = r.Header.Get("x-codeium-csrf-token")
+		w.WriteHeader(statusCode)
+	}))
+	defer srv.Close()
+
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: localtls.NewLoopbackTransport(), Timeout: 2 * time.Second}
+
+	statusCode = http.StatusNotFound
+	if res := defaultProbeVoiceRelay(client, port, "csrf-404"); res != voiceRelayDisabled {
+		t.Fatalf("expected voiceRelayDisabled on 404, got %v", res)
+	}
+	if gotCSRF != "csrf-404" {
+		t.Errorf("expected csrf header csrf-404, got %q", gotCSRF)
+	}
+
+	statusCode = http.StatusOK
+	if res := defaultProbeVoiceRelay(client, port, "csrf-200"); res != voiceRelayEnabled {
+		t.Fatalf("expected voiceRelayEnabled on 200, got %v", res)
+	}
+
+	statusCode = http.StatusServiceUnavailable
+	if res := defaultProbeVoiceRelay(client, port, "csrf-503"); res != voiceRelayUnknown {
+		t.Fatalf("expected voiceRelayUnknown on 503 (permissive), got %v", res)
+	}
+
+	if res := defaultProbeVoiceRelay(nil, port, "tok"); res != voiceRelayUnknown {
+		t.Fatalf("expected voiceRelayUnknown with nil client, got %v", res)
+	}
+	if res := defaultProbeVoiceRelay(client, 0, "tok"); res != voiceRelayUnknown {
+		t.Fatalf("expected voiceRelayUnknown with port 0, got %v", res)
+	}
+}
+
+func TestRefreshCompatibilityMarksVoiceCallUnavailableOn404(t *testing.T) {
+	bin := tempBinary(t)
+	withSeams(t, inspector.ProcessDetails{ExecutablePath: bin, Version: "1.5.18"}, allMethods(), nil, nil)
+	probeVoiceRelay = func(_ *http.Client, port int, csrf string) voiceRelayProbeResult {
+		if port != 33175 || csrf != "tok-agy" {
+			t.Errorf("unexpected probe args: port=%d csrf=%q", port, csrf)
+		}
+		return voiceRelayDisabled
+	}
+
+	p := &Proxy{}
+	p.refreshCompatibility(inspector.InstanceInfo{PID: 5150, Port: 33175, CSRFToken: "tok-agy"})
+	c, ready := p.compat.get()
+	if !ready || !c.Checked || !c.CoreOK || c.Version != "1.5.18" {
+		t.Fatalf("unexpected compat: %+v ready=%v", c, ready)
+	}
+	if len(c.MissingRPCs) != 0 {
+		t.Errorf("expected no missing RPCs, got %v", c.MissingRPCs)
+	}
+	if strings.Join(c.Unavailable, ",") != FeatureVoiceCall {
+		t.Errorf("expected unavailable=[%s], got %v", FeatureVoiceCall, c.Unavailable)
+	}
+}
+
+func TestRefreshCompatibilityMarksVoiceCallUnavailableEvenWithoutBinary(t *testing.T) {
+	withSeams(t, inspector.ProcessDetails{Version: "1.5.18"}, nil, nil, nil)
+	probeVoiceRelay = func(_ *http.Client, _ int, _ string) voiceRelayProbeResult {
+		return voiceRelayDisabled
+	}
+
+	p := &Proxy{}
+	p.refreshCompatibility(inspector.InstanceInfo{PID: 6060, Port: 33175})
+	c, ready := p.compat.get()
+	if !ready || !c.Checked || !c.CoreOK {
+		t.Fatalf("expected checked permissive compat with voice_call disabled, got %+v ready=%v", c, ready)
+	}
+	if strings.Join(c.Unavailable, ",") != FeatureVoiceCall {
+		t.Errorf("expected unavailable=[%s], got %v", FeatureVoiceCall, c.Unavailable)
+	}
+}
+
+func TestMarkVoiceRelayDisabledAndEnabled(t *testing.T) {
+	p := &Proxy{}
+	p.markVoiceRelayDisabled()
+	p.markVoiceRelayDisabled() // idempotent
+
+	c, ready := p.compat.get()
+	if !ready || !c.Checked || !c.CoreOK || strings.Join(c.Unavailable, ",") != FeatureVoiceCall {
+		t.Fatalf("after disable: %+v ready=%v", c, ready)
+	}
+
+	// Preserve unrelated unavailable features when toggling voice_call.
+	p.compat.set("k", Compatibility{Checked: true, CoreOK: true, Unavailable: []string{"search"}})
+	p.markVoiceRelayDisabled()
+	c, _ = p.compat.get()
+	sort.Strings(c.Unavailable)
+	if strings.Join(c.Unavailable, ",") != "search,"+FeatureVoiceCall {
+		t.Fatalf("expected search + voice_call, got %v", c.Unavailable)
+	}
+
+	p.markVoiceRelayEnabled()
+	c, _ = p.compat.get()
+	if strings.Join(c.Unavailable, ",") != "search" {
+		t.Fatalf("expected only search after re-enabling voice_call, got %v", c.Unavailable)
 	}
 }
 

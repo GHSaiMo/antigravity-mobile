@@ -189,7 +189,7 @@ extension ChatView {
                 Text(err)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundColor(.primary)
-                    .lineLimit(2)
+                    .lineLimit(3)
                 Spacer()
                 Button(action: {
                     viewModel.errorMessage = nil

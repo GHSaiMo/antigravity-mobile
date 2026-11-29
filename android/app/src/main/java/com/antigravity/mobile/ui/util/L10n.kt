@@ -406,6 +406,7 @@ object L10n {
 
     private fun populateEnChunk0(map: HashMap<String, String>) {
         map["演示模式暂不支持实时语音通话，请发送文字或体验离线演示对话"] = "Live voice calls require a desktop gateway. Try sending messages or reviewing workflows in Demo Mode."
+        map["当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。"] = "Real-time voice is disabled by this backend (e.g. agy CLI mode). Hold the mic button for streaming dictation instead."
         map["#%lld 看板"] = "#%lld Board"
         map["%@ (第 %lld 段) · %@"] = "%@ (Part %lld) · %@"
         map["%@ · 上传中"] = "%@ · Uploading"
@@ -2747,6 +2748,7 @@ object L10n {
 
 private fun populateJaChunk0(map: HashMap<String, String>) {
         map["演示模式暂不支持实时语音通话，请发送文字或体验离线演示对话"] = "デモモードではリアルタイム音声通話は利用できません。テキスト送信やオフラインのデモ会話をお試しください。"
+        map["当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。"] = "このバックエンドではリアルタイム音声が無効です（agy CLI モードなど）。マイク長押しで音声入力を利用できます。"
         map["#%lld 看板"] = "#%lld ボード"
         map["%@ (第 %lld 段) · %@"] = "%@ (パート %lld) · %@"
         map["%@ · 上传中"] = "%@ · アップロード中"
@@ -5088,6 +5090,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
 
     private fun populateZhHantChunk0(map: HashMap<String, String>) {
         map["演示模式暂不支持实时语音通话，请发送文字或体验离线演示对话"] = "展示模式暫不支援即時語音通話，請傳送文字或體驗離線展示對話"
+        map["当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。"] = "目前後端未開啟即時語音（如 agy CLI 模式），長按麥克風仍可使用串流語音聽寫。"
         map["#%lld 看板"] = "#%lld 看板"
         map["%@ (第 %lld 段) · %@"] = "%@ (第 %lld 段) · %@"
         map["%@ · 上传中"] = "%@ · 上傳中"

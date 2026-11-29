@@ -546,6 +546,53 @@ func stripGatewayAuthQuery(rawQuery string) string {
 	return q.Encode()
 }
 
+const (
+	// voiceFailureReasonRelayDisabled is a gateway-originated SessionStatus.failure_reason
+	// sent when the upstream Antigravity backend returns HTTP 404 for /voice/ws
+	// (e.g. agy CLI `remote-control serve`, where SubclientType=="cli" disables /voice/*).
+	// Uses a high enum value (100) to avoid colliding with upstream failure reasons.
+	voiceFailureReasonRelayDisabled = 100
+
+	// voiceCloseCodeRelayDisabled is a private-use WebSocket close code (RFC 6455 4000-4999)
+	// sent after the SessionStatus failure frame when upstream /voice/ws returns HTTP 404.
+	voiceCloseCodeRelayDisabled = 4404
+
+	voiceRelayDisabledDefaultMessage = "Real-time voice is disabled by this Antigravity backend (HTTP 404 on /voice/ws, e.g. agy CLI remote-control serve). Use streaming voice dictation instead."
+)
+
+func appendProtoVarint(dst []byte, v uint64) []byte {
+	for v >= 0x80 {
+		dst = append(dst, byte(v&0x7F)|0x80)
+		v >>= 7
+	}
+	return append(dst, byte(v))
+}
+
+// encodeVoiceSessionFailedFrame encodes a standard jetski-voice-proto VoiceServerMessage
+// carrying SessionStatus{state=FAILED(5), failure_reason, message}. Sending this frame before
+// closing lets all clients (including E2EE-tunneled and older mobile clients) display an exact
+// reason instead of a generic disconnect or desktop troubleshooting prompt.
+func encodeVoiceSessionFailedFrame(failureReason int, message string) []byte {
+	var status []byte
+	status = append(status, 0x08) // field 1 (state), wire type 0 (varint)
+	status = appendProtoVarint(status, 5)
+	if failureReason > 0 {
+		status = append(status, 0x10) // field 2 (failure_reason), wire type 0 (varint)
+		status = appendProtoVarint(status, uint64(failureReason))
+	}
+	if message != "" {
+		status = append(status, 0x1A) // field 3 (message), wire type 2 (length-delimited)
+		status = appendProtoVarint(status, uint64(len(message)))
+		status = append(status, message...)
+	}
+
+	outer := make([]byte, 0, len(status)+4)
+	outer = append(outer, 0x12) // VoiceServerMessage.status (field 2, wire type 2)
+	outer = appendProtoVarint(outer, uint64(len(status)))
+	outer = append(outer, status...)
+	return outer
+}
+
 // handleVoiceHealth proxies GET /voice/health to the active Antigravity language_server.
 func (p *Proxy) handleVoiceHealth(w http.ResponseWriter, r *http.Request) {
 	p.mu.RLock()
@@ -606,6 +653,19 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	upstreamConn, resp, err := dialer.Dial(upstreamURL, reqHeader)
 	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusNotFound {
+			p.markVoiceRelayDisabled()
+			slog.Warn(fmt.Sprintf("[VoiceWS] Upstream /voice/ws returned 404 (%s): real-time voice relay is disabled on this backend (e.g. agy CLI remote-control serve); use streaming voice dictation instead", upstreamURL))
+			frame := encodeVoiceSessionFailedFrame(voiceFailureReasonRelayDisabled, voiceRelayDisabledDefaultMessage)
+			_ = clientConn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+			_ = clientConn.WriteMessage(websocket.BinaryMessage, frame)
+			_ = clientConn.WriteControl(
+				websocket.CloseMessage,
+				websocket.FormatCloseMessage(voiceCloseCodeRelayDisabled, "voice_relay_disabled"),
+				time.Now().Add(2*time.Second),
+			)
+			return
+		}
 		slog.Warn(fmt.Sprintf("[VoiceWS] Upstream dial failed (%s)", upstreamURL), "err", err)
 		if resp != nil {
 			slog.Info(fmt.Sprintf("[VoiceWS] Upstream response status: %d", resp.StatusCode))
@@ -617,6 +677,7 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 		)
 		return
 	}
+	p.markVoiceRelayEnabled()
 	defer upstreamConn.Close()
 	defer p.trackWSConn(upstreamConn)()
 
