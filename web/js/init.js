@@ -725,7 +725,7 @@ function initApp() {
   syncAlertPrefsUI();
   window.PushAlertPrefs.refresh();
 
-  // --- AI Assist (Smart Translation & Next-Prompt Suggestions) ---
+  // --- AI Assist (Smart Translation, Next-Prompt Suggestions & Custom Inference Engine) ---
   let aiAssistState = {
     prefs: {
       titleTranslateEnabled: false,
@@ -736,11 +736,36 @@ function initApp() {
       stepDetailTranslateEnabled: false,
       nextPromptEnabled: false,
       postCompactRehydrateEnabled: false,
+      engineMode: "builtin",
+      customBaseUrl: "",
+      customModel: "",
     },
-    modelName: "Gemini 3.5 Flash Lite",
+    modelName: "Gemini 3.8 Flash",
     resolvedLangName: "",
     available: true,
     rehydrateHookInstalled: false,
+    hasCustomApiKey: false,
+    maskedApiKey: "",
+    savedKeySlots: {},
+    usingCustomEngine: false,
+    providers: [],
+    remoteModels: [],
+    remoteModelsSlotKey: "",
+    remoteModelsError: "",
+    isFetchingModels: false,
+    fetchModelsController: null,
+    engineDraft: {
+      mode: "builtin",
+      baseUrl: "",
+      model: "",
+      apiKey: "",
+      dirty: false,
+      showKey: false,
+      busy: false,
+      feedbackOk: null,
+      feedbackMsg: "",
+      feedbackLatencyMs: 0,
+    },
   };
 
   // --- On-demand Step & Thinking Translation (bounded LRU cache + split sealed/tail scheduler) ---
@@ -1232,14 +1257,146 @@ function initApp() {
     return { kind: "other", bcp47: raw || base, englishName: displayName || raw, isEnglish: false };
   }
 
+  function p4AI(zhHans, zhHant, en, ja) {
+    return window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : en)));
+  }
+
+  function getAIAssistProvidersWeb() {
+    if (Array.isArray(aiAssistState.providers) && aiAssistState.providers.length > 0) {
+      return aiAssistState.providers;
+    }
+    return [
+      {
+        id: "builtin",
+        name: p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵"),
+        defaultBaseUrl: "",
+        defaultModel: "",
+        keyPlaceholder: "",
+        recommendedModels: [],
+        endpointPresets: [],
+        supportsModelFetch: false,
+        requiresApiKey: false,
+      },
+      {
+        id: "gemini",
+        name: "Google Gemini API",
+        defaultBaseUrl: "https://generativelanguage.googleapis.com",
+        defaultModel: "gemini-flash-lite-latest",
+        keyPlaceholder: "AIza...",
+        recommendedModels: ["gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-flash-latest"],
+        endpointPresets: [],
+        supportsModelFetch: true,
+        requiresApiKey: true,
+      },
+      {
+        id: "openai",
+        name: p4AI("OpenAI 兼容接口", "OpenAI 相容介面", "OpenAI Compatible", "OpenAI 互換"),
+        defaultBaseUrl: "https://api.openai.com/v1",
+        defaultModel: "gpt-6-luna",
+        keyPlaceholder: "sk-...",
+        recommendedModels: ["gpt-6-luna", "deepseek-flash", "qwen3.8-flash", "glm-5.3-flashx"],
+        endpointPresets: [],
+        supportsModelFetch: true,
+        requiresApiKey: true,
+      },
+      {
+        id: "anthropic",
+        name: "Anthropic Claude",
+        defaultBaseUrl: "https://api.anthropic.com",
+        defaultModel: "claude-haiku-5-5",
+        keyPlaceholder: "sk-ant-...",
+        recommendedModels: ["claude-haiku-5-5", "claude-sonnet-5-5"],
+        endpointPresets: [],
+        supportsModelFetch: true,
+        requiresApiKey: true,
+      },
+    ];
+  }
+
+  function originSlotKeyWeb(mode, baseUrl) {
+    const m = String(mode || "").trim().toLowerCase() || "builtin";
+    if (m === "builtin") return "";
+    const providers = getAIAssistProvidersWeb();
+    const spec = providers.find((item) => item.id === m);
+    const fallbackUrl = spec?.defaultBaseUrl || (
+      m === "gemini" ? "https://generativelanguage.googleapis.com"
+        : m === "openai" ? "https://api.openai.com/v1"
+          : m === "anthropic" ? "https://api.anthropic.com"
+            : ""
+    );
+    const effective = String(baseUrl || "").trim() || fallbackUrl;
+    if (!effective) return "";
+    try {
+      const u = new URL(effective);
+      const scheme = u.protocol.replace(":", "").toLowerCase();
+      if (scheme !== "http" && scheme !== "https") return "";
+      const rawHost = (u.hostname || "").toLowerCase().trim();
+      if (!rawHost) return "";
+      const host = rawHost.includes(":") && !rawHost.startsWith("[") ? `[${rawHost}]` : rawHost;
+      const port = u.port || "";
+      const includePort = Boolean(port) && !((scheme === "https" && port === "443") || (scheme === "http" && port === "80"));
+      const origin = includePort ? `${scheme}://${host}:${port}` : `${scheme}://${host}`;
+      return `${m}|${origin}`;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function getSavedMaskedKeyForSlotWeb(mode, baseUrl) {
+    const slot = originSlotKeyWeb(mode, baseUrl);
+    const slots = aiAssistState.savedKeySlots || {};
+    if (slot && typeof slots[slot] === "string" && slots[slot].trim()) {
+      return slots[slot].trim();
+    }
+    if (Object.keys(slots).length === 0 && aiAssistState.hasCustomApiKey) {
+      const activeMode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "builtin";
+      const activeSlot = originSlotKeyWeb(activeMode, aiAssistState.prefs.customBaseUrl);
+      if (slot && slot === activeSlot) {
+        return aiAssistState.maskedApiKey || "••••••••";
+      }
+    }
+    return "";
+  }
+
+  function getEngineSummaryLabelWeb() {
+    if (aiAssistState.usingCustomEngine) {
+      const m = String(aiAssistState.prefs.customModel || "").trim();
+      if (m) return m;
+      return aiAssistState.modelName || p4AI("自有 API", "自訂 API", "Custom API", "カスタム API");
+    }
+    return p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵");
+  }
+
+  function applyAIAssistStatusResponse(data) {
+    if (!data || typeof data !== "object") return;
+    if (data.prefs && typeof data.prefs === "object") {
+      aiAssistState.prefs = { ...aiAssistState.prefs, ...data.prefs };
+    }
+    if (data.modelName) aiAssistState.modelName = data.modelName;
+    aiAssistState.resolvedLangName = data.resolvedLangName || "";
+    aiAssistState.available = data.available !== false;
+    aiAssistState.rehydrateHookInstalled = Boolean(data.rehydrateHookInstalled);
+    aiAssistState.hasCustomApiKey = Boolean(data.hasCustomApiKey);
+    aiAssistState.maskedApiKey = typeof data.maskedApiKey === "string" ? data.maskedApiKey : "";
+    aiAssistState.savedKeySlots = (data.savedKeySlots && typeof data.savedKeySlots === "object") ? data.savedKeySlots : {};
+    aiAssistState.usingCustomEngine = Boolean(data.usingCustomEngine);
+    if (Array.isArray(data.providers) && data.providers.length > 0) {
+      aiAssistState.providers = data.providers;
+    }
+    if (!aiAssistState.engineDraft.dirty) {
+      aiAssistState.engineDraft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "builtin";
+      aiAssistState.engineDraft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
+      aiAssistState.engineDraft.model = aiAssistState.prefs.customModel || "";
+    }
+  }
+
   function syncAIAssistUI(syncErrorText = "") {
     const dev = resolveWebTitleTargetLanguage();
     const p = aiAssistState.prefs;
     const showSmartTranslation = !dev.isEnglish;
-
-    const p4 = (zhHans, zhHant, en, ja) => window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : en)));
+    const p4 = p4AI;
     const summaryEl = document.getElementById("settings-ai-assist-summary");
     if (summaryEl) {
       const titleOn = showSmartTranslation && Boolean(p.titleTranslateEnabled);
@@ -1264,6 +1421,8 @@ function initApp() {
         label = p4("提示词建议", "提示詞建議", "Prompt Suggestions", "プロンプト提案");
       } else if (rehydrateOn) {
         label = p4("压缩后回灌", "壓縮後回填", "Context Rehydration", "圧縮後コンテキスト復元");
+      } else if (aiAssistState.usingCustomEngine) {
+        label = p4("自有 Key", "自訂 Key", "Custom API", "カスタム API");
       }
       summaryEl.textContent = label;
     }
@@ -1382,28 +1541,453 @@ function initApp() {
     }
 
     const modelEl = document.getElementById("settings-ai-model-name");
-    if (modelEl) modelEl.textContent = aiAssistState.modelName || "Gemini 3.5 Flash Lite";
+    if (modelEl) {
+      modelEl.textContent = getEngineSummaryLabelWeb();
+      modelEl.classList.toggle("is-custom-engine", Boolean(aiAssistState.usingCustomEngine));
+    }
 
     const engFooter = document.getElementById("settings-ai-engine-footer");
     if (engFooter) {
       if (syncErrorText) {
         engFooter.textContent = syncErrorText;
+      } else if (aiAssistState.usingCustomEngine) {
+        const activeName = aiAssistState.modelName || p4("自定义引擎", "自訂引擎", "Custom", "カスタム");
+        engFooter.textContent = p4(
+          `当前已切换至自有 API 通道（${activeName}），由本机网关直连执行，不占用 Antigravity 额度。`,
+          `目前已切換至自有 API 通道（${activeName}），由本機閘道直連執行，不佔用 Antigravity 額度。`,
+          `Using your custom API engine (${activeName}). Runs through your local gateway without consuming Antigravity quota.`,
+          `独自の API エンジン（${activeName}）を使用中です。Antigravity のクォータを消費せずローカルゲートウェイ経由で実行されます。`
+        );
       } else if (!aiAssistState.available) {
         engFooter.textContent = p4(
-          "当前 Antigravity 版本不支持原生 GetModelResponse 接口。",
-          "目前 Antigravity 版本不支援原生 GetModelResponse 介面。",
-          "This Antigravity version does not support native GetModelResponse.",
-          "現在の Antigravity バージョンでは GetModelResponse に対応していません。"
+          "当前 Antigravity 版本不支持原生 GetModelResponse，可点进上方切换自有 API Key。",
+          "目前 Antigravity 版本不支援原生 GetModelResponse，可點進上方切換自有 API Key。",
+          "This Antigravity version does not support native GetModelResponse. Tap above to configure your own API key.",
+          "現在の Antigravity バージョンでは GetModelResponse に対応していません。上から独自の API キーを設定できます。"
         );
       } else {
         engFooter.textContent = p4(
-          "通过本机 Antigravity 原生接口无状态执行，不产生额外会话，微量共享当前账号 Gemini 额度，开关跨设备同步至网关。",
-          "透過本機 Antigravity 原生介面無狀態執行，不產生額外對話，微量共享目前帳號 Gemini 額度，開關跨裝置同步至閘道。",
-          "Runs statelessly via local Antigravity native RPC without creating extra sessions. Syncs across devices.",
-          "ローカルの Antigravity ネイティブ API でステートレス実行され、追加会話は作成されません。設定は全端末に同期されます。"
+          "默认通过本机 Antigravity 原生接口无状态执行；如需独立额度或自定义模型，可点进上方配置自有 API Key。",
+          "預設透過本機 Antigravity 原生介面無狀態執行；如需獨立額度或自訂模型，可點進上方設定自有 API Key。",
+          "Defaults to local Antigravity native RPC. Tap above to configure a custom Gemini / OpenAI / Anthropic API key.",
+          "既定ではローカルの Antigravity ネイティブ API を使用します。上から Gemini / OpenAI / Anthropic などの独自 API キーに切り替えられます。"
         );
       }
     }
+
+    renderAIAssistEngineSubpage();
+  }
+
+  function invalidateRemoteModelsWeb() {
+    if (aiAssistState.fetchModelsController) {
+      try { aiAssistState.fetchModelsController.abort(); } catch (_) {}
+      aiAssistState.fetchModelsController = null;
+    }
+    aiAssistState.isFetchingModels = false;
+    aiAssistState.remoteModelsError = "";
+    aiAssistState.engineDraft.feedbackOk = null;
+    aiAssistState.engineDraft.feedbackMsg = "";
+    aiAssistState.engineDraft.feedbackLatencyMs = 0;
+  }
+
+  function renderRemoteModelsDialogList() {
+    const listEl = document.getElementById("ai-remote-models-list");
+    const statusEl = document.getElementById("ai-remote-models-status");
+    const titleEl = document.getElementById("ai-models-dialog-title");
+    const refreshBtn = document.getElementById("btn-ai-remote-models-refresh");
+    const searchInput = document.getElementById("ai-remote-models-search");
+    if (titleEl) titleEl.textContent = p4AI("选择可用模型", "選擇可用模型", "Select Model", "モデルを選択");
+    if (refreshBtn) {
+      refreshBtn.textContent = aiAssistState.isFetchingModels
+        ? p4AI("拉取中...", "拉取中...", "Fetching...", "取得中...")
+        : p4AI("刷新", "重新整理", "Refresh", "更新");
+      refreshBtn.disabled = aiAssistState.isFetchingModels;
+    }
+    if (searchInput) {
+      searchInput.placeholder = p4AI("搜索模型 ID...", "搜尋模型 ID...", "Search model ID...", "モデル ID を検索...");
+    }
+    if (statusEl) {
+      statusEl.textContent = aiAssistState.remoteModelsError || "";
+      statusEl.classList.toggle("hidden", !aiAssistState.remoteModelsError);
+    }
+    if (!listEl) return;
+    const q = String(searchInput?.value || "").trim().toLowerCase();
+    const models = Array.isArray(aiAssistState.remoteModels) ? aiAssistState.remoteModels : [];
+    const filtered = q
+      ? models.filter((m) => String(m.id || "").toLowerCase().includes(q) || String(m.name || "").toLowerCase().includes(q))
+      : models;
+
+    listEl.textContent = "";
+    if (filtered.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "ai-models-empty";
+      empty.textContent = aiAssistState.isFetchingModels
+        ? p4AI("正在拉取模型列表...", "正在拉取模型清單...", "Fetching models...", "モデル一覧を取得中...")
+        : p4AI("无匹配模型", "無符合的模型", "No matching models", "一致するモデルがありません");
+      listEl.appendChild(empty);
+      return;
+    }
+
+    const currentModel = String(aiAssistState.engineDraft.model || "").trim();
+    const frag = document.createDocumentFragment();
+    for (const item of filtered) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ai-models-item" + (currentModel === item.id ? " is-selected" : "");
+      const left = document.createElement("div");
+      left.className = "ai-models-item-text";
+      const idEl = document.createElement("div");
+      idEl.className = "ai-models-item-id";
+      idEl.textContent = item.id || "";
+      left.appendChild(idEl);
+      if (item.name && item.name !== item.id) {
+        const nameEl = document.createElement("div");
+        nameEl.className = "ai-models-item-name";
+        nameEl.textContent = item.name;
+        left.appendChild(nameEl);
+      }
+      btn.appendChild(left);
+      if (currentModel === item.id) {
+        const check = document.createElement("span");
+        check.className = "ai-models-item-check";
+        check.textContent = "✓";
+        btn.appendChild(check);
+      }
+      btn.addEventListener("click", () => {
+        aiAssistState.engineDraft.dirty = true;
+        aiAssistState.engineDraft.model = item.id || "";
+        aiAssistState.engineDraft.feedbackOk = null;
+        aiAssistState.engineDraft.feedbackMsg = "";
+        const modelInput = document.getElementById("settings-ai-model-input");
+        if (modelInput) modelInput.value = aiAssistState.engineDraft.model;
+        renderAIAssistEngineSubpage();
+        const dlg = document.getElementById("dialog-ai-remote-models");
+        if (dlg?.open) dlg.close();
+      });
+      frag.appendChild(btn);
+    }
+    listEl.appendChild(frag);
+  }
+
+  async function fetchRemoteModelsWeb(openDialogOnSuccess = true) {
+    const draft = aiAssistState.engineDraft;
+    if (draft.mode === "builtin") return;
+    if (aiAssistState.fetchModelsController) {
+      try { aiAssistState.fetchModelsController.abort(); } catch (_) {}
+    }
+    const controller = new AbortController();
+    aiAssistState.fetchModelsController = controller;
+    const modeSnap = draft.mode;
+    const urlSnap = String(draft.baseUrl || "").trim();
+    const targetSlot = originSlotKeyWeb(modeSnap, urlSnap);
+    aiAssistState.isFetchingModels = true;
+    aiAssistState.remoteModelsError = "";
+    renderAIAssistEngineSubpage();
+    renderRemoteModelsDialogList();
+
+    try {
+      const payload = { engineMode: modeSnap, customBaseUrl: urlSnap };
+      const k = String(draft.apiKey || "").trim();
+      if (k) payload.customApiKey = k;
+      const resp = await fetch("/gateway/ai-assist/models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
+      if (modeSnap !== aiAssistState.engineDraft.mode || targetSlot !== originSlotKeyWeb(aiAssistState.engineDraft.mode, aiAssistState.engineDraft.baseUrl)) {
+        return;
+      }
+      aiAssistState.isFetchingModels = false;
+      aiAssistState.fetchModelsController = null;
+      if (!resp.ok) {
+        aiAssistState.remoteModelsError = data?.error || `HTTP ${resp.status}`;
+      } else if (data?.error && (!Array.isArray(data.models) || data.models.length === 0)) {
+        aiAssistState.remoteModelsError = data.error;
+      } else {
+        aiAssistState.remoteModels = Array.isArray(data.models) ? data.models : [];
+        aiAssistState.remoteModelsSlotKey = targetSlot;
+        aiAssistState.remoteModelsError = data?.error || (aiAssistState.remoteModels.length === 0
+          ? p4AI("未获取到可用模型", "未取得可用模型", "No models returned", "利用可能なモデルが見つかりませんでした")
+          : "");
+        if (openDialogOnSuccess && aiAssistState.remoteModels.length > 0) {
+          const dlg = document.getElementById("dialog-ai-remote-models");
+          const searchInput = document.getElementById("ai-remote-models-search");
+          if (searchInput) searchInput.value = "";
+          renderRemoteModelsDialogList();
+          if (dlg && !dlg.open) dlg.showModal();
+        }
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      aiAssistState.isFetchingModels = false;
+      aiAssistState.fetchModelsController = null;
+      aiAssistState.remoteModelsError = err?.message || p4AI("拉取模型列表失败", "拉取模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました");
+    }
+    renderAIAssistEngineSubpage();
+    renderRemoteModelsDialogList();
+  }
+
+  function renderAIAssistEngineSubpage() {
+    const root = document.getElementById("settings-sub-ai-assist-engine");
+    if (!root) return;
+    const draft = aiAssistState.engineDraft;
+    const providers = getAIAssistProvidersWeb();
+    const spec = providers.find((item) => item.id === draft.mode) || providers[0];
+    const currentSlot = originSlotKeyWeb(draft.mode, draft.baseUrl);
+    const slotMasked = getSavedMaskedKeyForSlotWeb(draft.mode, draft.baseUrl);
+    const hasCachedForSlot = aiAssistState.remoteModels.length > 0 && aiAssistState.remoteModelsSlotKey === currentSlot;
+
+    const selectEl = document.getElementById("settings-ai-engine-mode");
+    if (selectEl) {
+      const sig = providers.map((x) => `${x.id}:${x.name}`).join("|");
+      if (selectEl.dataset.providersSig !== sig) {
+        selectEl.dataset.providersSig = sig;
+        selectEl.textContent = "";
+        for (const item of providers) {
+          const opt = document.createElement("option");
+          opt.value = item.id;
+          opt.textContent = item.name || item.id;
+          selectEl.appendChild(opt);
+        }
+      }
+      if (selectEl.value !== draft.mode) {
+        selectEl.value = draft.mode;
+      }
+    }
+
+    const activeModelEl = document.getElementById("settings-ai-engine-active-model");
+    if (activeModelEl) activeModelEl.textContent = aiAssistState.modelName || "Gemini 3.8 Flash";
+
+    const switchWrap = document.getElementById("ai-engine-switch-builtin-wrap");
+    const switchBtn = document.getElementById("btn-ai-engine-switch-builtin");
+    if (switchWrap) {
+      switchWrap.classList.toggle("hidden", !(draft.mode === "builtin" && aiAssistState.usingCustomEngine));
+    }
+    if (switchBtn) {
+      switchBtn.disabled = draft.busy;
+      switchBtn.textContent = p4AI("切换回内置通道", "切換回內建通道", "Switch Back to Built-in", "内蔵チャネルに戻す");
+    }
+
+    const draftNoteEl = document.getElementById("settings-ai-engine-draft-note");
+    if (draftNoteEl) {
+      draftNoteEl.textContent = p4AI(
+        "切换服务商仅编辑草稿，不会自动覆盖网关配置；确认后点击下方按钮保存生效。",
+        "切換服務商僅編輯草稿，不會自動覆蓋閘道設定；確認後點擊下方按鈕儲存生效。",
+        "Switching providers only edits your local draft and never auto-saves. Click Save below to apply.",
+        "プロバイダーの切り替えは下書きのみを変更し、自動保存しません。下のボタンで保存してください。"
+      );
+    }
+
+    const customWrap = document.getElementById("ai-engine-custom-fields");
+    if (customWrap) customWrap.classList.toggle("hidden", draft.mode === "builtin");
+
+    // Endpoint presets
+    const presetsWrap = document.getElementById("ai-engine-presets-wrap");
+    const presetsList = document.getElementById("ai-engine-presets-list");
+    const presets = Array.isArray(spec?.endpointPresets) ? spec.endpointPresets : [];
+    if (presetsWrap) presetsWrap.classList.toggle("hidden", presets.length === 0);
+    if (presetsList) {
+      presetsList.textContent = "";
+      for (const preset of presets) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const isActive = String(draft.baseUrl || "").trim().toLowerCase() === String(preset.baseUrl || "").trim().toLowerCase();
+        btn.className = "ai-engine-pill" + (isActive ? " is-active" : "");
+        btn.textContent = preset.label || preset.id;
+        btn.addEventListener("click", () => {
+          draft.dirty = true;
+          draft.baseUrl = preset.baseUrl || "";
+          if (preset.defaultModel) draft.model = preset.defaultModel;
+          draft.apiKey = "";
+          invalidateRemoteModelsWeb();
+          const urlInput = document.getElementById("settings-ai-base-url");
+          const modelInput = document.getElementById("settings-ai-model-input");
+          const keyInput = document.getElementById("settings-ai-api-key");
+          if (urlInput) urlInput.value = draft.baseUrl;
+          if (modelInput) modelInput.value = draft.model;
+          if (keyInput) keyInput.value = "";
+          renderAIAssistEngineSubpage();
+        });
+        presetsList.appendChild(btn);
+      }
+    }
+
+    // API Key badge, clear button, placeholder, visibility toggle
+    const keyBadge = document.getElementById("ai-engine-key-badge");
+    const keyClearBtn = document.getElementById("btn-ai-engine-key-clear");
+    if (keyBadge) {
+      if (slotMasked) {
+        keyBadge.textContent = p4AI(`已保存 ${slotMasked}`, `已儲存 ${slotMasked}`, `Saved ${slotMasked}`, `保存済み ${slotMasked}`);
+        keyBadge.classList.add("is-saved");
+      } else {
+        keyBadge.textContent = spec?.requiresApiKey === false
+          ? p4AI("可选", "選填", "Optional", "任意")
+          : p4AI("本域未保存", "本網域未儲存", "Not saved for host", "このホストは未保存");
+        keyBadge.classList.remove("is-saved");
+      }
+    }
+    if (keyClearBtn) {
+      keyClearBtn.classList.toggle("hidden", !slotMasked);
+      keyClearBtn.disabled = draft.busy;
+      keyClearBtn.textContent = p4AI("清除", "清除", "Clear", "消去");
+    }
+
+    const keyInput = document.getElementById("settings-ai-api-key");
+    if (keyInput) {
+      keyInput.type = draft.showKey ? "text" : "password";
+      if (document.activeElement !== keyInput && keyInput.value !== draft.apiKey) {
+        keyInput.value = draft.apiKey;
+      }
+      keyInput.placeholder = slotMasked
+        ? p4AI("已保存在本机网关，留空仅在同域名复用", "已儲存在本機閘道，留空僅於同網域沿用", "Saved on gateway; leave blank to reuse on same host", "ゲートウェイ保存済み（同一ホストのみ空欄で再利用）")
+        : (spec?.requiresApiKey === false
+          ? p4AI("可选（本地服务通常无需 Key）", "選填（本機服務通常無需 Key）", "Optional for local endpoints", "任意（ローカルサービスでは通常不要）")
+          : (spec?.keyPlaceholder || "sk-..."));
+    }
+    const keyToggleBtn = document.getElementById("btn-ai-key-toggle");
+    if (keyToggleBtn) {
+      keyToggleBtn.textContent = draft.showKey
+        ? p4AI("隐藏", "隱藏", "Hide", "隠す")
+        : p4AI("显示", "顯示", "Show", "表示");
+    }
+
+    const urlInput = document.getElementById("settings-ai-base-url");
+    if (urlInput) {
+      if (document.activeElement !== urlInput && urlInput.value !== draft.baseUrl) {
+        urlInput.value = draft.baseUrl;
+      }
+      urlInput.placeholder = spec?.defaultBaseUrl || "https://...";
+    }
+
+    const modelInput = document.getElementById("settings-ai-model-input");
+    if (modelInput) {
+      if (document.activeElement !== modelInput && modelInput.value !== draft.model) {
+        modelInput.value = draft.model;
+      }
+      modelInput.placeholder = spec?.defaultModel || "model-id";
+    }
+
+    const fetchBtn = document.getElementById("btn-ai-fetch-models");
+    if (fetchBtn) {
+      fetchBtn.classList.toggle("hidden", !spec?.supportsModelFetch);
+      fetchBtn.disabled = aiAssistState.isFetchingModels;
+      if (aiAssistState.isFetchingModels) {
+        fetchBtn.textContent = p4AI("拉取中...", "拉取中...", "Fetching...", "取得中...");
+      } else if (hasCachedForSlot) {
+        fetchBtn.textContent = p4AI(
+          `选择模型 (${aiAssistState.remoteModels.length})`,
+          `選擇模型 (${aiAssistState.remoteModels.length})`,
+          `Pick Model (${aiAssistState.remoteModels.length})`,
+          `モデル選択 (${aiAssistState.remoteModels.length})`
+        );
+      } else {
+        fetchBtn.textContent = p4AI("拉取可用模型", "拉取可用模型", "Fetch Models", "モデル一覧を取得");
+      }
+    }
+
+    const fetchErrEl = document.getElementById("ai-engine-fetch-error");
+    if (fetchErrEl) {
+      fetchErrEl.textContent = aiAssistState.remoteModelsError || "";
+      fetchErrEl.classList.toggle("hidden", !aiAssistState.remoteModelsError);
+    }
+
+    const recList = document.getElementById("ai-engine-rec-models");
+    if (recList) {
+      recList.textContent = "";
+      const recs = Array.isArray(spec?.recommendedModels) ? spec.recommendedModels : [];
+      for (const rec of recs) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const isActive = String(draft.model || "").trim() === rec;
+        btn.className = "ai-engine-pill mono" + (isActive ? " is-active" : "");
+        btn.textContent = rec;
+        btn.addEventListener("click", () => {
+          draft.dirty = true;
+          draft.model = rec;
+          draft.feedbackOk = null;
+          draft.feedbackMsg = "";
+          if (modelInput) modelInput.value = rec;
+          renderAIAssistEngineSubpage();
+        });
+        recList.appendChild(btn);
+      }
+    }
+
+    const saveBtn = document.getElementById("btn-ai-engine-save");
+    const saveTestBtn = document.getElementById("btn-ai-engine-save-test");
+    if (saveBtn) {
+      saveBtn.disabled = draft.busy;
+      saveBtn.textContent = p4AI("仅保存", "僅儲存", "Save", "保存のみ");
+    }
+    if (saveTestBtn) {
+      saveTestBtn.disabled = draft.busy;
+      saveTestBtn.textContent = draft.busy
+        ? p4AI("测试中...", "測試中...", "Testing...", "テスト中...")
+        : p4AI("保存并测试", "儲存並測試", "Save & Test", "保存してテスト");
+    }
+
+    const subFooter = document.getElementById("settings-ai-engine-sub-footer");
+    if (subFooter) {
+      subFooter.textContent = p4AI(
+        "API Key 仅保存在本机网关配置文件（~/.multigravity/ai_assist_prefs.json，权限 0600），按服务商与域名隔离存储且不回传明文；切换服务商或地址后需重新配置对应凭据。",
+        "API Key 僅儲存在本機閘道設定檔（~/.multigravity/ai_assist_prefs.json，權限 0600），依服務商與網域隔離儲存且不回傳明文；切換服務商或位址後需重新設定對應憑證。",
+        "API keys are stored only in your local gateway file (~/.multigravity/ai_assist_prefs.json, chmod 0600), isolated per provider & host, and never echoed in cleartext.",
+        "API キーはローカルゲートウェイの設定ファイル（~/.multigravity/ai_assist_prefs.json、権限 0600）にプロバイダー・ホスト別に分離保存され、平文では返却されません。"
+      );
+    }
+
+    const banner = document.getElementById("ai-engine-test-banner");
+    if (banner) {
+      if (draft.feedbackMsg) {
+        const suffix = draft.feedbackOk && draft.feedbackLatencyMs > 0 ? ` (${draft.feedbackLatencyMs} ms)` : "";
+        banner.textContent = `${draft.feedbackOk ? "✓ " : "✕ "}${draft.feedbackMsg}${suffix}`;
+        banner.classList.remove("hidden", "is-success", "is-error");
+        banner.classList.add(draft.feedbackOk ? "is-success" : "is-error");
+      } else {
+        banner.classList.add("hidden");
+      }
+    }
+  }
+
+  async function submitEnginePatchWeb(patchObj, isTest = false) {
+    const draft = aiAssistState.engineDraft;
+    if (draft.busy) return;
+    draft.busy = true;
+    draft.feedbackOk = null;
+    draft.feedbackMsg = "";
+    draft.feedbackLatencyMs = 0;
+    renderAIAssistEngineSubpage();
+
+    const res = await window.AIAssist.patch(patchObj, { optimistic: false });
+    draft.busy = false;
+    if (res.ok) {
+      draft.apiKey = "";
+      draft.dirty = false;
+      draft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "builtin";
+      draft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
+      draft.model = aiAssistState.prefs.customModel || "";
+      const keyInput = document.getElementById("settings-ai-api-key");
+      if (keyInput) keyInput.value = "";
+      if (isTest && typeof res.data?.testOk === "boolean") {
+        draft.feedbackOk = res.data.testOk;
+        draft.feedbackLatencyMs = Number(res.data.testLatencyMs) || 0;
+        draft.feedbackMsg = res.data.testMessage || (
+          res.data.testOk
+            ? p4AI("连接测试成功", "連線測試成功", "Connection verified", "接続テストに成功しました")
+            : p4AI("连接测试失败", "連線測試失敗", "Connection test failed", "接続テストに失敗しました")
+        );
+      } else {
+        draft.feedbackOk = true;
+        draft.feedbackMsg = p4AI("配置已保存到本机网关", "設定已儲存至本機閘道", "Saved to local gateway", "ローカルゲートウェイに保存しました");
+      }
+    } else {
+      draft.feedbackOk = false;
+      draft.feedbackMsg = res.error || p4AI("保存失败，请检查网关连接", "儲存失敗，請檢查閘道連線", "Save failed. Check gateway connection.", "保存に失敗しました。ゲートウェイ接続を確認してください。");
+    }
+    renderAIAssistEngineSubpage();
   }
 
   window.AIAssist = {
@@ -1432,54 +2016,75 @@ function initApp() {
     hydrateOpenStepDetails(rootEl, forceVisualRefresh = false) {
       hydrateOpenStepDetailsWeb(rootEl, forceVisualRefresh);
     },
+    mountEngineSubpage() {
+      aiAssistState.engineDraft.dirty = false;
+      aiAssistState.engineDraft.apiKey = "";
+      aiAssistState.engineDraft.showKey = false;
+      aiAssistState.engineDraft.feedbackOk = null;
+      aiAssistState.engineDraft.feedbackMsg = "";
+      aiAssistState.engineDraft.feedbackLatencyMs = 0;
+      aiAssistState.engineDraft.mode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "builtin";
+      aiAssistState.engineDraft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
+      aiAssistState.engineDraft.model = aiAssistState.prefs.customModel || "";
+      aiAssistState.remoteModelsError = "";
+      renderAIAssistEngineSubpage();
+      this.refresh();
+    },
+    unmountEngineSubpage() {
+      invalidateRemoteModelsWeb();
+      aiAssistState.engineDraft.apiKey = "";
+      aiAssistState.engineDraft.showKey = false;
+      aiAssistState.engineDraft.dirty = false;
+      const dlg = document.getElementById("dialog-ai-remote-models");
+      if (dlg?.open) dlg.close();
+    },
     async refresh() {
       try {
         const resp = await fetch("/gateway/ai-assist/prefs");
         if (resp && resp.ok) {
           const data = await resp.json();
-          if (data && data.prefs) {
-            aiAssistState.prefs = { ...aiAssistState.prefs, ...data.prefs };
-            if (data.modelName) aiAssistState.modelName = data.modelName;
-            aiAssistState.resolvedLangName = data.resolvedLangName || "";
-            aiAssistState.available = data.available !== false;
-            aiAssistState.rehydrateHookInstalled = Boolean(data.rehydrateHookInstalled);
-          }
+          applyAIAssistStatusResponse(data);
         }
       } catch (_) {}
       syncAIAssistUI();
       hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
     },
-    async patch(patchObj) {
+    async patch(patchObj, opts = {}) {
+      const optimistic = opts.optimistic !== false;
       const prev = { ...aiAssistState.prefs };
-      aiAssistState.prefs = { ...aiAssistState.prefs, ...patchObj };
-      syncAIAssistUI();
-      hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
+      if (optimistic) {
+        aiAssistState.prefs = { ...aiAssistState.prefs, ...patchObj };
+        syncAIAssistUI();
+        hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
+      }
       try {
         const resp = await fetch("/gateway/ai-assist/prefs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(patchObj),
         });
+        const data = await resp.json().catch(() => ({}));
         if (!resp || !resp.ok) {
-          aiAssistState.prefs = prev;
-          syncAIAssistUI(typeof t === "function" ? t("同步失败，请稍后重试") : "同步失败，请稍后重试");
-          hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
-          return;
+          const errMsg = data?.error || (typeof t === "function" ? t("同步失败，请稍后重试") : "同步失败，请稍后重试");
+          if (optimistic) {
+            aiAssistState.prefs = prev;
+            syncAIAssistUI(errMsg);
+            hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
+          }
+          return { ok: false, error: errMsg, data };
         }
-        const data = await resp.json();
-        if (data && data.prefs) {
-          aiAssistState.prefs = { ...aiAssistState.prefs, ...data.prefs };
-          if (data.modelName) aiAssistState.modelName = data.modelName;
-          aiAssistState.resolvedLangName = data.resolvedLangName || "";
-          aiAssistState.available = data.available !== false;
-          aiAssistState.rehydrateHookInstalled = Boolean(data.rehydrateHookInstalled);
-        }
+        applyAIAssistStatusResponse(data);
         syncAIAssistUI();
         hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
+        return { ok: true, data };
       } catch (_) {
-        aiAssistState.prefs = prev;
-        syncAIAssistUI(typeof t === "function" ? t("同步失败，请检查网关连接") : "同步失败，请检查网关连接");
-        hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
+        const errMsg = typeof t === "function" ? t("同步失败，请检查网关连接") : "同步失败，请检查网关连接";
+        if (optimistic) {
+          aiAssistState.prefs = prev;
+          syncAIAssistUI(errMsg);
+          hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
+        }
+        return { ok: false, error: errMsg };
       }
     },
   };
@@ -1583,6 +2188,133 @@ function initApp() {
   document.getElementById("settings-ai-rehydrate")?.addEventListener("change", (e) => {
     window.AIAssist.patch({ postCompactRehydrateEnabled: Boolean(e.target.checked) });
   });
+
+  // --- AI Assist Custom Inference Channel Subpage Event Wiring (draft-only provider switch) ---
+  document.getElementById("settings-ai-engine-mode")?.addEventListener("change", (e) => {
+    const newMode = String(e.target.value || "builtin").trim().toLowerCase() || "builtin";
+    const draft = aiAssistState.engineDraft;
+    if (newMode === draft.mode) return;
+    draft.dirty = true;
+    draft.mode = newMode;
+    draft.apiKey = "";
+    draft.showKey = false;
+    invalidateRemoteModelsWeb();
+    aiAssistState.remoteModels = [];
+    aiAssistState.remoteModelsSlotKey = "";
+    const savedMode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "builtin";
+    if (newMode === savedMode) {
+      draft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
+      draft.model = aiAssistState.prefs.customModel || "";
+    } else {
+      const spec = getAIAssistProvidersWeb().find((item) => item.id === newMode);
+      draft.baseUrl = spec?.defaultBaseUrl || "";
+      draft.model = spec?.defaultModel || "";
+    }
+    const keyInput = document.getElementById("settings-ai-api-key");
+    const urlInput = document.getElementById("settings-ai-base-url");
+    const modelInput = document.getElementById("settings-ai-model-input");
+    if (keyInput) keyInput.value = "";
+    if (urlInput) urlInput.value = draft.baseUrl;
+    if (modelInput) modelInput.value = draft.model;
+    renderAIAssistEngineSubpage();
+  });
+
+  document.getElementById("btn-ai-engine-switch-builtin")?.addEventListener("click", () => {
+    submitEnginePatchWeb({ engineMode: "builtin" }, false);
+  });
+
+  document.getElementById("settings-ai-api-key")?.addEventListener("input", (e) => {
+    aiAssistState.engineDraft.dirty = true;
+    aiAssistState.engineDraft.apiKey = e.target.value || "";
+    aiAssistState.engineDraft.feedbackOk = null;
+    aiAssistState.engineDraft.feedbackMsg = "";
+    renderAIAssistEngineSubpage();
+  });
+
+  document.getElementById("btn-ai-key-toggle")?.addEventListener("click", () => {
+    aiAssistState.engineDraft.showKey = !aiAssistState.engineDraft.showKey;
+    renderAIAssistEngineSubpage();
+  });
+
+  document.getElementById("btn-ai-engine-key-clear")?.addEventListener("click", () => {
+    const draft = aiAssistState.engineDraft;
+    submitEnginePatchWeb({
+      engineMode: draft.mode,
+      customBaseUrl: String(draft.baseUrl || "").trim(),
+      customModel: String(draft.model || "").trim(),
+      customApiKey: "",
+    }, false);
+  });
+
+  document.getElementById("settings-ai-base-url")?.addEventListener("input", (e) => {
+    aiAssistState.engineDraft.dirty = true;
+    aiAssistState.engineDraft.baseUrl = e.target.value || "";
+    invalidateRemoteModelsWeb();
+    renderAIAssistEngineSubpage();
+  });
+
+  document.getElementById("settings-ai-model-input")?.addEventListener("input", (e) => {
+    aiAssistState.engineDraft.dirty = true;
+    aiAssistState.engineDraft.model = e.target.value || "";
+    aiAssistState.engineDraft.feedbackOk = null;
+    aiAssistState.engineDraft.feedbackMsg = "";
+    renderAIAssistEngineSubpage();
+  });
+
+  document.getElementById("btn-ai-fetch-models")?.addEventListener("click", () => {
+    const draft = aiAssistState.engineDraft;
+    const slot = originSlotKeyWeb(draft.mode, draft.baseUrl);
+    if (aiAssistState.remoteModels.length > 0 && aiAssistState.remoteModelsSlotKey === slot) {
+      const dlg = document.getElementById("dialog-ai-remote-models");
+      const searchInput = document.getElementById("ai-remote-models-search");
+      if (searchInput) searchInput.value = "";
+      renderRemoteModelsDialogList();
+      if (dlg && !dlg.open) dlg.showModal();
+      return;
+    }
+    fetchRemoteModelsWeb(true);
+  });
+
+  document.getElementById("btn-ai-engine-save")?.addEventListener("click", () => {
+    const draft = aiAssistState.engineDraft;
+    const patch = {
+      engineMode: draft.mode,
+      customBaseUrl: String(draft.baseUrl || "").trim(),
+      customModel: String(draft.model || "").trim(),
+    };
+    const k = String(draft.apiKey || "").trim();
+    if (k) patch.customApiKey = k;
+    submitEnginePatchWeb(patch, false);
+  });
+
+  document.getElementById("btn-ai-engine-save-test")?.addEventListener("click", () => {
+    const draft = aiAssistState.engineDraft;
+    const patch = {
+      engineMode: draft.mode,
+      customBaseUrl: String(draft.baseUrl || "").trim(),
+      customModel: String(draft.model || "").trim(),
+      testConnection: true,
+    };
+    const k = String(draft.apiKey || "").trim();
+    if (k) patch.customApiKey = k;
+    submitEnginePatchWeb(patch, true);
+  });
+
+  document.getElementById("btn-ai-remote-models-refresh")?.addEventListener("click", () => {
+    fetchRemoteModelsWeb(false);
+  });
+  document.getElementById("btn-ai-remote-models-close")?.addEventListener("click", () => {
+    const dlg = document.getElementById("dialog-ai-remote-models");
+    if (dlg?.open) dlg.close();
+  });
+  document.getElementById("ai-remote-models-search")?.addEventListener("input", () => {
+    renderRemoteModelsDialogList();
+  });
+  document.getElementById("dialog-ai-remote-models")?.addEventListener("click", (e) => {
+    const dlg = e.currentTarget;
+    if (e.target === dlg && dlg.open) dlg.close();
+  });
+
   window.addEventListener("mgy:languagechange", () => {
     syncAIAssistUI();
     hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);

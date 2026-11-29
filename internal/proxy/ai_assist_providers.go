@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/i18n"
 )
 
 type AIAssistRemoteModelItem struct {
@@ -33,48 +34,51 @@ type AIAssistModelsResponse struct {
 	Error  string                    `json:"error,omitempty"`
 }
 
-func defaultAIAssistProviderSpecs() []AIAssistProviderSpec {
+func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 	return []AIAssistProviderSpec{
 		{
 			ID:                 AIAssistEngineBuiltin,
-			Name:               "Antigravity 内置（默认）",
+			Name:               i18n.T4For(lang, "Antigravity 内置（默认）", "Antigravity 內建（預設）", "Antigravity Built-in (Default)", "Antigravity 内蔵（既定）"),
 			DefaultModel:       "gemini-3.5-flash-lite",
 			SupportsModelFetch: false,
 			RequiresAPIKey:     false,
 		},
 		{
 			ID:             AIAssistEngineGemini,
-			Name:           "Gemini 官方 API",
+			Name:           i18n.T4For(lang, "Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API"),
 			DefaultBaseURL: "https://generativelanguage.googleapis.com",
-			DefaultModel:   "gemini-2.5-flash-lite",
+			DefaultModel:   "gemini-flash-lite-latest",
 			KeyPlaceholder: "AIzaSy...",
 			RecommendedModels: []string{
-				"gemini-2.5-flash-lite",
-				"gemini-2.5-flash",
-				"gemini-2.0-flash",
+				"gemini-flash-lite-latest",
+				"gemini-3.8-flash",
+				"gemini-flash-latest",
 			},
 			SupportsModelFetch: true,
 			RequiresAPIKey:     true,
 		},
 		{
 			ID:             AIAssistEngineOpenAI,
-			Name:           "OpenAI 兼容接口",
+			Name:           i18n.T4For(lang, "OpenAI 兼容接口", "OpenAI 相容介面", "OpenAI-Compatible API", "OpenAI 互換 API"),
 			DefaultBaseURL: "https://api.openai.com/v1",
-			DefaultModel:   "gpt-4o-mini",
+			DefaultModel:   "gpt-6-luna",
 			KeyPlaceholder: "sk-...",
 			RecommendedModels: []string{
-				"gpt-4o-mini",
-				"deepseek-chat",
-				"qwen-turbo",
-				"google/gemini-2.5-flash-lite",
+				"gpt-6-luna",
+				"deepseek-flash",
+				"qwen3.8-flash",
+				"google/gemini-flash-lite-latest",
 			},
 			EndpointPresets: []AIAssistEndpointPreset{
-				{ID: "openai", Label: "OpenAI", BaseURL: "https://api.openai.com/v1", DefaultModel: "gpt-4o-mini"},
-				{ID: "deepseek", Label: "DeepSeek", BaseURL: "https://api.deepseek.com/v1", DefaultModel: "deepseek-chat"},
-				{ID: "openrouter", Label: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", DefaultModel: "google/gemini-2.5-flash-lite"},
-				{ID: "siliconflow", Label: "硅基流动", BaseURL: "https://api.siliconflow.cn/v1", DefaultModel: "Qwen/Qwen2.5-7B-Instruct"},
-				{ID: "dashscope", Label: "阿里百炼", BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", DefaultModel: "qwen-turbo"},
-				{ID: "ollama", Label: "Ollama 本地", BaseURL: "http://127.0.0.1:11434/v1", DefaultModel: "qwen2.5:7b"},
+				{ID: "openai", Label: "OpenAI", BaseURL: "https://api.openai.com/v1", DefaultModel: "gpt-6-luna"},
+				{ID: "deepseek", Label: "DeepSeek", BaseURL: "https://api.deepseek.com/v1", DefaultModel: "deepseek-flash"},
+				{ID: "openrouter", Label: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", DefaultModel: "google/gemini-flash-lite-latest"},
+				{ID: "dashscope", Label: "DashScope", BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", DefaultModel: "qwen3.8-flash"},
+				{ID: "siliconflow", Label: "SiliconFlow", BaseURL: "https://api.siliconflow.cn/v1", DefaultModel: "Qwen/Qwen3.8-Flash"},
+				{ID: "zhipu", Label: "Zhipu GLM", BaseURL: "https://open.bigmodel.cn/api/paas/v4", DefaultModel: "glm-5.3-flashx"},
+				{ID: "moonshot", Label: "Moonshot", BaseURL: "https://api.moonshot.cn/v1", DefaultModel: "kimi-k3"},
+				{ID: "groq", Label: "Groq", BaseURL: "https://api.groq.com/openai/v1", DefaultModel: "llama-4-scout-17b-16e-instruct"},
+				{ID: "ollama", Label: "Ollama", BaseURL: "http://127.0.0.1:11434/v1", DefaultModel: "qwen3:8b"},
 			},
 			SupportsModelFetch: true,
 			RequiresAPIKey:     true,
@@ -83,11 +87,11 @@ func defaultAIAssistProviderSpecs() []AIAssistProviderSpec {
 			ID:             AIAssistEngineAnthropic,
 			Name:           "Anthropic Claude API",
 			DefaultBaseURL: "https://api.anthropic.com",
-			DefaultModel:   "claude-3-5-haiku-latest",
+			DefaultModel:   "claude-haiku-5-5",
 			KeyPlaceholder: "sk-ant-...",
 			RecommendedModels: []string{
-				"claude-3-5-haiku-latest",
-				"claude-sonnet-4-20250514",
+				"claude-haiku-5-5",
+				"claude-sonnet-5-5",
 			},
 			SupportsModelFetch: true,
 			RequiresAPIKey:     true,
@@ -95,9 +99,9 @@ func defaultAIAssistProviderSpecs() []AIAssistProviderSpec {
 	}
 }
 
-// buildAIAssistProviderSpecs returns the gateway-dispatched provider catalog.
+// buildAIAssistProviderSpecsForLang returns the gateway-dispatched provider catalog.
 // Advanced users can optionally place ~/.multigravity/ai_assist_providers.json to customize presets.
-func buildAIAssistProviderSpecs() []AIAssistProviderSpec {
+func buildAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 	overridePath := filepath.Join(config.GetDataDir(), "ai_assist_providers.json")
 	if raw, err := os.ReadFile(overridePath); err == nil && len(raw) > 0 {
 		var custom []AIAssistProviderSpec
@@ -105,7 +109,7 @@ func buildAIAssistProviderSpecs() []AIAssistProviderSpec {
 			return custom
 		}
 	}
-	return defaultAIAssistProviderSpecs()
+	return defaultAIAssistProviderSpecsForLang(lang)
 }
 
 var trailingVersionRe = regexp.MustCompile(`/v\d+$`)
@@ -149,31 +153,41 @@ func resolveAnthropicModelsListURL(baseURL string) string {
 	}
 	lower := strings.ToLower(trimmed)
 	if strings.HasSuffix(lower, "/models") {
-		return trimmed
+		return trimmed + "?limit=100"
 	}
 	if strings.HasSuffix(lower, "/messages") {
-		return trimmed[:len(trimmed)-len("/messages")] + "/models"
+		return trimmed[:len(trimmed)-len("/messages")] + "/models?limit=100"
 	}
 	if strings.HasSuffix(lower, "/v1") {
-		return trimmed + "/models"
+		return trimmed + "/models?limit=100"
 	}
-	return trimmed + "/v1/models"
+	return trimmed + "/v1/models?limit=100"
 }
 
 func lightweightModelRank(id string) int {
 	lower := strings.ToLower(id)
-	// Demote non-text / embedding / audio / moderation / image models
-	for _, bad := range []string{"embedding", "embed", "whisper", "tts", "dall-e", "imagen", "veo", "moderation", "audio", "realtime", "transcribe", "rerank", "bge-"} {
+	// Demote non-text / embedding / audio / moderation / image / video models so they never rank above chat models.
+	for _, bad := range []string{
+		"embedding", "embed", "whisper", "tts", "dall-e", "imagen", "image", "veo", "sora",
+		"video", "music", "flux", "sdxl", "moderation", "audio", "realtime", "transcribe", "rerank", "bge-",
+	} {
 		if strings.Contains(lower, bad) {
 			return 50
 		}
 	}
-	// Promote fast, economical lightweight chat/translation models to the top
-	if strings.Contains(lower, "flash-lite") || strings.Contains(lower, "haiku") || strings.Contains(lower, "4o-mini") || strings.Contains(lower, "gpt-4.1-mini") || strings.Contains(lower, "gpt-4.1-nano") {
-		return 0
+	// Promote fast, economical lightweight chat/translation models to the top.
+	for _, top := range []string{
+		"flash-lite", "haiku", "gpt-6-luna", "deepseek-flash", "qwen3.8-flash",
+		"glm-5.3-flash", "hy4-flash", "4o-mini", "gpt-4.1-mini", "gpt-4.1-nano",
+	} {
+		if strings.Contains(lower, top) {
+			return 0
+		}
 	}
-	if strings.Contains(lower, "flash") || strings.Contains(lower, "mini") || strings.Contains(lower, "lite") || strings.Contains(lower, "turbo") || strings.Contains(lower, "deepseek-chat") || strings.Contains(lower, "nano") {
-		return 1
+	for _, fast := range []string{"flash", "luna", "mini", "lite", "turbo", "deepseek-chat", "nano"} {
+		if strings.Contains(lower, fast) {
+			return 1
+		}
 	}
 	return 10
 }
@@ -204,13 +218,15 @@ func sortRemoteModels(items []AIAssistRemoteModelItem) []AIAssistRemoteModelItem
 		}
 		return strings.ToLower(deduped[i].ID) < strings.ToLower(deduped[j].ID)
 	})
-	if len(deduped) > 200 {
-		deduped = deduped[:200]
+	if len(deduped) > 500 {
+		deduped = deduped[:500]
 	}
 	return deduped
 }
 
 func fetchRemoteAIAssistModels(ctx context.Context, mode, apiKey, baseURL string) ([]AIAssistRemoteModelItem, error) {
+	const maxModelsBodyBytes = 8 * 1024 * 1024 // Accommodate large catalogs like OpenRouter
+
 	switch mode {
 	case AIAssistEngineGemini:
 		endpoint := resolveGeminiModelsListURL(baseURL)
@@ -226,12 +242,12 @@ func fetchRemoteAIAssistModels(ctx context.Context, mode, apiKey, baseURL string
 			return nil, err
 		}
 		defer resp.Body.Close()
-		raw, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, maxModelsBodyBytes))
 		if err != nil {
 			return nil, err
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return nil, fmt.Errorf("Gemini Models HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(raw))
+			return nil, fmt.Errorf("Gemini Models HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(raw, apiKey))
 		}
 		var parsed struct {
 			Models []struct {
@@ -280,12 +296,12 @@ func fetchRemoteAIAssistModels(ctx context.Context, mode, apiKey, baseURL string
 			return nil, err
 		}
 		defer resp.Body.Close()
-		raw, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, maxModelsBodyBytes))
 		if err != nil {
 			return nil, err
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return nil, fmt.Errorf("OpenAI Models HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(raw))
+			return nil, fmt.Errorf("OpenAI Models HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(raw, apiKey))
 		}
 		var parsed struct {
 			Data []struct {
@@ -328,12 +344,12 @@ func fetchRemoteAIAssistModels(ctx context.Context, mode, apiKey, baseURL string
 			return nil, err
 		}
 		defer resp.Body.Close()
-		raw, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, maxModelsBodyBytes))
 		if err != nil {
 			return nil, err
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return nil, fmt.Errorf("Anthropic Models HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(raw))
+			return nil, fmt.Errorf("Anthropic Models HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(raw, apiKey))
 		}
 		var parsed struct {
 			Data []struct {
@@ -355,12 +371,14 @@ func fetchRemoteAIAssistModels(ctx context.Context, mode, apiKey, baseURL string
 }
 
 // HandleAIAssistModels serves POST /gateway/ai-assist/models to query available models from the
-// selected custom API provider (reusing the saved gateway API key if customApiKey is omitted).
+// selected custom API provider. Persisted keys are ONLY reused when (engineMode, scheme://host[:port])
+// matches an exact saved slot, preventing cross-origin key exfiltration.
 func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		return
 	}
+	uiLang := resolveRequestUILang(r)
 
 	var req AIAssistModelsRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
@@ -368,7 +386,7 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	prefs, savedKey := p.aiAssistPrefsWithSecret()
+	prefs := p.AIAssistPrefs()
 	mode := normalizeAIAssistEngineMode(req.EngineMode)
 	if mode == AIAssistEngineBuiltin {
 		mode = normalizeAIAssistEngineMode(prefs.EngineMode)
@@ -377,24 +395,38 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},
 			Source: "builtin",
-			Error:  "请先选择外部 API 引擎",
+			Error:  i18n.T4For(uiLang, "请先选择外部 API 引擎", "請先選擇外部 API 引擎", "Please select an external API provider first", "先に外部 API プロバイダーを選択してください"),
 		})
 		return
 	}
 
 	baseURL := strings.TrimSpace(req.CustomBaseURL)
 	if baseURL == "" {
-		baseURL = strings.TrimSpace(prefs.CustomBaseURL)
+		// Only inherit saved CustomBaseURL when querying the same provider; otherwise use provider default.
+		if normalizeAIAssistEngineMode(prefs.EngineMode) == mode && strings.TrimSpace(prefs.CustomBaseURL) != "" {
+			baseURL = strings.TrimSpace(prefs.CustomBaseURL)
+		} else {
+			baseURL = defaultBaseURLForAIAssistMode(mode)
+		}
 	}
+	if err := p.validateAIAssistBaseURL(baseURL, r.Host, uiLang); err != nil {
+		writeJSONOK(w, AIAssistModelsResponse{
+			Models: []AIAssistRemoteModelItem{},
+			Error:  err.Error(),
+		})
+		return
+	}
+
 	apiKey := strings.TrimSpace(req.CustomAPIKey)
 	if apiKey == "" {
-		apiKey = strings.TrimSpace(savedKey)
+		// Strict per-(provider, origin) slot lookup — NEVER send a saved key to a different provider or origin!
+		apiKey = p.aiAssistPrefs.GetKeyForSlot(mode, baseURL)
 	}
 
 	if apiKey == "" && !(mode == AIAssistEngineOpenAI && isLocalhostEndpointURL(baseURL)) {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},
-			Error:  "请先填写或保存 API Key",
+			Error:  i18n.T4For(uiLang, "该域名尚未保存 API Key，请先输入 API Key", "此網域尚未儲存 API Key，請先輸入 API Key", "No saved API key for this host. Please enter an API key first", "このホストには保存済み API Key がありません。先に API Key を入力してください"),
 		})
 		return
 	}
@@ -406,7 +438,7 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},
-			Error:  err.Error(),
+			Error:  redactCustomAIAssistError(err, apiKey),
 		})
 		return
 	}

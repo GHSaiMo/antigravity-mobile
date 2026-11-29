@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import java.net.URI
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -19,18 +20,63 @@ data class AIAssistPrefsPayload(
     val focusTranslateEnabled: Boolean = false,
     val stepDetailTranslateEnabled: Boolean = false,
     val nextPromptEnabled: Boolean = false,
-    val postCompactRehydrateEnabled: Boolean = false
+    val postCompactRehydrateEnabled: Boolean = false,
+    val engineMode: String = "",
+    val customBaseUrl: String = "",
+    val customModel: String = ""
+)
+
+@Serializable
+data class AIAssistEndpointPreset(
+    val id: String = "",
+    val label: String = "",
+    val baseUrl: String = "",
+    val defaultModel: String = ""
+)
+
+@Serializable
+data class AIAssistProviderSpec(
+    val id: String = "",
+    val name: String = "",
+    val defaultBaseUrl: String = "",
+    val defaultModel: String = "",
+    val keyPlaceholder: String = "",
+    val recommendedModels: List<String> = emptyList(),
+    val endpointPresets: List<AIAssistEndpointPreset> = emptyList(),
+    val supportsModelFetch: Boolean = false,
+    val requiresApiKey: Boolean = true
+)
+
+@Serializable
+data class AIAssistRemoteModelItem(
+    val id: String = "",
+    val name: String = ""
+)
+
+@Serializable
+data class AIAssistModelsResponse(
+    val models: List<AIAssistRemoteModelItem> = emptyList(),
+    val source: String = "",
+    val error: String = ""
 )
 
 @Serializable
 data class AIAssistStatusPayload(
     val prefs: AIAssistPrefsPayload = AIAssistPrefsPayload(),
     val modelId: String = "",
-    val modelName: String = "Gemini 3.5 Flash Lite",
+    val modelName: String = "Gemini 3.8 Flash",
     val resolvedLang: String = "",
     val resolvedLangName: String = "",
     val available: Boolean = true,
-    val rehydrateHookInstalled: Boolean = false
+    val rehydrateHookInstalled: Boolean = false,
+    val hasCustomApiKey: Boolean = false,
+    val maskedApiKey: String = "",
+    val savedKeySlots: Map<String, String> = emptyMap(),
+    val usingCustomEngine: Boolean = false,
+    val providers: List<AIAssistProviderSpec> = emptyList(),
+    val testOk: Boolean? = null,
+    val testMessage: String = "",
+    val testLatencyMs: Long = 0L
 )
 
 @Serializable
@@ -156,6 +202,132 @@ object AIAssistCache {
     suspend fun refresh(apiClient: ApiClient?): Result<AIAssistStatusPayload> {
         val client = apiClient ?: return Result.failure(IllegalStateException("ApiClient unavailable"))
         return client.fetchAIAssistStatus().onSuccess { update(it) }
+    }
+
+    fun availableProviders(status: AIAssistStatusPayload): List<AIAssistProviderSpec> {
+        if (status.providers.isNotEmpty()) return status.providers
+        return defaultProvidersFallback()
+    }
+
+    fun defaultProvidersFallback(): List<AIAssistProviderSpec> {
+        val builtinName = when (L10n.currentLang) {
+            L10n.AppLang.EN -> "Antigravity Built-in"
+            L10n.AppLang.JA -> "Antigravity 内蔵"
+            L10n.AppLang.ZH_HANT -> "Antigravity 內建"
+            L10n.AppLang.ZH -> "Antigravity 内置"
+        }
+        val openaiName = when (L10n.currentLang) {
+            L10n.AppLang.EN -> "OpenAI Compatible"
+            L10n.AppLang.JA -> "OpenAI 互換"
+            L10n.AppLang.ZH_HANT -> "OpenAI 相容介面"
+            L10n.AppLang.ZH -> "OpenAI 兼容接口"
+        }
+        return listOf(
+            AIAssistProviderSpec(
+                id = "builtin",
+                name = builtinName,
+                requiresApiKey = false
+            ),
+            AIAssistProviderSpec(
+                id = "gemini",
+                name = "Google Gemini API",
+                defaultBaseUrl = "https://generativelanguage.googleapis.com",
+                defaultModel = "gemini-flash-lite-latest",
+                keyPlaceholder = "AIza...",
+                recommendedModels = listOf("gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-flash-latest"),
+                supportsModelFetch = true,
+                requiresApiKey = true
+            ),
+            AIAssistProviderSpec(
+                id = "openai",
+                name = openaiName,
+                defaultBaseUrl = "https://api.openai.com/v1",
+                defaultModel = "gpt-6-luna",
+                keyPlaceholder = "sk-...",
+                recommendedModels = listOf("gpt-6-luna", "deepseek-flash", "qwen3.8-flash", "glm-5.3-flashx"),
+                supportsModelFetch = true,
+                requiresApiKey = true
+            ),
+            AIAssistProviderSpec(
+                id = "anthropic",
+                name = "Anthropic Claude",
+                defaultBaseUrl = "https://api.anthropic.com",
+                defaultModel = "claude-haiku-5-5",
+                keyPlaceholder = "sk-ant-...",
+                recommendedModels = listOf("claude-haiku-5-5", "claude-sonnet-5-5"),
+                supportsModelFetch = true,
+                requiresApiKey = true
+            )
+        )
+    }
+
+    fun originSlotKey(
+        mode: String,
+        baseUrl: String,
+        providers: List<AIAssistProviderSpec>
+    ): String {
+        val m = mode.trim().lowercase(Locale.ROOT).ifEmpty { "builtin" }
+        if (m == "builtin") return ""
+        val fallbackUrl = providers.firstOrNull { it.id == m }?.defaultBaseUrl ?: when (m) {
+            "gemini" -> "https://generativelanguage.googleapis.com"
+            "openai" -> "https://api.openai.com/v1"
+            "anthropic" -> "https://api.anthropic.com"
+            else -> ""
+        }
+        val effective = baseUrl.trim().ifEmpty { fallbackUrl }
+        if (effective.isEmpty()) return ""
+        return try {
+            val uri = URI(effective)
+            val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return ""
+            if (scheme != "http" && scheme != "https") return ""
+            val rawHost = uri.host?.lowercase(Locale.ROOT)?.trim() ?: return ""
+            if (rawHost.isEmpty()) return ""
+            val host = if (rawHost.contains(":") && !rawHost.startsWith("[")) "[$rawHost]" else rawHost
+            val port = uri.port
+            val includePort = port > 0 && !((scheme == "https" && port == 443) || (scheme == "http" && port == 80))
+            val origin = if (includePort) "$scheme://$host:$port" else "$scheme://$host"
+            "$m|$origin"
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun savedMaskedKey(status: AIAssistStatusPayload, mode: String, baseUrl: String): String? {
+        val slot = originSlotKey(mode, baseUrl, availableProviders(status))
+        if (slot.isNotEmpty()) {
+            val masked = status.savedKeySlots[slot]?.trim()
+            if (!masked.isNullOrEmpty()) return masked
+        }
+        // Backward compatibility with gateways that only return legacy hasCustomApiKey/maskedApiKey
+        if (status.savedKeySlots.isEmpty() && status.hasCustomApiKey) {
+            val activeMode = status.prefs.engineMode.trim().lowercase(Locale.ROOT).ifEmpty { "builtin" }
+            val activeSlot = originSlotKey(activeMode, status.prefs.customBaseUrl, availableProviders(status))
+            if (slot.isNotEmpty() && slot == activeSlot) {
+                return status.maskedApiKey.ifBlank { "••••••••" }
+            }
+        }
+        return null
+    }
+
+    fun engineSummaryLabel(status: AIAssistStatusPayload): String {
+        if (status.usingCustomEngine) {
+            val rawModel = status.prefs.customModel.trim()
+            if (rawModel.isNotEmpty()) return rawModel
+            return status.modelName.ifBlank {
+                when (L10n.currentLang) {
+                    L10n.AppLang.EN -> "Custom API"
+                    L10n.AppLang.JA -> "カスタム API"
+                    L10n.AppLang.ZH_HANT -> "自訂 API"
+                    L10n.AppLang.ZH -> "自有 API"
+                }
+            }
+        }
+        return when (L10n.currentLang) {
+            L10n.AppLang.EN -> "Antigravity Built-in"
+            L10n.AppLang.JA -> "Antigravity 内蔵"
+            L10n.AppLang.ZH_HANT -> "Antigravity 內建"
+            L10n.AppLang.ZH -> "Antigravity 内置"
+        }
     }
 
     /**

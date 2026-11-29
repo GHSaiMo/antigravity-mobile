@@ -3846,6 +3846,29 @@
         }
       }
     },
+    "API Key 仅以 0600 文件权限保存在您的电脑本机网关（~/.multigravity/ai_assist_prefs.json），按服务商与域名独立隔离、不回传明文，也不会在切换域名或厂商时复用。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API keys are stored locally on your computer's gateway (~/.multigravity/ai_assist_prefs.json, 0600 permissions), isolated per provider & host, never echoed in cleartext, and never reused across hosts."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API Key はローカルゲートウェイ（~/.multigravity/ai_assist_prefs.json、権限 0600）にプロバイダー・ホスト単位で分離保存され、平文返却や他ホストへの再利用は行われません。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API Key 僅以 0600 檔案權限儲存在您的電腦本機閘道（~/.multigravity/ai_assist_prefs.json），依服務商與網域獨立隔離、不回傳明文，也不會在切換網域或廠商時複用。"
+          }
+        }
+      }
+    },
     "API Key 仅以 0600 权限保存在您的电脑本机网关（~/.multigravity/ai_assist_prefs.json），不会回传明文，也不消耗 Antigravity 账号额度。": {
       "localizations": {
         "en": {
@@ -4206,6 +4229,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anthropic Claude API"
+          }
+        }
+      }
+    },
+    "Antigravity 内置": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity Built-in"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 内蔵"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 內建"
           }
         }
       }
@@ -10596,6 +10642,29 @@
         }
       }
     },
+    "仅保存": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存のみ"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅儲存"
+          }
+        }
+      }
+    },
     "仅只读分析与调度": {
       "localizations": {
         "en": {
@@ -15000,6 +15069,29 @@
         }
       }
     },
+    "凭据与接口": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Credentials & Endpoint"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "認証情報とエンドポイント"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "憑證與介面"
+          }
+        }
+      }
+    },
     "分享": {
       "localizations": {
         "en": {
@@ -15528,6 +15620,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "切換至 %@ 將關閉並重啟電腦上的桌面用戶端。"
+          }
+        }
+      }
+    },
+    "切换回内置通道": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch Back to Built-in"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内蔵エンジンに戻す"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切換回內建通道"
           }
         }
       }
@@ -23963,6 +24078,29 @@
         }
       }
     },
+    "已保存在本机网关，留空仅在同域名复用": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved on local gateway (leave blank to reuse on this host only)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルゲートウェイに保存済み（空欄時は同一ホストでのみ再利用）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已儲存在本機閘道，留空僅在同網域複用"
+          }
+        }
+      }
+    },
     "已保存本机缓存，网关同步失败：%@": {
       "localizations": {
         "en": {
@@ -24435,34 +24573,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已加入網站白名單"
-          }
-        }
-      }
-    },
-    "已加密保存在网关，留空保持不变": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saved on gateway; leave empty to keep unchanged"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ゲートウェイに保存済み（空欄でそのまま維持）"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已加密保存在网关，留空保持不变"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已保存在網關，留空保持不變"
           }
         }
       }
@@ -28082,6 +28192,29 @@
         }
       }
     },
+    "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可点进上方配置自有 API Key 继续使用全部智能辅助能力。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Antigravity version does not support native GetModelResponse. Open the engine settings above to use your own API key."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の Antigravity はネイティブ GetModelResponse に未対応です。上の設定から独自 API Key を設定して全機能を利用できます。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前 Antigravity 版本不支援原生 GetModelResponse 介面，您可點進上方設定自有 API Key 繼續使用全部智慧輔助能力。"
+          }
+        }
+      }
+    },
     "当前为演示模式，数据均为模拟，不会连接任何电脑。": {
       "localizations": {
         "en": {
@@ -31638,6 +31771,29 @@
         }
       }
     },
+    "推理引擎与 API 来源": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inference Engine & API Source"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推論エンジンと API ソース"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推理引擎與 API 來源"
+          }
+        }
+      }
+    },
     "推理引擎与自有 API Key": {
       "localizations": {
         "en": {
@@ -31662,6 +31818,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "推論引擎與自有 API Key"
+          }
+        }
+      }
+    },
+    "推理通道": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inference Engine"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推論エンジン"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推理通道"
           }
         }
       }
@@ -37398,6 +37577,29 @@
         }
       }
     },
+    "服务商协议": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider Protocol"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロバイダー方式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服務商協定"
+          }
+        }
+      }
+    },
     "服务器错误 (%lld): %@": {
       "localizations": {
         "en": {
@@ -38752,6 +38954,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "本機快取的對話訊息、方案與離線文件將被清除，下次存取時將從閘道重新拉取。"
+          }
+        }
+      }
+    },
+    "本域未保存": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not saved for host"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このホストは未保存"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此網域未儲存"
           }
         }
       }
@@ -59153,6 +59378,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "預設: %@"
+          }
+        }
+      }
+    },
+    "默认使用 Antigravity 内置通道，按需在二级页配置自有 API Key。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uses the built-in Antigravity channel by default. Configure your own API key in the subpage if needed."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "既定では Antigravity 内蔵エンジンを使用します。必要に応じてサブページで独自 API Key を設定できます。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設使用 Antigravity 內建通道，按需在二級頁設定自有 API Key。"
           }
         }
       }

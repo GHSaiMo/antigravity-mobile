@@ -1917,6 +1917,18 @@ class ApiClient(
         }
     }
 
+    private fun extractGatewayErrorMessage(bodyStr: String, statusCode: Int): String {
+        val trimmed = bodyStr.trim()
+        if (trimmed.startsWith("{")) {
+            runCatching {
+                val obj = json.parseToJsonElement(trimmed).jsonObject
+                val err = obj["error"]?.jsonPrimitive?.contentOrNull?.trim()
+                if (!err.isNullOrEmpty()) return err
+            }
+        }
+        return "HTTP $statusCode"
+    }
+
     suspend fun patchAIAssistPrefs(patch: JsonObject): Result<AIAssistStatusPayload> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/gateway/ai-assist/prefs"
@@ -1924,15 +1936,58 @@ class ApiClient(
             val req = buildAuthorizedRequest(url)
                 .post(patch.toString().toRequestBody(jsonMediaType))
                 .build()
-            client.newCall(req).await().use { response ->
+            val isTest = patch["testConnection"]?.toString() == "true"
+            val callClient = if (isTest) {
+                client.newBuilder()
+                    .readTimeout(24, java.util.concurrent.TimeUnit.SECONDS)
+                    .build()
+            } else {
+                client
+            }
+            callClient.newCall(req).await().use { response ->
                 val bodyStr = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
+                    return@withContext Result.failure(RuntimeException(extractGatewayErrorMessage(bodyStr, response.code)))
                 }
                 Result.success(json.decodeFromString<AIAssistStatusPayload>(bodyStr))
             }
         } catch (e: Exception) {
             Log.w("ApiClient", "patchAIAssistPrefs error: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchAIAssistRemoteModels(
+        engineMode: String,
+        customBaseUrl: String,
+        customApiKey: String?
+    ): Result<AIAssistModelsResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        val url = "$baseUrl/gateway/ai-assist/models"
+        try {
+            val payload = buildJsonObject {
+                put("engineMode", engineMode)
+                put("customBaseUrl", customBaseUrl)
+                val trimmedKey = customApiKey?.trim().orEmpty()
+                if (trimmedKey.isNotEmpty()) {
+                    put("customApiKey", trimmedKey)
+                }
+            }
+            val req = buildAuthorizedRequest(url)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            val callClient = client.newBuilder()
+                .readTimeout(22, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            callClient.newCall(req).await().use { response ->
+                val bodyStr = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(RuntimeException(extractGatewayErrorMessage(bodyStr, response.code)))
+                }
+                Result.success(json.decodeFromString<AIAssistModelsResponse>(bodyStr))
+            }
+        } catch (e: Exception) {
+            Log.w("ApiClient", "fetchAIAssistRemoteModels error: ${e.message}")
             Result.failure(e)
         }
     }

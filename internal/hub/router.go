@@ -696,7 +696,7 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			return
 		}
 		if path == "/gateway/ai-assist/models" {
-			local.ServeHTTP(w, r)
+			h.handleHubAIAssistModels(w, r, local)
 			return
 		}
 

@@ -1210,6 +1210,14 @@ func (h *Hub) handleHubPermissions(w http.ResponseWriter, r *http.Request, local
 	writeJSONError(w, http.StatusBadGateway, "no online nodes accepted permission update")
 }
 
+func (h *Hub) handleHubAIAssistModels(w http.ResponseWriter, r *http.Request, local http.Handler) {
+	if remote, useRemote := h.pickDefaultTarget(); useRemote {
+		h.forwardHTTPToNode(w, r, remote, "", nil, nil, nil)
+		return
+	}
+	local.ServeHTTP(w, r)
+}
+
 func (h *Hub) handleHubAIAssistPrefs(w http.ResponseWriter, r *http.Request, local http.Handler) {
 	if r.Method == http.MethodGet {
 		if remote, useRemote := h.pickDefaultTarget(); useRemote {
@@ -1231,6 +1239,29 @@ func (h *Hub) handleHubAIAssistPrefs(w http.ResponseWriter, r *http.Request, loc
 	}
 	r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 	r.ContentLength = int64(len(bodyBytes))
+
+	// Never broadcast custom API keys or live connection tests across LAN nodes (avoids replicating
+	// plaintext secrets to peer disks and hitting the 1.5s listTimeout during upstream LLM pings).
+	var sensitiveCheck struct {
+		EngineMode     *string `json:"engineMode"`
+		CustomBaseURL  *string `json:"customBaseUrl"`
+		CustomModel    *string `json:"customModel"`
+		CustomAPIKey   *string `json:"customApiKey"`
+		TestConnection *bool   `json:"testConnection"`
+	}
+	if json.Unmarshal(bodyBytes, &sensitiveCheck) == nil &&
+		(sensitiveCheck.EngineMode != nil ||
+			sensitiveCheck.CustomBaseURL != nil ||
+			sensitiveCheck.CustomModel != nil ||
+			sensitiveCheck.CustomAPIKey != nil ||
+			(sensitiveCheck.TestConnection != nil && *sensitiveCheck.TestConnection)) {
+		if remote, useRemote := h.pickDefaultTarget(); useRemote {
+			h.forwardHTTPToNode(w, cloneLocalRequest(r, bodyBytes), remote, "", nil, nil, nil)
+			return
+		}
+		local.ServeHTTP(w, cloneLocalRequest(r, bodyBytes))
+		return
+	}
 
 	// Broadcast AI Assist preference changes to all enabled remote nodes concurrently,
 	// preserving Accept-Language so each node resolves auto-locale cleanly.

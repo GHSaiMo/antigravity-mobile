@@ -22,12 +22,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -42,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -49,9 +54,13 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -77,6 +86,7 @@ import com.antigravity.mobile.ui.theme.modelProviderAccent
 import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -88,6 +98,7 @@ private enum class SettingsSubpage {
     AGENT_PERMISSIONS,
     NOTIFICATION_ALERTS,
     AI_ASSIST,
+    AI_ASSIST_ENGINE,
     TIPS,
     HOST_UPDATES;
 
@@ -108,6 +119,12 @@ private enum class SettingsSubpage {
                 L10n.AppLang.JA -> "AI アシスト"
                 L10n.AppLang.ZH_HANT -> "智慧輔助"
                 L10n.AppLang.ZH -> "智能辅助"
+            }
+            AI_ASSIST_ENGINE -> when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Inference Channel"
+                L10n.AppLang.JA -> "推論チャネル"
+                L10n.AppLang.ZH_HANT -> "推論通道"
+                L10n.AppLang.ZH -> "推理通道"
             }
             TIPS -> "手势与使用技巧".loc
             HOST_UPDATES -> "宿主机更新".loc
@@ -254,6 +271,15 @@ fun SettingsSheet(
         renderedSubpage = target
         activeSubpage = target
     }
+    val navigateBack: () -> Unit = {
+        focusManager.clearFocus()
+        if (activeSubpage == SettingsSubpage.AI_ASSIST_ENGINE) {
+            renderedSubpage = SettingsSubpage.AI_ASSIST
+            activeSubpage = SettingsSubpage.AI_ASSIST
+        } else {
+            activeSubpage = SettingsSubpage.MAIN
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -270,7 +296,7 @@ fun SettingsSheet(
     ) {
         TallSheetBody(containerColor = colors.background, onDismiss = onDismiss) {
             BackHandler(enabled = activeSubpage != SettingsSubpage.MAIN) {
-                activeSubpage = SettingsSubpage.MAIN
+                navigateBack()
             }
 
             Column(
@@ -402,7 +428,17 @@ fun SettingsSheet(
                                         },
                                         onDragEnd = {
                                             if (widthPx > 0f && totalDragX > widthPx * 0.28f) {
-                                                activeSubpage = SettingsSubpage.MAIN
+                                                if (activeSubpage == SettingsSubpage.AI_ASSIST_ENGINE) {
+                                                    navigateBack()
+                                                    sheetScope.launch {
+                                                        subpageProgress.animateTo(
+                                                            targetValue = 1f,
+                                                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                                        )
+                                                    }
+                                                } else {
+                                                    navigateBack()
+                                                }
                                             } else {
                                                 sheetScope.launch {
                                                     subpageProgress.animateTo(
@@ -433,7 +469,7 @@ fun SettingsSheet(
                             SettingsPageHeader(
                                 title = currentSubpage.title,
                                 showBack = true,
-                                onBack = { activeSubpage = SettingsSubpage.MAIN },
+                                onBack = { navigateBack() },
                                 trailingContent = if (currentSubpage == SettingsSubpage.HOST_UPDATES) {
                                     {
                                         IconButton(
@@ -502,7 +538,19 @@ fun SettingsSheet(
                                         status = aiAssistStatus,
                                         syncError = aiAssistSyncError,
                                         isPaired = prefs.isPaired(),
-                                        onSyncError = { aiAssistSyncError = it }
+                                        onSyncError = { aiAssistSyncError = it },
+                                        onOpenEngineSettings = {
+                                            openSubpage(SettingsSubpage.AI_ASSIST_ENGINE)
+                                            if (prefs.isPaired()) {
+                                                sheetScope.launch {
+                                                    com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
+                                                }
+                                            }
+                                        }
+                                    )
+                                    SettingsSubpage.AI_ASSIST_ENGINE -> AIAssistEngineSubpageContent(
+                                        status = aiAssistStatus,
+                                        isPaired = prefs.isPaired()
                                     )
                                     SettingsSubpage.TIPS -> TipsAndGesturesSubpageContent()
                                     SettingsSubpage.HOST_UPDATES -> HostUpdatesSubpageContent(
@@ -1222,6 +1270,12 @@ private fun MainSettingsContent(
                             L10n.AppLang.JA -> "圧縮後コンテキスト復元"
                             L10n.AppLang.ZH_HANT -> "壓縮後回灌"
                             L10n.AppLang.ZH -> "压缩后回灌"
+                        }
+                        aiAssistStatus.usingCustomEngine -> when (L10n.currentLang) {
+                            L10n.AppLang.EN -> "Custom API"
+                            L10n.AppLang.JA -> "カスタム API"
+                            L10n.AppLang.ZH_HANT -> "自訂 Key"
+                            L10n.AppLang.ZH -> "自有 Key"
                         }
                         else -> "已关闭".loc
                     }
@@ -3020,7 +3074,8 @@ private fun AIAssistSubpageContent(
     status: com.antigravity.mobile.data.service.AIAssistStatusPayload,
     syncError: String?,
     isPaired: Boolean,
-    onSyncError: (String?) -> Unit
+    onSyncError: (String?) -> Unit,
+    onOpenEngineSettings: () -> Unit
 ) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
@@ -3357,26 +3412,32 @@ private fun AIAssistSubpageContent(
             }
         }
 
-        // Inference Engine Info section
+        // Inference Channel Navigation Entry (single clean row → dedicated subpage)
         SettingsSection(
             title = when (L10n.currentLang) {
-                L10n.AppLang.EN -> "Inference Engine"
-                L10n.AppLang.JA -> "推論エンジン"
-                L10n.AppLang.ZH_HANT -> "推論引擎"
-                L10n.AppLang.ZH -> "推理引擎"
+                L10n.AppLang.EN -> "Inference Channel"
+                L10n.AppLang.JA -> "推論チャネル"
+                L10n.AppLang.ZH_HANT -> "推論通道"
+                L10n.AppLang.ZH -> "推理通道"
             },
             footer = syncError ?: when {
+                status.usingCustomEngine -> when (L10n.currentLang) {
+                    L10n.AppLang.EN -> "Using your custom API engine (${status.modelName.ifBlank { "Custom" }}). Runs through your local gateway without consuming Antigravity quota."
+                    L10n.AppLang.JA -> "独自の API エンジン（${status.modelName.ifBlank { "カスタム" }}）を使用中です。Antigravity のクォータを消費せずにローカルゲートウェイ経由で実行されます。"
+                    L10n.AppLang.ZH_HANT -> "目前已切換至自有 API 通道（${status.modelName.ifBlank { "自訂引擎" }}），由本機閘道直連執行，不佔用 Antigravity 額度。"
+                    L10n.AppLang.ZH -> "当前已切换至自有 API 通道（${status.modelName.ifBlank { "自定义引擎" }}），由本机网关直连执行，不占用 Antigravity 额度。"
+                }
                 !status.available -> when (L10n.currentLang) {
-                    L10n.AppLang.EN -> "This Antigravity version does not support native GetModelResponse."
-                    L10n.AppLang.JA -> "現在の Antigravity バージョンでは GetModelResponse に対応していません。"
-                    L10n.AppLang.ZH_HANT -> "目前 Antigravity 版本不支援原生 GetModelResponse 介面。"
-                    L10n.AppLang.ZH -> "当前 Antigravity 版本不支持原生 GetModelResponse 接口。"
+                    L10n.AppLang.EN -> "This Antigravity version does not support native GetModelResponse. Tap above to configure your own API key."
+                    L10n.AppLang.JA -> "現在の Antigravity バージョンでは GetModelResponse に対応していません。上から独自の API キーを設定できます。"
+                    L10n.AppLang.ZH_HANT -> "目前 Antigravity 版本不支援原生 GetModelResponse，可點進上方切換自有 API Key。"
+                    L10n.AppLang.ZH -> "当前 Antigravity 版本不支持原生 GetModelResponse，可点进上方切换自有 API Key。"
                 }
                 else -> when (L10n.currentLang) {
-                    L10n.AppLang.EN -> "Runs statelessly via local Antigravity native RPC without creating extra sessions. Syncs across devices."
-                    L10n.AppLang.JA -> "ローカルの Antigravity ネイティブ API でステートレス実行され、追加会話は作成されません。設定は全端末に同期されます。"
-                    L10n.AppLang.ZH_HANT -> "透過本機 Antigravity 原生介面無狀態執行，不產生額外對話，微量共享目前帳號 Gemini 額度，開關跨裝置同步至閘道。"
-                    L10n.AppLang.ZH -> "通过本机 Antigravity 原生接口无状态执行，不产生额外会话，微量共享当前账号 Gemini 额度，开关跨设备同步至网关。"
+                    L10n.AppLang.EN -> "Defaults to local Antigravity native RPC. Tap above to configure a custom Gemini / OpenAI / Anthropic API key."
+                    L10n.AppLang.JA -> "既定ではローカルの Antigravity ネイティブ API を使用します。上から Gemini / OpenAI / Anthropic などの独自 API キーに切り替えられます。"
+                    L10n.AppLang.ZH_HANT -> "預設透過本機 Antigravity 原生介面無狀態執行；如需獨立額度或自訂模型，可點進上方配置自有 API Key。"
+                    L10n.AppLang.ZH -> "默认通过本机 Antigravity 原生接口无状态执行；如需独立额度或自定义模型，可点进上方配置自有 API Key。"
                 }
             }
         ) {
@@ -3386,30 +3447,1032 @@ private fun AIAssistSubpageContent(
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                    .clickable {
+                        haptic.light()
+                        onOpenEngineSettings()
+                    }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = when (L10n.currentLang) {
-                        L10n.AppLang.EN -> "Lightweight Model"
-                        L10n.AppLang.JA -> "軽量モデル"
-                        L10n.AppLang.ZH_HANT -> "輕量模型"
-                        L10n.AppLang.ZH -> "轻量模型"
+                        L10n.AppLang.EN -> "Engine & API Source"
+                        L10n.AppLang.JA -> "推論エンジンと API ソース"
+                        L10n.AppLang.ZH_HANT -> "推論引擎與 API 來源"
+                        L10n.AppLang.ZH -> "推理引擎与 API 来源"
                     },
                     color = colors.textPrimary,
                     fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
-                Text(
-                    text = status.modelName.ifBlank { "Gemini 3.5 Flash Lite" },
-                    color = colors.textSecondary,
-                    fontSize = 13.5.sp
-                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status),
+                        color = if (status.usingCustomEngine) colors.accentIndigo else colors.textSecondary,
+                        fontSize = 13.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 170.dp)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun AIAssistEngineSubpageContent(
+    status: com.antigravity.mobile.data.service.AIAssistStatusPayload,
+    isPaired: Boolean
+) {
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    val scope = rememberCoroutineScope()
+
+    fun t4(zh: String, zhHant: String, en: String, ja: String): String = when (L10n.currentLang) {
+        L10n.AppLang.EN -> en
+        L10n.AppLang.JA -> ja
+        L10n.AppLang.ZH_HANT -> zhHant
+        L10n.AppLang.ZH -> zh
+    }
+
+    val providers = remember(status.providers, L10n.currentLang) {
+        com.antigravity.mobile.data.service.AIAssistCache.availableProviders(status)
+    }
+    val savedMode = status.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "builtin" }
+
+    var draftMode by remember { mutableStateOf(savedMode) }
+    var draftBaseUrl by remember { mutableStateOf(status.prefs.customBaseUrl) }
+    var draftModel by remember { mutableStateOf(status.prefs.customModel) }
+    var draftApiKey by remember { mutableStateOf("") }
+    var dirty by remember { mutableStateOf(false) }
+    var showKeyPlaintext by remember { mutableStateOf(false) }
+
+    var isBusy by remember { mutableStateOf(false) }
+    var feedbackOk by remember { mutableStateOf<Boolean?>(null) }
+    var feedbackMsg by remember { mutableStateOf<String?>(null) }
+    var feedbackLatencyMs by remember { mutableLongStateOf(0L) }
+
+    var remoteModels by remember { mutableStateOf<List<com.antigravity.mobile.data.service.AIAssistRemoteModelItem>>(emptyList()) }
+    var remoteModelsSlotKey by remember { mutableStateOf("") }
+    var isFetchingModels by remember { mutableStateOf(false) }
+    var remoteModelsError by remember { mutableStateOf<String?>(null) }
+    var showRemoteModelsDialog by remember { mutableStateOf(false) }
+    var remoteModelSearch by remember { mutableStateOf("") }
+    var fetchModelsJob by remember { mutableStateOf<Job?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            fetchModelsJob?.cancel()
+            fetchModelsJob = null
+        }
+    }
+
+    LaunchedEffect(status.prefs.engineMode, status.prefs.customBaseUrl, status.prefs.customModel) {
+        if (!dirty) {
+            draftMode = status.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "builtin" }
+            draftBaseUrl = status.prefs.customBaseUrl
+            draftModel = status.prefs.customModel
+        }
+    }
+
+    val currentProvider = remember(providers, draftMode) {
+        providers.firstOrNull { it.id == draftMode }
+            ?: providers.firstOrNull { it.id == "builtin" }
+            ?: com.antigravity.mobile.data.service.AIAssistProviderSpec(id = "builtin", name = "Antigravity", requiresApiKey = false)
+    }
+    val currentSlotKey = remember(draftMode, draftBaseUrl, providers) {
+        com.antigravity.mobile.data.service.AIAssistCache.originSlotKey(draftMode, draftBaseUrl, providers)
+    }
+    val slotSavedMasked = remember(status, draftMode, draftBaseUrl) {
+        com.antigravity.mobile.data.service.AIAssistCache.savedMaskedKey(status, draftMode, draftBaseUrl)
+    }
+    val hasCachedModelsForSlot = remoteModels.isNotEmpty() && remoteModelsSlotKey == currentSlotKey
+
+    fun invalidateRemoteModelsAndFeedback() {
+        fetchModelsJob?.cancel()
+        fetchModelsJob = null
+        isFetchingModels = false
+        remoteModelsError = null
+        feedbackOk = null
+        feedbackMsg = null
+        feedbackLatencyMs = 0L
+    }
+
+    fun selectProviderDraft(newMode: String) {
+        if (newMode == draftMode) return
+        haptic.light()
+        dirty = true
+        draftMode = newMode
+        draftApiKey = ""
+        showKeyPlaintext = false
+        invalidateRemoteModelsAndFeedback()
+        remoteModels = emptyList()
+        remoteModelsSlotKey = ""
+        if (newMode == savedMode) {
+            draftBaseUrl = status.prefs.customBaseUrl
+            draftModel = status.prefs.customModel
+        } else {
+            val spec = providers.firstOrNull { it.id == newMode }
+            draftBaseUrl = spec?.defaultBaseUrl.orEmpty()
+            draftModel = spec?.defaultModel.orEmpty()
+        }
+    }
+
+    fun submitEnginePatch(patch: kotlinx.serialization.json.JsonObject, isTest: Boolean) {
+        if (!isPaired || isBusy) return
+        isBusy = true
+        feedbackOk = null
+        feedbackMsg = null
+        feedbackLatencyMs = 0L
+        scope.launch {
+            val res = ApiClient.defaultInstance?.patchAIAssistPrefs(patch)
+            isBusy = false
+            if (res != null && res.isSuccess) {
+                val updated = res.getOrThrow()
+                com.antigravity.mobile.data.service.AIAssistCache.update(updated)
+                draftApiKey = ""
+                dirty = false
+                draftMode = updated.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "builtin" }
+                draftBaseUrl = updated.prefs.customBaseUrl
+                draftModel = updated.prefs.customModel
+                if (isTest && updated.testOk != null) {
+                    feedbackOk = updated.testOk
+                    feedbackLatencyMs = updated.testLatencyMs
+                    feedbackMsg = updated.testMessage.ifBlank {
+                        if (updated.testOk) t4("连接测试成功", "連線測試成功", "Connection verified", "接続テストに成功しました")
+                        else t4("连接测试失败", "連線測試失敗", "Connection test failed", "接続テストに失敗しました")
+                    }
+                } else {
+                    feedbackOk = true
+                    feedbackLatencyMs = 0L
+                    feedbackMsg = t4("配置已保存到本机网关", "設定已儲存至本機閘道", "Saved to local gateway", "ローカルゲートウェイに保存しました")
+                }
+            } else {
+                feedbackOk = false
+                feedbackLatencyMs = 0L
+                feedbackMsg = res?.exceptionOrNull()?.message
+                    ?: t4("保存失败，请检查网关连接", "儲存失敗，請檢查閘道連線", "Save failed. Check gateway connection.", "保存に失敗しました。ゲートウェイ接続を確認してください。")
+            }
+        }
+    }
+
+    fun triggerFetchRemoteModels(openPickerOnSuccess: Boolean) {
+        if (!isPaired || draftMode == "builtin") return
+        val targetSlot = currentSlotKey
+        fetchModelsJob?.cancel()
+        isFetchingModels = true
+        remoteModelsError = null
+        val keyInput = draftApiKey.trim().takeIf { it.isNotEmpty() }
+        val modeSnap = draftMode
+        val urlSnap = draftBaseUrl.trim()
+        fetchModelsJob = scope.launch {
+            val res = ApiClient.defaultInstance?.fetchAIAssistRemoteModels(
+                engineMode = modeSnap,
+                customBaseUrl = urlSnap,
+                customApiKey = keyInput
+            )
+            if (modeSnap != draftMode || targetSlot != com.antigravity.mobile.data.service.AIAssistCache.originSlotKey(draftMode, draftBaseUrl, providers)) {
+                return@launch
+            }
+            isFetchingModels = false
+            if (res != null && res.isSuccess) {
+                val data = res.getOrThrow()
+                if (data.error.isNotBlank() && data.models.isEmpty()) {
+                    remoteModelsError = data.error
+                } else {
+                    remoteModels = data.models
+                    remoteModelsSlotKey = targetSlot
+                    if (data.error.isNotBlank()) {
+                        remoteModelsError = data.error
+                    } else if (data.models.isEmpty()) {
+                        remoteModelsError = t4("未获取到可用模型", "未取得可用模型", "No models returned", "利用可能なモデルが見つかりませんでした")
+                    } else if (openPickerOnSuccess) {
+                        remoteModelSearch = ""
+                        showRemoteModelsDialog = true
+                    }
+                }
+            } else {
+                remoteModelsError = res?.exceptionOrNull()?.message
+                    ?: t4("拉取模型列表失败", "拉取模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました")
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        // Section 1: Provider protocol selection (draft-only on tap, zero auto-POST)
+        SettingsSection(
+            title = t4("服务商协议", "服務商協定", "Provider Protocol", "プロバイダー方式"),
+            footer = t4(
+                "切换服务商仅编辑草稿，不会自动覆盖网关配置；确认后点击下方按钮保存生效。",
+                "切換服務商僅編輯草稿，不會自動覆蓋閘道設定；確認後點擊下方按鈕儲存生效。",
+                "Switching providers only edits your local draft and never auto-saves. Tap Save below to apply.",
+                "プロバイダーの切り替えは下書きのみを変更し、自動保存しません。下のボタンで保存してください。"
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                providers.forEachIndexed { idx, spec ->
+                    val selected = draftMode == spec.id
+                    if (idx > 0) {
+                        HorizontalDivider(
+                            color = colors.separator.copy(alpha = 0.35f),
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 16.dp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectProviderDraft(spec.id) }
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = spec.name.ifBlank { spec.id },
+                            color = colors.textPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = colors.accentIndigo,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = t4("当前生效模型", "目前生效模型", "Active Model", "現在有効なモデル"),
+                        color = colors.textSecondary,
+                        fontSize = 13.sp
+                    )
+                    Text(
+                        text = status.modelName.ifBlank { "Gemini 3.8 Flash" },
+                        color = colors.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 200.dp)
+                    )
+                }
+            }
+        }
+
+        // Explicit switch back to builtin button when draft is builtin while custom is active
+        if (draftMode == "builtin" && status.usingCustomEngine) {
+            Button(
+                onClick = {
+                    haptic.light()
+                    submitEnginePatch(buildJsonObject { put("engineMode", "builtin") }, isTest = false)
+                },
+                enabled = isPaired && !isBusy,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accentIndigo,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+            ) {
+                if (isBusy) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text(
+                    text = t4("切换回内置通道", "切換回內建通道", "Switch Back to Built-in", "内蔵チャネルに戻す"),
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Section 2: Custom Engine Configuration
+        if (draftMode != "builtin") {
+            if (currentProvider.endpointPresets.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = t4("常用接口预设", "常用介面預設", "Endpoint Presets", "エンドポイントプリセット"),
+                        color = colors.textSecondary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        currentProvider.endpointPresets.forEach { preset ->
+                            val isActivePreset = draftBaseUrl.trim().equals(preset.baseUrl.trim(), ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        if (isActivePreset) colors.accentIndigo.copy(alpha = 0.16f)
+                                        else colors.surface
+                                    )
+                                    .border(
+                                        width = if (isActivePreset) 1.dp else 0.5.dp,
+                                        color = if (isActivePreset) colors.accentIndigo else colors.border,
+                                        shape = RoundedCornerShape(999.dp)
+                                    )
+                                    .clickable {
+                                        haptic.light()
+                                        dirty = true
+                                        draftBaseUrl = preset.baseUrl
+                                        if (preset.defaultModel.isNotBlank()) {
+                                            draftModel = preset.defaultModel
+                                        }
+                                        draftApiKey = ""
+                                        invalidateRemoteModelsAndFeedback()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = preset.label.ifBlank { preset.id },
+                                    color = if (isActivePreset) colors.accentIndigo else colors.textPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (isActivePreset) FontWeight.SemiBold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsSection(
+                title = t4("凭据与接口", "憑證與介面", "Credentials & Endpoint", "認証情報とエンドポイント"),
+                footer = t4(
+                    "API Key 仅保存在本机网关配置文件（~/.multigravity/ai_assist_prefs.json，权限 0600），按服务商与域名隔离存储且不回传明文；切换服务商或地址后需重新配置对应凭据。",
+                    "API Key 僅儲存在本機閘道設定檔（~/.multigravity/ai_assist_prefs.json，權限 0600），依服務商與網域隔離儲存且不回傳明文；切換服務商或位址後需重新設定對應憑證。",
+                    "API keys are stored only in your local gateway file (~/.multigravity/ai_assist_prefs.json, chmod 0600), isolated per provider & host, and never echoed in cleartext.",
+                    "API キーはローカルゲートウェイの設定ファイル（~/.multigravity/ai_assist_prefs.json、権限 0600）にプロバイダー・ホスト別に分離保存され、平文では返却されません。"
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // API Key field + per-origin status badge
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "API Key",
+                                color = colors.textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (slotSavedMasked != null) {
+                                    Text(
+                                        text = t4("已保存 $slotSavedMasked", "已儲存 $slotSavedMasked", "Saved $slotSavedMasked", "保存済み $slotSavedMasked"),
+                                        color = colors.accentGreen,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = t4("清除", "清除", "Clear", "消去"),
+                                        color = colors.accentRed,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable(enabled = isPaired && !isBusy) {
+                                                haptic.light()
+                                                submitEnginePatch(
+                                                    buildJsonObject {
+                                                        put("engineMode", draftMode)
+                                                        put("customBaseUrl", draftBaseUrl.trim())
+                                                        put("customModel", draftModel.trim())
+                                                        put("customApiKey", "")
+                                                    },
+                                                    isTest = false
+                                                )
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = if (currentProvider.requiresApiKey) {
+                                            t4("本域未保存", "本網域未儲存", "Not saved for host", "このホストは未保存")
+                                        } else {
+                                            t4("可选", "選填", "Optional", "任意")
+                                        },
+                                        color = colors.textMuted,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(colors.background)
+                                .border(0.5.dp, colors.border, RoundedCornerShape(9.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (draftApiKey.isEmpty()) {
+                                    val keyHint = when {
+                                        slotSavedMasked != null -> t4(
+                                            "已保存在本机网关，留空仅在同域名复用",
+                                            "已儲存在本機閘道，留空僅於同網域沿用",
+                                            "Saved on gateway; leave blank to reuse on same host",
+                                            "ゲートウェイ保存済み（同一ホストのみ空欄で再利用）"
+                                        )
+                                        !currentProvider.requiresApiKey -> t4(
+                                            "可选（本地服务通常无需 Key）",
+                                            "選填（本機服務通常無需 Key）",
+                                            "Optional for local endpoints",
+                                            "任意（ローカルサービスでは通常不要）"
+                                        )
+                                        else -> currentProvider.keyPlaceholder.ifBlank { "sk-..." }
+                                    }
+                                    Text(
+                                        text = keyHint,
+                                        color = colors.textMuted,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                BasicTextField(
+                                    value = draftApiKey,
+                                    onValueChange = {
+                                        dirty = true
+                                        draftApiKey = it
+                                        feedbackMsg = null
+                                        feedbackOk = null
+                                    },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        color = colors.textPrimary,
+                                        fontSize = 13.5.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    ),
+                                    cursorBrush = SolidColor(colors.accentIndigo),
+                                    visualTransformation = if (showKeyPlaintext) VisualTransformation.None else PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(
+                                        autoCorrectEnabled = false,
+                                        keyboardType = KeyboardType.Password
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (showKeyPlaintext) t4("隐藏", "隱藏", "Hide", "隠す") else t4("显示", "顯示", "Show", "表示"),
+                                color = colors.accentBlue,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { showKeyPlaintext = !showKeyPlaintext }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    // Base URL field
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Base URL",
+                            color = colors.textPrimary,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(colors.background)
+                                .border(0.5.dp, colors.border, RoundedCornerShape(9.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            if (draftBaseUrl.isEmpty()) {
+                                Text(
+                                    text = currentProvider.defaultBaseUrl.ifBlank { "https://..." },
+                                    color = colors.textMuted,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = draftBaseUrl,
+                                onValueChange = {
+                                    dirty = true
+                                    draftBaseUrl = it
+                                    invalidateRemoteModelsAndFeedback()
+                                },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = colors.textPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontFamily = FontFamily.Monospace
+                                ),
+                                cursorBrush = SolidColor(colors.accentIndigo),
+                                keyboardOptions = KeyboardOptions(
+                                    autoCorrectEnabled = false,
+                                    keyboardType = KeyboardType.Uri
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    // Model ID field + Remote /models picker + Recommended pills
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = t4("轻量模型 ID", "輕量模型 ID", "Lightweight Model ID", "軽量モデル ID"),
+                                color = colors.textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (currentProvider.supportsModelFetch) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(colors.accentIndigo.copy(alpha = 0.12f))
+                                        .clickable(enabled = isPaired && !isFetchingModels) {
+                                            haptic.light()
+                                            if (hasCachedModelsForSlot) {
+                                                remoteModelSearch = ""
+                                                showRemoteModelsDialog = true
+                                            } else {
+                                                triggerFetchRemoteModels(openPickerOnSuccess = true)
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    if (isFetchingModels) {
+                                        CircularProgressIndicator(
+                                            color = colors.accentIndigo,
+                                            strokeWidth = 1.8.dp,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = when {
+                                            isFetchingModels -> t4("拉取中...", "拉取中...", "Fetching...", "取得中...")
+                                            hasCachedModelsForSlot -> t4(
+                                                "选择模型 (${remoteModels.size})",
+                                                "選擇模型 (${remoteModels.size})",
+                                                "Pick Model (${remoteModels.size})",
+                                                "モデル選択 (${remoteModels.size})"
+                                            )
+                                            else -> t4("拉取可用模型", "拉取可用模型", "Fetch Models", "モデル一覧を取得")
+                                        },
+                                        color = colors.accentIndigo,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(colors.background)
+                                .border(0.5.dp, colors.border, RoundedCornerShape(9.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            if (draftModel.isEmpty()) {
+                                Text(
+                                    text = currentProvider.defaultModel.ifBlank { "model-id" },
+                                    color = colors.textMuted,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = draftModel,
+                                onValueChange = {
+                                    dirty = true
+                                    draftModel = it
+                                    feedbackMsg = null
+                                    feedbackOk = null
+                                },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = colors.textPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontFamily = FontFamily.Monospace
+                                ),
+                                cursorBrush = SolidColor(colors.accentIndigo),
+                                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        if (!remoteModelsError.isNullOrBlank()) {
+                            Text(
+                                text = remoteModelsError.orEmpty(),
+                                color = colors.accentRed,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
+
+                        if (currentProvider.recommendedModels.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                currentProvider.recommendedModels.forEach { rec ->
+                                    val active = draftModel.trim() == rec
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                if (active) colors.accentIndigo.copy(alpha = 0.16f)
+                                                else colors.background
+                                            )
+                                            .border(
+                                                width = if (active) 1.dp else 0.5.dp,
+                                                color = if (active) colors.accentIndigo else colors.border,
+                                                shape = RoundedCornerShape(8.dp)
+                                            )
+                                            .clickable {
+                                                haptic.light()
+                                                dirty = true
+                                                draftModel = rec
+                                                feedbackMsg = null
+                                                feedbackOk = null
+                                            }
+                                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = rec,
+                                            color = if (active) colors.accentIndigo else colors.textSecondary,
+                                            fontSize = 11.5.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Action Buttons: Save Only & Save & Test
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        haptic.light()
+                        val patch = buildJsonObject {
+                            put("engineMode", draftMode)
+                            put("customBaseUrl", draftBaseUrl.trim())
+                            put("customModel", draftModel.trim())
+                            val k = draftApiKey.trim()
+                            if (k.isNotEmpty()) put("customApiKey", k)
+                        }
+                        submitEnginePatch(patch, isTest = false)
+                    },
+                    enabled = isPaired && !isBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                ) {
+                    Text(
+                        text = t4("仅保存", "僅儲存", "Save", "保存のみ"),
+                        color = colors.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Button(
+                    onClick = {
+                        haptic.light()
+                        val patch = buildJsonObject {
+                            put("engineMode", draftMode)
+                            put("customBaseUrl", draftBaseUrl.trim())
+                            put("customModel", draftModel.trim())
+                            val k = draftApiKey.trim()
+                            if (k.isNotEmpty()) put("customApiKey", k)
+                            put("testConnection", true)
+                        }
+                        submitEnginePatch(patch, isTest = true)
+                    },
+                    enabled = isPaired && !isBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accentIndigo,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1.35f)
+                        .height(46.dp)
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = t4("保存并测试", "儲存並測試", "Save & Test", "保存してテスト"),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        // Feedback Banner
+        if (!feedbackMsg.isNullOrBlank()) {
+            val isSuccess = feedbackOk == true
+            val accent = if (isSuccess) colors.accentGreen else colors.accentRed
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = 0.12f))
+                    .border(0.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = if (isSuccess) Icons.Default.Check else Icons.Default.Close,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier
+                        .padding(top = 1.dp)
+                        .size(16.dp)
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = feedbackMsg.orEmpty(),
+                        color = colors.textPrimary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                    if (isSuccess && feedbackLatencyMs > 0L) {
+                        Text(
+                            text = "${feedbackLatencyMs} ms",
+                            color = colors.textSecondary,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    // Searchable Remote /models Picker Dialog
+    if (showRemoteModelsDialog) {
+        val query = remoteModelSearch.trim().lowercase(java.util.Locale.ROOT)
+        val filtered = remember(remoteModels, query) {
+            if (query.isEmpty()) remoteModels
+            else remoteModels.filter {
+                it.id.lowercase(java.util.Locale.ROOT).contains(query) ||
+                    it.name.lowercase(java.util.Locale.ROOT).contains(query)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showRemoteModelsDialog = false },
+            containerColor = colors.surface,
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = t4("选择可用模型", "選擇可用模型", "Select Model", "モデルを選択"),
+                        color = colors.textPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    IconButton(
+                        onClick = {
+                            haptic.light()
+                            triggerFetchRemoteModels(openPickerOnSuccess = false)
+                        },
+                        enabled = !isFetchingModels,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        if (isFetchingModels) {
+                            CircularProgressIndicator(
+                                color = colors.accentIndigo,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = t4("刷新", "重新整理", "Refresh", "更新"),
+                                tint = colors.accentBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.background)
+                            .border(0.5.dp, colors.border, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (remoteModelSearch.isEmpty()) {
+                                Text(
+                                    text = t4("搜索模型 ID...", "搜尋模型 ID...", "Search model ID...", "モデル ID を検索..."),
+                                    color = colors.textMuted,
+                                    fontSize = 13.sp
+                                )
+                            }
+                            BasicTextField(
+                                value = remoteModelSearch,
+                                onValueChange = { remoteModelSearch = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.sp),
+                                cursorBrush = SolidColor(colors.accentIndigo),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    if (!remoteModelsError.isNullOrBlank()) {
+                        Text(
+                            text = remoteModelsError.orEmpty(),
+                            color = colors.accentRed,
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (filtered.isEmpty()) {
+                        Text(
+                            text = t4("无匹配模型", "無符合的模型", "No matching models", "一致するモデルがありません"),
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 16.dp)
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 300.dp)
+                        ) {
+                            items(filtered, key = { it.id }) { item ->
+                                val isCurrent = draftModel.trim() == item.id
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            haptic.light()
+                                            dirty = true
+                                            draftModel = item.id
+                                            feedbackMsg = null
+                                            feedbackOk = null
+                                            showRemoteModelsDialog = false
+                                        }
+                                        .padding(vertical = 9.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.id,
+                                            color = if (isCurrent) colors.accentIndigo else colors.textPrimary,
+                                            fontSize = 13.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (item.name.isNotBlank() && item.name != item.id) {
+                                            Text(
+                                                text = item.name,
+                                                color = colors.textSecondary,
+                                                fontSize = 11.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    if (isCurrent) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = colors.accentIndigo,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = colors.separator.copy(alpha = 0.25f), thickness = 0.5.dp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRemoteModelsDialog = false }) {
+                    Text(
+                        text = t4("关闭", "關閉", "Close", "閉じる"),
+                        color = colors.accentBlue
+                    )
+                }
+            }
+        )
     }
 }
 

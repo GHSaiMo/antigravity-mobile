@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/i18n"
 )
 
 const (
@@ -24,8 +26,8 @@ const (
 
 // AIAssistPrefs holds gateway-persisted, cross-device AI Assist preferences.
 // All capabilities default to opt-in (false) so no extra model calls are issued unexpectedly.
-// Note: CustomAPIKey is intentionally omitted from AIAssistPrefs JSON responses so secrets
-// are never echoed back in cleartext; clients inspect HasCustomAPIKey / MaskedAPIKey instead.
+// Note: API keys are intentionally omitted from AIAssistPrefs JSON responses so secrets
+// are never echoed back in cleartext; clients inspect HasCustomAPIKey / MaskedAPIKey / SavedKeySlots instead.
 type AIAssistPrefs struct {
 	TitleTranslateEnabled       bool   `json:"titleTranslateEnabled"`
 	TitleTranslateEnabledAt     string `json:"titleTranslateEnabledAt,omitempty"` // RFC3339 timestamp; only conversations created after enabling are auto-translated
@@ -56,7 +58,7 @@ type AIAssistPrefsPatch struct {
 	EngineMode     *string `json:"engineMode,omitempty"`
 	CustomBaseURL  *string `json:"customBaseUrl,omitempty"`
 	CustomModel    *string `json:"customModel,omitempty"`
-	CustomAPIKey   *string `json:"customApiKey,omitempty"`   // "" clears saved key; non-empty updates key; nil preserves existing key
+	CustomAPIKey   *string `json:"customApiKey,omitempty"`   // "" clears key for target (provider, origin) slot; non-empty saves to slot; nil preserves slot
 	TestConnection *bool   `json:"testConnection,omitempty"` // When true, runs a live connectivity check and populates TestOK/TestMessage
 }
 
@@ -94,6 +96,7 @@ type AIAssistStatusResponse struct {
 
 	HasCustomAPIKey   bool                   `json:"hasCustomApiKey"`
 	MaskedAPIKey      string                 `json:"maskedApiKey,omitempty"`
+	SavedKeySlots     map[string]string      `json:"savedKeySlots,omitempty"` // "<mode>|<scheme>://<host>" -> masked preview
 	UsingCustomEngine bool                   `json:"usingCustomEngine"`
 	Providers         []AIAssistProviderSpec `json:"providers,omitempty"`
 
@@ -104,15 +107,17 @@ type AIAssistStatusResponse struct {
 
 type aiAssistPrefsDisk struct {
 	AIAssistPrefs
-	CustomAPIKey string `json:"customApiKey,omitempty"`
+	CustomAPIKeys    map[string]string `json:"customApiKeys,omitempty"`
+	EnvKeySuppressed bool              `json:"envKeySuppressed,omitempty"`
 }
 
 type aiAssistPrefsStore struct {
-	mu           sync.RWMutex
-	loaded       bool
-	path         string
-	prefs        AIAssistPrefs
-	customAPIKey string
+	mu               sync.RWMutex
+	loaded           bool
+	path             string
+	prefs            AIAssistPrefs
+	customAPIKeys    map[string]string
+	envKeySuppressed bool
 }
 
 func envBoolDefaultFalse(key string) bool {
@@ -137,6 +142,50 @@ func normalizeAIAssistEngineMode(raw string) string {
 	}
 }
 
+func defaultBaseURLForAIAssistMode(mode string) string {
+	switch normalizeAIAssistEngineMode(mode) {
+	case AIAssistEngineGemini:
+		return "https://generativelanguage.googleapis.com"
+	case AIAssistEngineOpenAI:
+		return "https://api.openai.com/v1"
+	case AIAssistEngineAnthropic:
+		return "https://api.anthropic.com"
+	default:
+		return ""
+	}
+}
+
+// normalizeAIAssistOriginKey binds every persisted API key strictly to (engineMode, scheme://host[:port])
+// so changing providers or pointing customBaseUrl at another host can NEVER reuse or exfiltrate a key.
+func normalizeAIAssistOriginKey(mode, baseURL string) string {
+	m := normalizeAIAssistEngineMode(mode)
+	if m == AIAssistEngineBuiltin {
+		return ""
+	}
+	raw := strings.TrimSpace(baseURL)
+	if raw == "" {
+		raw = defaultBaseURLForAIAssistMode(m)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Hostname() == "" {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		port = ""
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	origin := scheme + "://" + host
+	if port != "" {
+		origin += ":" + port
+	}
+	return m + "|" + origin
+}
+
 func maskSecretAPIKey(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -144,11 +193,11 @@ func maskSecretAPIKey(raw string) string {
 	}
 	runes := []rune(trimmed)
 	n := len(runes)
-	if n <= 8 {
+	if n <= 12 {
 		return "••••••••"
 	}
 	prefixLen := 4
-	if strings.HasPrefix(trimmed, "sk-") && n > 10 {
+	if strings.HasPrefix(trimmed, "sk-") && n > 14 {
 		prefixLen = 5
 	}
 	return string(runes[:prefixLen]) + "••••••" + string(runes[n-4:])
@@ -196,9 +245,19 @@ func (s *aiAssistPrefsStore) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
 		return err
 	}
+	var keysCopy map[string]string
+	if len(s.customAPIKeys) > 0 {
+		keysCopy = make(map[string]string, len(s.customAPIKeys))
+		for k, v := range s.customAPIKeys {
+			if strings.TrimSpace(k) != "" && strings.TrimSpace(v) != "" {
+				keysCopy[k] = v
+			}
+		}
+	}
 	diskPayload := aiAssistPrefsDisk{
-		AIAssistPrefs: s.prefs,
-		CustomAPIKey:  s.customAPIKey,
+		AIAssistPrefs:    s.prefs,
+		CustomAPIKeys:    keysCopy,
+		EnvKeySuppressed: s.envKeySuppressed,
 	}
 	data, err := json.MarshalIndent(diskPayload, "", "  ")
 	if err != nil {
@@ -208,6 +267,7 @@ func (s *aiAssistPrefsStore) saveLocked() error {
 	if err := os.WriteFile(tmp, append(data, '\n'), 0600); err != nil {
 		return err
 	}
+	_ = os.Chmod(tmp, 0600)
 	if err := os.Rename(tmp, s.path); err != nil {
 		_ = os.Remove(tmp)
 		return err
@@ -222,7 +282,13 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	}
 	s.path = wantPath
 	s.prefs = defaultAIAssistPrefs()
-	s.customAPIKey = defaultEnvAIAssistAPIKey()
+	s.customAPIKeys = make(map[string]string)
+	s.envKeySuppressed = false
+	if envKey := defaultEnvAIAssistAPIKey(); envKey != "" {
+		if slot := normalizeAIAssistOriginKey(s.prefs.EngineMode, s.prefs.CustomBaseURL); slot != "" {
+			s.customAPIKeys[slot] = envKey
+		}
+	}
 	s.loaded = true
 
 	data, err := os.ReadFile(wantPath)
@@ -231,13 +297,31 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	}
 	var disk struct {
 		AIAssistPrefsPatch
-		TitleTranslateEnabledAt string `json:"titleTranslateEnabledAt,omitempty"`
+		TitleTranslateEnabledAt string            `json:"titleTranslateEnabledAt,omitempty"`
+		CustomAPIKeys           map[string]string `json:"customApiKeys,omitempty"`
+		EnvKeySuppressed        bool              `json:"envKeySuppressed,omitempty"`
 	}
 	if err := json.Unmarshal(data, &disk); err != nil {
 		slog.Warn("[AIAssist] Failed to parse ai_assist_prefs.json, using defaults", "err", err)
 		return
 	}
-	applyAIAssistPrefsPatch(&s.prefs, &s.customAPIKey, disk.AIAssistPrefsPatch)
+	s.envKeySuppressed = disk.EnvKeySuppressed
+	if s.envKeySuppressed {
+		s.customAPIKeys = make(map[string]string)
+	}
+	if len(disk.CustomAPIKeys) > 0 {
+		for k, v := range disk.CustomAPIKeys {
+			if strings.TrimSpace(k) != "" && strings.TrimSpace(v) != "" {
+				s.customAPIKeys[k] = strings.TrimSpace(v)
+			}
+		}
+	}
+	// If the disk file explicitly saved settings, override env engineMode when disk stored builtin/empty.
+	if disk.EnvKeySuppressed && disk.EngineMode == nil {
+		s.prefs.EngineMode = ""
+	}
+	// Migrate legacy single customApiKey into the active (mode, origin) slot if present on disk.
+	applyAIAssistPrefsPatch(&s.prefs, s.customAPIKeys, &s.envKeySuppressed, disk.AIAssistPrefsPatch)
 	if s.prefs.TitleTranslateEnabled {
 		if _, ok := parseSummaryTimestamp(disk.TitleTranslateEnabledAt); ok {
 			s.prefs.TitleTranslateEnabledAt = strings.TrimSpace(disk.TitleTranslateEnabledAt)
@@ -251,7 +335,7 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	}
 }
 
-func applyAIAssistPrefsPatch(dst *AIAssistPrefs, dstKey *string, patch AIAssistPrefsPatch) {
+func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, envSuppressed *bool, patch AIAssistPrefsPatch) {
 	if patch.TitleTranslateEnabled != nil {
 		dst.TitleTranslateEnabled = *patch.TitleTranslateEnabled
 	}
@@ -293,6 +377,9 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, dstKey *string, patch AIAssistP
 		mode := normalizeAIAssistEngineMode(*patch.EngineMode)
 		if mode == AIAssistEngineBuiltin {
 			dst.EngineMode = ""
+			if envSuppressed != nil {
+				*envSuppressed = true
+			}
 		} else {
 			dst.EngineMode = mode
 		}
@@ -309,10 +396,18 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, dstKey *string, patch AIAssistP
 			dst.CustomModel = m
 		}
 	}
-	if patch.CustomAPIKey != nil && dstKey != nil {
+	if patch.CustomAPIKey != nil && keys != nil {
 		k := strings.TrimSpace(*patch.CustomAPIKey)
-		if len(k) <= 512 {
-			*dstKey = k
+		slot := normalizeAIAssistOriginKey(dst.EngineMode, dst.CustomBaseURL)
+		if slot != "" {
+			if k == "" {
+				delete(keys, slot)
+				if envSuppressed != nil {
+					*envSuppressed = true
+				}
+			} else if len(k) <= 2048 {
+				keys[slot] = k
+			}
 		}
 	}
 }
@@ -324,11 +419,35 @@ func (s *aiAssistPrefsStore) Get() AIAssistPrefs {
 	return s.prefs
 }
 
-func (s *aiAssistPrefsStore) GetWithSecret() (AIAssistPrefs, string) {
+func (s *aiAssistPrefsStore) GetWithSecret() (AIAssistPrefs, string, map[string]string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
-	return s.prefs, s.customAPIKey
+	activeSlot := normalizeAIAssistOriginKey(s.prefs.EngineMode, s.prefs.CustomBaseURL)
+	activeKey := ""
+	if activeSlot != "" {
+		activeKey = strings.TrimSpace(s.customAPIKeys[activeSlot])
+	}
+	maskedSlots := make(map[string]string, len(s.customAPIKeys))
+	for slot, secret := range s.customAPIKeys {
+		if m := maskSecretAPIKey(secret); m != "" {
+			maskedSlots[slot] = m
+		}
+	}
+	return s.prefs, activeKey, maskedSlots
+}
+
+// GetKeyForSlot returns the persisted API key ONLY if an exact (mode, origin) slot matches.
+// This guarantees no key can ever be reused across different providers or domains.
+func (s *aiAssistPrefsStore) GetKeyForSlot(mode, baseURL string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked()
+	slot := normalizeAIAssistOriginKey(mode, baseURL)
+	if slot == "" {
+		return ""
+	}
+	return strings.TrimSpace(s.customAPIKeys[slot])
 }
 
 func (s *aiAssistPrefsStore) Update(patch AIAssistPrefsPatch) (AIAssistPrefs, error) {
@@ -336,7 +455,7 @@ func (s *aiAssistPrefsStore) Update(patch AIAssistPrefsPatch) (AIAssistPrefs, er
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
 	wasEnabled := s.prefs.TitleTranslateEnabled
-	applyAIAssistPrefsPatch(&s.prefs, &s.customAPIKey, patch)
+	applyAIAssistPrefsPatch(&s.prefs, s.customAPIKeys, &s.envKeySuppressed, patch)
 	if s.prefs.TitleTranslateEnabled {
 		if !wasEnabled || strings.TrimSpace(s.prefs.TitleTranslateEnabledAt) == "" {
 			s.prefs.TitleTranslateEnabledAt = time.Now().UTC().Format(time.RFC3339Nano)
@@ -360,15 +479,24 @@ func (p *Proxy) AIAssistPrefs() AIAssistPrefs {
 	return p.aiAssistPrefs.Get()
 }
 
-func (p *Proxy) aiAssistPrefsWithSecret() (AIAssistPrefs, string) {
+func (p *Proxy) aiAssistPrefsWithSecret() (AIAssistPrefs, string, map[string]string) {
 	if p == nil {
-		return defaultAIAssistPrefs(), defaultEnvAIAssistAPIKey()
+		prefs := defaultAIAssistPrefs()
+		envKey := defaultEnvAIAssistAPIKey()
+		slots := map[string]string{}
+		if envKey != "" {
+			if slot := normalizeAIAssistOriginKey(prefs.EngineMode, prefs.CustomBaseURL); slot != "" {
+				slots[slot] = maskSecretAPIKey(envKey)
+			}
+		}
+		return prefs, envKey, slots
 	}
 	return p.aiAssistPrefs.GetWithSecret()
 }
 
 func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
-	prefs, apiKey := p.aiAssistPrefsWithSecret()
+	prefs, apiKey, maskedSlots := p.aiAssistPrefsWithSecret()
+	uiLang := resolveRequestUILang(r)
 	model := p.ResolveAIAssistModel(r.Context())
 	var resolvedLang, resolvedLangName string
 	if strings.TrimSpace(prefs.TitleTranslateLang) != "" {
@@ -387,13 +515,15 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 		RehydrateHookInstalled: IsPostCompactRehydrateHookInstalled(),
 		HasCustomAPIKey:        strings.TrimSpace(apiKey) != "",
 		MaskedAPIKey:           maskSecretAPIKey(apiKey),
+		SavedKeySlots:          maskedSlots,
 		UsingCustomEngine:      customActive,
-		Providers:              buildAIAssistProviderSpecs(),
+		Providers:              buildAIAssistProviderSpecsForLang(uiLang),
 	}
 }
 
 // HandleAIAssistPrefs serves GET/POST /gateway/ai-assist/prefs.
 func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
+	uiLang := resolveRequestUILang(r)
 	switch r.Method {
 	case http.MethodGet:
 		writeJSONOK(w, p.buildAIAssistStatus(r))
@@ -403,13 +533,44 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, "invalid request body: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-		prev, prevKey := p.aiAssistPrefsWithSecret()
+		// Reject oversized fields explicitly instead of silently dropping them.
+		if patch.CustomBaseURL != nil && len(strings.TrimSpace(*patch.CustomBaseURL)) > 512 {
+			writeJSONError(w, i18n.T4For(uiLang, "Base URL 长度不能超过 512 字符", "Base URL 長度不可超過 512 字元", "Base URL must not exceed 512 characters", "Base URL は 512 文字以内で入力してください"), http.StatusBadRequest)
+			return
+		}
+		if patch.CustomModel != nil && len(strings.TrimSpace(*patch.CustomModel)) > 128 {
+			writeJSONError(w, i18n.T4For(uiLang, "模型 ID 长度不能超过 128 字符", "模型 ID 長度不可超過 128 字元", "Model ID must not exceed 128 characters", "モデル ID は 128 文字以内で入力してください"), http.StatusBadRequest)
+			return
+		}
+		if patch.CustomAPIKey != nil && len(strings.TrimSpace(*patch.CustomAPIKey)) > 2048 {
+			writeJSONError(w, i18n.T4For(uiLang, "API Key 长度不能超过 2048 字符", "API Key 長度不可超過 2048 字元", "API Key must not exceed 2048 characters", "API Key は 2048 文字以内で入力してください"), http.StatusBadRequest)
+			return
+		}
+
+		prev, prevKey, _ := p.aiAssistPrefsWithSecret()
+
+		// Validate candidate baseURL BEFORE persisting to disk when configuring an external provider.
+		targetMode := normalizeAIAssistEngineMode(prev.EngineMode)
+		if patch.EngineMode != nil {
+			targetMode = normalizeAIAssistEngineMode(*patch.EngineMode)
+		}
+		targetBaseURL := strings.TrimSpace(prev.CustomBaseURL)
+		if patch.CustomBaseURL != nil {
+			targetBaseURL = strings.TrimSpace(*patch.CustomBaseURL)
+		}
+		if targetMode != AIAssistEngineBuiltin && targetBaseURL != "" {
+			if err := p.validateAIAssistBaseURL(targetBaseURL, r.Host, uiLang); err != nil {
+				writeJSONError(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+
 		updated, err := p.aiAssistPrefs.Update(patch)
 		if err != nil {
 			writeJSONError(w, "failed to save preferences: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
-		_, updatedKey := p.aiAssistPrefsWithSecret()
+		_, updatedKey, _ := p.aiAssistPrefsWithSecret()
 
 		if !prev.TitleTranslateEnabled && updated.TitleTranslateEnabled {
 			p.onTitleTranslateEnabled()
@@ -438,30 +599,20 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			prev.CustomModel != updated.CustomModel ||
 			prevKey != updatedKey
 
-		// If live step-plan / focus translation switches, target language, or custom engine changed, immediately wake active streams.
-		if prev.TitleTranslateLang != updated.TitleTranslateLang || engineChanged {
-			p.clearTitleTranslateBackoff()
-		}
-		if prev.StepPlanTranslateEnabled != updated.StepPlanTranslateEnabled ||
-			prev.FocusTranslateEnabled != updated.FocusTranslateEnabled ||
-			prev.TitleTranslateLang != updated.TitleTranslateLang ||
-			engineChanged {
-			p.liveTextTranslator.BumpPrefsVersion()
-			p.notifyAllStreamTouch()
-		}
-
 		status := p.buildAIAssistStatus(r)
+		testPassed := true
 		if patch.TestConnection != nil && *patch.TestConnection {
 			tCtx, cancel := context.WithTimeout(r.Context(), 16*time.Second)
 			start := time.Now()
-			reply, usedModel, testErr := p.TestAIAssistConnection(tCtx)
+			reply, usedModel, testErr := p.TestAIAssistConnectionForLang(tCtx, r.Host, uiLang)
 			elapsedMs := time.Since(start).Milliseconds()
 			cancel()
 			ok := testErr == nil
+			testPassed = ok
 			status.TestOK = &ok
 			status.TestLatencyMs = elapsedMs
 			if testErr != nil {
-				status.TestMessage = testErr.Error()
+				status.TestMessage = redactCustomAIAssistError(testErr, updatedKey)
 			} else {
 				preview := strings.TrimSpace(reply)
 				if len([]rune(preview)) > 48 {
@@ -469,6 +620,18 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 				}
 				status.TestMessage = usedModel.Name + " · " + preview
 			}
+		}
+
+		// Only wake background translation streams after connection test passes (or when test was not requested).
+		if prev.TitleTranslateLang != updated.TitleTranslateLang || (engineChanged && testPassed) {
+			p.clearTitleTranslateBackoff()
+		}
+		if prev.StepPlanTranslateEnabled != updated.StepPlanTranslateEnabled ||
+			prev.FocusTranslateEnabled != updated.FocusTranslateEnabled ||
+			prev.TitleTranslateLang != updated.TitleTranslateLang ||
+			(engineChanged && testPassed) {
+			p.liveTextTranslator.BumpPrefsVersion()
+			p.notifyAllStreamTouch()
 		}
 
 		writeJSONOK(w, status)

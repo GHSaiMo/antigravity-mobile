@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
+
+	"antigravity-mobile/internal/i18n"
 )
 
 // AIAssistModelInfo describes the lightweight model used for stateless GetModelResponse calls.
@@ -43,6 +47,11 @@ var (
 	customAIAssistSem    = make(chan struct{}, 4)
 	customAIAssistClient = &http.Client{
 		Timeout: 25 * time.Second,
+		// Strictly disable HTTP redirects so 302 responses can never bounce into internal/metadata hosts
+		// or forward x-goog-api-key / x-api-key headers to third-party origins.
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 		Transport: &http.Transport{
 			Proxy:               http.ProxyFromEnvironment,
 			MaxIdleConns:        16,
@@ -55,6 +64,7 @@ var (
 	reTokenSecret  = regexp.MustCompile(`\b(?:ya29\.[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{12,}|1//[A-Za-z0-9_-]{16,})\b`)
 	reEmailSecret  = regexp.MustCompile(`\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b`)
 	reControlChars = regexp.MustCompile(`[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]`)
+	reThinkTag     = regexp.MustCompile(`(?is)<think>.*?</think>`)
 )
 
 // redactSensitiveForAI strips common credentials, tokens, emails, and control characters
@@ -80,12 +90,80 @@ func isLocalhostEndpointURL(rawURL string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1" || strings.HasSuffix(host, ".local")
 }
 
+// validateAIAssistBaseURL prevents SSRF against cloud metadata services, link-local addresses,
+// the gateway's own loopback admin-local port, and Antigravity language_server ports,
+// while still allowing legitimate local inference servers such as Ollama (11434) or LM Studio (1234).
+func (p *Proxy) validateAIAssistBaseURL(rawURL, reqHost string, lang string) error {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return nil
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return fmt.Errorf("%s", i18n.T4For(lang, "Base URL 格式无效", "Base URL 格式無效", "Invalid Base URL format", "Base URL の形式が無効です"))
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("%s", i18n.T4For(lang, "Base URL 仅支持 http 或 https 协议", "Base URL 僅支援 http 或 https 協定", "Base URL must use http or https", "Base URL は http または https のみ対応しています"))
+	}
+	if u.User != nil {
+		return fmt.Errorf("%s", i18n.T4For(lang, "Base URL 不允许内嵌用户名或密码", "Base URL 不允許內嵌使用者名稱或密碼", "Credentials must not be embedded in Base URL", "Base URL に認証情報を埋め込むことはできません"))
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host == "" {
+		return fmt.Errorf("%s", i18n.T4For(lang, "Base URL 缺少主机名", "Base URL 缺少主機名稱", "Base URL is missing a host", "Base URL にホスト名がありません"))
+	}
+	if strings.Contains(u.Path, "..") || strings.Contains(trimmed, ":generateContent") {
+		return fmt.Errorf("%s", i18n.T4For(lang, "Base URL 包含不受支持的路径片段", "Base URL 包含不受支援的路徑片段", "Base URL contains an unsupported path segment", "Base URL に無効なパスが含まれています"))
+	}
+	switch host {
+	case "metadata.google.internal", "metadata.goog", "metadata", "instance-data":
+		return fmt.Errorf("%s", i18n.T4For(lang, "出于安全限制，禁止访问云元数据地址", "出於安全限制，禁止存取雲端中繼資料位址", "Access to cloud metadata hosts is forbidden", "セキュリティ上の理由によりメタデータアドレスへのアクセスは禁止されています"))
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+			return fmt.Errorf("%s", i18n.T4For(lang, "出于安全限制，禁止访问链路本地或保留 IP 地址", "出於安全限制，禁止存取連結本地或保留 IP 位址", "Access to link-local or reserved IP addresses is forbidden", "リンクローカルまたは予約済み IP へのアクセスは禁止されています"))
+		}
+		if ip4 := ip.To4(); ip4 != nil && ip4[0] == 169 && ip4[1] == 254 {
+			return fmt.Errorf("%s", i18n.T4For(lang, "出于安全限制，禁止访问云元数据地址 (169.254.x.x)", "出於安全限制，禁止存取雲端中繼資料位址 (169.254.x.x)", "Access to cloud metadata range (169.254.x.x) is forbidden", "クラウドメタデータ範囲 (169.254.x.x) へのアクセスは禁止されています"))
+		}
+	}
+
+	isLoopback := host == "localhost" || host == "127.0.0.1" || host == "::1"
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		isLoopback = true
+	}
+	if isLoopback {
+		portNum := 0
+		if portStr := u.Port(); portStr != "" {
+			pn, perr := strconv.Atoi(portStr)
+			if perr != nil || pn <= 0 || pn > 65535 {
+				return fmt.Errorf("%s", i18n.T4For(lang, "Base URL 端口号无效", "Base URL 連接埠號無效", "Invalid port in Base URL", "Base URL のポート番号が無効です"))
+			}
+			portNum = pn
+		}
+		// Block Multigravity gateway's own listening port (prevents loopback admin-local SSRF bypass).
+		if _, reqPortStr, splitErr := net.SplitHostPort(reqHost); splitErr == nil {
+			if gwPort, perr := strconv.Atoi(reqPortStr); perr == nil && gwPort > 0 && portNum == gwPort {
+				return fmt.Errorf("%s", i18n.T4For(lang, "出于安全限制，禁止指向网关自身端口", "出於安全限制，禁止指向閘道自身連接埠", "Pointing Base URL to the gateway's own port is forbidden", "ゲートウェイ自身のポートを Base URL に指定することはできません"))
+			}
+		}
+		// Block Antigravity language_server port(s).
+		if p != nil {
+			if lsPort, _ := p.ActiveUpstream(); lsPort > 0 && portNum == lsPort {
+				return fmt.Errorf("%s", i18n.T4For(lang, "出于安全限制，禁止指向受保护的内部服务端口", "出於安全限制，禁止指向受保護的內部服務連接埠", "Pointing Base URL to a protected internal service port is forbidden", "保護された内部サービスポートを Base URL に指定することはできません"))
+			}
+		}
+	}
+	return nil
+}
+
 // activeCustomAIAssistConfig resolves any user-configured custom API provider/key/endpoint/model.
 func (p *Proxy) activeCustomAIAssistConfig() (mode, apiKey, baseURL, modelID, displayName string, active bool) {
 	if p == nil {
 		return "", "", "", "", "", false
 	}
-	prefs, secret := p.aiAssistPrefsWithSecret()
+	prefs, secret, _ := p.aiAssistPrefsWithSecret()
 	mode = normalizeAIAssistEngineMode(prefs.EngineMode)
 	if mode == AIAssistEngineBuiltin {
 		return AIAssistEngineBuiltin, "", "", "", "", false
@@ -97,10 +175,10 @@ func (p *Proxy) activeCustomAIAssistConfig() (mode, apiKey, baseURL, modelID, di
 	switch mode {
 	case AIAssistEngineGemini:
 		if baseURL == "" {
-			baseURL = "https://generativelanguage.googleapis.com"
+			baseURL = defaultBaseURLForAIAssistMode(mode)
 		}
 		if modelID == "" {
-			modelID = "gemini-2.5-flash-lite"
+			modelID = "gemini-flash-lite-latest"
 		}
 		if apiKey == "" {
 			return mode, "", baseURL, modelID, "Gemini API · " + modelID, false
@@ -109,10 +187,10 @@ func (p *Proxy) activeCustomAIAssistConfig() (mode, apiKey, baseURL, modelID, di
 
 	case AIAssistEngineOpenAI:
 		if baseURL == "" {
-			baseURL = "https://api.openai.com/v1"
+			baseURL = defaultBaseURLForAIAssistMode(mode)
 		}
 		if modelID == "" {
-			modelID = "gpt-4o-mini"
+			modelID = "gpt-6-luna"
 		}
 		if apiKey == "" && !isLocalhostEndpointURL(baseURL) {
 			return mode, "", baseURL, modelID, "OpenAI · " + modelID, false
@@ -121,10 +199,10 @@ func (p *Proxy) activeCustomAIAssistConfig() (mode, apiKey, baseURL, modelID, di
 
 	case AIAssistEngineAnthropic:
 		if baseURL == "" {
-			baseURL = "https://api.anthropic.com"
+			baseURL = defaultBaseURLForAIAssistMode(mode)
 		}
 		if modelID == "" {
-			modelID = "claude-3-5-haiku-latest"
+			modelID = "claude-haiku-5-5"
 		}
 		if apiKey == "" {
 			return mode, "", baseURL, modelID, "Claude API · " + modelID, false
@@ -148,7 +226,7 @@ func (p *Proxy) ResolveAIAssistModel(ctx context.Context) AIAssistModelInfo {
 		return AIAssistModelInfo{
 			ID:   modelID,
 			Enum: "CUSTOM_API_UNCONFIGURED",
-			Name: displayName + " (未填写 API Key)",
+			Name: displayName,
 		}
 	}
 
@@ -269,8 +347,17 @@ func (p *Proxy) IsAIAssistAvailable() bool {
 
 // TestAIAssistConnection sends a minimal verification prompt through the currently selected engine.
 func (p *Proxy) TestAIAssistConnection(ctx context.Context) (string, AIAssistModelInfo, error) {
-	if mode, _, _, _, displayName, active := p.activeCustomAIAssistConfig(); mode != "" && mode != AIAssistEngineBuiltin && !active {
-		return "", AIAssistModelInfo{Name: displayName}, fmt.Errorf("请先填写有效的 API Key")
+	return p.TestAIAssistConnectionForLang(ctx, "", i18n.LangZh)
+}
+
+func (p *Proxy) TestAIAssistConnectionForLang(ctx context.Context, reqHost string, lang string) (string, AIAssistModelInfo, error) {
+	if mode, _, baseURL, _, displayName, active := p.activeCustomAIAssistConfig(); mode != "" && mode != AIAssistEngineBuiltin {
+		if err := p.validateAIAssistBaseURL(baseURL, reqHost, lang); err != nil {
+			return "", AIAssistModelInfo{Name: displayName}, err
+		}
+		if !active {
+			return "", AIAssistModelInfo{Name: displayName}, fmt.Errorf("%s", i18n.T4For(lang, "该域名尚未保存 API Key，请先填写有效的 API Key", "此網域尚未儲存 API Key，請先填寫有效的 API Key", "No saved API key for this host. Please enter a valid API key", "このホストの API Key が未保存です。有効な API Key を入力してください"))
+		}
 	}
 	return p.CallLSModelResponse(ctx, "Reply with the single word OK.", nil)
 }
@@ -293,6 +380,9 @@ func (p *Proxy) CallLSModelResponse(ctx context.Context, prompt string, modelOve
 			if !active {
 				return "", customInfo, fmt.Errorf("custom AI Assist API key is not configured")
 			}
+			if err := p.validateAIAssistBaseURL(baseURL, "", i18n.LangEn); err != nil {
+				return "", customInfo, err
+			}
 			select {
 			case customAIAssistSem <- struct{}{}:
 				defer func() { <-customAIAssistSem }()
@@ -300,7 +390,10 @@ func (p *Proxy) CallLSModelResponse(ctx context.Context, prompt string, modelOve
 				return "", customInfo, ctx.Err()
 			}
 			reply, err := callCustomAIAssistEndpoint(ctx, mode, apiKey, baseURL, modelID, prompt)
-			return strings.TrimSpace(reply), customInfo, err
+			if err != nil {
+				return "", customInfo, fmt.Errorf("%s", redactCustomAIAssistError(err, apiKey))
+			}
+			return strings.TrimSpace(reply), customInfo, nil
 		}
 	}
 
@@ -350,10 +443,10 @@ func (p *Proxy) CallLSModelResponse(ctx context.Context, prompt string, modelOve
 
 func resolveGeminiGenerateURL(baseURL, modelID string) string {
 	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	cleanModel := strings.TrimPrefix(strings.TrimSpace(modelID), "models/")
-	if strings.Contains(trimmed, ":generateContent") {
-		return trimmed
+	if trimmed == "" {
+		trimmed = "https://generativelanguage.googleapis.com"
 	}
+	cleanModel := strings.TrimPrefix(strings.TrimSpace(modelID), "models/")
 	if strings.HasSuffix(trimmed, "/v1beta") || strings.HasSuffix(trimmed, "/v1") {
 		return fmt.Sprintf("%s/models/%s:generateContent", trimmed, url.PathEscape(cleanModel))
 	}
@@ -362,12 +455,15 @@ func resolveGeminiGenerateURL(baseURL, modelID string) string {
 
 func resolveOpenAIChatCompletionsURL(baseURL string) string {
 	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if trimmed == "" {
+		trimmed = "https://api.openai.com/v1"
+	}
 	lower := strings.ToLower(trimmed)
 	if strings.HasSuffix(lower, "/chat/completions") {
 		return trimmed
 	}
 	// Providers like /v1, /v4 (Zhipu), /compatible-mode/v1 (DashScope), /api/paas/v4, /openai
-	if regexp.MustCompile(`/v\d+$`).MatchString(lower) || strings.HasSuffix(lower, "/openai") {
+	if trailingVersionRe.MatchString(lower) || strings.HasSuffix(lower, "/openai") {
 		return trimmed + "/chat/completions"
 	}
 	return trimmed + "/v1/chat/completions"
@@ -375,6 +471,9 @@ func resolveOpenAIChatCompletionsURL(baseURL string) string {
 
 func resolveAnthropicMessagesURL(baseURL string) string {
 	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if trimmed == "" {
+		trimmed = "https://api.anthropic.com"
+	}
 	lower := strings.ToLower(trimmed)
 	if strings.HasSuffix(lower, "/messages") {
 		return trimmed
@@ -385,15 +484,89 @@ func resolveAnthropicMessagesURL(baseURL string) string {
 	return trimmed + "/v1/messages"
 }
 
-func truncateHTTPErrorSnippet(raw []byte) string {
-	s := strings.TrimSpace(string(raw))
-	if len(s) > 220 {
-		return s[:220] + "..."
+func truncateHTTPErrorSnippet(raw []byte, apiKey string) string {
+	s := redactSensitiveForAI(string(raw))
+	if k := strings.TrimSpace(apiKey); len(k) >= 6 {
+		s = strings.ReplaceAll(s, k, "[REDACTED]")
 	}
-	return s
+	runes := []rune(strings.TrimSpace(s))
+	if len(runes) > 220 {
+		return string(runes[:220]) + "..."
+	}
+	return string(runes)
+}
+
+func redactCustomAIAssistError(err error, apiKey string) string {
+	if err == nil {
+		return ""
+	}
+	msg := redactSensitiveForAI(err.Error())
+	if k := strings.TrimSpace(apiKey); len(k) >= 6 {
+		msg = strings.ReplaceAll(msg, k, "[REDACTED]")
+	}
+	runes := []rune(msg)
+	if len(runes) > 300 {
+		return string(runes[:300]) + "..."
+	}
+	return msg
+}
+
+func desiredAIAssistMaxTokens(prompt string) int {
+	if len([]rune(prompt)) > 1500 {
+		return 4096
+	}
+	return 2048
+}
+
+func isOpenAIReasoningFamily(modelID string) bool {
+	lower := strings.ToLower(strings.TrimSpace(modelID))
+	// Strip vendor prefix if routed through OpenRouter (e.g. openai/o4-mini, openai/gpt-6-luna)
+	if idx := strings.LastIndex(lower, "/"); idx >= 0 {
+		lower = lower[idx+1:]
+	}
+	return strings.HasPrefix(lower, "o1") ||
+		strings.HasPrefix(lower, "o3") ||
+		strings.HasPrefix(lower, "o4") ||
+		strings.HasPrefix(lower, "gpt-5") ||
+		strings.HasPrefix(lower, "gpt-6") ||
+		strings.Contains(lower, "reasoner")
+}
+
+func stripReasoningThinkTags(s string) string {
+	if !strings.Contains(strings.ToLower(s), "<think>") {
+		return strings.TrimSpace(s)
+	}
+	return strings.TrimSpace(reThinkTag.ReplaceAllString(s, ""))
+}
+
+func extractOpenAIMessageText(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return ""
+	}
+	var asStr string
+	if err := json.Unmarshal(trimmed, &asStr); err == nil {
+		return stripReasoningThinkTags(asStr)
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(trimmed, &parts); err == nil {
+		var sb strings.Builder
+		for _, part := range parts {
+			if part.Type == "" || part.Type == "text" || part.Type == "output_text" {
+				sb.WriteString(part.Text)
+			}
+		}
+		return stripReasoningThinkTags(sb.String())
+	}
+	return ""
 }
 
 func callCustomAIAssistEndpoint(ctx context.Context, mode, apiKey, baseURL, modelID, prompt string) (string, error) {
+	maxTokens := desiredAIAssistMaxTokens(prompt)
+
 	switch mode {
 	case AIAssistEngineGemini:
 		endpoint := resolveGeminiGenerateURL(baseURL, modelID)
@@ -407,7 +580,8 @@ func callCustomAIAssistEndpoint(ctx context.Context, mode, apiKey, baseURL, mode
 				},
 			},
 			"generationConfig": map[string]interface{}{
-				"temperature": 0.2,
+				"temperature":     0.2,
+				"maxOutputTokens": maxTokens,
 			},
 		}
 		bodyBytes, err := json.Marshal(payload)
@@ -430,14 +604,18 @@ func callCustomAIAssistEndpoint(ctx context.Context, mode, apiKey, baseURL, mode
 		if err != nil {
 			return "", err
 		}
+		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+			return "", fmt.Errorf("Gemini API HTTP %d: redirects are not allowed", resp.StatusCode)
+		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return "", fmt.Errorf("Gemini API HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(respBytes))
+			return "", fmt.Errorf("Gemini API HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(respBytes, apiKey))
 		}
 		var parsed struct {
 			Candidates []struct {
 				Content struct {
 					Parts []struct {
-						Text string `json:"text"`
+						Text    string `json:"text"`
+						Thought bool   `json:"thought"`
 					} `json:"parts"`
 				} `json:"content"`
 			} `json:"candidates"`
@@ -448,6 +626,9 @@ func callCustomAIAssistEndpoint(ctx context.Context, mode, apiKey, baseURL, mode
 		var sb strings.Builder
 		if len(parsed.Candidates) > 0 {
 			for _, part := range parsed.Candidates[0].Content.Parts {
+				if part.Thought {
+					continue
+				}
 				sb.WriteString(part.Text)
 			}
 		}
@@ -464,7 +645,12 @@ func callCustomAIAssistEndpoint(ctx context.Context, mode, apiKey, baseURL, mode
 			"messages": []map[string]string{
 				{"role": "user", "content": prompt},
 			},
-			"temperature": 0.2,
+		}
+		if isOpenAIReasoningFamily(modelID) {
+			payload["max_completion_tokens"] = maxTokens
+		} else {
+			payload["temperature"] = 0.2
+			payload["max_tokens"] = maxTokens
 		}
 		bodyBytes, err := json.Marshal(payload)
 		if err != nil {
@@ -488,29 +674,36 @@ func callCustomAIAssistEndpoint(ctx context.Context, mode, apiKey, baseURL, mode
 		if err != nil {
 			return "", err
 		}
+		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+			return "", fmt.Errorf("OpenAI API HTTP %d: redirects are not allowed", resp.StatusCode)
+		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return "", fmt.Errorf("OpenAI API HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(respBytes))
+			return "", fmt.Errorf("OpenAI API HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(respBytes, apiKey))
 		}
 		var parsed struct {
 			Choices []struct {
 				Message struct {
-					Content string `json:"content"`
+					Content json.RawMessage `json:"content"`
 				} `json:"message"`
 			} `json:"choices"`
 		}
 		if err := json.Unmarshal(respBytes, &parsed); err != nil {
 			return "", fmt.Errorf("parse OpenAI response: %w", err)
 		}
-		if len(parsed.Choices) == 0 || strings.TrimSpace(parsed.Choices[0].Message.Content) == "" {
+		if len(parsed.Choices) == 0 {
 			return "", fmt.Errorf("OpenAI API returned empty choices")
 		}
-		return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
+		out := extractOpenAIMessageText(parsed.Choices[0].Message.Content)
+		if out == "" {
+			return "", fmt.Errorf("OpenAI API returned empty content")
+		}
+		return out, nil
 
 	case AIAssistEngineAnthropic:
 		endpoint := resolveAnthropicMessagesURL(baseURL)
 		payload := map[string]interface{}{
 			"model":      modelID,
-			"max_tokens": 1024,
+			"max_tokens": maxTokens,
 			"messages": []map[string]string{
 				{"role": "user", "content": prompt},
 			},
@@ -536,8 +729,11 @@ func callCustomAIAssistEndpoint(ctx context.Context, mode, apiKey, baseURL, mode
 		if err != nil {
 			return "", err
 		}
+		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+			return "", fmt.Errorf("Anthropic API HTTP %d: redirects are not allowed", resp.StatusCode)
+		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return "", fmt.Errorf("Anthropic API HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(respBytes))
+			return "", fmt.Errorf("Anthropic API HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(respBytes, apiKey))
 		}
 		var parsed struct {
 			Content []struct {

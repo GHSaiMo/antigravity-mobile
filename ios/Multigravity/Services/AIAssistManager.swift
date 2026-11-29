@@ -52,11 +52,11 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
         case .builtin:
             return "gemini-3.5-flash-lite"
         case .gemini:
-            return "gemini-2.5-flash-lite"
+            return "gemini-flash-lite-latest"
         case .openai:
-            return "gpt-4o-mini"
+            return "gpt-6-luna"
         case .anthropic:
-            return "claude-3-5-haiku-latest"
+            return "claude-haiku-5-5"
         }
     }
 }
@@ -180,6 +180,7 @@ public struct AIAssistStatusPayload: Codable, Equatable, Sendable {
     public let rehydrateHookInstalled: Bool?
     public let hasCustomApiKey: Bool?
     public let maskedApiKey: String?
+    public let savedKeySlots: [String: String]?
     public let usingCustomEngine: Bool?
     public let providers: [AIAssistProviderSpec]?
     public let testOk: Bool?
@@ -296,9 +297,11 @@ public final class AIAssistManager {
     public private(set) var rehydrateHookInstalled: Bool = false
     public private(set) var hasCustomApiKey: Bool = false
     public private(set) var maskedApiKey: String = ""
+    public private(set) var savedKeySlots: [String: String] = [:]
     public private(set) var usingCustomEngine: Bool = false
     public private(set) var providers: [AIAssistProviderSpec] = []
     public private(set) var remoteModels: [AIAssistRemoteModelItem] = []
+    public private(set) var remoteModelsSlotKey: String = ""
     public private(set) var isFetchingRemoteModels: Bool = false
     public private(set) var remoteModelsError: String? = nil
     public private(set) var isLoading: Bool = false
@@ -307,6 +310,8 @@ public final class AIAssistManager {
     public private(set) var lastTestSucceeded: Bool? = nil
     public private(set) var lastTestMessage: String? = nil
 
+    @ObservationIgnored private var remoteModelsFetchTask: Task<Bool, Never>? = nil
+    @ObservationIgnored private var remoteModelsFetchGen: UInt64 = 0
     @ObservationIgnored private var stepDetailCache: [String: String] = [:]
     @ObservationIgnored private var stepDetailCacheOrder: [String] = []
     private static let stepDetailCacheMaxEntries = 400
@@ -315,11 +320,65 @@ public final class AIAssistManager {
 
     private init() {}
 
+    public var availableProviders: [AIAssistProviderSpec] {
+        if !providers.isEmpty {
+            return providers
+        }
+        return AIAssistEngineMode.allCases.map { Self.fallbackProviderSpec(for: $0) }
+    }
+
     public func providerSpec(for mode: AIAssistEngineMode) -> AIAssistProviderSpec? {
         if let hit = providers.first(where: { $0.id.lowercased() == mode.rawValue }) {
             return hit
         }
         return Self.fallbackProviderSpec(for: mode)
+    }
+
+    /// Mirrors gateway `normalizeAIAssistOriginKey` so UI displays exact per-(provider, origin) saved status.
+    public func originSlotKey(mode: AIAssistEngineMode, baseURL: String) -> String {
+        guard mode != .builtin else { return "" }
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effective = trimmed.isEmpty
+            ? (providerSpec(for: mode)?.defaultBaseUrl ?? mode.defaultBaseURLPlaceholder)
+            : trimmed
+        guard let comps = URLComponents(string: effective),
+              let scheme = comps.scheme?.lowercased(),
+              let rawHost = comps.host?.lowercased(),
+              !scheme.isEmpty, !rawHost.isEmpty else {
+            return ""
+        }
+        let host = rawHost.contains(":") ? "[\(rawHost)]" : rawHost
+        var portStr = ""
+        if let port = comps.port {
+            if !((scheme == "https" && port == 443) || (scheme == "http" && port == 80)) {
+                portStr = ":\(port)"
+            }
+        }
+        return "\(mode.rawValue)|\(scheme)://\(host)\(portStr)"
+    }
+
+    public func savedMaskedKey(for mode: AIAssistEngineMode, baseURL: String) -> String? {
+        guard mode != .builtin else { return nil }
+        let slot = originSlotKey(mode: mode, baseURL: baseURL)
+        guard !slot.isEmpty else { return nil }
+        if let masked = savedKeySlots[slot], !masked.isEmpty {
+            return masked
+        }
+        // Fallback for older gateways that only return `hasCustomApiKey`/`maskedApiKey` without `savedKeySlots`.
+        if savedKeySlots.isEmpty && hasCustomApiKey && !maskedApiKey.isEmpty {
+            let activeSlot = originSlotKey(mode: prefs.resolvedEngineMode, baseURL: prefs.customBaseUrl ?? "")
+            if slot == activeSlot {
+                return maskedApiKey
+            }
+        }
+        return nil
+    }
+
+    public var engineSummaryLabel: String {
+        if prefs.resolvedEngineMode == .builtin {
+            return String(localized: "Antigravity 内置")
+        }
+        return modelName
     }
 
     /// Minimal compatibility fallback when paired with an older gateway that does not yet dispatch `providers`.
@@ -361,6 +420,13 @@ public final class AIAssistManager {
         resolvedLangName = ""
         isAvailable = true
         rehydrateHookInstalled = false
+        hasCustomApiKey = false
+        maskedApiKey = ""
+        savedKeySlots = [:]
+        usingCustomEngine = false
+        providers = []
+        clearRemoteModels()
+        clearTestFeedback()
         syncError = nil
         stepDetailCache.removeAll(keepingCapacity: false)
         stepDetailCacheOrder.removeAll(keepingCapacity: false)
@@ -425,6 +491,11 @@ public final class AIAssistManager {
         self.rehydrateHookInstalled = status.rehydrateHookInstalled ?? status.prefs.postCompactRehydrateEnabled
         self.hasCustomApiKey = status.hasCustomApiKey ?? false
         self.maskedApiKey = status.maskedApiKey ?? ""
+        if let slots = status.savedKeySlots {
+            self.savedKeySlots = slots
+        } else if !self.hasCustomApiKey {
+            self.savedKeySlots = [:]
+        }
         self.usingCustomEngine = status.usingCustomEngine ?? false
         if let dispatchedProviders = status.providers, !dispatchedProviders.isEmpty {
             self.providers = dispatchedProviders
@@ -444,15 +515,21 @@ public final class AIAssistManager {
     public func clearTestFeedback() {
         lastTestSucceeded = nil
         lastTestMessage = nil
+        syncError = nil
     }
 
     public func clearRemoteModels() {
+        remoteModelsFetchGen &+= 1
+        remoteModelsFetchTask?.cancel()
+        remoteModelsFetchTask = nil
+        isFetchingRemoteModels = false
         remoteModels = []
+        remoteModelsSlotKey = ""
         remoteModelsError = nil
     }
 
     /// Queries available models from the selected custom API provider via the local gateway
-    /// (`POST /gateway/ai-assist/models`). Empty `apiKeyInput` transparently reuses the gateway's saved key.
+    /// (`POST /gateway/ai-assist/models`). Cancels any stale in-flight fetch on provider/URL change.
     @discardableResult
     public func fetchRemoteModels(
         mode: AIAssistEngineMode,
@@ -460,56 +537,80 @@ public final class AIAssistManager {
         apiKeyInput: String
     ) async -> Bool {
         guard mode != .builtin else { return false }
-        guard var req = makeRequest(path: "gateway/ai-assist/models", method: "POST", timeout: 18.0) else {
-            remoteModelsError = String(localized: "未连接到网关")
-            return false
-        }
+        remoteModelsFetchTask?.cancel()
+        remoteModelsFetchGen &+= 1
+        let gen = remoteModelsFetchGen
+        let slotKey = originSlotKey(mode: mode, baseURL: baseURL)
 
-        isFetchingRemoteModels = true
-        remoteModelsError = nil
-        defer { isFetchingRemoteModels = false }
-
-        var payload: [String: Any] = [
-            "engineMode": mode.rawValue,
-            "customBaseUrl": baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        ]
-        let trimmedKey = apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedKey.isEmpty {
-            payload["customApiKey"] = trimmedKey
-        }
-        guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else {
-            return false
-        }
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = bodyData
-
-        struct ModelsResp: Decodable {
-            let models: [AIAssistRemoteModelItem]?
-            let error: String?
-        }
-
-        do {
-            let (data, resp) = try await NetworkTransport.shared.send(request: req)
-            if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-               let decoded = try? JSONDecoder().decode(ModelsResp.self, from: data) {
-                if let err = decoded.error, !err.isEmpty {
-                    remoteModelsError = err
-                    return false
+        let task = Task<Bool, Never> { @MainActor [weak self] in
+            guard let self else { return false }
+            guard var req = self.makeRequest(path: "gateway/ai-assist/models", method: "POST", timeout: 18.0) else {
+                if self.remoteModelsFetchGen == gen {
+                    self.remoteModelsError = String(localized: "未连接到网关")
                 }
-                let list = decoded.models ?? []
-                remoteModels = list
-                if list.isEmpty {
-                    remoteModelsError = String(localized: "远端未返回可用模型列表，请手动填写模型 ID")
-                    return false
-                }
-                return true
+                return false
             }
-            remoteModelsError = String(localized: "拉取模型列表失败，请检查接口地址与 API Key")
-            return false
-        } catch {
-            remoteModelsError = String(localized: "拉取模型列表失败，请检查网络连接")
-            return false
+
+            self.isFetchingRemoteModels = true
+            self.remoteModelsError = nil
+            defer {
+                if self.remoteModelsFetchGen == gen {
+                    self.isFetchingRemoteModels = false
+                }
+            }
+
+            var payload: [String: Any] = [
+                "engineMode": mode.rawValue,
+                "customBaseUrl": baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            ]
+            let trimmedKey = apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedKey.isEmpty {
+                payload["customApiKey"] = trimmedKey
+            }
+            guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else {
+                return false
+            }
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = bodyData
+
+            struct ModelsResp: Decodable {
+                let models: [AIAssistRemoteModelItem]?
+                let error: String?
+            }
+
+            do {
+                let (data, resp) = try await NetworkTransport.shared.send(request: req)
+                guard !Task.isCancelled, self.remoteModelsFetchGen == gen else { return false }
+                if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                   let decoded = try? JSONDecoder().decode(ModelsResp.self, from: data) {
+                    if let err = decoded.error, !err.isEmpty {
+                        self.remoteModelsError = err
+                        return false
+                    }
+                    let list = decoded.models ?? []
+                    self.remoteModels = list
+                    self.remoteModelsSlotKey = slotKey
+                    if list.isEmpty {
+                        self.remoteModelsError = String(localized: "远端未返回可用模型列表，请手动填写模型 ID")
+                        return false
+                    }
+                    return true
+                }
+                if let decoded = try? JSONDecoder().decode(ModelsResp.self, from: data),
+                   let err = decoded.error, !err.isEmpty {
+                    self.remoteModelsError = err
+                } else {
+                    self.remoteModelsError = String(localized: "拉取模型列表失败，请检查接口地址与 API Key")
+                }
+                return false
+            } catch {
+                guard !Task.isCancelled, self.remoteModelsFetchGen == gen else { return false }
+                self.remoteModelsError = String(localized: "拉取模型列表失败，请检查网络连接")
+                return false
+            }
         }
+        remoteModelsFetchTask = task
+        return await task.value
     }
 
     public func fetchStatus() async {
@@ -859,7 +960,13 @@ public final class AIAssistManager {
                 applyStatus(decoded)
             } else {
                 self.prefs = previous
-                self.syncError = String(localized: "同步失败，请稍后重试")
+                struct ErrorBody: Decodable { let error: String? }
+                if let parsed = try? JSONDecoder().decode(ErrorBody.self, from: respData),
+                   let msg = parsed.error, !msg.isEmpty {
+                    self.syncError = msg
+                } else {
+                    self.syncError = String(localized: "同步失败，请稍后重试")
+                }
             }
         } catch {
             self.prefs = previous

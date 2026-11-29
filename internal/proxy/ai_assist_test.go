@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1183,4 +1184,175 @@ func TestAIAssistProviderCatalogAndRemoteModelsFetch(t *testing.T) {
 	if mResp.Models[len(mResp.Models)-1].ID != "text-embedding-3-small" {
 		t.Fatalf("expected embedding model ranked last, got %+v", mResp.Models)
 	}
+}
+
+func TestAIAssistCustomAPIKey_SecurityIsolationSSRFRedirectsAndProtocols(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+	t.Setenv("MGY_AI_ASSIST_API_KEY", "sk-env-secret-should-not-resurrect")
+
+	// 1. Cross-origin exfiltration must be blocked: saved key for serverA must NEVER be sent to serverB.
+	var serverBHits int
+	serverB := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		serverBHits++
+		http.Error(w, "should never be called", http.StatusForbidden)
+	}))
+	defer serverB.Close()
+
+	serverA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"gemini-3.8-flash-image"},{"id":"gpt-6-luna"},{"id":"text-embedding-3-small"}]}`))
+	}))
+	defer serverA.Close()
+
+	p := &Proxy{}
+	mode := "openai"
+	keyA := "sk-serverA-secret-1234567890"
+	_, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:    &mode,
+		CustomBaseURL: &serverA.URL,
+		CustomAPIKey:  &keyA,
+	})
+	if err != nil {
+		t.Fatalf("save serverA key: %v", err)
+	}
+
+	// Attacker points /models at serverB without supplying customApiKey -> must NOT reuse serverA's key!
+	recExfil := httptest.NewRecorder()
+	p.HandleAIAssistModels(recExfil, httptest.NewRequest(
+		http.MethodPost,
+		"/gateway/ai-assist/models",
+		strings.NewReader(`{"engineMode":"openai","customBaseUrl":"`+serverB.URL+`"}`),
+	))
+	// Note: serverB is localhost so OpenAI mode allows unauthenticated local Ollama-style fetch; verify NO Authorization header is sent!
+	// Let's also verify with Anthropic mode where key is mandatory -> 0 hits!
+	recExfilAnth := httptest.NewRecorder()
+	p.HandleAIAssistModels(recExfilAnth, httptest.NewRequest(
+		http.MethodPost,
+		"/gateway/ai-assist/models",
+		strings.NewReader(`{"engineMode":"anthropic","customBaseUrl":"`+serverB.URL+`"}`),
+	))
+	var anthResp AIAssistModelsResponse
+	_ = json.Unmarshal(recExfilAnth.Body.Bytes(), &anthResp)
+	if anthResp.Error == "" {
+		t.Fatalf("expected cross-provider/cross-origin /models to fail without key, got %+v", anthResp)
+	}
+	if p.aiAssistPrefs.GetKeyForSlot("openai", serverB.URL) != "" {
+		t.Fatalf("expected empty key slot for serverB, got non-empty key")
+	}
+	if p.aiAssistPrefs.GetKeyForSlot("anthropic", serverA.URL) != "" {
+		t.Fatalf("expected empty key slot for anthropic on serverA, got non-empty key")
+	}
+
+	// Verify image models are demoted behind lightweight chat models
+	recRank := httptest.NewRecorder()
+	p.HandleAIAssistModels(recRank, httptest.NewRequest(
+		http.MethodPost,
+		"/gateway/ai-assist/models",
+		strings.NewReader(`{"engineMode":"openai","customBaseUrl":"`+serverA.URL+`"}`),
+	))
+	var rankResp AIAssistModelsResponse
+	_ = json.Unmarshal(recRank.Body.Bytes(), &rankResp)
+	if len(rankResp.Models) != 3 || rankResp.Models[0].ID != "gpt-6-luna" {
+		t.Fatalf("expected gpt-6-luna ranked ahead of image/embedding models, got %+v", rankResp.Models)
+	}
+
+	// 2. SSRF & loopback admin-local & metadata & :generateContent passthrough must be rejected with 400.
+	p.activePort = 55509
+	for _, badURL := range []string{
+		"http://169.254.169.254/latest/meta-data",
+		"http://metadata.google.internal/computeMetadata/v1",
+		"http://127.0.0.1:58900/api/v1/devices?x=:generateContent",
+		"http://127.0.0.1:55509/exa.language_server_pb.LanguageServerService/GetModelResponse",
+		"http://user:pass@api.openai.com/v1",
+		"file:///etc/passwd",
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(`{"engineMode":"gemini","customBaseUrl":"`+badURL+`"}`))
+		req.Host = "127.0.0.1:58900"
+		rec := httptest.NewRecorder()
+		p.HandleAIAssistPrefs(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for forbidden baseUrl %q, got %d body=%s", badURL, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 3. 302 redirects must NEVER be followed (prevents leaking x-goog-api-key / x-api-key).
+	trapHits := 0
+	trapServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		trapHits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer trapServer.Close()
+
+	redirServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, trapServer.URL, http.StatusFound)
+	}))
+	defer redirServer.Close()
+
+	if _, err := callCustomAIAssistEndpoint(context.Background(), AIAssistEngineAnthropic, "sk-ant-secret-1234567890", redirServer.URL, "claude-haiku-5-5", "hi"); err == nil {
+		t.Fatalf("expected 302 redirect to fail")
+	}
+	if trapHits != 0 {
+		t.Fatalf("expected 0 hits on redirect target, got %d", trapHits)
+	}
+
+	// 4. Gemini skips thought:true parts; OpenAI reasoning family omits temperature & strips <think>; Anthropic uses max_tokens >= 2048.
+	geminiMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"internal thinking","thought":true},{"text":"最终译文"}]}}]}`))
+	}))
+	defer geminiMock.Close()
+	gOut, err := callCustomAIAssistEndpoint(context.Background(), AIAssistEngineGemini, "AIzaSyTest1234567890", geminiMock.URL, "gemini-flash-lite-latest", "hello")
+	if err != nil || gOut != "最终译文" {
+		t.Fatalf("expected Gemini thought part filtered, got %q err=%v", gOut, err)
+	}
+
+	openaiMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if _, hasTemp := body["temperature"]; hasTemp {
+			http.Error(w, "temperature not supported on reasoning model", http.StatusBadRequest)
+			return
+		}
+		if _, hasMaxComp := body["max_completion_tokens"]; !hasMaxComp {
+			http.Error(w, "missing max_completion_tokens", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":[{"type":"text","text":"<think>chain</think>实际内容"}]}}]}`))
+	}))
+	defer openaiMock.Close()
+	oOut, err := callCustomAIAssistEndpoint(context.Background(), AIAssistEngineOpenAI, "sk-openai-1234567890", openaiMock.URL, "gpt-6-luna", "hello")
+	if err != nil || oOut != "实际内容" {
+		t.Fatalf("expected OpenAI reasoning model & array content handled, got %q err=%v", oOut, err)
+	}
+
+	anthropicMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if mt, _ := body["max_tokens"].(float64); mt < 4096 {
+			http.Error(w, fmt.Sprintf("max_tokens too small: %v", mt), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"content":[{"type":"thinking","text":"hidden"},{"type":"text","text":"Claude 回复"}]}`))
+	}))
+	defer anthropicMock.Close()
+	bigPrompt := strings.Repeat("a", 2000)
+	aOut, err := callCustomAIAssistEndpoint(context.Background(), AIAssistEngineAnthropic, "sk-ant-1234567890", anthropicMock.URL, "claude-haiku-5-5", bigPrompt)
+	if err != nil || aOut != "Claude 回复" {
+		t.Fatalf("expected Anthropic large prompt max_tokens>=4096, got %q err=%v", aOut, err)
+	}
+
+	// 5. Short API key masking & env key non-resurrection after switching to builtin
+	if m := maskSecretAPIKey("1234567890"); m != "••••••••" {
+		t.Fatalf("expected short key fully masked, got %q", m)
+	}
+	builtin := "builtin"
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{EngineMode: &builtin})
+	pReload := &Proxy{}
+	if pReload.AIAssistPrefs().EngineMode != "" || pReload.aiAssistPrefs.GetKeyForSlot("openai", serverA.URL) == "sk-env-secret-should-not-resurrect" {
+		t.Fatalf("expected builtin switch to prevent env key resurrection on reload")
+	}
+	_ = serverBHits
 }

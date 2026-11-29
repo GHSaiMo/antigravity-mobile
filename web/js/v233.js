@@ -73,6 +73,7 @@
       kind === "alerts" ||
       kind === "quotaDisplay" ||
       kind === "aiAssist" ||
+      kind === "aiAssistEngine" ||
       kind === "permissions" ||
       kind === "hostUpdates"
         ? kind
@@ -85,6 +86,7 @@
     const subCompact = document.getElementById("settings-sub-compact");
     const subAlerts = document.getElementById("settings-sub-alerts");
     const subAiAssist = document.getElementById("settings-sub-ai-assist");
+    const subAiAssistEngine = document.getElementById("settings-sub-ai-assist-engine");
     const subPermissions = document.getElementById("settings-sub-permissions");
     const subQuotaDisplay = document.getElementById("settings-sub-quota-display");
     const subHostUpdates = document.getElementById("settings-sub-host-updates");
@@ -94,6 +96,9 @@
 
     if (prevSubpage === "hostUpdates" && activeSettingsSubpage !== "hostUpdates") {
       window.Phase4?.unmountHostUpdatesSubpage?.();
+    }
+    if (prevSubpage === "aiAssistEngine" && activeSettingsSubpage !== "aiAssistEngine") {
+      window.AIAssist?.unmountEngineSubpage?.();
     }
 
     if (mainBody) {
@@ -118,6 +123,7 @@
     subAlerts?.classList.add("hidden");
     subQuotaDisplay?.classList.add("hidden");
     subAiAssist?.classList.add("hidden");
+    subAiAssistEngine?.classList.add("hidden");
     subPermissions?.classList.add("hidden");
     subHostUpdates?.classList.add("hidden");
 
@@ -138,6 +144,10 @@
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("智能辅助") : "智能辅助";
       subAiAssist?.classList.remove("hidden");
       if (window.AIAssist?.refresh) window.AIAssist.refresh();
+    } else if (activeSettingsSubpage === "aiAssistEngine") {
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("推理通道") : "推理通道";
+      subAiAssistEngine?.classList.remove("hidden");
+      window.AIAssist?.mountEngineSubpage?.();
     } else if (activeSettingsSubpage === "permissions") {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("Agent 权限模式") : "Agent 权限模式";
       subPermissions?.classList.remove("hidden");
@@ -215,7 +225,7 @@
       mainBody.style.transition = "";
       subBody.style.transition = "";
       if (shouldPop) {
-        openSettingsSubpage(null);
+        openSettingsSubpage(activeSettingsSubpage === "aiAssistEngine" ? "aiAssist" : null);
       } else {
         mainBody.style.transform = "";
         subBody.style.transform = "";
@@ -279,9 +289,12 @@
     document.getElementById("btn-open-compact-settings")?.addEventListener("click", () => openSettingsSubpage("compact"));
     document.getElementById("btn-open-alerts-settings")?.addEventListener("click", () => openSettingsSubpage("alerts"));
     document.getElementById("btn-open-ai-assist-settings")?.addEventListener("click", () => openSettingsSubpage("aiAssist"));
+    document.getElementById("btn-open-ai-assist-engine")?.addEventListener("click", () => openSettingsSubpage("aiAssistEngine"));
     document.getElementById("btn-open-permissions-settings")?.addEventListener("click", () => openSettingsSubpage("permissions"));
     document.getElementById("btn-open-quota-display-settings")?.addEventListener("click", () => openSettingsSubpage("quotaDisplay"));
-    document.getElementById("btn-settings-sub-back")?.addEventListener("click", () => openSettingsSubpage(null));
+    document.getElementById("btn-settings-sub-back")?.addEventListener("click", () => {
+      openSettingsSubpage(activeSettingsSubpage === "aiAssistEngine" ? "aiAssist" : null);
+    });
     document.getElementById("btn-settings-host-refresh")?.addEventListener("click", () => {
       window.Phase4?.refreshHostUpdatesSubpage?.();
     });
