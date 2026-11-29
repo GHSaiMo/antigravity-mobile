@@ -351,11 +351,6 @@ public final class ConversationListViewModel {
         }
 
         var result: [WorkspaceFilterOption] = []
-        let starredItems = visibleConversations.filter { $0.isStarred }
-        if !starredItems.isEmpty {
-            let latestStarred = starredItems.map(\.effectiveLastModified).max() ?? .distantPast
-            result.append(WorkspaceFilterOption(filter: .starred, count: starredItems.count, latestModified: latestStarred))
-        }
         if chatCount > 0 {
             result.append(WorkspaceFilterOption(filter: .chat, count: chatCount, latestModified: chatLatest))
         }

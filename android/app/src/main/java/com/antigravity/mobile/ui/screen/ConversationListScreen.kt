@@ -1483,7 +1483,7 @@ fun ConversationListScreen(
         )
     }
 
-    // Unified Long-Press Conversation Context Dialog (Rename / Star / Archive / Delete)
+    // Unified Long-Press Conversation Context Dialog (Rename / Pin / Archive / Delete)
     longPressedItem?.let { item ->
         AlertDialog(
             onDismissRequest = { longPressedItem = null },
@@ -1525,19 +1525,19 @@ fun ConversationListScreen(
                                 val target = item
                                 longPressedItem = null
                                 haptic.light()
-                                viewModel.toggleStarConversation(target.id)
+                                viewModel.togglePinConversation(target.id)
                             }
                             .padding(horizontal = 8.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = if (item.isStarred) Icons.Default.Star else Icons.Default.StarBorder,
+                            imageVector = Icons.Default.PushPin,
                             contentDescription = null,
-                            tint = Color(0xFFF59E0B),
+                            tint = if (item.isPinned) colors.accentOrange else colors.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
-                        Text(if (item.isStarred) "取消星标".loc else "星标会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        Text(if (item.isPinned) "取消置顶".loc else "置顶会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
                     }
                     Row(
                         modifier = Modifier
@@ -3417,14 +3417,6 @@ fun ConversationCard(
                             modifier = Modifier.size(11.dp)
                         )
                     }
-                    if (conversation.isStarred) {
-                        Icon(
-                            imageVector = Icons.Default.Star,
-                            contentDescription = "星标".loc,
-                            tint = colors.accentYellow,
-                            modifier = Modifier.size(11.dp)
-                        )
-                    }
                     Text(
                         text = conversation.displayTitle,
                         color = colors.textPrimary,
@@ -3606,14 +3598,6 @@ fun ConversationCard(
                             contentDescription = "已置顶".loc,
                             tint = colors.accentOrange,
                             modifier = Modifier.size(14.dp)
-                        )
-                    }
-                    if (conversation.isStarred) {
-                        Icon(
-                            imageVector = Icons.Default.Star,
-                            contentDescription = "已星标".loc,
-                            tint = Color(0xFFF59E0B),
-                            modifier = Modifier.size(13.dp)
                         )
                     }
                     if (conversation.nestingDepth > 0 || !conversation.parentConversationId.isNullOrBlank()) {

@@ -1417,11 +1417,6 @@ class ConversationListViewModel(
         }
 
         val options = mutableListOf<WorkspaceFilterOption>()
-        val starred = visible.filter { it.isStarred }
-        if (starred.isNotEmpty()) {
-            val latestStarred = starred.maxOfOrNull { it.lastModifiedEpochMs } ?: 0L
-            options.add(WorkspaceFilterOption(WorkspaceFilter.Starred, starred.size, latestStarred))
-        }
         if (chatCount > 0) {
             options.add(WorkspaceFilterOption(WorkspaceFilter.Chat, chatCount, chatLatest))
         }

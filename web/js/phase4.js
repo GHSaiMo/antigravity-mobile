@@ -1156,11 +1156,11 @@
       load("");
     },
 
-    // --- 9. Conversation Starring + Unified Long-Press Context ActionSheet ---
+    // --- 9. Unified Long-Press Context ActionSheet (Rename / Pin / Archive / Delete) ---
     openConvContextMenu(id, title) {
       if (!id) return;
       const item = typeof currentTrajectories === "object" ? currentTrajectories[id] : null;
-      const isStarred = Boolean(item?.annotations?.starred);
+      const isPinned = Boolean(item?.annotations?.pinned);
       const isArchived = Boolean(item?.annotations?.archived);
 
       let overlay = document.getElementById("p4-conv-menu-overlay");
@@ -1178,7 +1178,7 @@
               <span class="actionsheet-title">${_esc(title || _t("会话操作"))}</span>
             </div>
             <button type="button" class="ios-actionsheet-btn" id="p4-cm-rename">${_esc(_t("重命名会话"))}</button>
-            <button type="button" class="ios-actionsheet-btn" id="p4-cm-star">${_esc(isStarred ? _t("取消星标") : _t("星标会话"))}</button>
+            <button type="button" class="ios-actionsheet-btn" id="p4-cm-pin">${_esc(isPinned ? _t("取消置顶") : _t("置顶会话"))}</button>
             <button type="button" class="ios-actionsheet-btn" id="p4-cm-archive">${_esc(isArchived ? _t("取消归档") : _t("归档会话"))}</button>
             <button type="button" class="ios-actionsheet-btn destructive" id="p4-cm-delete">${_esc(_t("删除会话"))}</button>
           </div>
@@ -1194,9 +1194,9 @@
         close();
         if (typeof openRenameAlert === "function") openRenameAlert(id, title);
       });
-      document.getElementById("p4-cm-star")?.addEventListener("click", () => {
+      document.getElementById("p4-cm-pin")?.addEventListener("click", () => {
         close();
-        this.toggleStarConversation(id, !isStarred);
+        this.togglePinConversation(id, !isPinned);
       });
       document.getElementById("p4-cm-archive")?.addEventListener("click", () => {
         close();
@@ -1208,32 +1208,31 @@
       });
     },
 
-    async toggleStarConversation(id, starred) {
+    async togglePinConversation(id, pinned) {
       if (!id) return;
-      const prev = currentTrajectories?.[id]?.annotations?.starred;
+      const prev = currentTrajectories?.[id]?.annotations?.pinned;
       if (currentTrajectories && currentTrajectories[id]) {
         if (!currentTrajectories[id].annotations) currentTrajectories[id].annotations = {};
-        currentTrajectories[id].annotations.starred = starred;
+        currentTrajectories[id].annotations.pinned = pinned;
         if (typeof renderConversationList === "function") {
-          renderConversationList(currentTrajectories, { forceReorder: false });
+          renderConversationList(currentTrajectories, { forceReorder: true });
         }
       }
       try {
-        const r = await fetch("/gateway/cascade/star", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ cascadeId: id, starred }),
+        await rpc("UpdateConversationAnnotations", {
+          cascadeIds: [id],
+          annotations: { pinned },
+          mergeAnnotations: true,
         });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        showToast?.(starred ? _t("已星标会话") : _t("已取消星标"));
+        showToast?.(pinned ? _t("已置顶会话") : _t("已取消置顶"));
       } catch (_) {
         if (currentTrajectories && currentTrajectories[id]?.annotations) {
-          currentTrajectories[id].annotations.starred = prev;
+          currentTrajectories[id].annotations.pinned = prev;
           if (typeof renderConversationList === "function") {
-            renderConversationList(currentTrajectories, { forceReorder: false });
+            renderConversationList(currentTrajectories, { forceReorder: true });
           }
         }
-        showToast?.(_t("星标操作失败"));
+        showToast?.(_t("置顶操作失败"));
       }
     },
   };

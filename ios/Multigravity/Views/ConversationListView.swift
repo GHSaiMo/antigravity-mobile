@@ -1920,13 +1920,14 @@ public struct ConversationListView: View {
                             .modifier(RowActions(
                                 isSplit: usesSplitLayout,
                                 item: item,
+                                onTogglePin: {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    viewModel.togglePin(item: item)
+                                },
                                 onRename: {
                                     conversationToRename = item
                                     renameText = item.title
                                     showRenameAlert = true
-                                },
-                                onToggleStar: {
-                                    viewModel.toggleStar(item: item)
                                 },
                                 onArchive: {
                                     conversationToArchive = item
@@ -2743,10 +2744,6 @@ public struct ConversationListView: View {
                                 renameText = child.title
                                 showRenameAlert = true
                             },
-                            onToggleStar: {
-                                swipedBranchChildId = nil
-                                viewModel.toggleStar(item: child)
-                            },
                             onArchive: {
                                 swipedBranchChildId = nil
                                 conversationToArchive = child
@@ -2990,13 +2987,6 @@ public struct ConversationListView: View {
                     Image(systemName: "pin.fill")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(.orange)
-                        .padding(.top, 3)
-                }
-
-                if item.isStarred {
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.yellow)
                         .padding(.top, 3)
                 }
                 
@@ -4254,13 +4244,12 @@ private struct SharePendingDeliveryPillV27: View {
 }
 #endif
 
-/// Row interactions: long-press native context menu with Rename, Star, Archive, Copy Session ID, and Delete.
+/// Row interactions: long-press native context menu with Pin, Rename, Archive, Copy Session ID, and Delete.
 private struct RowActions: ViewModifier {
     let isSplit: Bool
     let item: ConversationItem
     var onTogglePin: (() -> Void)? = nil
     let onRename: () -> Void
-    let onToggleStar: () -> Void
     let onArchive: () -> Void
     let onCopyId: () -> Void
     let onDelete: () -> Void
@@ -4282,14 +4271,6 @@ private struct RowActions: ViewModifier {
                     onRename()
                 } label: {
                     Label("重命名", systemImage: "pencil")
-                }
-                Button {
-                    onToggleStar()
-                } label: {
-                    Label(
-                        item.isStarred ? String(localized: "取消星标") : String(localized: "星标"),
-                        systemImage: item.isStarred ? "star.slash" : "star"
-                    )
                 }
                 Button {
                     onArchive()
@@ -4594,7 +4575,6 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
     let onTap: () -> Void
     let onPin: () -> Void
     let onRename: () -> Void
-    let onToggleStar: () -> Void
     let onArchive: () -> Void
     let onCopyId: () -> Void
     let onDelete: () -> Void
@@ -4680,11 +4660,6 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
                     Image(systemName: "pin.fill")
                         .font(.system(size: 9.5, weight: .bold))
                         .foregroundColor(.orange)
-                }
-                if item.isStarred {
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .foregroundColor(.yellow)
                 }
 
                 Text(item.title)
@@ -4773,7 +4748,6 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
                 item: item,
                 onTogglePin: onPin,
                 onRename: onRename,
-                onToggleStar: onToggleStar,
                 onArchive: onArchive,
                 onCopyId: onCopyId,
                 onDelete: onDelete
