@@ -218,10 +218,11 @@ type Proxy struct {
 	wsConns   map[*websocket.Conn]struct{}
 
 	// AI Assist (stateless GetModelResponse: conversation title, step-plan & focus translation, next-prompt suggestions)
-	aiAssistPrefs       aiAssistPrefsStore
-	titleTranslator     titleTranslatorState
-	liveTextTranslator  liveTextTranslatorState
-	nextPrompt          nextPromptEngine
+	aiAssistPrefs        aiAssistPrefsStore
+	titleTranslator      titleTranslatorState
+	liveTextTranslator   liveTextTranslatorState
+	stepDetailTranslator stepDetailTranslatorState
+	nextPrompt           nextPromptEngine
 	lsModelResponseHook func(ctx context.Context, prompt, modelEnum string) (string, error)
 	titleWriteHook      func(ctx context.Context, cascadeID, title string) error
 }

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1080,5 +1081,68 @@ func TestNodePushRelaySender_FourLanguages(t *testing.T) {
 	}
 	if pair := got.Localized[i18n.LangZhHant]; pair[0] != "任務完成" || pair[1] != "請檢視終端機輸出" {
 		t.Fatalf("unexpected zh-Hant localized relay payload: %+v", pair)
+	}
+}
+
+func TestHeadlessHubRoutesAIAssistTranslateToRemoteNode(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	m1Token := DeriveNodeToken("cluster-sec", "m1")
+	var remoteHits int32
+	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(HeaderHubToken) != m1Token {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/gateway/status":
+			writeJSON(w, http.StatusOK, proxy.GatewayStatus{Status: "connected", GatewayName: "M1"})
+		case "/gateway/ai-assist/translate":
+			atomic.AddInt32(&remoteHits, 1)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"targetLang":   "zh-Hans",
+				"translations": map[string]string{"p0": "已转发至远端节点翻译"},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer m1.Close()
+
+	var localHits int32
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/gateway/ai-assist/translate", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&localHits, 1)
+		writeJSON(w, http.StatusOK, map[string]any{"translations": map[string]string{}})
+	})
+
+	h, err := NewHub(Options{
+		HubID:            "hub-headless",
+		HubName:          "NAS-Hub",
+		DataDir:          t.TempDir(),
+		Secret:           "cluster-sec",
+		Headless:         true,
+		StaticNodes:      []string{"m1=" + m1.URL + "|" + m1Token},
+		DisableDiscovery: true,
+		ProbeTimeout:     250 * time.Millisecond,
+		ListTimeout:      350 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+	handler := h.WrapHandler(localMux)
+
+	req := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(`{"targetLang":"zh-Hans","items":[{"id":"p0","kind":"thought","text":"Hello world"}]}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 from remote node via headless hub, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if atomic.LoadInt32(&remoteHits) != 1 || atomic.LoadInt32(&localHits) != 0 {
+		t.Fatalf("expected translate routed to remote node (remote=%d local=%d)", atomic.LoadInt32(&remoteHits), atomic.LoadInt32(&localHits))
+	}
+	if !strings.Contains(rec.Body.String(), "已转发至远端节点翻译") {
+		t.Fatalf("unexpected translate response body: %s", rec.Body.String())
 	}
 }

@@ -1937,6 +1937,37 @@ class ApiClient(
         }
     }
 
+    suspend fun translateStepDetails(
+        items: List<AIAssistTranslateItem>,
+        targetLang: String,
+        force: Boolean = false
+    ): Result<AIAssistTranslateResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        val url = "$baseUrl/gateway/ai-assist/translate"
+        try {
+            val payload = json.encodeToString(
+                AIAssistTranslateRequest.serializer(),
+                AIAssistTranslateRequest(items = items, targetLang = targetLang, force = force)
+            )
+            val req = buildAuthorizedRequest(url)
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            val callClient = client.newBuilder()
+                .readTimeout(24, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            callClient.newCall(req).await().use { response ->
+                val bodyStr = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
+                }
+                Result.success(json.decodeFromString<AIAssistTranslateResponse>(bodyStr))
+            }
+        } catch (e: Exception) {
+            Log.w("ApiClient", "translateStepDetails error: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
     data class GatewayStatusMeta(
         val gatewayId: String? = null,
         val gatewayName: String? = null,

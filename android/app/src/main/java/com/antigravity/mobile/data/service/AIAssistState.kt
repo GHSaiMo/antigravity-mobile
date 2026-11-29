@@ -1,10 +1,13 @@
 package com.antigravity.mobile.data.service
 
 import com.antigravity.mobile.ui.util.L10n
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import java.security.MessageDigest
 import java.util.Locale
 
 @Serializable
@@ -14,6 +17,7 @@ data class AIAssistPrefsPayload(
     val titleTranslateLangName: String = "",
     val stepPlanTranslateEnabled: Boolean = false,
     val focusTranslateEnabled: Boolean = false,
+    val stepDetailTranslateEnabled: Boolean = false,
     val nextPromptEnabled: Boolean = false,
     val postCompactRehydrateEnabled: Boolean = false
 )
@@ -27,6 +31,26 @@ data class AIAssistStatusPayload(
     val resolvedLangName: String = "",
     val available: Boolean = true,
     val rehydrateHookInstalled: Boolean = false
+)
+
+@Serializable
+data class AIAssistTranslateItem(
+    val id: String,
+    val kind: String,
+    val text: String
+)
+
+@Serializable
+data class AIAssistTranslateRequest(
+    val items: List<AIAssistTranslateItem>,
+    val targetLang: String,
+    val force: Boolean = false
+)
+
+@Serializable
+data class AIAssistTranslateResponse(
+    val translations: Map<String, String> = emptyMap(),
+    val targetLang: String = ""
 )
 
 /**
@@ -101,8 +125,19 @@ data class DeviceTitleTargetLanguage(
 }
 
 object AIAssistCache {
+    private const val STEP_DETAIL_CACHE_MAX_ENTRIES = 400
+    private const val STEP_DETAIL_CHUNK_MAX_ITEMS = 12
+    private const val STEP_DETAIL_CHUNK_MAX_CHARS = 6500
+
     private val _statusFlow = MutableStateFlow(AIAssistStatusPayload())
     val statusFlow: StateFlow<AIAssistStatusPayload> = _statusFlow.asStateFlow()
+
+    private val cacheLock = Any()
+    private val stepDetailCache = object : LinkedHashMap<String, String>(512, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
+            return size > STEP_DETAIL_CACHE_MAX_ENTRIES
+        }
+    }
 
     fun update(status: AIAssistStatusPayload) {
         _statusFlow.value = status
@@ -112,8 +147,172 @@ object AIAssistCache {
         _statusFlow.value = _statusFlow.value.copy(prefs = prefs)
     }
 
+    fun clearStepDetailCache() {
+        synchronized(cacheLock) {
+            stepDetailCache.clear()
+        }
+    }
+
     suspend fun refresh(apiClient: ApiClient?): Result<AIAssistStatusPayload> {
         val client = apiClient ?: return Result.failure(IllegalStateException("ApiClient unavailable"))
         return client.fetchAIAssistStatus().onSuccess { update(it) }
+    }
+
+    /**
+     * Strict single gate for both UI controls and translation requests:
+     * when disabled (default OFF), unpaired, unavailable, or English device -> zero UI chrome & zero calls.
+     */
+    fun isStepDetailTranslateActive(status: AIAssistStatusPayload = _statusFlow.value): Boolean {
+        val client = ApiClient.defaultInstance
+        if (client == null || client.currentBaseUrl.isNullOrBlank()) return false
+        val dev = DeviceTitleTargetLanguage.current()
+        return dev.shouldShowSmartTranslation && status.available && status.prefs.stepDetailTranslateEnabled
+    }
+
+    private fun looksLikeBareCodeToken(t: String): Boolean {
+        if (t.any { it.isWhitespace() }) return false
+        val lower = t.lowercase(Locale.ROOT)
+        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("file://")) {
+            return true
+        }
+        if (t.startsWith("/") || t.contains("/Users/") || t.contains("/home/") || t.contains("C:\\")) {
+            return true
+        }
+        val codePunct = "_./\\:+-=()[]{}<>@#$%^&*~"
+        if (t.any { it in codePunct }) return true
+        var hasLower = false
+        var hasInternalUpper = false
+        t.forEachIndexed { idx, ch ->
+            if (ch.isLowerCase()) hasLower = true
+            else if (idx > 0 && ch.isUpperCase()) hasInternalUpper = true
+        }
+        return hasLower && hasInternalUpper
+    }
+
+    fun needsStepDetailTranslation(raw: String): Boolean {
+        val dev = DeviceTitleTargetLanguage.current()
+        if (dev.isEnglish) return false
+        val t = raw.trim()
+        if (t.isEmpty()) return false
+        if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) {
+            return false
+        }
+        if (looksLikeBareCodeToken(t)) return false
+
+        var hanCount = 0
+        var kanaCount = 0
+        var hangulCount = 0
+        var latinCount = 0
+        var otherForeignCount = 0
+        for (ch in t) {
+            val v = ch.code
+            when {
+                v in 0x4E00..0x9FFF || v in 0x3400..0x4DBF -> hanCount++
+                v in 0x3040..0x30FF || v in 0x31F0..0x31FF -> kanaCount++
+                v in 0xAC00..0xD7AF || v in 0x1100..0x11FF -> hangulCount++
+                v in 0x41..0x5A || v in 0x61..0x7A -> latinCount++
+                v in 0x0400..0x04FF || v in 0x0600..0x06FF || v in 0x0E00..0x0E7F || v in 0x0590..0x05FF -> otherForeignCount++
+            }
+        }
+
+        return when (dev.kind) {
+            DeviceTitleTargetLanguage.Kind.ENGLISH -> false
+            DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE,
+            DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> {
+                if (kanaCount >= 2 || hangulCount >= 2 || otherForeignCount >= 3) return true
+                if (hanCount > 0 && hanCount * 3 >= (hanCount + latinCount)) return false
+                latinCount >= 4
+            }
+            DeviceTitleTargetLanguage.Kind.JAPANESE -> {
+                if (hangulCount >= 2 || otherForeignCount >= 3) return true
+                if (kanaCount >= 2 && (kanaCount + hanCount) * 3 >= (kanaCount + hanCount + latinCount)) return false
+                latinCount >= 4 || hanCount >= 2
+            }
+            DeviceTitleTargetLanguage.Kind.OTHER_NON_ENGLISH ->
+                latinCount >= 4 || hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || otherForeignCount >= 3
+        }
+    }
+
+    private fun detailCacheKey(kind: String, text: String): String {
+        val clean = text.trim()
+        val digest = MessageDigest.getInstance("SHA-256").digest(clean.toByteArray(Charsets.UTF_8))
+        val hex = buildString(32) {
+            for (i in 0 until 16) {
+                val b = digest[i].toInt() and 0xFF
+                append("0123456789abcdef"[b ushr 4])
+                append("0123456789abcdef"[b and 0x0F])
+            }
+        }
+        return "$kind|${DeviceTitleTargetLanguage.current().bcp47Tag}|$hex"
+    }
+
+    fun cachedStepDetailTranslation(kind: String, text: String): String? {
+        val key = detailCacheKey(kind, text)
+        return synchronized(cacheLock) { stepDetailCache[key] }
+    }
+
+    suspend fun translateStepDetailsOnDemand(
+        items: List<AIAssistTranslateItem>,
+        force: Boolean = false
+    ): Map<String, String> {
+        if (!isStepDetailTranslateActive()) return emptyMap()
+        val client = ApiClient.defaultInstance ?: return emptyMap()
+        val targetLang = DeviceTitleTargetLanguage.current().bcp47Tag
+
+        val resolved = LinkedHashMap<String, String>()
+        data class UncachedEntry(val item: AIAssistTranslateItem, val cacheKey: String)
+        val uncached = mutableListOf<UncachedEntry>()
+
+        for (entry in items) {
+            val clean = entry.text.trim()
+            if (!needsStepDetailTranslation(clean)) continue
+            val cKey = detailCacheKey(entry.kind, clean)
+            val hit = synchronized(cacheLock) { stepDetailCache[cKey] }
+            if (!hit.isNullOrBlank()) {
+                resolved[entry.id] = hit
+            } else {
+                uncached.add(UncachedEntry(entry.copy(text = clean), cKey))
+            }
+        }
+        if (uncached.isEmpty()) return resolved
+
+        val chunks = mutableListOf<List<UncachedEntry>>()
+        var cur = mutableListOf<UncachedEntry>()
+        var curChars = 0
+        for (u in uncached) {
+            val len = u.item.text.length
+            if (cur.isNotEmpty() && (cur.size >= STEP_DETAIL_CHUNK_MAX_ITEMS || curChars + len > STEP_DETAIL_CHUNK_MAX_CHARS)) {
+                chunks.add(cur)
+                cur = mutableListOf()
+                curChars = 0
+            }
+            cur.add(u)
+            curChars += len
+        }
+        if (cur.isNotEmpty()) chunks.add(cur)
+
+        for (chunk in chunks) {
+            currentCoroutineContext().ensureActive()
+            if (!isStepDetailTranslateActive()) break
+            val keyById = chunk.associate { it.item.id to it.cacheKey }
+            val res = client.translateStepDetails(
+                items = chunk.map { it.item },
+                targetLang = targetLang,
+                force = force
+            )
+            currentCoroutineContext().ensureActive()
+            res.getOrNull()?.translations?.forEach { (id, tr) ->
+                val cleanTr = tr.trim()
+                if (cleanTr.isNotEmpty()) {
+                    resolved[id] = cleanTr
+                    keyById[id]?.let { cKey ->
+                        synchronized(cacheLock) {
+                            stepDetailCache[cKey] = cleanTr
+                        }
+                    }
+                }
+            }
+        }
+        return resolved
     }
 }

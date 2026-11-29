@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -946,11 +948,16 @@ func TestAIAssistOnDemandStepDetailTranslate_CacheAndGate(t *testing.T) {
 
 	reqPayload := `{"targetLang":"zh-Hans","items":[{"id":"p0","kind":"thought","text":"User prompt indicates emails are currently being handled."},{"id":"t1","kind":"tool_title","text":"Query available models and permissions"},{"id":"zh0","kind":"thought","text":"这段已经是中文，不需要重复调用翻译模型。"}]}`
 
-	// 1. Disabled by default -> 0 model calls when force=false
+	// 1. Disabled by default -> 0 model calls even when force=true
 	recOff := httptest.NewRecorder()
 	p.HandleAIAssistTranslate(recOff, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(reqPayload)))
 	if calls != 0 {
 		t.Fatalf("expected 0 model calls when stepDetailTranslateEnabled=false, got %d", calls)
+	}
+	recOffForce := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recOffForce, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(`{"force":true,"targetLang":"zh-Hans","items":[{"id":"p0","kind":"thought","text":"User prompt indicates emails are currently being handled."}]}`)))
+	if calls != 0 {
+		t.Fatalf("expected 0 model calls when stepDetailTranslateEnabled=false even with force=true, got %d", calls)
 	}
 
 	// 2. Enable stepDetailTranslateEnabled -> translates English items in 1 batch call, skips Chinese item
@@ -973,10 +980,91 @@ func TestAIAssistOnDemandStepDetailTranslate_CacheAndGate(t *testing.T) {
 		t.Fatalf("expected Chinese item zh0 skipped, got %+v", trResp.Translations)
 	}
 
-	// 3. Re-expanding same items hits SHA-256 cache -> 0 additional model calls
+	// 3. Dedicated step_detail_translations.json cache is used (live_text_translations.json untouched!)
+	p.stepDetailTranslator.flushToDisk()
+	if _, err := os.Stat(filepath.Join(tmp, "step_detail_translations.json")); err != nil {
+		t.Fatalf("expected dedicated step_detail_translations.json to exist: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "live_text_translations.json")); !os.IsNotExist(err) {
+		t.Fatalf("expected live_text_translations.json to remain untouched, got err=%v", err)
+	}
+
+	// 4. Re-expanding same items hits SHA-256 cache -> 0 additional model calls
 	recCached := httptest.NewRecorder()
 	p.HandleAIAssistTranslate(recCached, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(reqPayload)))
 	if calls != 1 {
 		t.Fatalf("expected cached hit with 0 extra calls (total 1), got %d", calls)
+	}
+}
+
+func TestAIAssistStepDetailTranslate_CancelSafetyValidationAndMultiLocale(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+
+	// 1. Language detection: Japanese with Kanji needs translation for zh-Hans; bare code tokens skipped
+	if !stepDetailNeedsTranslation("設定ファイルを確認します", "zh-Hans") {
+		t.Fatalf("expected Japanese with Kanji to require translation into zh-Hans")
+	}
+	if stepDetailNeedsTranslation("APIClient+Phase3.swift", "zh-Hans") {
+		t.Fatalf("expected bare filename token to be skipped")
+	}
+	if stepDetailNeedsTranslation("handleCascadePermissions", "zh-Hans") {
+		t.Fatalf("expected bare camelCase identifier to be skipped")
+	}
+
+	// 2. Validator rejects echoed English & leaked markdown fences
+	if isStepDetailTranslationAcceptable("Check gateway permissions", "Check gateway permissions", "zh-Hans") {
+		t.Fatalf("expected verbatim English echo to be rejected")
+	}
+	if isStepDetailTranslationAcceptable("Check gateway permissions", "```json\n[{\"i\":0", "zh-Hans") {
+		t.Fatalf("expected truncated json fence to be rejected")
+	}
+	if got := parseStepDetailBatchResponse("```json\n[{\"i\":0,\"t\":\"截断", 1); len(got) != 0 {
+		t.Fatalf("expected truncated fenced json not to leak via plain-text fallback, got %+v", got)
+	}
+
+	// 3. Client context.Canceled must NEVER poison failBackoff
+	p := &Proxy{}
+	on := true
+	zhLang := "zh-Hans"
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		StepDetailTranslateEnabled: &on,
+		TitleTranslateLang:         &zhLang,
+	})
+	attempt := 0
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		attempt++
+		if attempt == 1 {
+			return "", context.Canceled
+		}
+		if strings.Contains(prompt, "Japanese (ja)") {
+			return `[{"i":0,"t":"権限設定を確認しています。"}]`, nil
+		}
+		return `[{"i":0,"t":"正在检查权限配置。"}]`, nil
+	}
+
+	body := `{"targetLang":"zh-Hans","items":[{"id":"c0","kind":"thought","text":"Inspecting permission configuration now."}]}`
+	cCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	recCancel := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recCancel, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(body)).WithContext(cCtx))
+
+	// Immediate retry (force=false) MUST succeed because cancel did NOT write failBackoff
+	recRetry := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recRetry, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(body)))
+	var retryResp AIAssistTranslateResponse
+	_ = json.Unmarshal(recRetry.Body.Bytes(), &retryResp)
+	if retryResp.Translations["c0"] != "正在检查权限配置。" {
+		t.Fatalf("expected non-poisoned retry to succeed, got %+v (attempt=%d)", retryResp, attempt)
+	}
+
+	// 4. Multi-device locale: explicit targetLang="ja" works even though gateway prefs say zh-Hans
+	jaBody := `{"targetLang":"ja","items":[{"id":"j0","kind":"thought","text":"Inspecting permission configuration now."}]}`
+	recJa := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recJa, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(jaBody)))
+	var jaResp AIAssistTranslateResponse
+	_ = json.Unmarshal(recJa.Body.Bytes(), &jaResp)
+	if jaResp.TargetLang != "ja" || jaResp.Translations["j0"] != "権限設定を確認しています。" {
+		t.Fatalf("expected explicit ja locale to override gateway default zh-Hans, got %+v", jaResp)
 	}
 }

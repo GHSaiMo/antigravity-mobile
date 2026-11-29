@@ -1176,9 +1176,10 @@ private fun MainSettingsContent(
                     val titleOn = showTrans && aiAssistStatus.prefs.titleTranslateEnabled
                     val stepOn = showTrans && aiAssistStatus.prefs.stepPlanTranslateEnabled
                     val focusOn = showTrans && aiAssistStatus.prefs.focusTranslateEnabled
+                    val detailOn = showTrans && aiAssistStatus.prefs.stepDetailTranslateEnabled
                     val nextOn = aiAssistStatus.prefs.nextPromptEnabled
                     val rehydrateOn = aiAssistStatus.prefs.postCompactRehydrateEnabled
-                    val enabledCount = listOf(titleOn, stepOn, focusOn, nextOn, rehydrateOn).count { it }
+                    val enabledCount = listOf(titleOn, stepOn, focusOn, detailOn, nextOn, rehydrateOn).count { it }
                     when {
                         enabledCount >= 2 -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "$enabledCount Enabled"
@@ -1203,6 +1204,12 @@ private fun MainSettingsContent(
                             L10n.AppLang.JA -> "ステータス翻訳"
                             L10n.AppLang.ZH_HANT -> "狀態翻譯"
                             L10n.AppLang.ZH -> "状态翻译"
+                        }
+                        detailOn -> when (L10n.currentLang) {
+                            L10n.AppLang.EN -> "On-Expand Translate"
+                            L10n.AppLang.JA -> "展開時翻訳"
+                            L10n.AppLang.ZH_HANT -> "展開翻譯"
+                            L10n.AppLang.ZH -> "展开翻译"
                         }
                         nextOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Prompt Suggestions"
@@ -3067,6 +3074,18 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "実行中の英語ステータスを日本語に自動翻訳"
         else -> "Translate live working status into ${devLang.englishDisplayName}"
     }
+    val stepDetailToggleLabel = when (devLang.kind) {
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "展开步骤与思考时按需翻译"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "展開步驟與思考時按需翻譯"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "展開した思考・ステップをオンデマンド翻訳"
+        else -> "Translate Expanded Thoughts & Steps"
+    }
+    val stepDetailToggleSubtitle = when (devLang.kind) {
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "仅在您手动展开执行步骤或思考过程时才触发翻译，避免后台 Token 爆炸"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "僅在您手動展開執行步驟或思考過程時才觸發翻譯，避免背景 Token 爆炸"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "ステップや思考プロセスを手動で展開した時のみ翻訳を実行し、トークン浪費を防止"
+        else -> "Only translates when you actively expand a step or thought block to prevent token waste"
+    }
     val translationSectionFooter = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "标题翻译仅覆盖开启后的新会话，不改动已有会话；步骤与状态仅在客户端展示译文，不修改桌面端原始记录。"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "標題翻譯僅覆蓋開啟後的新對話，不改動既有對話；步驟與狀態僅在用戶端顯示譯文，不修改電腦端原始記錄。"
@@ -3193,6 +3212,35 @@ private fun AIAssistSubpageContent(
                             }
                             val patch = buildJsonObject {
                                 put("focusTranslateEnabled", enabled)
+                                if (enabled && !devLang.isEnglish) {
+                                    put("titleTranslateLang", devLang.bcp47Tag)
+                                    put("titleTranslateLangName", devLang.englishDisplayName)
+                                }
+                            }
+                            applyPatch(next, patch)
+                        }
+                    )
+
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+
+                    CompactSubpageToggleRow(
+                        title = stepDetailToggleLabel,
+                        subtitle = stepDetailToggleSubtitle,
+                        checked = prefs.stepDetailTranslateEnabled,
+                        enabled = isPaired && status.available,
+                        onCheckedChange = { enabled ->
+                            haptic.light()
+                            val next = if (enabled && !devLang.isEnglish) {
+                                prefs.copy(
+                                    stepDetailTranslateEnabled = true,
+                                    titleTranslateLang = devLang.bcp47Tag,
+                                    titleTranslateLangName = devLang.englishDisplayName
+                                )
+                            } else {
+                                prefs.copy(stepDetailTranslateEnabled = enabled)
+                            }
+                            val patch = buildJsonObject {
+                                put("stepDetailTranslateEnabled", enabled)
                                 if (enabled && !devLang.isEnglish) {
                                     put("titleTranslateLang", devLang.bcp47Tag)
                                     put("titleTranslateLangName", devLang.englishDisplayName)

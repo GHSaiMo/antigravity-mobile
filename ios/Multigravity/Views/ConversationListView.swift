@@ -458,6 +458,7 @@ public struct ConversationListView: View {
             dismissAllModals()
             navigationPath = []
             chatSessionStore.clearAll()
+            AIAssistManager.shared.resetForGatewaySwitch()
             viewModel.resetForGatewaySwitch()
             scrollToTopToken += 1
             Task {
@@ -465,7 +466,8 @@ public struct ConversationListView: View {
                 async let workflows: Void = WorkflowTemplateStore.shared.refresh()
                 async let launchpad: Void = LaunchpadShortcutsStore.shared.refresh()
                 async let mcp: Void = CacheManager.shared.fetchAndCacheMcpAndSkills()
-                _ = await (projects, workflows, launchpad, mcp)
+                async let aiAssist: Void = AIAssistManager.shared.fetchStatus()
+                _ = await (projects, workflows, launchpad, mcp, aiAssist)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .conversationDraftChanged)) { _ in

@@ -1085,6 +1085,9 @@ class MainActivity : ComponentActivity() {
         }
         if (::connectionManager.isInitialized && ::prefs.isInitialized && prefs.isPaired()) {
             connectionManager.noteForegroundResume()
+            lifecycleScope.launch(Dispatchers.IO) {
+                com.antigravity.mobile.data.service.AIAssistCache.refresh(apiClient)
+            }
             val lastProbe = connectionManager.lastProbeTime.value ?: 0L
             val probeStale = System.currentTimeMillis() - lastProbe > 15_000L
             val needsLanCheck = connectionManager.isWifi &&

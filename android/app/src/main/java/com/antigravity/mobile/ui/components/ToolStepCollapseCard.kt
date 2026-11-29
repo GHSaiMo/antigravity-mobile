@@ -42,14 +42,20 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,11 +72,14 @@ import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.ThinkingBlockItem
 import com.antigravity.mobile.data.model.ToolCallItem
 import com.antigravity.mobile.data.model.ToolDetailItem
+import com.antigravity.mobile.data.service.AIAssistCache
+import com.antigravity.mobile.data.service.AIAssistTranslateItem
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.ToolLocalization
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import kotlin.math.floor
 
@@ -546,6 +555,41 @@ fun DesktopToolTimelineList(
 
     val hasTools = !toolDetails.isNullOrEmpty() || toolCalls.isNotEmpty() || toolNames.isNotEmpty()
     val colors = AntigravityTheme.colors
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
+    val stepDetailActive = AIAssistCache.isStepDetailTranslateActive(aiAssistStatus)
+    val translatedToolTitles = remember { mutableStateMapOf<String, String>() }
+
+    val toolTitlesSignature = remember(toolDetails) {
+        toolDetails.orEmpty().mapNotNull { item ->
+            val norm = DesktopToolFormatter.normalize(item)
+            if (!norm.fileName.isNullOrBlank() || norm.title.isBlank()) null else norm.title.trim()
+        }.joinToString("\u001F")
+    }
+
+    LaunchedEffect(stepDetailActive, toolTitlesSignature) {
+        if (!stepDetailActive || toolDetails.isNullOrEmpty()) return@LaunchedEffect
+        val unique = LinkedHashSet<String>()
+        for (item in toolDetails) {
+            val norm = DesktopToolFormatter.normalize(item)
+            if (!norm.fileName.isNullOrBlank()) continue
+            val clean = norm.title.trim()
+            if (clean.isEmpty() || !AIAssistCache.needsStepDetailTranslation(clean)) continue
+            if (translatedToolTitles[clean] != null || AIAssistCache.cachedStepDetailTranslation("tool_title", clean) != null) {
+                continue
+            }
+            unique.add(clean)
+        }
+        if (unique.isEmpty()) return@LaunchedEffect
+        delay(280L)
+        val ordered = unique.toList()
+        val batch = ordered.mapIndexed { idx, title ->
+            AIAssistTranslateItem(id = "tt_$idx", kind = "tool_title", text = title)
+        }
+        val res = AIAssistCache.translateStepDetailsOnDemand(batch, force = false)
+        ordered.forEachIndexed { idx, orig ->
+            res["tt_$idx"]?.let { translatedToolTitles[orig] = it }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -561,10 +605,20 @@ fun DesktopToolTimelineList(
                     isRunning = entry.isRunning,
                     initiallyExpanded = !hasTools
                 )
-                is DesktopTimelineItem.Tool -> DesktopToolStepRow(
-                    detail = entry.detail,
-                    onFileClick = onFileClick
-                )
+                is DesktopTimelineItem.Tool -> {
+                    val translatedTitle = if (stepDetailActive) {
+                        val norm = DesktopToolFormatter.normalize(entry.detail)
+                        if (norm.fileName.isNullOrBlank() && norm.title.isNotBlank()) {
+                            val key = norm.title.trim()
+                            translatedToolTitles[key] ?: AIAssistCache.cachedStepDetailTranslation("tool_title", key)
+                        } else null
+                    } else null
+                    DesktopToolStepRow(
+                        detail = entry.detail,
+                        translatedHeaderTitle = translatedTitle,
+                        onFileClick = onFileClick
+                    )
+                }
                 is DesktopTimelineItem.FallbackTool -> {
                     Row(
                         modifier = Modifier
@@ -586,6 +640,67 @@ fun DesktopToolTimelineList(
     }
 }
 
+private fun stepDetailT4(zh: String, zhHant: String, en: String, ja: String): String = when (L10n.currentLang) {
+    L10n.AppLang.EN -> en
+    L10n.AppLang.JA -> ja
+    L10n.AppLang.ZH_HANT -> zhHant
+    L10n.AppLang.ZH -> zh
+}
+
+@Composable
+private fun StepDetailTranslatePill(
+    isTranslating: Boolean,
+    hasTranslation: Boolean,
+    showOriginal: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val showingTranslated = hasTranslation && !showOriginal
+    val tint = if (showingTranslated) colors.accentIndigo else colors.textSecondary
+    val bg = if (showingTranslated) colors.accentIndigo.copy(alpha = 0.12f) else colors.textSecondary.copy(alpha = 0.10f)
+
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(enabled = !isTranslating, onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 2.5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+    ) {
+        if (isTranslating) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(10.dp),
+                strokeWidth = 1.4.dp,
+                color = tint
+            )
+            Text(
+                text = stepDetailT4("翻译中", "翻譯中", "Translating", "翻訳中"),
+                color = tint,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Default.Translate,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(10.5.dp)
+            )
+            Text(
+                text = when {
+                    hasTranslation && showOriginal -> stepDetailT4("看译文", "看譯文", "Translated", "翻訳を見る")
+                    hasTranslation -> stepDetailT4("原文", "原文", "Original", "原文")
+                    else -> stepDetailT4("翻译", "翻譯", "Translate", "翻訳")
+                },
+                color = tint,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
 @Composable
 private fun DesktopThinkingStepRow(
     text: String,
@@ -596,7 +711,96 @@ private fun DesktopThinkingStepRow(
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     val currentLang = L10n.currentLang
+    val scope = rememberCoroutineScope()
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
+    val stepDetailActive = AIAssistCache.isStepDetailTranslateActive(aiAssistStatus)
+
     var isExpanded by remember { mutableStateOf(initiallyExpanded) }
+    var showOriginal by remember { mutableStateOf(false) }
+    var activeTranslateOps by remember { mutableIntStateOf(0) }
+    val translatedByParagraph = remember { mutableStateMapOf<String, String>() }
+    val inFlightSealed = remember { mutableSetOf<String>() }
+
+    val paragraphs = remember(text) {
+        text.split("\n\n").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+    val sealedParagraphs = remember(paragraphs, isRunning) {
+        if (isRunning && paragraphs.size > 1) paragraphs.dropLast(1) else emptyList()
+    }
+    val sealedSignature = remember(sealedParagraphs) {
+        sealedParagraphs.joinToString("\u001F")
+    }
+
+    // Split Task 1: translate sealed streaming paragraphs independently so tail deltas never cancel them.
+    LaunchedEffect(isExpanded, stepDetailActive, sealedSignature) {
+        if (!isExpanded || !stepDetailActive || !isRunning || sealedParagraphs.isEmpty()) return@LaunchedEffect
+        val uncached = sealedParagraphs.filter { p ->
+            AIAssistCache.needsStepDetailTranslation(p) &&
+                translatedByParagraph[p] == null &&
+                !inFlightSealed.contains(p) &&
+                AIAssistCache.cachedStepDetailTranslation("thought", p) == null
+        }
+        if (uncached.isEmpty()) return@LaunchedEffect
+        uncached.forEach { inFlightSealed.add(it) }
+        activeTranslateOps++
+        try {
+            val batch = uncached.mapIndexed { idx, p -> AIAssistTranslateItem("sp_$idx", "thought", p) }
+            val res = AIAssistCache.translateStepDetailsOnDemand(batch, force = false)
+            uncached.forEachIndexed { idx, p ->
+                res["sp_$idx"]?.let { translatedByParagraph[p] = it }
+            }
+        } finally {
+            uncached.forEach { inFlightSealed.remove(it) }
+            activeTranslateOps = (activeTranslateOps - 1).coerceAtLeast(0)
+        }
+    }
+
+    // Split Task 2: debounce tail while streaming (1.8s), or translate immediately once finished/static.
+    LaunchedEffect(isExpanded, stepDetailActive, isRunning, text) {
+        if (!isExpanded || !stepDetailActive || paragraphs.isEmpty()) return@LaunchedEffect
+        if (isRunning) {
+            delay(1800L)
+        }
+        val uncached = paragraphs.filter { p ->
+            AIAssistCache.needsStepDetailTranslation(p) &&
+                translatedByParagraph[p] == null &&
+                !inFlightSealed.contains(p) &&
+                AIAssistCache.cachedStepDetailTranslation("thought", p) == null
+        }
+        if (uncached.isEmpty()) return@LaunchedEffect
+        activeTranslateOps++
+        try {
+            val batch = uncached.mapIndexed { idx, p -> AIAssistTranslateItem("p_$idx", "thought", p) }
+            val res = AIAssistCache.translateStepDetailsOnDemand(batch, force = false)
+            uncached.forEachIndexed { idx, p ->
+                res["p_$idx"]?.let { translatedByParagraph[p] = it }
+            }
+        } finally {
+            activeTranslateOps = (activeTranslateOps - 1).coerceAtLeast(0)
+        }
+    }
+
+    // Zero UI chrome when stepDetailTranslateEnabled is OFF
+    val canOfferTranslation = stepDetailActive && AIAssistCache.needsStepDetailTranslation(text)
+    val hasAnyTranslation = stepDetailActive && paragraphs.any { p ->
+        translatedByParagraph[p] != null || AIAssistCache.cachedStepDetailTranslation("thought", p) != null
+    }
+    val displayedText = if (!stepDetailActive || showOriginal || paragraphs.isEmpty()) {
+        text
+    } else {
+        var anyTr = false
+        val mapped = paragraphs.map { p ->
+            val tr = translatedByParagraph[p] ?: AIAssistCache.cachedStepDetailTranslation("thought", p)
+            if (tr != null) {
+                anyTr = true
+                tr
+            } else {
+                p
+            }
+        }
+        if (anyTr) mapped.joinToString("\n\n") else text
+    }
+
     val chevronAngle by animateFloatAsState(
         targetValue = if (isExpanded) 90f else 0f,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
@@ -625,32 +829,72 @@ private fun DesktopThinkingStepRow(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(6.dp))
-                .clickable {
-                    haptic.light()
-                    isExpanded = !isExpanded
-                }
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = title,
-                color = colors.textSecondary.copy(alpha = textAlpha),
-                fontSize = 12.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = if (isExpanded) "Collapse" else "Expand",
-                tint = colors.textSecondary.copy(alpha = 0.65f),
+            Row(
                 modifier = Modifier
-                    .size(13.dp)
-                    .rotate(chevronAngle)
-            )
+                    .weight(1f)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                        haptic.light()
+                        isExpanded = !isExpanded
+                    }
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = colors.textSecondary.copy(alpha = textAlpha),
+                    fontSize = 12.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = if (isExpanded) "Collapse" else "Expand",
+                    tint = colors.textSecondary.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .size(13.dp)
+                        .rotate(chevronAngle)
+                )
+            }
+
+            if (isExpanded && canOfferTranslation) {
+                StepDetailTranslatePill(
+                    isTranslating = activeTranslateOps > 0,
+                    hasTranslation = hasAnyTranslation,
+                    showOriginal = showOriginal,
+                    onClick = {
+                        haptic.light()
+                        if (hasAnyTranslation) {
+                            showOriginal = !showOriginal
+                        } else if (activeTranslateOps == 0) {
+                            scope.launch {
+                                val uncached = paragraphs.filter { p ->
+                                    AIAssistCache.needsStepDetailTranslation(p) &&
+                                        translatedByParagraph[p] == null &&
+                                        AIAssistCache.cachedStepDetailTranslation("thought", p) == null
+                                }
+                                if (uncached.isEmpty()) return@launch
+                                activeTranslateOps++
+                                try {
+                                    val batch = uncached.mapIndexed { idx, p -> AIAssistTranslateItem("m_$idx", "thought", p) }
+                                    val res = AIAssistCache.translateStepDetailsOnDemand(batch, force = true)
+                                    if (res.isNotEmpty()) showOriginal = false
+                                    uncached.forEachIndexed { idx, p ->
+                                        res["m_$idx"]?.let { translatedByParagraph[p] = it }
+                                    }
+                                } finally {
+                                    activeTranslateOps = (activeTranslateOps - 1).coerceAtLeast(0)
+                                }
+                            }
+                        }
+                    }
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -673,11 +917,14 @@ private fun DesktopThinkingStepRow(
                     modifier = Modifier
                         .width(1.5.dp)
                         .fillMaxHeight()
-                        .background(colors.textSecondary.copy(alpha = 0.24f))
+                        .background(
+                            if (hasAnyTranslation && !showOriginal) colors.accentIndigo.copy(alpha = 0.45f)
+                            else colors.textSecondary.copy(alpha = 0.24f)
+                        )
                 )
                 SelectionContainer(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = text,
+                        text = displayedText,
                         color = colors.textSecondary,
                         fontSize = 12.sp,
                         lineHeight = 17.sp
@@ -691,11 +938,15 @@ private fun DesktopThinkingStepRow(
 @Composable
 private fun DesktopToolStepRow(
     detail: ToolDetailItem,
+    translatedHeaderTitle: String? = null,
     onFileClick: ((uri: String, title: String) -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     val currentLang = L10n.currentLang
+    val scope = rememberCoroutineScope()
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
+    val stepDetailActive = AIAssistCache.isStepDetailTranslateActive(aiAssistStatus)
     val norm = remember(detail) { DesktopToolFormatter.normalize(detail) }
 
     val isRunning = detail.status.equals("running", ignoreCase = true)
@@ -704,11 +955,38 @@ private fun DesktopToolStepRow(
     val hasTerminalCard = !norm.command.isNullOrBlank() ||
         !detail.output.isNullOrBlank() ||
         (detail.numLinesAbove ?: 0) > 0
-    val hasMarkdown = !detail.markdown.isNullOrBlank()
+    val trimmedMd = detail.markdown?.trim().orEmpty()
+    val hasMarkdown = trimmedMd.isNotEmpty()
     val hasErrorBody = !detail.errorText.isNullOrBlank()
     val isExpandable = hasTerminalCard || hasMarkdown || hasErrorBody
 
     var isExpanded by remember(detail.stepIndex, detail.name) { mutableStateOf(false) }
+    var showOriginalBody by remember(detail.stepIndex, detail.name) { mutableStateOf(false) }
+    var isTranslatingBody by remember(detail.stepIndex, detail.name) { mutableStateOf(false) }
+    val translatedBodyByParagraph = remember(detail.stepIndex, detail.name) { mutableStateMapOf<String, String>() }
+    val mdParagraphs = remember(trimmedMd) {
+        if (trimmedMd.isEmpty()) emptyList() else trimmedMd.split("\n\n").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    LaunchedEffect(isExpanded, stepDetailActive, trimmedMd) {
+        if (!isExpanded || !stepDetailActive || mdParagraphs.isEmpty()) return@LaunchedEffect
+        val uncached = mdParagraphs.filter { p ->
+            AIAssistCache.needsStepDetailTranslation(p) &&
+                translatedBodyByParagraph[p] == null &&
+                AIAssistCache.cachedStepDetailTranslation("tool_body", p) == null
+        }
+        if (uncached.isEmpty()) return@LaunchedEffect
+        isTranslatingBody = true
+        try {
+            val batch = uncached.mapIndexed { idx, p -> AIAssistTranslateItem("md_$idx", "tool_body", p) }
+            val res = AIAssistCache.translateStepDetailsOnDemand(batch, force = false)
+            uncached.forEachIndexed { idx, p ->
+                res["md_$idx"]?.let { translatedBodyByParagraph[p] = it }
+            }
+        } finally {
+            isTranslatingBody = false
+        }
+    }
     val chevronAngle by animateFloatAsState(
         targetValue = if (isExpanded) 90f else 0f,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
@@ -810,7 +1088,7 @@ private fun DesktopToolStepRow(
                 }
             } else if (norm.title.isNotEmpty()) {
                 Text(
-                    text = norm.title,
+                    text = translatedHeaderTitle ?: norm.title,
                     color = colors.textSecondary.copy(alpha = textAlpha),
                     fontSize = 12.5.sp,
                     maxLines = 1,
@@ -899,17 +1177,81 @@ private fun DesktopToolStepRow(
                             exitCode = detail.exitCode
                         )
                     }
-                    detail.markdown?.trim()?.takeIf { it.isNotEmpty() }?.let { md ->
-                        SelectionContainer {
-                            Text(
-                                text = md,
-                                color = colors.textSecondary,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 8.dp, top = 2.dp, bottom = 2.dp)
-                            )
+                    if (trimmedMd.isNotEmpty()) {
+                        val hasBodyTr = stepDetailActive && mdParagraphs.any { p ->
+                            translatedBodyByParagraph[p] != null || AIAssistCache.cachedStepDetailTranslation("tool_body", p) != null
+                        }
+                        val resolvedMd = if (!stepDetailActive || showOriginalBody || mdParagraphs.isEmpty()) {
+                            trimmedMd
+                        } else {
+                            var anyTr = false
+                            val mapped = mdParagraphs.map { p ->
+                                val tr = translatedBodyByParagraph[p] ?: AIAssistCache.cachedStepDetailTranslation("tool_body", p)
+                                if (tr != null) {
+                                    anyTr = true
+                                    tr
+                                } else {
+                                    p
+                                }
+                            }
+                            if (anyTr) mapped.joinToString("\n\n") else trimmedMd
+                        }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (stepDetailActive && AIAssistCache.needsStepDetailTranslation(trimmedMd)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    StepDetailTranslatePill(
+                                        isTranslating = isTranslatingBody,
+                                        hasTranslation = hasBodyTr,
+                                        showOriginal = showOriginalBody,
+                                        onClick = {
+                                            haptic.light()
+                                            if (hasBodyTr) {
+                                                showOriginalBody = !showOriginalBody
+                                            } else if (!isTranslatingBody) {
+                                                scope.launch {
+                                                    val uncached = mdParagraphs.filter { p ->
+                                                        AIAssistCache.needsStepDetailTranslation(p) &&
+                                                            translatedBodyByParagraph[p] == null &&
+                                                            AIAssistCache.cachedStepDetailTranslation("tool_body", p) == null
+                                                    }
+                                                    if (uncached.isEmpty()) return@launch
+                                                    isTranslatingBody = true
+                                                    try {
+                                                        val batch = uncached.mapIndexed { idx, p ->
+                                                            AIAssistTranslateItem("mdm_$idx", "tool_body", p)
+                                                        }
+                                                        val res = AIAssistCache.translateStepDetailsOnDemand(batch, force = true)
+                                                        if (res.isNotEmpty()) showOriginalBody = false
+                                                        uncached.forEachIndexed { idx, p ->
+                                                            res["mdm_$idx"]?.let { translatedBodyByParagraph[p] = it }
+                                                        }
+                                                    } finally {
+                                                        isTranslatingBody = false
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            SelectionContainer {
+                                Text(
+                                    text = resolvedMd,
+                                    color = colors.textSecondary,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 8.dp, top = 2.dp, bottom = 2.dp)
+                                )
+                            }
                         }
                     }
                     detail.errorText?.trim()?.takeIf { it.isNotEmpty() }?.let { err ->

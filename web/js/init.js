@@ -731,6 +731,7 @@ function initApp() {
       titleTranslateLangName: "",
       stepPlanTranslateEnabled: false,
       focusTranslateEnabled: false,
+      stepDetailTranslateEnabled: false,
       nextPromptEnabled: false,
       postCompactRehydrateEnabled: false,
     },
@@ -739,6 +740,456 @@ function initApp() {
     available: true,
     rehydrateHookInstalled: false,
   };
+
+  // --- On-demand Step & Thinking Translation (bounded LRU cache + split sealed/tail scheduler) ---
+  const STEP_DETAIL_CACHE_MAX = 400;
+  const STEP_DETAIL_CHUNK_MAX_ITEMS = 12;
+  const STEP_DETAIL_CHUNK_MAX_CHARS = 6500;
+  const stepDetailCache = new Map();
+  const stepDetailShowOriginal = new Map(); // blockKey -> bool
+  const stepDetailInFlightSealed = new Set(); // cacheKey
+  const stepDetailTailTimers = new Map(); // blockKey -> timerId
+  const stepDetailActiveOps = new Map(); // blockKey -> count
+  let stepDetailTitleDebounceTimer = 0;
+
+  function stepDetailHashKey(kind, lang, rawText) {
+    const s = String(rawText || "").trim();
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b1;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 ^= (ch + (i & 255));
+      h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+    }
+    return `${kind}|${String(lang || "").toLowerCase()}|${s.length.toString(36)}|${h1.toString(16)}_${h2.toString(16)}`;
+  }
+
+  function stepDetailCacheGet(kind, lang, rawText) {
+    const key = stepDetailHashKey(kind, lang, rawText);
+    if (!stepDetailCache.has(key)) return null;
+    const val = stepDetailCache.get(key);
+    stepDetailCache.delete(key);
+    stepDetailCache.set(key, val);
+    return val;
+  }
+
+  function stepDetailCacheSet(key, val) {
+    if (stepDetailCache.has(key)) stepDetailCache.delete(key);
+    stepDetailCache.set(key, val);
+    if (stepDetailCache.size > STEP_DETAIL_CACHE_MAX) {
+      let drop = 80;
+      for (const k of stepDetailCache.keys()) {
+        stepDetailCache.delete(k);
+        if (--drop <= 0) break;
+      }
+    }
+  }
+
+  function looksLikeBareCodeTokenWeb(t) {
+    if (/\s/.test(t)) return false;
+    const lower = t.toLowerCase();
+    if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("file://")) return true;
+    if (t.startsWith("/") || t.includes("/Users/") || t.includes("/home/") || t.includes("C:\\")) return true;
+    if (/[_./\\:+\-=()[\]{}<>@#$%^&*~]/.test(t)) return true;
+    let hasLower = false;
+    let hasInternalUpper = false;
+    for (let i = 0; i < t.length; i++) {
+      const c = t.charCodeAt(i);
+      if (c >= 97 && c <= 122) hasLower = true;
+      else if (i > 0 && c >= 65 && c <= 90) hasInternalUpper = true;
+    }
+    return hasLower && hasInternalUpper;
+  }
+
+  function needsStepDetailTranslationWeb(raw) {
+    const dev = resolveWebTitleTargetLanguage();
+    if (dev.isEnglish) return false;
+    const t = String(raw || "").trim();
+    if (!t) return false;
+    if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) return false;
+    if (looksLikeBareCodeTokenWeb(t)) return false;
+
+    let han = 0, kana = 0, hangul = 0, latin = 0, otherForeign = 0;
+    for (let i = 0; i < t.length; i++) {
+      const v = t.charCodeAt(i);
+      if ((v >= 0x4E00 && v <= 0x9FFF) || (v >= 0x3400 && v <= 0x4DBF)) han++;
+      else if ((v >= 0x3040 && v <= 0x30FF) || (v >= 0x31F0 && v <= 0x31FF)) kana++;
+      else if ((v >= 0xAC00 && v <= 0xD7AF) || (v >= 0x1100 && v <= 0x11FF)) hangul++;
+      else if ((v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A)) latin++;
+      else if ((v >= 0x0400 && v <= 0x04FF) || (v >= 0x0600 && v <= 0x06FF) || (v >= 0x0E00 && v <= 0x0E7F) || (v >= 0x0590 && v <= 0x05FF)) otherForeign++;
+    }
+    if (dev.kind === "zh-Hans" || dev.kind === "zh-Hant") {
+      if (kana >= 2 || hangul >= 2 || otherForeign >= 3) return true;
+      if (han > 0 && han * 3 >= (han + latin)) return false;
+      return latin >= 4;
+    }
+    if (dev.kind === "ja") {
+      if (hangul >= 2 || otherForeign >= 3) return true;
+      if (kana >= 2 && (kana + han) * 3 >= (kana + han + latin)) return false;
+      return latin >= 4 || han >= 2;
+    }
+    return latin >= 4 || han >= 2 || kana >= 2 || hangul >= 2 || otherForeign >= 3;
+  }
+
+  function isStepDetailTranslateActiveWeb() {
+    const dev = resolveWebTitleTargetLanguage();
+    return !dev.isEnglish && Boolean(aiAssistState.available) && Boolean(aiAssistState.prefs.stepDetailTranslateEnabled);
+  }
+
+  function splitParagraphsWeb(raw) {
+    return String(raw || "").split(/\n\n+/).map((s) => s.trim()).filter(Boolean);
+  }
+
+  function stepDetailP4(zhHans, zhHant, en, ja) {
+    return window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : en)));
+  }
+
+  function buildStepTrPillInnerHtml(isLoading, hasTr, showOrig) {
+    if (isLoading) {
+      return `<span class="step-tr-spin" aria-hidden="true"></span><span>${stepDetailP4("翻译中", "翻譯中", "Translating", "翻訳中")}</span>`;
+    }
+    const label = hasTr
+      ? (showOrig ? stepDetailP4("看译文", "看譯文", "Translated", "翻訳を見る") : stepDetailP4("原文", "原文", "Original", "原文"))
+      : stepDetailP4("翻译", "翻譯", "Translate", "翻訳");
+    return `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg><span>${label}</span>`;
+  }
+
+  function renderTranslatedParagraphsWeb(kind, rawText, blockKey) {
+    const raw = String(rawText || "");
+    if (!isStepDetailTranslateActiveWeb()) {
+      return { text: raw, hasTr: false, showingTr: false };
+    }
+    const lang = resolveWebTitleTargetLanguage().bcp47;
+    const parts = splitParagraphsWeb(raw);
+    if (parts.length === 0) return { text: raw, hasTr: false, showingTr: false };
+    const showOrig = Boolean(stepDetailShowOriginal.get(blockKey));
+    let anyTr = false;
+    const mapped = parts.map((p) => {
+      const tr = stepDetailCacheGet(kind, lang, p);
+      if (tr) {
+        anyTr = true;
+        return tr;
+      }
+      return p;
+    });
+    if (!anyTr) return { text: raw, hasTr: false, showingTr: false };
+    if (showOrig) return { text: raw, hasTr: true, showingTr: false };
+    return { text: mapped.join("\n\n"), hasTr: true, showingTr: true };
+  }
+
+  async function translateStepDetailsOnDemandWeb(items, force = false) {
+    if (!isStepDetailTranslateActiveWeb() || !Array.isArray(items) || items.length === 0) return {};
+    const lang = resolveWebTitleTargetLanguage().bcp47;
+    const resolved = {};
+    const uncached = [];
+    for (const entry of items) {
+      const clean = String(entry?.text || "").trim();
+      if (!needsStepDetailTranslationWeb(clean)) continue;
+      const cKey = stepDetailHashKey(entry.kind, lang, clean);
+      const hit = stepDetailCache.get(cKey);
+      if (hit) {
+        resolved[entry.id] = hit;
+      } else {
+        uncached.push({ id: entry.id, kind: entry.kind, text: clean, cacheKey: cKey });
+      }
+    }
+    if (uncached.length === 0) return resolved;
+
+    const chunks = [];
+    let cur = [];
+    let curChars = 0;
+    for (const u of uncached) {
+      if (cur.length > 0 && (cur.length >= STEP_DETAIL_CHUNK_MAX_ITEMS || curChars + u.text.length > STEP_DETAIL_CHUNK_MAX_CHARS)) {
+        chunks.push(cur);
+        cur = [];
+        curChars = 0;
+      }
+      cur.push(u);
+      curChars += u.text.length;
+    }
+    if (cur.length > 0) chunks.push(cur);
+
+    for (const chunk of chunks) {
+      if (!isStepDetailTranslateActiveWeb()) break;
+      const keyById = new Map();
+      const reqItems = chunk.map((u) => {
+        keyById.set(u.id, u.cacheKey);
+        return { id: u.id, kind: u.kind, text: u.text };
+      });
+      try {
+        const resp = await fetch("/gateway/ai-assist/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: reqItems, targetLang: lang, force: Boolean(force) }),
+        });
+        if (!resp || !resp.ok) continue;
+        const data = await resp.json();
+        const map = data?.translations || {};
+        for (const [id, tr] of Object.entries(map)) {
+          const cleanTr = String(tr || "").trim();
+          if (!cleanTr) continue;
+          resolved[id] = cleanTr;
+          const cKey = keyById.get(id);
+          if (cKey) stepDetailCacheSet(cKey, cleanTr);
+        }
+      } catch (_) {}
+    }
+    return resolved;
+  }
+
+  function isDetailsVisiblyExpandedWeb(detailsEl) {
+    if (!detailsEl || !detailsEl.open) return false;
+    let parent = detailsEl.parentElement?.closest("details");
+    while (parent) {
+      if (!parent.open) return false;
+      parent = parent.parentElement?.closest("details");
+    }
+    return true;
+  }
+
+  function updateStepDetailBlockVisualWeb(detailsEl) {
+    if (!detailsEl) return;
+    const active = isStepDetailTranslateActiveWeb();
+    const isThink = detailsEl.classList.contains("desktop-thinking-row");
+    const kind = isThink ? "thought" : "tool_body";
+    const blockKey = detailsEl.getAttribute("data-tr-key") || detailsEl.getAttribute("data-step-key") || "";
+    const bodyEl = isThink
+      ? detailsEl.querySelector(":scope > .desktop-thinking-body")
+      : detailsEl.querySelector(":scope > .desktop-step-detail-body .desktop-step-markdown");
+    if (!bodyEl) return;
+    const raw = bodyEl.dataset.rawText ?? bodyEl.textContent ?? "";
+    if (bodyEl.dataset.rawText === undefined) bodyEl.dataset.rawText = raw;
+
+    const pillHost = isThink
+      ? detailsEl.querySelector(":scope > summary.desktop-step-summary")
+      : detailsEl.querySelector(":scope > .desktop-step-detail-body");
+    let pill = detailsEl.querySelector(isThink ? ":scope > summary .step-tr-pill" : ":scope > .desktop-step-detail-body > .step-tr-bar .step-tr-pill");
+
+    if (!active || !needsStepDetailTranslationWeb(raw)) {
+      if (bodyEl.textContent !== raw) bodyEl.textContent = raw;
+      bodyEl.classList.remove("is-translated");
+      if (isThink) {
+        pill?.remove();
+      } else {
+        detailsEl.querySelector(":scope > .desktop-step-detail-body > .step-tr-bar")?.remove();
+      }
+      return;
+    }
+
+    const { text: renderedText, hasTr, showingTr } = renderTranslatedParagraphsWeb(kind, raw, blockKey);
+    if (bodyEl.textContent !== renderedText) bodyEl.textContent = renderedText;
+    bodyEl.classList.toggle("is-translated", showingTr);
+
+    const isLoading = (stepDetailActiveOps.get(blockKey) || 0) > 0;
+    const showOrig = Boolean(stepDetailShowOriginal.get(blockKey));
+    if (!pill && pillHost) {
+      pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = "step-tr-pill";
+      pill.setAttribute("data-action", "toggle-step-tr");
+      pill.setAttribute("data-tr-kind", kind);
+      pill.setAttribute("data-tr-key", blockKey);
+      if (isThink) {
+        pillHost.appendChild(pill);
+      } else {
+        const bar = document.createElement("div");
+        bar.className = "step-tr-bar";
+        bar.appendChild(pill);
+        bodyEl.parentElement?.insertBefore(bar, bodyEl);
+      }
+    }
+    if (pill) {
+      pill.classList.toggle("is-active", showingTr);
+      pill.innerHTML = buildStepTrPillInnerHtml(isLoading, hasTr, showOrig);
+    }
+  }
+
+  function scheduleThinkingRowTranslationWeb(detailsEl, forceManual = false) {
+    if (!detailsEl || !isStepDetailTranslateActiveWeb() || !isDetailsVisiblyExpandedWeb(detailsEl)) return;
+    const bodyEl = detailsEl.querySelector(":scope > .desktop-thinking-body");
+    if (!bodyEl) return;
+    const raw = bodyEl.dataset.rawText ?? bodyEl.textContent ?? "";
+    const parts = splitParagraphsWeb(raw);
+    if (parts.length === 0) return;
+
+    const lang = resolveWebTitleTargetLanguage().bcp47;
+    const blockKey = detailsEl.getAttribute("data-tr-key") || detailsEl.getAttribute("data-step-key") || "";
+    const isRunning = detailsEl.getAttribute("data-running") === "1";
+
+    const runBatch = async (paras, markSealed, force) => {
+      const toSend = [];
+      const sealedKeys = [];
+      paras.forEach((p, idx) => {
+        if (!needsStepDetailTranslationWeb(p)) return;
+        const cKey = stepDetailHashKey("thought", lang, p);
+        if (stepDetailCache.has(cKey)) return;
+        if (stepDetailInFlightSealed.has(cKey)) return;
+        if (markSealed) {
+          stepDetailInFlightSealed.add(cKey);
+          sealedKeys.push(cKey);
+        }
+        toSend.push({ id: `p_${idx}`, kind: "thought", text: p });
+      });
+      if (toSend.length === 0) return;
+      stepDetailActiveOps.set(blockKey, (stepDetailActiveOps.get(blockKey) || 0) + 1);
+      updateStepDetailBlockVisualWeb(detailsEl);
+      try {
+        const res = await translateStepDetailsOnDemandWeb(toSend, force);
+        if (force && Object.keys(res).length > 0) {
+          stepDetailShowOriginal.set(blockKey, false);
+        }
+      } finally {
+        sealedKeys.forEach((k) => stepDetailInFlightSealed.delete(k));
+        stepDetailActiveOps.set(blockKey, Math.max(0, (stepDetailActiveOps.get(blockKey) || 1) - 1));
+        const liveEl = document.querySelector(`.desktop-thinking-row[data-tr-key="${CSS.escape(blockKey)}"]`) || detailsEl;
+        updateStepDetailBlockVisualWeb(liveEl);
+      }
+    };
+
+    if (isRunning && !forceManual) {
+      // Sealed paragraphs run independently without ever being cancelled by tail deltas
+      if (parts.length > 1) {
+        runBatch(parts.slice(0, -1), true, false);
+      }
+      const prevTimer = stepDetailTailTimers.get(blockKey);
+      if (prevTimer) clearTimeout(prevTimer);
+      stepDetailTailTimers.set(blockKey, setTimeout(() => {
+        stepDetailTailTimers.delete(blockKey);
+        const liveEl = document.querySelector(`.desktop-thinking-row[data-tr-key="${CSS.escape(blockKey)}"]`);
+        if (!liveEl || !isDetailsVisiblyExpandedWeb(liveEl)) return;
+        const liveBody = liveEl.querySelector(":scope > .desktop-thinking-body");
+        const liveRaw = liveBody?.dataset.rawText ?? liveBody?.textContent ?? "";
+        runBatch(splitParagraphsWeb(liveRaw), false, false);
+      }, 1800));
+      return;
+    }
+
+    const prevTimer = stepDetailTailTimers.get(blockKey);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+      stepDetailTailTimers.delete(blockKey);
+    }
+    runBatch(parts, false, forceManual);
+  }
+
+  function scheduleToolMarkdownTranslationWeb(detailsEl, forceManual = false) {
+    if (!detailsEl || !isStepDetailTranslateActiveWeb() || !isDetailsVisiblyExpandedWeb(detailsEl)) return;
+    const bodyEl = detailsEl.querySelector(":scope > .desktop-step-detail-body .desktop-step-markdown");
+    if (!bodyEl) return;
+    const raw = bodyEl.dataset.rawText ?? bodyEl.textContent ?? "";
+    const parts = splitParagraphsWeb(raw);
+    if (parts.length === 0) return;
+
+    const lang = resolveWebTitleTargetLanguage().bcp47;
+    const blockKey = detailsEl.getAttribute("data-tr-key") || detailsEl.getAttribute("data-step-key") || "";
+    const toSend = [];
+    parts.forEach((p, idx) => {
+      if (!needsStepDetailTranslationWeb(p)) return;
+      const cKey = stepDetailHashKey("tool_body", lang, p);
+      if (stepDetailCache.has(cKey) || stepDetailInFlightSealed.has(cKey)) return;
+      stepDetailInFlightSealed.add(cKey);
+      toSend.push({ id: `md_${idx}`, kind: "tool_body", text: p, cKey });
+    });
+    if (toSend.length === 0) return;
+
+    stepDetailActiveOps.set(blockKey, (stepDetailActiveOps.get(blockKey) || 0) + 1);
+    updateStepDetailBlockVisualWeb(detailsEl);
+    translateStepDetailsOnDemandWeb(toSend.map(({ id, kind, text }) => ({ id, kind, text })), forceManual)
+      .then((res) => {
+        if (forceManual && Object.keys(res).length > 0) {
+          stepDetailShowOriginal.set(blockKey, false);
+        }
+      })
+      .finally(() => {
+        toSend.forEach((x) => stepDetailInFlightSealed.delete(x.cKey));
+        stepDetailActiveOps.set(blockKey, Math.max(0, (stepDetailActiveOps.get(blockKey) || 1) - 1));
+        const liveEl = document.querySelector(`.desktop-step-expandable[data-tr-key="${CSS.escape(blockKey)}"]`) || detailsEl;
+        updateStepDetailBlockVisualWeb(liveEl);
+      });
+  }
+
+  function scheduleOpenToolTitlesTranslationWeb(rootEl) {
+    if (!rootEl || !isStepDetailTranslateActiveWeb()) return;
+    clearTimeout(stepDetailTitleDebounceTimer);
+    stepDetailTitleDebounceTimer = setTimeout(async () => {
+      if (!isStepDetailTranslateActiveWeb()) return;
+      const lang = resolveWebTitleTargetLanguage().bcp47;
+      const nodes = [];
+      const seen = new Set();
+      rootEl.querySelectorAll(".tool-batch-accordion[open] .desktop-translatable-title, .focus-tool-row[open] .desktop-translatable-title").forEach((el) => {
+        const raw = (el.dataset.rawTitle ?? el.textContent ?? "").trim();
+        if (!raw) return;
+        if (el.dataset.rawTitle === undefined) el.dataset.rawTitle = raw;
+        const cached = stepDetailCacheGet("tool_title", lang, raw);
+        if (cached) {
+          if (el.textContent !== cached) el.textContent = cached;
+          return;
+        }
+        if (!needsStepDetailTranslationWeb(raw) || seen.has(raw)) return;
+        seen.add(raw);
+        nodes.push(raw);
+      });
+      if (nodes.length === 0) return;
+      const batch = nodes.map((txt, idx) => ({ id: `tt_${idx}`, kind: "tool_title", text: txt }));
+      const res = await translateStepDetailsOnDemandWeb(batch, false);
+      if (!isStepDetailTranslateActiveWeb() || Object.keys(res).length === 0) return;
+      rootEl.querySelectorAll(".desktop-translatable-title").forEach((el) => {
+        const raw = (el.dataset.rawTitle ?? "").trim();
+        if (!raw) return;
+        const tr = stepDetailCacheGet("tool_title", lang, raw);
+        if (tr && el.textContent !== tr) el.textContent = tr;
+      });
+    }, 280);
+  }
+
+  function hydrateOpenStepDetailsWeb(rootEl, forceVisualRefresh = false) {
+    if (!rootEl) return;
+    const active = isStepDetailTranslateActiveWeb();
+    const lang = resolveWebTitleTargetLanguage().bcp47;
+
+    if (!active) {
+      if (forceVisualRefresh) {
+        rootEl.querySelectorAll(".desktop-translatable-title").forEach((el) => {
+          if (el.dataset.rawTitle !== undefined && el.textContent !== el.dataset.rawTitle) {
+            el.textContent = el.dataset.rawTitle;
+          }
+        });
+        rootEl.querySelectorAll(".desktop-thinking-row, .desktop-step-expandable").forEach((d) => {
+          updateStepDetailBlockVisualWeb(d);
+        });
+      }
+      return;
+    }
+
+    // 1. Update visible titles + schedule uncached titles inside open accordions
+    let hasOpenGroup = false;
+    rootEl.querySelectorAll(".tool-batch-accordion[open], .focus-tool-row[open]").forEach((grp) => {
+      hasOpenGroup = true;
+      grp.querySelectorAll(".desktop-translatable-title").forEach((el) => {
+        const raw = (el.dataset.rawTitle ?? el.textContent ?? "").trim();
+        if (el.dataset.rawTitle === undefined) el.dataset.rawTitle = raw;
+        const cached = stepDetailCacheGet("tool_title", lang, raw);
+        if (cached && el.textContent !== cached) el.textContent = cached;
+      });
+    });
+    if (hasOpenGroup) scheduleOpenToolTitlesTranslationWeb(rootEl);
+
+    // 2. Hydrate & schedule open thinking rows and expandable tool markdown rows
+    rootEl.querySelectorAll(".desktop-thinking-row[open]").forEach((d) => {
+      if (!isDetailsVisiblyExpandedWeb(d)) return;
+      updateStepDetailBlockVisualWeb(d);
+      scheduleThinkingRowTranslationWeb(d, false);
+    });
+    rootEl.querySelectorAll(".desktop-step-expandable[open]").forEach((d) => {
+      if (!isDetailsVisiblyExpandedWeb(d)) return;
+      updateStepDetailBlockVisualWeb(d);
+      scheduleToolMarkdownTranslationWeb(d, false);
+    });
+  }
 
   function resolveWebTitleTargetLanguage() {
     const pref = window.I18n?.getPreference?.() || localStorage.getItem("antigravity_language") || "system";
@@ -792,9 +1243,10 @@ function initApp() {
       const titleOn = showSmartTranslation && Boolean(p.titleTranslateEnabled);
       const stepOn = showSmartTranslation && Boolean(p.stepPlanTranslateEnabled);
       const focusOn = showSmartTranslation && Boolean(p.focusTranslateEnabled);
+      const detailOn = showSmartTranslation && Boolean(p.stepDetailTranslateEnabled);
       const nextOn = Boolean(p.nextPromptEnabled);
       const rehydrateOn = Boolean(p.postCompactRehydrateEnabled);
-      const count = [titleOn, stepOn, focusOn, nextOn, rehydrateOn].filter(Boolean).length;
+      const count = [titleOn, stepOn, focusOn, detailOn, nextOn, rehydrateOn].filter(Boolean).length;
       let label = p4("已关闭", "已關閉", "Off", "オフ");
       if (count >= 2) {
         label = p4(`已开启 ${count} 项`, `已開啟 ${count} 項`, `${count} Enabled`, `${count} 件有効`);
@@ -804,6 +1256,8 @@ function initApp() {
         label = p4("步骤翻译", "步驟翻譯", "Step Translation", "ステップ翻訳");
       } else if (focusOn) {
         label = p4("状态翻译", "狀態翻譯", "Status Translation", "ステータス翻訳");
+      } else if (detailOn) {
+        label = p4("展开翻译", "展開翻譯", "On-Expand Translate", "展開時翻訳");
       } else if (nextOn) {
         label = p4("提示词建议", "提示詞建議", "Prompt Suggestions", "プロンプト提案");
       } else if (rehydrateOn) {
@@ -824,6 +1278,8 @@ function initApp() {
       const stepDesc = document.getElementById("settings-ai-step-plan-desc");
       const focusLbl = document.getElementById("settings-ai-focus-label");
       const focusDesc = document.getElementById("settings-ai-focus-desc");
+      const detailLbl = document.getElementById("settings-ai-step-detail-label");
+      const detailDesc = document.getElementById("settings-ai-step-detail-desc");
       const footer = document.getElementById("settings-ai-translation-footer");
 
       if (dev.kind === "zh-Hant") {
@@ -834,6 +1290,8 @@ function initApp() {
         if (stepDesc) stepDesc.textContent = "將英文待辦步驟翻譯為繁體中文（含動態島）";
         if (focusLbl) focusLbl.textContent = "即時狀態列翻譯";
         if (focusDesc) focusDesc.textContent = "將執行中的英文狀態摘要翻譯為繁體中文（含動態島）";
+        if (detailLbl) detailLbl.textContent = "展開步驟與思考時按需翻譯";
+        if (detailDesc) detailDesc.textContent = "僅在您手動展開執行步驟或思考過程時才觸發翻譯，避免背景 Token 爆炸";
         if (footer) footer.textContent = "標題翻譯僅覆蓋開啟後的新對話，不更動既有對話；步驟與狀態僅在用戶端與動態島顯示譯文，不修改電腦端原始紀錄。";
       } else if (dev.kind === "zh-Hans") {
         if (hdr) hdr.textContent = "智能翻译";
@@ -843,6 +1301,8 @@ function initApp() {
         if (stepDesc) stepDesc.textContent = "将英文待办步骤翻译为简体中文（含灵动岛）";
         if (focusLbl) focusLbl.textContent = "实时状态行翻译";
         if (focusDesc) focusDesc.textContent = "将执行中的英文状态摘要翻译为简体中文（含灵动岛）";
+        if (detailLbl) detailLbl.textContent = "展开步骤与思考时按需翻译";
+        if (detailDesc) detailDesc.textContent = "仅在您手动展开执行步骤或思考过程时才触发翻译，避免后台 Token 爆炸";
         if (footer) footer.textContent = "标题翻译仅覆盖开启后的新会话，不改动已有会话；步骤与状态仅在客户端与灵动岛展示译文，不修改桌面端原始记录。";
       } else if (dev.kind === "ja") {
         if (hdr) hdr.textContent = "スマート翻訳";
@@ -852,6 +1312,8 @@ function initApp() {
         if (stepDesc) stepDesc.textContent = "英語のタスクリストを日本語に翻訳（Dynamic Island 含む）";
         if (focusLbl) focusLbl.textContent = "リアルタイム状況を自動翻訳";
         if (focusDesc) focusDesc.textContent = "実行中の英語ステータスを日本語に翻訳（Dynamic Island 含む）";
+        if (detailLbl) detailLbl.textContent = "展開した思考・ステップをオンデマンド翻訳";
+        if (detailDesc) detailDesc.textContent = "ステップや思考プロセスを手動で展開した時のみ翻訳を実行し、トークン浪費を防止";
         if (footer) footer.textContent = "タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。ステップ・状況は表示のみ翻訳され、元の記録は保持されます。";
       } else {
         const targetName = dev.englishName;
@@ -862,6 +1324,8 @@ function initApp() {
         if (stepDesc) stepDesc.textContent = `Translate English checklist steps into ${targetName} (incl. Live Activity)`;
         if (focusLbl) focusLbl.textContent = "Translate Live Status Line";
         if (focusDesc) focusDesc.textContent = `Translate live working status into ${targetName} (incl. Live Activity)`;
+        if (detailLbl) detailLbl.textContent = "Translate Expanded Thoughts & Steps";
+        if (detailDesc) detailDesc.textContent = "Only translates when you actively expand a step or thought block to prevent token waste";
         if (footer) footer.textContent = "Title translation overwrites new conversations going forward without modifying existing ones. Step and status translations are display-only.";
       }
     }
@@ -880,6 +1344,11 @@ function initApp() {
     if (chkFocus) {
       chkFocus.checked = Boolean(p.focusTranslateEnabled);
       chkFocus.disabled = !aiAssistState.available;
+    }
+    const chkStepDetail = document.getElementById("settings-ai-step-detail-translate");
+    if (chkStepDetail) {
+      chkStepDetail.checked = Boolean(p.stepDetailTranslateEnabled);
+      chkStepDetail.disabled = !aiAssistState.available;
     }
     const chkNext = document.getElementById("settings-ai-next-prompt");
     if (chkNext) {
@@ -939,6 +1408,28 @@ function initApp() {
     getTargetLangTag() {
       return resolveWebTitleTargetLanguage().bcp47;
     },
+    isStepDetailTranslateActive() {
+      return isStepDetailTranslateActiveWeb();
+    },
+    needsStepDetailTranslation(raw) {
+      return needsStepDetailTranslationWeb(raw);
+    },
+    getCachedStepDetail(kind, rawText) {
+      if (!isStepDetailTranslateActiveWeb()) return null;
+      return stepDetailCacheGet(kind, resolveWebTitleTargetLanguage().bcp47, rawText);
+    },
+    renderTranslatedParagraphs(kind, rawText, blockKey) {
+      return renderTranslatedParagraphsWeb(kind, rawText, blockKey);
+    },
+    buildPillHtml(blockKey, kind, hasTr) {
+      const isLoading = (stepDetailActiveOps.get(blockKey) || 0) > 0;
+      const showOrig = Boolean(stepDetailShowOriginal.get(blockKey));
+      const activeCls = hasTr && !showOrig ? " is-active" : "";
+      return `<button type="button" class="step-tr-pill${activeCls}" data-action="toggle-step-tr" data-tr-kind="${kind}" data-tr-key="${blockKey}">${buildStepTrPillInnerHtml(isLoading, hasTr, showOrig)}</button>`;
+    },
+    hydrateOpenStepDetails(rootEl, forceVisualRefresh = false) {
+      hydrateOpenStepDetailsWeb(rootEl, forceVisualRefresh);
+    },
     async refresh() {
       try {
         const resp = await fetch("/gateway/ai-assist/prefs");
@@ -954,11 +1445,13 @@ function initApp() {
         }
       } catch (_) {}
       syncAIAssistUI();
+      hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
     },
     async patch(patchObj) {
       const prev = { ...aiAssistState.prefs };
       aiAssistState.prefs = { ...aiAssistState.prefs, ...patchObj };
       syncAIAssistUI();
+      hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
       try {
         const resp = await fetch("/gateway/ai-assist/prefs", {
           method: "POST",
@@ -968,6 +1461,7 @@ function initApp() {
         if (!resp || !resp.ok) {
           aiAssistState.prefs = prev;
           syncAIAssistUI(typeof t === "function" ? t("同步失败，请稍后重试") : "同步失败，请稍后重试");
+          hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
           return;
         }
         const data = await resp.json();
@@ -979,12 +1473,67 @@ function initApp() {
           aiAssistState.rehydrateHookInstalled = Boolean(data.rehydrateHookInstalled);
         }
         syncAIAssistUI();
+        hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
       } catch (_) {
         aiAssistState.prefs = prev;
         syncAIAssistUI(typeof t === "function" ? t("同步失败，请检查网关连接") : "同步失败，请检查网关连接");
+        hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
       }
     },
   };
+
+  // Delegated capture-phase toggle & pill click listeners on #messages-stream for lazy on-expand translation
+  const streamElForStepTr = document.getElementById("messages-stream");
+  if (streamElForStepTr && streamElForStepTr.dataset.stepTrBound !== "1") {
+    streamElForStepTr.dataset.stepTrBound = "1";
+    streamElForStepTr.addEventListener("toggle", (e) => {
+      const el = e.target;
+      if (!(el instanceof HTMLDetailsElement)) return;
+      if (!isStepDetailTranslateActiveWeb()) return;
+      if (!el.open) {
+        const key = el.getAttribute("data-tr-key") || el.getAttribute("data-step-key") || "";
+        const tid = stepDetailTailTimers.get(key);
+        if (tid) {
+          clearTimeout(tid);
+          stepDetailTailTimers.delete(key);
+        }
+        return;
+      }
+      if (el.classList.contains("tool-batch-accordion") || el.classList.contains("focus-tool-row")) {
+        hydrateOpenStepDetailsWeb(el, false);
+      } else if (el.classList.contains("desktop-thinking-row")) {
+        updateStepDetailBlockVisualWeb(el);
+        scheduleThinkingRowTranslationWeb(el, false);
+      } else if (el.classList.contains("desktop-step-expandable")) {
+        updateStepDetailBlockVisualWeb(el);
+        scheduleToolMarkdownTranslationWeb(el, false);
+      }
+    }, true);
+
+    streamElForStepTr.addEventListener("click", (e) => {
+      const pill = e.target?.closest?.(".step-tr-pill");
+      if (!pill) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const detailsEl = pill.closest("details.desktop-thinking-row, details.desktop-step-expandable");
+      if (!detailsEl || !isStepDetailTranslateActiveWeb()) return;
+      const isThink = detailsEl.classList.contains("desktop-thinking-row");
+      const kind = isThink ? "thought" : "tool_body";
+      const blockKey = detailsEl.getAttribute("data-tr-key") || detailsEl.getAttribute("data-step-key") || "";
+      const bodyEl = isThink
+        ? detailsEl.querySelector(":scope > .desktop-thinking-body")
+        : detailsEl.querySelector(":scope > .desktop-step-detail-body .desktop-step-markdown");
+      const raw = bodyEl?.dataset.rawText ?? bodyEl?.textContent ?? "";
+      const { hasTr } = renderTranslatedParagraphsWeb(kind, raw, blockKey);
+      if (hasTr) {
+        stepDetailShowOriginal.set(blockKey, !Boolean(stepDetailShowOriginal.get(blockKey)));
+        updateStepDetailBlockVisualWeb(detailsEl);
+      } else if ((stepDetailActiveOps.get(blockKey) || 0) === 0) {
+        if (isThink) scheduleThinkingRowTranslationWeb(detailsEl, true);
+        else scheduleToolMarkdownTranslationWeb(detailsEl, true);
+      }
+    });
+  }
 
   document.getElementById("settings-ai-title-translate")?.addEventListener("change", (e) => {
     const enabled = Boolean(e.target.checked);
@@ -1016,13 +1565,31 @@ function initApp() {
     }
     window.AIAssist.patch(patch);
   });
+  document.getElementById("settings-ai-step-detail-translate")?.addEventListener("change", (e) => {
+    const enabled = Boolean(e.target.checked);
+    const dev = resolveWebTitleTargetLanguage();
+    const patch = { stepDetailTranslateEnabled: enabled };
+    if (enabled && !dev.isEnglish) {
+      patch.titleTranslateLang = dev.bcp47;
+      patch.titleTranslateLangName = dev.englishName;
+    }
+    window.AIAssist.patch(patch);
+  });
   document.getElementById("settings-ai-next-prompt")?.addEventListener("change", (e) => {
     window.AIAssist.patch({ nextPromptEnabled: Boolean(e.target.checked) });
   });
   document.getElementById("settings-ai-rehydrate")?.addEventListener("change", (e) => {
     window.AIAssist.patch({ postCompactRehydrateEnabled: Boolean(e.target.checked) });
   });
-  window.addEventListener("mgy:languagechange", () => syncAIAssistUI());
+  window.addEventListener("mgy:languagechange", () => {
+    syncAIAssistUI();
+    hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      window.AIAssist.refresh();
+    }
+  });
   syncAIAssistUI();
   window.AIAssist.refresh();
 

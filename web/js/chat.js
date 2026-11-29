@@ -2467,18 +2467,27 @@ function buildDesktopTimelineHtml(item) {
   const copySvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
 
   const rows = steps.map((s, idx) => {
+    const itemIdPrefix = item?.id || "b";
     if (s.kind === "thinking") {
       const title = formatThinkingTitleWeb(s.duration, s.isRunning);
       const stepKey = `think-${s.stepIndex ?? idx}`;
+      const trKey = `${itemIdPrefix}:${stepKey}`;
       const openAttr = !hasTools ? " open" : "";
       const shimmerCls = s.isRunning ? " is-running" : "";
+      const rawThink = s.text || "";
+      const trActive = Boolean(window.AIAssist?.isStepDetailTranslateActive?.()) && Boolean(window.AIAssist?.needsStepDetailTranslation?.(rawThink));
+      const trRes = trActive
+        ? window.AIAssist.renderTranslatedParagraphs("thought", rawThink, trKey)
+        : { text: rawThink, hasTr: false, showingTr: false };
+      const pillHtml = trActive ? window.AIAssist.buildPillHtml(escapeHtml(trKey), "thought", trRes.hasTr) : "";
       return `
-        <details class="desktop-thinking-row" data-step-key="${escapeHtml(stepKey)}"${openAttr}>
+        <details class="desktop-thinking-row" data-step-key="${escapeHtml(stepKey)}" data-tr-key="${escapeHtml(trKey)}" data-running="${s.isRunning ? "1" : "0"}"${openAttr}>
           <summary class="desktop-step-summary${shimmerCls}">
             <span class="desktop-step-text">${escapeHtml(title)}</span>
             ${chevronSvg}
+            ${pillHtml}
           </summary>
-          <div class="desktop-thinking-body" data-i18n-skip="1">${escapeHtml(s.text || "")}</div>
+          <div class="desktop-thinking-body${trRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-raw-text="${escapeHtml(rawThink)}">${escapeHtml(trRes.text)}</div>
         </details>
       `;
     }
@@ -2507,7 +2516,8 @@ function buildDesktopTimelineHtml(item) {
         bodyParts += `<span class="desktop-diff-stats"><span class="desktop-diff-add">+${s.additions || 0}</span><span class="desktop-diff-del">-${s.deletions || 0}</span></span>`;
       }
     } else if (s.title) {
-      bodyParts += `<span class="desktop-step-text" data-i18n-skip="1">${escapeHtml(s.title)}</span>`;
+      const cachedTitle = window.AIAssist?.getCachedStepDetail?.("tool_title", s.title);
+      bodyParts += `<span class="desktop-step-text desktop-translatable-title" data-i18n-skip="1" data-raw-title="${escapeHtml(s.title)}">${escapeHtml(cachedTitle || s.title)}</span>`;
     } else if (s.command) {
       bodyParts += `<span class="desktop-step-cmd-inline" data-i18n-skip="1">${escapeHtml(s.command)}</span>`;
     } else if (!prefix) {
@@ -2556,16 +2566,25 @@ function buildDesktopTimelineHtml(item) {
         : "";
       detailBlocks += `<div class="desktop-terminal-card">${cmdRow}${outRow}</div>`;
     }
+    const stepKey = `step-${s.stepIndex ?? idx}`;
+    const trKey = `${itemIdPrefix}:${stepKey}`;
     if (hasMarkdown) {
-      detailBlocks += `<div class="desktop-step-markdown" data-i18n-skip="1">${escapeHtml(s.markdown)}</div>`;
+      const rawMd = s.markdown || "";
+      const mdTrActive = Boolean(window.AIAssist?.isStepDetailTranslateActive?.()) && Boolean(window.AIAssist?.needsStepDetailTranslation?.(rawMd));
+      const mdRes = mdTrActive
+        ? window.AIAssist.renderTranslatedParagraphs("tool_body", rawMd, trKey)
+        : { text: rawMd, hasTr: false, showingTr: false };
+      const mdBarHtml = mdTrActive
+        ? `<div class="step-tr-bar">${window.AIAssist.buildPillHtml(escapeHtml(trKey), "tool_body", mdRes.hasTr)}</div>`
+        : "";
+      detailBlocks += `${mdBarHtml}<div class="desktop-step-markdown${mdRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-raw-text="${escapeHtml(rawMd)}">${escapeHtml(mdRes.text)}</div>`;
     }
     if (hasErrorBody) {
       detailBlocks += `<div class="desktop-step-error-box" data-i18n-skip="1">${escapeHtml(s.errorText)}</div>`;
     }
 
-    const stepKey = `step-${s.stepIndex ?? idx}`;
     return `
-      <details class="desktop-step-expandable" data-step-key="${escapeHtml(stepKey)}">
+      <details class="desktop-step-expandable" data-step-key="${escapeHtml(stepKey)}" data-tr-key="${escapeHtml(trKey)}">
         <summary class="desktop-step-summary${shimmerCls}">
           ${bodyParts}
           ${chevronSvg}
@@ -3738,6 +3757,7 @@ function renderMessages(steps, isRunning = false) {
 
   // Hydrate Mermaid, <agent-embed> & PR pills only within changed nodes (not the whole streamEl)
   if (hasDOMChanges) {
+    window.AIAssist?.hydrateOpenStepDetails?.(streamEl, false);
     const hydrateRoots = isSessionSwitch ? [streamEl] : changedEls;
     for (const root of hydrateRoots) {
       renderAllMermaidDiagrams(root);

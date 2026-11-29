@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 
@@ -181,7 +182,11 @@ public final class AIAssistManager {
     public private(set) var isLoading: Bool = false
     public private(set) var syncError: String? = nil
 
-    private var stepDetailCache: [String: String] = [:]
+    @ObservationIgnored private var stepDetailCache: [String: String] = [:]
+    @ObservationIgnored private var stepDetailCacheOrder: [String] = []
+    private static let stepDetailCacheMaxEntries = 400
+    private static let stepDetailChunkMaxItems = 12
+    private static let stepDetailChunkMaxChars = 6500
 
     private init() {}
 
@@ -191,6 +196,27 @@ public final class AIAssistManager {
 
     public var shouldShowSmartTranslation: Bool {
         deviceLanguage.shouldShowSmartTranslation
+    }
+
+    /// Strict single gate for both UI affordances and network requests:
+    /// when disabled (default OFF), demo mode, unpaired, unavailable, or English device -> zero UI chrome & zero calls.
+    public var isStepDetailTranslateActive: Bool {
+        let settings = AppSettings.shared
+        return !settings.isDemoMode
+            && settings.isPaired
+            && shouldShowSmartTranslation
+            && isAvailable
+            && prefs.stepDetailTranslateEnabled
+    }
+
+    public func resetForGatewaySwitch() {
+        prefs = .defaultValue
+        resolvedLangName = ""
+        isAvailable = true
+        rehydrateHookInstalled = false
+        syncError = nil
+        stepDetailCache.removeAll(keepingCapacity: false)
+        stepDetailCacheOrder.removeAll(keepingCapacity: false)
     }
 
     public var summaryText: String {
@@ -325,7 +351,32 @@ public final class AIAssistManager {
         await patchPrefs(optimistic: next, previous: prev, body: body)
     }
 
-    /// Quick client-side check so already-localized Chinese/Japanese text or bare paths/JSON never trigger UI badges or requests.
+    private static func looksLikeBareCodeToken(_ t: String) -> Bool {
+        if t.contains(where: { $0.isWhitespace }) { return false }
+        let lower = t.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("file://") {
+            return true
+        }
+        if t.hasPrefix("/") || t.contains("/Users/") || t.contains("/home/") || t.contains("C:\\") {
+            return true
+        }
+        let codePunct = CharacterSet(charactersIn: "_./\\:+-=()[]{}<>@#$%^&*~")
+        if t.unicodeScalars.contains(where: { codePunct.contains($0) }) {
+            return true
+        }
+        var hasLower = false
+        var hasInternalUpper = false
+        for (idx, ch) in t.enumerated() {
+            if ch.isLowercase {
+                hasLower = true
+            } else if idx > 0 && ch.isUppercase {
+                hasInternalUpper = true
+            }
+        }
+        return hasLower && hasInternalUpper
+    }
+
+    /// Quick client-side check so already-localized Chinese/Japanese text or bare paths/JSON/code tokens never trigger requests.
     public static func needsStepDetailTranslation(_ raw: String) -> Bool {
         let dev = DeviceTitleTargetLanguage.current()
         guard !dev.isEnglish else { return false }
@@ -334,21 +385,28 @@ public final class AIAssistManager {
         if (t.hasPrefix("{") && t.hasSuffix("}")) || (t.hasPrefix("[") && t.hasSuffix("]")) {
             return false
         }
-        if !t.contains(" ") && (t.hasPrefix("/") || t.contains("/Users/") || t.contains("/home/")) {
+        if looksLikeBareCodeToken(t) {
             return false
         }
 
         var hanCount = 0
         var kanaCount = 0
+        var hangulCount = 0
         var latinCount = 0
+        var otherForeignCount = 0
         for scalar in t.unicodeScalars {
             let v = scalar.value
             if (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v) {
                 hanCount += 1
             } else if (0x3040...0x30FF).contains(v) || (0x31F0...0x31FF).contains(v) {
                 kanaCount += 1
+            } else if (0xAC00...0xD7AF).contains(v) || (0x1100...0x11FF).contains(v) {
+                hangulCount += 1
             } else if (0x41...0x5A).contains(v) || (0x61...0x7A).contains(v) {
                 latinCount += 1
+            } else if (0x0400...0x04FF).contains(v) || (0x0600...0x06FF).contains(v)
+                        || (0x0E00...0x0E7F).contains(v) || (0x0590...0x05FF).contains(v) {
+                otherForeignCount += 1
             }
         }
 
@@ -356,22 +414,46 @@ public final class AIAssistManager {
         case .english:
             return false
         case .simplifiedChinese, .traditionalChinese:
+            // Check Kana and other foreign scripts BEFORE Han ratio so Japanese with Kanji is translated.
+            if kanaCount >= 2 || hangulCount >= 2 || otherForeignCount >= 3 {
+                return true
+            }
             if hanCount > 0 && hanCount * 3 >= (hanCount + latinCount) {
                 return false
             }
-            return latinCount >= 4 || kanaCount >= 2
+            return latinCount >= 4
         case .japanese:
+            if hangulCount >= 2 || otherForeignCount >= 3 {
+                return true
+            }
             if kanaCount >= 2 && (kanaCount + hanCount) * 3 >= (kanaCount + hanCount + latinCount) {
                 return false
             }
             return latinCount >= 4 || hanCount >= 2
         case .otherNonEnglish:
-            return latinCount >= 4 || hanCount >= 2 || kanaCount >= 2
+            return latinCount >= 4 || hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || otherForeignCount >= 3
         }
     }
 
     private func detailCacheKey(kind: String, text: String) -> String {
-        "\(kind)|\(deviceLanguage.bcp47Tag)|\(text.trimmingCharacters(in: .whitespacesAndNewlines))"
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digest = SHA256.hash(data: Data(clean.utf8))
+        let hex = digest.prefix(16).map { String(format: "%02x", $0) }.joined()
+        return "\(kind)|\(deviceLanguage.bcp47Tag)|\(hex)"
+    }
+
+    private func storeStepDetailCache(key: String, value: String) {
+        if stepDetailCache[key] == nil {
+            stepDetailCacheOrder.append(key)
+        }
+        stepDetailCache[key] = value
+        if stepDetailCache.count > Self.stepDetailCacheMaxEntries {
+            let dropCount = min(100, stepDetailCacheOrder.count)
+            for k in stepDetailCacheOrder.prefix(dropCount) {
+                stepDetailCache.removeValue(forKey: k)
+            }
+            stepDetailCacheOrder.removeFirst(dropCount)
+        }
     }
 
     public func cachedStepDetailTranslation(kind: String, text: String) -> String? {
@@ -379,19 +461,15 @@ public final class AIAssistManager {
     }
 
     /// Translates an array of `(id, kind, text)` on demand when the user expands a step/thinking block.
-    /// Hits local memory cache first and batches only uncached items in a single `/gateway/ai-assist/translate` call.
+    /// Hits local SHA-256 memory cache first and chunks uncached items safely within gateway payload caps.
     public func translateStepDetailsOnDemand(
         items: [(id: String, kind: String, text: String)],
         force: Bool = false
     ) async -> [String: String] {
-        guard shouldShowSmartTranslation, isAvailable else { return [:] }
-        if !force && !prefs.stepDetailTranslateEnabled {
-            return [:]
-        }
+        guard isStepDetailTranslateActive else { return [:] }
 
         var resolved: [String: String] = [:]
-        var reqItems: [[String: String]] = []
-        var keyByItemID: [String: String] = [:]
+        var uncachedEntries: [(id: String, kind: String, text: String, cacheKey: String)] = []
 
         for entry in items {
             let clean = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -400,52 +478,69 @@ public final class AIAssistManager {
             if let hit = stepDetailCache[cKey] {
                 resolved[entry.id] = hit
             } else {
-                keyByItemID[entry.id] = cKey
-                reqItems.append([
-                    "id": entry.id,
-                    "kind": entry.kind,
-                    "text": clean
-                ])
+                uncachedEntries.append((id: entry.id, kind: entry.kind, text: clean, cacheKey: cKey))
             }
         }
 
-        guard !reqItems.isEmpty else { return resolved }
-        guard var req = makeRequest(path: "gateway/ai-assist/translate", method: "POST", timeout: 24.0) else {
-            return resolved
-        }
+        guard !uncachedEntries.isEmpty else { return resolved }
 
-        let payload: [String: Any] = [
-            "items": reqItems,
-            "targetLang": deviceLanguage.bcp47Tag,
-            "force": force
-        ]
-        guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else {
-            return resolved
+        // Split into safe chunks (<= 12 items and <= 6500 chars per request) to stay well below 128KiB & 8000-rune gateway caps.
+        var chunks: [[(id: String, kind: String, text: String, cacheKey: String)]] = []
+        var curChunk: [(id: String, kind: String, text: String, cacheKey: String)] = []
+        var curChars = 0
+        for item in uncachedEntries {
+            let len = item.text.count
+            if !curChunk.isEmpty && (curChunk.count >= Self.stepDetailChunkMaxItems || curChars + len > Self.stepDetailChunkMaxChars) {
+                chunks.append(curChunk)
+                curChunk = []
+                curChars = 0
+            }
+            curChunk.append(item)
+            curChars += len
         }
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = bodyData
+        if !curChunk.isEmpty {
+            chunks.append(curChunk)
+        }
 
         struct TranslateResp: Decodable {
             let translations: [String: String]?
         }
 
-        do {
-            let (data, resp) = try await NetworkTransport.shared.send(request: req)
-            if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-               let decoded = try? JSONDecoder().decode(TranslateResp.self, from: data),
-               let map = decoded.translations {
-                for (id, tr) in map where !tr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    resolved[id] = tr
-                    if let cKey = keyByItemID[id] {
-                        if stepDetailCache.count > 600 {
-                            stepDetailCache.removeAll(keepingCapacity: true)
+        for chunk in chunks {
+            guard !Task.isCancelled, isStepDetailTranslateActive else { break }
+            guard var req = makeRequest(path: "gateway/ai-assist/translate", method: "POST", timeout: 24.0) else {
+                break
+            }
+            var keyByItemID: [String: String] = [:]
+            let reqItems: [[String: String]] = chunk.map { entry in
+                keyByItemID[entry.id] = entry.cacheKey
+                return ["id": entry.id, "kind": entry.kind, "text": entry.text]
+            }
+            let payload: [String: Any] = [
+                "items": reqItems,
+                "targetLang": deviceLanguage.bcp47Tag,
+                "force": force
+            ]
+            guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else { continue }
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = bodyData
+
+            do {
+                let (data, resp) = try await NetworkTransport.shared.send(request: req)
+                guard !Task.isCancelled else { break }
+                if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                   let decoded = try? JSONDecoder().decode(TranslateResp.self, from: data),
+                   let map = decoded.translations {
+                    for (id, tr) in map where !tr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        resolved[id] = tr
+                        if let cKey = keyByItemID[id] {
+                            storeStepDetailCache(key: cKey, value: tr)
                         }
-                        stepDetailCache[cKey] = tr
                     }
                 }
+            } catch {
+                // Silently ignore transient translation errors; user still sees original text.
             }
-        } catch {
-            // Silently ignore transient translation errors; user still sees original text.
         }
         return resolved
     }

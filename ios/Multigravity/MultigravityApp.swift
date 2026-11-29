@@ -42,11 +42,13 @@ struct MultigravityApp: App {
                     ConnectionManager.shared.ensureStarted()
                     ActivityManager.shared.startRemoteTokenObservers()
                     AppReviewManager.shared.recordActiveDayIfEligible()
+                    Task { await AIAssistManager.shared.fetchStatus() }
                 }
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
                         settings.applyAppearance()
                         AppReviewManager.shared.recordActiveDayIfEligible()
+                        Task { await AIAssistManager.shared.fetchStatus() }
                     }
                 }
         }
