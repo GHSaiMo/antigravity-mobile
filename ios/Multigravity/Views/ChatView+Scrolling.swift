@@ -67,6 +67,123 @@ extension ChatView {
         }
     }
     
+    // MARK: - Keyboard Bottom Pinning
+
+    /// 键盘拉起或增高前（第三方输入法冷启动、候选/语音栏展开等）提前捕获用户是否处于底部附近，
+    /// 避免视口刚缩小时被 `onScrollGeometryChange` 抢先翻成 `isNearBottom = false` 而错过贴底。
+    func handleKeyboardWillChangeFrame(_ notification: Notification, proxy: ScrollViewProxy) {
+        guard isViewAppeared, !isInputExpanded, !viewModel.showMentionPicker, !hasPresentedModalOverlay() else {
+            return
+        }
+        let info = ChatBottomBarLayout.keyboardFrameInfo(from: notification)
+        let prevOverlap = scrollHUD.lastKeyboardOverlapHeight
+        scrollHUD.lastKeyboardOverlapHeight = info.overlapHeight
+
+        if info.overlapHeight <= 1 {
+            scrollHUD.cancelKeyboardBottomPin()
+            return
+        }
+
+        scrollHUD.keyboardAnimationDuration = info.duration
+        scrollHUD.keyboardAnimationOptions = info.animationOptions
+        scrollHUD.lastKeyboardFrameEventAt = Date()
+
+        // 键盘新弹出，或高度继续增大（例如第三方输入法二次展开工具/语音条）
+        guard info.overlapHeight > prevOverlap + 1 else { return }
+        armKeyboardBottomPinIfNearBottom(proxy: proxy, settleDelay: max(info.duration, 0.24) + 0.08)
+    }
+
+    /// 键盘完全升起后兜底核验一次：消除第三方键盘 XPC 延迟超过动画时长导致的残留遮挡。
+    func handleKeyboardDidShow(proxy: ScrollViewProxy) {
+        guard isViewAppeared,
+              !isInputExpanded,
+              !viewModel.showMentionPicker,
+              !hasPresentedModalOverlay(),
+              hasInitiallyAligned,
+              !preserveScrollOnReturn,
+              !scrollHUD.isUserDragging,
+              scrollHUD.isKeyboardPinningBottom else {
+            return
+        }
+        if liveDistanceFromBottom() > 2 {
+            scrollToBottom(proxy: proxy, animated: true)
+        }
+    }
+
+    func armKeyboardBottomPinIfNearBottom(proxy: ScrollViewProxy, settleDelay: Double) {
+        guard hasInitiallyAligned,
+              !preserveScrollOnReturn,
+              !scrollHUD.isUserDragging,
+              !viewModel.messages.isEmpty || shouldShowThinkingBubble else {
+            return
+        }
+
+        let isContentFittingNow = isScrollContentFitting()
+        let isLastRowReadyNow = scrollHUD.isBottomAnchorMaterialized
+            || scrollHUD.isLastRowMaterialized(
+                lastMessageId: viewModel.messages.last?.id,
+                useLazyStack: useLazyMessagesStack
+            )
+        let distNow = liveDistanceFromBottom()
+        let isNearBottomNow = isContentFittingNow || (isLastRowReadyNow && distNow <= 72)
+
+        let shouldPin = !scrollHUD.hasUserInteracted
+            || scrollHUD.isKeyboardPinningBottom
+            || scrollHUD.isNearBottom
+            || isNearBottomNow
+
+        guard shouldPin else { return }
+
+        scrollHUD.isKeyboardPinningBottom = true
+        scrollHUD.hasUserInteracted = false
+        if !scrollHUD.isNearBottom {
+            scrollHUD.isNearBottom = true
+        }
+        hideStepperImmediately()
+        scheduleKeyboardBottomSettle(proxy: proxy, delay: settleDelay)
+    }
+
+    private func scheduleKeyboardBottomSettle(proxy: ScrollViewProxy, delay: Double) {
+        scrollHUD.keyboardScrollSettleTask?.cancel()
+        let delayNs = UInt64(max(0.15, delay) * 1_000_000_000)
+        scrollHUD.keyboardScrollSettleTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !Task.isCancelled else { return }
+            defer {
+                scrollHUD.isKeyboardPinningBottom = false
+                scrollHUD.keyboardScrollSettleTask = nil
+            }
+            guard isViewAppeared,
+                  !isInputExpanded,
+                  !preserveScrollOnReturn,
+                  !scrollHUD.isUserDragging,
+                  scrollHUD.underlyingScrollView?.isDragging != true,
+                  scrollHUD.underlyingScrollView?.isTracking != true else {
+                return
+            }
+            if liveDistanceFromBottom() > 2 {
+                scrollToBottom(proxy: proxy, animated: true)
+            }
+        }
+    }
+
+    private func hasPresentedModalOverlay() -> Bool {
+        if let sv = scrollHUD.underlyingScrollView {
+            var responder: UIResponder? = sv
+            while let current = responder {
+                if let vc = current as? UIViewController, vc.presentedViewController != nil {
+                    return true
+                }
+                responder = current.next
+            }
+        }
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+        let keyWindow = windows.first(where: \.isKeyWindow) ?? windows.first
+        return keyWindow?.rootViewController?.presentedViewController != nil
+    }
+
     func scrollToBottom(proxy: ScrollViewProxy, animated: Bool = true) {
         let isThinkingActive = (viewModel.isAwaitingResponse || viewModel.isRunning) && (viewModel.messages.last?.isToolBatch != true)
         // 空会话且无活跃思考卡片时，无需强行滚动到底部，避免 emptyStateView 被挤出视口顶部

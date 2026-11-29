@@ -25,19 +25,25 @@ final class ChatScrollHUDState {
     @ObservationIgnored weak var underlyingScrollView: UIScrollView? = nil
     @ObservationIgnored weak var bottomPinner: ChatScrollBottomPinner.Coordinator? = nil
     @ObservationIgnored var lastFollowScrollAt: Date = .distantPast
-    @ObservationIgnored var lastProgrammaticScrollAt: Date = .distantPast
+    @ObservationIgnored var programmaticScrollGuardUntil: Date = .distantPast
     @ObservationIgnored var lastKnownVisibleMessageId: String? = nil
     @ObservationIgnored var lastMidBlankHealAt: Date = .distantPast
     @ObservationIgnored var lastAnchorMaxY: CGFloat = 0
     @ObservationIgnored var lastQuantizedOffsetY: CGFloat = -1
     @ObservationIgnored var lastQuantizedDistanceFromBottom: CGFloat = 0
     @ObservationIgnored var wasScrollingDownward: Bool = false
+    @ObservationIgnored var isKeyboardPinningBottom: Bool = false
+    @ObservationIgnored var lastKeyboardOverlapHeight: CGFloat = 0
+    @ObservationIgnored var keyboardAnimationDuration: Double = 0.25
+    @ObservationIgnored var keyboardAnimationOptions: UIView.AnimationOptions = UIView.AnimationOptions(rawValue: 7 << 16)
+    @ObservationIgnored var lastKeyboardFrameEventAt: Date = .distantPast
     @ObservationIgnored var lastStepperScheduleAt: Date = .distantPast
     @ObservationIgnored var stepperDimTask: Task<Void, Never>? = nil
     @ObservationIgnored var stepperHideTask: Task<Void, Never>? = nil
     @ObservationIgnored var blankHealTask: Task<Void, Never>? = nil
     @ObservationIgnored var midScrollBlankHealTask: Task<Void, Never>? = nil
     @ObservationIgnored var turnJumpTask: Task<Void, Never>? = nil
+    @ObservationIgnored var keyboardScrollSettleTask: Task<Void, Never>? = nil
     @ObservationIgnored var lastVisibleMessageGeometries: [VisibleMessageGeometry] = []
     @ObservationIgnored var lockedTurnIndex: Int? = nil
 
@@ -45,15 +51,24 @@ final class ChatScrollHUDState {
         !hasUserInteracted
     }
 
-    func markProgrammaticScroll() {
-        lastProgrammaticScrollAt = Date()
+    func markProgrammaticScroll(duration: TimeInterval = 0.25) {
+        let candidate = Date().addingTimeInterval(max(0.25, duration + 0.12))
+        if candidate > programmaticScrollGuardUntil {
+            programmaticScrollGuardUntil = candidate
+        }
     }
 
     var isRecentlyProgrammaticScrolling: Bool {
         if bottomPinner?.isAnimatingFollow == true {
             return true
         }
-        return Date().timeIntervalSince(lastProgrammaticScrollAt) < 0.25
+        return Date() < programmaticScrollGuardUntil
+    }
+
+    func cancelKeyboardBottomPin() {
+        isKeyboardPinningBottom = false
+        keyboardScrollSettleTask?.cancel()
+        keyboardScrollSettleTask = nil
     }
 
     func cancelScrollHealAndJumpTasks() {
@@ -63,25 +78,38 @@ final class ChatScrollHUDState {
         midScrollBlankHealTask = nil
         turnJumpTask?.cancel()
         turnJumpTask = nil
+        cancelKeyboardBottomPin()
     }
 }
 
 /// 挂在消息列表内部的轻量 UIKit 桥接：
 /// 1. 直接给外层 `UIScrollView.panGestureRecognizer` 挂接非侵入式监听，在用户手指上滑（> 6pt）的同一帧毫秒级中断自动跟底；
 /// 2. 监听 `UIScrollView.contentSize` KVO，仅在内容增高且处于自动跟底态时，交由对齐 60/120Hz VSync 的 `CADisplayLink`
-///    做亚像素指数阻尼平滑追底（严格单向只增不减，绝不因高度微缩反向拽屏，消除上下跳动与硬跳）。
+///    做亚像素指数阻尼平滑追底（严格单向只增不减，绝不因高度微缩反向拽屏，消除上下跳动与硬跳）；
+/// 3. 监听 `UIScrollView.bounds` 高度收缩（键盘弹起/增高、多行输入框撑高、浮卡展开），在收缩前原本处于底部附近时
+///    按键盘动画曲线与时长同步上推 `contentOffset`，消除键盘盖住气泡与 `0.1s` 延时竞态。
 struct ChatScrollBottomPinner: UIViewRepresentable {
     let scrollHUD: ChatScrollHUDState
     let canPin: Bool
     let isStreamRunning: Bool
+    let isKeyboardActive: Bool
+    let hasScrollableContent: Bool
+    let useLazyStack: Bool
+    let lastMessageId: String?
     let onUserInterruptFollow: () -> Void
+    let onNeedLazyBottomSync: () -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
             scrollHUD: scrollHUD,
             canPin: canPin,
             isStreamRunning: isStreamRunning,
-            onUserInterruptFollow: onUserInterruptFollow
+            isKeyboardActive: isKeyboardActive,
+            hasScrollableContent: hasScrollableContent,
+            useLazyStack: useLazyStack,
+            lastMessageId: lastMessageId,
+            onUserInterruptFollow: onUserInterruptFollow,
+            onNeedLazyBottomSync: onNeedLazyBottomSync
         )
     }
 
@@ -97,7 +125,12 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         context.coordinator.scrollHUD = scrollHUD
         context.coordinator.canPin = canPin
         context.coordinator.isStreamRunning = isStreamRunning
+        context.coordinator.isKeyboardActive = isKeyboardActive
+        context.coordinator.hasScrollableContent = hasScrollableContent
+        context.coordinator.useLazyStack = useLazyStack
+        context.coordinator.lastMessageId = lastMessageId
         context.coordinator.onUserInterruptFollow = onUserInterruptFollow
+        context.coordinator.onNeedLazyBottomSync = onNeedLazyBottomSync
         if context.coordinator.scrollView == nil {
             uiView.attachIfNeeded()
         }
@@ -141,9 +174,16 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         var scrollHUD: ChatScrollHUDState
         var canPin: Bool
         var isStreamRunning: Bool
+        var isKeyboardActive: Bool
+        var hasScrollableContent: Bool
+        var useLazyStack: Bool
+        var lastMessageId: String?
         var onUserInterruptFollow: () -> Void
+        var onNeedLazyBottomSync: () -> Void
         weak var scrollView: UIScrollView?
         private var contentSizeObservation: NSKeyValueObservation?
+        private var boundsObservation: NSKeyValueObservation?
+        private var pendingBoundsPinWorkItem: DispatchWorkItem?
         private var displayLink: CADisplayLink?
         private var targetOffsetY: CGFloat = 0
         private var isApplyingOffset = false
@@ -153,16 +193,30 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             displayLink != nil
         }
 
+        var hasPendingBoundsPin: Bool {
+            pendingBoundsPinWorkItem != nil
+        }
+
         init(
             scrollHUD: ChatScrollHUDState,
             canPin: Bool,
             isStreamRunning: Bool,
-            onUserInterruptFollow: @escaping () -> Void
+            isKeyboardActive: Bool,
+            hasScrollableContent: Bool,
+            useLazyStack: Bool,
+            lastMessageId: String?,
+            onUserInterruptFollow: @escaping () -> Void,
+            onNeedLazyBottomSync: @escaping () -> Void
         ) {
             self.scrollHUD = scrollHUD
             self.canPin = canPin
             self.isStreamRunning = isStreamRunning
+            self.isKeyboardActive = isKeyboardActive
+            self.hasScrollableContent = hasScrollableContent
+            self.useLazyStack = useLazyStack
+            self.lastMessageId = lastMessageId
             self.onUserInterruptFollow = onUserInterruptFollow
+            self.onNeedLazyBottomSync = onNeedLazyBottomSync
         }
 
         func attach(to sv: UIScrollView) {
@@ -178,12 +232,27 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                     self?.handleContentSizeChange(scrollView: scrollView, oldSize: oldSize, newSize: newSize)
                 }
             }
+            boundsObservation = sv.observe(\.bounds, options: [.old, .new]) { [weak self] scrollView, change in
+                guard Thread.isMainThread,
+                      let oldBounds = change.oldValue,
+                      let newBounds = change.newValue else { return }
+                let oldH = oldBounds.height
+                let newH = newBounds.height
+                guard oldH > 1, newH > 1, newH < oldH - 0.5 else { return }
+                MainActor.assumeIsolated {
+                    self?.handleBoundsHeightShrink(scrollView: scrollView, oldHeight: oldH, newHeight: newH)
+                }
+            }
         }
 
         func detach() {
             stopFollowAnimation()
+            pendingBoundsPinWorkItem?.cancel()
+            pendingBoundsPinWorkItem = nil
             contentSizeObservation?.invalidate()
             contentSizeObservation = nil
+            boundsObservation?.invalidate()
+            boundsObservation = nil
             if let sv = scrollView {
                 sv.panGestureRecognizer.removeTarget(self, action: #selector(handlePanGesture(_:)))
                 if scrollHUD.underlyingScrollView === sv {
@@ -220,25 +289,119 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             startFollowAnimationIfNeeded()
         }
 
+        private func handleBoundsHeightShrink(scrollView: UIScrollView, oldHeight: CGFloat, newHeight: CGFloat) {
+            guard !isApplyingOffset,
+                  canPin,
+                  hasScrollableContent,
+                  !scrollHUD.isUserDragging,
+                  !scrollView.isTracking,
+                  !scrollView.isDragging,
+                  scrollView.contentSize.height > 0 else {
+                return
+            }
+            let minY = -scrollView.adjustedContentInset.top
+            let bottomInset = scrollView.adjustedContentInset.bottom
+            let contentH = scrollView.contentSize.height
+            let oldMaxY = max(minY, contentH - oldHeight + bottomInset)
+            let newMaxY = max(minY, contentH - newHeight + bottomInset)
+            guard newMaxY > minY + 1 else { return }
+
+            let currentY = scrollView.contentOffset.y
+            let distBeforeShrink = (oldMaxY <= minY + 1) ? 0 : (oldMaxY - currentY)
+            let isLastRowReady = scrollHUD.isBottomAnchorMaterialized
+                || scrollHUD.isLastRowMaterialized(lastMessageId: lastMessageId, useLazyStack: useLazyStack)
+            let wasNearBottomBeforeShrink = (oldMaxY <= minY + 1)
+                || (isLastRowReady && distBeforeShrink <= 72)
+            let isRecentKeyboardFrame = Date().timeIntervalSince(scrollHUD.lastKeyboardFrameEventAt) < 0.45
+            let isKeyboardOrComposerShrink = isKeyboardActive || scrollHUD.isKeyboardPinningBottom || isRecentKeyboardFrame
+
+            let shouldPin = !scrollHUD.hasUserInteracted
+                || scrollHUD.isKeyboardPinningBottom
+                || (isKeyboardOrComposerShrink && wasNearBottomBeforeShrink)
+            guard shouldPin else { return }
+            guard newMaxY > currentY + 0.5 else { return }
+
+            if isKeyboardOrComposerShrink {
+                scrollHUD.hasUserInteracted = false
+                if !scrollHUD.isNearBottom {
+                    scrollHUD.isNearBottom = true
+                }
+            }
+
+            stopFollowAnimation()
+            pendingBoundsPinWorkItem?.cancel()
+
+            let work = DispatchWorkItem { [weak self, weak scrollView] in
+                guard let self, let sv = scrollView else { return }
+                self.pendingBoundsPinWorkItem = nil
+                guard self.canPin,
+                      self.hasScrollableContent,
+                      !self.scrollHUD.isUserDragging,
+                      !sv.isTracking,
+                      !sv.isDragging,
+                      sv.bounds.height > 1,
+                      sv.contentSize.height > 0 else {
+                    return
+                }
+                let liveMinY = -sv.adjustedContentInset.top
+                let liveMaxY = max(liveMinY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+                guard liveMaxY > liveMinY + 1, liveMaxY > sv.contentOffset.y + 0.5 else { return }
+
+                let useKeyboardCurve = Date().timeIntervalSince(self.scrollHUD.lastKeyboardFrameEventAt) < 0.45
+                let duration = useKeyboardCurve ? max(self.scrollHUD.keyboardAnimationDuration, 0.2) : 0.2
+                let curveOptions: UIView.AnimationOptions = useKeyboardCurve ? self.scrollHUD.keyboardAnimationOptions : .curveEaseOut
+
+                if sv.isDecelerating {
+                    self.isApplyingOffset = true
+                    sv.setContentOffset(sv.contentOffset, animated: false)
+                    self.isApplyingOffset = false
+                }
+                self.scrollHUD.markProgrammaticScroll(duration: duration)
+                UIView.animate(
+                    withDuration: duration,
+                    delay: 0,
+                    options: [curveOptions, .beginFromCurrentState, .allowUserInteraction]
+                ) {
+                    self.isApplyingOffset = true
+                    sv.contentOffset = CGPoint(x: sv.contentOffset.x, y: liveMaxY)
+                    self.isApplyingOffset = false
+                }
+
+                if self.useLazyStack {
+                    self.onNeedLazyBottomSync()
+                }
+            }
+            pendingBoundsPinWorkItem = work
+            DispatchQueue.main.async(execute: work)
+        }
+
         @objc private func handlePanGesture(_ gesture: UIPanGestureRecognizer) {
             guard let sv = scrollView else { return }
+            let minY = -sv.adjustedContentInset.top
+            let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+            let canScrollVertically = maxY > minY + 1
             switch gesture.state {
             case .began:
-                // 手指刚贴上屏幕：立即暂停程序化追底，避免与手指争抢偏移
+                // 手指刚贴上屏幕：立即暂停程序化追底与键盘贴底，避免与手指争抢偏移
                 stopFollowAnimation()
+                pendingBoundsPinWorkItem?.cancel()
+                pendingBoundsPinWorkItem = nil
                 scrollHUD.isUserDragging = true
                 scrollHUD.cancelScrollHealAndJumpTasks()
             case .changed:
                 let translationY = gesture.translation(in: sv).y
                 if translationY > 6 {
-                    // 手指向下拖动内容 = 向上翻阅前文：毫秒级永久中断自动跟底
+                    // 手指向下拖动内容 = 向上翻阅前文：仅在存在可滚动溢出内容时中断自动跟底
                     stopFollowAnimation()
-                    let wasFollowing = !scrollHUD.hasUserInteracted
-                    scrollHUD.hasUserInteracted = true
-                    scrollHUD.wasScrollingDownward = false
+                    pendingBoundsPinWorkItem?.cancel()
+                    pendingBoundsPinWorkItem = nil
                     scrollHUD.isUserDragging = true
                     scrollHUD.isScrollMoving = true
                     scrollHUD.cancelScrollHealAndJumpTasks()
+                    guard canScrollVertically else { return }
+                    let wasFollowing = !scrollHUD.hasUserInteracted
+                    scrollHUD.hasUserInteracted = true
+                    scrollHUD.wasScrollingDownward = false
                     if scrollHUD.lockedTurnIndex != nil {
                         scrollHUD.lockedTurnIndex = nil
                     }
@@ -251,7 +414,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 }
             case .ended, .cancelled, .failed:
                 let velocityY = gesture.velocity(in: sv).y
-                if velocityY > 60 {
+                if velocityY > 60 && canScrollVertically {
                     // 快速向上惯性抛滑同样中断跟底
                     stopFollowAnimation()
                     let wasFollowing = !scrollHUD.hasUserInteracted

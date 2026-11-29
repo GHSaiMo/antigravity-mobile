@@ -1307,6 +1307,7 @@ public struct ChatView: View {
         }
         scrollHUD.isUserDragging = false
         scrollHUD.isScrollMoving = false
+        scrollHUD.lastKeyboardOverlapHeight = 0
         scrollHUD.cancelScrollHealAndJumpTasks()
         activeTurnJumpTask?.cancel()
         activeTurnJumpTask = nil
@@ -1440,23 +1441,55 @@ enum ChatBottomBarLayout {
             : compactPadding
     }
 
+    struct KeyboardFrameInfo {
+        let overlapHeight: CGFloat
+        let isDocked: Bool
+        let duration: Double
+        let animationOptions: UIView.AnimationOptions
+    }
+
     @MainActor
-    static func isKeyboardDocked(from notification: Notification) -> Bool {
+    static func keyboardFrameInfo(from notification: Notification) -> KeyboardFrameInfo {
+        let duration = max(0, (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25)
+        let rawCurve = (notification.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt) ?? 7
+        let animationOptions = UIView.AnimationOptions(rawValue: rawCurve << 16)
         guard let endFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
               endFrame.height > 1 else {
-            return false
+            return KeyboardFrameInfo(
+                overlapHeight: 0,
+                isDocked: false,
+                duration: duration,
+                animationOptions: animationOptions
+            )
         }
         let windows = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
         guard let window = windows.first(where: \.isKeyWindow) ?? windows.first else {
-            return endFrame.height > 20
+            return KeyboardFrameInfo(
+                overlapHeight: endFrame.height,
+                isDocked: endFrame.height > 20,
+                duration: duration,
+                animationOptions: animationOptions
+            )
         }
         let frameInWindow = window.convert(endFrame, from: nil)
         let overlap = window.bounds.intersection(frameInWindow)
-        return overlap.height > 20
+        let overlapHeight = overlap.isNull ? 0 : max(0, overlap.height)
+        let isDocked = overlapHeight > 20
             && abs(overlap.maxY - window.bounds.maxY) < 4
             && overlap.width >= window.bounds.width * 0.5
+        return KeyboardFrameInfo(
+            overlapHeight: overlapHeight,
+            isDocked: isDocked,
+            duration: duration,
+            animationOptions: animationOptions
+        )
+    }
+
+    @MainActor
+    static func isKeyboardDocked(from notification: Notification) -> Bool {
+        keyboardFrameInfo(from: notification).isDocked
     }
 }
 
