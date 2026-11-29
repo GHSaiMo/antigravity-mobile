@@ -273,9 +273,28 @@ public struct ChatView: View {
                         }
                         contentArea
                         errorBanner
-                        floatingCards
-                            .readableChatWidth(horizontalSizeClass == .regular)
+                        if showVoiceTroubleshootBubble && !voiceCall.isInCall && chatAreaHeight > 0 {
+                            let maxCardsHeight = max(200, chatAreaHeight - ((viewModel.swarmBrief?.active == true) ? 62 : 10))
+                            ViewThatFits(in: .vertical) {
+                                VStack(spacing: 0) {
+                                    floatingCards
+                                }
+                                .readableChatWidth(horizontalSizeClass == .regular)
+
+                                ScrollView(.vertical, showsIndicators: false) {
+                                    VStack(spacing: 0) {
+                                        floatingCards
+                                    }
+                                    .readableChatWidth(horizontalSizeClass == .regular)
+                                }
+                                .frame(maxHeight: maxCardsHeight)
+                            }
+                        } else {
+                            floatingCards
+                                .readableChatWidth(horizontalSizeClass == .regular)
+                        }
                     }
+                    .clipped()
                     
                     if !isInputExpanded {
                         floatingSlashCommandPopup
@@ -360,12 +379,16 @@ public struct ChatView: View {
             }
             .overlay(alignment: .topTrailing) {
                 if showToolsPermissionTip {
+                    let tipMaxW = modelPickerState.containerSize.width > 0
+                        ? min(280, max(180, modelPickerState.containerSize.width - 28))
+                        : 280
                     DiscoveryTooltipBubbleView(
                         icon: "hand.tap.fill",
                         text: String(localized: "长按可快切 Agent 权限"),
                         arrowEdge: .top,
                         arrowHorizontalAlignment: .trailing,
                         arrowHorizontalInset: 14,
+                        maxWidth: tipMaxW,
                         onDismiss: dismissToolsPermissionTip
                     )
                     .padding(.top, 4)
@@ -489,15 +512,16 @@ public struct ChatView: View {
             let curSessionMode = viewModel.effectiveConversationPermissionMode
             let hasSessionOverride = viewModel.isConversationPermissionOverridden
             let isTurboPermission = curSessionMode == "turbo"
-            let runningPermSuffix = viewModel.isRunning ? String(localized: " · 运行中，下轮生效") : ""
+            let runningPermSuffix = viewModel.isRunning ? String(localized: " · 下轮生效") : ""
+            let globalCompact = PermissionStateResponse.compactChipLabel(forMode: viewModel.permissionState.effectiveGlobalMode)
             Menu {
-                Section(String(localized: "当前对话审核模式 (\(viewModel.conversationPermissionLabel))\(runningPermSuffix)")) {
+                Section(String(localized: "当前对话审核模式 (\(viewModel.conversationPermissionCompactLabel))\(runningPermSuffix)")) {
                     Button {
                         markChatToolsPermissionTipSeen()
                         Task { await viewModel.updateConversationPermissionMode("inherit") }
                     } label: {
                         Label(
-                            String(localized: "跟随全局默认 (\(viewModel.permissionState.localizedGlobalLabel))"),
+                            String(localized: "跟随全局默认 (\(globalCompact))"),
                             systemImage: !hasSessionOverride ? "checkmark" : "arrow.triangle.branch"
                         )
                     }
@@ -686,6 +710,15 @@ public struct ChatView: View {
             }
             .onChange(of: viewModel.pendingInteraction != nil) { _, hasPending in
                 if hasPending {
+                    if isInputExpanded {
+                        isInputExpanded = false
+                    }
+                    isInputFocused = false
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+            }
+            .onChange(of: showVoiceTroubleshootBubble) { _, showing in
+                if showing {
                     if isInputExpanded {
                         isInputExpanded = false
                     }

@@ -67,8 +67,8 @@ public final class PermissionSlidePickerState {
         static let rowHeight: CGFloat = 34
         static let rowSpacing: CGFloat = 3
         static let cardPadding: CGFloat = 5
-        static let cardMinWidth: CGFloat = 212
-        static let cardMaxWidth: CGFloat = 264
+        static let cardMinWidth: CGFloat = 232
+        static let cardMaxWidth: CGFloat = 312
         static let gapBetweenButtonAndMenu: CGFloat = 8
         static let horizontalMargin: CGFloat = 12
         static let topSafeMargin: CGFloat = 12
@@ -150,11 +150,11 @@ public final class PermissionSlidePickerState {
             + CGFloat(max(0, count - 1)) * Layout.rowSpacing
             + Layout.cardPadding * 2
         let maxRoom = containerSize.width > 0
-            ? containerSize.width - Layout.horizontalMargin * 2
+            ? max(180, containerSize.width - Layout.horizontalMargin * 2)
             : Layout.cardMaxWidth
-        let upperWidth = min(Layout.cardMaxWidth, max(Layout.cardMinWidth, maxRoom))
-        let preferredWidth = containerSize.width > 0 ? containerSize.width * 0.56 : Layout.cardMinWidth
-        let width = min(upperWidth, max(Layout.cardMinWidth, preferredWidth))
+        let upperWidth = min(Layout.cardMaxWidth, maxRoom)
+        let preferredWidth = containerSize.width > 0 ? containerSize.width * 0.76 : Layout.cardMinWidth
+        let width = min(upperWidth, max(min(Layout.cardMinWidth, upperWidth), preferredWidth))
         return CGSize(width: width, height: height)
     }
 
@@ -257,11 +257,24 @@ public struct PermissionSlidePickerOverlay: View {
 
                 let rect = state.cardRect
                 if isRunning {
+                    let maxPillWidth = state.containerSize.width > 0
+                        ? max(160, state.containerSize.width - PermissionSlidePickerState.Layout.horizontalMargin * 2)
+                        : rect.width
+                    let pillAnchorWidth = min(rect.width, maxPillWidth)
+                    let clampedMidX: CGFloat = {
+                        guard state.containerSize.width > 0 else { return rect.midX }
+                        let half = pillAnchorWidth / 2
+                        let minCenter = PermissionSlidePickerState.Layout.horizontalMargin + half
+                        let maxCenter = max(minCenter, state.containerSize.width - PermissionSlidePickerState.Layout.horizontalMargin - half)
+                        return min(max(rect.midX, minCenter), maxCenter)
+                    }()
                     HStack(spacing: 5) {
                         Image(systemName: "clock.arrow.circlepath")
                             .font(.system(size: 10.5, weight: .semibold))
                         Text("运行中 · 切换下轮生效")
                             .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
                     }
                     .foregroundColor(.orange)
                     .padding(.horizontal, 10)
@@ -275,7 +288,8 @@ public struct PermissionSlidePickerOverlay: View {
                     )
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(Color.orange.opacity(0.28), lineWidth: 0.8))
-                    .position(x: rect.midX, y: max(18, rect.minY - 16))
+                    .frame(maxWidth: maxPillWidth)
+                    .position(x: clampedMidX, y: max(18, rect.minY - 16))
                     .allowsHitTesting(false)
                     .transition(.opacity)
                 }

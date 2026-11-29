@@ -96,7 +96,12 @@ extension ChatView {
         }
         
         if showVoiceTroubleshootBubble && !voiceCall.isInCall {
+            let voiceBannerReserve: CGFloat = (viewModel.swarmBrief?.active == true) ? 52 : 0
+            let availableVoiceBubbleHeight: CGFloat? = chatAreaHeight > 0
+                ? max(180, chatAreaHeight - voiceBannerReserve - 16)
+                : nil
             VoiceTroubleshootBubbleView(
+                maxAvailableHeight: availableVoiceBubbleHeight,
                 onRetry: {
                     withAnimation { showVoiceTroubleshootBubble = false }
                 },

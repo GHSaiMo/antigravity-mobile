@@ -38,7 +38,7 @@ struct AIAssistSettingsView: View {
         case .simplifiedChinese:
             return "新会话生成英文标题后自动翻译为简体中文并覆盖"
         case .traditionalChinese:
-            return "新對話產生英文標題後自動翻譯為繁體中文並覆蓋"
+            return "新對話產生英文標題後自動翻譯為繁體中文並覆寫"
         case .japanese:
             return "新しい会話の英語タイトルを日本語に自動翻訳して上書き"
         default:
@@ -51,7 +51,7 @@ struct AIAssistSettingsView: View {
         case .simplifiedChinese:
             return "导轨标题翻译"
         case .traditionalChinese:
-            return "導軌標題翻譯"
+            return "大綱標題翻譯"
         case .japanese:
             return "アウトライン見出しの翻訳"
         default:
@@ -129,7 +129,7 @@ struct AIAssistSettingsView: View {
         case .simplifiedChinese:
             return "会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端与灵动岛展示译文，不修改桌面端原始记录。"
         case .traditionalChinese:
-            return "對話標題翻譯僅覆蓋開啟後的新對話，不改動已有對話；其餘翻譯僅在用戶端與動態島顯示譯文，不修改桌面端原始記錄。"
+            return "對話標題翻譯僅覆寫開啟後的新對話，不改動既有對話；其餘翻譯僅在用戶端與動態島顯示譯文，不修改電腦端原始記錄。"
         case .japanese:
             return "会話タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。その他の翻訳は表示のみで、元の記録は保持されます。"
         default:
@@ -269,11 +269,15 @@ struct AIAssistSettingsView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Text(String(localized: "推理引擎与 API 来源"))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
+                            .layoutPriority(1)
                         Spacer(minLength: 8)
                         Text(manager.engineSummaryLabel)
                             .font(.subheadline)
                             .foregroundColor(manager.usingCustomEngine ? .indigo : .secondary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.84)
                     }
                 }
             }
@@ -337,19 +341,68 @@ struct AIAssistEngineSettingsView: View {
         !manager.remoteModels.isEmpty && manager.remoteModelsSlotKey == currentSlotKey
     }
 
+    private func localizedProviderTitle(for spec: AIAssistProviderSpec) -> String {
+        switch spec.id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "builtin":
+            return AIAssistEngineMode.builtin.displayTitle
+        case "gemini", "google":
+            return AIAssistEngineMode.gemini.displayTitle
+        case "openai", "openai-compatible", "compatible":
+            return AIAssistEngineMode.openai.displayTitle
+        case "anthropic", "claude":
+            return AIAssistEngineMode.anthropic.displayTitle
+        default:
+            return spec.name
+        }
+    }
+
+    private var selectedProviderTitle: String {
+        if let spec = activeProviderSpec {
+            return localizedProviderTitle(for: spec)
+        }
+        return selectedEngineMode.displayTitle
+    }
+
     var body: some View {
         Form {
             Section(
                 header: Text(String(localized: "引擎来源")),
                 footer: Text(engineFooterText)
             ) {
-                Picker(String(localized: "服务商协议"), selection: $selectedEngineMode) {
-                    ForEach(manager.availableProviders) { spec in
-                        let mode = AIAssistEngineMode.from(spec.id)
-                        Text(spec.name).tag(mode)
+                HStack(spacing: 8) {
+                    Text(String(localized: "服务商"))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    Menu {
+                        ForEach(manager.availableProviders) { spec in
+                            let mode = AIAssistEngineMode.from(spec.id)
+                            let title = localizedProviderTitle(for: spec)
+                            Button {
+                                selectedEngineMode = mode
+                            } label: {
+                                if selectedEngineMode == mode {
+                                    Label(title, systemImage: "checkmark")
+                                } else {
+                                    Text(title)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(selectedProviderTitle)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(.secondary.opacity(0.75))
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .disabled(settings.isDemoMode)
                 }
-                .disabled(settings.isDemoMode)
                 .onChange(of: selectedEngineMode) { oldMode, newMode in
                     guard hasSyncedDraftFromServer, oldMode != newMode else { return }
                     // 安全红线：切换下拉框仅修改本地草稿，绝不自动 POST 网关，防止跨厂商复用/泄露 Key。
@@ -369,12 +422,16 @@ struct AIAssistEngineSettingsView: View {
                     }
                 }
 
-                HStack {
+                HStack(spacing: 8) {
                     Text(String(localized: "当前生效模型"))
-                    Spacer()
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
                     Text(manager.modelName)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                         .multilineTextAlignment(.trailing)
                 }
 
@@ -437,16 +494,19 @@ struct AIAssistEngineSettingsView: View {
 
                 Section(header: Text(String(localized: "凭据与接口"))) {
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("API Key")
+                        HStack(spacing: 6) {
+                            Text(verbatim: "API Key")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
-                            Spacer()
+                                .fixedSize()
+                            Spacer(minLength: 6)
                             if let masked = currentSlotSavedMaskedKey, draftApiKey.isEmpty {
                                 HStack(spacing: 6) {
                                     Text(String(localized: "已保存 \(masked)"))
                                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                                         .foregroundColor(.green)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
                                     Button(String(localized: "清除")) {
                                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                         Task {
@@ -461,12 +521,15 @@ struct AIAssistEngineSettingsView: View {
                                     }
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(.red)
+                                    .fixedSize()
                                     .buttonStyle(.plain)
                                 }
                             } else if draftApiKey.isEmpty {
                                 Text(String(localized: "本域未保存"))
                                     .font(.system(size: 11, weight: .medium))
                                     .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                             }
                         }
 
@@ -526,11 +589,12 @@ struct AIAssistEngineSettingsView: View {
                     .padding(.vertical, 2)
 
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack {
+                        HStack(spacing: 6) {
                             Text(String(localized: "模型 ID"))
                                 .font(.caption)
                                 .foregroundColor(.secondary)
-                            Spacer()
+                                .fixedSize()
+                            Spacer(minLength: 6)
                             if activeProviderSpec?.supportsModelFetch ?? true {
                                 Button {
                                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -564,6 +628,8 @@ struct AIAssistEngineSettingsView: View {
                                                 : String(localized: "拉取可用模型")
                                         )
                                         .font(.system(size: 11.5, weight: .semibold))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.84)
                                     }
                                     .foregroundColor(.indigo)
                                     .padding(.horizontal, 8)
@@ -623,6 +689,8 @@ struct AIAssistEngineSettingsView: View {
                         } label: {
                             Text(String(localized: "仅保存"))
                                 .font(.system(size: 14, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 6)
                         }
@@ -633,7 +701,7 @@ struct AIAssistEngineSettingsView: View {
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                             saveCustomConfig(testAfterSave: true)
                         } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 5) {
                                 if manager.isTestingConnection {
                                     ProgressView()
                                         .controlSize(.small)
@@ -642,6 +710,8 @@ struct AIAssistEngineSettingsView: View {
                                 }
                                 Text(String(localized: "保存并测试"))
                                     .font(.system(size: 14, weight: .semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.82)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)

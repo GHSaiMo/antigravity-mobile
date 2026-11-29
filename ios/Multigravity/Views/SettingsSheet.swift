@@ -218,13 +218,17 @@ public struct SettingsSheet: View {
                             }
                         )
                     } label: {
-                        HStack {
+                        HStack(spacing: 8) {
                             Text("Agent 权限模式")
-                            Spacer()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
                             Text(PermissionStateResponse.compactChipLabel(forMode: confirmedPermissionPreset))
                                 .font(.subheadline)
                                 .foregroundColor(confirmedPermissionPreset == "turbo" ? .orange : .secondary)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                     }
                     Button(action: {
@@ -244,13 +248,16 @@ public struct SettingsSheet: View {
                     NavigationLink {
                         AIAssistSettingsView()
                     } label: {
-                        HStack {
+                        HStack(spacing: 8) {
                             Text("智能辅助")
-                            Spacer()
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
                             Text(aiAssist.summaryText)
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                     }
                 }
@@ -398,12 +405,16 @@ public struct SettingsSheet: View {
                     NavigationLink {
                         InterfaceDisplaySettingsView()
                     } label: {
-                        HStack {
+                        HStack(spacing: 8) {
                             Text("界面显示")
-                            Spacer()
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
                             Text(interfaceDisplaySummary)
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                     }
                 }
@@ -468,7 +479,7 @@ public struct SettingsSheet: View {
                     HStack {
                         Text("版本")
                         Spacer()
-                        Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.5")
+                        Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.0")
                             .foregroundColor(.secondary)
                     }
                     if settings.isPaired && !settings.isDemoMode {
@@ -555,7 +566,7 @@ public struct SettingsSheet: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
                             Spacer(minLength: 8)
-                            Text("Telegram")
+                            Text(verbatim: "Telegram")
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .fixedSize()

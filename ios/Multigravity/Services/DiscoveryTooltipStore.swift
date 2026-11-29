@@ -132,6 +132,7 @@ public struct DiscoveryTooltipBubbleView: View {
     let arrowEdge: DiscoveryTooltipArrowEdge
     let arrowHorizontalAlignment: HorizontalAlignment
     let arrowHorizontalInset: CGFloat
+    let maxWidth: CGFloat?
     let onDismiss: () -> Void
 
     public init(
@@ -140,6 +141,7 @@ public struct DiscoveryTooltipBubbleView: View {
         arrowEdge: DiscoveryTooltipArrowEdge,
         arrowHorizontalAlignment: HorizontalAlignment = .leading,
         arrowHorizontalInset: CGFloat = 14,
+        maxWidth: CGFloat? = nil,
         onDismiss: @escaping () -> Void
     ) {
         self.icon = icon
@@ -147,6 +149,7 @@ public struct DiscoveryTooltipBubbleView: View {
         self.arrowEdge = arrowEdge
         self.arrowHorizontalAlignment = arrowHorizontalAlignment
         self.arrowHorizontalInset = arrowHorizontalInset
+        self.maxWidth = maxWidth
         self.onDismiss = onDismiss
     }
 
@@ -167,7 +170,7 @@ public struct DiscoveryTooltipBubbleView: View {
                 Text(text)
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
-                    .fixedSize()
+                    .minimumScaleFactor(0.84)
             }
             .foregroundColor(.white)
             .padding(.horizontal, 10)
@@ -175,8 +178,13 @@ public struct DiscoveryTooltipBubbleView: View {
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(fillColor)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(Color.white.opacity(0.14), lineWidth: 0.6)
+                    )
                     .shadow(color: .black.opacity(0.20), radius: 6, x: 0, y: 3)
             )
+            .frame(maxWidth: maxWidth, alignment: arrowHorizontalAlignment == .trailing ? .trailing : .leading)
 
             if arrowEdge == .bottom {
                 Image(systemName: "arrowtriangle.down.fill")
@@ -186,7 +194,7 @@ public struct DiscoveryTooltipBubbleView: View {
                     .offset(y: -1)
             }
         }
-        .fixedSize()
+        .fixedSize(horizontal: maxWidth == nil, vertical: true)
         .contentShape(Rectangle())
         .onTapGesture {
             onDismiss()

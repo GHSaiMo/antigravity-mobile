@@ -231,6 +231,11 @@ extension ChatView {
         guard reason != "未配置服务器地址", reason != String(localized: "未配置服务器地址") else { return }
         guard !AppSettings.shared.hasShownVoiceTroubleshootBubble else { return }
         AppSettings.shared.hasShownVoiceTroubleshootBubble = true
+        if isInputExpanded {
+            isInputExpanded = false
+        }
+        isInputFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         withAnimation { showVoiceTroubleshootBubble = true }
     }
 

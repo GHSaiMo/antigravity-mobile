@@ -48,6 +48,8 @@ public struct ConversationListView: View {
     @State private var firstCardPeekOffset: CGFloat = 0
     @State private var firstCardWorkspaceIconRect: CGRect = .zero
     @State private var settingsGearAnchorRect: CGRect = .zero
+    @State private var homeOverlayGlobalOrigin: CGPoint = .zero
+    @State private var hasMeasuredHomeOverlayOrigin: Bool = false
     @State private var showWorkspaceFilterTip: Bool = false
     @State private var showSettingsGearSortTip: Bool = false
     @State private var homeTipTask: Task<Void, Never>? = nil
@@ -234,17 +236,33 @@ public struct ConversationListView: View {
                 .zIndex(601)
             }
 
-            if showWorkspaceFilterTip && navigationPath.isEmpty && firstCardWorkspaceIconRect.width > 0 && firstCardWorkspaceIconRect.minY > 60 {
+            Color.clear
+                .allowsHitTesting(false)
+                .onGeometryChange(for: CGPoint.self) { proxy in
+                    proxy.frame(in: .global).origin
+                } action: { newOrigin in
+                    if !hasMeasuredHomeOverlayOrigin || abs(homeOverlayGlobalOrigin.y - newOrigin.y) > 0.5 || abs(homeOverlayGlobalOrigin.x - newOrigin.x) > 0.5 {
+                        homeOverlayGlobalOrigin = newOrigin
+                        hasMeasuredHomeOverlayOrigin = true
+                    }
+                }
+
+            if showWorkspaceFilterTip && navigationPath.isEmpty && hasMeasuredHomeOverlayOrigin && firstCardWorkspaceIconRect.width > 0 {
                 let containerW = layoutGeometry.width > 0 ? layoutGeometry.width : 390
-                let anchorX = max(14, min(firstCardWorkspaceIconRect.minX - 6, max(14, containerW - 210)))
-                let arrowInset = max(8, min(firstCardWorkspaceIconRect.midX - anchorX - 3.5, 140))
-                let bubbleY = max(64, firstCardWorkspaceIconRect.minY - 36)
+                let maxBubbleW = min(280, max(180, containerW - 24))
+                let localIconMinX = firstCardWorkspaceIconRect.minX - homeOverlayGlobalOrigin.x
+                let localIconMidX = firstCardWorkspaceIconRect.midX - homeOverlayGlobalOrigin.x
+                let localIconMinY = firstCardWorkspaceIconRect.minY - homeOverlayGlobalOrigin.y
+                let anchorX = max(12, min(localIconMinX - 6, max(12, containerW - maxBubbleW - 12)))
+                let arrowInset = max(10, min(localIconMidX - anchorX - 3.5, maxBubbleW - 24))
+                let bubbleY = max(12, localIconMinY - 36)
                 DiscoveryTooltipBubbleView(
                     icon: "folder.fill",
                     text: String(localized: "轻点图标按项目筛选"),
                     arrowEdge: .bottom,
                     arrowHorizontalAlignment: .leading,
                     arrowHorizontalInset: arrowInset,
+                    maxWidth: maxBubbleW,
                     onDismiss: dismissHomeDiscoveryTooltips
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -256,17 +274,21 @@ public struct ConversationListView: View {
                 .zIndex(550)
             }
 
-            if showSettingsGearSortTip && navigationPath.isEmpty && settingsGearAnchorRect.width > 0 {
+            if showSettingsGearSortTip && navigationPath.isEmpty && hasMeasuredHomeOverlayOrigin && settingsGearAnchorRect.width > 0 {
                 let containerW = layoutGeometry.width > 0 ? layoutGeometry.width : 390
-                let anchorX = max(12, min(settingsGearAnchorRect.minX - 4, max(12, containerW - 220)))
-                let arrowInset = max(10, min(settingsGearAnchorRect.midX - anchorX - 3.5, 140))
-                let bubbleY = settingsGearAnchorRect.maxY + 8
+                let maxBubbleW = min(280, max(180, containerW - 24))
+                let localGearMidX = settingsGearAnchorRect.midX - homeOverlayGlobalOrigin.x
+                let localGearBottomY = max(settingsGearAnchorRect.maxY, settingsGearAnchorRect.midY + 22) - homeOverlayGlobalOrigin.y
+                let anchorX = max(16, min(localGearMidX - 22, max(16, containerW - maxBubbleW - 12)))
+                let arrowInset = max(12, min(localGearMidX - anchorX - 3.5, maxBubbleW - 24))
+                let bubbleY = max(44, localGearBottomY + 6)
                 DiscoveryTooltipBubbleView(
                     icon: "arrow.up.arrow.down",
                     text: String(localized: "长按设置可切换会话排序"),
                     arrowEdge: .top,
                     arrowHorizontalAlignment: .leading,
                     arrowHorizontalInset: arrowInset,
+                    maxWidth: maxBubbleW,
                     onDismiss: dismissHomeDiscoveryTooltips
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1465,7 +1487,7 @@ public struct ConversationListView: View {
                     } label: {
                         Image(systemName: "gearshape")
                             .onGeometryChange(for: CGRect.self) { proxy in
-                                proxy.frame(in: .named("homeListRoot"))
+                                proxy.frame(in: .global)
                             } action: { newRect in
                                 if newRect.width > 0 && (abs(settingsGearAnchorRect.minY - newRect.minY) > 1 || abs(settingsGearAnchorRect.minX - newRect.minX) > 1) {
                                     settingsGearAnchorRect = newRect
@@ -3108,7 +3130,7 @@ public struct ConversationListView: View {
                             .padding(.horizontal, 5)
                             .contentShape(Rectangle())
                             .onGeometryChange(for: CGRect.self) { proxy in
-                                isTooltipAnchorCard ? proxy.frame(in: .named("homeListRoot")) : .zero
+                                isTooltipAnchorCard ? proxy.frame(in: .global) : .zero
                             } action: { newRect in
                                 guard isTooltipAnchorCard, newRect.width > 0 else { return }
                                 if abs(firstCardWorkspaceIconRect.minY - newRect.minY) > 1 || abs(firstCardWorkspaceIconRect.minX - newRect.minX) > 1 {

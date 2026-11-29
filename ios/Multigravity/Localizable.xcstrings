@@ -27,6 +27,7 @@
       "shouldTranslate": false
     },
     " · 下轮生效": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -37,7 +38,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": " · 次ターンから有効"
+            "value": " · 次のターンから適用"
           }
         },
         "zh-Hans": {
@@ -3858,41 +3859,19 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "API Key はローカルゲートウェイ（~/.multigravity/ai_assist_prefs.json、権限 0600）にプロバイダー・ホスト単位で分離保存され、平文返却や他ホストへの再利用は行われません。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "API Key 僅以 0600 檔案權限儲存在您的電腦本機閘道（~/.multigravity/ai_assist_prefs.json），依服務商與網域獨立隔離、不回傳明文，也不會在切換網域或廠商時複用。"
-          }
-        }
-      }
-    },
-    "API Key 仅以 0600 权限保存在您的电脑本机网关（~/.multigravity/ai_assist_prefs.json），不会回传明文，也不消耗 Antigravity 账号额度。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your API key is stored only on your local gateway (~/.multigravity/ai_assist_prefs.json with 0600 permissions), never echoed in cleartext, and consumes zero Antigravity quota."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "API キーはローカルゲートウェイ（~/.multigravity/ai_assist_prefs.json、権限 0600）にのみ保存され、平文で返送されず、Antigravity アカウント枠を消費しません。"
+            "value": "API キーはローカルゲートウェイ（~/.multigravity/ai_assist_prefs.json、権限 0600）にプロバイダー・ホスト単位で分離保存され、平文返却や他ホストへの再利用は行われません。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "API Key 仅以 0600 权限保存在您的电脑本机网关（~/.multigravity/ai_assist_prefs.json），不会回传明文，也不消耗 Antigravity 账号额度。"
+            "value": "API Key 仅以 0600 文件权限保存在您的电脑本机网关（~/.multigravity/ai_assist_prefs.json），按服务商与域名独立隔离、不回传明文，也不会在切换域名或厂商时复用。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "API Key 僅以 0600 權限保存在您的電腦本機網關（~/.multigravity/ai_assist_prefs.json），不會回傳明文，也不消耗 Antigravity 帳號額度。"
+            "value": "API Key 僅以 0600 檔案權限儲存在您的電腦本機閘道（~/.multigravity/ai_assist_prefs.json），依服務商與網域獨立隔離、不回傳明文，也不會在切換網域或廠商時重複使用。"
           }
         }
       }
@@ -4206,6 +4185,7 @@
       }
     },
     "Anthropic Claude API": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -4248,6 +4228,12 @@
             "value": "Antigravity 内蔵"
           }
         },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 内置"
+          }
+        },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
@@ -4257,6 +4243,7 @@
       }
     },
     "Antigravity 内置（默认）": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -4267,7 +4254,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Antigravity 内蔵（デフォルト）"
+            "value": "Antigravity 内蔵（既定）"
           }
         },
         "zh-Hans": {
@@ -5075,17 +5062,18 @@
       }
     },
     "Gemini 官方 API": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Official Gemini API"
+            "value": "Google Gemini API"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gemini 公式 API"
+            "value": "Google Gemini API"
           }
         },
         "zh-Hans": {
@@ -6301,6 +6289,7 @@
       }
     },
     "OpenAI 兼容接口": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -6323,7 +6312,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "OpenAI 相容介面"
+            "value": "OpenAI 相容 API"
           }
         }
       }
@@ -10363,6 +10352,7 @@
       }
     },
     "严格审批": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -10385,35 +10375,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "嚴格審批"
-          }
-        }
-      }
-    },
-    "严格审批（命令/修改需确认）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Strict Review (Ask before commands/edits)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "厳格承認（コマンド・編集前に確認）"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "严格审批（命令/修改需确认）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "嚴格審批（指令/修改需確認）"
+            "value": "嚴格審核"
           }
         }
       }
@@ -10655,6 +10617,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存のみ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅保存"
           }
         },
         "zh-Hant": {
@@ -11888,6 +11856,7 @@
       }
     },
     "会话排序": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -11898,7 +11867,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "チャット並び順"
+            "value": "会話の並び順"
           }
         },
         "zh-Hans": {
@@ -11910,7 +11879,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "會話排序"
+            "value": "對話排序"
           }
         }
       }
@@ -12589,6 +12558,7 @@
       }
     },
     "保存并测试": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -12836,34 +12806,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "修改"
-          }
-        }
-      }
-    },
-    "修改全局默认 (%@)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Global Default (%@)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "グローバル既定を変更 (%@)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "修改全局默认 (%@)"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "修改全域預設 (%@)"
           }
         }
       }
@@ -13821,35 +13763,8 @@
         }
       }
     },
-    "全屏编辑": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Full-Screen Editor"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全画面編集"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全屏编辑"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全螢幕編輯"
-          }
-        }
-      }
-    },
     "全自动 (无沙箱)": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -13860,7 +13775,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "完全自動（サンドボックスなし）"
+            "value": "フル自動（サンドボックスなし）"
           }
         },
         "zh-Hans": {
@@ -13873,34 +13788,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "全自動 (無沙盒)"
-          }
-        }
-      }
-    },
-    "全自动 Turbo（无沙箱全放行）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turbo Auto (Unsandboxed full auto)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全自動 Turbo（サンドボックスなし）"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全自动 Turbo（无沙箱全放行）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全自動 Turbo（無沙箱全放行）"
           }
         }
       }
@@ -15082,10 +14969,16 @@
             "value": "認証情報とエンドポイント"
           }
         },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "凭据与接口"
+          }
+        },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "憑證與介面"
+            "value": "憑證與端點"
           }
         }
       }
@@ -15634,7 +15527,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "内蔵エンジンに戻す"
+            "value": "内蔵チャネルに戻す"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换回内置通道"
           }
         },
         "zh-Hant": {
@@ -16066,6 +15965,7 @@
       }
     },
     "创建时间": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -17242,17 +17142,18 @@
       }
     },
     "单对话审核模式切换失败: %@": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Failed to switch conversation review mode: %@"
+            "value": "Failed to switch conversation permission mode: %@"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この会話の承認モード切替に失敗しました: %@"
+            "value": "この会話の権限モード切替に失敗しました: %@"
           }
         },
         "zh-Hans": {
@@ -17264,7 +17165,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "單對話審核模式切換失敗: %@"
+            "value": "單對話權限模式切換失敗: %@"
           }
         }
       }
@@ -17466,6 +17367,7 @@
       }
     },
     "原文": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -18525,7 +18427,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "同步套用於電腦端所有未單獨覆寫權限的對話。進入單一對話後，長按右上角工具按鈕可按需單獨調整該對話權限。"
+            "value": "同步套用於電腦端所有未單獨覆寫權限的對話。進入單一對話後，長按右上角工具按鈕可依需求單獨調整該對話權限。"
           }
         }
       }
@@ -19318,11 +19220,12 @@
       }
     },
     "命令": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Slash"
+            "value": "Command"
           }
         },
         "ja": {
@@ -19751,6 +19654,7 @@
       }
     },
     "在 App Store 评分": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -19914,35 +19818,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "在文件中尋找..."
-          }
-        }
-      }
-    },
-    "在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Configure default desktop permissions, toggle the in-chat permission chip, and inspect MCP tools & skills. Long-press the top-right tools button inside any chat to change that conversation's permission."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "デスクトップの既定権限や入力欄の会話別権限チップを設定し、MCP ツールとスキルを確認できます。会話内で右上のツールボタンを長押しすると、その会話の権限を変更できます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在此配置电脑端全局默认权限、输入栏单会话权限入口并查看 MCP 工具与技能；进入会话后长按右上角工具按钮可随时调整当前对话权限。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在此設定電腦端全域預設權限、輸入欄單對話權限入口並檢視 MCP 工具與技能；進入對話後長按右上角工具按鈕可隨時調整目前對話權限。"
           }
         }
       }
@@ -20285,6 +20160,7 @@
       }
     },
     "在首页与配额条上显示时间均速基准刻度针": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -20307,7 +20183,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在首頁與配額條上顯示時間均速基準刻度針"
+            "value": "在首頁與額度條上顯示時間均速基準刻度針"
           }
         }
       }
@@ -21940,6 +21816,7 @@
       }
     },
     "完整展示运行中的任务；关闭后单行折叠并保留终止按钮": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -22612,35 +22489,6 @@
         }
       }
     },
-    "导轨翻译": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Outline Translation"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "アウトライン翻訳"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导轨翻译"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "導軌翻譯"
-          }
-        }
-      }
-    },
     "对话大纲与步骤导轨": {
       "localizations": {
         "en": {
@@ -22698,6 +22546,7 @@
       }
     },
     "对话界面": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -22805,6 +22654,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "匯出失敗: %@"
+          }
+        }
+      }
+    },
+    "导轨翻译": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outline Translation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アウトライン翻訳"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导轨翻译"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大綱翻譯"
           }
         }
       }
@@ -23281,17 +23159,18 @@
       }
     },
     "展开全屏编辑": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Expand Full-Screen Editor"
+            "value": "Expand editor"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "全画面エディタを展開"
+            "value": "全画面編集を開く"
           }
         },
         "zh-Hans": {
@@ -23489,6 +23368,7 @@
       }
     },
     "展开检索与命令步骤；关闭后收起为单行摘要": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -23511,35 +23391,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "展開檢索與命令步驟；關閉後收合為單行摘要"
-          }
-        }
-      }
-    },
-    "展开翻译": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On-Expand Translate"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "展開時翻訳"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "展开翻译"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "展開翻譯"
+            "value": "展開檢索與指令步驟；關閉後收合為單行摘要"
           }
         }
       }
@@ -24022,6 +23874,7 @@
       }
     },
     "工具执行详情": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -24246,6 +24099,7 @@
       }
     },
     "已保存 %@": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -24335,19 +24189,25 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saved on local gateway (leave blank to reuse on this host only)"
+            "value": "Saved locally; leave blank for same host"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ローカルゲートウェイに保存済み（空欄時は同一ホストでのみ再利用）"
+            "value": "保存済み（同一ホストは空欄で再利用）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存在本机网关，留空仅在同域名复用"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已儲存在本機閘道，留空僅在同網域複用"
+            "value": "已儲存在本機閘道，留空僅於同網域沿用"
           }
         }
       }
@@ -27195,6 +27055,7 @@
       }
     },
     "常驻上下文胶囊": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -27205,7 +27066,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "コンテキスト表示を常時表示"
+            "value": "コンテキスト使用率を常時表示"
           }
         },
         "zh-Hans": {
@@ -27516,6 +27377,7 @@
       }
     },
     "底部任务辅助栏": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -27685,6 +27547,7 @@
       }
     },
     "开启全自动 (无沙箱)？": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -27695,7 +27558,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "完全自動（サンドボックスなし）を有効にしますか？"
+            "value": "フル自動（サンドボックスなし）を有効にしますか？"
           }
         },
         "zh-Hans": {
@@ -27741,6 +27604,7 @@
       }
     },
     "开启后 Agent 将关闭终端沙箱并自动执行命令与工作区外写入（同步作用于桌面端全部会话）。日常离席推荐改用「智能自动 (沙箱)」。": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -27763,7 +27627,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "開啟後 Agent 將關閉終端機沙盒，並自動執行指令與工作區外寫入（同步套用於桌面端所有對話）。日常離席推薦改用「智慧自動 (沙盒)」。"
+            "value": "開啟後 Agent 將關閉終端機沙盒，並自動執行指令與工作區外寫入（同步套用於電腦端所有對話）。日常離席推薦改用「智慧自動 (沙盒)」。"
           }
         }
       }
@@ -27824,36 +27688,8 @@
         }
       }
     },
-    "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，点击可随时切换单会话审批模式；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shows a per-conversation permission chip next to the model selector in the input bar. Keep it off for a cleaner bar—you can always long-press the top-right tools button."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。オフでも右上のツールボタン長押しでいつでも変更できます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，点击可随时切换单会话审批模式；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "開啟後在聊天底邊欄模型膠囊旁顯示目前對話權限膠囊，點擊可隨時切換單對話審核模式；關閉時保持底邊欄簡潔，仍可長按右上角工具按鈕修改目前對話權限。"
-          }
-        }
-      }
-    },
     "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -27864,7 +27700,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。タップで4つの権限を循環切替、長押し上スワイプで直接選択できます。オフでも右上のツールボタン長押しでいつでも変更できます。"
+            "value": "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。タップで 4 つの権限を循環切替、長押し上スワイプで直接選択できます。オフでも右上のツールボタン長押しでいつでも変更できます。"
           }
         },
         "zh-Hans": {
@@ -27882,6 +27718,7 @@
       }
     },
     "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -27904,7 +27741,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "開啟後目前對話中的 Agent 將自動執行終端機指令並存取工作區外檔案（僅作用於目前對話，不影響其他工作階段）。"
+            "value": "開啟後目前對話中的 Agent 將自動執行終端機指令並存取工作區外檔案（僅套用於目前對話，不影響其他對話）。"
           }
         }
       }
@@ -28359,6 +28196,7 @@
       }
     },
     "引用": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -28369,7 +28207,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "参照"
+            "value": "引用"
           }
         },
         "zh-Hans": {
@@ -28528,6 +28366,7 @@
       }
     },
     "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可在上方切换为自有 API Key 继续使用全部智能辅助能力。": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -28538,7 +28377,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "現在の Antigravity バージョンは GetModelResponse に対応していません。上で独自 API キーに切り替えるとすべてのスマート補助機能を利用できます。"
+            "value": "現在の Antigravity バージョンは GetModelResponse に未対応です。上で独自 API キーに切り替えるとすべての AI アシスト機能を利用できます。"
           }
         },
         "zh-Hans": {
@@ -28550,7 +28389,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "目前 Antigravity 版本不支援原生 GetModelResponse 介面，您可在上方切換為自有 API Key 繼續使用全部智慧輔助能力。"
+            "value": "目前 Antigravity 版本不支援原生 GetModelResponse 介面，您可在上方切換為自訂 API Key 繼續使用全部智慧輔助能力。"
           }
         }
       }
@@ -28567,13 +28406,19 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "現在の Antigravity はネイティブ GetModelResponse に未対応です。上の設定から独自 API Key を設定して全機能を利用できます。"
+            "value": "現在の Antigravity はネイティブ GetModelResponse に未対応です。上の設定から独自 API キーを設定してすべての AI アシスト機能を利用できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可点进上方配置自有 API Key 继续使用全部智能辅助能力。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "目前 Antigravity 版本不支援原生 GetModelResponse 介面，您可點進上方設定自有 API Key 繼續使用全部智慧輔助能力。"
+            "value": "目前 Antigravity 版本不支援原生 GetModelResponse 介面，您可點進上方設定自訂 API Key 繼續使用全部智慧輔助能力。"
           }
         }
       }
@@ -28887,17 +28732,18 @@
       }
     },
     "当前对话审核模式 (%@)%@": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This Conversation (%1$@)%2$@"
+            "value": "Conversation Permission Mode (%1$@)%2$@"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この会話の承認モード (%1$@)%2$@"
+            "value": "この会話の権限モード (%1$@)%2$@"
           }
         },
         "zh-Hans": {
@@ -28909,23 +28755,24 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "目前對話審核模式 (%1$@)%2$@"
+            "value": "目前對話權限模式 (%1$@)%2$@"
           }
         }
       }
     },
     "当前对话审核模式：%@": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conversation review mode: %@"
+            "value": "Conversation Permission Mode: %@"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この会話の承認モード: %@"
+            "value": "この会話の権限モード: %@"
           }
         },
         "zh-Hans": {
@@ -28937,7 +28784,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "目前對話審核模式：%@"
+            "value": "目前對話權限模式：%@"
           }
         }
       }
@@ -29195,6 +29042,7 @@
       }
     },
     "当前生效模型": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -31405,6 +31253,7 @@
       }
     },
     "拉取可用模型": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -31427,12 +31276,13 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "拉取可用模型"
+            "value": "取得可用模型"
           }
         }
       }
     },
     "拉取模型列表失败，请检查接口地址与 API Key": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -31455,12 +31305,13 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "拉取模型列表失敗，請檢查介面位址與 API Key"
+            "value": "取得模型清單失敗，請檢查端點位址與 API Key"
           }
         }
       }
     },
     "拉取模型列表失败，请检查网络连接": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -31483,7 +31334,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "拉取模型列表失敗，請檢查網路連線"
+            "value": "取得模型清單失敗，請檢查網路連線"
           }
         }
       }
@@ -32050,6 +31901,7 @@
       }
     },
     "接口地址 Base URL（留空使用默认官方地址）": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -32072,7 +31924,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "介面位址 Base URL（留空使用預設官方位址）"
+            "value": "端點位址 Base URL（留空使用預設官方位址）"
           }
         }
       }
@@ -32140,47 +31992,25 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inference Engine & API Source"
+            "value": "Engine & API Source"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "推論エンジンと API ソース"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "推理引擎與 API 來源"
-          }
-        }
-      }
-    },
-    "推理引擎与自有 API Key": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inference Engine & Custom API Key"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "推論エンジンと独自 API キー"
+            "value": "エンジンと API ソース"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "推理引擎与自有 API Key"
+            "value": "推理引擎与 API 来源"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "推論引擎與自有 API Key"
+            "value": "推論引擎與 API 來源"
           }
         }
       }
@@ -32191,19 +32021,25 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inference Engine"
+            "value": "Inference Channel"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "推論エンジン"
+            "value": "推論チャネル"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推理通道"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "推理通道"
+            "value": "推論通道"
           }
         }
       }
@@ -33457,6 +33293,7 @@
       }
     },
     "搜索模型 ID...": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -34213,17 +34050,18 @@
       }
     },
     "收起全屏编辑": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Collapse Full-Screen Editor"
+            "value": "Collapse editor"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "全画面エディタを閉じる"
+            "value": "全画面編集を閉じる"
           }
         },
         "zh-Hans": {
@@ -35560,6 +35398,7 @@
       }
     },
     "新建对话启动台": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -35570,7 +35409,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "新規チャットランチャー"
+            "value": "新規チャット起動パッド"
           }
         },
         "zh-Hans": {
@@ -36848,11 +36687,12 @@
       }
     },
     "智能自动": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto"
+            "value": "Smart Auto"
           }
         },
         "ja": {
@@ -36876,6 +36716,7 @@
       }
     },
     "智能自动 (沙箱)": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -36899,34 +36740,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "智慧自動 (沙盒)"
-          }
-        }
-      }
-    },
-    "智能自动（沙箱保护自动推进）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Smart Auto (Sandboxed autonomous run)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "スマート自動（サンドボックス保護で自動実行）"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "智能自动（沙箱保护自动推进）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "智慧自動（沙箱保護自動推進）"
           }
         }
       }
@@ -37857,6 +37670,7 @@
       }
     },
     "最近活跃": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -37968,25 +37782,31 @@
         }
       }
     },
-    "服务商协议": {
+    "服务商": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Provider Protocol"
+            "value": "Provider"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "プロバイダー方式"
+            "value": "プロバイダー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务商"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "服務商協定"
+            "value": "服務商"
           }
         }
       }
@@ -39364,38 +39184,16 @@
             "value": "このホストは未保存"
           }
         },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本域未保存"
+          }
+        },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
             "value": "此網域未儲存"
-          }
-        }
-      }
-    },
-    "本对话 Agent 审核模式%@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agent Review Mode (This Chat)%@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この会話の Agent 承認モード%@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本对话 Agent 审核模式%@"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本對話 Agent 審核模式%@"
           }
         }
       }
@@ -40833,6 +40631,7 @@
       }
     },
     "模型 ID": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -44056,6 +43855,7 @@
       }
     },
     "添加附件": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -44135,34 +43935,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "清空本機快取"
-          }
-        }
-      }
-    },
-    "清空草稿": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear Draft"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下書きをクリア"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清空草稿"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清空草稿"
           }
         }
       }
@@ -45570,35 +45342,8 @@
         }
       }
     },
-    "畅快输入长指令、键入 / 调用命令或点左上 + 添加图片文件...": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Write detailed instructions, type / for commands, or tap + to attach photos and files..."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "長文の指示を入力、/ でコマンド呼び出し、左上の + で画像やファイルを追加..."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "畅快输入长指令、键入 / 调用命令或点左上 + 添加图片文件..."
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暢快輸入長指令、鍵入 / 呼叫命令或點左上 + 新增圖片檔案..."
-          }
-        }
-      }
-    },
     "界面显示": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -46132,6 +45877,7 @@
       }
     },
     "看译文": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -46249,7 +45995,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap to open Tools & Tasks board; long-press to switch current conversation review mode"
+            "value": "Tap to open Tools & Tasks board; long-press to switch current conversation permission mode"
           }
         },
         "ja": {
@@ -46267,35 +46013,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "短按開啟工具與任務看板，長按切換目前對話審核模式"
-          }
-        }
-      }
-    },
-    "短按打开工具与任务看板，长按切换当前对话或全局审核模式": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap for tools & tasks board; long-press to switch review mode for this chat or globally"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "タップでツール＆タスクボードを開き、長押しでこの会話またはグローバルの承認モードを切替"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "短按打开工具与任务看板，长按切换当前对话或全局审核模式"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "短按開啟工具與任務看板，長按切換目前對話或全域審核模式"
+            "value": "短按開啟工具與任務看板，長按切換目前對話權限模式"
           }
         }
       }
@@ -46329,6 +46047,7 @@
       }
     },
     "短按打开设置，长按切换会话排序": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -46339,7 +46058,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "タップで設定を開き、長押しでチャットの並び順を切替"
+            "value": "タップで設定を開き、長押しで会話の並び順を切替"
           }
         },
         "zh-Hans": {
@@ -46351,7 +46070,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "短按開啟設定，長按切換會話排序"
+            "value": "短按開啟設定，長按切換對話排序"
           }
         }
       }
@@ -46385,6 +46104,7 @@
       }
     },
     "短按首页左上角齿轮打开设置；长按可快捷切换列表排序（最近活跃 / 创建时间），多任务并行时切为「创建时间」可固定顺序不跳动。": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -46407,7 +46127,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "短按首頁左上角齒輪開啟設定；長按可快捷切換清單排序（最近活躍 / 建立時間），多任務並行時切為「建立時間」可固定順序不跳動。"
+            "value": "短按首頁左上角齒輪開啟設定；長按可快速切換清單排序（最近活躍 / 建立時間），多任務並行時切為「建立時間」可固定順序不跳動。"
           }
         }
       }
@@ -46662,34 +46382,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "確定封存此對話嗎？\n封存後該對話將移入「已封存」，隨時可查看或還原。"
-          }
-        }
-      }
-    },
-    "确定清空当前编辑的草稿吗？": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear the current draft?"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "編集中の下書きをクリアしますか？"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "确定清空当前编辑的草稿吗？"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "確定清空目前編輯的草稿嗎？"
           }
         }
       }
@@ -47395,6 +47087,7 @@
       }
     },
     "社区与反馈": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49686,34 +49379,6 @@
         }
       }
     },
-    "继续添加附件": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add More Attachments"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "添付ファイルをさらに追加"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "继续添加附件"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "繼續新增附件"
-          }
-        }
-      }
-    },
     "缓存连续未命中": {
       "extractionState": "manual",
       "localizations": {
@@ -50024,6 +49689,7 @@
       }
     },
     "网关下发的服务商预设": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -50034,7 +49700,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ゲートウェイ配信プロバイダ"
+            "value": "ゲートウェイ配信プロバイダー"
           }
         },
         "zh-Hans": {
@@ -50046,7 +49712,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "網關下發的服務商預設"
+            "value": "閘道提供的服務商預設"
           }
         }
       }
@@ -50332,6 +49998,7 @@
       }
     },
     "翻译": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -50360,6 +50027,7 @@
       }
     },
     "翻译中": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -50753,30 +50421,31 @@
         }
       }
     },
-    "自有 Key": {
+    "自有 API": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Custom Key"
+            "value": "Custom API"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "独自キー"
+            "value": "カスタム API"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "自有 Key"
+            "value": "自有 API"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "自有 Key"
+            "value": "自訂 API"
           }
         }
       }
@@ -52449,6 +52118,7 @@
       }
     },
     "设置（长按切换会话排序）": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -52459,7 +52129,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "設定（長押しで並び順を切替）"
+            "value": "設定（長押しで会話の並び順を切替）"
           }
         },
         "zh-Hans": {
@@ -52471,7 +52141,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "設定（長按切換會話排序）"
+            "value": "設定（長按切換對話排序）"
           }
         }
       }
@@ -53850,6 +53520,7 @@
       }
     },
     "调整外观模式、字号缩放与会话排序；点进「界面显示」可按需自定义对话详情、启动台与额度指示。": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -54102,6 +53773,7 @@
       }
     },
     "跟随全局默认 (%@)": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -54112,7 +53784,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "グローバル既定に従う (%@)"
+            "value": "グローバル既定 (%@)"
           }
         },
         "zh-Hans": {
@@ -54438,6 +54110,7 @@
       }
     },
     "轻点图标按项目筛选": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -54522,6 +54195,7 @@
       }
     },
     "轻点循环切换四种权限，长按上滑快速选择": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -54532,7 +54206,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "タップで4つの権限モードを切替、長押し上スワイプで直接選択"
+            "value": "タップで 4 つの権限モードを切替、長押し上スワイプで直接選択"
           }
         },
         "zh-Hans": {
@@ -54605,31 +54279,31 @@
         }
       }
     },
-    "轻点秒开控制看板，随时查看当前 MCP 工具、系统技能与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 沙箱 / 全自动）或开启旁路快问。": {
+    "轻点秒开控制看板，随时查看当前 MCP 工具、系统技能与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 默认沙箱 / 智能自动 / 全自动）或开启旁路快问。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap to open the Tools & Tasks board for MCP tools, skills, and background tasks; long-press to switch the current conversation's permission mode or ask a side question."
+            "value": "Tap to open the Tools & Tasks board for MCP tools, skills, and background tasks; long-press to switch this conversation's permission mode (Strict Approval / Default Sandbox / Smart Auto / Full Auto) or ask a side question."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "タップで MCP ツール・スキル・バックグラウンドタスクを開き、長押しでこの会話の権限モード切替やサイド質問ができます。"
+            "value": "タップで MCP ツール・スキル・バックグラウンドタスクを開き、長押しでこの会話の権限モード（厳格承認 / 既定サンドボックス / スマート自動 / フル自動）の切替やサイド質問ができます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "轻点秒开控制看板，随时查看当前 MCP 工具、系统技能与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 沙箱 / 全自动）或开启旁路快问。"
+            "value": "轻点秒开控制看板，随时查看当前 MCP 工具、系统技能与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 默认沙箱 / 智能自动 / 全自动）或开启旁路快问。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輕點秒開控制看板，隨時檢視目前 MCP 工具、系統技能與背景任務；長按可快速切換目前對話權限模式（嚴格審核 / 沙盒 / 全自動）或開啟旁路快問。"
+            "value": "輕點秒開控制看板，隨時檢視目前 MCP 工具、系統技能與背景任務；長按可快速切換目前對話權限模式（嚴格審核 / 預設沙盒 / 智慧自動 / 全自動）或開啟旁路快問。"
           }
         }
       }
@@ -55295,10 +54969,16 @@
             "value": "長いプロンプトを入力（@ でコンテキスト引用、/ でコマンド）..."
           }
         },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入较长指令，支持 @ 引用上下文或 / 调用命令..."
+          }
+        },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輸入較長指令，支援 @ 引用上下文或 / 呼叫命令..."
+            "value": "輸入較長指令，支援 @ 引用上下文或 / 呼叫指令..."
           }
         }
       }
@@ -55416,6 +55096,7 @@
       }
     },
     "运行中 · 切换下轮生效": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -55426,7 +55107,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "実行中 · 次回ターンから反映"
+            "value": "実行中 · 次のターンから適用"
           }
         },
         "zh-Hans": {
@@ -56200,6 +55881,7 @@
       }
     },
     "远端未返回可用模型列表，请手动填写模型 ID": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -56222,7 +55904,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "遠端未回傳可用模型列表，請手動填寫模型 ID"
+            "value": "遠端未回傳可用模型清單，請手動填寫模型 ID"
           }
         }
       }
@@ -56565,17 +56247,18 @@
       }
     },
     "选择可用模型": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Select Available Model"
+            "value": "Select Model"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "利用可能なモデルを選択"
+            "value": "モデルを選択"
           }
         },
         "zh-Hans": {
@@ -56677,6 +56360,7 @@
       }
     },
     "选择模型 (%lld)": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -56687,7 +56371,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モデルを選択 (%lld)"
+            "value": "モデル選択 (%lld)"
           }
         },
         "zh-Hans": {
@@ -57294,6 +56978,7 @@
       }
     },
     "配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -57316,7 +57001,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "設定 Agent 權限模式、檢視 MCP 工具與技能，並依需求開啟智慧翻譯、提示詞建議與壓縮後上下文回灌。"
+            "value": "設定 Agent 權限模式、檢視 MCP 工具與技能，並依需求開啟智慧翻譯、提示詞建議與壓縮後上下文回填。"
           }
         }
       }
@@ -57434,6 +57119,7 @@
       }
     },
     "配额条匀速刻度针": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -57456,7 +57142,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "配額條均速刻度針"
+            "value": "額度條均速刻度針"
           }
         }
       }
@@ -58221,6 +57907,7 @@
       }
     },
     "长按可快切 Agent 权限": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -58231,7 +57918,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "長押しでエージェント権限を切替"
+            "value": "長押しで Agent 権限を切替"
           }
         },
         "zh-Hans": {
@@ -58243,7 +57930,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "長按可快切 Agent 權限"
+            "value": "長按可快速切換 Agent 權限"
           }
         }
       }
@@ -58417,6 +58104,7 @@
       }
     },
     "长按设置切换会话排序": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -58427,7 +58115,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "設定長押しでチャット並び順切替"
+            "value": "設定長押しで会話の並び順を切替"
           }
         },
         "zh-Hans": {
@@ -58439,12 +58127,13 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "長按設定切換會話排序"
+            "value": "長按設定切換對話排序"
           }
         }
       }
     },
     "长按设置可切换会话排序": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -58467,7 +58156,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "長按設定可切換會話排序"
+            "value": "長按設定可切換對話排序"
           }
         }
       }
@@ -58515,10 +58204,16 @@
             "value": "長文エディタ"
           }
         },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长文本编辑"
+          }
+        },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "長文本編輯"
+            "value": "長文編輯"
           }
         }
       }
@@ -59320,6 +59015,7 @@
       }
     },
     "顶栏始终显示占用比例；关闭后仅在 ≥ 70% 或预警时显示": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -59342,7 +59038,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "頂欄始終顯示佔用比例；關閉後僅在 ≥ 70% 或預警時顯示"
+            "value": "頂部列始終顯示佔用比例；關閉後僅在 ≥ 70% 或預警時顯示"
           }
         }
       }
@@ -60037,13 +59733,19 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "既定では Antigravity 内蔵エンジンを使用します。必要に応じてサブページで独自 API Key を設定できます。"
+            "value": "既定では Antigravity 内蔵チャネルを使用します。必要に応じてサブページで独自 API キーを設定できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认使用 Antigravity 内置通道，按需在二级页配置自有 API Key。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "預設使用 Antigravity 內建通道，按需在二級頁設定自有 API Key。"
+            "value": "預設使用 Antigravity 內建通道，依需求在子頁面設定自訂 API Key。"
           }
         }
       }
@@ -60077,6 +59779,7 @@
       }
     },
     "默认沙箱": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -60087,7 +59790,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "標準サンドボックス"
+            "value": "既定サンドボックス"
           }
         },
         "zh-Hans": {
@@ -60100,34 +59803,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "預設沙盒"
-          }
-        }
-      }
-    },
-    "默认沙箱（安全命令自动执行）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Default Sandbox (Auto-run safe commands)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "既定サンドボックス（安全なコマンドを自動実行）"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "默认沙箱（安全命令自动执行）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "預設沙箱（安全指令自動執行）"
           }
         }
       }
@@ -60161,6 +59836,7 @@
       }
     },
     "默认通过本机 Antigravity 原生接口无状态执行，微量共享当前账号 Gemini 额度；也可切换为自有 API Key 独立计费。": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -60171,7 +59847,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "デフォルトではローカル Antigravity 経由でステートレス実行されます。独自 API キーに切り替えて個別課金で利用することも可能です。"
+            "value": "既定ではローカル Antigravity 経由でステートレス実行されます。独自 API キーに切り替えて個別課金で利用することも可能です。"
           }
         },
         "zh-Hans": {
@@ -60183,7 +59859,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "預設透過本機 Antigravity 原生介面無狀態執行，微量共享目前帳號 Gemini 額度；也可切換為自有 API Key 獨立計費。"
+            "value": "預設透過本機 Antigravity 原生介面無狀態執行，微量共享目前帳號 Gemini 額度；也可切換為自訂 API Key 獨立計費。"
           }
         }
       }

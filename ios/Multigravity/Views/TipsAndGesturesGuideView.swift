@@ -143,7 +143,7 @@ public struct TipsAndGesturesGuideView: View {
                         dark: Color(red: 0.35, green: 0.44, blue: 0.50) // 深色模式保持蓝灰深青
                     ),
                     title: String(localized: "会话右上角工具与任务看板"),
-                    description: String(localized: "轻点秒开控制看板，随时查看当前 MCP 工具、系统技能与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 沙箱 / 全自动）或开启旁路快问。")
+                    description: String(localized: "轻点秒开控制看板，随时查看当前 MCP 工具、系统技能与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 默认沙箱 / 智能自动 / 全自动）或开启旁路快问。")
                 )
             }
 

@@ -1000,6 +1000,8 @@ private struct ChatExpandedComposerOverlay: View {
                     Text(String(localized: "长文本编辑"))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
 
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -1027,6 +1029,8 @@ private struct ChatExpandedComposerOverlay: View {
                                 .font(.system(size: 11, weight: .semibold))
                             Text(String(localized: "收起"))
                                 .font(.system(size: 12.5, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .foregroundColor(.indigo)
                         .padding(.horizontal, 10)
@@ -1163,6 +1167,8 @@ private struct ChatExpandedComposerOverlay: View {
                 Text(label)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, 9)
             .frame(height: 28)

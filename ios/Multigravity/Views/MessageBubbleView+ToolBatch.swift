@@ -799,6 +799,8 @@ private struct DesktopThinkingStepRowView: View {
                                     .font(.system(size: 10.5, weight: .medium))
                             }
                         }
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundColor(hasAnyTranslation && !showOriginal ? .indigo : .secondary)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2.5)
@@ -1138,6 +1140,8 @@ private struct DesktopToolStepRowView: View {
                                                 }
                                             }
                                             .font(.system(size: 10.5, weight: .medium))
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
                                             .foregroundColor(hasBodyTr && !showOriginalBody ? .indigo : .secondary)
                                             .padding(.horizontal, 7)
                                             .padding(.vertical, 2)

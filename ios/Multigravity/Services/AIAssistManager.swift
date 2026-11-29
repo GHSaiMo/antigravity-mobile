@@ -302,7 +302,7 @@ public final class AIAssistManager {
     public static let shared = AIAssistManager()
 
     public private(set) var prefs: AIAssistPrefsPayload = .defaultValue
-    public private(set) var modelName: String = "Gemini 3.5 Flash Lite"
+    public private(set) var modelName: String = "Gemini 3.8 Flash"
     public private(set) var resolvedLangName: String = ""
     public private(set) var isAvailable: Bool = true
     public private(set) var rehydrateHookInstalled: Bool = false
@@ -474,7 +474,7 @@ public final class AIAssistManager {
             return String(localized: "压缩回灌")
         }
         if usingCustomEngine {
-            return String(localized: "自有 Key")
+            return String(localized: "自有 API")
         }
         return String(localized: "已关闭")
     }
