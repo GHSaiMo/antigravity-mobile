@@ -511,7 +511,11 @@ extension ChatViewModel {
         }
         
         isSending = true
-        defer { isSending = false }
+        armPostSendStopGuard()
+        defer {
+            isSending = false
+            armPostSendStopGuard(duration: 0.70)
+        }
         currentTurnHadRemoteApproval = false
         AppReviewManager.shared.cancelScheduledPrompt()
         

@@ -6,6 +6,7 @@ import VisionKit
 
 extension ChatView {
     func handleCancel() {
+        guard !viewModel.isSending, !viewModel.isPostSendStopGuarded else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         Task {
             await viewModel.cancelTask()
@@ -39,7 +40,14 @@ extension ChatView {
         // Files are uploaded in the background; wait until they have all reached the gateway.
         guard files.allSatisfy({ $0.isUploaded }) else { return }
         guard viewModel.settings.serverURL != nil else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if isInputExpanded {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                isInputExpanded = false
+            }
+        }
         scrollHUD.hasUserInteracted = false
+        viewModel.armPostSendStopGuard()
         viewModel.clearCurrentDraftForSubmission()
         Task {
             _ = await viewModel.sendMessage(

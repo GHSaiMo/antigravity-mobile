@@ -1496,6 +1496,34 @@
         }
       }
     },
+    "%lld 字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld chars"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 文字"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 字"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 字"
+          }
+        }
+      }
+    },
     "%lld 小时": {
       "extractionState": "manual",
       "localizations": {
@@ -13556,6 +13584,34 @@
         }
       }
     },
+    "全屏编辑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full-Screen Editor"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全画面編集"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全屏编辑"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全螢幕編輯"
+          }
+        }
+      }
+    },
     "全自动 (无沙箱)": {
       "localizations": {
         "en": {
@@ -18980,6 +19036,34 @@
         }
       }
     },
+    "命令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slash"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コマンド"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指令"
+          }
+        }
+      }
+    },
     "命令与文件修改前均需确认": {
       "extractionState": "manual",
       "localizations": {
@@ -22746,6 +22830,34 @@
         }
       }
     },
+    "展开全屏编辑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand Full-Screen Editor"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全画面エディタを展開"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开全屏编辑"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開全螢幕編輯"
+          }
+        }
+      }
+    },
     "展开全部": {
       "localizations": {
         "en": {
@@ -24355,34 +24467,6 @@
         }
       }
     },
-    "已复制会话 ID": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Session ID copied"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "セッション ID をコピーしました"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已复制会话 ID"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已複製對話 ID"
-          }
-        }
-      }
-    },
     "已复制代码": {
       "localizations": {
         "en": {
@@ -24407,6 +24491,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "已複製程式碼"
+          }
+        }
+      }
+    },
+    "已复制会话 ID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session ID copied"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セッション ID をコピーしました"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制会话 ID"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已複製對話 ID"
           }
         }
       }
@@ -27521,6 +27633,34 @@
         }
       }
     },
+    "引用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mention"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "参照"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引用"
+          }
+        }
+      }
+    },
     "引用文件或关联会话": {
       "localizations": {
         "en": {
@@ -27830,6 +27970,34 @@
         }
       }
     },
+    "当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Real-time voice is disabled by this backend (e.g. agy CLI mode). Hold the mic button for streaming dictation instead."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバックエンドではリアルタイム音声が無効です（agy CLI モードなど）。マイク長押しで音声入力を利用できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前後端未開啟即時語音（如 agy CLI 模式），長按麥克風仍可使用串流語音聽寫。"
+          }
+        }
+      }
+    },
     "当前安装环境不支持一键覆盖，请在电脑端执行 mgy update 升级。": {
       "localizations": {
         "en": {
@@ -28050,34 +28218,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "目前已有另一個對話正在使用麥克風錄音，請先結束該錄音後再開啟新錄音。"
-          }
-        }
-      }
-    },
-    "当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Real-time voice is disabled by this backend (e.g. agy CLI mode). Hold the mic button for streaming dictation instead."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このバックエンドではリアルタイム音声が無効です（agy CLI モードなど）。マイク長押しで音声入力を利用できます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前后端未开启实时语音（如 agy CLI 模式），长按麦克风仍可使用流式语音听写。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "目前後端未開啟即時語音（如 agy CLI 模式），長按麥克風仍可使用串流語音聽寫。"
           }
         }
       }
@@ -33054,6 +33194,34 @@
         }
       }
     },
+    "收起全屏编辑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse Full-Screen Editor"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全画面エディタを閉じる"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起全屏编辑"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起全螢幕編輯"
+          }
+        }
+      }
+    },
     "收起前文": {
       "localizations": {
         "en": {
@@ -33303,6 +33471,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "收合設定步驟"
+          }
+        }
+      }
+    },
+    "收起键盘": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide keyboard"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボードを閉じる"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起键盘"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起鍵盤"
           }
         }
       }
@@ -42347,6 +42543,34 @@
         }
       }
     },
+    "消息发送中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending message"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信中"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "消息发送中"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訊息傳送中"
+          }
+        }
+      }
+    },
     "消耗偏快 (-%@)": {
       "localizations": {
         "en": {
@@ -42763,6 +42987,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "清空本機快取"
+          }
+        }
+      }
+    },
+    "清空草稿": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Draft"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下書きをクリア"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空草稿"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空草稿"
           }
         }
       }
@@ -44170,6 +44422,34 @@
         }
       }
     },
+    "畅快输入长指令、键入 / 调用命令或点左上 + 添加图片文件...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write detailed instructions, type / for commands, or tap + to attach photos and files..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長文の指示を入力、/ でコマンド呼び出し、左上の + で画像やファイルを追加..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "畅快输入长指令、键入 / 调用命令或点左上 + 添加图片文件..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暢快輸入長指令、鍵入 / 呼叫命令或點左上 + 新增圖片檔案..."
+          }
+        }
+      }
+    },
     "登录": {
       "localizations": {
         "en": {
@@ -45210,6 +45490,34 @@
         }
       }
     },
+    "确定清空当前编辑的草稿吗？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear the current draft?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編集中の下書きをクリアしますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确定清空当前编辑的草稿吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確定清空目前編輯的草稿嗎？"
+          }
+        }
+      }
+    },
     "确定清空本地缓存？": {
       "localizations": {
         "en": {
@@ -46130,6 +46438,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "移除指令 %@"
+          }
+        }
+      }
+    },
+    "移除图片": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Image"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像を削除"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除图片"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除圖片"
           }
         }
       }
@@ -48142,6 +48478,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "繼續執行"
+          }
+        }
+      }
+    },
+    "继续添加附件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add More Attachments"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添付ファイルをさらに追加"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续添加附件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繼續新增附件"
           }
         }
       }
