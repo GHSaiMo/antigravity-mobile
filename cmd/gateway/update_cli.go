@@ -2,16 +2,31 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/service"
 	"antigravity-mobile/internal/updater"
 )
+
+const (
+	updateStarHintCooldown = 30 * 24 * time.Hour
+	updateStarRepoURL      = "https://github.com/GHSaiMo/antigravity-mobile"
+	cliHintsStateFilename  = "cli_hints.json"
+)
+
+type cliHintsState struct {
+	UpdateStarHintAt      time.Time `json:"update_star_hint_at,omitempty"`
+	UpdateStarHintVersion string    `json:"update_star_hint_version,omitempty"`
+}
 
 func runUpdateCmd(args []string) {
 	if len(args) > 0 {
@@ -153,6 +168,145 @@ func runUpdateCmd(args []string) {
 			), *port, svcRestartHint)
 		}
 	}
+
+	maybePrintUpdateStarHint(
+		os.Stdout,
+		res,
+		updater.RepoFromEnv(),
+		isStdoutInteractiveTTY(),
+		time.Now(),
+		filepath.Join(config.GetDataDir(), cliHintsStateFilename),
+		os.Getenv,
+	)
+}
+
+func isStdoutInteractiveTTY() bool {
+	fi, err := os.Stdout.Stat()
+	if err != nil {
+		return false
+	}
+	return (fi.Mode() & os.ModeCharDevice) != 0
+}
+
+func envFlagTruthy(getenv func(string) string, name string) bool {
+	if getenv == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(getenv(name))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
+func isCLIHintEnvDisabled(getenv func(string) string) bool {
+	return envFlagTruthy(getenv, "CI") ||
+		envFlagTruthy(getenv, "MGY_NO_TIPS") ||
+		envFlagTruthy(getenv, "MULTIGRAVITY_NO_TIPS")
+}
+
+func formatUpdateStarHint() string {
+	return "\n" + i18n.T4(
+		"⭐ 觉得 Multigravity 好用？欢迎点个 Star 支持开源与免费中继：\n   "+updateStarRepoURL+"\n",
+		"⭐ 覺得 Multigravity 好用？歡迎點個 Star 支持開源與免費中繼：\n   "+updateStarRepoURL+"\n",
+		"⭐ Finding Multigravity useful? A GitHub star helps keep this MIT project & free relays going:\n   "+updateStarRepoURL+"\n",
+		"⭐ Multigravity が役立っていますか？GitHub のスターが開発と無料リレー維持の励みになります：\n   "+updateStarRepoURL+"\n",
+	)
+}
+
+func loadCLIHintsState(path string) cliHintsState {
+	if strings.TrimSpace(path) == "" {
+		return cliHintsState{}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return cliHintsState{}
+	}
+	var st cliHintsState
+	if err := json.Unmarshal(data, &st); err != nil {
+		return cliHintsState{}
+	}
+	return st
+}
+
+func saveCLIHintsState(path string, st cliHintsState) error {
+	if strings.TrimSpace(path) == "" {
+		return nil
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+
+	tmp, err := os.CreateTemp(dir, ".cli_hints.*.tmp")
+	if err != nil {
+		return os.WriteFile(path, data, 0600)
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return os.WriteFile(path, data, 0600)
+	}
+	cleanup = false
+	return nil
+}
+
+func maybePrintUpdateStarHint(
+	out io.Writer,
+	res *updater.Result,
+	repo string,
+	isTTY bool,
+	now time.Time,
+	statePath string,
+	getenv func(string) string,
+) bool {
+	if out == nil || res == nil || !res.Updated {
+		return false
+	}
+	if updater.CompareVersions(res.LatestVersion, res.CurrentVersion) <= 0 {
+		return false
+	}
+	if strings.TrimSpace(repo) != updater.DefaultRepo {
+		return false
+	}
+	if !isTTY || isCLIHintEnvDisabled(getenv) {
+		return false
+	}
+
+	st := loadCLIHintsState(statePath)
+	if !st.UpdateStarHintAt.IsZero() && now.Sub(st.UpdateStarHintAt) < updateStarHintCooldown {
+		return false
+	}
+
+	if _, err := io.WriteString(out, formatUpdateStarHint()); err != nil {
+		return false
+	}
+
+	st.UpdateStarHintAt = now.UTC()
+	st.UpdateStarHintVersion = updater.NormalizeVersion(res.LatestVersion)
+	_ = saveCLIHintsState(statePath, st)
+	return true
 }
 
 func runUpdateHelp() {

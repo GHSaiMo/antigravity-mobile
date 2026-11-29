@@ -1,0 +1,177 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/updater"
+)
+
+func mapGetenv(m map[string]string) func(string) string {
+	return func(k string) string {
+		if m == nil {
+			return ""
+		}
+		return m[k]
+	}
+}
+
+func TestMaybePrintUpdateStarHint_GatesAndCooldown(t *testing.T) {
+	origLang := i18n.GetLang()
+	t.Cleanup(func() { i18n.SetLang(origLang) })
+	i18n.SetLang(i18n.LangEn)
+
+	baseNow := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	upgradeRes := &updater.Result{
+		CurrentVersion: "1.2.8",
+		LatestVersion:  "1.2.9",
+		Updated:        true,
+	}
+
+	t.Run("skips non-upgrade, same-version force, and rollback", func(t *testing.T) {
+		cases := []struct {
+			name string
+			res  *updater.Result
+		}{
+			{name: "nil result", res: nil},
+			{name: "not updated", res: &updater.Result{CurrentVersion: "1.2.8", LatestVersion: "1.2.9", Updated: false}},
+			{name: "same version force reinstall", res: &updater.Result{CurrentVersion: "1.2.9", LatestVersion: "1.2.9", Updated: true}},
+			{name: "rollback to older version", res: &updater.Result{CurrentVersion: "1.2.9", LatestVersion: "1.2.8", Updated: true}},
+		}
+		for _, tc := range cases {
+			var buf bytes.Buffer
+			statePath := filepath.Join(t.TempDir(), cliHintsStateFilename)
+			if printed := maybePrintUpdateStarHint(&buf, tc.res, updater.DefaultRepo, true, baseNow, statePath, mapGetenv(nil)); printed {
+				t.Fatalf("%s: expected printed=false, got true (%q)", tc.name, buf.String())
+			}
+			if buf.Len() != 0 {
+				t.Fatalf("%s: expected empty output, got %q", tc.name, buf.String())
+			}
+			if _, err := os.Stat(statePath); !os.IsNotExist(err) {
+				t.Fatalf("%s: expected no state file written", tc.name)
+			}
+		}
+	})
+
+	t.Run("skips custom repo, non-TTY, CI, and opt-out env vars", func(t *testing.T) {
+		cases := []struct {
+			name  string
+			repo  string
+			isTTY bool
+			env   map[string]string
+		}{
+			{name: "custom repo", repo: "someone/fork", isTTY: true},
+			{name: "non-TTY stdout", repo: updater.DefaultRepo, isTTY: false},
+			{name: "CI=true", repo: updater.DefaultRepo, isTTY: true, env: map[string]string{"CI": "true"}},
+			{name: "CI=1", repo: updater.DefaultRepo, isTTY: true, env: map[string]string{"CI": "1"}},
+			{name: "MGY_NO_TIPS=1", repo: updater.DefaultRepo, isTTY: true, env: map[string]string{"MGY_NO_TIPS": "1"}},
+			{name: "MULTIGRAVITY_NO_TIPS=yes", repo: updater.DefaultRepo, isTTY: true, env: map[string]string{"MULTIGRAVITY_NO_TIPS": "yes"}},
+		}
+		for _, tc := range cases {
+			var buf bytes.Buffer
+			statePath := filepath.Join(t.TempDir(), cliHintsStateFilename)
+			if printed := maybePrintUpdateStarHint(&buf, upgradeRes, tc.repo, tc.isTTY, baseNow, statePath, mapGetenv(tc.env)); printed {
+				t.Fatalf("%s: expected printed=false, got true", tc.name)
+			}
+			if buf.Len() != 0 {
+				t.Fatalf("%s: expected empty output, got %q", tc.name, buf.String())
+			}
+		}
+	})
+
+	t.Run("enforces 30-day cooldown and persists state", func(t *testing.T) {
+		statePath := filepath.Join(t.TempDir(), cliHintsStateFilename)
+
+		// First real upgrade prints and records timestamp.
+		var first bytes.Buffer
+		if printed := maybePrintUpdateStarHint(&first, upgradeRes, updater.DefaultRepo, true, baseNow, statePath, mapGetenv(map[string]string{"CI": "false", "MGY_NO_TIPS": "0"})); !printed {
+			t.Fatalf("expected first upgrade to print star hint")
+		}
+		if !strings.Contains(first.String(), updateStarRepoURL) {
+			t.Fatalf("expected repo URL in output, got %q", first.String())
+		}
+
+		st := loadCLIHintsState(statePath)
+		if !st.UpdateStarHintAt.Equal(baseNow) {
+			t.Fatalf("expected UpdateStarHintAt=%v, got %v", baseNow, st.UpdateStarHintAt)
+		}
+		if st.UpdateStarHintVersion != "1.2.9" {
+			t.Fatalf("expected UpdateStarHintVersion=1.2.9, got %q", st.UpdateStarHintVersion)
+		}
+
+		// 29d23h59m later: still inside 30-day cooldown.
+		var within bytes.Buffer
+		nextRes := &updater.Result{CurrentVersion: "1.2.9", LatestVersion: "1.2.10", Updated: true}
+		if printed := maybePrintUpdateStarHint(&within, nextRes, updater.DefaultRepo, true, baseNow.Add(updateStarHintCooldown-time.Minute), statePath, mapGetenv(nil)); printed {
+			t.Fatalf("expected cooldown suppression before 30 days, got %q", within.String())
+		}
+		if within.Len() != 0 {
+			t.Fatalf("expected empty output during cooldown, got %q", within.String())
+		}
+
+		// Exactly 30 days later: eligible again and updates stored version/timestamp.
+		var after bytes.Buffer
+		laterNow := baseNow.Add(updateStarHintCooldown)
+		if printed := maybePrintUpdateStarHint(&after, nextRes, updater.DefaultRepo, true, laterNow, statePath, mapGetenv(nil)); !printed {
+			t.Fatalf("expected star hint after 30-day cooldown elapsed")
+		}
+		st2 := loadCLIHintsState(statePath)
+		if !st2.UpdateStarHintAt.Equal(laterNow) || st2.UpdateStarHintVersion != "1.2.10" {
+			t.Fatalf("unexpected refreshed state: %+v", st2)
+		}
+	})
+
+	t.Run("recovers gracefully from corrupt state file", func(t *testing.T) {
+		statePath := filepath.Join(t.TempDir(), cliHintsStateFilename)
+		if err := os.WriteFile(statePath, []byte("{corrupt json"), 0600); err != nil {
+			t.Fatalf("seed corrupt state: %v", err)
+		}
+		var buf bytes.Buffer
+		if printed := maybePrintUpdateStarHint(&buf, upgradeRes, updater.DefaultRepo, true, baseNow, statePath, mapGetenv(nil)); !printed {
+			t.Fatalf("expected corrupt state file to degrade gracefully and print")
+		}
+		st := loadCLIHintsState(statePath)
+		if !st.UpdateStarHintAt.Equal(baseNow) {
+			t.Fatalf("expected state file to be healed, got %+v", st)
+		}
+	})
+}
+
+func TestFormatUpdateStarHint_FourLocalesSingleCleanURL(t *testing.T) {
+	origLang := i18n.GetLang()
+	t.Cleanup(func() { i18n.SetLang(origLang) })
+
+	cases := []struct {
+		lang        string
+		wantSnippet string
+	}{
+		{lang: i18n.LangZh, wantSnippet: "觉得 Multigravity 好用？欢迎点个 Star 支持开源与免费中继"},
+		{lang: i18n.LangZhHant, wantSnippet: "覺得 Multigravity 好用？歡迎點個 Star 支持開源與免費中繼"},
+		{lang: i18n.LangEn, wantSnippet: "Finding Multigravity useful? A GitHub star helps keep this MIT project & free relays going"},
+		{lang: i18n.LangJa, wantSnippet: "Multigravity が役立っていますか？GitHub のスターが開発と無料リレー維持の励みになります"},
+	}
+
+	for _, tc := range cases {
+		i18n.SetLang(tc.lang)
+		got := formatUpdateStarHint()
+		if !strings.Contains(got, tc.wantSnippet) {
+			t.Fatalf("lang=%s: expected snippet %q in %q", tc.lang, tc.wantSnippet, got)
+		}
+		if strings.Contains(got, "t.me") {
+			t.Fatalf("lang=%s: expected single GitHub link only, got %q", tc.lang, got)
+		}
+		if strings.Contains(got, "utm_") {
+			t.Fatalf("lang=%s: expected zero UTM params, got %q", tc.lang, got)
+		}
+		// URL must sit cleanly on its own line with no trailing punctuation so terminals make it clickable.
+		expectedURLLine := "   " + updateStarRepoURL + "\n"
+		if !strings.HasSuffix(got, expectedURLLine) {
+			t.Fatalf("lang=%s: expected clean clickable URL line %q, got %q", tc.lang, expectedURLLine, got)
+		}
+	}
+}
