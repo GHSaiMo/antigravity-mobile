@@ -90,16 +90,11 @@ extension ChatViewModel {
         if !selectedContextItems.contains(where: { $0.id == item.id && $0.label == item.label }) {
             selectedContextItems.append(item)
         }
-        // Remove trailing "@..." token from inputText when triggered via inline typing
-        if let regex = try? NSRegularExpression(pattern: "(?:^|\\s)@[^\\s@]*$", options: []) {
-            let ns = inputText as NSString
-            let range = NSRange(location: 0, length: ns.length)
-            if let match = regex.firstMatch(in: inputText, options: [], range: range) {
-                let matchedStr = ns.substring(with: match.range)
-                let leadingSpace = matchedStr.hasPrefix(" ") || matchedStr.hasPrefix("\n") ? String(matchedStr.prefix(1)) : ""
-                inputText = ns.replacingCharacters(in: match.range, with: leadingSpace)
-            }
-        }
+        let cursor = inputSelectionUTF16.length == 0 ? inputSelectionUTF16.location : nil
+        let stripped = SlashCommandFilter.stripActiveAtMention(from: inputText, cursorUTF16Offset: cursor)
+        inputText = stripped.text
+        inputSelectionUTF16 = NSRange(location: stripped.newCursorUTF16Offset, length: 0)
+        pendingCursorUTF16Offset = stripped.newCursorUTF16Offset
         closeMentionPicker()
     }
 

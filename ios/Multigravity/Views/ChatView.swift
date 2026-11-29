@@ -9,6 +9,7 @@ public struct ChatView: View {
     @Environment(\.isSplitDetail) var isSplitDetail
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @State var isInputFocused: Bool = false
+    @State var isInputExpanded: Bool = false
     @State var hasInitiallyAligned = false
     /// 进入子代理等子页面再返回时，保持原滚动位置，不重新对齐到底部。
     @State var preserveScrollOnReturn = false
@@ -258,32 +259,34 @@ public struct ChatView: View {
                 }
 
             VStack(spacing: 0) {
-                ZStack(alignment: .bottom) {
-                    VStack(spacing: 0) {
-                        if let brief = viewModel.swarmBrief, brief.active {
-                            SwarmBannerView(brief: brief) {
-                                showSwarmSheet = true
+                if !isInputExpanded {
+                    ZStack(alignment: .bottom) {
+                        VStack(spacing: 0) {
+                            if let brief = viewModel.swarmBrief, brief.active {
+                                SwarmBannerView(brief: brief) {
+                                    showSwarmSheet = true
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 6)
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 6)
+                            contentArea
+                            errorBanner
+                            floatingCards
+                                .readableChatWidth(horizontalSizeClass == .regular)
                         }
-                        contentArea
-                        errorBanner
-                        floatingCards
+                        
+                        floatingSlashCommandPopup
+                            .readableChatWidth(horizontalSizeClass == .regular)
+                        
+                        floatingMentionPopup
                             .readableChatWidth(horizontalSizeClass == .regular)
                     }
-                    
-                    floatingSlashCommandPopup
-                        .readableChatWidth(horizontalSizeClass == .regular)
-                    
-                    floatingMentionPopup
-                        .readableChatWidth(horizontalSizeClass == .regular)
-                }
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
-                } action: { newHeight in
-                    if newHeight > 0, abs(chatAreaHeight - newHeight) > 1 {
-                        chatAreaHeight = newHeight
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { newHeight in
+                        if newHeight > 0, abs(chatAreaHeight - newHeight) > 1 {
+                            chatAreaHeight = newHeight
+                        }
                     }
                 }
                 if viewModel.isSubagentSession || initialConversation?.isSubagent == true {
@@ -903,6 +906,7 @@ public struct ChatView: View {
     }
 
     private func dismissChatModals() {
+        isInputExpanded = false
         showAttachmentSheet = false
         showNavigatorSheet = false
         showMcpSkillsSheet = false

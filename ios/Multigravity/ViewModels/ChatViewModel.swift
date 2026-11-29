@@ -436,7 +436,27 @@ public final class ChatViewModel {
     public var isSideQuestionSession: Bool { branchOrigin?.isSideQuestion == true }
     public var activeTerminals: [TerminalItem] = []
     public var isForkingConversation: Bool = false
+    /// 发送消息后的短暂防误触保护期（防止手指连点两下把刚发出的消息直接点成停止）
+    public var isPostSendStopGuarded: Bool = false
+    @ObservationIgnored var postSendStopGuardTask: Task<Void, Never>? = nil
     @ObservationIgnored var mentionSearchTask: Task<Void, Never>? = nil
+
+    @MainActor
+    public func armPostSendStopGuard(duration: TimeInterval = 1.35) {
+        isPostSendStopGuarded = true
+        postSendStopGuardTask?.cancel()
+        postSendStopGuardTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            while self.isSending && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+            }
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.18)) {
+                self.isPostSendStopGuarded = false
+            }
+        }
+    }
     
     @MainActor
     public func openInAppBrowser(url: URL) {
