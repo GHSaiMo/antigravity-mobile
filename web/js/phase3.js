@@ -53,7 +53,11 @@
       }
     })(),
 
+    _initialized: false,
+
     init() {
+      if (this._initialized) return;
+      this._initialized = true;
       this.ensureOverlays();
       this.bindChatToolsButton();
       this.bindPermissionsSettings();
@@ -100,8 +104,8 @@
     permissionModeLabel(mode) {
       switch (this.canonicalPermissionMode(mode)) {
         case "default": return tr("默认沙箱");
-        case "auto": return tr("智能自动 · 沙箱");
-        case "turbo": return tr("全自动 · 无沙箱");
+        case "auto": return tr("智能自动 (沙箱)");
+        case "turbo": return tr("全自动 (无沙箱)");
         default: return tr("严格审批");
       }
     },
@@ -110,7 +114,7 @@
       switch (this.canonicalPermissionMode(mode)) {
         case "default": return tr("默认沙箱");
         case "auto": return tr("智能自动");
-        case "turbo": return tr("全自动");
+        case "turbo": return "Turbo";
         default: return tr("严格审批");
       }
     },
@@ -226,7 +230,7 @@
     async setGlobalPermissionPreset(modeOrPreset) {
       const normalized = this.canonicalPermissionMode(modeOrPreset);
       if (normalized === "turbo") {
-        const msg = tr("开启「全自动 · 无沙箱」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？");
+        const msg = tr("开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？");
         if (!confirm(msg)) {
           this.renderPermissionUI();
           return;
@@ -268,7 +272,7 @@
       const raw = String(modeOrEmpty || "").trim().toLowerCase();
       const normalized = raw ? this.canonicalPermissionMode(raw) : "";
       if (normalized === "turbo") {
-        const msg = tr("开启当前会话的「全自动 · 无沙箱」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？");
+        const msg = tr("开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？");
         if (!confirm(msg)) return;
       }
 
@@ -415,14 +419,14 @@
       const globalCompact = this.permissionCompactLabel(globalMode);
 
       const presets = [
-        { id: "strict", title: tr("严格审批"), sub: tr("命令/非工作区文件每次确认") },
-        { id: "default", title: tr("默认沙箱"), sub: tr("沙箱内基础安全操作自动放行") },
-        { id: "auto", title: tr("智能自动 · 沙箱"), sub: tr("Antigravity 2.35 沙箱内智能放行") },
-        { id: "turbo", title: tr("全自动 · 无沙箱"), sub: tr("允许自动执行与跨区文件写入") },
+        { id: "strict", title: tr("严格审批"), sub: tr("命令与文件修改前均需确认") },
+        { id: "default", title: tr("默认沙箱"), sub: tr("安全命令自动执行，其余需确认") },
+        { id: "auto", title: tr("智能自动 (沙箱)"), sub: tr("在终端沙箱保护下自动推进") },
+        { id: "turbo", title: tr("全自动 (无沙箱)"), sub: tr("关闭终端沙箱并自动放行命令与跨区写入") },
       ];
       const isTurnRunning = typeof isCascadeRunning === "function" && activeCascadeId && isCascadeRunning(activeCascadeId);
       const runningHint = isTurnRunning ? `<div style="font-size:11px;color:#f59e0b;margin-top:2px;font-weight:500;">${escapeHtml(tr("运行中 · 切换下轮生效"))}</div>` : "";
-      const followTitle = tr("跟随全局默认") + ` (${globalCompact})`;
+      const followTitle = tr("跟随全局默认 (%s)").replace("%s", globalCompact);
       const followSub = tr("同步桌面端全局默认权限");
 
       menu.innerHTML = `
@@ -449,8 +453,9 @@
       if (preferredPlacement === "above" && anchorRect) {
         menu.style.top = "auto";
         menu.style.right = "auto";
+        const menuWidth = menu.offsetWidth || Math.min(296, window.innerWidth - 24);
         const bottom = Math.max(12, window.innerHeight - anchorRect.top + 8);
-        const left = Math.min(Math.max(12, anchorRect.left), Math.max(12, window.innerWidth - 260));
+        const left = Math.min(Math.max(12, anchorRect.left), Math.max(12, window.innerWidth - menuWidth - 12));
         menu.style.bottom = `${bottom}px`;
         menu.style.left = `${left}px`;
       } else {

@@ -798,6 +798,8 @@ html, body {
 }
 
 .message-row.agent {
+  flex-direction: column;
+  align-items: flex-start;
   justify-content: flex-start;
   padding-right: 20px;
 }
@@ -2781,7 +2783,9 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .ios-cell-button {
+  display: block;
   width: 100%;
+  box-sizing: border-box;
   background: none;
   border: none;
   padding: 13px 16px;
@@ -2790,6 +2794,30 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
   font-weight: 500;
   text-align: center;
   cursor: pointer;
+}
+
+.ios-grouped-section > .ios-cell-button {
+  border-bottom: 0.5px solid var(--ios-separator-subtle);
+}
+
+.ios-grouped-section > .ios-cell-button:last-child,
+.ios-grouped-section > .ios-cell-button:has(+ .hidden:last-child) {
+  border-bottom: none;
+}
+
+.ios-cell-button.between,
+a.ios-cell-button.between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  min-height: 44px;
+}
+
+.ios-cell-button.between .cell-label {
+  min-width: 0;
+  flex: 0 1 auto;
 }
 
 .ios-cell-button:active {
@@ -8799,7 +8827,8 @@ body.font-comfortable pre, body.font-comfortable code {
 .p3-popover-menu {
   position: fixed;
   z-index: 950;
-  width: 248px;
+  width: min(296px, calc(100dvw - 24px));
+  max-width: calc(100% - 24px);
   background: var(--ios-secondary-bg);
   border: 1px solid var(--ios-separator-subtle);
   border-radius: 14px;
@@ -8874,6 +8903,10 @@ body.font-comfortable pre, body.font-comfortable code {
 
 /* Settings Permissions Subpage Rows */
 .perm-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   padding-top: 11px;
   padding-bottom: 11px;
   text-align: left;
@@ -8883,6 +8916,7 @@ body.font-comfortable pre, body.font-comfortable code {
   align-items: center;
   gap: 11px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 .perm-option-icon {
   width: 28px;
@@ -10102,6 +10136,8 @@ body.font-comfortable pre, body.font-comfortable code {
 }
 
 a.ios-cell-button {
+  display: block;
+  width: 100%;
   text-decoration: none;
   box-sizing: border-box;
 }
@@ -10113,8 +10149,17 @@ a.ios-cell-button {
 .settings-nav-trailing {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 7px;
   min-width: 0;
+  flex-shrink: 1;
+  margin-inline-start: auto;
+}
+
+.settings-nav-trailing .cell-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .settings-chevron {
@@ -11026,11 +11071,16 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: 6px 0 2px 14px;
+  margin: 6px 0 2px 0;
+  width: 100%;
   max-width: min(560px, 100%);
+  min-width: 0;
+  box-sizing: border-box;
 }
 .btw-inline-card {
   width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
   text-align: left;
   border: 0.8px solid rgba(99, 102, 241, 0.24);
   border-left: 3px solid rgba(99, 102, 241, 0.55);
@@ -13423,6 +13473,7 @@ dialog::backdrop {
 
 .ai-engine-input {
   width: 100%;
+  min-width: 0;
   box-sizing: border-box;
   border-radius: 9px;
   border: 0.5px solid var(--ios-separator-subtle, rgba(128, 128, 128, 0.28));
@@ -13434,12 +13485,19 @@ dialog::backdrop {
   outline: none;
 }
 
+.ai-engine-input::placeholder {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", system-ui, sans-serif;
+  font-size: 13px;
+  color: var(--ios-secondary-label);
+}
+
 .ai-engine-input:focus {
   border-color: var(--ios-indigo, #5e5ce6);
 }
 
 .ai-engine-inline-btn {
   flex-shrink: 0;
+  white-space: nowrap;
   border: none;
   border-radius: 7px;
   background: var(--ios-secondary-bg);
@@ -13451,6 +13509,8 @@ dialog::backdrop {
 }
 
 .ai-engine-fetch-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
   border: none;
   border-radius: 999px;
   background: rgba(94, 92, 230, 0.14);

@@ -574,6 +574,9 @@ function initApp() {
         renderAuditSheetContent(currentContextMeter);
       }
     }
+    if (window.Phase3) {
+      window.Phase3.renderPermissionUI?.();
+    }
     if (window.Phase4) {
       window.Phase4.refreshSettingsDesktopUpdateRow?.();
       window.Phase4.rerenderHostUpdatesSubpage?.();
@@ -1317,6 +1320,23 @@ function initApp() {
       : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : en)));
   }
 
+  function localizeAIAssistProviderNameWeb(spec) {
+    const id = String(spec?.id || "").trim().toLowerCase();
+    if (id === "builtin") {
+      return p4AI("Antigravity 内置（默认）", "Antigravity 內建（預設）", "Antigravity Built-in (Default)", "Antigravity 内蔵（既定）");
+    }
+    if (id === "gemini") {
+      return p4AI("Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API");
+    }
+    if (id === "openai") {
+      return p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API");
+    }
+    if (id === "anthropic") {
+      return "Anthropic Claude API";
+    }
+    return spec?.name || id;
+  }
+
   function getAIAssistProvidersWeb() {
     if (Array.isArray(aiAssistState.providers) && aiAssistState.providers.length > 0) {
       return aiAssistState.providers;
@@ -1324,7 +1344,7 @@ function initApp() {
     return [
       {
         id: "builtin",
-        name: p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵"),
+        name: p4AI("Antigravity 内置（默认）", "Antigravity 內建（預設）", "Antigravity Built-in (Default)", "Antigravity 内蔵（既定）"),
         defaultBaseUrl: "",
         defaultModel: "",
         keyPlaceholder: "",
@@ -1335,7 +1355,7 @@ function initApp() {
       },
       {
         id: "gemini",
-        name: "Google Gemini API",
+        name: p4AI("Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API"),
         defaultBaseUrl: "https://generativelanguage.googleapis.com",
         defaultModel: "gemini-flash-lite-latest",
         keyPlaceholder: "AIza...",
@@ -1346,7 +1366,7 @@ function initApp() {
       },
       {
         id: "openai",
-        name: p4AI("OpenAI 兼容接口", "OpenAI 相容介面", "OpenAI Compatible", "OpenAI 互換"),
+        name: p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API"),
         defaultBaseUrl: "https://api.openai.com/v1",
         defaultModel: "gpt-6-luna",
         keyPlaceholder: "sk-...",
@@ -1357,7 +1377,7 @@ function initApp() {
       },
       {
         id: "anthropic",
-        name: "Anthropic Claude",
+        name: "Anthropic Claude API",
         defaultBaseUrl: "https://api.anthropic.com",
         defaultModel: "claude-haiku-5-5",
         keyPlaceholder: "sk-ant-...",
@@ -1466,7 +1486,7 @@ function initApp() {
       } else if (titleOn) {
         label = p4("标题翻译", "標題翻譯", "Title Translation", "タイトル翻訳");
       } else if (chapterOn) {
-        label = p4("导轨翻译", "導軌翻譯", "Outline Translation", "アウトライン翻訳");
+        label = p4("导轨翻译", "大綱翻譯", "Outline Translation", "アウトライン翻訳");
       } else if (liveStatusOn) {
         label = p4("状态翻译", "狀態翻譯", "Status Translation", "ステータス翻訳");
       } else if (detailOn) {
@@ -1476,7 +1496,7 @@ function initApp() {
       } else if (rehydrateOn) {
         label = p4("压缩后回灌", "壓縮後回填", "Context Rehydration", "圧縮後コンテキスト復元");
       } else if (aiAssistState.usingCustomEngine) {
-        label = p4("自有 Key", "自訂 Key", "Custom API", "カスタム API");
+        label = p4("自有 API", "自訂 API", "Custom API", "カスタム API");
       }
       summaryEl.textContent = label;
     }
@@ -1500,14 +1520,14 @@ function initApp() {
       if (dev.kind === "zh-Hant") {
         if (hdr) hdr.textContent = "智慧翻譯";
         if (titleLbl) titleLbl.textContent = "對話標題翻譯";
-        if (titleDesc) titleDesc.textContent = "新對話產生英文標題後自動翻譯為繁體中文並覆蓋";
-        if (chapterLbl) chapterLbl.textContent = "導軌標題翻譯";
+        if (titleDesc) titleDesc.textContent = "新對話產生英文標題後自動翻譯為繁體中文並覆寫";
+        if (chapterLbl) chapterLbl.textContent = "大綱標題翻譯";
         if (chapterDesc) chapterDesc.textContent = "開啟對話大綱時將英文章節標題翻譯為繁體中文";
         if (liveStatusLbl) liveStatusLbl.textContent = "即時狀態翻譯";
-        if (liveStatusDesc) liveStatusDesc.textContent = "將執行中的英文狀態摘要與步驟清單翻譯為繁體中文（含動態島）";
+        if (liveStatusDesc) liveStatusDesc.textContent = "將執行中的英文狀態摘要與步驟清單翻譯為繁體中文";
         if (detailLbl) detailLbl.textContent = "執行步驟翻譯";
         if (detailDesc) detailDesc.textContent = "展開執行步驟與思考過程時將英文內容翻譯為繁體中文";
-        if (footer) footer.textContent = "對話標題翻譯僅覆蓋開啟後的新對話，不更動既有對話；其餘翻譯僅在用戶端與動態島顯示譯文，不修改電腦端原始紀錄。";
+        if (footer) footer.textContent = "對話標題翻譯僅覆寫開啟後的新對話，不更動既有對話；其餘翻譯僅在用戶端顯示譯文，不修改電腦端原始紀錄。";
       } else if (dev.kind === "zh-Hans") {
         if (hdr) hdr.textContent = "智能翻译";
         if (titleLbl) titleLbl.textContent = "会话标题翻译";
@@ -1515,10 +1535,10 @@ function initApp() {
         if (chapterLbl) chapterLbl.textContent = "导轨标题翻译";
         if (chapterDesc) chapterDesc.textContent = "打开对话大纲时将英文章节标题翻译为简体中文";
         if (liveStatusLbl) liveStatusLbl.textContent = "实时状态翻译";
-        if (liveStatusDesc) liveStatusDesc.textContent = "将执行中的英文状态摘要与步骤清单翻译为简体中文（含灵动岛）";
+        if (liveStatusDesc) liveStatusDesc.textContent = "将执行中的英文状态摘要与步骤清单翻译为简体中文";
         if (detailLbl) detailLbl.textContent = "执行步骤翻译";
         if (detailDesc) detailDesc.textContent = "展开执行步骤与思考过程时将英文内容翻译为简体中文";
-        if (footer) footer.textContent = "会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端与灵动岛展示译文，不修改桌面端原始记录。";
+        if (footer) footer.textContent = "会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端展示译文，不修改桌面端原始记录。";
       } else if (dev.kind === "ja") {
         if (hdr) hdr.textContent = "スマート翻訳";
         if (titleLbl) titleLbl.textContent = "会話タイトルの翻訳";
@@ -1526,7 +1546,7 @@ function initApp() {
         if (chapterLbl) chapterLbl.textContent = "アウトライン見出しの翻訳";
         if (chapterDesc) chapterDesc.textContent = "会話アウトラインを開いた時に英語の見出しを日本語に翻訳";
         if (liveStatusLbl) liveStatusLbl.textContent = "リアルタイム状況の翻訳";
-        if (liveStatusDesc) liveStatusDesc.textContent = "実行中の英語ステータスとステップ一覧を日本語に翻訳（Dynamic Island 含む）";
+        if (liveStatusDesc) liveStatusDesc.textContent = "実行中の英語ステータスとステップ一覧を日本語に翻訳";
         if (detailLbl) detailLbl.textContent = "実行ステップの翻訳";
         if (detailDesc) detailDesc.textContent = "実行ステップや思考プロセスを展開した時に英語内容を日本語に翻訳";
         if (footer) footer.textContent = "会話タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。その他の翻訳は表示のみで、元の記録は保持されます。";
@@ -1538,7 +1558,7 @@ function initApp() {
         if (chapterLbl) chapterLbl.textContent = "Outline Chapter Translation";
         if (chapterDesc) chapterDesc.textContent = `Translate English chapter titles into ${targetName} when opening the outline`;
         if (liveStatusLbl) liveStatusLbl.textContent = "Live Status Translation";
-        if (liveStatusDesc) liveStatusDesc.textContent = `Translate live working status and step checklists into ${targetName} (incl. Live Activity)`;
+        if (liveStatusDesc) liveStatusDesc.textContent = `Translate live working status and step checklists into ${targetName}`;
         if (detailLbl) detailLbl.textContent = "Execution Step Translation";
         if (detailDesc) detailDesc.textContent = `Translate English details into ${targetName} when expanding steps and thoughts`;
         if (footer) footer.textContent = "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only.";
@@ -1608,21 +1628,21 @@ function initApp() {
         const activeName = aiAssistState.modelName || p4("自定义引擎", "自訂引擎", "Custom", "カスタム");
         engFooter.textContent = p4(
           `当前已切换至自有 API 通道（${activeName}），由本机网关直连执行，不占用 Antigravity 额度。`,
-          `目前已切換至自有 API 通道（${activeName}），由本機閘道直連執行，不佔用 Antigravity 額度。`,
+          `目前已切換至自訂 API 通道（${activeName}），由本機閘道直連執行，不佔用 Antigravity 額度。`,
           `Using your custom API engine (${activeName}). Runs through your local gateway without consuming Antigravity quota.`,
           `独自の API エンジン（${activeName}）を使用中です。Antigravity のクォータを消費せずローカルゲートウェイ経由で実行されます。`
         );
       } else if (!aiAssistState.available) {
         engFooter.textContent = p4(
           "当前 Antigravity 版本不支持原生 GetModelResponse，可点进上方切换自有 API Key。",
-          "目前 Antigravity 版本不支援原生 GetModelResponse，可點進上方切換自有 API Key。",
+          "目前 Antigravity 版本不支援原生 GetModelResponse，可點進上方切換自訂 API Key。",
           "This Antigravity version does not support native GetModelResponse. Tap above to configure your own API key.",
           "現在の Antigravity バージョンでは GetModelResponse に対応していません。上から独自の API キーを設定できます。"
         );
       } else {
         engFooter.textContent = p4(
           "默认通过本机 Antigravity 原生接口无状态执行；如需独立额度或自定义模型，可点进上方配置自有 API Key。",
-          "預設透過本機 Antigravity 原生介面無狀態執行；如需獨立額度或自訂模型，可點進上方設定自有 API Key。",
+          "預設透過本機 Antigravity 原生 API 無狀態執行；如需獨立額度或自訂模型，可點進上方設定自訂 API Key。",
           "Defaults to local Antigravity native RPC. Tap above to configure a custom Gemini / OpenAI / Anthropic API key.",
           "既定ではローカルの Antigravity ネイティブ API を使用します。上から Gemini / OpenAI / Anthropic などの独自 API キーに切り替えられます。"
         );
@@ -1653,7 +1673,7 @@ function initApp() {
     if (titleEl) titleEl.textContent = p4AI("选择可用模型", "選擇可用模型", "Select Model", "モデルを選択");
     if (refreshBtn) {
       refreshBtn.textContent = aiAssistState.isFetchingModels
-        ? p4AI("拉取中...", "拉取中...", "Fetching...", "取得中...")
+        ? p4AI("拉取中...", "取得中...", "Fetching...", "取得中...")
         : p4AI("刷新", "重新整理", "Refresh", "更新");
       refreshBtn.disabled = aiAssistState.isFetchingModels;
     }
@@ -1676,7 +1696,7 @@ function initApp() {
       const empty = document.createElement("div");
       empty.className = "ai-models-empty";
       empty.textContent = aiAssistState.isFetchingModels
-        ? p4AI("正在拉取模型列表...", "正在拉取模型清單...", "Fetching models...", "モデル一覧を取得中...")
+        ? p4AI("正在拉取模型列表...", "正在取得模型清單...", "Fetching models...", "モデル一覧を取得中...")
         : p4AI("无匹配模型", "無符合的模型", "No matching models", "一致するモデルがありません");
       listEl.appendChild(empty);
       return;
@@ -1778,7 +1798,7 @@ function initApp() {
       if (controller.signal.aborted) return;
       aiAssistState.isFetchingModels = false;
       aiAssistState.fetchModelsController = null;
-      aiAssistState.remoteModelsError = err?.message || p4AI("拉取模型列表失败", "拉取模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました");
+      aiAssistState.remoteModelsError = err?.message || p4AI("拉取模型列表失败", "取得模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました");
     }
     renderAIAssistEngineSubpage();
     renderRemoteModelsDialogList();
@@ -1796,14 +1816,15 @@ function initApp() {
 
     const selectEl = document.getElementById("settings-ai-engine-mode");
     if (selectEl) {
-      const sig = providers.map((x) => `${x.id}:${x.name}`).join("|");
+      const labeled = providers.map((x) => ({ id: x.id, label: localizeAIAssistProviderNameWeb(x) }));
+      const sig = labeled.map((x) => `${x.id}:${x.label}`).join("|");
       if (selectEl.dataset.providersSig !== sig) {
         selectEl.dataset.providersSig = sig;
         selectEl.textContent = "";
-        for (const item of providers) {
+        for (const item of labeled) {
           const opt = document.createElement("option");
           opt.value = item.id;
-          opt.textContent = item.name || item.id;
+          opt.textContent = item.label;
           selectEl.appendChild(opt);
         }
       }
@@ -1829,7 +1850,7 @@ function initApp() {
     if (draftNoteEl) {
       draftNoteEl.textContent = p4AI(
         "切换服务商仅编辑草稿，不会自动覆盖网关配置；确认后点击下方按钮保存生效。",
-        "切換服務商僅編輯草稿，不會自動覆蓋閘道設定；確認後點擊下方按鈕儲存生效。",
+        "切換服務商僅編輯草稿，不會自動覆寫閘道設定；確認後點擊下方按鈕儲存生效。",
         "Switching providers only edits your local draft and never auto-saves. Click Save below to apply.",
         "プロバイダーの切り替えは下書きのみを変更し、自動保存しません。下のボタンで保存してください。"
       );
@@ -1879,7 +1900,7 @@ function initApp() {
       } else {
         keyBadge.textContent = spec?.requiresApiKey === false
           ? p4AI("可选", "選填", "Optional", "任意")
-          : p4AI("本域未保存", "本網域未儲存", "Not saved for host", "このホストは未保存");
+          : p4AI("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存");
         keyBadge.classList.remove("is-saved");
       }
     }
@@ -1896,7 +1917,7 @@ function initApp() {
         keyInput.value = draft.apiKey;
       }
       keyInput.placeholder = slotMasked
-        ? p4AI("已保存在本机网关，留空仅在同域名复用", "已儲存在本機閘道，留空僅於同網域沿用", "Saved on gateway; leave blank to reuse on same host", "ゲートウェイ保存済み（同一ホストのみ空欄で再利用）")
+        ? p4AI("已保存在本机网关，留空仅在同域名复用", "已儲存在本機閘道，留空僅於同網域沿用", "Saved locally; leave blank for same host", "保存済み（同一ホストは空欄で再利用）")
         : (spec?.requiresApiKey === false
           ? p4AI("可选（本地服务通常无需 Key）", "選填（本機服務通常無需 Key）", "Optional for local endpoints", "任意（ローカルサービスでは通常不要）")
           : (spec?.keyPlaceholder || "sk-..."));
@@ -1929,7 +1950,7 @@ function initApp() {
       fetchBtn.classList.toggle("hidden", !spec?.supportsModelFetch);
       fetchBtn.disabled = aiAssistState.isFetchingModels;
       if (aiAssistState.isFetchingModels) {
-        fetchBtn.textContent = p4AI("拉取中...", "拉取中...", "Fetching...", "取得中...");
+        fetchBtn.textContent = p4AI("拉取中...", "取得中...", "Fetching...", "取得中...");
       } else if (hasCachedForSlot) {
         fetchBtn.textContent = p4AI(
           `选择模型 (${aiAssistState.remoteModels.length})`,
@@ -1938,7 +1959,7 @@ function initApp() {
           `モデル選択 (${aiAssistState.remoteModels.length})`
         );
       } else {
-        fetchBtn.textContent = p4AI("拉取可用模型", "拉取可用模型", "Fetch Models", "モデル一覧を取得");
+        fetchBtn.textContent = p4AI("拉取可用模型", "取得可用模型", "Fetch Models", "モデル一覧を取得");
       }
     }
 
@@ -1987,7 +2008,7 @@ function initApp() {
     if (subFooter) {
       subFooter.textContent = p4AI(
         "API Key 仅保存在本机网关配置文件（~/.multigravity/ai_assist_prefs.json，权限 0600），按服务商与域名隔离存储且不回传明文；切换服务商或地址后需重新配置对应凭据。",
-        "API Key 僅儲存在本機閘道設定檔（~/.multigravity/ai_assist_prefs.json，權限 0600），依服務商與網域隔離儲存且不回傳明文；切換服務商或位址後需重新設定對應憑證。",
+        "API Key 僅儲存在本機閘道設定檔（~/.multigravity/ai_assist_prefs.json，權限 0600），依服務商與網域隔離儲存且不回傳明文；切換服務商或端點位址後需重新設定對應憑證。",
         "API keys are stored only in your local gateway file (~/.multigravity/ai_assist_prefs.json, chmod 0600), isolated per provider & host, and never echoed in cleartext.",
         "API キーはローカルゲートウェイの設定ファイル（~/.multigravity/ai_assist_prefs.json、権限 0600）にプロバイダー・ホスト別に分離保存され、平文では返却されません。"
       );
@@ -2371,6 +2392,7 @@ function initApp() {
 
   window.addEventListener("mgy:languagechange", () => {
     syncAIAssistUI();
+    window.AIAssist?.refresh?.();
     hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
   });
   document.addEventListener("visibilitychange", () => {

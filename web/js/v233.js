@@ -89,6 +89,7 @@
     const subPermissions = document.getElementById("settings-sub-permissions");
     const subHostUpdates = document.getElementById("settings-sub-host-updates");
     const subTitle = document.getElementById("settings-sub-title");
+    const subBackLabel = document.getElementById("settings-sub-back-label");
     const hostRefreshBtn = document.getElementById("btn-settings-host-refresh");
     const subCloseBtn = document.getElementById("btn-sheet-settings-close-sub");
 
@@ -133,6 +134,11 @@
     viewport?.classList.add("subpage-active");
     if (subBody) subBody.scrollTop = 0;
 
+    if (subBackLabel) {
+      const backKey = activeSettingsSubpage === "aiAssistEngine" ? "智能辅助" : "设置";
+      subBackLabel.textContent = typeof t === "function" ? t(backKey) : backKey;
+    }
+
     if (activeSettingsSubpage === "alerts") {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("提醒内容") : "提醒内容";
       subAlerts?.classList.remove("hidden");
@@ -157,6 +163,27 @@
     } else {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("界面显示") : "界面显示";
       subCompact?.classList.remove("hidden");
+    }
+  }
+
+  function syncSettingsSubpageHeaderLang() {
+    if (!activeSettingsSubpage) return;
+    const subTitle = document.getElementById("settings-sub-title");
+    const subBackLabel = document.getElementById("settings-sub-back-label");
+    const trLocal = (s) => (typeof t === "function" ? t(s) : s);
+    if (subBackLabel) {
+      subBackLabel.textContent = trLocal(activeSettingsSubpage === "aiAssistEngine" ? "智能辅助" : "设置");
+    }
+    if (subTitle) {
+      const titleMap = {
+        alerts: "提醒内容",
+        aiAssist: "智能辅助",
+        aiAssistEngine: "推理通道",
+        permissions: "Agent 权限模式",
+        hostUpdates: "宿主机更新",
+        compact: "界面显示",
+      };
+      subTitle.textContent = trLocal(titleMap[activeSettingsSubpage] || "界面显示");
     }
   }
 
@@ -296,6 +323,7 @@
       if (typeof closeSettingsSheet === "function") closeSettingsSheet();
     });
     initSettingsSubpageSwipeBack();
+    window.addEventListener("mgy:languagechange", syncSettingsSubpageHeaderLang);
     window.addEventListener("storage", (e) => {
       if (e.key === THEME_STORAGE_KEY) applyTheme();
     });

@@ -66,7 +66,7 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
   <link rel="manifest" href="/manifest-en.json" />
   <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" />
-  <link rel="stylesheet" href="/style.css?v=81" />
+  <link rel="stylesheet" href="/style.css?v=82" />
 </head>
 <body>
   <div id="app">
@@ -556,7 +556,7 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="15 18 9 12 15 6"></polyline>
             </svg>
-            <span>设置</span>
+            <span id="settings-sub-back-label">设置</span>
           </button>
           <h2 id="settings-sub-title" class="sheet-title">外观配色</h2>
           <button id="btn-settings-host-refresh" class="sheet-header-btn hidden" type="button">刷新</button>
@@ -638,8 +638,8 @@
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </span>
             </button>
-            <div class="settings-note">配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。</div>
           </div>
+          <div class="settings-note" style="margin: 6px 4px 12px;">配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。</div>
 
           <!-- 推送提醒 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;">推送提醒</div>
@@ -707,8 +707,8 @@
               <span class="cell-label">实时语音对话</span>
               <input type="checkbox" id="settings-enable-voice-mode" class="ios-switch-input" />
             </label>
-            <div class="settings-note">开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。</div>
           </div>
+          <div class="settings-note" style="margin: 6px 4px 12px;">开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。</div>
 
           <!-- Section 3: 本地数据与缓存 -->
           <div class="ios-grouped-section">
@@ -891,7 +891,7 @@
                 <label class="ios-cell between compact-subcell-page" for="settings-ai-live-status-translate" style="cursor: pointer;">
                   <div class="compact-subtext">
                     <span id="settings-ai-live-status-label" class="cell-label" data-i18n-skip="1">实时状态翻译</span>
-                    <span id="settings-ai-live-status-desc" class="compact-subdesc" data-i18n-skip="1">将执行中的英文状态摘要与步骤清单翻译为简体中文（含灵动岛）</span>
+                    <span id="settings-ai-live-status-desc" class="compact-subdesc" data-i18n-skip="1">将执行中的英文状态摘要与步骤清单翻译为简体中文</span>
                   </div>
                   <input type="checkbox" id="settings-ai-live-status-translate" class="ios-switch-input" />
                 </label>
@@ -903,7 +903,7 @@
                   <input type="checkbox" id="settings-ai-step-detail-translate" class="ios-switch-input" />
                 </label>
               </div>
-              <div id="settings-ai-translation-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端与灵动岛展示译文，不修改桌面端原始记录。</div>
+              <div id="settings-ai-translation-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端展示译文，不修改桌面端原始记录。</div>
             </div>
 
             <div class="quota-section-header" style="margin: 6px 4px 6px;">提示词建议</div>
@@ -946,8 +946,8 @@
             <div class="quota-section-header" style="margin: 6px 4px 6px;">服务商协议</div>
             <div class="ios-grouped-section">
               <div class="ios-cell between">
-                <span class="cell-label">服务商</span>
-                <select id="settings-ai-engine-mode" class="ai-engine-select" aria-label="服务商" data-i18n-skip="1"></select>
+                <span id="settings-ai-engine-mode-label" class="cell-label">服务商</span>
+                <select id="settings-ai-engine-mode" class="ai-engine-select" aria-labelledby="settings-ai-engine-mode-label" data-i18n-skip="1"></select>
               </div>
               <div class="ios-cell between">
                 <span class="cell-label">当前生效模型</span>
@@ -1016,7 +1016,7 @@
                   </span>
                   <div class="compact-subtext">
                     <span class="cell-label">严格审批</span>
-                    <span class="compact-subdesc">命令/非工作区文件每次确认</span>
+                    <span class="compact-subdesc">命令与文件修改前均需确认</span>
                   </div>
                 </div>
                 <span class="perm-option-check" aria-hidden="true">✓</span>
@@ -1028,7 +1028,7 @@
                   </span>
                   <div class="compact-subtext">
                     <span class="cell-label">默认沙箱</span>
-                    <span class="compact-subdesc">沙箱内基础安全操作自动放行</span>
+                    <span class="compact-subdesc">安全命令自动执行，其余需确认</span>
                   </div>
                 </div>
                 <span class="perm-option-check" aria-hidden="true">✓</span>
@@ -1039,8 +1039,8 @@
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path></svg>
                   </span>
                   <div class="compact-subtext">
-                    <span class="cell-label">智能自动 · 沙箱</span>
-                    <span class="compact-subdesc">Antigravity 2.35 沙箱内智能放行</span>
+                    <span class="cell-label">智能自动 (沙箱)</span>
+                    <span class="compact-subdesc">在终端沙箱保护下自动推进</span>
                   </div>
                 </div>
                 <span class="perm-option-check" aria-hidden="true">✓</span>
@@ -1051,8 +1051,8 @@
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
                   </span>
                   <div class="compact-subtext">
-                    <span class="cell-label">全自动 · 无沙箱</span>
-                    <span class="compact-subdesc">允许自动执行与跨区文件写入</span>
+                    <span class="cell-label">全自动 (无沙箱)</span>
+                    <span class="compact-subdesc">关闭终端沙箱并自动放行命令与跨区写入</span>
                   </div>
                 </div>
                 <span class="perm-option-check" aria-hidden="true">✓</span>
@@ -1590,7 +1590,7 @@
     </div>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=19"></script>
+  <script defer src="/js/i18n.js?v=20"></script>
   <script defer src="/js/e2ee.js?v=1"></script>
   <script defer src="/js/core.js?v=46"></script>
   <script defer src="/js/nav.js?v=61"></script>
@@ -1611,10 +1611,10 @@
   <script defer src="/js/subagents.js?v=6"></script>
   <script defer src="/js/swarm.js?v=8"></script>
   <script defer src="/js/egg.js?v=2"></script>
-  <script defer src="/js/phase3.js?v=15"></script>
-  <script defer src="/js/v233.js?v=11"></script>
+  <script defer src="/js/phase3.js?v=16"></script>
+  <script defer src="/js/v233.js?v=12"></script>
   <script defer src="/js/phase4.js?v=4"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=56"></script>
+  <script defer src="/js/init.js?v=57"></script>
 </body>
 </html>

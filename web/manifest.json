@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Multigravity",
   "short_name": "Multigravity",
-  "description": "Mobile companion and chat client for Multigravity AI Agent",
+  "description": "Multigravity AI Agent 移动伴侣与对话客户端",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
