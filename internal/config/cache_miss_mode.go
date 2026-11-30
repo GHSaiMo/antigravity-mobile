@@ -19,9 +19,9 @@ const (
 
 // CacheMissAlertMode resolves the active cache-miss alert delivery mode.
 // Priority:
-//  1. CACHE_MISS_ALERT_MODE ("shadow" | "live" | "off")
+//  1. CACHE_MISS_ALERT_MODE ("off" | "shadow" | "live")
 //  2. Legacy CACHE_MISS_ALERT_ENABLED ("false"/"0" -> "off", "shadow"/"audit" -> "shadow", "true"/"1"/"live" -> "live")
-//  3. Default: "shadow" (background audit only, zero user push or capsule badge interruption)
+//  3. Default: "off" (zero background auditing, zero console noise, zero push or capsule badge interruption)
 func CacheMissAlertMode() string {
 	if raw := strings.ToLower(strings.TrimSpace(os.Getenv("CACHE_MISS_ALERT_MODE"))); raw != "" {
 		switch raw {
@@ -43,7 +43,7 @@ func CacheMissAlertMode() string {
 			return CacheMissModeLive
 		}
 	}
-	return CacheMissModeShadow
+	return CacheMissModeOff
 }
 
 // IsCacheMissAlertLive reports whether user-facing cache-miss push alerts and

@@ -18,12 +18,25 @@ import (
 	"antigravity-mobile/internal/proxy"
 )
 
-func TestCacheMissAlertDefaultsToShadowAndSuppressesPush(t *testing.T) {
+func TestCacheMissAlertDefaultsToOffAndShadowModeSuppressesPush(t *testing.T) {
 	t.Setenv("CACHE_MISS_ALERT_MODE", "")
 	t.Setenv("CACHE_MISS_ALERT_ENABLED", "")
 
+	if got := CacheMissAlertMode(); got != CacheMissModeOff {
+		t.Fatalf("expected default mode %q, got %q", CacheMissModeOff, got)
+	}
+	nDef, sDef := newQuotaTestNotifier()
+	if err := nDef.NotifyCacheMissAlert("cas-default-off", "Neon Refactor", 4, 200000); err != nil {
+		t.Fatal(err)
+	}
+	if len(sDef.sent) != 0 || nDef.CacheMissAuditor().Summary().TotalEpisodes != 0 {
+		t.Fatalf("default off mode must suppress both push and shadow audit")
+	}
+
+	// Explicit opt-in shadow mode records telemetry & report without sending pushes
+	t.Setenv("CACHE_MISS_ALERT_MODE", "shadow")
 	if got := CacheMissAlertMode(); got != CacheMissModeShadow {
-		t.Fatalf("expected default mode %q, got %q", CacheMissModeShadow, got)
+		t.Fatalf("expected explicit shadow mode %q, got %q", CacheMissModeShadow, got)
 	}
 
 	tmpDir := t.TempDir()
@@ -117,6 +130,7 @@ func TestCacheMissAlertModeAndPreferenceOff(t *testing.T) {
 	// Shadow mode is purely for background developer statistics and is hidden from user alert options,
 	// so AlertPreferences.CacheMiss=false must NOT pause background shadow auditing (nor send pushes).
 	t.Setenv("CACHE_MISS_ALERT_ENABLED", "")
+	t.Setenv("CACHE_MISS_ALERT_MODE", "shadow")
 	nShadow, sShadow := newQuotaTestNotifier()
 	_, _ = nShadow.UpdateAlertPreferences(AlertPreferencesPatch{CacheMiss: boolPtr(false)})
 	if err := nShadow.NotifyCacheMissAlert("cas-shadow-stat", "Demo", 4, 200000); err != nil {
@@ -194,7 +208,7 @@ func TestNotifyCacheMissAlertLiveModeThresholdsDedupAndI18n(t *testing.T) {
 }
 
 func TestWatcherShadowAuditsCacheMissRecoveryAndSessionEnd(t *testing.T) {
-	t.Setenv("CACHE_MISS_ALERT_MODE", "")
+	t.Setenv("CACHE_MISS_ALERT_MODE", "shadow")
 	t.Setenv("CACHE_MISS_ALERT_ENABLED", "")
 
 	prevLang := i18n.GetLang()

@@ -19,12 +19,14 @@ import (
 func boolPtr(v bool) *bool { return &v }
 
 func TestAlertPreferencesStorePersistenceAndPartialUpdate(t *testing.T) {
+	t.Setenv("CACHE_MISS_ALERT_MODE", "")
+	t.Setenv("CACHE_MISS_ALERT_ENABLED", "")
 	path := filepath.Join(t.TempDir(), "notification_prefs.json")
 	store := NewAlertPreferencesStore(path)
 
 	got := store.Get()
-	if !got.TaskCompletion || !got.TaskStall || !got.CacheMiss || !got.QuotaLow || !got.QuotaBonusReset || !got.QuotaAnomaly {
-		t.Fatalf("expected all alerts enabled by default, got %+v", got)
+	if !got.TaskCompletion || !got.TaskStall || got.CacheMiss || got.CacheMissMode != CacheMissModeOff || !got.QuotaLow || !got.QuotaBonusReset || !got.QuotaAnomaly {
+		t.Fatalf("expected standard alerts enabled and cache_miss off by default, got %+v", got)
 	}
 	if got.StallMinutes != defaultStallAlertMinutes {
 		t.Fatalf("expected default StallMinutes=%d, got %d", defaultStallAlertMinutes, got.StallMinutes)
@@ -37,19 +39,19 @@ func TestAlertPreferencesStorePersistenceAndPartialUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Update failed: %v", err)
 	}
-	if updated.TaskStall || updated.QuotaBonusReset {
-		t.Fatalf("expected TaskStall & QuotaBonusReset disabled, got %+v", updated)
+	if updated.TaskStall || updated.QuotaBonusReset || updated.CacheMiss {
+		t.Fatalf("expected TaskStall, QuotaBonusReset & CacheMiss disabled, got %+v", updated)
 	}
-	if !updated.TaskCompletion || !updated.CacheMiss || !updated.QuotaLow || !updated.QuotaAnomaly {
+	if !updated.TaskCompletion || !updated.QuotaLow || !updated.QuotaAnomaly {
 		t.Fatalf("unrelated preferences should remain true, got %+v", updated)
 	}
 
 	// Reload from disk to verify persistence across gateway restarts
 	reloaded := NewAlertPreferencesStore(path).Get()
-	if reloaded.TaskStall || reloaded.QuotaBonusReset {
+	if reloaded.TaskStall || reloaded.QuotaBonusReset || reloaded.CacheMiss {
 		t.Fatalf("expected persisted disabled flags after reload, got %+v", reloaded)
 	}
-	if !reloaded.TaskCompletion || !reloaded.CacheMiss || !reloaded.QuotaLow || !reloaded.QuotaAnomaly {
+	if !reloaded.TaskCompletion || !reloaded.QuotaLow || !reloaded.QuotaAnomaly {
 		t.Fatalf("expected persisted enabled flags after reload, got %+v", reloaded)
 	}
 }

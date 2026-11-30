@@ -267,7 +267,7 @@ func TestSanitizeContextMeterForClientShadowVsLive(t *testing.T) {
 		LastActivityAt:  "2026-11-24T04:50:00Z",
 	}
 
-	// Default shadow mode silences client miss_streak warning without mutating raw or stripping read-only stats
+	// Default off mode silences client miss_streak warning without mutating raw or stripping read-only stats
 	t.Setenv("CACHE_MISS_ALERT_MODE", "")
 	t.Setenv("CACHE_MISS_ALERT_ENABLED", "")
 	silenced := sanitizeContextMeterForClient(raw)
@@ -275,7 +275,7 @@ func TestSanitizeContextMeterForClientShadowVsLive(t *testing.T) {
 		t.Fatalf("expected immutable shallow copy when sanitizing")
 	}
 	if silenced.CacheMissStreak != 0 || silenced.CacheMissTokens != 0 || silenced.CacheStatus != "healthy" {
-		t.Fatalf("expected miss_streak badge fields silenced in shadow mode, got %+v", silenced)
+		t.Fatalf("expected miss_streak badge fields silenced in default off mode, got %+v", silenced)
 	}
 	if silenced.UsedTokens != 250000 || silenced.CacheHitRate == nil || *silenced.CacheHitRate != 5.0 || silenced.LastActivityAt != raw.LastActivityAt {
 		t.Fatalf("expected passive read-only meter fields preserved, got %+v", silenced)
@@ -284,11 +284,11 @@ func TestSanitizeContextMeterForClientShadowVsLive(t *testing.T) {
 		t.Fatalf("original cached ContextMeterItem must not be mutated: %+v", raw)
 	}
 
-	// Off mode also silences client badge
-	t.Setenv("CACHE_MISS_ALERT_MODE", "off")
-	offCopy := sanitizeContextMeterForClient(raw)
-	if offCopy.CacheMissStreak != 0 || offCopy.CacheStatus != "healthy" {
-		t.Fatalf("expected miss_streak badge silenced in off mode, got %+v", offCopy)
+	// Explicit shadow mode also silences client badge
+	t.Setenv("CACHE_MISS_ALERT_MODE", "shadow")
+	shadowCopy := sanitizeContextMeterForClient(raw)
+	if shadowCopy.CacheMissStreak != 0 || shadowCopy.CacheStatus != "healthy" {
+		t.Fatalf("expected miss_streak badge silenced in shadow mode, got %+v", shadowCopy)
 	}
 
 	// Explicit live mode passes miss_streak through untouched

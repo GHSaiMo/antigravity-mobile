@@ -571,11 +571,11 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	notif.SetGatewayIdentity(gatewayID, gatewayName)
 	alertPrefsStore := notifier.NewAlertPreferencesStore(filepath.Join(config.GetDataDir(), "notification_prefs.json"))
 	notif.SetAlertPreferencesStore(alertPrefsStore)
-	cacheAuditStatePath := notifier.ResolveCacheMissAuditStatePath(config.GetDataDir())
-	cacheAuditReportPath := notifier.ResolveCacheMissAuditReportPath(config.GetDataDir())
-	cacheAuditor := notifier.NewCacheMissShadowAuditor(cacheAuditStatePath, cacheAuditReportPath)
-	notif.SetCacheMissAuditor(cacheAuditor)
 	if cacheMode := notifier.CacheMissAlertMode(); cacheMode != notifier.CacheMissModeOff {
+		cacheAuditStatePath := notifier.ResolveCacheMissAuditStatePath(config.GetDataDir())
+		cacheAuditReportPath := notifier.ResolveCacheMissAuditReportPath(config.GetDataDir())
+		cacheAuditor := notifier.NewCacheMissShadowAuditor(cacheAuditStatePath, cacheAuditReportPath)
+		notif.SetCacheMissAuditor(cacheAuditor)
 		if err := cacheAuditor.EnsureReport(); err != nil {
 			slog.Warn("[CacheMissShadow] Failed to initialize observation report", "path", cacheAuditReportPath, "err", err)
 		} else if cacheMode == notifier.CacheMissModeShadow {
