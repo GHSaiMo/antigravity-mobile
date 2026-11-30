@@ -933,6 +933,40 @@ private struct NotificationAlertsSettingsView: View {
                     isOn: pushManager.alertPreferences.quotaAnomaly
                 )
             }
+
+            Section(
+                header: Text("实时活动与灵动岛"),
+                footer: Text(settings.liveActivitySummaryVisibility.footerDescription)
+            ) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 6) {
+                        Text("任务摘要显示")
+                        Spacer()
+                        if settings.liveActivitySummaryVisibility == .always {
+                            Text("默认")
+                                .font(.caption2.weight(.medium))
+                                .foregroundColor(.indigo)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.indigo.opacity(0.12))
+                                .clipShape(Capsule())
+                        }
+                    }
+
+                    Picker("任务摘要显示", selection: $settings.liveActivitySummaryVisibility) {
+                        ForEach(LiveActivitySummaryVisibility.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .onChange(of: settings.liveActivitySummaryVisibility) { _, _ in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
+                    }
+                }
+                .padding(.vertical, 2)
+            }
         }
         .navigationTitle("提醒内容")
         .navigationBarTitleDisplayMode(.inline)
@@ -957,6 +991,30 @@ private struct NotificationAlertsSettingsView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
+        }
+    }
+}
+
+private extension LiveActivitySummaryVisibility {
+    var displayName: String {
+        switch self {
+        case .always:
+            return String(localized: "永久显示")
+        case .whenUnlocked:
+            return String(localized: "解锁显示")
+        case .never:
+            return String(localized: "永久隐藏")
+        }
+    }
+
+    var footerDescription: String {
+        switch self {
+        case .always:
+            return String(localized: "实时活动与灵动岛始终显示会话标题、命令与操作进度（默认）。仅在本机生效，切换后立即刷新。")
+        case .whenUnlocked:
+            return String(localized: "未解锁时仅展示状态与步数并收起审批快捷按钮，面容 ID 解锁后自动显露完整进展。仅在本机生效。")
+        case .never:
+            return String(localized: "实时活动与灵动岛始终仅展示状态与步数，隐藏标题与操作摘要，待审批操作需进入 App 确认。仅在本机生效。")
         }
     }
 }

@@ -22,11 +22,23 @@ nonisolated public enum QuotaWidgetConstants {
     public static let snapshotFileName = "quota_widget_snapshot.json"
     public static let conversationsSnapshotFileName = "agent_conversations_widget_snapshot.json"
     public static let configFileName = "quota_widget_config.json"
+    public static let liveActivitySummaryVisibilityKey = "antigravity.live_activity_summary_visibility"
+    public static let liveActivitySummaryVisibilityFileName = "live_activity_summary_visibility.txt"
 
     public static func cascadeDeepLinkURL(id: String) -> URL {
         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         return URL(string: "antigravity://cascade/\(encoded)") ?? conversationsDeepLinkURL
     }
+}
+
+// MARK: - Live Activity & Dynamic Island Summary Visibility (Device-local)
+
+nonisolated public enum LiveActivitySummaryVisibility: String, CaseIterable, Identifiable, Sendable {
+    case always = "always"
+    case whenUnlocked = "when_unlocked"
+    case never = "never"
+
+    public var id: String { rawValue }
 }
 
 // MARK: - Widget Provider Preference (follows App selection in StaticConfiguration)
@@ -874,6 +886,10 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         containerURL?.appendingPathComponent(QuotaWidgetConstants.configFileName)
     }
 
+    private var liveActivitySummaryVisibilityURL: URL? {
+        containerURL?.appendingPathComponent(QuotaWidgetConstants.liveActivitySummaryVisibilityFileName)
+    }
+
     // MARK: Quota Snapshot Persistence
 
     public func loadSnapshot() -> QuotaWidgetSnapshot? {
@@ -959,6 +975,34 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         clearConversationsSnapshot()
         if let url = configURL {
             try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    // MARK: Live Activity Summary Visibility Persistence (Device-local, survives unpair)
+
+    public func loadLiveActivitySummaryVisibility() -> LiveActivitySummaryVisibility {
+        if let url = liveActivitySummaryVisibilityURL,
+           let raw = try? String(contentsOf: url, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           let parsed = LiveActivitySummaryVisibility(rawValue: raw) {
+            return parsed
+        }
+        if let sharedDefaults = UserDefaults(suiteName: QuotaWidgetConstants.appGroupID),
+           let raw = sharedDefaults.string(forKey: QuotaWidgetConstants.liveActivitySummaryVisibilityKey),
+           let parsed = LiveActivitySummaryVisibility(rawValue: raw) {
+            return parsed
+        }
+        return .always
+    }
+
+    public func saveLiveActivitySummaryVisibility(_ visibility: LiveActivitySummaryVisibility) {
+        if let sharedDefaults = UserDefaults(suiteName: QuotaWidgetConstants.appGroupID) {
+            sharedDefaults.set(visibility.rawValue, forKey: QuotaWidgetConstants.liveActivitySummaryVisibilityKey)
+        }
+        if let url = liveActivitySummaryVisibilityURL,
+           let data = visibility.rawValue.data(using: .utf8) {
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            Self.markExcludedFromBackup(url)
         }
     }
 

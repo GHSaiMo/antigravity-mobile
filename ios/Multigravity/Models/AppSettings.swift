@@ -60,6 +60,7 @@ public final class AppSettings {
     private let customServerURLKey = "antigravity.custom_server_url"
     private let activeServerURLKey = "antigravity.active_server_url"
     private let enableLiveActivityKey = "antigravity.enable_live_activity"
+    private let liveActivitySummaryVisibilityKey = QuotaWidgetConstants.liveActivitySummaryVisibilityKey
     private let enablePushNotificationsKey = "antigravity.enable_push_notifications"
     private let notificationCompleteSoundKey = "antigravity.notification_complete_sound"
     private let notificationActionSoundKey = "antigravity.notification_action_sound"
@@ -308,6 +309,14 @@ public final class AppSettings {
     public var enableLiveActivities: Bool {
         didSet {
             UserDefaults.standard.set(enableLiveActivities, forKey: enableLiveActivityKey)
+        }
+    }
+
+    /// 实时活动与灵动岛任务摘要显示模式（永久显示 / 解锁显示 / 永久隐藏），仅本机生效并双写至 App Group。
+    public var liveActivitySummaryVisibility: LiveActivitySummaryVisibility {
+        didSet {
+            UserDefaults.standard.set(liveActivitySummaryVisibility.rawValue, forKey: liveActivitySummaryVisibilityKey)
+            QuotaWidgetStore.shared.saveLiveActivitySummaryVisibility(liveActivitySummaryVisibility)
         }
     }
 
@@ -1047,6 +1056,15 @@ public final class AppSettings {
         }
         self.activeServerURL = savedActive
         self.enableLiveActivities = savedLive
+        let savedSummaryVisibility: LiveActivitySummaryVisibility
+        if let raw = UserDefaults.standard.string(forKey: QuotaWidgetConstants.liveActivitySummaryVisibilityKey),
+           let parsed = LiveActivitySummaryVisibility(rawValue: raw) {
+            savedSummaryVisibility = parsed
+        } else {
+            savedSummaryVisibility = QuotaWidgetStore.shared.loadLiveActivitySummaryVisibility()
+        }
+        self.liveActivitySummaryVisibility = savedSummaryVisibility
+        QuotaWidgetStore.shared.saveLiveActivitySummaryVisibility(savedSummaryVisibility)
         let savedPush = UserDefaults.standard.object(forKey: enablePushNotificationsKey) as? Bool ?? true
         self.enablePushNotifications = savedPush
         let savedCompleteSound = UserDefaults.standard.string(forKey: notificationCompleteSoundKey).flatMap { $0.isEmpty ? nil : $0 } ?? "glass"

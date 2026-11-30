@@ -444,6 +444,33 @@ public final class ActivityManager {
         )
     }
 
+    /// Re-publishes the current ContentState for all alive Live Activities so SpringBoard immediately
+    /// re-evaluates SwiftUI views after local display preferences (e.g. summary visibility) change.
+    public func refreshActiveActivitiesForDisplayPreference() {
+        let alive = Activity<AgentActivityAttributes>.activities.filter { isAlive($0.activityState) }
+        guard !alive.isEmpty else { return }
+        for activity in alive {
+            let current = activity.content.state
+            let refreshed = AgentActivityAttributes.ContentState(
+                conversationTitle: current.conversationTitle,
+                status: current.status,
+                stepCount: current.stepCount,
+                latestAction: current.latestAction,
+                runningTaskCount: current.runningTaskCount,
+                runningTasks: current.runningTasks,
+                activeTaskTitle: current.activeTaskTitle,
+                activeTaskCommand: current.activeTaskCommand,
+                hasPendingAction: current.hasPendingAction,
+                pendingStepIndex: current.pendingStepIndex,
+                pendingActionKind: current.pendingActionKind,
+                lastUpdated: current.lastUpdated.addingTimeInterval(0.001)
+            )
+            Task {
+                await activity.update(.init(state: refreshed, staleDate: nil))
+            }
+        }
+    }
+
     public func endActivity(
         for cascadeId: String? = nil,
         finalStatus: String = "COMPLETED",
