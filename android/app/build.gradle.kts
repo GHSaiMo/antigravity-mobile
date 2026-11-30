@@ -29,41 +29,31 @@ val hasReleaseSigning = releaseKeystoreFile != null &&
     !releaseKeyAlias.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
 
+// Optional dedicated Play App Signing upload keystore (kept separate from the direct-distribution keystore).
+val playKeystorePath = resolveSigningValue("MGY_PLAY_KEYSTORE_PATH", "mgy.play.keystore.path")
+val playKeystorePassword = resolveSigningValue("MGY_PLAY_KEYSTORE_PASSWORD", "mgy.play.keystore.password")
+val playKeyAlias = resolveSigningValue("MGY_PLAY_KEY_ALIAS", "mgy.play.key.alias")
+val playKeyPassword = resolveSigningValue("MGY_PLAY_KEY_PASSWORD", "mgy.play.key.password")
+val playKeystoreFile = playKeystorePath?.let { file(it) }?.takeIf { it.exists() }
+val hasPlayReleaseSigning = playKeystoreFile != null &&
+    !playKeystorePassword.isNullOrBlank() &&
+    !playKeyAlias.isNullOrBlank() &&
+    !playKeyPassword.isNullOrBlank()
+
 android {
     namespace = "com.antigravity.mobile"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.antigravity.mobile"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 53
         versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
-        }
-    }
-
-    flavorDimensions += "distribution"
-    productFlavors {
-        create("direct") {
-            dimension = "distribution"
-            isDefault = true
-            // GitHub Releases / Official Website / Obtainium build:
-            // Keeps legacy applicationId and enables restrained in-app self-update.
-            buildConfigField("boolean", "ENABLE_SELF_UPDATE", "true")
-            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"direct\"")
-        }
-        create("play") {
-            dimension = "distribution"
-            // Reserved for future Google Play Store publishing:
-            // - Distinct applicationId to avoid trademark collision & separate Play App Signing.
-            // - Zero REQUEST_INSTALL_PACKAGES permission and zero self-update APK installer code.
-            applicationId = "com.ghsaimo.multigravity"
-            buildConfigField("boolean", "ENABLE_SELF_UPDATE", "false")
-            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"play\"")
         }
     }
 
@@ -76,13 +66,54 @@ android {
                 keyPassword = releaseKeyPassword
             }
         }
+        if (hasPlayReleaseSigning) {
+            create("playRelease") {
+                storeFile = playKeystoreFile
+                storePassword = playKeystorePassword
+                keyAlias = playKeyAlias
+                keyPassword = playKeyPassword
+            }
+        }
     }
 
-    buildTypes {
-        release {
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("direct") {
+            dimension = "distribution"
+            isDefault = true
+            // GitHub Releases / Official Website / Obtainium build:
+            // Keeps legacy applicationId, in-app self-update, and WeChat-style inline photo grid.
+            buildConfigField("boolean", "ENABLE_SELF_UPDATE", "true")
+            buildConfigField("boolean", "ENABLE_INLINE_PHOTO_LIBRARY", "true")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"direct\"")
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
+        }
+        create("play") {
+            dimension = "distribution"
+            // Google Play Store distribution flavor:
+            // - Distinct applicationId to avoid trademark collision & separate Play App Signing.
+            // - Zero REQUEST_INSTALL_PACKAGES permission and zero self-update APK installer code.
+            // - Zero READ_MEDIA_IMAGES / storage permissions (uses Android system Photo Picker).
+            applicationId = "com.ghsaimo.multigravity"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATE", "false")
+            buildConfigField("boolean", "ENABLE_INLINE_PHOTO_LIBRARY", "false")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"play\"")
+            when {
+                hasPlayReleaseSigning -> signingConfig = signingConfigs.getByName("playRelease")
+                hasReleaseSigning -> signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // Explicitly pin debug builds to the debug signingConfig so flavor release configs
+            // only apply to release variants.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -178,7 +209,7 @@ dependencies {
 // Fail fast if packaging a release APK/AAB without the private signing keystore configured,
 // while still allowing open-source contributors and CI PR checks to run compileReleaseKotlin / unit tests.
 gradle.taskGraph.whenReady {
-    val requiresReleaseSigning = allTasks.any { task ->
+    val releasePackagingTasks = allTasks.filter { task ->
         val name = task.name
         (name.startsWith("assemble") ||
             name.startsWith("bundle") ||
@@ -186,11 +217,20 @@ gradle.taskGraph.whenReady {
             name.startsWith("sign")) &&
             (name.endsWith("Release") || name.endsWith("ReleaseBundle"))
     }
-    if (requiresReleaseSigning && !hasReleaseSigning) {
+    val requiresDirectReleaseSigning = releasePackagingTasks.any { !it.name.contains("Play") }
+    val requiresPlayReleaseSigning = releasePackagingTasks.any { it.name.contains("Play") }
+
+    if (requiresDirectReleaseSigning && !hasReleaseSigning) {
         throw GradleException(
             "❌ 致命错误: 未配置私有 Release 签名密钥库！禁止静默产出未签名或 debug 签名发包。\n" +
                 "请通过环境变量 (MGY_KEYSTORE_PATH / MGY_KEYSTORE_PASSWORD / MGY_KEY_ALIAS / MGY_KEY_PASSWORD) " +
                 "或本地 android/local.properties (mgy.keystore.path / mgy.keystore.password / mgy.key.alias / mgy.key.password) 提供私有 keystore。"
+        )
+    }
+    if (requiresPlayReleaseSigning && !hasPlayReleaseSigning && !hasReleaseSigning) {
+        throw GradleException(
+            "❌ 致命错误: 未配置 Play Release 签名密钥库！禁止静默产出未签名或 debug 签名发包。\n" +
+                "请通过环境变量 (MGY_PLAY_KEYSTORE_* 或 MGY_KEYSTORE_*) 或本地 android/local.properties 提供签名 keystore。"
         )
     }
 }

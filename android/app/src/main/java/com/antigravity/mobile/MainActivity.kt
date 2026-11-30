@@ -912,7 +912,7 @@ class MainActivity : ComponentActivity() {
             setCameraId(0)
             setBeepEnabled(true)
             setBarcodeImageEnabled(false)
-            setOrientationLocked(true)
+            setOrientationLocked(false)
         }
         qrScanLauncher.launch(options)
     }

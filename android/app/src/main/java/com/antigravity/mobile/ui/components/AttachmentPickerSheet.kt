@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -78,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
@@ -85,6 +87,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -99,6 +102,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.antigravity.mobile.BuildConfig
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.Dispatchers
@@ -357,6 +361,20 @@ fun AttachmentPickerSheet(
     onOpenCamera: () -> Unit,
     onPickFiles: () -> Unit
 ) {
+    if (!BuildConfig.ENABLE_INLINE_PHOTO_LIBRARY) {
+        PlayAttachmentPickerSheet(
+            remainingImageSlots = remainingImageSlots,
+            onDismiss = onDismiss,
+            onPhotosPicked = onPhotosPicked,
+            isDocumentScannerSupported = isDocumentScannerSupported,
+            onScanDocument = onScanDocument,
+            onRecordAudio = onRecordAudio,
+            onOpenCamera = onOpenCamera,
+            onPickFiles = onPickFiles
+        )
+        return
+    }
+
     val colors = AntigravityTheme.colors
     val context = LocalContext.current
     val haptic = rememberHaptic()
@@ -1186,6 +1204,222 @@ fun AttachmentPickerSheet(
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+            }
+        }
+    }
+}
+
+private data class QuickAttachmentAction(
+    val key: String,
+    val label: String,
+    val icon: ImageVector,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit
+)
+
+/**
+ * Compact Google Play-compliant attachment sheet: launches Android's permission-less system
+ * Photo Picker (PickVisualMedia / PickMultipleVisualMedia) instead of requesting broad
+ * READ_MEDIA_IMAGES or storage permissions.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayAttachmentPickerSheet(
+    remainingImageSlots: Int,
+    onDismiss: () -> Unit,
+    onPhotosPicked: (List<Uri>) -> Unit,
+    isDocumentScannerSupported: Boolean,
+    onScanDocument: () -> Unit,
+    onRecordAudio: () -> Unit,
+    onOpenCamera: () -> Unit,
+    onPickFiles: () -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val multiPickerMaxItems = remainingImageSlots.coerceAtLeast(2)
+    val multiPhotoPickerContract = remember(multiPickerMaxItems) {
+        ActivityResultContracts.PickMultipleVisualMedia(multiPickerMaxItems)
+    }
+    val multiPhotoPickerLauncher = rememberLauncherForActivityResult(multiPhotoPickerContract) { uris ->
+        if (uris.isNotEmpty()) {
+            onPhotosPicked(uris.take(remainingImageSlots))
+        }
+    }
+    val singlePhotoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onPhotosPicked(listOf(uri))
+        }
+    }
+
+    val actions = buildList {
+        add(
+            QuickAttachmentAction(
+                key = "photos",
+                label = "相册".loc,
+                icon = Icons.Default.PhotoLibrary,
+                enabled = remainingImageSlots > 0,
+                onClick = {
+                    if (remainingImageSlots <= 0) {
+                        haptic.heavy()
+                        return@QuickAttachmentAction
+                    }
+                    haptic.light()
+                    val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    if (remainingImageSlots == 1) {
+                        singlePhotoPickerLauncher.launch(request)
+                    } else {
+                        multiPhotoPickerLauncher.launch(request)
+                    }
+                }
+            )
+        )
+        add(
+            QuickAttachmentAction(
+                key = "camera",
+                label = "相机".loc,
+                icon = Icons.Default.CameraAlt,
+                onClick = {
+                    haptic.light()
+                    onOpenCamera()
+                }
+            )
+        )
+        add(
+            QuickAttachmentAction(
+                key = "files",
+                label = "文件".loc,
+                icon = Icons.Default.AttachFile,
+                onClick = {
+                    haptic.light()
+                    onPickFiles()
+                }
+            )
+        )
+        add(
+            QuickAttachmentAction(
+                key = "record",
+                label = "录音".loc,
+                icon = Icons.Default.Mic,
+                onClick = {
+                    haptic.light()
+                    onRecordAudio()
+                }
+            )
+        )
+        if (isDocumentScannerSupported) {
+            add(
+                QuickAttachmentAction(
+                    key = "document_scanner",
+                    label = "文稿".loc,
+                    icon = Icons.Default.DocumentScanner,
+                    onClick = {
+                        haptic.light()
+                        onScanDocument()
+                    }
+                )
+            )
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        tonalElevation = 0.dp,
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, bottom = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 38.dp, height = 5.dp)
+                        .clip(CircleShape)
+                        .background(colors.textMuted.copy(alpha = 0.35f))
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "添加附件".loc,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+            }
+
+            HorizontalDivider(thickness = 0.5.dp, color = colors.border)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                actions.chunked(4).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowItems.forEach { action ->
+                            TileFrame(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .alpha(if (action.enabled) 1f else 0.45f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceVariant)
+                                    .clickable(onClick = action.onClick)
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = action.icon,
+                                        contentDescription = action.label,
+                                        tint = colors.textPrimary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = action.label,
+                                        color = colors.textPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        repeat(4 - rowItems.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }

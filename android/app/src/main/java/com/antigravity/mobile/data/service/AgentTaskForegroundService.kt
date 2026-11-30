@@ -185,6 +185,16 @@ class AgentTaskForegroundService : Service() {
             .build()
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15+ (API 35+) enforces a 6h/24h cumulative runtime limit on dataSync foreground
+        // services and throws RemoteServiceException if the service fails to stop promptly.
+        Log.w(
+            TAG,
+            "Foreground service reached system time limit (startId=$startId, fgsType=$fgsType); detaching and stopping"
+        )
+        stopForegroundAndSelf(removeNotification = false)
+    }
+
     override fun onDestroy() {
         watcherJob?.cancel()
         watcherJob = null

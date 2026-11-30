@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Reserved Google Play distribution flavor: updates are managed exclusively by Google Play. -->
+    <!-- Google Play distribution flavor:
+         - Updates are managed exclusively by Google Play (zero REQUEST_INSTALL_PACKAGES).
+         - Photo attachments use Android's permission-less system Photo Picker (zero READ_MEDIA_* / storage permissions). -->
 </manifest>
