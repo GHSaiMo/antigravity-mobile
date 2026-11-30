@@ -255,7 +255,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		sliced = []CascadeMessageItem{}
 	}
 
-	sugResponses, sugSource := p.ResolveOrScheduleNextPrompt(cascadeID, &details, nil, false)
+	sugResponses, sugSource := p.ResolveOrScheduleNextPrompt(cascadeID, &details, rawResp, false)
 	desktopModel, desktopModelName := readDesktopSelectedModel()
 	respBytes, err := json.Marshal(CascadeMessagesResponse{
 		CascadeID:               cascadeID,

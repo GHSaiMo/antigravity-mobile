@@ -320,7 +320,26 @@ func isBackgroundNotificationMessage(text string) bool {
 	return t == "" || reBGNotifPrefix.MatchString(t)
 }
 
-func shouldSkipNextPromptPrediction(details *TrajectoryDetails, rawResp *upstreamTrajectoryResp) (bool, string) {
+func isNextPromptSessionStale(rawResp *upstreamTrajectoryResp) bool {
+	if rawResp == nil {
+		return false
+	}
+	lastAct := extractLastActivityAt(rawResp.Trajectory.Steps)
+	if lastAct == "" {
+		return false
+	}
+	if parsed, err := time.Parse(time.RFC3339Nano, lastAct); err == nil {
+		return time.Since(parsed) > nextPromptStaleCutoff
+	}
+	if parsed, err := time.Parse(time.RFC3339, lastAct); err == nil {
+		return time.Since(parsed) > nextPromptStaleCutoff
+	}
+	return false
+}
+
+// shouldSkipNextPromptState checks turn/session state gates that must suppress
+// both cached and newly scheduled predictions (e.g. running, error, proceed, interaction).
+func shouldSkipNextPromptState(details *TrajectoryDetails) (bool, string) {
 	if details == nil {
 		return true, "nil_details"
 	}
@@ -361,21 +380,6 @@ func shouldSkipNextPromptPrediction(details *TrajectoryDetails, rawResp *upstrea
 		return true, "empty_assistant_reply"
 	}
 
-	// Check staleness: avoid spending calls when browsing old historical sessions.
-	if rawResp != nil {
-		if lastAct := extractLastActivityAt(rawResp.Trajectory.Steps); lastAct != "" {
-			if parsed, err := time.Parse(time.RFC3339Nano, lastAct); err == nil {
-				if time.Since(parsed) > nextPromptStaleCutoff {
-					return true, "stale_session"
-				}
-			} else if parsed, err := time.Parse(time.RFC3339, lastAct); err == nil {
-				if time.Since(parsed) > nextPromptStaleCutoff {
-					return true, "stale_session"
-				}
-			}
-		}
-	}
-
 	// Check last user message is real (not a cron/background notification).
 	var lastUserText string
 	for i := len(details.AllMessages) - 2; i >= 0; i-- {
@@ -387,6 +391,17 @@ func shouldSkipNextPromptPrediction(details *TrajectoryDetails, rawResp *upstrea
 	}
 	if isBackgroundNotificationMessage(lastUserText) {
 		return true, "background_or_missing_user"
+	}
+	return false, ""
+}
+
+func shouldSkipNextPromptPrediction(details *TrajectoryDetails, rawResp *upstreamTrajectoryResp) (bool, string) {
+	if skip, reason := shouldSkipNextPromptState(details); skip {
+		return true, reason
+	}
+	// Check staleness: avoid spending calls when browsing old historical sessions.
+	if isNextPromptSessionStale(rawResp) {
+		return true, "stale_session"
 	}
 	return false, ""
 }
@@ -643,7 +658,7 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 	}
 
 	turnKey := computeNextPromptTurnKey(details)
-	if skip, reason := shouldSkipNextPromptPrediction(details, rawResp); skip {
+	if skip, reason := shouldSkipNextPromptState(details); skip {
 		if allowSchedule && p.nextPrompt.shouldLogSkip(cascadeID, turnKey, reason) {
 			slog.Info("[NextPrompt] skipped",
 				"cascade_id", shortCascadeID(cascadeID),
@@ -653,6 +668,9 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 		return nil, ""
 	}
 
+	// Serve already-computed predictions for the exact same turn regardless of session age:
+	// staleness only guards spending a new LLM call when opening old historical sessions,
+	// never discarding an already-cached suggestion that is still valid for the current turn.
 	if entry, ok := p.nextPrompt.get(cascadeID, turnKey); ok {
 		if entry.Abstained || entry.Suggestion == "" {
 			return nil, ""
@@ -661,6 +679,16 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 	}
 
 	if !allowSchedule {
+		return nil, ""
+	}
+
+	if isNextPromptSessionStale(rawResp) {
+		if p.nextPrompt.shouldLogSkip(cascadeID, turnKey, "stale_session") {
+			slog.Info("[NextPrompt] skipped",
+				"cascade_id", shortCascadeID(cascadeID),
+				"reason", "stale_session",
+			)
+		}
 		return nil, ""
 	}
 

@@ -414,6 +414,105 @@ func TestNextPrompt_GatesSanitizationAndAsyncResolution(t *testing.T) {
 	}
 }
 
+func TestNextPrompt_StaleSessionServesCachedWithoutRescheduling(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	enabled := true
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{NextPromptEnabled: &enabled}); err != nil {
+		t.Fatalf("enable next prompt: %v", err)
+	}
+
+	var mu sync.Mutex
+	calls := 0
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return "要，直接开始代码加固并验证", nil
+	}
+
+	details := TrajectoryDetails{
+		CascadeID:  "cid-stale-1",
+		Status:     "CASCADE_RUN_STATUS_IDLE",
+		TotalSteps: 12,
+		AllMessages: []CascadeMessageItem{
+			{ID: "u1", Role: "user", Text: "排查一下智能调度管家层熔断原因"},
+			{ID: "a1", Role: "agent", Text: "要不要我现在直接做上面第 2 部分的代码加固并跑完本地 + NAS Linux 验证？"},
+		},
+	}
+
+	staleStep := TrajectoryStep{}
+	staleStep.Metadata.CompletedAt = time.Now().Add(-(nextPromptStaleCutoff + 10*time.Minute)).UTC().Format(time.RFC3339)
+	staleRaw := &upstreamTrajectoryResp{}
+	staleRaw.Trajectory.Steps = []TrajectoryStep{staleStep}
+
+	// 1. Uncached stale session must NOT schedule an LLM call (both HTTP & WS return empty).
+	if sugs, src := p.ResolveOrScheduleNextPrompt(details.CascadeID, &details, staleRaw, false); len(sugs) != 0 || src != "" {
+		t.Fatalf("uncached stale HTTP = %v (%q), want empty", sugs, src)
+	}
+	if sugs, src := p.ResolveOrScheduleNextPrompt(details.CascadeID, &details, staleRaw, true); len(sugs) != 0 || src != "" {
+		t.Fatalf("uncached stale WS = %v (%q), want empty", sugs, src)
+	}
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	gotCalls := calls
+	mu.Unlock()
+	if gotCalls != 0 {
+		t.Fatalf("expected 0 LLM calls for uncached stale session, got %d", gotCalls)
+	}
+
+	// 2. Once cached for this turnKey (e.g. generated when the turn finished), both HTTP and WS
+	// must continue returning it consistently even after the session exceeds nextPromptStaleCutoff.
+	turnKey := computeNextPromptTurnKey(&details)
+	p.nextPrompt.put(details.CascadeID, nextPromptCacheEntry{
+		TurnKey:    turnKey,
+		Suggestion: "要，直接开始代码加固并验证",
+		UpdatedAt:  time.Now().Add(-(nextPromptStaleCutoff + 5*time.Minute)),
+	})
+
+	httpSugs, httpSrc := p.ResolveOrScheduleNextPrompt(details.CascadeID, &details, staleRaw, false)
+	wsSugs, wsSrc := p.ResolveOrScheduleNextPrompt(details.CascadeID, &details, staleRaw, true)
+	if len(httpSugs) != 1 || httpSugs[0] != "要，直接开始代码加固并验证" || httpSrc != SuggestionSourcePredicted {
+		t.Fatalf("cached stale HTTP = %v (%q), want cached predicted suggestion", httpSugs, httpSrc)
+	}
+	if len(wsSugs) != 1 || wsSugs[0] != "要，直接开始代码加固并验证" || wsSrc != SuggestionSourcePredicted {
+		t.Fatalf("cached stale WS = %v (%q), want cached predicted suggestion", wsSugs, wsSrc)
+	}
+
+	// 3. Structural/state gates (running, error, canProceed, pendingInteraction, queued) still
+	// suppress even cached suggestions immediately.
+	running := details
+	running.Status = "CASCADE_RUN_STATUS_RUNNING"
+	if sugs, src := p.ResolveOrScheduleNextPrompt(details.CascadeID, &running, staleRaw, true); len(sugs) != 0 || src != "" {
+		t.Fatalf("running session with cached entry = %v (%q), want empty", sugs, src)
+	}
+	errored := details
+	errored.HasError = true
+	if sugs, src := p.ResolveOrScheduleNextPrompt(details.CascadeID, &errored, staleRaw, true); len(sugs) != 0 || src != "" {
+		t.Fatalf("errored session with cached entry = %v (%q), want empty", sugs, src)
+	}
+	proceed := details
+	proceed.CanProceed = true
+	if sugs, src := p.ResolveOrScheduleNextPrompt(details.CascadeID, &proceed, staleRaw, true); len(sugs) != 0 || src != "" {
+		t.Fatalf("canProceed session with cached entry = %v (%q), want empty", sugs, src)
+	}
+	queued := details
+	queued.QueuedMessages = []QueuedMessageItem{{ID: "q1", Text: "follow up"}}
+	if sugs, src := p.ResolveOrScheduleNextPrompt(details.CascadeID, &queued, staleRaw, true); len(sugs) != 0 || src != "" {
+		t.Fatalf("queued session with cached entry = %v (%q), want empty", sugs, src)
+	}
+
+	// Verify no unexpected LLM calls occurred at any point.
+	mu.Lock()
+	gotCalls = calls
+	mu.Unlock()
+	if gotCalls != 0 {
+		t.Fatalf("expected 0 LLM calls across stale cache-hit checks, got %d", gotCalls)
+	}
+}
+
 func TestLiveTextNeedsTranslation_MixedLanguageAndLocales(t *testing.T) {
 	cases := []struct {
 		text string
