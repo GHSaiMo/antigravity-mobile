@@ -3,6 +3,24 @@ import CryptoKit
 
 public final class DocumentCacheManager: @unchecked Sendable {
     public static let shared = DocumentCacheManager()
+
+    public struct CachedDocumentEntry: Sendable {
+        public let url: URL
+        public let etag: String?
+        public let fileName: String?
+
+        public init(url: URL, etag: String?, fileName: String?) {
+            self.url = url
+            self.etag = etag
+            self.fileName = fileName
+        }
+    }
+
+    private struct CachedDocumentMetadata: Codable {
+        let etag: String?
+        let fileName: String?
+        let updatedAt: TimeInterval
+    }
     
     private let fileManager = FileManager.default
     private let baseDirectory: URL
@@ -115,35 +133,152 @@ public final class DocumentCacheManager: @unchecked Sendable {
     private func metadataURL(for fileURL: URL) -> URL {
         return fileURL.appendingPathExtension("meta.json")
     }
-    
-    /// Checks if a valid non-empty cached file exists for the given uri/fileName
-    public func getCachedFile(for uri: String, fileName: String, cascadeId: String? = nil) -> URL? {
-        let fileURL = cacheFileURL(for: uri, fileName: fileName, cascadeId: cascadeId)
-        if fileManager.fileExists(atPath: fileURL.path) {
-            let attributes = try? fileManager.attributesOfItem(atPath: fileURL.path)
-            let size = (attributes?[.size] as? Int64) ?? 0
-            if size > 0 { return fileURL }
+
+    private func cacheMetadataURL(for fileURL: URL) -> URL {
+        return fileURL.appendingPathExtension("cachemeta.json")
+    }
+
+    /// Returns true only when `raw` points to an explicit absolute path or remote URL
+    /// (e.g. `file:///Users/...`, `/Users/...`, `~/...`, `C:\...`, `https://...`),
+    /// and false for relative paths, bare filenames, or single-segment repo-root shortcuts
+    /// such as `/AGENTS.md` whose resolution depends on `cascadeId`.
+    public static func isExplicitAbsoluteFileURI(_ raw: String) -> Bool {
+        var candidate = cleanFilePath(from: raw)
+        if candidate.hasPrefix("MEDIA:") {
+            candidate = String(candidate.dropFirst(6)).trimmingCharacters(in: .whitespaces)
         }
-        // Fallback to unscoped check if cascadeId was supplied
-        if cascadeId != nil {
+        candidate = candidate.trimmingCharacters(in: CharacterSet(charactersIn: "`\"'()[]<>"))
+        let lower = candidate.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+            return true
+        }
+        if lower.hasPrefix("file://~/") || candidate.hasPrefix("~/") || candidate.hasPrefix("~\\") {
+            return true
+        }
+        if lower.hasPrefix("file://") {
+            candidate = String(candidate.dropFirst(7))
+        }
+        if candidate.count >= 3 {
+            let chars = Array(candidate)
+            if chars[0].isASCII && chars[0].isLetter && chars[1] == ":" && (chars[2] == "/" || chars[2] == "\\") {
+                return true
+            }
+            if chars.count >= 4 && (chars[0] == "/" || chars[0] == "\\") && chars[1].isASCII && chars[1].isLetter && chars[2] == ":" && (chars[3] == "/" || chars[3] == "\\") {
+                return true
+            }
+        }
+        if candidate.hasPrefix("/") {
+            let components = candidate.split(separator: "/").filter { !$0.isEmpty }
+            return components.count >= 2
+        }
+        return false
+    }
+
+    private func readCacheMetadata(for fileURL: URL) -> CachedDocumentMetadata? {
+        let metaURL = cacheMetadataURL(for: fileURL)
+        guard fileManager.fileExists(atPath: metaURL.path),
+              let data = try? Data(contentsOf: metaURL) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(CachedDocumentMetadata.self, from: data)
+    }
+
+    private func writeCacheMetadata(_ meta: CachedDocumentMetadata, for fileURL: URL) {
+        let metaURL = cacheMetadataURL(for: fileURL)
+        if let data = try? JSONEncoder().encode(meta) {
+            try? data.write(to: metaURL, options: .atomic)
+        }
+    }
+
+    private func normalizedNonEmpty(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
+    /// Checks if a valid non-empty cached document exists and returns its URL + stored ETag metadata.
+    public func getCachedDocument(for uri: String, fileName: String, cascadeId: String? = nil) -> CachedDocumentEntry? {
+        let loadEntry: (URL) -> CachedDocumentEntry? = { url in
+            guard self.fileManager.fileExists(atPath: url.path) else { return nil }
+            let attributes = try? self.fileManager.attributesOfItem(atPath: url.path)
+            let size = (attributes?[.size] as? Int64) ?? 0
+            guard size > 0 else { return nil }
+            let meta = self.readCacheMetadata(for: url)
+            return CachedDocumentEntry(
+                url: url,
+                etag: self.normalizedNonEmpty(meta?.etag),
+                fileName: self.normalizedNonEmpty(meta?.fileName)
+            )
+        }
+
+        let fileURL = cacheFileURL(for: uri, fileName: fileName, cascadeId: cascadeId)
+        if let entry = loadEntry(fileURL) {
+            return entry
+        }
+        // Only fall back to legacy unscoped cache entries for explicit absolute paths / remote URLs;
+        // relative paths and bare filenames must stay isolated per conversation.
+        if let cid = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !cid.isEmpty,
+           Self.isExplicitAbsoluteFileURI(uri) {
             let unscopedURL = cacheFileURL(for: uri, fileName: fileName, cascadeId: nil)
-            if fileManager.fileExists(atPath: unscopedURL.path) {
-                let attributes = try? fileManager.attributesOfItem(atPath: unscopedURL.path)
-                let size = (attributes?[.size] as? Int64) ?? 0
-                if size > 0 { return unscopedURL }
+            if unscopedURL != fileURL, let entry = loadEntry(unscopedURL) {
+                return entry
             }
         }
         return nil
     }
     
-    /// Saves a downloaded file into the cache location and returns the cached destination URL
+    /// Checks if a valid non-empty cached file exists for the given uri/fileName
+    public func getCachedFile(for uri: String, fileName: String, cascadeId: String? = nil) -> URL? {
+        return getCachedDocument(for: uri, fileName: fileName, cascadeId: cascadeId)?.url
+    }
+
+    /// Updates sidecar metadata (e.g. refreshed ETag from a 304 Not Modified response).
+    public func updateCachedMetadata(for fileURL: URL, etag: String?, fileName: String? = nil) {
+        let existing = readCacheMetadata(for: fileURL)
+        let resolvedETag = normalizedNonEmpty(etag) ?? normalizedNonEmpty(existing?.etag)
+        let resolvedName = normalizedNonEmpty(fileName) ?? normalizedNonEmpty(existing?.fileName)
+        let meta = CachedDocumentMetadata(
+            etag: resolvedETag,
+            fileName: resolvedName,
+            updatedAt: Date().timeIntervalSince1970
+        )
+        writeCacheMetadata(meta, for: fileURL)
+    }
+    
+    /// Saves a downloaded file into the cache location (along with optional ETag metadata) and returns the cached destination URL
     @discardableResult
-    public func saveToCache(from sourceURL: URL, for uri: String, fileName: String, cascadeId: String? = nil) throws -> URL {
+    public func saveToCache(
+        from sourceURL: URL,
+        for uri: String,
+        fileName: String,
+        cascadeId: String? = nil,
+        etag: String? = nil
+    ) throws -> URL {
         let destination = cacheFileURL(for: uri, fileName: fileName, cascadeId: cascadeId)
         if fileManager.fileExists(atPath: destination.path) {
             try? fileManager.removeItem(at: destination)
         }
         try fileManager.moveItem(at: sourceURL, to: destination)
+
+        let meta = CachedDocumentMetadata(
+            etag: normalizedNonEmpty(etag),
+            fileName: normalizedNonEmpty(fileName),
+            updatedAt: Date().timeIntervalSince1970
+        )
+        writeCacheMetadata(meta, for: destination)
+
+        // Clean up any superseded legacy unscoped copy for the same absolute URI.
+        if let cid = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !cid.isEmpty,
+           Self.isExplicitAbsoluteFileURI(uri) {
+            let legacyURL = cacheFileURL(for: uri, fileName: fileName, cascadeId: nil)
+            if legacyURL != destination {
+                try? fileManager.removeItem(at: legacyURL)
+                try? fileManager.removeItem(at: cacheMetadataURL(for: legacyURL))
+            }
+        }
         return destination
     }
     
@@ -222,9 +357,11 @@ public final class DocumentCacheManager: @unchecked Sendable {
         if let hit = checkCandidate(fileURL) {
             return hit
         }
-        if cascadeId != nil {
+        if let cid = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !cid.isEmpty,
+           Self.isExplicitAbsoluteFileURI(uri) {
             let fallbackURL = cacheFileURL(for: uri, fileName: resolvedName, cascadeId: nil)
-            if let hit = checkCandidate(fallbackURL) {
+            if fallbackURL != fileURL, let hit = checkCandidate(fallbackURL) {
                 return hit
             }
         }

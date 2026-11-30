@@ -710,6 +710,11 @@ public final class QuickLookContainerViewController: UIViewController {
         ])
         qlController.didMove(toParent: self)
     }
+
+    public override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        qlController.reloadData()
+    }
 }
 
 // MARK: - Native High-Resolution Image Presentation Sheet (PNG, JPG, WEBP, GIF, etc.)

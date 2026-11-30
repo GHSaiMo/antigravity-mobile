@@ -139,11 +139,12 @@ extension APIClient {
         }
     }
     
-    // Download raw file or document (e.g. PPTX, PDF, DOCX, HTML, PNG, JPG) from Gateway with progress reporting and local caching
+    // Download raw file or document (e.g. PPTX, PDF, DOCX, HTML, PNG, JPG) from Gateway with ETag revalidation, progress reporting, and local caching
     public func downloadFile(
         uri: String,
         cascadeId: String? = nil,
         baseURL: URL,
+        revalidateCache: Bool = true,
         onProgress: (@Sendable (Double, Int64, Int64) -> Void)? = nil
     ) async throws -> (localURL: URL, fileName: String) {
         // Demo mode: serve files from the built-in demo gateway (background sessions bypass URLProtocol).
@@ -159,11 +160,15 @@ extension APIClient {
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try file.data.write(to: tmp)
             onProgress?(1, Int64(file.data.count), Int64(file.data.count))
-            let cached = try DocumentCacheManager.shared.saveToCache(from: tmp, for: uri, fileName: file.name)
+            let cached = try DocumentCacheManager.shared.saveToCache(
+                from: tmp,
+                for: uri,
+                fileName: file.name,
+                cascadeId: cascadeId
+            )
             return (cached, file.name)
         }
         
-        // Fast-path: Check persistent local cache first
         let initialFileName: String = {
             let stripSuffix: (String) -> String = { s in
                 let noHash = s.split(separator: "#", maxSplits: 1).first.map(String.init) ?? s
@@ -180,9 +185,17 @@ extension APIClient {
             return (last.isEmpty || last == "raw") ? "document" : last
         }()
         
-        if !initialFileName.isEmpty && initialFileName != "document",
-           let cached = DocumentCacheManager.shared.getCachedFile(for: uri, fileName: initialFileName) {
-            return (cached, initialFileName)
+        let cachedEntry: DocumentCacheManager.CachedDocumentEntry? = {
+            guard !initialFileName.isEmpty else { return nil }
+            return DocumentCacheManager.shared.getCachedDocument(
+                for: uri,
+                fileName: initialFileName,
+                cascadeId: cascadeId
+            )
+        }()
+        
+        if !revalidateCache, let cachedEntry {
+            return (cachedEntry.url, cachedEntry.fileName ?? initialFileName)
         }
         
         let endpoint: URL
@@ -212,22 +225,71 @@ extension APIClient {
             endpoint = builtUrl
         }
         
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 60.0
-        
         let attachCredentials = !isDirectHttp || Self.isSameGatewayHost(endpoint, gateway: baseURL)
-        if attachCredentials,
-           let token = KeychainHelper.shared.read(key: .deviceToken), !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        func performDownload(ifNoneMatch: String?) async throws -> (URL, HTTPURLResponse) {
+            var request = URLRequest(url: endpoint)
+            request.httpMethod = "GET"
+            request.timeoutInterval = 60.0
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            if let etag = ifNoneMatch, !etag.isEmpty {
+                request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+            }
+            if attachCredentials,
+               let token = KeychainHelper.shared.read(key: .deviceToken), !token.isEmpty {
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            }
+            return try await transport.download(
+                request: request,
+                allowE2EE: attachCredentials || NetworkTransport.isConfiguredGatewayOrigin(endpoint),
+                onProgress: onProgress
+            )
         }
-        
+
+        let cachedFallback: (localURL: URL, fileName: String)? = {
+            guard let cachedEntry,
+                  FileManager.default.fileExists(atPath: cachedEntry.url.path) else { return nil }
+            let size = ((try? FileManager.default.attributesOfItem(atPath: cachedEntry.url.path))?[.size] as? Int64) ?? 0
+            guard size > 0 else { return nil }
+            return (cachedEntry.url, cachedEntry.fileName ?? initialFileName)
+        }()
+
         let reqEpoch = GatewayRuntimeState.shared.epoch
-        let (tempDownloadedURL, httpResp) = try await transport.download(
-            request: request,
-            allowE2EE: attachCredentials || NetworkTransport.isConfiguredGatewayOrigin(endpoint),
-            onProgress: onProgress
-        )
+        var tempDownloadedURL: URL
+        var httpResp: HTTPURLResponse
+        do {
+            (tempDownloadedURL, httpResp) = try await performDownload(ifNoneMatch: cachedEntry?.etag)
+        } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw error
+            }
+            if let cachedFallback {
+                return cachedFallback
+            }
+            throw error
+        }
+
+        if httpResp.statusCode == 304 {
+            try? FileManager.default.removeItem(at: tempDownloadedURL)
+            if let cachedFallback {
+                let refreshedETag = httpResp.value(forHTTPHeaderField: "ETag")?.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let refreshedETag, !refreshedETag.isEmpty {
+                    DocumentCacheManager.shared.updateCachedMetadata(
+                        for: cachedFallback.localURL,
+                        etag: refreshedETag,
+                        fileName: cachedFallback.fileName
+                    )
+                }
+                return cachedFallback
+            }
+            // Cached file was evicted mid-flight; re-download unconditionally once.
+            (tempDownloadedURL, httpResp) = try await performDownload(ifNoneMatch: nil)
+        }
+
+        if (502...504).contains(httpResp.statusCode), let cachedFallback {
+            try? FileManager.default.removeItem(at: tempDownloadedURL)
+            return cachedFallback
+        }
         
         guard (200...299).contains(httpResp.statusCode) else {
             let errData = (try? Data(contentsOf: tempDownloadedURL)) ?? Data()
@@ -255,9 +317,16 @@ extension APIClient {
             filename = initialFileName
         }
         let resolvedFileName = filename?.isEmpty == false ? filename! : "document"
+        let responseETag = httpResp.value(forHTTPHeaderField: "ETag")?.trimmingCharacters(in: .whitespacesAndNewlines)
         
-        // Save persistently to DocumentCacheManager
-        let cachedURL = try DocumentCacheManager.shared.saveToCache(from: tempDownloadedURL, for: uri, fileName: resolvedFileName)
+        // Save persistently to DocumentCacheManager along with ETag metadata
+        let cachedURL = try DocumentCacheManager.shared.saveToCache(
+            from: tempDownloadedURL,
+            for: uri,
+            fileName: resolvedFileName,
+            cascadeId: cascadeId,
+            etag: responseETag
+        )
         
         let attributes = try? FileManager.default.attributesOfItem(atPath: cachedURL.path)
         let fileSize = (attributes?[.size] as? Int64) ?? 0

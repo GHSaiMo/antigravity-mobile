@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestResolveLocalFilePath(t *testing.T) {
@@ -246,8 +247,8 @@ func TestGetFileContentAndHandler(t *testing.T) {
 	if !strings.Contains(rawRR.Header().Get("Content-Disposition"), "implementation_plan.md") {
 		t.Errorf("expected Content-Disposition header with filename, got: %s", rawRR.Header().Get("Content-Disposition"))
 	}
-	if rawRR.Header().Get("Cache-Control") != "private, max-age=604800, must-revalidate" {
-		t.Errorf("expected Cache-Control header, got: %s", rawRR.Header().Get("Cache-Control"))
+	if rawRR.Header().Get("Cache-Control") != "private, no-cache" {
+		t.Errorf("expected Cache-Control private, no-cache, got: %s", rawRR.Header().Get("Cache-Control"))
 	}
 	etag := rawRR.Header().Get("ETag")
 	if etag == "" {
@@ -264,6 +265,69 @@ func TestGetFileContentAndHandler(t *testing.T) {
 	proxy.HandleFileRaw(rr304, req304)
 	if rr304.Code != http.StatusNotModified {
 		t.Errorf("expected 304 Not Modified, got: %d", rr304.Code)
+	}
+
+	// Test in-place overwrite invalidates ETag even with old If-None-Match
+	if err := os.WriteFile(testMD, []byte("# Test Plan v2\nUpdated content"), 0644); err != nil {
+		t.Fatalf("failed to overwrite test file: %v", err)
+	}
+	reqUpdated := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+testMD, nil)
+	reqUpdated.Header.Set("If-None-Match", etag)
+	rrUpdated := httptest.NewRecorder()
+	proxy.HandleFileRaw(rrUpdated, reqUpdated)
+	if rrUpdated.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK after overwrite, got: %d", rrUpdated.Code)
+	}
+	if rrUpdated.Header().Get("ETag") == etag {
+		t.Errorf("expected new ETag after file overwrite, still got %s", etag)
+	}
+	if rrUpdated.Body.String() != "# Test Plan v2\nUpdated content" {
+		t.Errorf("expected updated body, got: %s", rrUpdated.Body.String())
+	}
+
+	// Test same filename in two different directories with identical content, size, and mtime gets distinct ETags
+	dirA := filepath.Join(tmpDir, "dirA")
+	dirB := filepath.Join(tmpDir, "dirB")
+	if err := os.MkdirAll(dirA, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dirB, 0755); err != nil {
+		t.Fatal(err)
+	}
+	fileA := filepath.Join(dirA, "pasteplus-autocam.mp4")
+	fileB := filepath.Join(dirB, "pasteplus-autocam.mp4")
+	samePayload := []byte("0000ftypmp42-identical-size-payload")
+	if err := os.WriteFile(fileA, samePayload, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fileB, samePayload, 0644); err != nil {
+		t.Fatal(err)
+	}
+	fixedTime := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(fileA, fixedTime, fixedTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(fileB, fixedTime, fixedTime); err != nil {
+		t.Fatal(err)
+	}
+
+	reqA := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape(fileA), nil)
+	rrA := httptest.NewRecorder()
+	proxy.HandleFileRaw(rrA, reqA)
+	if rrA.Code != http.StatusOK {
+		t.Fatalf("expected 200 for dirA file, got %d", rrA.Code)
+	}
+	etagA := rrA.Header().Get("ETag")
+
+	reqB := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+url.QueryEscape(fileB), nil)
+	reqB.Header.Set("If-None-Match", etagA)
+	rrB := httptest.NewRecorder()
+	proxy.HandleFileRaw(rrB, reqB)
+	if rrB.Code != http.StatusOK {
+		t.Fatalf("expected 200 for dirB file when passing dirA ETag, got %d", rrB.Code)
+	}
+	if rrB.Header().Get("ETag") == etagA {
+		t.Errorf("expected distinct ETags for same filename in different directories, both got %s", etagA)
 	}
 }
 

@@ -690,39 +690,61 @@ extension ChatViewModel {
             return
         }
         
-        // 1. Fast-path: Check persistent local cache first
-        if let cachedURL = DocumentCacheManager.shared.getCachedFile(for: uri, fileName: fileName) {
-            if isHTML {
-                self.htmlPreviewTitle = fileName
-                self.htmlPreviewURL = cachedURL
+        // 1. Check persistent local cache (used for conditional ETag revalidation & offline fallback)
+        let cachedEntry = DocumentCacheManager.shared.getCachedDocument(
+            for: uri,
+            fileName: fileName,
+            cascadeId: self.cascadeId
+        )
+
+        guard let url = self.settings.serverURL else {
+            if let cachedEntry {
+                if isHTML {
+                    self.htmlPreviewTitle = cachedEntry.fileName ?? fileName
+                    self.htmlPreviewURL = cachedEntry.url
+                } else {
+                    self.quickLookTitle = cachedEntry.fileName ?? fileName
+                    self.quickLookURL = cachedEntry.url
+                }
             } else {
-                self.quickLookTitle = fileName
-                self.quickLookURL = cachedURL
+                self.isDownloadingDocument = false
+                self.errorMessage = String(localized: "未连接到网关服务器")
             }
             return
         }
-        
-        self.isDownloadingDocument = true
+
         self.downloadingDocumentName = fileName
         self.downloadProgress = 0.0
         self.downloadBytesWritten = 0
         self.downloadBytesTotal = 0
+        // Cold cache shows the download sheet immediately; warm cache delays it briefly so fast 304
+        // revalidation opens directly without flashing a progress overlay.
+        self.isDownloadingDocument = (cachedEntry == nil)
         
         documentDownloadTask = Task { [weak self] in
             guard let self else { return }
-            guard let url = self.settings.serverURL else {
-                self.isDownloadingDocument = false
-                self.errorMessage = String(localized: "未连接到网关服务器")
-                return
+            let revealOverlayTask: Task<Void, Never>? = cachedEntry == nil ? nil : Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled, let self else { return }
+                if !self.isDownloadingDocument {
+                    self.isDownloadingDocument = true
+                }
             }
+            defer { revealOverlayTask?.cancel() }
+
             do {
                 let (localURL, resolvedName) = try await apiClient.downloadFile(
                     uri: uri,
                     cascadeId: self.cascadeId,
-                    baseURL: url
+                    baseURL: url,
+                    revalidateCache: true
                 ) { [weak self] progress, written, total in
                     Task { @MainActor [weak self] in
-                        guard let self = self, self.isDownloadingDocument else { return }
+                        guard let self = self else { return }
+                        if !self.isDownloadingDocument && written > 0 {
+                            self.isDownloadingDocument = true
+                        }
+                        guard self.isDownloadingDocument else { return }
                         // 单调递增保护：防止 Task 在 MainActor 调度乱序时出现进度倒退跳变
                         guard written >= self.downloadBytesWritten || total != self.downloadBytesTotal else { return }
                         self.downloadProgress = max(self.downloadProgress, progress)
@@ -732,6 +754,7 @@ extension ChatViewModel {
                 }
                 
                 guard !Task.isCancelled else { return }
+                revealOverlayTask?.cancel()
                 
                 withAnimation(.easeInOut(duration: 0.15)) {
                     self.isDownloadingDocument = false
@@ -746,6 +769,7 @@ extension ChatViewModel {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
+                revealOverlayTask?.cancel()
                 self.isDownloadingDocument = false
                 self.errorMessage = String(localized: "下载文档失败: \(error.localizedDescription)")
             }

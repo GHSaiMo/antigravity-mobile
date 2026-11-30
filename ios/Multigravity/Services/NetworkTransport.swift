@@ -1200,6 +1200,10 @@ public final class NetworkTransport: Sendable {
         // A plain session: background sessions are scheduled by nsurlsessiond out of process, which adds
         // start-up latency to the small, user-awaited preview downloads this is used for.
         let config = URLSessionConfiguration.default
+        if request.cachePolicy == .reloadIgnoringLocalCacheData || request.cachePolicy == .reloadIgnoringLocalAndRemoteCacheData {
+            config.urlCache = nil
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        }
         let reqTimeout = request.timeoutInterval > 0 ? request.timeoutInterval : 60
         config.timeoutIntervalForRequest = reqTimeout
         config.timeoutIntervalForResource = max(reqTimeout * 5, 300)
@@ -1634,7 +1638,7 @@ public final class NetworkTransport: Sendable {
             guard !slice.isEmpty else { return }
             try handle.write(contentsOf: slice)
             written += Int64(slice.count)
-            guard let onProgress else { return }
+            guard let onProgress, (200...299).contains(parsedHeader.statusCode) else { return }
             let now = CFAbsoluteTimeGetCurrent()
             let isCompleted = expectedTotal > 0 && written >= expectedTotal
             let shouldReport = isCompleted
@@ -1704,10 +1708,12 @@ public final class NetworkTransport: Sendable {
             written = Int64(inflated.count)
         }
 
-        if expectedTotal > 0 {
-            onProgress?(1.0, expectedTotal, expectedTotal)
-        } else if written > 0 {
-            onProgress?(1.0, written, written)
+        if (200...299).contains(parsedHeader.statusCode) {
+            if expectedTotal > 0 {
+                onProgress?(1.0, expectedTotal, expectedTotal)
+            } else if written > 0 {
+                onProgress?(1.0, written, written)
+            }
         }
 
         guard let rawResp = HTTP11Codec.makeHTTPResponse(url: url, header: parsedHeader, decodedContentLength: written),
@@ -1983,6 +1989,12 @@ private final class FileDownloadProgressDelegate: NSObject, URLSessionDownloadDe
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error = error {
             finish(with: .failure(error))
+        } else if let httpResp = task.response as? HTTPURLResponse, httpResp.statusCode == 304 {
+            let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            FileManager.default.createFile(atPath: tempFile.path, contents: nil)
+            if !finish(with: .success((tempFile, httpResp))) {
+                try? FileManager.default.removeItem(at: tempFile)
+            }
         } else {
             finish(with: .failure(URLError(.unknown)))
         }

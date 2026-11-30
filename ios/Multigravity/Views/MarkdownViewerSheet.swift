@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import AVFoundation
+import CryptoKit
 
 // MARK: - Markdown Viewer Sheet (Implementation Plan & Markdown Artifacts)
 public struct MarkdownViewerSheet: View {
@@ -45,10 +46,13 @@ public struct MarkdownViewerSheet: View {
         let baseName = data.title.isEmpty ? "document" : data.title
         let safeName = baseName.replacingOccurrences(of: "/", with: "_")
         let fileName = safeName.hasSuffix(".md") ? safeName : "\(safeName).md"
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
-        if !FileManager.default.fileExists(atPath: tempURL.path) {
-            try? data.content.write(to: tempURL, atomically: true, encoding: .utf8)
-        }
+        let uriKey = data.uri.isEmpty ? data.id : data.uri
+        let digest = SHA256.hash(data: Data(uriKey.utf8))
+        let hashPrefix = digest.compactMap { String(format: "%02x", $0) }.prefix(8).joined()
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("md-share-\(hashPrefix)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let tempURL = tempDir.appendingPathComponent(fileName)
+        try? data.content.write(to: tempURL, atomically: true, encoding: .utf8)
         return tempURL
     }
     

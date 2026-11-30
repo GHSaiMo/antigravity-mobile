@@ -16,6 +16,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import okhttp3.Cache
+import okhttp3.CacheControl
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionPool
@@ -1477,21 +1478,58 @@ class ApiClient(
         return "$baseUrl/api/v1/files/raw?uri=$encodedUri"
     }
 
+    data class DownloadedFileResult(
+        val file: java.io.File,
+        val etag: String?,
+        val notModified: Boolean = false
+    )
+
+    class HttpStatusException(val statusCode: Int, message: String) : RuntimeException(message)
+
     suspend fun downloadFile(
         uri: String,
         targetFile: java.io.File,
         cascadeId: String? = null,
         onProgress: ((progress: Float, written: Long, total: Long) -> Unit)? = null
-    ): Result<java.io.File> = withContext(Dispatchers.IO) {
+    ): Result<java.io.File> = downloadFileConditional(
+        uri = uri,
+        targetFile = targetFile,
+        cascadeId = cascadeId,
+        ifNoneMatch = null,
+        onProgress = onProgress
+    ).map { it.file }
+
+    suspend fun downloadFileConditional(
+        uri: String,
+        targetFile: java.io.File,
+        cascadeId: String? = null,
+        ifNoneMatch: String? = null,
+        onProgress: ((progress: Float, written: Long, total: Long) -> Unit)? = null
+    ): Result<DownloadedFileResult> = withContext(Dispatchers.IO) {
         try {
             // Document/image download sheet (DocumentPreviewSheet) always downloads the untouched original file.
             val resolvedUrl = stripImagePreview(resolveMediaURL(uri))
-            val parsedTarget = resolvedUrl.toHttpUrlOrNull()
+            var parsedTarget = resolvedUrl.toHttpUrlOrNull()
                 ?: return@withContext Result.failure(IllegalArgumentException("无效的文件链接".loc))
             val isGatewayOrigin = isConfiguredGatewayOrigin(parsedTarget, prefs)
+            val cleanCascadeId = cascadeId?.trim().orEmpty()
+            if (isGatewayOrigin &&
+                cleanCascadeId.isNotEmpty() &&
+                parsedTarget.encodedPath.endsWith("/api/v1/files/raw") &&
+                parsedTarget.queryParameter("cascade_id").isNullOrBlank()
+            ) {
+                parsedTarget = parsedTarget.newBuilder()
+                    .addQueryParameter("cascade_id", cleanCascadeId)
+                    .build()
+            }
+            val cleanIfNoneMatch = ifNoneMatch?.trim().orEmpty()
             val request = Request.Builder()
                 .url(parsedTarget)
+                .cacheControl(CacheControl.FORCE_NETWORK)
                 .apply {
+                    if (cleanIfNoneMatch.isNotEmpty()) {
+                        header("If-None-Match", cleanIfNoneMatch)
+                    }
                     if (isGatewayOrigin) {
                         prefs.deviceToken?.takeIf { it.isNotBlank() }?.let { token ->
                             header("Authorization", "Bearer $token")
@@ -1511,11 +1549,25 @@ class ApiClient(
             var tempFile: java.io.File? = null
             try {
                 call.await().use { response ->
+                    if (response.code == 304) {
+                        val respETag = response.header("ETag")?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: cleanIfNoneMatch.takeIf { it.isNotEmpty() }
+                        return@withContext Result.success(
+                            DownloadedFileResult(
+                                file = targetFile,
+                                etag = respETag,
+                                notModified = true
+                            )
+                        )
+                    }
                     if (!response.isSuccessful) {
-                        return@withContext Result.failure(RuntimeException("下载文件失败: HTTP %d".loc(response.code)))
+                        return@withContext Result.failure(
+                            HttpStatusException(response.code, "下载文件失败: HTTP %d".loc(response.code))
+                        )
                     }
                     val body = response.body ?: return@withContext Result.failure(RuntimeException("空响应体".loc))
                     val totalLength = body.contentLength()
+                    val respETag = response.header("ETag")?.trim()?.takeIf { it.isNotEmpty() }
 
                     targetFile.parentFile?.mkdirs()
                     val candidateTemp = java.io.File(targetFile.parentFile, "${targetFile.name}.${System.nanoTime()}.tmp")
@@ -1531,8 +1583,12 @@ class ApiClient(
                                 coroutineContext.ensureActive()
                                 output.write(buffer, 0, read)
                                 bytesWritten += read
-                                if (totalLength > 0 && onProgress != null) {
-                                    val rawProgress = (bytesWritten.toFloat() / totalLength.toFloat()).coerceIn(0f, 1f)
+                                if (onProgress != null) {
+                                    val rawProgress = if (totalLength > 0) {
+                                        (bytesWritten.toFloat() / totalLength.toFloat()).coerceIn(0f, 1f)
+                                    } else {
+                                        0f
+                                    }
                                     val monotonicProgress = maxOf(lastEmittedProgress, rawProgress)
                                     val now = android.os.SystemClock.elapsedRealtime()
                                     val shouldEmit = monotonicProgress >= 1f ||
@@ -1556,7 +1612,13 @@ class ApiClient(
                         candidateTemp.delete()
                     }
                     tempFile = null
-                    Result.success(targetFile)
+                    Result.success(
+                        DownloadedFileResult(
+                            file = targetFile,
+                            etag = respETag,
+                            notModified = false
+                        )
+                    )
                 }
             } catch (e: CancellationException) {
                 tempFile?.delete()

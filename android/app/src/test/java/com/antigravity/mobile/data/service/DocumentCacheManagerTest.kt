@@ -64,4 +64,62 @@ class DocumentCacheManagerTest {
         val plain = resolveExportFileName("relay_pool_dashboard.html", cached)
         assertEquals("relay_pool_dashboard.html", plain)
     }
+
+    @Test
+    fun sameFilenameInDifferentDirectoriesProducesDistinctCacheNames() {
+        val dir1 = DocumentCacheManager.buildCacheFileName(
+            "file:///Users/ak/ep1_v1/pasteplus-autocam.mp4",
+            "pasteplus-autocam.mp4",
+            "casc-1"
+        )
+        val dir2 = DocumentCacheManager.buildCacheFileName(
+            "file:///Users/ak/ep1_v2/pasteplus-autocam.mp4",
+            "pasteplus-autocam.mp4",
+            "casc-1"
+        )
+        assertFalse("Different directories must not collide: $dir1 vs $dir2", dir1 == dir2)
+        assertTrue(dir1.endsWith(".mp4"))
+        assertTrue(dir2.endsWith(".mp4"))
+    }
+
+    @Test
+    fun relativePathsStayIsolatedAcrossConversationsAndExplicitAbsoluteClassificationMatches() {
+        val c1 = DocumentCacheManager.buildCacheFileName("out/pasteplus-autocam.mp4", "pasteplus-autocam.mp4", "casc-a")
+        val c2 = DocumentCacheManager.buildCacheFileName("out/pasteplus-autocam.mp4", "pasteplus-autocam.mp4", "casc-b")
+        assertFalse("Relative path must not collide across conversations", c1 == c2)
+
+        assertTrue(DocumentCacheManager.isExplicitAbsoluteFileUri("file:///Users/ak/dir/video.mp4"))
+        assertTrue(DocumentCacheManager.isExplicitAbsoluteFileUri("/Users/ak/dir/video.mp4"))
+        assertTrue(DocumentCacheManager.isExplicitAbsoluteFileUri("~/Desktop/video.mp4"))
+        assertTrue(DocumentCacheManager.isExplicitAbsoluteFileUri("file:///C:/Users/ak/video.mp4"))
+        assertTrue(DocumentCacheManager.isExplicitAbsoluteFileUri("https://example.com/video.mp4"))
+        assertTrue(DocumentCacheManager.isExplicitAbsoluteFileUri("https://gw.example.com/api/v1/files/raw?uri=%2FUsers%2Fak%2Fvideo.mp4"))
+
+        assertFalse(DocumentCacheManager.isExplicitAbsoluteFileUri("pasteplus-autocam.mp4"))
+        assertFalse(DocumentCacheManager.isExplicitAbsoluteFileUri("output/pasteplus-autocam.mp4"))
+        assertFalse(DocumentCacheManager.isExplicitAbsoluteFileUri("/AGENTS.md"))
+        assertFalse(DocumentCacheManager.isExplicitAbsoluteFileUri("file:///AGENTS.md"))
+        assertFalse(DocumentCacheManager.isExplicitAbsoluteFileUri("https://gw.example.com/api/v1/files/raw?uri=output%2Fvideo.mp4"))
+    }
+
+    @Test
+    fun etagSidecarRoundtripAndClear() {
+        val dir = kotlin.io.path.createTempDirectory("doc-cache-etag-test").toFile()
+        try {
+            val cached = File(dir, "pasteplus-autocam_deadbeef.mp4")
+            cached.writeBytes(byteArrayOf(1, 2, 3, 4))
+            assertEquals(null, DocumentCacheManager.readETagFromSidecar(cached))
+
+            DocumentCacheManager.writeETagToSidecar(cached, "\"abc123-4\"")
+            assertEquals("\"abc123-4\"", DocumentCacheManager.readETagFromSidecar(cached))
+
+            DocumentCacheManager.writeETagToSidecar(cached, "\"def456-8\"")
+            assertEquals("\"def456-8\"", DocumentCacheManager.readETagFromSidecar(cached))
+
+            DocumentCacheManager.writeETagToSidecar(cached, null)
+            assertEquals(null, DocumentCacheManager.readETagFromSidecar(cached))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

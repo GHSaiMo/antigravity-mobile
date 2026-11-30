@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1511,10 +1512,10 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	// Dual-tier mobile preview transcode: ?preview=thumb (bubble ~40-90KB) or ?preview=1 (viewer ~150-450KB).
 	// Unset preview or non-image/small/animated/unsupported files fall through untouched to raw streaming.
 	if previewMode := parseImagePreviewMode(q.Get("preview")); previewMode != imagePreviewNone && isTranscodablePreviewExt(ext) {
-		previewETag := fmt.Sprintf(`"%x-%x-p-%s"`, fi.ModTime().UnixNano(), fi.Size(), previewMode)
-		if strings.TrimSpace(r.Header.Get("If-None-Match")) == previewETag {
+		previewETag := buildFileRawETag(filePath, fi, previewMode)
+		if ifNoneMatchMatches(r.Header.Get("If-None-Match"), previewETag) {
 			w.Header().Set("ETag", previewETag)
-			w.Header().Set("Cache-Control", "private, max-age=604800, must-revalidate")
+			w.Header().Set("Cache-Control", "private, no-cache")
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
@@ -1524,7 +1525,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "image/jpeg")
 			w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q; filename*=UTF-8''%s", previewName, encodedPreviewName))
 			w.Header().Set("ETag", previewETag)
-			w.Header().Set("Cache-Control", "private, max-age=604800, must-revalidate")
+			w.Header().Set("Cache-Control", "private, no-cache")
 			http.ServeContent(w, r, previewName, fi.ModTime(), bytes.NewReader(previewBytes))
 			return
 		}
@@ -1633,9 +1634,20 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q; filename*=UTF-8''%s", disposition, fileName, encodedName))
 
-	etag := fmt.Sprintf(`"%x-%x"`, fi.ModTime().UnixNano(), fi.Size())
+	etag := buildFileRawETag(filePath, fi, imagePreviewNone)
 	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "private, max-age=604800, must-revalidate")
+	w.Header().Set("Cache-Control", "private, no-cache")
 
 	http.ServeContent(w, r, fileName, fi.ModTime(), f)
+}
+
+// buildFileRawETag derives a strong ETag from the canonical resolved path, modification time,
+// file size, and optional preview tier so in-place overwrites and symlink/directory retargets
+// always invalidate stale client caches.
+func buildFileRawETag(resolvedPath string, fi os.FileInfo, previewMode imagePreviewMode) string {
+	pathHash := sha256.Sum256([]byte(resolvedPath))
+	if previewMode != imagePreviewNone {
+		return fmt.Sprintf(`"%x-%x-%x-p-%s"`, pathHash[:8], fi.ModTime().UnixNano(), fi.Size(), previewMode)
+	}
+	return fmt.Sprintf(`"%x-%x-%x"`, pathHash[:8], fi.ModTime().UnixNano(), fi.Size())
 }

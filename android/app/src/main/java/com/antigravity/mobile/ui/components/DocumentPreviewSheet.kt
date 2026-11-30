@@ -278,6 +278,8 @@ private fun SvgDocumentViewer(file: File, colors: AppColors) {
         SubcomposeAsyncImage(
             model = ImageRequest.Builder(context)
                 .data(file)
+                .memoryCacheKey("${file.absolutePath}:${file.lastModified()}:${file.length()}")
+                .diskCachePolicy(coil.request.CachePolicy.DISABLED)
                 .decoderFactory(SvgDecoder.Factory())
                 .crossfade(true)
                 .build(),
@@ -326,6 +328,8 @@ private fun ImageDocumentViewer(file: File, colors: AppColors) {
         SubcomposeAsyncImage(
             model = ImageRequest.Builder(context)
                 .data(file)
+                .memoryCacheKey("${file.absolutePath}:${file.lastModified()}:${file.length()}")
+                .diskCachePolicy(coil.request.CachePolicy.DISABLED)
                 .crossfade(true)
                 .build(),
             contentDescription = "Image Preview",
