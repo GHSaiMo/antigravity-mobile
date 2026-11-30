@@ -644,13 +644,25 @@ func (s *AuthStore) GetDeviceE2EEKey(deviceID string) ([]byte, bool) {
 	return raw, true
 }
 
-// HasLegacyNonE2EEDevices reports whether there is at least one paired device that has not yet upgraded to E2EE.
-// Brand-new gateways (0 paired devices) return false so they can start directly on E2EE relay_v1.
+// isWebOrLocalPlatform reports whether a paired device platform is a browser/local session
+// that can bootstrap E2EE dynamically (or operates on LAN) and must not force a gateway
+// back into legacy Cloudflare Tunnel dual-track mode.
+func isWebOrLocalPlatform(platform string) bool {
+	switch strings.ToLower(strings.TrimSpace(platform)) {
+	case "web", "pwa", "local", "lan":
+		return true
+	}
+	return false
+}
+
+// HasLegacyNonE2EEDevices reports whether there is at least one paired native mobile device
+// that has not yet upgraded to E2EE. Brand-new gateways (0 paired devices) and browser-only
+// non-E2EE entries (LAN/desktop web) return false so they run directly on E2EE relay_v1.
 func (s *AuthStore) HasLegacyNonE2EEDevices() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, dev := range s.devices {
-		if !dev.E2EEReady {
+		if !dev.E2EEReady && !isWebOrLocalPlatform(dev.Platform) {
 			return true
 		}
 	}

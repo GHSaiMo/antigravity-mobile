@@ -99,8 +99,13 @@ func IsWhitelistedPath(path string) bool {
 		return true
 	}
 
-	// Web directory and static assets
-	if strings.HasPrefix(path, "/web/") || strings.HasPrefix(path, "/icons/") {
+	// Web directory and static assets (including read-only Desktop Workbench bundles so E2EE relay
+	// browsers can load JS/CSS without plaintext auth cookies; HTML/CSRF/APIs remain authenticated)
+	if strings.HasPrefix(path, "/web/") || strings.HasPrefix(path, "/icons/") ||
+		strings.HasPrefix(path, "/symbols-icons/") ||
+		path == "/main.js" || path == "/jetbox.css" || path == "/compiled_tailwind.css" ||
+		path == "/prism_bundle.js" || path == "/diff_worker.js" || path == "/audio_processor.js" ||
+		path == "/icon.png" {
 		return true
 	}
 

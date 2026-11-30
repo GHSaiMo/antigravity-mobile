@@ -25,7 +25,7 @@ import (
 
 const (
 	TunnelUpgradePath        = "/_mgy_tunnel"
-	RelayVersion             = "1.1.0"
+	RelayVersion             = "1.2.0"
 	HeaderPoolMaxConns       = "X-Mgy-Relay-Pool-Max"
 	defaultMaxConnsPerTunnel = 4
 )
@@ -606,11 +606,33 @@ func (s *Server) newTunnelGroup(claims *TokenClaims) *tunnelGroup {
 				pr.Out.Header.Set("CF-Connecting-IP", cfIP)
 			}
 		},
+		ModifyResponse: func(resp *http.Response) error {
+			if resp == nil || resp.Request == nil {
+				return nil
+			}
+			if isRelayCORSPath(resp.Request.URL.Path) {
+				if allowedOrigin := allowedRelayCORSOrigin(resp.Request.Host, resp.Request.Header.Get("Origin")); allowedOrigin != "" {
+					resp.Header.Set("Access-Control-Allow-Origin", allowedOrigin)
+					appendVaryHeader(resp.Header, "Origin")
+				}
+			}
+			return nil
+		},
 		ErrorHandler: func(rw http.ResponseWriter, req *http.Request, err error) {
 			if req.Context().Err() != nil {
 				return
 			}
+			if isRelayCORSPath(req.URL.Path) {
+				if allowedOrigin := allowedRelayCORSOrigin(req.Host, req.Header.Get("Origin")); allowedOrigin != "" {
+					rw.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
+					appendVaryHeader(rw.Header(), "Origin")
+				}
+			}
 			if errors.Is(err, errGatewayOffline) {
+				if sid := extractRelayHostSID(normalizeHost(req.Host)); sid != "" && shouldServeOfflineAutoHealHTML(req) {
+					writeOfflineAutoHealHTML(rw, sid, normalizeHost(req.Host))
+					return
+				}
 				writeRelayJSON(rw, http.StatusServiceUnavailable, map[string]string{
 					"error": "gateway_offline",
 				})
@@ -631,11 +653,34 @@ func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host 
 		return
 	}
 
+	// Strict per-SID CORS preflight for /healthz and /api/v1/e2ee/pair (enables dedicated portal & 503 auto-heal)
+	if r.Method == http.MethodOptions && isRelayCORSPath(r.URL.Path) {
+		if allowedOrigin := allowedRelayCORSOrigin(host, r.Header.Get("Origin")); allowedOrigin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
+			appendVaryHeader(w.Header(), "Origin")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Max-Age", "86400")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+
 	s.mu.RLock()
 	g := s.tunnels[host]
 	s.mu.RUnlock()
 
 	if g == nil || !g.hasLiveConn() {
+		if isRelayCORSPath(r.URL.Path) {
+			if allowedOrigin := allowedRelayCORSOrigin(host, r.Header.Get("Origin")); allowedOrigin != "" {
+				w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
+				appendVaryHeader(w.Header(), "Origin")
+			}
+		}
+		if sid := extractRelayHostSID(host); sid != "" && shouldServeOfflineAutoHealHTML(r) {
+			writeOfflineAutoHealHTML(w, sid, host)
+			return
+		}
 		writeRelayJSON(w, http.StatusServiceUnavailable, map[string]string{
 			"error": "gateway_offline",
 		})
@@ -706,4 +751,263 @@ func writeRelayJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func appendVaryHeader(h http.Header, value string) {
+	for _, existing := range h.Values("Vary") {
+		for _, part := range strings.Split(existing, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), value) {
+				return
+			}
+		}
+	}
+	h.Add("Vary", value)
+}
+
+func isRelayCORSPath(path string) bool {
+	return path == "/healthz" || path == "/api/v1/e2ee/pair"
+}
+
+func isHex8(s string) bool {
+	if len(s) != 8 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+func extractRelayHostSID(host string) string {
+	h := normalizeHost(host)
+	dot := strings.IndexByte(h, '.')
+	if dot <= 0 {
+		return ""
+	}
+	first := h[:dot]
+	if strings.HasPrefix(first, "r-") {
+		cand := first[2:]
+		if isHex8(cand) {
+			return cand
+		}
+	}
+	return ""
+}
+
+// allowedRelayCORSOrigin allows browser CORS calls ONLY from origins belonging to the exact same
+// gateway short ID (https://<sid>.multigravity.app, https://<sid>.jiuge.space, or sibling r-<sid>.*
+// relay nodes under the official managed domains). Unrelated sites and other users' SIDs are rejected.
+func allowedRelayCORSOrigin(reqHost, rawOrigin string) string {
+	origin := strings.TrimSpace(rawOrigin)
+	if origin == "" {
+		return ""
+	}
+	sid := extractRelayHostSID(reqHost)
+	if sid == "" {
+		return ""
+	}
+	u, err := url.Parse(origin)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") {
+		return ""
+	}
+	if port := u.Port(); port != "" && port != "443" {
+		return ""
+	}
+	oh := strings.ToLower(strings.Trim(u.Hostname(), "[]"))
+	if oh == "" {
+		return ""
+	}
+	if oh == sid+".multigravity.app" || oh == sid+".jiuge.space" {
+		return "https://" + oh
+	}
+	if strings.HasPrefix(oh, "r-"+sid+".") &&
+		(strings.HasSuffix(oh, ".multigravity.app") || strings.HasSuffix(oh, ".jiuge.space")) {
+		return "https://" + oh
+	}
+	return ""
+}
+
+func shouldServeOfflineAutoHealHTML(r *http.Request) bool {
+	if r == nil || r.Method != http.MethodGet {
+		return false
+	}
+	switch r.URL.Path {
+	case "/", "/index.html", "/desktop", "/pwa":
+	default:
+		return false
+	}
+	accept := strings.ToLower(r.Header.Get("Accept"))
+	return strings.Contains(accept, "text/html")
+}
+
+func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
+	portalURL := fmt.Sprintf("https://%s.multigravity.app", sid)
+	html := fmt.Sprintf(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Multigravity · %s</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f5f6f8; --card:#ffffff; --fg:#18181b; --sub:#64748b; --line:#e2e8f0; --accent:#4f46e5; --err:#dc2626; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#171a21; --fg:#f1f5f9; --sub:#94a3b8; --line:#272c38; --accent:#6366f1; --err:#f87171; } }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; background:var(--bg); color:var(--fg);
+         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","PingFang TC","Hiragino Sans","Microsoft YaHei",sans-serif; }
+  .card { width:min(440px,100%%); background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px; }
+  .spinner { width:26px; height:26px; border:2.5px solid var(--line); border-top-color:var(--accent); border-radius:50%%; animation:spin .8s linear infinite; margin-bottom:14px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  h1 { font-size:19px; margin:0 0 8px; }
+  p { margin:0 0 18px; font-size:13.5px; line-height:1.58; color:var(--sub); }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; }
+  a.btn, button.btn { flex:1 1 auto; text-align:center; text-decoration:none; padding:10px 14px; font-size:14px; font-weight:600; border-radius:10px; border:1px solid var(--line); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  a.secondary { background:transparent; color:var(--fg); }
+  .hidden { display:none !important; }
+  .meta { margin-top:16px; font-size:12px; color:var(--sub); }
+  code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div id="spinner" class="spinner"></div>
+  <h1 id="title"></h1>
+  <p id="desc"></p>
+  <div id="actions" class="actions hidden">
+    <button id="retryBtn" class="btn primary" type="button"></button>
+    <a class="btn secondary" href=%q id="portalLink"></a>
+  </div>
+  <div class="meta"><code>%s</code></div>
+</div>
+<script>
+(function () {
+  "use strict";
+  const SID = %q;
+  const CURRENT_HOST = %q;
+  const PORTAL_URL = %q;
+  const nav = String(navigator.language || "en").toLowerCase().replace(/_/g, "-");
+  const isZhHant = nav.startsWith("zh-tw") || nav.startsWith("zh-hk") || nav.startsWith("zh-hant");
+  const isZh = !isZhHant && nav.startsWith("zh");
+  const isJa = nav.startsWith("ja");
+  const copy = isZh ? {
+    searching: "正在自动寻找新节点…",
+    searchDesc: "检测到您的电脑可能已切换至更优中继节点，正在无感迁移连接（免重新配对）。",
+    offline: "网关暂未在线",
+    offlineDesc: "全节点均未检测到在线网关，请确认电脑上的 mgy 正在运行后重试。",
+    retry: "重新探测",
+    portal: "前往固定专属入口",
+  } : isZhHant ? {
+    searching: "正在自動尋找新節點…",
+    searchDesc: "偵測到您的電腦可能已切換至更佳中繼節點，正在無感遷移連線（免重新配對）。",
+    offline: "閘道暫未上線",
+    offlineDesc: "全節點均未偵測到線上閘道，請確認電腦上的 mgy 正在執行後重試。",
+    retry: "重新探測",
+    portal: "前往固定專屬入口",
+  } : isJa ? {
+    searching: "アクティブなノードを検索中…",
+    searchDesc: "PC が別の高速リレーノードに切り替わった可能性があります。再ペアリング不要で自動移動します。",
+    offline: "ゲートウェイがオフラインです",
+    offlineDesc: "オンラインのノードが見つかりませんでした。PC で mgy が起動しているか確認して再試行してください。",
+    retry: "再試行",
+    portal: "固定専用URLへ移動",
+  } : {
+    searching: "Locating active relay node...",
+    searchDesc: "Your computer may have switched to a faster E2EE relay node. Migrating automatically without re-pairing.",
+    offline: "Gateway Offline",
+    offlineDesc: "No active relay node was found for this gateway. Verify that mgy is running on your computer and retry.",
+    retry: "Retry",
+    portal: "Open Permanent URL",
+  };
+  document.getElementById("title").textContent = copy.searching;
+  document.getElementById("desc").textContent = copy.searchDesc;
+  document.getElementById("retryBtn").textContent = copy.retry;
+  document.getElementById("portalLink").textContent = copy.portal;
+
+  function b64UrlEncode(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function getCredsHandoffHash() {
+    try {
+      const d = localStorage.getItem("agy_e2ee_device_id");
+      const k = localStorage.getItem("agy_e2ee_key_b64");
+      const b = localStorage.getItem("agy_e2ee_bearer");
+      if (d && k && b) {
+        const enc = new TextEncoder().encode(JSON.stringify({ d, k, b, s: SID, p: PORTAL_URL }));
+        return "#mgy_handoff=" + b64UrlEncode(enc);
+      }
+    } catch (_) {}
+    return "";
+  }
+  async function fetchPool() {
+    for (const ep of ["https://dispatcher.multigravity.app/api/relay/pool", "https://dispatcher.jiuge.space/api/relay/pool"]) {
+      try {
+        const r = await fetch(ep, { mode: "cors", credentials: "omit", cache: "no-store" });
+        if (!r.ok) continue;
+        const j = await r.json();
+        if (j && Array.isArray(j.nodes) && j.nodes.length > 0) return j.nodes;
+      } catch (_) {}
+    }
+    return [];
+  }
+  async function probe(origin) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
+    try {
+      const r = await fetch(origin + "/healthz", { mode: "cors", credentials: "omit", cache: "no-store", signal: ctrl.signal });
+      if (!r.ok) throw new Error("status");
+      const j = await r.json();
+      if (!j || j.status !== "ok") throw new Error("not ok");
+      return origin;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function run() {
+    document.getElementById("spinner").classList.remove("hidden");
+    document.getElementById("actions").classList.add("hidden");
+    document.getElementById("title").textContent = copy.searching;
+    document.getElementById("desc").textContent = copy.searchDesc;
+    const nodes = await fetchPool();
+    const origins = [];
+    const seen = new Set();
+    for (const n of nodes) {
+      if (!n || !n.host_template) continue;
+      const h = String(n.host_template).replace("{sid}", SID).toLowerCase();
+      if (!h || h === CURRENT_HOST || seen.has(h)) continue;
+      seen.add(h);
+      origins.push("https://" + h);
+    }
+    try {
+      if (origins.length > 0) {
+        const live = await Promise.any(origins.map(probe));
+        const target = live + location.pathname + location.search + getCredsHandoffHash();
+        location.replace(target);
+        return;
+      }
+    } catch (_) {}
+    document.getElementById("spinner").classList.add("hidden");
+    document.getElementById("actions").classList.remove("hidden");
+    document.getElementById("title").textContent = copy.offline;
+    document.getElementById("desc").textContent = copy.offlineDesc;
+  }
+  document.getElementById("retryBtn").addEventListener("click", run);
+  run();
+})();
+</script>
+</body>
+</html>`, sid, portalURL, currentHost, sid, currentHost, portalURL)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_, _ = io.WriteString(w, html)
 }

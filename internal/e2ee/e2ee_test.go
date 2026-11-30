@@ -806,3 +806,99 @@ func TestE2EE_WS_MonotonicSeqAAD_BlocksReplayDropAndReorder(t *testing.T) {
 		t.Fatalf("expected replayed WS Frame 0 to be rejected")
 	}
 }
+
+func TestRelayGuardMiddleware_DesktopStaticAssets(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	allowedGuard := RelayGuardMiddleware(inner)
+	disabledGuard := RelayGuardMiddlewareWithOptions(inner, RelayGuardOptions{DisableWeb: true})
+
+	desktopPaths := []string{
+		"/desktop", "/pwa", "/main.js", "/jetbox.css", "/compiled_tailwind.css",
+		"/prism_bundle.js", "/diff_worker.js", "/audio_processor.js", "/icon.png", "/symbols-icons/file.svg",
+	}
+	for _, p := range desktopPaths {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req = req.WithContext(WithRelayTransport(req.Context()))
+		rr := httptest.NewRecorder()
+		allowedGuard.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Errorf("expected 200 for desktop static path %s, got %d", p, rr.Code)
+		}
+
+		rr2 := httptest.NewRecorder()
+		disabledGuard.ServeHTTP(rr2, req)
+		if rr2.Code != http.StatusForbidden {
+			t.Errorf("expected 403 for disabled desktop path %s, got %d", p, rr2.Code)
+		}
+	}
+
+	// Plaintext desktop RPCs & artifacts MUST still be rejected with 426 on relay transport
+	for _, blocked := range []string{
+		"/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories",
+		"/static/artifacts/c1/img.png",
+		"/gateway/rpc-mux",
+		"/api/v1/auth/pair",
+	} {
+		req := httptest.NewRequest(http.MethodPost, blocked, nil)
+		req = req.WithContext(WithRelayTransport(req.Context()))
+		rr := httptest.NewRecorder()
+		allowedGuard.ServeHTTP(rr, req)
+		if rr.Code != http.StatusUpgradeRequired {
+			t.Errorf("expected 426 for plaintext desktop endpoint %s, got %d", blocked, rr.Code)
+		}
+	}
+}
+
+func TestHandleRPC_PreservesRelayAndMarksDecrypted(t *testing.T) {
+	key := make([]byte, KeySize)
+	for i := range key {
+		key[i] = byte(i + 7)
+	}
+	const devID = "dev_desktop_ctx"
+	var gotRelay, gotDecrypted bool
+
+	h := &Handler{
+		LookupKey: func(id string) ([]byte, bool) {
+			if id == devID {
+				return key, true
+			}
+			return nil, false
+		},
+		InnerHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotRelay = IsRelayTransport(r.Context())
+			gotDecrypted = IsE2EEDecrypted(r.Context())
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("<html>desktop</html>"))
+		}),
+	}
+
+	plainReq, err := json.Marshal(InnerHTTPRequest{
+		Method: http.MethodGet,
+		Path:   "/desktop",
+	})
+	if err != nil {
+		t.Fatalf("marshal inner req: %v", err)
+	}
+	encReq, err := Encrypt(key, plainReq, FrameAAD(devID, "c2s"))
+	if err != nil {
+		t.Fatalf("encrypt inner req: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader(encReq))
+	req.Header.Set(HeaderDeviceID, devID)
+	req = req.WithContext(WithRelayTransport(req.Context()))
+	rr := httptest.NewRecorder()
+	h.HandleRPC(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200 from HandleRPC, got %d (%s)", rr.Code, rr.Body.String())
+	}
+	if !gotRelay {
+		t.Errorf("expected inner request to preserve IsRelayTransport=true for LAN-only security guards")
+	}
+	if !gotDecrypted {
+		t.Errorf("expected inner request to carry IsE2EEDecrypted=true")
+	}
+}

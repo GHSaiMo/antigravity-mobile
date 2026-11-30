@@ -122,7 +122,12 @@ func runCloudflareStatusCmd() {
 	} else if cfCfg.Token != "" {
 		domainStr = "✅ 手动 Token 模式 (未通过 Worker 申请)"
 	}
-	fmt.Fprintf(w, "专属 HTTPS 域名\t%s\t移动端扫码连接的永久专属外网地址\n", domainStr)
+	fmt.Fprintf(w, "专属 HTTPS 域名\t%s\t当前连接的专属外网地址\n", domainStr)
+	if hasCache && cached.EffectiveMode() == ModeRelayV1 {
+		if portalURL := OfficialRelayPortalURL(cfCfg.WorkerURL, cached.Subdomain); portalURL != "" {
+			fmt.Fprintf(w, "固定网页入口\t✅ %s\tPC/手机浏览器固定专属域名（自动跟踪节点切换，免重配）\n", portalURL)
+		}
+	}
 
 	// Worker URL
 	workerStr := cfCfg.WorkerURL

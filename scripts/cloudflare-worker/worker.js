@@ -17,8 +17,10 @@
  *   - 内置单 IP 滑动窗口注册限流（FIFO 满容淘汰）与 `INVITE_CODE` SHA-256 恒定时间校验。
  */
 
-const WORKER_VERSION = "1.7.0";
+const WORKER_VERSION = "1.8.0";
 const MGY_TUNNEL_NAME_RE = /^mgy-([0-9a-f]{8})$/;
+const PORTAL_HOST_RE = /^([0-9a-f]{8})\.multigravity\.app$/i;
+const DISPATCHER_HOSTS = new Set(["dispatcher.multigravity.app", "dispatcher.jiuge.space"]);
 const OPPORTUNISTIC_GC_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours per Worker isolate
 const MAX_REGISTER_BODY_BYTES = 4096;
 
@@ -338,6 +340,8 @@ export function readWorkerConfig(env) {
   const relaySigningSecret = String(env.RELAY_SIGNING_SECRET || "").trim();
   const relaySubdomainPrefix = String(env.RELAY_SUBDOMAIN_PREFIX || "").trim().toLowerCase();
   const relayPool = parseRelayPool(env);
+  const rawAllowNewCF = String(env.CF_ALLOW_NEW_TUNNELS ?? "true").trim().toLowerCase();
+  const allowNewCFTunnels = !(rawAllowNewCF === "false" || rawAllowNewCF === "0" || rawAllowNewCF === "off" || rawAllowNewCF === "no");
 
   return {
     accountId: CF_ACCOUNT_ID,
@@ -347,6 +351,7 @@ export function readWorkerConfig(env) {
     baseDomain: zones[0].baseDomain,
     zoneStrategy,
     relayPolicy,
+    allowNewCFTunnels,
     relayEndpoints,
     relayBaseDomains,
     relaySigningSecret,
@@ -361,12 +366,37 @@ export function readWorkerConfig(env) {
   };
 }
 
+function isDispatcherHost(hostname) {
+  const h = String(hostname || "").toLowerCase();
+  return DISPATCHER_HOSTS.has(h) || h.endsWith(".workers.dev") || h === "localhost" || h === "127.0.0.1";
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const hostname = url.hostname.toLowerCase();
+
+    // Dedicated permanent portal subdomain: https://<8hex>.multigravity.app
+    const portalMatch = PORTAL_HOST_RE.exec(hostname);
+    if (portalMatch) {
+      return handleDedicatedPortal(request, env, url, portalMatch[1].toLowerCase());
+    }
+
+    // Pass through non-dispatcher proxied hosts (e.g. r-<sid>.multigravity.app for Orange-Cloud E2EE relay)
+    if (!isDispatcherHost(hostname)) {
+      return fetch(request);
+    }
 
     if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204 });
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type, X-Invite-Code",
+          "Access-Control-Max-Age": "86400",
+        },
+      });
     }
 
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/healthz")) {
@@ -377,11 +407,12 @@ export default {
         status: "ok",
         service: "Multigravity Cloudflare Tunnel Dispatcher",
         version: WORKER_VERSION,
-        architecture: "Scheme A+ (Multi-Zone Cloudflare Tunnel + Multi-Node E2EE Relay Pool + Auto GC)",
+        architecture: "Scheme A+ (Multi-Node E2EE Relay Pool + Permanent Portal + Legacy CF Sunset + Auto GC)",
         base_domain: zones[0]?.baseDomain || env.BASE_DOMAIN || "jiuge.space",
         zones_count: zones.length,
         zone_strategy: cfg ? cfg.zoneStrategy : "spillover",
         relay_policy: cfg ? cfg.relayPolicy : "off",
+        allow_new_cf_tunnels: cfg ? cfg.allowNewCFTunnels : true,
         relay_nodes_count: pool.length,
       });
     }
@@ -408,6 +439,7 @@ export default {
         headers: {
           "Content-Type": "application/json; charset=utf-8",
           "Cache-Control": "public, max-age=300",
+          "Access-Control-Allow-Origin": "*",
         },
       });
     }
@@ -577,6 +609,19 @@ async function handleTunnelRegister(request, env, ctx) {
     }
 
     // 2. Create new Tunnel with cryptographic owner_hash + initial zone metadata
+    // Sunset gate: when CF_ALLOW_NEW_TUNNELS is disabled, existing tunnels still renew above
+    // while brand-new Cloudflare Tunnel provisioning is blocked in favor of the E2EE relay pool.
+    if (!cfg.allowNewCFTunnels) {
+      if (capabilities.has("relay_v1") && canDispatchRelay(cfg, region)) {
+        const relayResp = await buildRelayV1Response(cfg, shortId, ownerHash, region);
+        if (relayResp) return jsonResponse(relayResp);
+      }
+      return jsonResponse({
+        error: "cloudflare_tunnel_deprecated",
+        message: "New Cloudflare Tunnel provisioning is disabled. Please upgrade Multigravity to v1.2.5+ to use the zero-knowledge E2EE relay pool.",
+      }, 410);
+    }
+
     const candidateZones = selectOrderedZones(cfg.zones, shortId, cfg.zoneStrategy);
     const primaryCand = candidateZones[0];
 
@@ -905,6 +950,30 @@ function parseDnsMutationResult(data) {
   return { ok: false, quotaExceeded, errors };
 }
 
+export function isTunnelStale(t, nowMs, staleMs, neverUsedMs) {
+  if (!t || typeof t !== "object") return false;
+  const hasLiveConns = Array.isArray(t.connections) && t.connections.length > 0;
+  if (t.status === "healthy" || t.status === "degraded" || hasLiveConns) {
+    return false;
+  }
+
+  const status = String(t.status || "").toLowerCase();
+  const createdMs = t.created_at ? Date.parse(t.created_at) : NaN;
+  const inactiveMs = t.conns_inactive_at ? Date.parse(t.conns_inactive_at) : NaN;
+  const activeMs = t.conns_active_at ? Date.parse(t.conns_active_at) : NaN;
+
+  // Cloudflare sets status="inactive" when a tunnel has never connected (conns_inactive_at === created_at).
+  if (status === "inactive") {
+    return Number.isFinite(createdMs) && (nowMs - createdMs > neverUsedMs);
+  }
+
+  // Cloudflare clears conns_active_at=null on "down" tunnels and records disconnect time in conns_inactive_at.
+  const lastOfflineMs = Number.isFinite(inactiveMs)
+    ? inactiveMs
+    : (Number.isFinite(activeMs) ? activeMs : createdMs);
+  return Number.isFinite(lastOfflineMs) && (nowMs - lastOfflineMs > staleMs);
+}
+
 /**
  * Reclaims stale `mgy-<8hex>` tunnels and orphaned `<8hex>.<zone.baseDomain>` CNAME records across all configured zones.
  * Strictly ignores `hal9000` and all non-`mgy-<8hex>` custom subdomains.
@@ -951,19 +1020,7 @@ async function cleanupStaleTunnels(env) {
     }
 
     const shortId = match[1];
-    const hasLiveConns = Array.isArray(t.connections) && t.connections.length > 0;
-    if (t.status === "healthy" || t.status === "degraded" || hasLiveConns) {
-      activeTunnelIds.add(t.id);
-      continue;
-    }
-
-    const lastActiveMs = t.conns_active_at ? Date.parse(t.conns_active_at) : NaN;
-    const createdMs = t.created_at ? Date.parse(t.created_at) : NaN;
-
-    const isStaleUsed = Number.isFinite(lastActiveMs) && (now - lastActiveMs > cfg.staleMs);
-    const isStaleNeverUsed = !t.conns_active_at && Number.isFinite(createdMs) && (now - createdMs > cfg.neverUsedMs);
-
-    if (!isStaleUsed && !isStaleNeverUsed) {
+    if (!isTunnelStale(t, now, cfg.staleMs, cfg.neverUsedMs)) {
       activeTunnelIds.add(t.id);
       continue;
     }
@@ -1138,4 +1195,518 @@ function jsonResponse(data, status = 200) {
       "Cache-Control": "no-store",
     },
   });
+}
+
+const DUAL_DOMAIN_NODE_LABELS = new Set(["tw1", "hk1", "jp1", "sg1", "la2", "la1", "use1"]);
+
+export function buildPortalCandidateOrigins(orderedPool, sid) {
+  const origins = [];
+  const seen = new Set();
+  const add = (origin) => {
+    const clean = String(origin || "").trim().toLowerCase().replace(/\/+$/, "");
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    origins.push(clean);
+  };
+  for (const n of orderedPool || []) {
+    if (!n || !n.baseDomain) continue;
+    const prefix = n.subdomainPrefix || "";
+    add(`https://${prefix}${sid}.${n.baseDomain}`);
+  }
+  // Dual-domain legacy fallback during rolling migration so gateways still on .jiuge.space are also discovered
+  for (const n of orderedPool || []) {
+    if (!n || !n.baseDomain) continue;
+    const m = /^([a-z0-9-]+)\.multigravity\.app$/i.exec(n.baseDomain);
+    if (m && DUAL_DOMAIN_NODE_LABELS.has(m[1].toLowerCase())) {
+      const prefix = n.subdomainPrefix || "";
+      add(`https://${prefix}${sid}.${m[1].toLowerCase()}.jiuge.space`);
+    }
+  }
+  return origins;
+}
+
+function handleDedicatedPortal(request, env, url, sid) {
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204 });
+  }
+  if (url.pathname === "/healthz") {
+    return jsonResponse({
+      status: "portal",
+      service: "Multigravity Dedicated Portal",
+      version: WORKER_VERSION,
+      sid,
+    });
+  }
+  if (url.pathname === "/favicon.ico") {
+    return new Response(null, {
+      status: 204,
+      headers: { "Cache-Control": "public, max-age=86400" },
+    });
+  }
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return jsonResponse({ error: "Method Not Allowed" }, 405);
+  }
+  const allowedPaths = new Set(["/", "/index.html", "/desktop", "/pwa"]);
+  if (!allowedPaths.has(url.pathname)) {
+    return jsonResponse({ error: "Not Found" }, 404);
+  }
+
+  const cfg = readWorkerConfig(env);
+  const pool = cfg ? cfg.relayPool : parseRelayPool(env);
+  const region = detectClientRegion(request);
+  const ordered = orderRelayNodesForRegion(pool, region);
+  const candidates = buildPortalCandidateOrigins(ordered, sid);
+
+  const html = renderDedicatedPortalHTML(sid, candidates);
+  return new Response(request.method === "HEAD" ? null : html, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
+export function renderDedicatedPortalHTML(sid, candidates) {
+  const safeSid = String(sid || "").replace(/[^0-9a-f]/gi, "").toLowerCase();
+  const candidatesJSON = JSON.stringify(Array.isArray(candidates) ? candidates : []);
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Multigravity · ${safeSid}</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f5f6f8; --card:#ffffff; --fg:#18181b; --sub:#64748b; --line:#e2e8f0; --accent:#4f46e5; --accent-hover:#4338ca; --err:#dc2626; --ok:#16a34a; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#171a21; --fg:#f1f5f9; --sub:#94a3b8; --line:#272c38; --accent:#6366f1; --accent-hover:#818cf8; --err:#f87171; --ok:#22c55e; } }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; background:var(--bg); color:var(--fg);
+         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","PingFang TC","Hiragino Sans","Microsoft YaHei",sans-serif; }
+  .card { width:min(440px,100%); background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px; box-shadow:0 8px 30px rgba(0,0,0,0.06); }
+  .top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:18px; }
+  .brand { display:flex; align-items:center; gap:8px; font-weight:650; font-size:15px; letter-spacing:-0.01em; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--accent); display:inline-block; }
+  .dot.ok { background:var(--ok); }
+  .dot.err { background:var(--err); }
+  .lang { display:flex; gap:4px; }
+  .lang button { border:1px solid transparent; background:transparent; color:var(--sub); font-size:12px; padding:3px 7px; border-radius:6px; cursor:pointer; }
+  .lang button.active { color:var(--fg); border-color:var(--line); }
+  h1 { font-size:20px; margin:0 0 8px; letter-spacing:-0.01em; }
+  p { margin:0 0 18px; font-size:13.5px; line-height:1.58; color:var(--sub); }
+  .spinner { width:26px; height:26px; border:2.5px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; margin:10px 0 14px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .hidden { display:none !important; }
+  input { width:100%; padding:11px 12px; font-size:15px; border:1px solid var(--line); border-radius:10px; background:transparent; color:var(--fg); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  input:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  button.primary { width:100%; margin-top:14px; padding:11px 14px; font-size:15px; font-weight:600; border:0; border-radius:10px; background:var(--accent); color:#fff; cursor:pointer; transition:background .15s; }
+  button.primary:hover { background:var(--accent-hover); }
+  button.primary:disabled { opacity:.55; cursor:default; }
+  #err { margin-top:12px; font-size:13px; color:var(--err); min-height:1.2em; word-break:break-word; }
+  .meta { margin-top:16px; font-size:12px; color:var(--sub); display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="top">
+    <div class="brand"><span class="dot" id="dot"></span><span>Multigravity</span></div>
+    <div class="lang" id="langBar">
+      <button type="button" data-lang="en">EN</button>
+      <button type="button" data-lang="ja">日本語</button>
+      <button type="button" data-lang="zh">简中</button>
+      <button type="button" data-lang="zh-Hant">繁中</button>
+    </div>
+  </div>
+
+  <div id="viewLoading">
+    <div class="spinner"></div>
+    <h1 id="loadTitle"></h1>
+    <p id="loadDesc"></p>
+  </div>
+
+  <form id="viewPair" class="hidden" autocomplete="off">
+    <h1 id="pairTitle"></h1>
+    <p id="pairDesc"></p>
+    <input id="codeInput" autofocus spellcheck="false">
+    <button class="primary" id="pairBtn" type="submit"></button>
+    <div id="err" role="alert"></div>
+    <p class="meta"><span id="pairHint"></span></p>
+  </form>
+
+  <div id="viewOffline" class="hidden">
+    <h1 id="offTitle"></h1>
+    <p id="offDesc"></p>
+    <button class="primary" id="retryBtn" type="button"></button>
+  </div>
+
+  <div class="meta">
+    <span>E2EE · <code>${safeSid}.multigravity.app</code></span>
+    <span id="nodeBadge"></span>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+  const SID = ${JSON.stringify(safeSid)};
+  const CANDIDATES = ${candidatesJSON};
+  const LS_DEVICE_ID = "agy_e2ee_device_id";
+  const LS_KEY_B64 = "agy_e2ee_key_b64";
+  const LS_BEARER = "agy_e2ee_bearer";
+  const LS_DEV_KEY = "agy_device_key";
+  const PAIR_SALT = new TextEncoder().encode("mgy-e2ee-pair-v1");
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+
+  const COPY = {
+    en: {
+      loadTitle: "Connecting to your gateway...",
+      loadDesc: "Locating the active zero-knowledge E2EE relay node for this domain.",
+      pairTitle: "Pair This Browser",
+      pairDesc: "End-to-end encrypted relay is online. Enter the pairing code or link (agy://pair?...) from your computer to open the workbench.",
+      placeholder: "Pairing code / agy://pair link",
+      pairBtn: "Pair & Open Workbench",
+      pairHint: "Run mgy pair on your computer or generate a code in the paired mobile app.",
+      errEmpty: "Please enter a valid pairing code or link.",
+      errFail: "Pairing failed. Check whether the code has expired.",
+      offTitle: "Gateway Offline",
+      offDesc: "No active E2EE relay tunnel was found for this gateway. Make sure mgy is running on your computer and try again.",
+      retryBtn: "Retry Connection",
+    },
+    zh: {
+      loadTitle: "正在连接您的专属网关…",
+      loadDesc: "正在自动探测并锁定当前在线的端到端加密（E2EE）中继节点。",
+      pairTitle: "配对此浏览器",
+      pairDesc: "端到端加密通道已就绪。请输入电脑终端显示的配对码或配对链接（agy://pair?...）以进入网页工作台。",
+      placeholder: "配对码 / agy://pair 配对链接",
+      pairBtn: "端到端加密配对并进入",
+      pairHint: "可在运行 mgy 的电脑终端执行 mgy pair，或在已配对的手机 App 中生成配对码。",
+      errEmpty: "请输入有效的配对码或配对链接",
+      errFail: "配对失败，请检查配对码是否过期",
+      offTitle: "网关暂未在线",
+      offDesc: "未探测到该专属域名的活跃中继连接。请确认电脑上的 mgy 网关正在运行且网络畅通后重试。",
+      retryBtn: "重新连接",
+    },
+    "zh-Hant": {
+      loadTitle: "正在連線至您的專屬閘道…",
+      loadDesc: "正在自動探測並鎖定目前線上的端到端加密（E2EE）中繼節點。",
+      pairTitle: "配對此瀏覽器",
+      pairDesc: "端到端加密通道已就緒。請輸入電腦終端機顯示的配對碼或配對連結（agy://pair?...）以進入網頁工作台。",
+      placeholder: "配對碼 / agy://pair 配對連結",
+      pairBtn: "端到端加密配對並進入",
+      pairHint: "可在執行 mgy 的電腦終端機執行 mgy pair，或在已配對的手機 App 中產生配對碼。",
+      errEmpty: "請輸入有效的配對碼或配對連結",
+      errFail: "配對失敗，請檢查配對碼是否過期",
+      offTitle: "閘道暫未上線",
+      offDesc: "未探測到此專屬網域的活躍中繼連線。請確認電腦上的 mgy 閘道正在執行後重試。",
+      retryBtn: "重新連線",
+    },
+    ja: {
+      loadTitle: "ゲートウェイに接続しています…",
+      loadDesc: "この専用ドメインのオンライン E2EE リレーノードを自動検出しています。",
+      pairTitle: "このブラウザをペアリング",
+      pairDesc: "エンドツーエンド暗号化リレーに接続しました。PC のペアリングコードまたはリンク（agy://pair?...）を入力してください。",
+      placeholder: "ペアリングコード / agy://pair リンク",
+      pairBtn: "E2EE ペアリングして開始",
+      pairHint: "PC で mgy pair を実行するか、ペアリング済みモバイルアプリからコードを発行してください。",
+      errEmpty: "有効なペアリングコードまたはリンクを入力してください。",
+      errFail: "ペアリングに失敗しました。コードの有効期限を確認してください。",
+      offTitle: "ゲートウェイがオフラインです",
+      offDesc: "アクティブな E2EE リレー接続が見つかりませんでした。PC で mgy が起動しているか確認して再試行してください。",
+      retryBtn: "再接続",
+    },
+  };
+
+  function detectLang() {
+    try {
+      const saved = localStorage.getItem("mgy_portal_lang");
+      if (saved && COPY[saved]) return saved;
+    } catch (_) {}
+    const nav = String(navigator.language || "en").toLowerCase().replace(/_/g, "-");
+    if (nav.startsWith("zh-tw") || nav.startsWith("zh-hk") || nav.startsWith("zh-hant")) return "zh-Hant";
+    if (nav.startsWith("zh")) return "zh";
+    if (nav.startsWith("ja")) return "ja";
+    return "en";
+  }
+
+  let curLang = detectLang();
+  function applyLang(l) {
+    curLang = COPY[l] ? l : "en";
+    const t = COPY[curLang];
+    document.documentElement.lang = curLang === "zh" ? "zh-CN" : curLang;
+    document.getElementById("loadTitle").textContent = t.loadTitle;
+    document.getElementById("loadDesc").textContent = t.loadDesc;
+    document.getElementById("pairTitle").textContent = t.pairTitle;
+    document.getElementById("pairDesc").textContent = t.pairDesc;
+    document.getElementById("codeInput").placeholder = t.placeholder;
+    document.getElementById("pairBtn").textContent = t.pairBtn;
+    document.getElementById("pairHint").textContent = t.pairHint;
+    document.getElementById("offTitle").textContent = t.offTitle;
+    document.getElementById("offDesc").textContent = t.offDesc;
+    document.getElementById("retryBtn").textContent = t.retryBtn;
+    document.querySelectorAll("#langBar button").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-lang") === curLang);
+    });
+  }
+  document.querySelectorAll("#langBar button").forEach((b) => {
+    b.addEventListener("click", () => {
+      const l = b.getAttribute("data-lang");
+      try { localStorage.setItem("mgy_portal_lang", l); } catch (_) {}
+      applyLang(l);
+    });
+  });
+  applyLang(curLang);
+
+  function showView(id, dotClass) {
+    ["viewLoading", "viewPair", "viewOffline"].forEach((v) => {
+      document.getElementById(v).classList.toggle("hidden", v !== id);
+    });
+    const dot = document.getElementById("dot");
+    dot.className = "dot" + (dotClass ? " " + dotClass : "");
+  }
+
+  function b64UrlEncode(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let bin = "";
+    for (let i = 0; i < u8.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    }
+    return btoa(bin).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+  }
+  function b64StdEncode(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let bin = "";
+    for (let i = 0; i < u8.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    }
+    return btoa(bin);
+  }
+  function b64DecodeFlexible(str) {
+    let s = String(str || "").trim().replace(/-/g, "+").replace(/_/g, "/");
+    const rem = s.length % 4;
+    if (rem > 0) s += "=".repeat(4 - rem);
+    const bin = atob(s);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function getStoredCreds() {
+    try {
+      const d = localStorage.getItem(LS_DEVICE_ID);
+      const k = localStorage.getItem(LS_KEY_B64);
+      const b = localStorage.getItem(LS_BEARER);
+      if (d && k && b) return { d, k, b };
+    } catch (_) {}
+    return null;
+  }
+  function saveStoredCreds(d, k, b) {
+    try {
+      localStorage.setItem(LS_DEVICE_ID, d);
+      localStorage.setItem(LS_KEY_B64, k);
+      localStorage.setItem(LS_BEARER, b);
+    } catch (_) {}
+  }
+  function clearStoredCreds() {
+    try {
+      localStorage.removeItem(LS_DEVICE_ID);
+      localStorage.removeItem(LS_KEY_B64);
+      localStorage.removeItem(LS_BEARER);
+    } catch (_) {}
+  }
+  function getDeviceKey() {
+    try {
+      let k = localStorage.getItem(LS_DEV_KEY);
+      if (!k || k.length < 16) {
+        k = (window.crypto && crypto.randomUUID)
+          ? crypto.randomUUID()
+          : (Date.now().toString(36) + Math.random().toString(36).slice(2) + "0000000000000000");
+        localStorage.setItem(LS_DEV_KEY, k);
+      }
+      return k;
+    } catch (_) { return ""; }
+  }
+
+  function encodeHandoff(creds) {
+    const payload = JSON.stringify({ d: creds.d, k: creds.k, b: creds.b, s: SID, p: location.origin });
+    return b64UrlEncode(enc.encode(payload));
+  }
+
+  function buildTargetURL(liveOrigin, creds) {
+    const qs = new URLSearchParams(location.search);
+    qs.delete("reauth");
+    qs.delete("pair_code");
+    qs.delete("code");
+    const searchStr = qs.toString() ? ("?" + qs.toString()) : "";
+    const path = (location.pathname === "/pwa" || location.pathname === "/desktop") ? location.pathname : "/";
+    const hash = creds ? ("#mgy_handoff=" + encodeHandoff(creds)) : "";
+    return liveOrigin + path + searchStr + hash;
+  }
+
+  async function hkdfSha256(ikm, salt, info) {
+    const k1 = await crypto.subtle.importKey("raw", salt, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const prk = new Uint8Array(await crypto.subtle.sign("HMAC", k1, ikm));
+    const k2 = await crypto.subtle.importKey("raw", prk, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const t1Input = new Uint8Array(info.length + 1);
+    t1Input.set(info, 0);
+    t1Input[info.length] = 0x01;
+    return new Uint8Array(await crypto.subtle.sign("HMAC", k2, t1Input));
+  }
+
+  async function e2eePair(liveOrigin, gwPub, code) {
+    const kp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const rawClientPub = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+    const clientPubB64 = b64UrlEncode(rawClientPub);
+    const peerKey = await crypto.subtle.importKey("raw", b64DecodeFlexible(gwPub), { name: "ECDH", namedCurve: "P-256" }, false, []);
+    const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: peerKey }, kp.privateKey, 256));
+    const pairKeyRaw = await hkdfSha256(shared, PAIR_SALT, enc.encode("pair:" + clientPubB64 + ":" + gwPub));
+    const pairAes = await crypto.subtle.importKey("raw", pairKeyRaw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+
+    const isMobile = /iphone|ipad|ipod|android|mobile/i.test(navigator.userAgent || "");
+    const plainBody = JSON.stringify({
+      pairing_code: code,
+      device_name: isMobile ? "Web Browser (Mobile)" : "Web Browser (Desktop)",
+      platform: isMobile ? "pwa" : "web",
+      device_key: getDeviceKey(),
+      e2ee_pub: clientPubB64,
+    });
+    const nonce = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: nonce, additionalData: enc.encode("mgy-e2ee-pair-v1:" + clientPubB64 + ":c2s") },
+      pairAes,
+      enc.encode(plainBody)
+    ));
+    const frame = new Uint8Array(12 + ct.length);
+    frame.set(nonce, 0);
+    frame.set(ct, 12);
+
+    const outerResp = await fetch(liveOrigin + "/api/v1/e2ee/pair", {
+      method: "POST",
+      mode: "cors",
+      credentials: "omit",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_pub: clientPubB64, ciphertext: b64StdEncode(frame) }),
+    });
+    if (!outerResp.ok) {
+      let msg = "HTTP " + outerResp.status;
+      try { const ej = await outerResp.json(); if (ej && ej.error) msg = ej.error; } catch (_) {}
+      throw new Error(msg);
+    }
+    const outerJson = await outerResp.json();
+    const respCipher = b64DecodeFlexible(outerJson.ciphertext || "");
+    const respPlain = new Uint8Array(await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: respCipher.subarray(0, 12), additionalData: enc.encode("mgy-e2ee-pair-v1:" + clientPubB64 + ":s2c") },
+      pairAes,
+      respCipher.subarray(12)
+    ));
+    const wrapped = JSON.parse(dec.decode(respPlain));
+    const status = wrapped.status || 200;
+    const bodyObj = wrapped.body || {};
+    if (status !== 200 || !bodyObj.device_id || !bodyObj.device_token || !bodyObj.e2ee_gateway_pub || !bodyObj.e2ee_salt) {
+      throw new Error(bodyObj.error || COPY[curLang].errFail);
+    }
+    const devPeer = await crypto.subtle.importKey("raw", b64DecodeFlexible(bodyObj.e2ee_gateway_pub), { name: "ECDH", namedCurve: "P-256" }, false, []);
+    const devShared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: devPeer }, kp.privateKey, 256));
+    const devKeyRaw = await hkdfSha256(devShared, b64DecodeFlexible(bodyObj.e2ee_salt), enc.encode("mgy-e2ee-device-v1:" + bodyObj.device_id));
+    return { d: bodyObj.device_id, k: b64UrlEncode(devKeyRaw), b: bodyObj.device_token };
+  }
+
+  async function probeOrigin(origin) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
+    try {
+      const r = await fetch(origin + "/healthz", { mode: "cors", credentials: "omit", cache: "no-store", signal: ctrl.signal });
+      if (!r.ok) throw new Error("status " + r.status);
+      const j = await r.json();
+      if (!j || j.status !== "ok") throw new Error("not ok");
+      return { origin, e2ee_pub: j.e2ee_pub || "" };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function discoverLiveNode() {
+    if (!CANDIDATES.length) return null;
+    try {
+      return await Promise.any(CANDIDATES.map((o) => probeOrigin(o)));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function parseCode(raw) {
+    raw = String(raw || "").trim();
+    if (raw.startsWith("agy://")) {
+      const m = raw.match(/[?&]code=([A-Za-z0-9_-]+)/);
+      if (m) return m[1];
+    }
+    return raw;
+  }
+
+  const qs = new URLSearchParams(location.search);
+  if (qs.get("reauth") === "1") {
+    clearStoredCreds();
+  }
+  const preCode = qs.get("pair_code") || qs.get("code");
+  if (preCode) {
+    document.getElementById("codeInput").value = preCode;
+  }
+
+  let activeNode = null;
+
+  async function boot() {
+    showView("viewLoading", "");
+    document.getElementById("nodeBadge").textContent = "";
+    const found = await discoverLiveNode();
+    if (!found) {
+      showView("viewOffline", "err");
+      return;
+    }
+    activeNode = found;
+    try {
+      const u = new URL(found.origin);
+      const parts = u.hostname.split(".");
+      document.getElementById("nodeBadge").textContent = parts.length >= 4 ? parts[1] : "edge";
+    } catch (_) {}
+
+    const creds = getStoredCreds();
+    if (creds) {
+      location.replace(buildTargetURL(found.origin, creds));
+      return;
+    }
+    if (!found.e2ee_pub || !(window.crypto && window.crypto.subtle)) {
+      location.replace(buildTargetURL(found.origin, null));
+      return;
+    }
+    showView("viewPair", "ok");
+    document.getElementById("codeInput").focus();
+  }
+
+  document.getElementById("retryBtn").addEventListener("click", boot);
+  document.getElementById("viewPair").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById("err");
+    const btn = document.getElementById("pairBtn");
+    const code = parseCode(document.getElementById("codeInput").value);
+    if (!code) { errEl.textContent = COPY[curLang].errEmpty; return; }
+    if (!activeNode) { await boot(); return; }
+    btn.disabled = true;
+    errEl.textContent = "";
+    try {
+      const creds = await e2eePair(activeNode.origin, activeNode.e2ee_pub, code);
+      saveStoredCreds(creds.d, creds.k, creds.b);
+      location.replace(buildTargetURL(activeNode.origin, creds));
+    } catch (ex) {
+      errEl.textContent = (ex && ex.message) ? ex.message : COPY[curLang].errFail;
+      btn.disabled = false;
+    }
+  });
+
+  boot();
+})();
+</script>
+</body>
+</html>`;
 }

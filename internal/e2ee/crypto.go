@@ -29,6 +29,7 @@ const (
 )
 
 type relayContextKey struct{}
+type e2eeDecryptedContextKey struct{}
 
 // WithRelayTransport marks a request/connection context as having arrived through the untrusted relay transport.
 func WithRelayTransport(ctx context.Context) context.Context {
@@ -42,6 +43,21 @@ func IsRelayTransport(ctx context.Context) bool {
 	}
 	v, _ := ctx.Value(relayContextKey{}).(bool)
 	return v
+}
+
+// WithE2EEDecrypted marks an inner request context as having been cryptographically authenticated
+// and decrypted inside /api/v1/e2ee/rpc (while still preserving IsRelayTransport for LAN-only guards).
+func WithE2EEDecrypted(ctx context.Context, deviceID string) context.Context {
+	return context.WithValue(ctx, e2eeDecryptedContextKey{}, strings.TrimSpace(deviceID))
+}
+
+// IsE2EEDecrypted reports whether the request was decrypted inside the E2EE RPC handler.
+func IsE2EEDecrypted(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(e2eeDecryptedContextKey{}).(string)
+	return v != ""
 }
 
 // Identity holds the gateway's persistent P-256 ECDH keypair.

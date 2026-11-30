@@ -835,7 +835,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	htmlStr = strings.ReplaceAll(htmlStr, `href="/jetbox.css"`, fmt.Sprintf(`href="/jetbox.css?v=%s"`, desktopAssetVersion))
 	htmlStr = strings.ReplaceAll(htmlStr, `href="/compiled_tailwind.css"`, fmt.Sprintf(`href="/compiled_tailwind.css?v=%s"`, desktopAssetVersion))
 
-	// 7. Icons, metadata, tablet detection, telemetry stub, language-specific interceptor, and subtle switcher
+	// 7. Icons, metadata, E2EE transport shim, tablet detection, telemetry stub, language-specific interceptor, and subtle switcher
 	multigravityIconsMeta := `    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=4" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
@@ -845,7 +845,22 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="theme-color" content="#0f172a" />
+    <script src="/js/e2ee.js?v=2"></script>
     <script>
+      // Ensure csrfToken cookie is present even when HTML was decrypted inside E2EE RPC (where Set-Cookie is stripped)
+      (() => {
+        try {
+          const tok = ` + strconv.Quote(effectiveToken) + `;
+          if (tok) {
+            document.cookie = "csrfToken=" + encodeURIComponent(tok) + "; Path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+          }
+          if ("serviceWorker" in navigator && location.protocol === "https:" && location.hostname.toLowerCase().startsWith("r-")) {
+            navigator.serviceWorker.register("/sw.js").then(() => {
+              if (window.__MGY_E2EE__ && window.__MGY_E2EE__.syncSW) window.__MGY_E2EE__.syncSW();
+            }).catch(() => {});
+          }
+        } catch (_) {}
+      })();
       // Seamless iPadOS tablet detection: if masquerading as Mac desktop UA with touch points, redirect to PWA
       if (navigator.maxTouchPoints > 1 && !/Windows|Linux/.test(navigator.userAgent) && !location.search.includes("view=")) {
         location.replace("/?view=pwa");

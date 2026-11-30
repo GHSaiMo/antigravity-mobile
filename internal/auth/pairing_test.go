@@ -788,3 +788,25 @@ func TestFormatPairingQRCode_RelayDomainLabel(t *testing.T) {
 	}
 }
 
+func TestHasLegacyNonE2EEDevices_IgnoresWebAndLocalBrowsers(t *testing.T) {
+	store, err := NewAuthStore(t.TempDir() + "/auth.json")
+	if err != nil {
+		t.Fatalf("NewAuthStore: %v", err)
+	}
+	defer store.Close()
+
+	// All native devices E2EE-ready + a LAN desktop web browser without E2EE: must NOT trigger legacy CF Dual-Track
+	_ = store.AddDevice(PairedDevice{DeviceID: "ios-1", Platform: "ios", E2EEReady: true})
+	_ = store.AddDevice(PairedDevice{DeviceID: "web-1", Platform: "web", E2EEReady: false})
+	_ = store.AddDevice(PairedDevice{DeviceID: "pwa-1", Platform: "pwa", E2EEReady: false})
+	if store.HasLegacyNonE2EEDevices() {
+		t.Fatalf("expected web/pwa non-E2EE sessions not to trigger legacy CF Dual-Track")
+	}
+
+	// Adding a genuine legacy native mobile app MUST still return true
+	_ = store.AddDevice(PairedDevice{DeviceID: "android-old", Platform: "android", E2EEReady: false})
+	if !store.HasLegacyNonE2EEDevices() {
+		t.Fatalf("expected legacy non-E2EE android app to trigger HasLegacyNonE2EEDevices() == true")
+	}
+}
+

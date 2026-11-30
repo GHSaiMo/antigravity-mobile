@@ -851,3 +851,93 @@ func TestWSNetConnWakeDetection_DeadAndAlive(t *testing.T) {
 		}
 	})
 }
+
+func TestRelayServer_StrictPerSIDCORSAndOfflineAutoHeal(t *testing.T) {
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:   "cors-autoheal-secret",
+		ControlHosts:    []string{"ctl.tw2.multigravity.app"},
+		AllowedSuffixes: []string{".tw2.multigravity.app"},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+
+	// 1. Strict per-SID CORS allowlist
+	if got := allowedRelayCORSOrigin("r-825a5a50.tw2.multigravity.app", "https://825a5a50.multigravity.app"); got != "https://825a5a50.multigravity.app" {
+		t.Fatalf("expected dedicated portal origin allowed, got %q", got)
+	}
+	if got := allowedRelayCORSOrigin("r-825a5a50.tw2.multigravity.app", "https://r-825a5a50.hk1.multigravity.app"); got != "https://r-825a5a50.hk1.multigravity.app" {
+		t.Fatalf("expected sibling node origin allowed, got %q", got)
+	}
+	for _, badOrigin := range []string{
+		"https://deadbeef.multigravity.app",     // different SID
+		"https://r-deadbeef.hk1.multigravity.app", // different SID
+		"https://evil.example",
+		"http://825a5a50.multigravity.app", // non-HTTPS
+	} {
+		if got := allowedRelayCORSOrigin("r-825a5a50.tw2.multigravity.app", badOrigin); got != "" {
+			t.Errorf("expected origin %q rejected, got %q", badOrigin, got)
+		}
+	}
+
+	// 2. OPTIONS preflight for /api/v1/e2ee/pair from matching portal succeeds with 204
+	optReq := httptest.NewRequest(http.MethodOptions, "https://r-825a5a50.tw2.multigravity.app/api/v1/e2ee/pair", nil)
+	optReq.Host = "r-825a5a50.tw2.multigravity.app"
+	optReq.Header.Set("Origin", "https://825a5a50.multigravity.app")
+	optRR := httptest.NewRecorder()
+	srv.ServeHTTP(optRR, optReq)
+	if optRR.Code != http.StatusNoContent {
+		t.Fatalf("OPTIONS status = %d, want 204", optRR.Code)
+	}
+	if got := optRR.Header().Get("Access-Control-Allow-Origin"); got != "https://825a5a50.multigravity.app" {
+		t.Fatalf("OPTIONS ACAO = %q, want portal origin", got)
+	}
+
+	// 3. Offline browser GET / (Accept: text/html) returns HTTP 503 auto-heal HTML
+	htmlReq := httptest.NewRequest(http.MethodGet, "https://r-825a5a50.tw2.multigravity.app/", nil)
+	htmlReq.Host = "r-825a5a50.tw2.multigravity.app"
+	htmlReq.Header.Set("Accept", "text/html,application/xhtml+xml")
+	htmlRR := httptest.NewRecorder()
+	srv.ServeHTTP(htmlRR, htmlReq)
+	if htmlRR.Code != http.StatusServiceUnavailable {
+		t.Fatalf("offline HTML status = %d, want 503", htmlRR.Code)
+	}
+	if ct := htmlRR.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
+		t.Fatalf("offline HTML Content-Type = %q, want text/html", ct)
+	}
+	if !strings.Contains(htmlRR.Body.String(), "mgy_handoff") || !strings.Contains(htmlRR.Body.String(), "825a5a50.multigravity.app") {
+		t.Fatalf("offline HTML missing auto-heal script or portal link")
+	}
+
+	// 4. Offline /healthz and native app JSON clients STILL get JSON 503 (never HTML)
+	for _, tc := range []struct {
+		path   string
+		accept string
+		origin string
+	}{
+		{"/healthz", "*/*", "https://825a5a50.multigravity.app"},
+		{"/api/v1/e2ee/rpc", "application/json", ""},
+		{"/", "*/*", ""},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "https://r-825a5a50.tw2.multigravity.app"+tc.path, nil)
+		req.Host = "r-825a5a50.tw2.multigravity.app"
+		if tc.accept != "" {
+			req.Header.Set("Accept", tc.accept)
+		}
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		if rr.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s status = %d, want 503", tc.path, rr.Code)
+		}
+		if ct := rr.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+			t.Fatalf("%s Content-Type = %q, want application/json", tc.path, ct)
+		}
+		if tc.origin != "" && rr.Header().Get("Access-Control-Allow-Origin") != tc.origin {
+			t.Fatalf("%s missing ACAO header for %s", tc.path, tc.origin)
+		}
+	}
+}

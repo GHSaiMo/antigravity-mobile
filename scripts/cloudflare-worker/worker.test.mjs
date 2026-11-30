@@ -1,0 +1,170 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker, {
+  isTunnelStale,
+  buildPortalCandidateOrigins,
+  renderDedicatedPortalHTML,
+} from "./worker.js";
+
+const DAY_MS = 86400 * 1000;
+
+test("isTunnelStale distinguishes inactive (never connected) from down (disconnected)", () => {
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const staleMs = 14 * DAY_MS;
+  const neverUsedMs = 3 * DAY_MS;
+
+  // Healthy / live conns never stale
+  assert.equal(isTunnelStale({
+    status: "healthy",
+    created_at: "2026-10-01T00:00:00Z",
+    conns_active_at: "2026-11-01T00:00:00Z",
+    connections: [{ id: "c1" }],
+  }, now, staleMs, neverUsedMs), false);
+
+  // Inactive < 3 days: keep
+  assert.equal(isTunnelStale({
+    status: "inactive",
+    created_at: "2026-11-28T18:00:00Z",
+    conns_active_at: null,
+    conns_inactive_at: "2026-11-28T18:00:00Z",
+    connections: [],
+  }, now, staleMs, neverUsedMs), false);
+
+  // Inactive > 3 days: stale
+  assert.equal(isTunnelStale({
+    status: "inactive",
+    created_at: "2026-11-26T00:00:00Z",
+    conns_active_at: null,
+    conns_inactive_at: "2026-11-26T00:00:00Z",
+    connections: [],
+  }, now, staleMs, neverUsedMs), true);
+
+  // CRITICAL REGRESSION CHECK: Active user tunnel created 10 days ago, went down 2 hours ago
+  // (Cloudflare sets conns_active_at=null and conns_inactive_at=<disconnect_time>).
+  // Must NOT be falsely treated as never-used!
+  assert.equal(isTunnelStale({
+    status: "down",
+    created_at: "2026-11-20T00:00:00Z",
+    conns_active_at: null,
+    conns_inactive_at: "2026-11-30T10:00:00Z",
+    connections: [],
+  }, now, staleMs, neverUsedMs), false);
+
+  // Down for 15 days (> 14 days): stale
+  assert.equal(isTunnelStale({
+    status: "down",
+    created_at: "2026-11-01T00:00:00Z",
+    conns_active_at: null,
+    conns_inactive_at: "2026-11-15T00:00:00Z",
+    connections: [],
+  }, now, staleMs, neverUsedMs), true);
+});
+
+test("dedicated portal serves HTML on https://<8hex>.multigravity.app and includes pool candidates", async () => {
+  const env = {
+    CLOUDFLARE_ACCOUNT_ID: "acct",
+    CLOUDFLARE_API_TOKEN: "tok",
+    CLOUDFLARE_ZONE_ID: "zone",
+    BASE_DOMAIN: "jiuge.space",
+    RELAY_POLICY: "prefer",
+    CF_ALLOW_NEW_TUNNELS: "false",
+    RELAY_SIGNING_SECRET: "0123456789abcdef0123456789abcdef",
+    RELAY_POOL: JSON.stringify([
+      { id: "tw2-direct", region: "ap", priority: 4, endpoint: "wss://ctl.tw2.multigravity.app/_mgy_tunnel", host_template: "r-{sid}.tw2.multigravity.app" },
+      { id: "hk1-direct", region: "ap", priority: 6, endpoint: "wss://ctl.hk1.multigravity.app/_mgy_tunnel", host_template: "r-{sid}.hk1.multigravity.app" },
+    ]),
+  };
+
+  const portalReq = new Request("https://825a5a50.multigravity.app/");
+  const portalRes = await worker.fetch(portalReq, env, {});
+  assert.equal(portalRes.status, 200);
+  assert.match(portalRes.headers.get("content-type") || "", /text\/html/);
+  const html = await portalRes.text();
+  assert.ok(html.includes("https://r-825a5a50.tw2.multigravity.app"));
+  assert.ok(html.includes("https://r-825a5a50.hk1.multigravity.app"));
+  assert.ok(html.includes("https://r-825a5a50.hk1.jiuge.space"));
+  assert.ok(html.includes("mgy_handoff"));
+  // Verify template literal escaping didn't corrupt regexes
+  assert.ok(html.includes(".replace(/\\+/g, \"-\")"));
+
+  // Portal /healthz returns JSON metadata
+  const hzRes = await worker.fetch(new Request("https://825a5a50.multigravity.app/healthz"), env, {});
+  assert.equal(hzRes.status, 200);
+  const hzJson = await hzRes.json();
+  assert.equal(hzJson.status, "portal");
+  assert.equal(hzJson.sid, "825a5a50");
+
+  // Dispatcher /api/relay/pool includes CORS header
+  const poolRes = await worker.fetch(new Request("https://dispatcher.multigravity.app/api/relay/pool"), env, {});
+  assert.equal(poolRes.status, 200);
+  assert.equal(poolRes.headers.get("access-control-allow-origin"), "*");
+
+  // Dispatcher /healthz exposes allow_new_cf_tunnels=false
+  const dispHz = await (await worker.fetch(new Request("https://dispatcher.multigravity.app/healthz"), env, {})).json();
+  assert.equal(dispHz.allow_new_cf_tunnels, false);
+  assert.equal(dispHz.version, "1.8.0");
+});
+
+test("CF_ALLOW_NEW_TUNNELS=false rejects brand-new legacy cloudflare tunnel creation with 410 while allowing existing reuse", async () => {
+  const origFetch = globalThis.fetch;
+  let createCalled = false;
+  try {
+    globalThis.fetch = async (url, opts) => {
+      const u = String(url);
+      const method = (opts && opts.method) || "GET";
+      if (u.includes("/cfd_tunnel?name=") && method === "GET") {
+        return new Response(JSON.stringify({ success: true, result: [] }), { status: 200 });
+      }
+      if (u.endsWith("/cfd_tunnel") && method === "POST") {
+        createCalled = true;
+        return new Response(JSON.stringify({ success: true, result: { id: "new-id" } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ success: true, result: [] }), { status: 200 });
+    };
+
+    const env = {
+      CLOUDFLARE_ACCOUNT_ID: "acct",
+      CLOUDFLARE_API_TOKEN: "tok",
+      CLOUDFLARE_ZONE_ID: "zone",
+      BASE_DOMAIN: "jiuge.space",
+      RELAY_POLICY: "prefer",
+      CF_ALLOW_NEW_TUNNELS: "false",
+      RELAY_SIGNING_SECRET: "0123456789abcdef0123456789abcdef",
+      RELAY_POOL: JSON.stringify([
+        { id: "tw2-direct", region: "ap", priority: 4, endpoint: "wss://ctl.tw2.multigravity.app/_mgy_tunnel", host_template: "r-{sid}.tw2.multigravity.app" },
+      ]),
+    };
+
+    const regReq = new Request("https://dispatcher.multigravity.app/api/tunnel/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        machine_id: "0123456789abcdef0123456789abcdef",
+        capabilities: ["cloudflare"],
+      }),
+    });
+    const res = await worker.fetch(regReq, env, {});
+    assert.equal(res.status, 410);
+    const body = await res.json();
+    assert.equal(body.error, "cloudflare_tunnel_deprecated");
+    assert.equal(createCalled, false);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("buildPortalCandidateOrigins deduplicates and appends dual-domain fallback cleanly", () => {
+  const origins = buildPortalCandidateOrigins([
+    { baseDomain: "tw2.multigravity.app", subdomainPrefix: "r-" },
+    { baseDomain: "hk1.multigravity.app", subdomainPrefix: "r-" },
+    { baseDomain: "multigravity.app", subdomainPrefix: "r-" },
+  ], "a1b2c3d4");
+  assert.deepEqual(origins, [
+    "https://r-a1b2c3d4.tw2.multigravity.app",
+    "https://r-a1b2c3d4.hk1.multigravity.app",
+    "https://r-a1b2c3d4.multigravity.app",
+    "https://r-a1b2c3d4.hk1.jiuge.space",
+  ]);
+  const html = renderDedicatedPortalHTML("a1b2c3d4", origins);
+  assert.ok(html.includes("a1b2c3d4.multigravity.app"));
+});

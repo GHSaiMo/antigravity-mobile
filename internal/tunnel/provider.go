@@ -70,6 +70,43 @@ func SupportedCapabilities() []string {
 	return []string{ModeRelayV1, ModeCloudflare}
 }
 
+// OfficialRelayPortalURL derives the permanent dedicated web portal URL (https://<sid>.multigravity.app)
+// for gateways connected to the official managed Multigravity relay pool.
+// Returns "" for custom self-hosted workers, BYO-Relay domains, or non-relay hostnames.
+func OfficialRelayPortalURL(workerURL, hostOrURL string) string {
+	w := strings.ToLower(strings.TrimSpace(workerURL))
+	if w != "" && !strings.Contains(w, "dispatcher.multigravity.app") && !strings.Contains(w, "dispatcher.jiuge.space") {
+		return ""
+	}
+	h := strings.ToLower(strings.TrimSpace(hostOrURL))
+	h = strings.TrimPrefix(h, "https://")
+	h = strings.TrimPrefix(h, "http://")
+	if idx := strings.IndexByte(h, '/'); idx >= 0 {
+		h = h[:idx]
+	}
+	if idx := strings.IndexByte(h, ':'); idx >= 0 {
+		h = h[:idx]
+	}
+	if !strings.HasSuffix(h, ".multigravity.app") && !strings.HasSuffix(h, ".jiuge.space") {
+		return ""
+	}
+	dot := strings.IndexByte(h, '.')
+	if dot <= 2 || !strings.HasPrefix(h[:dot], "r-") {
+		return ""
+	}
+	sid := h[2:dot]
+	if len(sid) != 8 {
+		return ""
+	}
+	for i := 0; i < len(sid); i++ {
+		c := sid[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return ""
+		}
+	}
+	return "https://" + sid + ".multigravity.app"
+}
+
 // EffectiveMode returns the normalized transport mode for this tunnel result, defaulting to ModeCloudflare.
 func (r *CFTunnelResult) EffectiveMode() string {
 	if r == nil {

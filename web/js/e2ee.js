@@ -7,6 +7,10 @@
   if (typeof window === "undefined" || !window.crypto || !window.crypto.subtle) {
     return;
   }
+  if (window.__MGY_E2EE_INSTALLED__) {
+    return;
+  }
+  window.__MGY_E2EE_INSTALLED__ = true;
 
   const subtle = window.crypto.subtle;
   const nativeFetch = window.fetch.bind(window);
@@ -15,9 +19,11 @@
   const LS_DEVICE_ID = "agy_e2ee_device_id";
   const LS_KEY_B64 = "agy_e2ee_key_b64";
   const LS_BEARER = "agy_e2ee_bearer";
+  const LS_PORTAL = "agy_e2ee_portal";
   const HEADER_DEVICE_ID = "X-Mgy-E2EE-Device";
   const HEADER_ACCEPT_ENC = "X-Mgy-E2EE-Enc";
   const HEADER_CAPS = "X-Mgy-E2EE-Caps";
+  const CAP_REQ_BIN2 = "req-bin2";
   const CAP_WS_SEQ1 = "ws-seq1";
   const PAIR_SALT = new TextEncoder().encode("mgy-e2ee-pair-v1");
 
@@ -99,16 +105,20 @@
   }
 
   function b64UrlEncode(bytes) {
-    let bin = "";
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+    let bin = "";
+    for (let i = 0; i < u8.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    }
     return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
 
   function b64StdEncode(bytes) {
-    let bin = "";
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+    let bin = "";
+    for (let i = 0; i < u8.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    }
     return btoa(bin);
   }
 
@@ -220,6 +230,23 @@
     return null;
   }
 
+  async function syncCredsToSW() {
+    if (!("serviceWorker" in navigator) || !isRelayOrigin()) return;
+    const creds = getStoredCreds();
+    const msg = { type: "MGY_E2EE_CREDS", creds: creds || null };
+    try {
+      if (navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage(msg);
+      }
+      const reg = await navigator.serviceWorker.getRegistration("/");
+      if (reg) {
+        if (reg.active) reg.active.postMessage(msg);
+        if (reg.waiting) reg.waiting.postMessage(msg);
+        if (reg.installing) reg.installing.postMessage(msg);
+      }
+    } catch (_) {}
+  }
+
   function saveStoredCreds(deviceId, keyB64, bearer) {
     try {
       localStorage.setItem(LS_DEVICE_ID, deviceId);
@@ -228,6 +255,7 @@
       cachedAesKey = null;
       cachedAesKeyB64 = null;
     } catch (_) {}
+    syncCredsToSW();
   }
 
   function clearStoredCreds() {
@@ -238,6 +266,126 @@
       cachedAesKey = null;
       cachedAesKeyB64 = null;
     } catch (_) {}
+    syncCredsToSW();
+  }
+
+  // Synchronously import cross-node E2EE credential handoff from URL #fragment (never sent over HTTP)
+  (function absorbHandoffFragment() {
+    if (!isRelayOrigin()) return;
+    const rawHash = window.location.hash || "";
+    const prefix = "#mgy_handoff=";
+    if (!rawHash.startsWith(prefix)) return;
+    const encoded = rawHash.slice(prefix.length).trim();
+    try {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch (_) {}
+    if (!encoded) return;
+    try {
+      const parsed = JSON.parse(dec.decode(b64DecodeFlexible(encoded)));
+      if (!parsed || typeof parsed.d !== "string" || typeof parsed.k !== "string" || typeof parsed.b !== "string") {
+        return;
+      }
+      if (!parsed.d || !parsed.k || !parsed.b) return;
+      const host = (window.location.hostname || "").toLowerCase();
+      if (parsed.s && host.startsWith("r-") && !host.startsWith("r-" + String(parsed.s).toLowerCase() + ".")) {
+        return;
+      }
+      saveStoredCreds(parsed.d, parsed.k, parsed.b);
+      if (typeof parsed.p === "string" && parsed.p.startsWith("https://")) {
+        try { localStorage.setItem(LS_PORTAL, parsed.p); } catch (_) {}
+      }
+    } catch (_) {}
+  })();
+
+  if ("serviceWorker" in navigator && isRelayOrigin()) {
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      syncCredsToSW();
+    });
+    syncCredsToSW();
+  }
+
+  let autoHealPromise = null;
+  function extractRelaySID() {
+    const h = (window.location.hostname || "").toLowerCase();
+    const m = /^r-([0-9a-f]{8})\./.exec(h);
+    return m ? m[1] : "";
+  }
+
+  async function autoHealOnOffline() {
+    if (!isRelayOrigin()) return false;
+    const sid = extractRelaySID();
+    if (!sid) return false;
+    if (autoHealPromise) return autoHealPromise;
+    autoHealPromise = (async () => {
+      try {
+        const curHost = (window.location.hostname || "").toLowerCase();
+        let nodes = [];
+        for (const ep of [
+          "https://dispatcher.multigravity.app/api/relay/pool",
+          "https://dispatcher.jiuge.space/api/relay/pool",
+        ]) {
+          try {
+            const r = await nativeFetch(ep, { mode: "cors", credentials: "omit", cache: "no-store" });
+            if (!r.ok) continue;
+            const j = await r.json();
+            if (j && Array.isArray(j.nodes) && j.nodes.length > 0) {
+              nodes = j.nodes;
+              break;
+            }
+          } catch (_) {}
+        }
+        const origins = [];
+        const seen = new Set();
+        for (const n of nodes) {
+          if (!n || !n.host_template) continue;
+          const h = String(n.host_template).replace("{sid}", sid).toLowerCase();
+          if (!h || h === curHost || seen.has(h)) continue;
+          seen.add(h);
+          origins.push("https://" + h);
+        }
+        if (!origins.length) return false;
+        const probe = async (origin) => {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 4000);
+          try {
+            const r = await nativeFetch(origin + "/healthz", {
+              mode: "cors",
+              credentials: "omit",
+              cache: "no-store",
+              signal: ctrl.signal,
+            });
+            if (!r.ok) throw new Error("status");
+            const j = await r.json();
+            if (!j || j.status !== "ok") throw new Error("not ok");
+            return origin;
+          } finally {
+            clearTimeout(timer);
+          }
+        };
+        const liveOrigin = await Promise.any(origins.map(probe));
+        const creds = getStoredCreds();
+        let hash = "";
+        if (creds && creds.bearer) {
+          let portal = "";
+          try { portal = localStorage.getItem(LS_PORTAL) || ""; } catch (_) {}
+          const payload = JSON.stringify({
+            d: creds.deviceId,
+            k: creds.keyB64,
+            b: creds.bearer,
+            s: sid,
+            p: portal || ("https://" + sid + ".multigravity.app"),
+          });
+          hash = "#mgy_handoff=" + b64UrlEncode(enc.encode(payload));
+        }
+        window.location.replace(liveOrigin + window.location.pathname + window.location.search + hash);
+        return true;
+      } catch (_) {
+        return false;
+      } finally {
+        setTimeout(() => { autoHealPromise = null; }, 5000);
+      }
+    })();
+    return autoHealPromise;
   }
 
   async function getActiveAesKey(keyB64) {
@@ -338,30 +486,53 @@
     });
   }
 
-  async function serializeFetchBody(body) {
-    if (body == null) return "";
-    if (typeof body === "string") return b64StdEncode(enc.encode(body));
-    if (body instanceof ArrayBuffer) return b64StdEncode(new Uint8Array(body));
+  async function serializeFetchBodyBytes(body) {
+    if (body == null) return new Uint8Array(0);
+    if (typeof body === "string") return enc.encode(body);
+    if (body instanceof ArrayBuffer) return new Uint8Array(body);
     if (ArrayBuffer.isView(body)) {
-      return b64StdEncode(new Uint8Array(body.buffer, body.byteOffset, body.byteLength));
+      return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
     }
     if (body instanceof Blob) {
-      return b64StdEncode(new Uint8Array(await body.arrayBuffer()));
+      return new Uint8Array(await body.arrayBuffer());
     }
     if (body instanceof URLSearchParams) {
-      return b64StdEncode(enc.encode(body.toString()));
+      return enc.encode(body.toString());
     }
-    return b64StdEncode(enc.encode(String(body)));
+    if (typeof Response !== "undefined") {
+      try {
+        return new Uint8Array(await new Response(body).arrayBuffer());
+      } catch (_) {}
+    }
+    return enc.encode(String(body));
   }
 
-  async function executeEncryptedRPC(parsedUrl, options, creds, retriedClockSkew) {
-    const method = ((options && options.method) || "GET").toUpperCase();
+  async function normalizeFetchRequest(input, init) {
+    const isReq = typeof Request !== "undefined" && input instanceof Request;
+    const method = String((init && init.method) || (isReq && input.method) || "GET").toUpperCase();
+    const hdrs = new Headers(isReq ? input.headers : undefined);
+    if (init && init.headers) {
+      new Headers(init.headers).forEach((v, k) => hdrs.set(k, v));
+    }
+    let bodyBytes = new Uint8Array(0);
+    if (init && init.body !== undefined) {
+      bodyBytes = await serializeFetchBodyBytes(init.body);
+    } else if (isReq && method !== "GET" && method !== "HEAD") {
+      try {
+        bodyBytes = new Uint8Array(await input.clone().arrayBuffer());
+      } catch (_) {}
+    }
+    const signal = (init && init.signal) || (isReq ? input.signal : undefined);
+    return { method, headers: hdrs, bodyBytes, signal };
+  }
+
+  async function executeEncryptedRPC(parsedUrl, reqNorm, creds, retriedClockSkew) {
+    const method = reqNorm.method || "GET";
     const pathWithQuery = (parsedUrl.pathname || "/") + (parsedUrl.search || "");
     const headersObj = {};
     let hasAuth = false;
-    if (options && options.headers) {
-      const hdrs = new Headers(options.headers);
-      hdrs.forEach((v, k) => {
+    if (reqNorm.headers) {
+      reqNorm.headers.forEach((v, k) => {
         if (k.toLowerCase() === "accept-encoding") return;
         if (k.toLowerCase() === "authorization") hasAuth = true;
         headersObj[k] = v;
@@ -371,22 +542,37 @@
       headersObj["Authorization"] = "Bearer " + creds.bearer;
     }
 
-    const bodyB64 = options && options.body != null ? await serializeFetchBody(options.body) : "";
-    const inner = {
-      m: method,
-      p: pathWithQuery,
-      h: headersObj,
-      ts: adjustedTimestampMs(),
-      id: generateRequestId(),
-    };
-    if (bodyB64) inner.b = bodyB64;
+    const bodyBytes = reqNorm.bodyBytes instanceof Uint8Array ? reqNorm.bodyBytes : new Uint8Array(0);
+    let plainReqBytes;
+    if (serverCaps.has(CAP_REQ_BIN2)) {
+      const metaBytes = enc.encode(
+        JSON.stringify({
+          m: method,
+          p: pathWithQuery,
+          h: headersObj,
+          ts: adjustedTimestampMs(),
+          id: generateRequestId(),
+        })
+      );
+      plainReqBytes = new Uint8Array(1 + 4 + metaBytes.length + bodyBytes.length);
+      plainReqBytes[0] = 0x01;
+      new DataView(plainReqBytes.buffer).setUint32(1, metaBytes.length, false);
+      plainReqBytes.set(metaBytes, 5);
+      if (bodyBytes.length > 0) plainReqBytes.set(bodyBytes, 5 + metaBytes.length);
+    } else {
+      const inner = {
+        m: method,
+        p: pathWithQuery,
+        h: headersObj,
+        ts: adjustedTimestampMs(),
+        id: generateRequestId(),
+      };
+      if (bodyBytes.length > 0) inner.b = b64StdEncode(bodyBytes);
+      plainReqBytes = enc.encode(JSON.stringify(inner));
+    }
 
     const aesKey = await getActiveAesKey(creds.keyB64);
-    const encPayload = await aesEncrypt(
-      aesKey,
-      enc.encode(JSON.stringify(inner)),
-      frameAad(creds.deviceId, "c2s")
-    );
+    const encPayload = await aesEncrypt(aesKey, plainReqBytes, frameAad(creds.deviceId, "c2s"));
 
     const outerResp = await nativeFetch("/api/v1/e2ee/rpc", {
       method: "POST",
@@ -397,11 +583,19 @@
         [HEADER_ACCEPT_ENC]: SUPPORTS_DEFLATE_RAW ? "bin2,flate" : "bin2",
       },
       body: encPayload,
-      signal: options && options.signal,
+      signal: reqNorm.signal,
     });
 
     observeCaps(outerResp);
     if (outerResp.status !== 200) {
+      if (outerResp.status === 503) {
+        try {
+          const errJson = await outerResp.clone().json();
+          if (errJson && errJson.error === "gateway_offline") {
+            autoHealOnOffline();
+          }
+        } catch (_) {}
+      }
       if (outerResp.status === 401) {
         if (!retriedClockSkew) {
           try {
@@ -413,7 +607,7 @@
               errJson.server_ts_ms > 0
             ) {
               clockOffsetMs = errJson.server_ts_ms - Date.now();
-              return await executeEncryptedRPC(parsedUrl, options, creds, true);
+              return await executeEncryptedRPC(parsedUrl, reqNorm, creds, true);
             }
           } catch (_) {}
         }
@@ -472,8 +666,16 @@
       pathname === "/sw.js" ||
       pathname === "/favicon.ico" ||
       pathname === "/mermaid.min.js" ||
+      pathname === "/main.js" ||
+      pathname === "/jetbox.css" ||
+      pathname === "/compiled_tailwind.css" ||
+      pathname === "/prism_bundle.js" ||
+      pathname === "/diff_worker.js" ||
+      pathname === "/audio_processor.js" ||
+      pathname === "/icon.png" ||
       pathname.startsWith("/js/") ||
       pathname.startsWith("/icons/") ||
+      pathname.startsWith("/symbols-icons/") ||
       pathname.startsWith("/manifest")
     ) {
       return true;
@@ -504,7 +706,8 @@
       const creds = getStoredCreds();
       if (isRelayOrigin() && creds) {
         try {
-          return await executeEncryptedRPC(parsedUrl, init || {}, creds);
+          const reqNorm = await normalizeFetchRequest(input, init);
+          return await executeEncryptedRPC(parsedUrl, reqNorm, creds);
         } finally {
           clearStoredCreds();
         }
@@ -515,18 +718,22 @@
 
     // Encrypted pairing on relay origins
     if (parsedUrl.pathname === "/api/v1/auth/pair" && isRelayOrigin()) {
-      return await handleEncryptedPairFetch(init || {});
+      const reqNorm = await normalizeFetchRequest(input, init);
+      const bodyStr = reqNorm.bodyBytes.length > 0 ? dec.decode(reqNorm.bodyBytes) : "{}";
+      return await handleEncryptedPairFetch({ ...(init || {}), body: bodyStr });
     }
 
     const creds = getStoredCreds();
     if (isRelayOrigin() && creds) {
-      return await executeEncryptedRPC(parsedUrl, init || {}, creds);
+      const reqNorm = await normalizeFetchRequest(input, init);
+      return await executeEncryptedRPC(parsedUrl, reqNorm, creds);
     }
 
     const resp = await nativeFetch(input, init);
     if (resp.status === 426 && creds) {
       forceE2EEOrigin = true;
-      return await executeEncryptedRPC(parsedUrl, init || {}, creds);
+      const reqNorm = await normalizeFetchRequest(input, init);
+      return await executeEncryptedRPC(parsedUrl, reqNorm, creds);
     }
     return resp;
   };
@@ -628,7 +835,14 @@
             const msgType = headerByte & 0x7f;
             const rawPayload = plain.slice(1);
             const payload = isCompressed ? await inflateRawBytes(rawPayload) : rawPayload;
-            const outData = msgType === 1 ? dec.decode(payload) : payload.buffer;
+            let outData;
+            if (msgType === 1) {
+              outData = dec.decode(payload);
+            } else if (this.binaryType === "arraybuffer") {
+              outData = payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength);
+            } else {
+              outData = new Blob([payload]);
+            }
             const msgEv = new MessageEvent("message", { data: outData });
             if (typeof this.onmessage === "function") this.onmessage(msgEv);
             this.dispatchEvent(msgEv);
@@ -740,4 +954,12 @@
   window.WebSocket.CLOSING = NativeWebSocket.CLOSING;
   window.WebSocket.CLOSED = NativeWebSocket.CLOSED;
   window.WebSocket.prototype = NativeWebSocket.prototype;
+
+  window.__MGY_E2EE__ = {
+    getCreds: getStoredCreds,
+    clearCreds: clearStoredCreds,
+    syncSW: syncCredsToSW,
+    isRelayOrigin: isRelayOrigin,
+    autoHealOnOffline: autoHealOnOffline,
+  };
 })();

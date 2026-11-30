@@ -289,14 +289,18 @@ func isRelayCorePath(method, path string) bool {
 }
 
 func isRelayStaticWebPath(method, path string) bool {
-	// Read-only static PWA shell assets so browsers can bootstrap Web Crypto E2EE
+	// Read-only static PWA & Desktop Workbench shell assets so browsers can bootstrap Web Crypto E2EE.
+	// Note: `/desktop` on relay transport only serves the unprivileged static E2EE bootstrap shell;
+	// the authenticated Desktop Workbench HTML (with CSRF config) is fetched strictly inside `/api/v1/e2ee/rpc`.
 	if method == http.MethodGet || method == http.MethodHead {
 		switch path {
-		case "/", "/index.html", "/style.css", "/sw.js", "/favicon.ico",
-			"/manifest.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-zh-hant.json", "/mermaid.min.js":
+		case "/", "/index.html", "/desktop", "/pwa", "/style.css", "/sw.js", "/favicon.ico",
+			"/manifest.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-zh-hant.json", "/mermaid.min.js",
+			"/main.js", "/jetbox.css", "/compiled_tailwind.css", "/prism_bundle.js",
+			"/diff_worker.js", "/audio_processor.js", "/icon.png":
 			return true
 		}
-		if strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/icons/") {
+		if strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/icons/") || strings.HasPrefix(path, "/symbols-icons/") {
 			return true
 		}
 	}
@@ -377,9 +381,10 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		innerMethod = http.MethodGet
 	}
 
-	// Build inner request WITHOUT relayTransportKey so inner middleware executes normally,
-	// while preserving external Host / RemoteAddr / CF-Connecting-IP for strict auth & rate-limit checks.
-	innerCtx := context.WithoutCancel(r.Context())
+	// Preserve IsRelayTransport on innerCtx (so LAN-only guards like hub node pairing remain enforced),
+	// and explicitly mark the inner request as E2EE-decrypted so handlers like /desktop know it came
+	// through the authenticated AES-256-GCM envelope rather than plaintext relay HTTP.
+	innerCtx := WithE2EEDecrypted(context.WithoutCancel(r.Context()), deviceID)
 	innerReq, err := http.NewRequestWithContext(innerCtx, strings.ToUpper(innerMethod), "http://"+r.Host+innerPath, bytes.NewReader(innerBody))
 	if err != nil {
 		writeE2EEError(w, http.StatusBadRequest, "build_inner_request_failed")

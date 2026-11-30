@@ -27,8 +27,9 @@
 | `BASE_DOMAIN` | Variable | 是* | **主域名**，例如 `jiuge.space`（需确保根域名已托管在 Cloudflare）。 |
 | `CF_API_TOKEN` | **Secret** | 是 | **Cloudflare API 令牌**，需拥有：<br>1. **Account** -> **Cloudflare Tunnel** -> **Edit**<br>2. **Zone** -> **DNS** -> **Edit**（多域名时选 **All zones** 或勾选池内全部域名） |
 | `INVITE_CODE` | Secret | 否 | 私有准入暗号；**留空则全公开无感接入**。 |
-| `STALE_DAYS` | Variable | 否 | 离线僵尸隧道回收天数（默认 `14`，配额紧张时建议设为 `7`，客户端重启后会自动按原机器密钥无缝续领原域名）。 |
-| `NEVER_USED_DAYS` | Variable | 否 | 创建后从未连接过的隧道回收天数（默认 `3`）。 |
+| `STALE_DAYS` | Variable | 否 | 离线隧道（`status: "down"`）按 `conns_inactive_at` 计算的回收天数（默认 `14`）。 |
+| `NEVER_USED_DAYS` | Variable | 否 | 创建后从未连接过（`status: "inactive"`）的隧道回收天数（默认 `3`）。 |
+| `CF_ALLOW_NEW_TUNNELS` | Variable | 否 | 是否允许为新机器新建 Cloudflare Tunnel（默认 `true`；设为 `false` 进入「只收不发」模式：已有存量隧道照常复用，拒绝新建并引导升级至 E2EE `relay_v1` 多池）。 |
 | `CF_ZONES` | Variable | 否 | **多域名扩容池**（突破免费版单域名 200 条 DNS 配额上限，吃满单账号 1,000 Tunnel）。支持简洁写法 `zoneId1:jiuge.space,zoneId2:mgy1.xyz` 或 JSON 数组 `[{"zone_id":"...","base_domain":"..."}]`。 |
 | `ZONE_STRATEGY` | Variable | 否 | 多域名分配策略：`spillover`（默认，优先填满主域名，配额满且 GC 后自动溢流到备用域名）或 `hash`（按机器哈希均匀分散）。 |
 

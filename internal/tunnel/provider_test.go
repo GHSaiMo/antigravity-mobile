@@ -232,3 +232,23 @@ func TestUpdateCachedRelayPool_PersistsActiveNodeAndGuardsCloudflareCache(t *tes
 		t.Fatalf("expected active nodeC promoted with 3 nodes retained, got url=%q sub=%q count=%d", loaded.URL, loaded.Subdomain, len(loaded.RelayNodes))
 	}
 }
+
+func TestOfficialRelayPortalURL(t *testing.T) {
+	cases := []struct {
+		worker string
+		host   string
+		want   string
+	}{
+		{"https://dispatcher.multigravity.app", "r-825a5a50.tw2.multigravity.app", "https://825a5a50.multigravity.app"},
+		{"https://dispatcher.jiuge.space", "https://r-825a5a50.hk1.jiuge.space", "https://825a5a50.multigravity.app"},
+		{"", "r-abcd1234.multigravity.app", "https://abcd1234.multigravity.app"},
+		{"https://custom-worker.example.com", "r-825a5a50.tw2.multigravity.app", ""},
+		{"https://dispatcher.multigravity.app", "r-825a5a50.my-byo-relay.example", ""},
+		{"https://dispatcher.multigravity.app", "825a5a50.jiuge.space", ""},
+	}
+	for _, tc := range cases {
+		if got := OfficialRelayPortalURL(tc.worker, tc.host); got != tc.want {
+			t.Errorf("OfficialRelayPortalURL(%q, %q) = %q, want %q", tc.worker, tc.host, got, tc.want)
+		}
+	}
+}

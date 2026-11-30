@@ -1,4 +1,4 @@
-const CACHE_NAME = "antigravity-mobile-v103";
+const CACHE_NAME = "antigravity-mobile-v104";
 const ASSETS = [
   "/",
   "/index.html",
@@ -7,7 +7,7 @@ const ASSETS = [
   "/js/vendor/katex/mhchem.min.js?v=1",
   "/style.css?v=84",
   "/js/i18n.js?v=21",
-  "/js/e2ee.js?v=1",
+  "/js/e2ee.js?v=2",
   "/js/core.js?v=46",
   "/js/nav.js?v=61",
   "/js/wechat_archive.js?v=1",
@@ -41,9 +41,227 @@ const ASSETS = [
   "/icons/icon-512.png"
 ];
 
+const SW_IS_RELAY = self.location.protocol === "https:" && self.location.hostname.toLowerCase().startsWith("r-");
+const SW_IDB_NAME = "mgy-e2ee-sw";
+const SW_IDB_STORE = "kv";
+const SW_ENC = new TextEncoder();
+const SW_DEC = new TextDecoder();
+const SW_SUPPORTS_DEFLATE_RAW = (() => {
+  try {
+    if (typeof DecompressionStream === "undefined") return false;
+    new DecompressionStream("deflate-raw");
+    return true;
+  } catch (_) {
+    return false;
+  }
+})();
+
+let swCredsCache = null;
+let swCredsLoaded = false;
+let swAesKey = null;
+let swAesKeyB64 = null;
+
+function openSwIDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(SW_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(SW_IDB_STORE)) {
+        req.result.createObjectStore(SW_IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbGetCreds() {
+  try {
+    const db = await openSwIDB();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(SW_IDB_STORE, "readonly");
+      const req = tx.objectStore(SW_IDB_STORE).get("creds");
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch (_) {
+    return null;
+  }
+}
+
+async function idbSetCreds(creds) {
+  try {
+    const db = await openSwIDB();
+    await new Promise((resolve) => {
+      const tx = db.transaction(SW_IDB_STORE, "readwrite");
+      const store = tx.objectStore(SW_IDB_STORE);
+      if (creds) store.put(creds, "creds");
+      else store.delete("creds");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch (_) {}
+}
+
+async function loadSwCreds() {
+  if (swCredsLoaded) return swCredsCache;
+  swCredsCache = await idbGetCreds();
+  swCredsLoaded = true;
+  return swCredsCache;
+}
+
+function swB64Decode(str) {
+  let s = String(str || "").trim().replace(/-/g, "+").replace(/_/g, "/");
+  const rem = s.length % 4;
+  if (rem > 0) s += "=".repeat(4 - rem);
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function swGetAesKey(keyB64) {
+  if (swAesKey && swAesKeyB64 === keyB64) return swAesKey;
+  const raw = swB64Decode(keyB64);
+  swAesKey = await self.crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  swAesKeyB64 = keyB64;
+  return swAesKey;
+}
+
+function swRandomHex16() {
+  const b = self.crypto.getRandomValues(new Uint8Array(16));
+  let s = "";
+  for (let i = 0; i < b.length; i++) s += b[i].toString(16).padStart(2, "0");
+  return s;
+}
+
+async function swInflateRaw(u8) {
+  const ds = new DecompressionStream("deflate-raw");
+  const stream = new Blob([u8]).stream().pipeThrough(ds);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+function shouldBridgeRelayE2EE(pathname, method) {
+  if (!SW_IS_RELAY || method !== "GET") return false;
+  return (
+    pathname.startsWith("/static/artifacts/") ||
+    pathname.startsWith("/api/v1/files/raw") ||
+    pathname.startsWith("/api/v1/files/zip-entry") ||
+    pathname.startsWith("/gateway/sidecar-ui/")
+  );
+}
+
+async function fetchViaRelayE2EE(request, url) {
+  const creds = await loadSwCreds();
+  if (!creds || !creds.deviceId || !creds.keyB64 || !self.crypto || !self.crypto.subtle) {
+    return fetch(request);
+  }
+  const headersObj = {};
+  request.headers.forEach((v, k) => {
+    const lower = k.toLowerCase();
+    if (lower === "accept-encoding" || lower === "cookie") return;
+    headersObj[k] = v;
+  });
+  if (!headersObj["Authorization"] && creds.bearer) {
+    headersObj["Authorization"] = "Bearer " + creds.bearer;
+  }
+  const inner = {
+    m: "GET",
+    p: (url.pathname || "/") + (url.search || ""),
+    h: headersObj,
+    ts: Date.now(),
+    id: swRandomHex16(),
+  };
+  const aesKey = await swGetAesKey(creds.keyB64);
+  const nonce = self.crypto.getRandomValues(new Uint8Array(12));
+  const c2sAad = SW_ENC.encode("mgy-e2ee-v1:" + creds.deviceId.trim() + ":c2s");
+  const ct = new Uint8Array(
+    await self.crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: nonce, additionalData: c2sAad },
+      aesKey,
+      SW_ENC.encode(JSON.stringify(inner))
+    )
+  );
+  const frame = new Uint8Array(12 + ct.length);
+  frame.set(nonce, 0);
+  frame.set(ct, 12);
+
+  const outerResp = await fetch("/api/v1/e2ee/rpc", {
+    method: "POST",
+    credentials: "omit",
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "X-Mgy-E2EE-Device": creds.deviceId,
+      "X-Mgy-E2EE-Enc": SW_SUPPORTS_DEFLATE_RAW ? "bin2,flate" : "bin2",
+    },
+    body: frame,
+  });
+  if (outerResp.status !== 200) {
+    if (outerResp.status === 401) {
+      swCredsCache = null;
+      swAesKey = null;
+      swAesKeyB64 = null;
+      await idbSetCreds(null);
+    }
+    return outerResp;
+  }
+
+  const encBytes = new Uint8Array(await outerResp.arrayBuffer());
+  const s2cAad = SW_ENC.encode("mgy-e2ee-v1:" + creds.deviceId.trim() + ":s2c");
+  const plainBytes = new Uint8Array(
+    await self.crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: encBytes.subarray(0, 12), additionalData: s2cAad },
+      aesKey,
+      encBytes.subarray(12)
+    )
+  );
+
+  let status = 200;
+  let decodedHeaders = null;
+  let respBody = null;
+  if (plainBytes.length > 0 && (plainBytes[0] === 0x01 || plainBytes[0] === 0x02)) {
+    const unpacked =
+      plainBytes[0] === 0x02 ? await swInflateRaw(plainBytes.subarray(1)) : plainBytes.subarray(1);
+    const dv = new DataView(unpacked.buffer, unpacked.byteOffset, unpacked.byteLength);
+    const metaLen = dv.getUint32(0, false);
+    const meta = JSON.parse(SW_DEC.decode(unpacked.subarray(4, 4 + metaLen)));
+    status = meta.s || 200;
+    decodedHeaders = meta.h || null;
+    const bodySlice = unpacked.subarray(4 + metaLen);
+    respBody = bodySlice.length > 0 ? bodySlice : null;
+  } else {
+    const decoded = JSON.parse(SW_DEC.decode(plainBytes));
+    status = decoded.s || 200;
+    decodedHeaders = decoded.h || null;
+    respBody = decoded.b ? swB64Decode(decoded.b) : null;
+  }
+
+  const respHeaders = new Headers();
+  if (decodedHeaders && typeof decodedHeaders === "object") {
+    for (const [k, v] of Object.entries(decodedHeaders)) {
+      const lower = k.toLowerCase();
+      if (lower === "set-cookie" || lower === "content-length" || lower === "transfer-encoding") continue;
+      try { respHeaders.set(k, String(v)); } catch (_) {}
+    }
+  }
+  return new Response(status === 204 || status === 304 ? null : respBody, {
+    status,
+    headers: respHeaders,
+  });
+}
+
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (!data || data.type !== "MGY_E2EE_CREDS") return;
+  swCredsCache = data.creds || null;
+  swCredsLoaded = true;
+  swAesKey = null;
+  swAesKeyB64 = null;
+  event.waitUntil(idbSetCreds(swCredsCache));
+});
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).catch(() => {})
   );
   self.skipWaiting();
 });
@@ -62,13 +280,26 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
+  if (url.origin === self.location.origin && shouldBridgeRelayE2EE(url.pathname, event.request.method)) {
+    event.respondWith(fetchViaRelayE2EE(event.request, url));
+    return;
+  }
+
+  // On relay origins (https://r-*), never serve cached HTML for navigations so Desktop shell & 503 auto-heal always hit network.
+  if (SW_IS_RELAY && (event.request.mode === "navigate" || url.pathname === "/" || url.pathname === "/desktop" || url.pathname === "/pwa")) {
+    return;
+  }
+
   // Network-only for cross-origin requests, APIs, dynamic gateway endpoints, websocket
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/gateway/") ||
     url.pathname.startsWith("/static/") ||
+    url.pathname.startsWith("/exa.language_server_pb.") ||
     url.pathname === "/connect-websocket" ||
+    url.pathname === "/voice/ws" ||
+    url.pathname === "/main.js" ||
     event.request.method !== "GET"
   ) {
     return;

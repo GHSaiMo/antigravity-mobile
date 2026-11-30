@@ -1052,8 +1052,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"  ➜  Cloud Tunnel: Self-hosted E2EE relay active (%s | BYO-Relay)\n", customRelayRes.URL))
 	} else if cfDomain != "" {
 		if cfDomainMode == tunnel.ModeRelayV1 {
-			fmt.Print(i18n.T("  ➜  云端穿透:   E2EE 端到端加密专属通道已就绪 (强制配对)\n",
-				"  ➜  Cloud Tunnel: E2EE exclusive HTTPS relay active (Pairing required)\n"))
+			if portalURL := tunnel.OfficialRelayPortalURL(cfCfg.WorkerURL, cfDomain); portalURL != "" {
+				fmt.Print(i18n.Sprintf("  ➜  云端穿透:   E2EE 端到端加密专属通道已就绪 (%s | 强制配对)\n",
+					"  ➜  Cloud Tunnel: E2EE exclusive HTTPS relay active (%s | Pairing required)\n", portalURL))
+			} else {
+				fmt.Print(i18n.T("  ➜  云端穿透:   E2EE 端到端加密专属通道已就绪 (强制配对)\n",
+					"  ➜  Cloud Tunnel: E2EE exclusive HTTPS relay active (Pairing required)\n"))
+			}
 		} else {
 			fmt.Print(i18n.T("  ➜  云端穿透:   Cloudflare 专属域名已生成 (强制配对)\n",
 				"  ➜  Cloud Tunnel: Cloudflare exclusive HTTPS domain active (Pairing required)\n"))
@@ -1284,11 +1289,20 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 							if !isDualTrack && cfgCopy.Token == "" {
 								_ = tunnel.UpdateCachedRelayPool(&node, nil, nil)
 							}
+							if portalURL := tunnel.OfficialRelayPortalURL(cfgCopy.WorkerURL, node.Subdomain); portalURL != "" {
+								slog.Info("🌐 [RelayPool] E2EE 专属多池已连接", "node", node.ID, "portal_url", portalURL)
+							}
 							printLiveTunnelQRIfNeeded(node.Subdomain)
 						}
 					},
 					OnAllFailed: func() {
-						if isDualTrack || cfgCopy.Token != "" || cfgCopy.WorkerURL == "" {
+						// Once running on the multi-VPS E2EE relay pool (which includes Cloudflare-proxied
+						// E2EE fallback nodes), stay in relay_v1 and never re-provision Cloudflare Tunnels
+						// unless explicitly opted-in via MGY_ALLOW_CF_FALLBACK=1.
+						allowCFFallback := strings.EqualFold(strings.TrimSpace(os.Getenv("MGY_ALLOW_CF_FALLBACK")), "1") ||
+							strings.EqualFold(strings.TrimSpace(os.Getenv("MGY_ALLOW_CF_FALLBACK")), "true")
+						if !allowCFFallback || isDualTrack || cfgCopy.Token != "" || cfgCopy.WorkerURL == "" {
+							slog.Warn("⚠️  [RelayPool] 当前所有中继节点暂时不可达，将持续自动退避重连 E2EE 节点池（不再回退 Cloudflare Tunnel）")
 							return
 						}
 						fallbackOnce.Do(func() {
@@ -1334,7 +1348,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			hasLegacy := authStore.HasLegacyNonE2EEDevices()
 			cfRes := preloaded
 			if hasLegacy {
-				// Case B: Dual-Track migration — keep legacy Cloudflare Tunnel running for un-upgraded devices.
+				// Case B: Dual-Track migration — keep existing legacy Cloudflare Tunnel running for un-upgraded
+				// native mobile apps. If the dispatcher has sunset new CF tunnel provisioning (e.g. HTTP 410),
+				// gracefully fall through to pure E2EE relay_v1 instead of leaving the gateway offline.
 				if cfRes == nil {
 					var err error
 					cfRes, err = tunnel.RegisterOrFetchTunnelWithOptions(watcherCtx, cfgCopy.WorkerURL, cfgCopy.InviteCode, tunnel.RegisterOptions{
@@ -1343,13 +1359,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 					})
 					if err != nil {
 						if watcherCtx.Err() == nil {
-							slog.Warn(i18n.T("⚠️  云端隧道注册失败", "⚠️  Cloud tunnel registration failed"), "err", err)
+							slog.Warn("⚠️  [DualTrack] 旧版 Cloudflare 隧道不可用（可能已停发新隧道），自动切换至纯 E2EE 中继节点池", "err", err)
 						}
-						return
+						hasLegacy = false
+						cfRes = nil
 					}
 				}
-			} else {
-				// Case A: Pure modern startup (brand-new install or all paired devices E2EE-ready).
+			}
+			if !hasLegacy {
+				// Case A: Pure modern startup (brand-new install, all mobile devices E2EE-ready, or CF sunset fallback).
 				if cfRes == nil {
 					var err error
 					cfRes, err = tunnel.RegisterOrFetchTunnel(watcherCtx, cfgCopy.WorkerURL, cfgCopy.InviteCode)
@@ -1369,6 +1387,20 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 					})
 					cancelRefresh()
 					if rErr == nil && freshRes != nil && freshRes.EffectiveMode() == tunnel.ModeRelayV1 {
+						cfRes = freshRes
+					}
+				} else if cfRes.EffectiveMode() == tunnel.ModeCloudflare && cfgCopy.Token == "" && cfgCopy.WorkerURL != "" {
+					// All mobile devices are already E2EE-ready, but local cf_tunnel.json still caches a legacy CF tunnel:
+					// proactively upgrade to the E2EE relay pool so legacy cloudflared retires on next restart.
+					refreshCtx, cancelRefresh := context.WithTimeout(watcherCtx, 8*time.Second)
+					freshRes, rErr := tunnel.RegisterOrFetchTunnelWithOptions(refreshCtx, cfgCopy.WorkerURL, cfgCopy.InviteCode, tunnel.RegisterOptions{
+						ClientVersion: Version,
+						Capabilities:  tunnel.SupportedCapabilities(),
+						SkipCache:     true,
+					})
+					cancelRefresh()
+					if rErr == nil && freshRes != nil && freshRes.EffectiveMode() == tunnel.ModeRelayV1 {
+						_ = tunnel.InvalidateTunnelCache()
 						cfRes = freshRes
 					}
 				}
@@ -2669,7 +2701,15 @@ func buildRouterWithOptions(
 
 	// Dedicated direct endpoints for Desktop and PWA
 	rootMux.HandleFunc("GET /desktop", func(w http.ResponseWriter, r *http.Request) {
+		if e2ee.IsRelayTransport(r.Context()) && !e2ee.IsE2EEDecrypted(r.Context()) {
+			serveDesktopRelayShellPage(w, r)
+			return
+		}
 		if !authHandler.RequestAuthorized(r) {
+			if e2ee.IsE2EEDecrypted(r.Context()) {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
 			serveDesktopPairingPage(w, r)
 			return
 		}
@@ -2728,7 +2768,15 @@ func buildRouterWithOptions(
 		}
 
 		if viewMode == "desktop" {
+			if e2ee.IsRelayTransport(r.Context()) && !e2ee.IsE2EEDecrypted(r.Context()) {
+				serveDesktopRelayShellPage(w, r)
+				return
+			}
 			if !authHandler.RequestAuthorized(r) {
+				if e2ee.IsE2EEDecrypted(r.Context()) {
+					http.Error(w, "unauthorized", http.StatusUnauthorized)
+					return
+				}
 				serveDesktopPairingPage(w, r)
 				return
 			}
