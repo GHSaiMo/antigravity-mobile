@@ -776,6 +776,13 @@ func TestFormatPairingQRCode_RelayDomainLabel(t *testing.T) {
 	if !strings.Contains(out, "E2EE") {
 		t.Fatalf("expected relay QR output to show E2EE label, got:\n%s", out)
 	}
+	if !strings.Contains(out, "https://541ba9e5.multigravity.app") {
+		t.Fatalf("expected relay QR output to show dedicated portal URL, got:\n%s", out)
+	}
+	byoOut := FormatPairingQRCode("r-541ba9e5.relay.example.com", 443, "testcode123", true, "192.168.50.99")
+	if strings.Contains(byoOut, "multigravity.app") {
+		t.Fatalf("expected self-hosted relay QR output not to show official portal URL, got:\n%s", byoOut)
+	}
 	for _, host := range []string{"r-541ba9e5", "r-541ba9e5.jiuge.space", "r-541ba9e5.tokyo.jiuge.space", "sid.relay.example.com"} {
 		if !isRelayDomainLabel(host) {
 			t.Errorf("expected isRelayDomainLabel(%q) == true", host)

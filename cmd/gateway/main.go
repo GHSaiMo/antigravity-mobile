@@ -1047,17 +1047,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		fmt.Print(i18n.Sprintf("  ➜  原生 HTTPS: %s (TLS 1.2+，证书自动热重载，监听 %s)\n",
 			"  ➜  Native HTTPS: %s (TLS 1.2+, auto-reload cert, listening on %s)\n", tlsDisplayURL, tlsListenAddr))
 	}
+	bannerShownPortalURL := ""
 	if customRelayRes != nil {
 		fmt.Print(i18n.Sprintf("  ➜  云端穿透:   自建 E2EE 中继已就绪 (%s | 跳过公共调度器)\n",
 			"  ➜  Cloud Tunnel: Self-hosted E2EE relay active (%s | BYO-Relay)\n", customRelayRes.URL))
 	} else if cfDomain != "" {
 		if cfDomainMode == tunnel.ModeRelayV1 {
+			fmt.Print(i18n.T("  ➜  云端穿透:   E2EE 端到端加密专属多池已就绪 (强制配对)\n",
+				"  ➜  Cloud Tunnel: E2EE exclusive multi-node relay active (Pairing required)\n"))
 			if portalURL := tunnel.OfficialRelayPortalURL(cfCfg.WorkerURL, cfDomain); portalURL != "" {
-				fmt.Print(i18n.Sprintf("  ➜  云端穿透:   E2EE 端到端加密专属通道已就绪 (%s | 强制配对)\n",
-					"  ➜  Cloud Tunnel: E2EE exclusive HTTPS relay active (%s | Pairing required)\n", portalURL))
-			} else {
-				fmt.Print(i18n.T("  ➜  云端穿透:   E2EE 端到端加密专属通道已就绪 (强制配对)\n",
-					"  ➜  Cloud Tunnel: E2EE exclusive HTTPS relay active (Pairing required)\n"))
+				bannerShownPortalURL = portalURL
+				fmt.Print(i18n.Sprintf("  ➜  专属公网:   %s (PC/手机浏览器直达，切节点免重配)\n",
+					"  ➜  Public Web:   %s (PC/Mobile browser, survives node switches)\n", portalURL))
 			}
 		} else {
 			fmt.Print(i18n.T("  ➜  云端穿透:   Cloudflare 专属域名已生成 (强制配对)\n",
@@ -1207,6 +1208,33 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			var fallbackOnce sync.Once
 			var retireCFOnce sync.Once
 			var liveTunnelQROnce sync.Once
+			var portalAnnounceMu sync.Mutex
+			announcedPortalURL := bannerShownPortalURL
+
+			announcePortalURLIfNew := func(subdomain string) {
+				if watcherCtx.Err() != nil {
+					return
+				}
+				portalURL := tunnel.OfficialRelayPortalURL(cfgCopy.WorkerURL, subdomain)
+				if portalURL == "" {
+					return
+				}
+				portalAnnounceMu.Lock()
+				if announcedPortalURL == portalURL {
+					portalAnnounceMu.Unlock()
+					return
+				}
+				announcedPortalURL = portalURL
+				portalAnnounceMu.Unlock()
+
+				unlock := auth.ConsoleLock()
+				fmt.Print(i18n.Sprintf(
+					"\n  🌐 已分配专属公网子域名: %s\n     PC/手机浏览器可直接访问工作台（切节点自动跟踪，免重新配对）\n\n",
+					"\n  🌐 Dedicated public subdomain ready: %s\n     Open directly in PC/Mobile browser (auto-follows node switches, no re-pairing)\n\n",
+					portalURL,
+				))
+				unlock()
+			}
 
 			printLiveTunnelQRIfNeeded := func(subdomain string) {
 				sub := strings.TrimSpace(subdomain)
@@ -1292,6 +1320,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 							if portalURL := tunnel.OfficialRelayPortalURL(cfgCopy.WorkerURL, node.Subdomain); portalURL != "" {
 								slog.Info("🌐 [RelayPool] E2EE 专属多池已连接", "node", node.ID, "portal_url", portalURL)
 							}
+							announcePortalURLIfNew(node.Subdomain)
 							printLiveTunnelQRIfNeeded(node.Subdomain)
 						}
 					},
@@ -1483,6 +1512,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 							authHandler.SetDualTrackRelayURL(relayProv.PublicURL())
 							slog.Info("🚀 [DualTrack] 并行 E2EE 中继通道已就绪，旧版 App 继续走 Cloudflare，新版 App 自动无感切换",
 								"relay_url", relayProv.PublicURL())
+							announcePortalURLIfNew(relayProv.Subdomain())
 
 							authHandler.SetOnDeviceE2EEUpgraded(func(allUpgraded bool) {
 								if !allUpgraded {

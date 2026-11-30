@@ -452,6 +452,14 @@ func FormatPairingQRCode(primaryHost string, port int, code string, ssl bool, ex
 				"  🔐 E2EE exclusive HTTPS relay ready\n",
 				"  🔐 E2EE エンドツーエンド暗号化リレー準備完了\n",
 			))
+			if portalURL := officialRelayPortalURLFromHost(primaryHost); portalURL != "" {
+				fmt.Fprintf(&b, i18n.T4(
+					"  🌐 专属公网域名: %s (PC/手机浏览器直达，切节点免重配)\n",
+					"  🌐 專屬公網網域: %s (PC/手機瀏覽器直達，切節點免重配)\n",
+					"  🌐 Dedicated Web URL: %s (PC/Mobile browser, survives node switches)\n",
+					"  🌐 専用 Web URL: %s (PC/スマホブラウザ直通・ノード切替時も再ペアリング不要)\n",
+				), portalURL)
+			}
 		} else {
 			b.WriteString(i18n.T4(
 				"  ☁️  Cloudflare 专属域名已就绪\n",
@@ -561,6 +569,14 @@ func formatRawPairingQRCode(code string, uri string) string {
 						"  🔐 E2EE exclusive HTTPS relay ready\n",
 						"  🔐 E2EE エンドツーエンド暗号化リレー準備完了\n",
 					))
+					if portalURL := officialRelayPortalURLFromHost(h); portalURL != "" {
+						fmt.Fprintf(&b, i18n.T4(
+							"  🌐 专属公网域名: %s (PC/手机浏览器直达，切节点免重配)\n",
+							"  🌐 專屬公網網域: %s (PC/手機瀏覽器直達，切節點免重配)\n",
+							"  🌐 Dedicated Web URL: %s (PC/Mobile browser, survives node switches)\n",
+							"  🌐 専用 Web URL: %s (PC/スマホブラウザ直通・ノード切替時も再ペアリング不要)\n",
+						), portalURL)
+					}
 				} else {
 					b.WriteString(i18n.T4(
 						"  ☁️  Cloudflare 专属域名已就绪\n",
@@ -607,5 +623,37 @@ func isRelayDomainLabel(host string) bool {
 	matched := customRelayHosts[h]
 	customRelayHostsMu.RUnlock()
 	return matched
+}
+
+// officialRelayPortalURLFromHost derives the permanent dedicated portal URL
+// ("https://<8hex>.multigravity.app") from an official Multigravity relay host or
+// compressed "r-<8hex>" label, returning "" for self-hosted/non-official domains.
+func officialRelayPortalURLFromHost(host string) string {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if !strings.HasPrefix(h, "r-") {
+		return ""
+	}
+	var label string
+	if idx := strings.IndexByte(h, '.'); idx == -1 {
+		label = h
+	} else {
+		domain := h[idx+1:]
+		if domain != "multigravity.app" && !strings.HasSuffix(domain, ".multigravity.app") &&
+			domain != "jiuge.space" && !strings.HasSuffix(domain, ".jiuge.space") {
+			return ""
+		}
+		label = h[:idx]
+	}
+	sid := strings.TrimPrefix(label, "r-")
+	if len(sid) != 8 {
+		return ""
+	}
+	for i := 0; i < len(sid); i++ {
+		c := sid[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return ""
+		}
+	}
+	return "https://" + sid + ".multigravity.app"
 }
 
