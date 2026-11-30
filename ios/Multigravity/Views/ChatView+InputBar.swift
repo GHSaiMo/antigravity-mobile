@@ -559,7 +559,29 @@ private struct ChatComposerActionButton: View {
         let arrowSize: CGFloat = compact ? 15.5 : 18
         let stopSize: CGFloat = compact ? 13 : 15
 
-        if voiceCall.isInCall && !hasSendableDraft {
+        let showVoiceModeButton = dictationManager.isDictating
+            || (!voiceCall.isInCall
+                && !hasSendableDraft
+                && !viewModel.isSending
+                && !viewModel.isActivelyRunning
+                && AppSettings.shared.enableVoiceMode)
+
+        if showVoiceModeButton {
+            // 听写进行中保持同一分支挂载 VoiceModeButton，避免流式回字令 hasSendableDraft 变 true 后
+            // 瞬间卸载按钮换上发送键，导致 DragGesture.onEnded 失火、松手后 DictationActiveBar 滞留。
+            VoiceModeButton(
+                diameter: diameter,
+                isDictating: dictationManager.isDictating,
+                onStartVoiceCall: onStartVoiceCall,
+                onStartDictation: onStartDictation,
+                onStopDictation: {
+                    if dictationManager.isDictating {
+                        dictationManager.stop()
+                    }
+                }
+            )
+            .transition(.scale.combined(with: .opacity))
+        } else if voiceCall.isInCall && !hasSendableDraft {
             Button {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 voiceCall.endCall()
@@ -643,7 +665,7 @@ private struct ChatComposerActionButton: View {
             .disabled(true)
             .buttonStyle(.plain)
             .transition(.scale.combined(with: .opacity))
-        } else if viewModel.isActivelyRunning {
+        } else {
             Button(action: onCancel) {
                 ZStack {
                     Circle()
@@ -660,19 +682,6 @@ private struct ChatComposerActionButton: View {
                 }
             }
             .buttonStyle(.plain)
-            .transition(.scale.combined(with: .opacity))
-        } else {
-            VoiceModeButton(
-                diameter: diameter,
-                isDictating: dictationManager.isDictating,
-                onStartVoiceCall: onStartVoiceCall,
-                onStartDictation: onStartDictation,
-                onStopDictation: {
-                    if dictationManager.isDictating {
-                        dictationManager.stop()
-                    }
-                }
-            )
             .transition(.scale.combined(with: .opacity))
         }
     }
@@ -1243,7 +1252,9 @@ private struct VoiceModeButton: View {
 
     @State private var isPressing = false
     @State private var hasTriggeredDictation = false
+    @State private var didStopDictationInCurrentPress = false
     @State private var holdTask: Task<Void, Never>? = nil
+    @GestureState private var isGestureActive = false
 
     var body: some View {
         ZStack {
@@ -1272,11 +1283,15 @@ private struct VoiceModeButton: View {
         }
         .contentShape(Circle())
         .simultaneousGesture(
-            DragGesture(minimumDistance: 0)
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .updating($isGestureActive) { _, state, _ in
+                    state = true
+                }
                 .onChanged { _ in
                     if !isPressing {
                         isPressing = true
                         hasTriggeredDictation = false
+                        didStopDictationInCurrentPress = false
                         holdTask?.cancel()
                         holdTask = Task { @MainActor in
                             try? await Task.sleep(nanoseconds: 350_000_000)
@@ -1292,20 +1307,50 @@ private struct VoiceModeButton: View {
                     holdTask?.cancel()
                     holdTask = nil
                     let wasDictating = isDictating || hasTriggeredDictation
+                    let alreadyStopped = didStopDictationInCurrentPress
                     isPressing = false
+                    hasTriggeredDictation = false
+                    didStopDictationInCurrentPress = false
 
                     if wasDictating {
                         // 按住说话，松手结束
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         onStopDictation()
-                    } else {
+                    } else if !alreadyStopped {
                         // 短按 Tap (<350ms) -> 进入实时语音通话
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         onStartVoiceCall()
                     }
-                    hasTriggeredDictation = false
                 }
         )
+        .onChange(of: isGestureActive) { wasActive, nowActive in
+            // 兜底：若系统/布局中断导致 DragGesture 被取消而未触发 onEnded，
+            // @GestureState 仍会重置为 false，确保听写状态不会滞留。
+            if wasActive && !nowActive {
+                holdTask?.cancel()
+                holdTask = nil
+                if isPressing {
+                    let wasDictating = isDictating || hasTriggeredDictation
+                    isPressing = false
+                    hasTriggeredDictation = false
+                    if wasDictating {
+                        didStopDictationInCurrentPress = true
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        onStopDictation()
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            holdTask?.cancel()
+            holdTask = nil
+            if isPressing && (isDictating || hasTriggeredDictation) {
+                onStopDictation()
+            }
+            isPressing = false
+            hasTriggeredDictation = false
+            didStopDictationInCurrentPress = false
+        }
         .accessibilityLabel(isDictating ? String(localized: "正在流式听写，松开结束") : String(localized: "实时语音对话，按住流式听写"))
         .accessibilityHint("短按开始实时语音对话，按住说话可进行流式听写")
         .accessibilityAction(named: String(localized: "实时语音对话")) {

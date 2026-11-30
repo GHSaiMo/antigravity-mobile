@@ -118,13 +118,7 @@ public final class AudioDictationManager {
 
     public func stop() {
         guard isDictating || isReceiving || audioEngine != nil || webSocketTask != nil else { return }
-        isDictating = false
-        if let engine = audioEngine {
-            engine.inputNode.removeTap(onBus: 0)
-            engine.stop()
-        }
-        audioEngine = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        stopAudioCapture()
 
         if let ws = webSocketTask, isReceiving {
             ws.send(.string("{\"type\":\"end\"}")) { [weak self] _ in
@@ -138,7 +132,20 @@ public final class AudioDictationManager {
         }
     }
 
+    private func stopAudioCapture() {
+        isDictating = false
+        if let engine = audioEngine {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+        }
+        audioEngine = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
     private func cleanupWebSocket() {
+        if isDictating || audioEngine != nil {
+            stopAudioCapture()
+        }
         guard isReceiving || webSocketTask != nil else { return }
         isReceiving = false
         webSocketTask?.cancel()
