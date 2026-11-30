@@ -455,7 +455,7 @@ public struct TokenHistoryShareCardSheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                GlassEffectContainer(spacing: 12) {
+                GlassEffectContainerCompat(spacing: 12) {
                     HStack {
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -474,7 +474,7 @@ public struct TokenHistoryShareCardSheet: View {
                             .frame(height: 44)
                         }
                         .buttonStyle(.plain)
-                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .mgyGlassCapsule()
 
                         Spacer()
                     }

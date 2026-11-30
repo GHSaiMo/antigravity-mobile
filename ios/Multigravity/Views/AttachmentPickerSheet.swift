@@ -894,7 +894,7 @@ struct AttachmentPickerSheet: View {
                 .frame(minWidth: 144, minHeight: 48)
                 .background(Color.indigo.opacity(0.001), in: Capsule())
                 .contentShape(Capsule())
-                .glassEffect(.regular.tint(.indigo).interactive(), in: .capsule)
+                .mgyGlassCapsule(tint: .indigo)
                 .contentShape(Capsule())
                 // Extend the button's own hit target slightly beyond the glass capsule rim
                 // so off-center / edge taps never fall through to underlying photo cells.

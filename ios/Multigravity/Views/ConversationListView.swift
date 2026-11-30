@@ -649,8 +649,9 @@ public struct ConversationListView: View {
         .overlay(alignment: .bottom) {
             if !shareInbox.files.isEmpty && !shareInbox.showSheet && navigationPath.isEmpty && settings.isPaired {
                 // Sits above the bottom search capsule (centered), drawn with the native glass effect.
-                // When iPhone Duo places the search button in the vertical side bar, sit closer to the bottom edge.
-                SharePendingDeliveryPill(count: shareInbox.files.count) {
+                // When iPhone Duo places the search button in the vertical side bar, or on iOS 18 iPhone
+                // where system search sits at the top navigation bar, sit closer to the bottom edge.
+                SharePendingDeliveryPill(count: shareInbox.files.count, usesSplitLayout: usesSplitLayout) {
                     shareInbox.showSheet = true
                 }
             }
@@ -4208,10 +4209,19 @@ private struct DisableVerticalToolbarIfAvailable: ViewModifier {
 }
 
 /// Floating pill shown when files await delivery from the Share Extension.
-/// Adjusts bottom clearance when iPhone Duo moves search into the trailing vertical bar.
+/// Adjusts bottom clearance when iPhone Duo moves search into the trailing vertical bar,
+/// or on iOS 18 iPhone where `.searchable` renders under the top navigation bar.
 private struct SharePendingDeliveryPill: View {
     let count: Int
+    let usesSplitLayout: Bool
     let action: () -> Void
+
+    private var defaultBottomPadding: CGFloat {
+        if #available(iOS 26.0, *) {
+            return 76
+        }
+        return usesSplitLayout ? 76 : 16
+    }
 
     var body: some View {
         #if compiler(>=6.4.1)
@@ -4219,11 +4229,11 @@ private struct SharePendingDeliveryPill: View {
             SharePendingDeliveryPillV27(count: count, action: action)
         } else {
             pillButton
-                .padding(.bottom, 76)
+                .padding(.bottom, defaultBottomPadding)
         }
         #else
         pillButton
-            .padding(.bottom, 76)
+            .padding(.bottom, defaultBottomPadding)
         #endif
     }
 
@@ -4234,7 +4244,7 @@ private struct SharePendingDeliveryPill: View {
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 11)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .mgyGlassCapsule()
         }
         .buttonStyle(.plain)
     }
@@ -4380,7 +4390,7 @@ private struct ConversationSearch: ViewModifier {
                     }
                     .padding(.horizontal, 16)
                     .frame(height: 48)
-                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .mgyGlassCapsule()
                     .padding(.horizontal, 16)
                     .padding(.bottom, capsuleBottomPadding)
                 }

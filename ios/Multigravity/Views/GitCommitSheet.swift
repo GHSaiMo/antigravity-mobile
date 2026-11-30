@@ -226,7 +226,7 @@ public struct GitCommitSheet: View {
             VStack(spacing: 14) {
                 notice(err, icon: "exclamationmark.triangle.fill", tint: .orange)
                 Button("改为让 Agent 提交") { onDelegateToAgent() }
-                    .buttonStyle(.glass)
+                    .mgyGlassButtonStyle()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let status = state.status {
@@ -284,7 +284,7 @@ public struct GitCommitSheet: View {
                             Text(state.isWorking ? String(localized: "推送中...") : String(localized: "推送 \(status.ahead) 个未推送的提交"))
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.glass)
+                        .mgyGlassButtonStyle()
                         .disabled(state.isWorking)
                     }
                     if let err = state.actionError {
@@ -301,7 +301,7 @@ public struct GitCommitSheet: View {
                     Button { onDelegateToAgent() } label: {
                         Text("让 Agent 提交").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.glassProminent)
+                    .mgyGlassButtonStyle(prominent: true)
                     .controlSize(.large)
                     .disabled(state.isWorking)
                     .listRowBackground(Color.clear)
@@ -325,7 +325,7 @@ public struct GitCommitSheet: View {
                         } label: {
                             Text("提交").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.glass)
+                        .mgyGlassButtonStyle()
                         .disabled(!canCommit)
 
                         Button {
@@ -337,7 +337,7 @@ public struct GitCommitSheet: View {
                         } label: {
                             Text(state.isWorking ? String(localized: "处理中...") : String(localized: "提交并推送")).frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.glass)
+                        .mgyGlassButtonStyle()
                         .tint(.indigo)
                         .disabled(!canCommit)
                     }
@@ -536,11 +536,11 @@ public struct GitCommitSheet: View {
                 } label: {
                     Text(state.isWorking ? String(localized: "推送中...") : String(localized: "重试推送"))
                 }
-                .buttonStyle(.glass)
+                .mgyGlassButtonStyle()
                 .disabled(state.isWorking)
             }
             Button("完成") { dismiss() }
-                .buttonStyle(.glass)
+                .mgyGlassButtonStyle()
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

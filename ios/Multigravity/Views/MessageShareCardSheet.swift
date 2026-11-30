@@ -552,7 +552,7 @@ struct MessageShareCardSheet: View {
 
     /// 底部左右两枚原生毛玻璃胶囊：左 = 皮肤选择（含全部桌面端预设），右 = 是否包含上一条提问。
     private var bottomBar: some View {
-        GlassEffectContainer(spacing: 12) {
+        GlassEffectContainerCompat(spacing: 12) {
             HStack {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -572,7 +572,7 @@ struct MessageShareCardSheet: View {
                     .frame(height: 44)
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .mgyGlassCapsule()
 
                 Spacer(minLength: 8)
 
@@ -589,7 +589,7 @@ struct MessageShareCardSheet: View {
                             .frame(height: 44)
                     }
                     .buttonStyle(.plain)
-                    .glassEffect(includeQuestion ? .regular.tint(.accentColor.opacity(0.35)).interactive() : .regular.interactive(), in: .capsule)
+                    .mgyGlassCapsule(tint: includeQuestion ? .accentColor.opacity(0.35) : nil)
                 }
             }
             .padding(.horizontal, 16)

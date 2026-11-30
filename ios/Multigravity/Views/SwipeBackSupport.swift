@@ -109,7 +109,7 @@ final class SwipeBackHookView: UIView {
             edgePop.delegate = coordinator
         }
 
-        if let contentPop = nav.interactiveContentPopGestureRecognizer {
+        if #available(iOS 26.0, *), let contentPop = nav.interactiveContentPopGestureRecognizer {
             if let current = contentPop.delegate, current !== coordinator {
                 if !(current is SwipeBackEnabler.Coordinator) {
                     objc_setAssociatedObject(
@@ -159,8 +159,13 @@ struct SwipeBackEnabler: UIViewRepresentable {
             guard nav.topViewController === uiView.nearestViewController else { return }
             let edgeNeedsFix = nav.interactivePopGestureRecognizer?.delegate !== context.coordinator
                 || nav.interactivePopGestureRecognizer?.isEnabled != true
-            let contentNeedsFix = nav.interactiveContentPopGestureRecognizer?.delegate !== context.coordinator
-                || nav.interactiveContentPopGestureRecognizer?.isEnabled != true
+            let contentNeedsFix: Bool
+            if #available(iOS 26.0, *) {
+                contentNeedsFix = nav.interactiveContentPopGestureRecognizer?.delegate !== context.coordinator
+                    || nav.interactiveContentPopGestureRecognizer?.isEnabled != true
+            } else {
+                contentNeedsFix = false
+            }
             if edgeNeedsFix || contentNeedsFix {
                 uiView.configure()
             }
@@ -179,7 +184,7 @@ struct SwipeBackEnabler: UIViewRepresentable {
                 on: nav
             )
         }
-        if let contentPop = nav.interactiveContentPopGestureRecognizer, contentPop.delegate === coordinator {
+        if #available(iOS 26.0, *), let contentPop = nav.interactiveContentPopGestureRecognizer, contentPop.delegate === coordinator {
             contentPop.delegate = resolvedRestoreDelegate(
                 previous: coordinator.previousContentDelegate,
                 excluding: coordinator,
@@ -221,7 +226,10 @@ struct SwipeBackEnabler: UIViewRepresentable {
         private var contentTouchDownTime: CFTimeInterval = 0
 
         private func isContentPop(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            gestureRecognizer === navigationController?.interactiveContentPopGestureRecognizer
+            if #available(iOS 26.0, *) {
+                return gestureRecognizer === navigationController?.interactiveContentPopGestureRecognizer
+            }
+            return false
         }
 
         private func isSiblingPop(_ other: UIGestureRecognizer, of gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -229,7 +237,7 @@ struct SwipeBackEnabler: UIViewRepresentable {
             if other === nav.interactivePopGestureRecognizer && other !== gestureRecognizer {
                 return true
             }
-            if other === nav.interactiveContentPopGestureRecognizer && other !== gestureRecognizer {
+            if #available(iOS 26.0, *), other === nav.interactiveContentPopGestureRecognizer && other !== gestureRecognizer {
                 return true
             }
             return false
