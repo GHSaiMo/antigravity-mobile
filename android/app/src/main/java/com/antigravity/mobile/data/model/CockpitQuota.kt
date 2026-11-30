@@ -336,7 +336,9 @@ data class CockpitQuotaResponse(
     val source: String? = null,
     // null from older gateways (treated as installed)
     @SerialName("cockpit_installed") val cockpitInstalled: Boolean? = null,
-    @SerialName("cockpit_hint") val cockpitHint: String? = null
+    @SerialName("cockpit_hint") val cockpitHint: String? = null,
+    @SerialName("refresh_status") val refreshStatus: String? = null,
+    @SerialName("cooldown_remaining_sec") val cooldownRemainingSec: Int? = null
 ) {
     /** 网关未配置 Cockpit 时为 true,此时只有当前账号的实时额度。 */
     val needsCockpitInstall: Boolean get() = cockpitInstalled == false

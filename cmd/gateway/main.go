@@ -744,21 +744,16 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	// 5. Web frontend handler
 	webHandler := web.Handler()
 
-	// Start Cockpit quota auto-refresher (every 10 minutes, with auto-launch self-healing & per-device localized push alert)
-	var cockpitAlertFn func(port int, timedOut bool)
-	if notif != nil {
-		cockpitAlertFn = func(port int, timedOut bool) {
-			_ = notif.NotifyCockpitStatus(port, timedOut)
-		}
-	}
-
-	// Align Cockpit configuration to prevent switch failures (APP_PATH_NOT_FOUND)
+	// Align Cockpit configuration to prevent switch failures (APP_PATH_NOT_FOUND).
+	// Backup account quotas are intentionally NOT polled in the background by mgy:
+	// - Active account always reads directly from the local Antigravity Language Server.
+	// - Backup accounts refresh only on-demand via Cockpit Tools (lazy on quota-sheet open
+	//   with 10-minute cooldown, or explicit manual refresh), while Cockpit Tools' own
+	//   auto_refresh_minutes remains completely under user control (recommended: -1).
 	if !hubCfg.Headless {
 		if err := cockpit.EnsureCockpitAntigravityConfig(); err != nil {
 			slog.Info("[Cockpit] Note: EnsureCockpitAntigravityConfig", "err", err)
 		}
-
-		cockpit.StartQuotaAutoRefresherLocalized(watcherCtx, 10*time.Minute, cockpitAlertFn)
 	}
 
 	// Multi-bucket quota guardian: 5 buckets low-quota, official early bonus-reset, and rapid/idle anomaly alerts.
@@ -2497,22 +2492,31 @@ func buildRouterWithOptions(
 	})
 	rootMux.HandleFunc("POST /api/v1/cockpit/refresh", func(w http.ResponseWriter, r *http.Request) {
 		setJSONDeadline(w)
-		slog.Info("[Cockpit] Triggering quota refresh...")
-		if cockpit.IsCockpitInstalled() {
-			liveEmail, _, _ := p.GetActiveUserStatus()
-			if _, err := cockpit.RefreshQuotas(liveEmail); err != nil {
-				slog.Warn("[Cockpit] RefreshQuotas failed", "err", err)
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to refresh quotas"})
-				return
-			}
+		mode := cockpit.ParseRefreshMode(r.URL.Query().Get("mode"))
+		live, liveEmail, upstreamProbed := liveQuota()
+		if liveEmail == "" && !upstreamProbed {
+			liveEmail, _, _ = p.GetActiveUserStatus()
 		}
-		live, liveEmail, _ := liveQuota()
+
+		var outcome cockpit.RefreshOutcome
+		if cockpit.IsCockpitInstalled() {
+			slog.Info("[Cockpit] Triggering backup quota refresh...", "mode", mode)
+			_, outcome = cockpit.RefreshBackupQuotas(mode, liveEmail)
+			if outcome.Err != nil {
+				slog.Warn("[Cockpit] Backup quota refresh warning", "mode", mode, "status", outcome.Status, "err", outcome.Err)
+			}
+		} else {
+			outcome.Status = cockpit.RefreshStatusNoBackups
+		}
+
 		quotas, err := cockpit.BuildQuotaResponse(live, liveEmail)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load quotas"})
 			return
 		}
-		slog.Info("[Cockpit] Quota refresh completed successfully")
+		quotas.RefreshStatus = outcome.Status
+		quotas.CooldownRemainingSec = outcome.CooldownRemainingSec
+		slog.Info("[Cockpit] Quota refresh handled", "mode", mode, "status", outcome.Status, "cooldown_remaining_sec", outcome.CooldownRemainingSec)
 		writeJSON(w, http.StatusOK, quotas)
 	})
 	rootMux.HandleFunc("POST /api/v1/cockpit/switch", func(w http.ResponseWriter, r *http.Request) {

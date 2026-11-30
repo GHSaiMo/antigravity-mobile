@@ -24,6 +24,8 @@ func RunCockpitCmd(args []string) {
 		runCockpitStatusCmd()
 	case "token", "set-token":
 		runCockpitTokenCmd(args[1:])
+	case "auto-refresh", "autorefresh":
+		runCockpitAutoRefreshCmd(args[1:])
 	case "enable":
 		runCockpitEnableCmd()
 	case "restart":
@@ -48,14 +50,15 @@ func runCockpitHelpCmd() {
   mgy cockpit [子命令] [参数]
 
 常用命令:
-  mgy cockpit                  进入交互式向导，一键配置 HTTP 报表服务与访问 Token 并重启生效
-  mgy cockpit status           检查 Cockpit Tools 运行状态、端口监听与 Token 配置健康度
-  mgy cockpit token <新Token>  快速设置访问 Token 并自动开启 HTTP 报表服务
-  mgy cockpit token -g         自动生成 32 位高强度安全 Token 并配置生效
-  mgy cockpit enable           一键开启 HTTP 报表服务 (report_enabled: true)
-  mgy cockpit restart          重启 Cockpit Tools 桌面进程以加载最新配置
-  mgy cockpit test             测试 HTTP 报表接口连通性并拉取最新配额数据
-  mgy cockpit help             显示此帮助信息
+  mgy cockpit                      进入交互式向导（默认引导关闭 Cockpit 后台自动刷新 = -1，并配置联动）
+  mgy cockpit status               检查 Cockpit Tools 运行状态、自动刷新策略、WS 与报表端口健康度
+  mgy cockpit auto-refresh <值>    设置 Cockpit 的 auto_refresh_minutes（如 off / -1 关闭，或 30 表示 30 分钟）
+  mgy cockpit token <新Token>      快速设置访问 Token 并自动开启 HTTP 报表服务（旧版 Cockpit 兼容）
+  mgy cockpit token -g             自动生成 32 位高强度安全 Token 并配置生效
+  mgy cockpit enable               一键开启 HTTP 报表服务 (report_enabled: true)
+  mgy cockpit restart              重启 Cockpit Tools 桌面进程以加载最新配置
+  mgy cockpit test                 测试本地 Cockpit 联动连通性
+  mgy cockpit help                 显示此帮助信息
 `)
 }
 
@@ -111,10 +114,23 @@ func runCockpitStatusCmd() {
 		wsPort = serverInfo.WsPort
 	}
 	wsListening := IsCockpitListening(wsPort, 400*time.Millisecond)
-	if wsListening {
+	wsAutoReady := wsListening && serverInfo != nil && serverInfo.AutomationVersion >= 1
+	if wsAutoReady {
+		fmt.Fprintf(w, "WebSocket 服务\t端口: %d (v%d)\t✅ ws://127.0.0.1:%d 正常连接（支持按需刷新备用号）\n", wsPort, serverInfo.AutomationVersion, wsPort)
+	} else if wsListening {
 		fmt.Fprintf(w, "WebSocket 服务\t端口: %d\t✅ ws://127.0.0.1:%d 正常连接\n", wsPort, wsPort)
 	} else {
 		fmt.Fprintf(w, "WebSocket 服务\t端口: %d\t❌ 端口未响应\n", wsPort)
+	}
+
+	// Auto-refresh policy row
+	autoRefreshVal, hasAutoRefresh := GetCockpitAutoRefreshMinutes()
+	if hasAutoRefresh && autoRefreshVal <= 0 {
+		fmt.Fprintf(w, "Antigravity 自动刷新\t已关闭 (%d)\t✅ 推荐：主号走本地 LS，备用号由 mgy 按需懒加载/手动刷新\n", autoRefreshVal)
+	} else if hasAutoRefresh {
+		fmt.Fprintf(w, "Antigravity 自动刷新\t每 %d 分钟\t⚠️ 后台定时轮询开启中（建议执行 `mgy cockpit` 设为 -1 关闭）\n", autoRefreshVal)
+	} else {
+		fmt.Fprintf(w, "Antigravity 自动刷新\t未显式配置\t💡 建议执行 `mgy cockpit` 设为 -1 关闭后台轮询\n")
 	}
 
 	// HTTP Report service row
@@ -126,6 +142,8 @@ func runCockpitStatusCmd() {
 		} else {
 			reportStatusStr = fmt.Sprintf("⚠️ 端口 %d 未监听 (需重启 Cockpit Tools 生效)", reportPort)
 		}
+	} else if wsAutoReady {
+		reportStatusStr = "ℹ️ 已关闭（当前已通过 WebSocket 自动化协议按需刷新，无需强制开启）"
 	} else {
 		reportStatusStr = fmt.Sprintf("❌ 未开启 (report_enabled: false，端口 %d 未监听)", reportPort)
 	}
@@ -154,10 +172,16 @@ func runCockpitStatusCmd() {
 	fmt.Println("================================================================================")
 
 	// Summary and actionable advice
-	if !reportEnabled || reportToken == "" || reportToken == "change-this-token" || !reportListening {
+	if hasAutoRefresh && autoRefreshVal > 0 {
+		fmt.Printf("💡 降风控建议: Cockpit Tools 当前每 %d 分钟自动轮询 Antigravity 上游（含每分钟刷新当前号）。\n", autoRefreshVal)
+		fmt.Println("   • 运行 `mgy cockpit auto-refresh off` 或 `mgy cockpit` 可一键设为 -1 关闭自动更新。")
+	}
+	if wsAutoReady {
+		fmt.Println("🎉 WebSocket 自动化联动已就绪！主号直读本地 LS，备用号将在打开配额页(10分钟冷却)或手动点刷新时按需更新。")
+	} else if !reportEnabled || reportToken == "" || reportToken == "change-this-token" || !reportListening {
 		fmt.Println("💡 诊断建议:")
 		if !reportEnabled {
-			fmt.Println("   • HTTP 报表服务当前处于关闭状态，手机端无法直接触发账号配额刷新。")
+			fmt.Println("   • HTTP 报表服务当前处于关闭状态（旧版 Cockpit Tools 需开启后方可按需刷新备用号）。")
 			fmt.Println("     -> 运行 `mgy cockpit enable` 可快速开启。")
 		}
 		if reportToken == "" || reportToken == "change-this-token" {
@@ -354,14 +378,78 @@ func runCockpitTestCmd() {
 	fmt.Println("📱 移动端与网关现可顺畅拉取最新配额数据。")
 }
 
+func parseAutoRefreshWizardInput(input string, current int, hasCurrent bool) (int, bool, error) {
+	trimmed := strings.TrimSpace(strings.ToLower(input))
+	switch trimmed {
+	case "", "y", "yes", "off", "disable", "disabled", "-1":
+		return -1, true, nil
+	case "n", "no", "keep":
+		if hasCurrent {
+			return current, false, nil
+		}
+		return 0, false, nil
+	default:
+		v, err := strconv.Atoi(trimmed)
+		if err != nil {
+			return 0, false, fmt.Errorf("无效输入 %q（请输入 Y/-1 关闭、N 保留原值，或正整数分钟数）", input)
+		}
+		if v <= 0 {
+			return -1, true, nil
+		}
+		return v, true, nil
+	}
+}
+
+func runCockpitAutoRefreshCmd(args []string) {
+	fs := flag.NewFlagSet("auto-refresh", flag.ExitOnError)
+	restartFlag := fs.Bool("restart", true, "修改后是否自动重启 Cockpit Tools 应用以生效")
+	_ = fs.Parse(args)
+
+	raw := "-1"
+	if len(fs.Args()) > 0 {
+		raw = fs.Args()[0]
+	}
+
+	cur, hasCur := GetCockpitAutoRefreshMinutes()
+	target, changed, err := parseAutoRefreshWizardInput(raw, cur, hasCur)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+		os.Exit(1)
+	}
+	if !changed {
+		fmt.Printf("ℹ️  已保留当前配置 (auto_refresh_minutes: %d)。\n", cur)
+		return
+	}
+	if err := SaveCockpitAutoRefreshMinutes(target); err != nil {
+		fmt.Fprintf(os.Stderr, "❌ 保存自动刷新配置失败: %v\n", err)
+		os.Exit(1)
+	}
+	if target <= 0 {
+		fmt.Println("✅ 已关闭 Cockpit Tools 后台自动刷新 (auto_refresh_minutes: -1)。")
+		fmt.Println("   • 主号配额由 mgy 直读本地 Antigravity LS（零上游请求）；")
+		fmt.Println("   • 备用号仅在打开配额界面懒加载（10 分钟冷却）或手动点击刷新时按需更新。")
+	} else {
+		fmt.Printf("✅ 已设置 Cockpit Tools 自动刷新间隔为每 %d 分钟 (auto_refresh_minutes: %d)。\n", target, target)
+	}
+
+	if *restartFlag && isCockpitProcessRunning() {
+		fmt.Println("🔄 正在重启 Cockpit Tools 以立即生效...")
+		if err := RestartCockpitApp(); err != nil {
+			fmt.Fprintf(os.Stderr, "⚠️  自动重启失败: %v。请手动重启 Cockpit Tools 应用。\n", err)
+		} else {
+			fmt.Println("✅ Cockpit Tools 已重启，新配置已生效。")
+		}
+	}
+}
+
 func runCockpitInteractiveWizard() {
 	reader := bufio.NewReader(os.Stdin)
 
 	fmt.Println("================================================================================")
 	fmt.Println("🛸 Multigravity - Cockpit Tools 交互式配置向导")
 	fmt.Println("================================================================================")
-	fmt.Println("本向导将指引您一键完成 Cockpit Tools 网页报表服务与安全 Token 的配置，")
-	fmt.Println("使手机移动端可以实时查看与无缝刷新各账号的配额用量。")
+	fmt.Println("设计原则：主号额度由 mgy 直读本地 Antigravity LS，零额外上游请求；")
+	fmt.Println("备用号由 mgy 在打开配额页懒加载（10 分钟冷却）或手动点击刷新时按需调用 Cockpit Tools。")
 	fmt.Println("================================================================================")
 
 	// Step 0: inspect current environment
@@ -369,6 +457,7 @@ func runCockpitInteractiveWizard() {
 	currentPort := 18081
 	currentEnabled := false
 	currentToken := "change-this-token"
+	currentAutoRefresh, hasAutoRefresh := GetCockpitAutoRefreshMinutes()
 	if cfg != nil {
 		if cfg.ReportPort > 0 {
 			currentPort = cfg.ReportPort
@@ -381,6 +470,7 @@ func runCockpitInteractiveWizard() {
 
 	isProcessRunning := isCockpitProcessRunning()
 	portListening := IsCockpitListening(currentPort, 300*time.Millisecond)
+	serverInfo, _ := ReadRawCockpitServerInfo()
 
 	fmt.Println("📋 当前检测状态:")
 	procStatus := "❌ 未运行"
@@ -389,11 +479,27 @@ func runCockpitInteractiveWizard() {
 	}
 	fmt.Printf("   • Cockpit Tools 桌面进程: %s\n", procStatus)
 
+	if serverInfo != nil && serverInfo.WsPort > 0 && IsCockpitListening(serverInfo.WsPort, 300*time.Millisecond) {
+		if serverInfo.AutomationVersion >= 1 {
+			fmt.Printf("   • WebSocket 自动化协议:   ✅ 端口 %d (v%d，支持按需单独刷新备用号)\n", serverInfo.WsPort, serverInfo.AutomationVersion)
+		} else {
+			fmt.Printf("   • WebSocket 服务:         ✅ 端口 %d\n", serverInfo.WsPort)
+		}
+	}
+
+	if hasAutoRefresh && currentAutoRefresh <= 0 {
+		fmt.Printf("   • Antigravity 自动刷新:   ✅ 已关闭 (%d)\n", currentAutoRefresh)
+	} else if hasAutoRefresh {
+		fmt.Printf("   • Antigravity 自动刷新:   ⚠️  每 %d 分钟自动轮询（推荐改为 -1 关闭）\n", currentAutoRefresh)
+	} else {
+		fmt.Println("   • Antigravity 自动刷新:   ⚠️  未显式关闭（推荐设为 -1）")
+	}
+
 	enabledStatus := "⚠️  未开启 (report_enabled: false)"
 	if currentEnabled {
 		enabledStatus = "✅ 已开启"
 	}
-	fmt.Printf("   • HTTP 报表服务配置状态: %s\n", enabledStatus)
+	fmt.Printf("   • HTTP 报表服务配置状态:  %s\n", enabledStatus)
 
 	listenStatus := "❌ 未在监听"
 	if portListening {
@@ -408,8 +514,24 @@ func runCockpitInteractiveWizard() {
 	fmt.Printf("   • 当前访问 Token:         %s\n", tokenStatus)
 	fmt.Println("--------------------------------------------------------------------------------")
 
-	// Step 1: Enable HTTP Report Service
-	fmt.Printf("\n[1/3] 是否开启 HTTP 报表服务？(输入 Y 开启 / N 保持关闭) [Y]: ")
+	// Step 1: Guide user to disable Cockpit Tools background auto-refresh (-1) by default
+	fmt.Println("\n[1/4] 配置 Cockpit Tools 的 Antigravity 后台自动刷新 (auto_refresh_minutes):")
+	fmt.Println("   💡 推荐关闭 (-1)：避免 Cockpit Tools 后台高频轮询 Google 上游；")
+	fmt.Println("      关闭后主号由 mgy 直读本地 LS，备用号在打开配额界面(10分钟冷却)或手动点刷新时按需更新。")
+	fmt.Println("   • 直接回车 / 输入 Y 或 -1: 关闭自动刷新 (auto_refresh_minutes = -1) [推荐]")
+	fmt.Println("   • 输入 N: 保留当前设置不变")
+	fmt.Println("   • 输入正整数(如 30): 自定义 Cockpit Tools 自动刷新分钟数")
+	fmt.Print("   请选择或输入 [Y]: ")
+	autoRefreshInput, _ := reader.ReadString('\n')
+	targetAutoRefresh, shouldUpdateAutoRefresh, arErr := parseAutoRefreshWizardInput(autoRefreshInput, currentAutoRefresh, hasAutoRefresh)
+	if arErr != nil {
+		fmt.Printf("   ⚠️  %v，默认设为 -1（关闭自动刷新）\n", arErr)
+		targetAutoRefresh = -1
+		shouldUpdateAutoRefresh = true
+	}
+
+	// Step 2: Enable HTTP Report Service (legacy compatibility)
+	fmt.Printf("\n[2/4] 是否开启 HTTP 报表服务（兼容旧版 Cockpit Tools）？(Y 开启 / N 关闭) [Y]: ")
 	enableInput, _ := reader.ReadString('\n')
 	enableInput = strings.TrimSpace(strings.ToLower(enableInput))
 	targetEnabled := true
@@ -417,8 +539,8 @@ func runCockpitInteractiveWizard() {
 		targetEnabled = false
 	}
 
-	// Step 2: Configure Port
-	fmt.Printf("[2/3] 请确认 HTTP 报表端口 [回车保持: %d]: ", currentPort)
+	// Step 3: Configure Port
+	fmt.Printf("[3/4] 请确认 HTTP 报表端口 [回车保持: %d]: ", currentPort)
 	portInput, _ := reader.ReadString('\n')
 	portInput = strings.TrimSpace(portInput)
 	targetPort := currentPort
@@ -430,8 +552,8 @@ func runCockpitInteractiveWizard() {
 		}
 	}
 
-	// Step 3: Configure Token
-	fmt.Printf("\n[3/3] 配置访问 Token:\n")
+	// Step 4: Configure Token
+	fmt.Printf("\n[4/4] 配置访问 Token:\n")
 	if currentToken == "change-this-token" {
 		fmt.Println("   💡 提示: 检测到当前 Token 为默认占位符 'change-this-token'。")
 	}
@@ -463,14 +585,25 @@ func runCockpitInteractiveWizard() {
 	// Save configuration
 	fmt.Println("\n💾 正在写入配置...")
 	if err := SaveCockpitReportSettings(targetEnabled, targetPort, targetToken); err != nil {
-		fmt.Fprintf(os.Stderr, "❌ 保存配置失败: %v\n", err)
+		fmt.Fprintf(os.Stderr, "❌ 保存报表配置失败: %v\n", err)
 		return
+	}
+	if shouldUpdateAutoRefresh {
+		if err := SaveCockpitAutoRefreshMinutes(targetAutoRefresh); err != nil {
+			fmt.Fprintf(os.Stderr, "❌ 保存自动刷新配置失败: %v\n", err)
+			return
+		}
+		if targetAutoRefresh <= 0 {
+			fmt.Println("✅ 已关闭 Cockpit Tools 后台自动刷新 (auto_refresh_minutes: -1)。")
+		} else {
+			fmt.Printf("✅ 已设置 Cockpit Tools 自动刷新间隔为每 %d 分钟。\n", targetAutoRefresh)
+		}
 	}
 	fmt.Println("✅ 配置已成功保存至 ~/.antigravity_cockpit/config.json！")
 	fmt.Println("--------------------------------------------------------------------------------")
 
-	// Step 4: Restart application
-	fmt.Println("⚠️  【关键提示】: Cockpit Tools 的 HTTP 报表服务与端口修改后，需重启应用方可生效。")
+	// Restart application
+	fmt.Println("⚠️  【关键提示】: Cockpit Tools 的自动刷新与报表配置修改后，需重启应用方可立即生效。")
 	fmt.Print("是否立即重启 Cockpit Tools 应用以载入新配置？[Y/n]: ")
 	restartInput, _ := reader.ReadString('\n')
 	restartInput = strings.TrimSpace(strings.ToLower(restartInput))
@@ -481,12 +614,19 @@ func runCockpitInteractiveWizard() {
 			fmt.Printf("⚠️  自动重启触发受阻: %v\n", err)
 			fmt.Println("   请在屏幕右上角托盘菜单或 Dock 中完全退出 Cockpit Tools 并重新打开。")
 		} else {
+			checkPort := targetPort
+			if !targetEnabled {
+				checkPort = 19528
+				if serverInfo != nil && serverInfo.WsPort > 0 {
+					checkPort = serverInfo.WsPort
+				}
+			}
 			fmt.Print("⏳ 正在等待应用初始化与网络服务上线")
 			online := false
 			for i := 0; i < 8; i++ {
 				time.Sleep(600 * time.Millisecond)
 				fmt.Print(".")
-				if IsCockpitListening(targetPort, 300*time.Millisecond) {
+				if IsCockpitListening(checkPort, 300*time.Millisecond) {
 					online = true
 					break
 				}
@@ -494,13 +634,14 @@ func runCockpitInteractiveWizard() {
 			fmt.Println()
 
 			if online {
-				fmt.Printf("✅ 端口 127.0.0.1:%d 已成功启动并接受连接！\n", targetPort)
-				// Test report query
-				fmt.Println("🧪 正在测试 HTTP 报表连通性与数据校验...")
-				if err := QueryReport(targetPort, targetToken); err == nil {
-					fmt.Println("🎉 HTTP 报表接口验证成功 (HTTP 200 OK)！用量数据拉取畅通无阻！")
-				} else {
-					fmt.Printf("ℹ️  接口连接成功，查询反馈: %v\n", err)
+				fmt.Printf("✅ 端口 127.0.0.1:%d 已成功启动并接受连接！\n", checkPort)
+				if targetEnabled {
+					fmt.Println("🧪 正在测试 HTTP 报表连通性与数据校验...")
+					if err := QueryReport(targetPort, targetToken); err == nil {
+						fmt.Println("🎉 HTTP 报表接口验证成功 (HTTP 200 OK)！联动配置已完成！")
+					} else {
+						fmt.Printf("ℹ️  接口连接成功，查询反馈: %v\n", err)
+					}
 				}
 			} else {
 				fmt.Println("ℹ️  应用已重新拉起。若端口未立刻响应，请在 Cockpit Tools 窗口中点击确认应用设置。")

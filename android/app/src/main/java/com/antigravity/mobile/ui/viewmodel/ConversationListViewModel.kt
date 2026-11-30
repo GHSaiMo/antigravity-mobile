@@ -866,20 +866,51 @@ class ConversationListViewModel(
         }
     }
 
-    fun refreshQuotas() {
-        _isRefreshingQuota.value = true
+    @Volatile
+    private var isLazyRefreshingQuota = false
+
+    fun refreshQuotas(lazy: Boolean = false) {
+        if (!prefs.isPaired()) return
+        if (lazy) {
+            if (isLazyRefreshingQuota) return
+            isLazyRefreshingQuota = true
+        } else {
+            _isRefreshingQuota.value = true
+        }
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        val initialUpdatedAt = _quotaData.value?.updatedAt ?: 0L
         viewModelScope.launch {
-            val attemptedBase = apiClient.currentBaseUrl
-            val firstResult = apiClient.refreshCockpitQuotas()
-            val result = if (firstResult.isFailure && probeAndDetectRouteChange(attemptedBase)) {
-                apiClient.refreshCockpitQuotas()
-            } else {
-                firstResult
+            try {
+                val attemptedBase = apiClient.currentBaseUrl
+                val firstResult = apiClient.refreshCockpitQuotas(lazy = lazy)
+                val result = if (firstResult.isFailure && probeAndDetectRouteChange(attemptedBase)) {
+                    apiClient.refreshCockpitQuotas(lazy = lazy)
+                } else {
+                    firstResult
+                }
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+                val resp = result.getOrNull() ?: return@launch
+                _quotaData.value = resp
+
+                // Only poll briefly when gateway explicitly indicates background backup refresh is still running.
+                if (resp.refreshStatus == "in_flight") {
+                    val baseline = maxOf(initialUpdatedAt, resp.updatedAt)
+                    val deadline = System.currentTimeMillis() + if (lazy) 30_000L else 45_000L
+                    while (System.currentTimeMillis() < deadline) {
+                        kotlinx.coroutines.delay(2_000L)
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+                        val polled = apiClient.fetchCockpitQuotas().getOrNull() ?: continue
+                        _quotaData.value = polled
+                        if (polled.updatedAt > baseline) break
+                    }
+                }
+            } finally {
+                if (lazy) {
+                    isLazyRefreshingQuota = false
+                } else {
+                    _isRefreshingQuota.value = false
+                }
             }
-            result.onSuccess {
-                _quotaData.value = it
-            }
-            _isRefreshingQuota.value = false
         }
     }
 
@@ -917,7 +948,7 @@ class ConversationListViewModel(
     fun switchCockpitAccount(accountId: String) {
         viewModelScope.launch {
             apiClient.switchCockpitAccount(accountId).onSuccess {
-                refreshQuotas()
+                loadQuotas()
                 loadConversations()
                 loadModelCatalog(force = true)
             }

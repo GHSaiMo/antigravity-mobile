@@ -95,6 +95,9 @@ func StartQuotaAutoRefresherLocalized(ctx context.Context, defaultInterval time.
 			schedulerMutex.Unlock()
 
 			targetInterval := GetAutoRefreshInterval(defaultInterval)
+			if targetInterval <= 0 {
+				return
+			}
 			quotas, err := GetQuotas()
 
 			var lastUpdated time.Time
@@ -110,28 +113,12 @@ func StartQuotaAutoRefresherLocalized(ctx context.Context, defaultInterval time.
 
 			cfg, err := getCockpitConfig()
 			if err != nil {
-				// Config not available (headless/NAS): run native quota fetch directly
-				if fErr := FetchAllRemoteQuotas(); fErr == nil {
-					InvalidateQuotaCache()
-					schedulerMutex.Lock()
-					backoffUntil = time.Time{}
-					schedulerMutex.Unlock()
-					return
-				}
 				schedulerMutex.Lock()
 				backoffUntil = time.Now().Add(targetInterval)
 				schedulerMutex.Unlock()
 				return
 			}
 			if cfg.ReportToken == "" || cfg.ReportToken == "change-this-token" || !cfg.ReportEnabled {
-				// Report disabled in config; fall back to direct native quota fetch
-				if fErr := FetchAllRemoteQuotas(); fErr == nil {
-					InvalidateQuotaCache()
-					schedulerMutex.Lock()
-					backoffUntil = time.Time{}
-					schedulerMutex.Unlock()
-					return
-				}
 				schedulerMutex.Lock()
 				backoffUntil = time.Now().Add(targetInterval)
 				schedulerMutex.Unlock()
@@ -146,32 +133,12 @@ func StartQuotaAutoRefresherLocalized(ctx context.Context, defaultInterval time.
 			// First check reachability and execute report query
 			var queryErr error
 			if activePort <= 0 || !IsCockpitListening(activePort, 2*time.Second) {
-				// Cockpit Tools desktop process not listening (e.g. headless Linux or desktop app not running)
-				// Try direct native quota fetch
-				if fErr := FetchAllRemoteQuotas(); fErr == nil {
-					InvalidateQuotaCache()
-					schedulerMutex.Lock()
-					backoffUntil = time.Time{}
-					schedulerMutex.Unlock()
-					return
-				}
 				queryErr = fmt.Errorf("port %d not listening (connection refused)", activePort)
 			} else {
 				queryErr = QueryReport(activePort, cfg.ReportToken)
 			}
 
 			if queryErr == nil {
-				schedulerMutex.Lock()
-				backoffUntil = time.Time{}
-				schedulerMutex.Unlock()
-				return
-			}
-
-			// Direct native quota fetch fallback before entering GUI self-healing relaunch
-			// (uses in-process Transport proxy fallback without mutating host-wide OS networksetup)
-			if fErr := FetchAllRemoteQuotas(); fErr == nil {
-				InvalidateQuotaCache()
-				slog.Info("[Cockpit] Direct native quota fetch succeeded after Cockpit Tools query failure", "queryErr", queryErr)
 				schedulerMutex.Lock()
 				backoffUntil = time.Time{}
 				schedulerMutex.Unlock()
@@ -237,17 +204,7 @@ func StartQuotaAutoRefresherLocalized(ctx context.Context, defaultInterval time.
 				slog.Warn(fmt.Sprintf("[Cockpit] Round %d re-probe failed", round), "err", queryErr)
 			}
 
-			// Both rounds failed: attempt direct native quota fetch one last time before alerting
-			if fErr := FetchAllRemoteQuotas(); fErr == nil {
-				InvalidateQuotaCache()
-				slog.Info("[Cockpit] Direct native quota fetch succeeded as last resort; skipping error alert")
-				schedulerMutex.Lock()
-				backoffUntil = time.Time{}
-				schedulerMutex.Unlock()
-				return
-			}
-
-			// Both rounds failed and direct quota fetch also failed: notify via push alert and enter backoff cooldown
+			// Both rounds failed: notify via push alert and enter backoff cooldown
 			slog.Error("[Cockpit] ❌ Cockpit Tools failed to recover after 2 launch rounds", "err", queryErr)
 			if alertCallback != nil {
 				timedOut := IsCockpitListening(activePort, 2*time.Second)

@@ -85,6 +85,7 @@ fun AccountQuotaSheet(
     tokenHistory: TokenHistoryResponse? = null,
     isLoadingTokenHistory: Boolean = false,
     onLoadTokenHistory: (Boolean) -> Unit = {},
+    onLazyRefresh: () -> Unit = {},
     onRefresh: () -> Unit,
     onSwitchAccount: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -103,9 +104,14 @@ fun AccountQuotaSheet(
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val currentSelectedTab by rememberUpdatedState(selectedTab)
     val currentOnLoadTokenHistory by rememberUpdatedState(onLoadTokenHistory)
+    val currentOnLazyRefresh by rememberUpdatedState(onLazyRefresh)
     val prefs = remember(context) { com.antigravity.mobile.data.service.PreferencesManager(context) }
 
     LaunchedEffect(selectedTab) {
+        if (selectedTab == 0) {
+            currentOnLazyRefresh()
+            return@LaunchedEffect
+        }
         if (selectedTab != 1) return@LaunchedEffect
         currentOnLoadTokenHistory(false)
         while (true) {

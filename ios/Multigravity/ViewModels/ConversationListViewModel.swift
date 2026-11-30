@@ -1106,23 +1106,43 @@ public final class ConversationListViewModel {
         await ModelCatalogStore.shared.refresh(settings: settings, baseURL: url, force: true)
     }
     
+    private var isLazyRefreshingQuotas: Bool = false
+
     @MainActor
-    public func refreshCockpitQuotas() async throws {
+    public func lazyRefreshCockpitQuotas() async {
+        guard !isLazyRefreshingQuotas else { return }
+        isLazyRefreshingQuotas = true
+        defer { isLazyRefreshingQuotas = false }
+        try? await refreshCockpitQuotas(lazy: true)
+    }
+
+    @MainActor
+    public func refreshCockpitQuotas(lazy: Bool = false) async throws {
         guard let url = settings.serverURL else { return }
         let initialUpdatedAt = self.quotaResponse?.updatedAt ?? 0
         
-        // 1. Trigger refresh on gateway (gateway will wait up to 10s for updates)
-        let directRes = try? await apiClient.refreshCockpitQuotas(baseURL: url)
-        if let direct = directRes, direct.updatedAt > initialUpdatedAt {
+        // 1. Trigger backup refresh on gateway (lazy respects 10-min cooldown; manual runs immediately)
+        let directRes = try? await apiClient.refreshCockpitQuotas(baseURL: url, lazy: lazy)
+        if let direct = directRes {
             self.quotaResponse = direct
             self.lastQuotaFetchTime = Date()
             publishQuotaToWidget()
+            // New gateways explicitly return refresh_status; stop immediately unless still in flight.
+            if let status = direct.refreshStatus {
+                if status != "in_flight" {
+                    return
+                }
+            } else if direct.updatedAt > initialUpdatedAt {
+                return
+            }
+        } else if lazy {
             return
         }
         
-        // 2. Poll for updated data if background batch refresh across accounts takes longer (e.g. 5 accounts take ~70-90s)
+        // 2. Poll for updated data if background serial refresh across backup accounts takes > 10s
         let startTime = Date()
-        while Date().timeIntervalSince(startTime) < 90 {
+        let maxPollSec: TimeInterval = lazy ? 35 : 90
+        while Date().timeIntervalSince(startTime) < maxPollSec {
             try await Task.sleep(nanoseconds: 1_500_000_000)
             if let res = try? await apiClient.fetchCockpitQuotas(baseURL: url) {
                 if res.updatedAt > initialUpdatedAt {

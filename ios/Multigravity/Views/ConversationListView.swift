@@ -357,7 +357,10 @@ public struct ConversationListView: View {
                     try await viewModel.switchCockpitAccount(id: id)
                 },
                 onRefresh: {
-                    try await viewModel.refreshCockpitQuotas()
+                    try await viewModel.refreshCockpitQuotas(lazy: false)
+                },
+                onLazyRefresh: {
+                    await viewModel.lazyRefreshCockpitQuotas()
                 },
                 onAppearFetch: {
                     await viewModel.fetchQuotas(force: true)

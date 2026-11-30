@@ -34,6 +34,7 @@ public struct AccountQuotaSheet: View {
     public let onLoadTokenHistory: ((Bool) async -> Void)?
     public let onSwitch: ((String) async throws -> Void)?
     public let onRefresh: (() async throws -> Void)?
+    public let onLazyRefresh: (() async -> Void)?
     public let onAppearFetch: (() async -> Void)?
     
     /// 是否显示账号切换按钮。网关会先退出电脑上的 Antigravity 再注入新账号。
@@ -48,6 +49,7 @@ public struct AccountQuotaSheet: View {
         onLoadTokenHistory: ((Bool) async -> Void)? = nil,
         onSwitch: ((String) async throws -> Void)? = nil,
         onRefresh: (() async throws -> Void)? = nil,
+        onLazyRefresh: (() async -> Void)? = nil,
         onAppearFetch: (() async -> Void)? = nil,
         enableSwitchButton: Bool = true,
         linkMonitor: ConversationEventsClient? = nil,
@@ -60,6 +62,7 @@ public struct AccountQuotaSheet: View {
         self.onLoadTokenHistory = onLoadTokenHistory
         self.onSwitch = onSwitch
         self.onRefresh = onRefresh
+        self.onLazyRefresh = onLazyRefresh
         self.onAppearFetch = onAppearFetch
         self.enableSwitchButton = enableSwitchButton
         self._selectedTab = State(initialValue: initialTab)
@@ -401,6 +404,10 @@ public struct AccountQuotaSheet: View {
                 }
             }
             .task(id: selectedTab) {
+                if selectedTab == 0 {
+                    await onLazyRefresh?()
+                    return
+                }
                 guard selectedTab == 1 else { return }
                 await onLoadTokenHistory?(false)
                 while !Task.isCancelled {

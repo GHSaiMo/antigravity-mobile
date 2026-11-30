@@ -402,7 +402,7 @@ fun ConversationListScreen(
             longPressedItem = null
             editingAliasProject = null
             showQuotaSheet = true
-            viewModel.refreshQuotas()
+            viewModel.loadQuotas()
         }
     }
 
@@ -727,6 +727,7 @@ fun ConversationListScreen(
                             onQuotaTap = {
                                 swipedConversationId = null
                                 showQuotaSheet = true
+                                viewModel.loadQuotas()
                             },
                             onBackgroundTasksTap = {
                                 swipedConversationId = null
@@ -1375,7 +1376,8 @@ fun ConversationListScreen(
             tokenHistory = tokenHistory,
             isLoadingTokenHistory = isLoadingTokenHistory,
             onLoadTokenHistory = { force -> viewModel.loadTokenHistory(force) },
-            onRefresh = { viewModel.refreshQuotas() },
+            onLazyRefresh = { viewModel.refreshQuotas(lazy = true) },
+            onRefresh = { viewModel.refreshQuotas(lazy = false) },
             onSwitchAccount = { viewModel.switchCockpitAccount(it) },
             onDismiss = { showQuotaSheet = false }
         )

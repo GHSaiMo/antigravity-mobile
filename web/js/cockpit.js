@@ -79,6 +79,52 @@ function observeCockpitAccountChange(data) {
   }
 }
 
+let isLazyQuotaRefreshing = false;
+
+async function triggerLazyBackupRefresh() {
+  if (isLazyQuotaRefreshing) return;
+  isLazyQuotaRefreshing = true;
+  const initialUpdatedAt = currentCockpitQuotas?.updated_at || 0;
+  try {
+    const refreshResp = await fetch("/api/v1/cockpit/refresh?mode=lazy", { method: "POST" }).catch(() => null);
+    if (!refreshResp || !refreshResp.ok) return;
+    const directData = await refreshResp.json().catch(() => null);
+    if (!directData) return;
+
+    currentCockpitQuotas = directData;
+    observeCockpitAccountChange(directData);
+    renderQuotaStatusBar(directData);
+    renderQuotaSheet(directData);
+
+    // Only poll briefly when gateway reports background backup refresh is still running.
+    if (directData.refresh_status !== "in_flight") {
+      return;
+    }
+
+    const startTime = Date.now();
+    while (Date.now() - startTime < 30000) {
+      const sheet = document.getElementById("sheet-quota");
+      if (!sheet || sheet.classList.contains("hidden")) break;
+      await new Promise((r) => setTimeout(r, 2500));
+      const pResp = await fetch("/api/v1/cockpit/quotas").catch(() => null);
+      if (pResp && pResp.ok) {
+        const pData = await pResp.json().catch(() => null);
+        if (pData && pData.updated_at > Math.max(initialUpdatedAt, directData.updated_at || 0)) {
+          currentCockpitQuotas = pData;
+          observeCockpitAccountChange(pData);
+          renderQuotaStatusBar(pData);
+          renderQuotaSheet(pData);
+          return;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[CockpitQuota] Lazy backup refresh failed:", err);
+  } finally {
+    isLazyQuotaRefreshing = false;
+  }
+}
+
 async function fetchCockpitQuotas(isManual = false) {
   const refreshBtn = document.getElementById("btn-quota-refresh");
   const refreshIcon = refreshBtn ? refreshBtn.querySelector(".refresh-icon") : null;
@@ -89,15 +135,20 @@ async function fetchCockpitQuotas(isManual = false) {
   try {
     if (isManual) {
       const initialUpdatedAt = currentCockpitQuotas?.updated_at || 0;
-      const refreshResp = await fetch("/api/v1/cockpit/refresh", { method: "POST" }).catch(() => null);
+      const refreshResp = await fetch("/api/v1/cockpit/refresh?mode=manual", { method: "POST" }).catch(() => null);
       if (refreshResp && refreshResp.ok) {
         const directData = await refreshResp.json().catch(() => null);
-        if (directData && directData.updated_at > initialUpdatedAt) {
+        if (directData) {
           currentCockpitQuotas = directData;
           observeCockpitAccountChange(directData);
           renderQuotaStatusBar(directData);
           renderQuotaSheet(directData);
-          return;
+          if (directData.refresh_status && directData.refresh_status !== "in_flight") {
+            return;
+          }
+          if (!directData.refresh_status && directData.updated_at > initialUpdatedAt) {
+            return;
+          }
         }
       }
       // Poll for up to 20s if background batch refresh across accounts takes longer
@@ -865,6 +916,10 @@ function switchQuotaSheetTab(targetTab) {
   } else {
     if (historyContent) historyContent.classList.add("hidden");
     if (realtimeContent) realtimeContent.classList.remove("hidden");
+    const sheet = document.getElementById("sheet-quota");
+    if (sheet && !sheet.classList.contains("hidden")) {
+      triggerLazyBackupRefresh();
+    }
   }
 }
 
@@ -872,13 +927,18 @@ function openQuotaSheet(initialTab) {
   const sheet = document.getElementById("sheet-quota");
   if (sheet) {
     sheet.classList.remove("hidden");
+    const effectiveTab = (initialTab === "history" || initialTab === "realtime")
+      ? initialTab
+      : (isTokenHistoryTabVisible() ? "history" : "realtime");
     if (initialTab === "history" || initialTab === "realtime") {
       switchQuotaSheetTab(initialTab);
     }
     if (currentCockpitQuotas) {
       renderQuotaSheet(currentCockpitQuotas);
-    } else {
-      fetchCockpitQuotas();
+    }
+    fetchCockpitQuotas(false);
+    if (effectiveTab === "realtime") {
+      triggerLazyBackupRefresh();
     }
     if (isTokenHistoryTabVisible()) {
       refreshTokenHistoryIfStale();

@@ -605,11 +605,12 @@ class ApiClient(
     }
 
     /**
-     * Refresh Cockpit Quota
+     * Refresh Cockpit Quota (lazy respects gateway cooldown; manual runs immediately)
      */
-    suspend fun refreshCockpitQuotas(): Result<CockpitQuotaResponse> = withContext(Dispatchers.IO) {
+    suspend fun refreshCockpitQuotas(lazy: Boolean = false): Result<CockpitQuotaResponse> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
-        val url = "$baseUrl/api/v1/cockpit/refresh"
+        val mode = if (lazy) "lazy" else "manual"
+        val url = "$baseUrl/api/v1/cockpit/refresh?mode=$mode"
 
         try {
             val req = buildAuthorizedRequest(url).post("{}".toRequestBody(jsonMediaType)).build()

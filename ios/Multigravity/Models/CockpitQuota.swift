@@ -9,9 +9,33 @@ public struct CockpitQuotaResponse: Codable, Sendable {
     /// nil from older gateways (treated as installed).
     public let cockpitInstalled: Bool?
     public let cockpitHint: String?
+    /// Refresh outcome returned by POST /api/v1/cockpit/refresh:
+    /// "refreshed" | "in_flight" | "cooldown" | "cockpit_offline" | "no_backups".
+    public let refreshStatus: String?
+    public let cooldownRemainingSec: Int?
     
     /// 网关未配置 Cockpit 时为 true,此时只有当前账号的实时额度。
     public var needsCockpitInstall: Bool { cockpitInstalled == false }
+    
+    public init(
+        currentAccount: CockpitAccountQuota?,
+        accounts: [CockpitAccountQuota],
+        updatedAt: Int64,
+        source: String? = nil,
+        cockpitInstalled: Bool? = nil,
+        cockpitHint: String? = nil,
+        refreshStatus: String? = nil,
+        cooldownRemainingSec: Int? = nil
+    ) {
+        self.currentAccount = currentAccount
+        self.accounts = accounts
+        self.updatedAt = updatedAt
+        self.source = source
+        self.cockpitInstalled = cockpitInstalled
+        self.cockpitHint = cockpitHint
+        self.refreshStatus = refreshStatus
+        self.cooldownRemainingSec = cooldownRemainingSec
+    }
     
     enum CodingKeys: String, CodingKey {
         case currentAccount = "current_account"
@@ -20,6 +44,8 @@ public struct CockpitQuotaResponse: Codable, Sendable {
         case source
         case cockpitInstalled = "cockpit_installed"
         case cockpitHint = "cockpit_hint"
+        case refreshStatus = "refresh_status"
+        case cooldownRemainingSec = "cooldown_remaining_sec"
     }
 }
 

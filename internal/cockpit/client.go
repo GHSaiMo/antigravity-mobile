@@ -21,10 +21,11 @@ var switchMu sync.Mutex
 
 // CockpitServerInfo contains runtime server details from ~/.antigravity_cockpit/server.json.
 type CockpitServerInfo struct {
-	WsPort    int    `json:"ws_port"`
-	Version   string `json:"version"`
-	PID       int    `json:"pid"`
-	AuthToken string `json:"auth_token"`
+	WsPort            int    `json:"ws_port"`
+	Version           string `json:"version"`
+	PID               int    `json:"pid"`
+	AuthToken         string `json:"auth_token"`
+	AutomationVersion int    `json:"automation_version,omitempty"`
 }
 
 type wsMessage struct {
@@ -399,4 +400,134 @@ func fetchAccountOAuth(accountID string) (*parsedOAuth, error) {
 		}
 		return nil, fmt.Errorf("account %s not in cockpit token list", accountID)
 	}
+}
+
+type wsAutomationRequest struct {
+	Version   uint32              `json:"version"`
+	RequestID string              `json:"requestId"`
+	AuthToken string              `json:"authToken"`
+	Command   wsAutomationCommand `json:"command"`
+}
+
+type wsAutomationCommand struct {
+	Operation string `json:"operation"`
+	Platform  string `json:"platform"`
+	AccountID string `json:"accountId"`
+	Refresh   bool   `json:"refresh"`
+}
+
+type wsAutomationEnvelope struct {
+	Type    string              `json:"type"`
+	Payload wsAutomationRequest `json:"payload"`
+}
+
+type wsAutomationReply struct {
+	Version   uint32          `json:"version"`
+	RequestID string          `json:"requestId"`
+	Status    string          `json:"status"`
+	Code      string          `json:"code,omitempty"`
+	Message   string          `json:"message,omitempty"`
+	Data      json.RawMessage `json:"data,omitempty"`
+}
+
+// RefreshBackupAccountsViaWS asks the running Cockpit Tools desktop process (v1.5+)
+// to serially refresh quota only for eligible backup accounts via its local WebSocket
+// automation protocol (`request.automation` -> `operation: "quota", refresh: true`).
+//
+// Benefits:
+//   - Works even when the user sets Cockpit Tools `auto_refresh_minutes = -1` (disabled).
+//   - Never touches the current active account (mgy reads the active account directly from local LS).
+//   - Never triggers refreshes for unrelated platforms (Codex/Kiro/etc.).
+//   - Reuses Cockpit Tools' own up-to-date Antigravity request stack instead of direct mgy calls.
+//
+// Returns (refreshedCount, automationSupported, err).
+var refreshBackupAccountsViaWS = refreshBackupAccountsViaWSImpl
+
+func refreshBackupAccountsViaWSImpl(backupIDs []string) (int, bool, error) {
+	if len(backupIDs) == 0 {
+		return 0, true, nil
+	}
+	serverInfo, err := GetCockpitServerInfo()
+	if err != nil || serverInfo == nil || serverInfo.WsPort <= 0 {
+		return 0, false, fmt.Errorf("cockpit ws unavailable: %w", err)
+	}
+	if serverInfo.AutomationVersion < 1 {
+		return 0, false, nil
+	}
+	if strings.TrimSpace(serverInfo.AuthToken) == "" {
+		return 0, true, fmt.Errorf("cockpit server.json missing auth_token for automation")
+	}
+
+	wsURL := url.URL{
+		Scheme: "ws",
+		Host:   fmt.Sprintf("127.0.0.1:%d", serverInfo.WsPort),
+		Path:   "/",
+	}
+	dialer := websocket.Dialer{HandshakeTimeout: 3 * time.Second}
+	conn, _, err := dialer.Dial(wsURL.String(), nil)
+	if err != nil {
+		return 0, false, fmt.Errorf("connect cockpit ws (%s): %w", wsURL.String(), err)
+	}
+	defer conn.Close()
+
+	refreshed := 0
+	var lastErr error
+	for _, accountID := range backupIDs {
+		reqID := generateRequestID()
+		env := wsAutomationEnvelope{
+			Type: "request.automation",
+			Payload: wsAutomationRequest{
+				Version:   1,
+				RequestID: reqID,
+				AuthToken: serverInfo.AuthToken,
+				Command: wsAutomationCommand{
+					Operation: "quota",
+					Platform:  "antigravity",
+					AccountID: accountID,
+					Refresh:   true,
+				},
+			},
+		}
+		rawReq, mErr := json.Marshal(env)
+		if mErr != nil {
+			lastErr = mErr
+			continue
+		}
+		if wErr := conn.WriteMessage(websocket.TextMessage, rawReq); wErr != nil {
+			return refreshed, true, fmt.Errorf("write automation quota request: %w", wErr)
+		}
+
+		deadline := time.Now().Add(25 * time.Second)
+		_ = conn.SetReadDeadline(deadline)
+		gotReply := false
+		for !gotReply {
+			_, rawMsg, rErr := conn.ReadMessage()
+			if rErr != nil {
+				return refreshed, true, fmt.Errorf("read automation quota reply for %s: %w", accountID, rErr)
+			}
+			var msg wsMessage
+			if json.Unmarshal(rawMsg, &msg) != nil || msg.Type != "response.automation" {
+				continue
+			}
+			var reply wsAutomationReply
+			if json.Unmarshal(msg.Payload, &reply) != nil || reply.RequestID != reqID {
+				continue
+			}
+			gotReply = true
+			if reply.Status == "ok" {
+				refreshed++
+				break
+			}
+			if reply.Code == "unauthorized" || reply.Code == "version_mismatch" {
+				return refreshed, true, fmt.Errorf("cockpit automation %s: %s", reply.Code, reply.Message)
+			}
+			lastErr = fmt.Errorf("cockpit automation quota refresh failed for %s (%s): %s", accountID, reply.Code, reply.Message)
+			slog.Warn("[Cockpit] Backup account refresh failed via WS automation", "account_id", accountID, "code", reply.Code, "msg", reply.Message)
+		}
+	}
+
+	if refreshed == 0 && lastErr != nil {
+		return 0, true, lastErr
+	}
+	return refreshed, true, nil
 }

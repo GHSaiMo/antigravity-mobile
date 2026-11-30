@@ -557,7 +557,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenAccountQuota = { tab ->
                                 chatQuotaSheetTab = tab
-                                conversationListViewModel.refreshQuotas()
+                                conversationListViewModel.loadQuotas()
                                 if (tab == 1) {
                                     conversationListViewModel.loadTokenHistory(false)
                                 }
@@ -594,7 +594,8 @@ class MainActivity : ComponentActivity() {
                         tokenHistory = tokenHistory,
                         isLoadingTokenHistory = isLoadingTokenHistory,
                         onLoadTokenHistory = { force -> conversationListViewModel.loadTokenHistory(force) },
-                        onRefresh = { conversationListViewModel.refreshQuotas() },
+                        onLazyRefresh = { conversationListViewModel.refreshQuotas(lazy = true) },
+                        onRefresh = { conversationListViewModel.refreshQuotas(lazy = false) },
                         onSwitchAccount = { conversationListViewModel.switchCockpitAccount(it) },
                         onDismiss = { chatQuotaSheetTab = null },
                         initialTab = initialTab

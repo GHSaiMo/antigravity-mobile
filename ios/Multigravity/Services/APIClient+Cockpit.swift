@@ -19,13 +19,15 @@ extension APIClient {
         return try JSONDecoder().decode(CockpitQuotaResponse.self, from: data)
     }
     
-    // Trigger Cockpit Quota Refresh
+    // Trigger Cockpit Quota Refresh (lazy: respects gateway cooldown; manual: immediate)
     @discardableResult
-    public func refreshCockpitQuotas(baseURL: URL) async throws -> CockpitQuotaResponse? {
-        let endpoint = baseURL.appendingPathComponent("api/v1/cockpit/refresh")
+    public func refreshCockpitQuotas(baseURL: URL, lazy: Bool = false) async throws -> CockpitQuotaResponse? {
+        var comps = URLComponents(url: baseURL.appendingPathComponent("api/v1/cockpit/refresh"), resolvingAgainstBaseURL: true)
+        comps?.queryItems = [URLQueryItem(name: "mode", value: lazy ? "lazy" : "manual")]
+        guard let endpoint = comps?.url else { throw APIError.invalidURL }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 12
+        request.timeoutInterval = 14
         
         let (data, response) = try await transport.send(request: request)
         guard let httpResp = response as? HTTPURLResponse else {

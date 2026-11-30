@@ -79,6 +79,11 @@ type CockpitQuotaResponse struct {
 	Source           string `json:"source,omitempty"`
 	CockpitInstalled bool   `json:"cockpit_installed"`
 	CockpitHint      string `json:"cockpit_hint,omitempty"`
+
+	// RefreshStatus reports the outcome of POST /api/v1/cockpit/refresh:
+	// "refreshed" | "in_flight" | "cooldown" | "cockpit_offline" | "no_backups".
+	RefreshStatus        string `json:"refresh_status,omitempty"`
+	CooldownRemainingSec int    `json:"cooldown_remaining_sec,omitempty"`
 }
 
 type accountsIndex struct {
@@ -96,7 +101,7 @@ type cockpitConfig struct {
 	ReportEnabled      bool   `json:"report_enabled"`
 	ReportPort         int    `json:"report_port"`
 	ReportToken        string `json:"report_token"`
-	AutoRefreshMinutes int    `json:"auto_refresh_minutes"`
+	AutoRefreshMinutes *int   `json:"auto_refresh_minutes"`
 	GlobalProxyEnabled bool   `json:"global_proxy_enabled"`
 	GlobalProxyURL     string `json:"global_proxy_url"`
 	GlobalProxyNoProxy string `json:"global_proxy_no_proxy"`
@@ -175,6 +180,42 @@ func SaveCockpitReportSettings(enabled bool, port int, token string) error {
 	return nil
 }
 
+// SaveCockpitAutoRefreshMinutes updates auto_refresh_minutes in ~/.antigravity_cockpit/config.json
+// while preserving all existing fields. Setting -1 disables Cockpit Tools' background auto-refresh.
+func SaveCockpitAutoRefreshMinutes(minutes int) error {
+	dataDir, err := GetCockpitDataDir()
+	if err != nil {
+		return fmt.Errorf("failed to get cockpit data dir: %w", err)
+	}
+	configFile := filepath.Join(dataDir, "config.json")
+	var rawMap map[string]any
+	var existingBytes []byte
+
+	if cfgBytes, err := os.ReadFile(configFile); err == nil {
+		existingBytes = cfgBytes
+		if err := json.Unmarshal(cfgBytes, &rawMap); err != nil {
+			rawMap = make(map[string]any)
+		}
+	} else {
+		rawMap = make(map[string]any)
+	}
+
+	rawMap["auto_refresh_minutes"] = minutes
+
+	updatedBytes, err := json.MarshalIndent(rawMap, "", "  ")
+	if err != nil {
+		return fmt.Errorf("failed to marshal config: %w", err)
+	}
+
+	if len(existingBytes) > 0 {
+		_ = writeFileAtomic0600(configFile+".bak", existingBytes)
+	}
+	if err := writeFileAtomic0600(configFile, append(updatedBytes, '\n')); err != nil {
+		return fmt.Errorf("failed to write config: %w", err)
+	}
+	return nil
+}
+
 // GenerateSecureToken creates a 32-character cryptographically secure token.
 func GenerateSecureToken() string {
 	b := make([]byte, 16)
@@ -240,13 +281,27 @@ func CheckCockpitConfigStatus() CockpitConfigStatus {
 
 
 // GetAutoRefreshInterval reads the configured auto_refresh_minutes from ~/.antigravity_cockpit/config.json.
-// If not configured or invalid, returns defaultInterval.
+// When auto_refresh_minutes is explicitly configured to <= 0 (e.g. -1 to disable in Cockpit Tools),
+// returns 0 to indicate disabled instead of falling back to defaultInterval.
+// When the config file or field is missing, returns defaultInterval.
 func GetAutoRefreshInterval(defaultInterval time.Duration) time.Duration {
 	cfg, err := getCockpitConfig()
-	if err == nil && cfg.AutoRefreshMinutes > 0 {
-		return time.Duration(cfg.AutoRefreshMinutes) * time.Minute
+	if err == nil && cfg != nil && cfg.AutoRefreshMinutes != nil {
+		if *cfg.AutoRefreshMinutes <= 0 {
+			return 0
+		}
+		return time.Duration(*cfg.AutoRefreshMinutes) * time.Minute
 	}
 	return defaultInterval
+}
+
+// GetCockpitAutoRefreshMinutes returns the configured auto_refresh_minutes value and whether it was present.
+func GetCockpitAutoRefreshMinutes() (int, bool) {
+	cfg, err := getCockpitConfig()
+	if err != nil || cfg == nil || cfg.AutoRefreshMinutes == nil {
+		return 0, false
+	}
+	return *cfg.AutoRefreshMinutes, true
 }
 
 type quotaSummaryGroup struct {
@@ -376,6 +431,7 @@ func normalizeBankedResets(raw []quotaSummaryBankedReset) []BankedQuotaReset {
 
 type storedAccountQuota struct {
 	SubscriptionTier string `json:"subscription_tier"`
+	IsForbidden      bool   `json:"is_forbidden"`
 	Models           []struct {
 		Name        string `json:"name"`
 		DisplayName string `json:"display_name"`
@@ -481,12 +537,74 @@ func isArgonMergedIntoGemini(acc *AccountQuota, hasDedicatedArgonBucket, argonMe
 		isQuotaMetricMirrored(acc.Gemini4Argon, acc.GeminiWeekly)
 }
 
-var (
-	refreshMutex       sync.Mutex
-	isRefreshing       bool
-	refreshDone        chan struct{}
-	lastRefreshAttempt time.Time
+// RefreshMode controls whether a backup quota refresh is triggered manually by user action
+// or lazily when opening the quota sheet (subject to cooldown).
+type RefreshMode string
+
+const (
+	RefreshModeManual RefreshMode = "manual"
+	RefreshModeLazy   RefreshMode = "lazy"
+
+	RefreshStatusRefreshed      = "refreshed"
+	RefreshStatusInFlight       = "in_flight"
+	RefreshStatusCooldown       = "cooldown"
+	RefreshStatusCockpitOffline = "cockpit_offline"
+	RefreshStatusNoBackups      = "no_backups"
+
+	DefaultLazyRefreshCooldown = 10 * time.Minute
 )
+
+// RefreshOutcome summarizes the result of a backup quota refresh request.
+type RefreshOutcome struct {
+	Status               string
+	CooldownRemainingSec int
+	Err                  error
+}
+
+// ParseRefreshMode normalizes a query parameter into RefreshModeLazy or RefreshModeManual.
+func ParseRefreshMode(raw string) RefreshMode {
+	if strings.EqualFold(strings.TrimSpace(raw), string(RefreshModeLazy)) {
+		return RefreshModeLazy
+	}
+	return RefreshModeManual
+}
+
+// GetLazyRefreshCooldown returns the cooldown interval for lazy quota sheet opens.
+// Defaults to 10 minutes; override via COCKPIT_LAZY_REFRESH_COOLDOWN_SEC (0 disables cooldown).
+func GetLazyRefreshCooldown() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("COCKPIT_LAZY_REFRESH_COOLDOWN_SEC"))
+	if raw == "" {
+		return DefaultLazyRefreshCooldown
+	}
+	sec, err := strconv.Atoi(raw)
+	if err != nil || sec < 0 {
+		return DefaultLazyRefreshCooldown
+	}
+	return time.Duration(sec) * time.Second
+}
+
+var (
+	refreshMutex          sync.Mutex
+	isRefreshing          bool
+	refreshDone           chan struct{}
+	lastRefreshStatus     string
+	lastRefreshAttempt    time.Time
+	lastBackupRefreshAt   time.Time
+	refreshWaitTimeout    = 10 * time.Second
+	manualRefreshDebounce = 5 * time.Second
+	cockpitNowFunc        = time.Now
+)
+
+// ResetRefreshStateForTest clears in-memory refresh/cooldown tracking for isolated unit tests.
+func ResetRefreshStateForTest() {
+	refreshMutex.Lock()
+	isRefreshing = false
+	refreshDone = nil
+	lastRefreshStatus = ""
+	lastRefreshAttempt = time.Time{}
+	lastBackupRefreshAt = time.Time{}
+	refreshMutex.Unlock()
+}
 
 // GetCockpitDataDir returns the path to Cockpit Tools data directory.
 // Resolution order aligns with official Cockpit Tools:
@@ -1052,91 +1170,239 @@ func GetQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 	return resp, nil
 }
 
-func triggerRefreshWithWaitChannel(isForce bool) (<-chan struct{}, error) {
+func resolveCurrentAccountIDForRefresh(dataDir string, idx *cockpitAccountIndex, activeEmail string) string {
+	if idx == nil {
+		return ""
+	}
+	if targetEmail := strings.ToLower(strings.TrimSpace(activeEmail)); targetEmail != "" {
+		for _, acc := range idx.Accounts {
+			if strings.ToLower(strings.TrimSpace(acc.Email)) == targetEmail {
+				return acc.ID
+			}
+		}
+	}
+	if curID := strings.TrimSpace(idx.CurrentAccountID); curID != "" {
+		for _, acc := range idx.Accounts {
+			if acc.ID == curID {
+				return acc.ID
+			}
+		}
+	}
+	legacyInstFile := filepath.Join(dataDir, "antigravity_legacy_instances.json")
+	if lBytes, err := os.ReadFile(legacyInstFile); err == nil {
+		var leg struct {
+			DefaultSettings struct {
+				BindAccountId string `json:"bindAccountId"`
+			} `json:"defaultSettings"`
+		}
+		if err := json.Unmarshal(lBytes, &leg); err == nil && leg.DefaultSettings.BindAccountId != "" {
+			for _, acc := range idx.Accounts {
+				if acc.ID == leg.DefaultSettings.BindAccountId {
+					return acc.ID
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func parseCacheUpdatedAt(ts int64) time.Time {
+	if ts <= 0 {
+		return time.Time{}
+	}
+	// Tolerate both unix milliseconds (current) and legacy unix seconds.
+	if ts < 1_000_000_000_000 {
+		return time.Unix(ts, 0)
+	}
+	return time.UnixMilli(ts)
+}
+
+// selectBackupAccountsForRefresh returns eligible backup account IDs (excluding the active
+// account read via local LS, disabled accounts, and forbidden accounts) along with the newest
+// cache timestamp among those backup accounts.
+func selectBackupAccountsForRefresh(activeEmail string) ([]string, time.Time, error) {
+	dataDir, err := GetCockpitDataDir()
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	idx, err := LoadAccountIndex(dataDir)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if len(idx.Accounts) == 0 {
+		return nil, time.Time{}, nil
+	}
+
+	resolvedCurrentID := resolveCurrentAccountIDForRefresh(dataDir, idx, activeEmail)
+	activeEmailNorm := strings.ToLower(strings.TrimSpace(activeEmail))
+	cacheDir := filepath.Join(dataDir, "cache", "quota_api_v1_desktop", "authorized")
+
+	var backupIDs []string
+	var newestCacheAt time.Time
+
+	for _, acc := range idx.Accounts {
+		emailNorm := strings.ToLower(strings.TrimSpace(acc.Email))
+		if (resolvedCurrentID != "" && acc.ID == resolvedCurrentID) ||
+			(activeEmailNorm != "" && emailNorm == activeEmailNorm) {
+			continue
+		}
+
+		// Skip explicitly disabled or forbidden accounts when detail file is readable.
+		if detail, dErr := DecryptAccountByExactID(acc.ID); dErr == nil && detail != nil {
+			if detail.Disabled {
+				continue
+			}
+			if sq := extractStoredAccountQuota(detail.Quota); sq != nil && sq.IsForbidden {
+				continue
+			}
+		}
+
+		backupIDs = append(backupIDs, acc.ID)
+
+		if emailNorm != "" {
+			h := sha256.Sum256([]byte(emailNorm))
+			cachePath := filepath.Join(cacheDir, hex.EncodeToString(h[:])+".json")
+			if cp, ok := loadCachedQuotaPayloadFile(cachePath); ok {
+				if ts := parseCacheUpdatedAt(cp.UpdatedAt); ts.After(newestCacheAt) {
+					newestCacheAt = ts
+				}
+			}
+		}
+	}
+
+	return backupIDs, newestCacheAt, nil
+}
+
+func runCockpitBackupRefresh(backupIDs []string) (string, error) {
+	// 1. Preferred path: Cockpit Tools >= v1.5 local WebSocket automation protocol.
+	// Refreshes only eligible backup accounts serially, works even when Cockpit's
+	// auto_refresh_minutes is set to -1 (disabled), and never triggers other platforms.
+	refreshed, supported, wsErr := refreshBackupAccountsViaWS(backupIDs)
+	if supported {
+		if refreshed > 0 || wsErr == nil {
+			InvalidateQuotaCache()
+			slog.Info("[Cockpit] Backup accounts refreshed via Cockpit Tools WS automation", "count", refreshed, "total_backups", len(backupIDs))
+			return RefreshStatusRefreshed, nil
+		}
+		slog.Warn("[Cockpit] WS automation backup refresh failed", "err", wsErr)
+		return RefreshStatusCockpitOffline, wsErr
+	}
+
+	// 2. Legacy fallback: Cockpit Tools < v1.5 without automation_version uses local HTTP /report
+	// only when Cockpit Tools is already running and report service is configured.
+	cfg, cfgErr := getCockpitConfig()
+	if cfgErr == nil && cfg != nil && cfg.ReportEnabled {
+		token := strings.TrimSpace(cfg.ReportToken)
+		if token != "" && token != "change-this-token" {
+			reportPort := cfg.ReportPort
+			if resolved, rErr := ResolveActiveReportPort(token, cfg.ReportPort); rErr == nil && resolved > 0 {
+				reportPort = resolved
+			}
+			if reportPort > 0 && IsCockpitListening(reportPort, 300*time.Millisecond) {
+				if qErr := QueryReport(reportPort, token); qErr == nil {
+					InvalidateQuotaCache()
+					slog.Info("[Cockpit] Backup accounts refreshed via legacy Cockpit Tools HTTP /report", "port", reportPort)
+					return RefreshStatusRefreshed, nil
+				} else {
+					slog.Warn("[Cockpit] Legacy Cockpit Tools HTTP /report failed", "port", reportPort, "err", qErr)
+					return RefreshStatusCockpitOffline, qErr
+				}
+			}
+		}
+	}
+
+	// 3. Cockpit Tools is not running/reachable: never fall back to direct Google API calls
+	// from mgy (avoids stale UA / high-concurrency risk) and never force-launch Cockpit GUI.
+	if wsErr != nil {
+		slog.Info("[Cockpit] Cockpit Tools offline; skipping backup refresh and serving cached backup quotas", "err", wsErr)
+	} else {
+		slog.Info("[Cockpit] Cockpit Tools offline or legacy report disabled; skipping backup refresh")
+	}
+	return RefreshStatusCockpitOffline, nil
+}
+
+func triggerBackupRefresh(mode RefreshMode, activeEmail string) (<-chan struct{}, RefreshOutcome) {
+	backupIDs, newestCacheAt, err := selectBackupAccountsForRefresh(activeEmail)
+	if err != nil {
+		return nil, RefreshOutcome{Status: RefreshStatusCockpitOffline, Err: err}
+	}
+	if len(backupIDs) == 0 {
+		return nil, RefreshOutcome{Status: RefreshStatusNoBackups}
+	}
+
+	now := cockpitNowFunc()
 	refreshMutex.Lock()
 	if isRefreshing {
 		ch := refreshDone
 		refreshMutex.Unlock()
-		return ch, nil
+		return ch, RefreshOutcome{Status: RefreshStatusInFlight}
 	}
-	if !isForce && time.Since(lastRefreshAttempt) < 10*time.Second {
-		refreshMutex.Unlock()
-		return nil, nil
+
+	if mode == RefreshModeLazy {
+		cooldown := GetLazyRefreshCooldown()
+		if cooldown > 0 {
+			lastTime := lastBackupRefreshAt
+			if newestCacheAt.After(lastTime) {
+				lastTime = newestCacheAt
+			}
+			if !lastTime.IsZero() {
+				elapsed := now.Sub(lastTime)
+				if elapsed >= 0 && elapsed < cooldown {
+					remSec := int(math.Ceil((cooldown - elapsed).Seconds()))
+					if remSec < 1 {
+						remSec = 1
+					}
+					refreshMutex.Unlock()
+					return nil, RefreshOutcome{
+						Status:               RefreshStatusCooldown,
+						CooldownRemainingSec: remSec,
+					}
+				}
+			}
+		}
+	} else if manualRefreshDebounce > 0 && !lastBackupRefreshAt.IsZero() {
+		elapsed := now.Sub(lastBackupRefreshAt)
+		if elapsed >= 0 && elapsed < manualRefreshDebounce {
+			refreshMutex.Unlock()
+			return nil, RefreshOutcome{Status: RefreshStatusRefreshed}
+		}
 	}
-	lastRefreshAttempt = time.Now()
+
+	lastRefreshAttempt = now
 	isRefreshing = true
 	done := make(chan struct{})
 	refreshDone = done
 	refreshMutex.Unlock()
 
-	finishRefresh := func() {
+	go func(ids []string) {
+		status, rErr := runCockpitBackupRefresh(ids)
+
 		refreshMutex.Lock()
+		lastRefreshStatus = status
+		if status == RefreshStatusRefreshed {
+			lastBackupRefreshAt = cockpitNowFunc()
+		}
 		isRefreshing = false
 		if refreshDone == done {
 			refreshDone = nil
 		}
 		close(done)
 		refreshMutex.Unlock()
-	}
+		_ = rErr
+	}(append([]string(nil), backupIDs...))
 
-	cfg, err := getCockpitConfig()
-	if err != nil {
-		// Cockpit Tools config.json not found (e.g. headless Linux/NAS without Cockpit desktop app).
-		// Fall directly to native Google Cloud Code API quota fetch.
-		go func() {
-			defer finishRefresh()
-			slog.Info("[Cockpit] Cockpit config not available; triggering direct native quota fetch...")
-			if fErr := FetchAllRemoteQuotas(); fErr != nil {
-				slog.Warn("[Cockpit] Direct native quota fetch failed", "err", fErr)
-			} else {
-				InvalidateQuotaCache()
-			}
-		}()
-		return done, nil
-	}
-
-	reportPort := cfg.ReportPort
-	if cfg.ReportToken != "" {
-		if resolved, rErr := ResolveActiveReportPort(cfg.ReportToken, cfg.ReportPort); rErr == nil && resolved > 0 {
-			reportPort = resolved
-		}
-	}
-
-	if reportPort > 0 && cfg.ReportToken != "" && IsCockpitListening(reportPort, 300*time.Millisecond) {
-		go func(port int, token string) {
-			defer finishRefresh()
-
-			if err := QueryReport(port, token); err != nil {
-				slog.Warn(fmt.Sprintf("[Cockpit] Report request error: %v; falling back to direct quota fetch", err))
-				if fErr := FetchAllRemoteQuotas(); fErr == nil {
-					InvalidateQuotaCache()
-				}
-			} else {
-				InvalidateQuotaCache()
-			}
-		}(reportPort, cfg.ReportToken)
-		return done, nil
-	}
-
-	// Native path: Cockpit Tools desktop process not running, query directly via Google Cloud Code API
-	go func() {
-		defer finishRefresh()
-		slog.Info("[Cockpit] Cockpit Tools desktop process not listening; triggering direct native quota fetch...")
-		if err := FetchAllRemoteQuotas(); err != nil {
-			slog.Warn("[Cockpit] Direct native quota fetch failed", "err", err)
-		} else {
-			InvalidateQuotaCache()
-		}
-	}()
-	return done, nil
+	return done, RefreshOutcome{Status: RefreshStatusInFlight}
 }
 
-// TriggerRefresh triggers a fresh quota fetch across all accounts in Cockpit Tools.
-// Optional force parameter bypasses the attempt debounce if set to true.
+// TriggerRefresh triggers a backup quota refresh via Cockpit Tools (no direct Google fallback).
+// Optional force parameter selects manual mode (true) vs lazy mode (false).
 func TriggerRefresh(force ...bool) error {
-	isForce := len(force) > 0 && force[0]
-	_, err := triggerRefreshWithWaitChannel(isForce)
-	return err
+	mode := RefreshModeLazy
+	if len(force) > 0 && force[0] {
+		mode = RefreshModeManual
+	}
+	_, outcome := triggerBackupRefresh(mode, "")
+	return outcome.Err
 }
 
 func buildReportURL(port int, token string) string {
@@ -1180,17 +1446,21 @@ func QueryReport(port int, token string) error {
 	return nil
 }
 
-// RefreshQuotas triggers a refresh and awaits completion via event channel (bounded at 10 seconds).
-func RefreshQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
-	ResetAutoRefreshCooldown()
-	doneCh, err := triggerRefreshWithWaitChannel(true)
-	if err != nil {
-		currentQuotas, _ := GetQuotas(activeEmails...)
-		return currentQuotas, err
+// RefreshBackupQuotas triggers a backup-account-only refresh via Cockpit Tools according to mode
+// ("lazy" respects the 10-minute cooldown; "manual" triggers immediately) and waits up to
+// refreshWaitTimeout (10s) for completion before returning the latest local snapshot + status.
+func RefreshBackupQuotas(mode RefreshMode, activeEmails ...string) (*CockpitQuotaResponse, RefreshOutcome) {
+	activeEmail := ""
+	if len(activeEmails) > 0 {
+		activeEmail = strings.TrimSpace(activeEmails[0])
+	}
+	if mode == RefreshModeManual {
+		ResetAutoRefreshCooldown()
 	}
 
+	doneCh, outcome := triggerBackupRefresh(mode, activeEmail)
 	if doneCh != nil {
-		timer := time.NewTimer(10 * time.Second)
+		timer := time.NewTimer(refreshWaitTimeout)
 		select {
 		case <-doneCh:
 			if !timer.Stop() {
@@ -1199,11 +1469,29 @@ func RefreshQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 				default:
 				}
 			}
+			refreshMutex.Lock()
+			if lastRefreshStatus != "" {
+				outcome.Status = lastRefreshStatus
+			} else {
+				outcome.Status = RefreshStatusRefreshed
+			}
+			refreshMutex.Unlock()
 		case <-timer.C:
+			outcome.Status = RefreshStatusInFlight
 		}
 	}
 
-	return GetQuotas(activeEmails...)
+	quotas, qErr := GetQuotas(activeEmails...)
+	if qErr != nil && outcome.Err == nil {
+		outcome.Err = qErr
+	}
+	return quotas, outcome
+}
+
+// RefreshQuotas triggers a manual backup refresh and awaits completion (bounded at 10 seconds).
+func RefreshQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
+	quotas, outcome := RefreshBackupQuotas(RefreshModeManual, activeEmails...)
+	return quotas, outcome.Err
 }
 
 // DetectAntigravityAppPath locates the installed Antigravity application path on the current system.
