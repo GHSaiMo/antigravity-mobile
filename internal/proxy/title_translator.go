@@ -33,6 +33,11 @@ type titleCandidate struct {
 	LastModTime  time.Time
 }
 
+type rawSummaryTitles struct {
+	annTitle     string
+	summaryTitle string
+}
+
 type titleTranslatorState struct {
 	mu           sync.Mutex
 	baselineIDs  map[string]bool // existing cascade IDs snapshot when enabled; never modified
@@ -517,7 +522,7 @@ func titleNeedsTranslation(title, targetLang string) bool {
 	}
 }
 
-func extractFutureTitleCandidate(id string, s map[string]interface{}, enabledAt time.Time, targetLang string) (titleCandidate, bool) {
+func extractFutureTitleCandidate(id string, s map[string]interface{}, raw *rawSummaryTitles, enabledAt time.Time, targetLang string) (titleCandidate, bool) {
 	if id == "" || !cascadeIDRe.MatchString(id) || IsDeletedCascade(id) {
 		return titleCandidate{}, false
 	}
@@ -566,10 +571,20 @@ func extractFutureTitleCandidate(id string, s map[string]interface{}, enabledAt 
 	if sm, ok := s["summary"].(string); ok {
 		summaryTitle = strings.TrimSpace(sm)
 	}
+	if raw != nil {
+		annTitle = strings.TrimSpace(raw.annTitle)
+		summaryTitle = strings.TrimSpace(raw.summaryTitle)
+	}
 	// If annotations.title already differs from upstream summary, the title was either
 	// manually renamed by the user or already overwritten by a prior translation.
+	// Exception: callers that ran SanitizeTitle on annotations.title without updating
+	// summary produce a 36-rune "..." truncation of summaryTitle; treat that as unedited
+	// and translate the full untruncated summaryTitle.
 	if annTitle != "" && summaryTitle != "" && annTitle != summaryTitle {
-		return titleCandidate{}, false
+		if annTitle != SanitizeTitle(summaryTitle) {
+			return titleCandidate{}, false
+		}
+		annTitle = summaryTitle
 	}
 
 	effectiveTitle := annTitle
@@ -592,6 +607,10 @@ func extractFutureTitleCandidate(id string, s map[string]interface{}, enabledAt 
 // and asynchronously overwrites English titles of newly created conversations (created after
 // the option was enabled) with translated titles directly in Antigravity.
 func (p *Proxy) MaybeAutoTranslateSummaries(summaries map[string]map[string]interface{}) {
+	p.maybeAutoTranslateSummaries(summaries, nil)
+}
+
+func (p *Proxy) maybeAutoTranslateSummaries(summaries map[string]map[string]interface{}, rawTitles map[string]rawSummaryTitles) {
 	if p == nil || len(summaries) == 0 {
 		return
 	}
@@ -628,7 +647,13 @@ func (p *Proxy) MaybeAutoTranslateSummaries(summaries map[string]map[string]inte
 		if _, queued := ts.pendingAuto[id]; queued {
 			continue
 		}
-		cand, eligible := extractFutureTitleCandidate(id, s, enabledAt, targetLang)
+		var raw *rawSummaryTitles
+		if rawTitles != nil {
+			if rt, ok := rawTitles[id]; ok {
+				raw = &rt
+			}
+		}
+		cand, eligible := extractFutureTitleCandidate(id, s, raw, enabledAt, targetLang)
 		if !eligible {
 			continue
 		}

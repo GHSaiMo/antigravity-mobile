@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -294,6 +295,229 @@ func TestTitleTranslator_FutureOnlyOverwriteAndSkipExisting(t *testing.T) {
 	mu.Unlock()
 	if callsAfterSecond != callsAfterFirst {
 		t.Fatalf("expected 0 extra model calls on re-observation, got %d", callsAfterSecond-callsAfterFirst)
+	}
+}
+
+func TestExtractFutureTitleCandidate_SanitizedAnnotationFallback(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	enabledAt := time.Now().Add(-1 * time.Minute)
+	futureStr := time.Now().Add(5 * time.Second).UTC().Format(time.RFC3339Nano)
+	fullTitle := "Evaluating Frontend Architecture Migration Plan"
+	truncated := SanitizeTitle(fullTitle)
+	if truncated == fullTitle || !strings.HasSuffix(truncated, "...") {
+		t.Fatalf("expected SanitizeTitle(%q) to truncate with ellipsis, got %q", fullTitle, truncated)
+	}
+
+	// Pre-sanitized annotations.title matching SanitizeTitle(summary) must NOT be treated as manual rename,
+	// and must recover the full untruncated summary as SourceTitle.
+	sTruncated := map[string]interface{}{
+		"summary":          fullTitle,
+		"annotations":      map[string]interface{}{"title": truncated},
+		"createdTime":      futureStr,
+		"lastModifiedTime": futureStr,
+	}
+	cand, ok := extractFutureTitleCandidate("conv-sanitized-fallback", sTruncated, nil, enabledAt, "zh-Hans")
+	if !ok {
+		t.Fatalf("expected truncated annotations.title matching SanitizeTitle(summary) to remain eligible")
+	}
+	if cand.SourceTitle != fullTitle {
+		t.Fatalf("expected full untruncated SourceTitle %q, got %q", fullTitle, cand.SourceTitle)
+	}
+
+	// Genuine manual rename (even when >36 runes) must still be skipped.
+	sRenamed := map[string]interface{}{
+		"summary":          fullTitle,
+		"annotations":      map[string]interface{}{"title": "My Custom Long Manually Renamed Conversation Title"},
+		"createdTime":      futureStr,
+		"lastModifiedTime": futureStr,
+	}
+	if _, ok := extractFutureTitleCandidate("conv-long-manual-rename", sRenamed, nil, enabledAt, "zh-Hans"); ok {
+		t.Fatalf("expected genuine manual rename to be skipped")
+	}
+}
+
+func TestTitleTranslator_LongTitleAbove36RunesEndToEnd(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+
+	oldDebounce := titleTranslateDebounce
+	titleTranslateDebounce = 15 * time.Millisecond
+	t.Cleanup(func() { titleTranslateDebounce = oldDebounce })
+
+	const (
+		cidBoth        = "conv-long-both"
+		cidSummaryOnly = "conv-long-summary-only"
+		cidRenamedLong = "conv-long-renamed"
+		cidRenamed     = "conv-short-renamed"
+		titleBoth      = "Evaluating Frontend Architecture Migration Plan"
+		titleSummary   = "Implementing Distributed Rate Limiter Middleware"
+	)
+	for _, cid := range []string{cidBoth, cidSummaryOnly, cidRenamedLong, cidRenamed} {
+		ClearTrajectoryCache(cid)
+		idCopy := cid
+		t.Cleanup(func() { ClearTrajectoryCache(idCopy) })
+	}
+
+	futureStr := time.Now().Add(10 * time.Second).UTC().Format(time.RFC3339Nano)
+	mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories") {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"trajectorySummaries": map[string]interface{}{
+					cidBoth: map[string]interface{}{
+						"status":           "CASCADE_RUN_STATUS_IDLE",
+						"stepCount":        4,
+						"summary":          titleBoth,
+						"annotations":      map[string]interface{}{"title": titleBoth},
+						"createdTime":      futureStr,
+						"lastModifiedTime": futureStr,
+					},
+					cidSummaryOnly: map[string]interface{}{
+						"status":           "CASCADE_RUN_STATUS_IDLE",
+						"stepCount":        4,
+						"summary":          titleSummary,
+						"createdTime":      futureStr,
+						"lastModifiedTime": futureStr,
+					},
+					cidRenamedLong: map[string]interface{}{
+						"status":           "CASCADE_RUN_STATUS_IDLE",
+						"stepCount":        4,
+						"summary":          titleBoth,
+						"annotations":      map[string]interface{}{"title": "Custom Long Renamed Conversation Title Beyond Limit"},
+						"createdTime":      futureStr,
+						"lastModifiedTime": futureStr,
+					},
+					cidRenamed: map[string]interface{}{
+						"status":           "CASCADE_RUN_STATUS_IDLE",
+						"stepCount":        4,
+						"summary":          titleBoth,
+						"annotations":      map[string]interface{}{"title": "My Short Custom Name"},
+						"createdTime":      futureStr,
+						"lastModifiedTime": futureStr,
+					},
+				},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mockUpstream.Close()
+
+	port := mockUpstream.Listener.Addr().(*net.TCPAddr).Port
+	p := NewProxy(inspector.NewInspector(5 * time.Second))
+	p.mediumClient = mockUpstream.Client()
+	p.updateUpstream(inspector.InstanceInfo{
+		PID:       1234,
+		Port:      port,
+		CSRFToken: "test-token",
+		IsHealthy: true,
+	})
+
+	enableReq := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs",
+		strings.NewReader(`{"titleTranslateEnabled":true,"titleTranslateLang":"zh-Hans","titleTranslateLangName":"Simplified Chinese"}`))
+	enableRec := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(enableRec, enableReq)
+	if enableRec.Code != http.StatusOK {
+		t.Fatalf("enable prefs status = %d: %s", enableRec.Code, enableRec.Body.String())
+	}
+
+	var mu sync.Mutex
+	seenPrompts := []string{}
+	written := map[string]string{}
+	doneCh := make(chan struct{}, 2)
+
+	p.titleWriteHook = func(ctx context.Context, cascadeID, title string) error {
+		mu.Lock()
+		written[cascadeID] = title
+		mu.Unlock()
+		return nil
+	}
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		mu.Lock()
+		seenPrompts = append(seenPrompts, prompt)
+		mu.Unlock()
+		defer func() {
+			select {
+			case doneCh <- struct{}{}:
+			default:
+			}
+		}()
+		out := map[string]string{}
+		var items []struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		}
+		if idx := strings.Index(prompt, "[{"); idx >= 0 && json.Unmarshal([]byte(prompt[idx:]), &items) == nil {
+			for _, it := range items {
+				switch it.Title {
+				case titleBoth:
+					out[it.ID] = "评估前端架构迁移计划"
+				case titleSummary:
+					out[it.ID] = "实现分布式限流中间件"
+				default:
+					out[it.ID] = "意外输入: " + it.Title
+				}
+			}
+		}
+		b, _ := json.Marshal(out)
+		return string(b), nil
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GetAllCascadeTrajectories status = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Verify mobile response still returns 36-rune sanitized title.
+	var resp struct {
+		TrajectorySummaries map[string]struct {
+			Annotations struct {
+				Title string `json:"title"`
+			} `json:"annotations"`
+		} `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if got := resp.TrajectorySummaries[cidBoth].Annotations.Title; got != SanitizeTitle(titleBoth) {
+		t.Fatalf("expected sanitized display title %q, got %q", SanitizeTitle(titleBoth), got)
+	}
+
+	select {
+	case <-doneCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for auto title translation of >36-rune titles")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(written)
+		mu.Unlock()
+		if n >= 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	mu.Lock()
+	gotBoth := written[cidBoth]
+	gotSummary := written[cidSummaryOnly]
+	totalWritten := len(written)
+	prompts := append([]string(nil), seenPrompts...)
+	mu.Unlock()
+
+	if totalWritten != 2 || gotBoth != "评估前端架构迁移计划" || gotSummary != "实现分布式限流中间件" {
+		t.Fatalf("unexpected written titles (count=%d): %+v (prompts=%v)", totalWritten, written, prompts)
+	}
+	if len(prompts) == 0 || !strings.Contains(prompts[0], titleBoth) || !strings.Contains(prompts[0], titleSummary) {
+		t.Fatalf("expected model prompt to receive full untruncated titles, got %v", prompts)
 	}
 }
 

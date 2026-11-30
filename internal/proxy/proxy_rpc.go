@@ -771,6 +771,7 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 
 	var keptSideQuestionIDs []string
 	untitledIDs := make(map[string]bool)
+	rawTitlesForTranslate := make(map[string]rawSummaryTitles, len(summaries))
 	// Enrich missing titles, filter out subagent sessions, deleted sessions, and stale abandoned drafts
 	for id, s := range summaries {
 		// Filter out recently deleted sessions (tombstone protection against upstream sync delays)
@@ -852,6 +853,22 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 			}
 		}
 
+		// Capture raw upstream title fields before SanitizeTitle truncates them to 36 runes for mobile UI,
+		// so auto-translation sees the full untruncated title and does not mistake truncation for manual renaming.
+		var rawTitle rawSummaryTitles
+		if ann, ok := s["annotations"].(map[string]interface{}); ok && ann != nil {
+			if t, ok := ann["title"].(string); ok {
+				if trimmed := strings.TrimSpace(t); trimmed != "" && trimmed != "未命名会话" {
+					rawTitle.annTitle = trimmed
+				}
+			}
+		}
+		if sm, ok := s["summary"].(string); ok {
+			if trimmed := strings.TrimSpace(sm); trimmed != "" && trimmed != "未命名会话" {
+				rawTitle.summaryTitle = trimmed
+			}
+		}
+
 		// Enrich missing title (authoritative sources first: annotations -> disk .pbtxt -> upstream summary;
 		// in-memory cascadeTitles is last-resort fallback so a prompt-derived fallback never shadows upstream summary).
 		hasTitle := false
@@ -867,6 +884,9 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 		}
 		if !hasTitle {
 			if t := readAnnotationTitle(id); t != "" && t != "未命名会话" {
+				if rawTitle.annTitle == "" {
+					rawTitle.annTitle = strings.TrimSpace(t)
+				}
 				cleanTitle := SanitizeTitle(t)
 				if cleanTitle != "" {
 					ann, _ := s["annotations"].(map[string]interface{})
@@ -881,6 +901,7 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 				}
 			}
 		}
+		rawTitlesForTranslate[id] = rawTitle
 		if !hasTitle {
 			if sm, ok := s["summary"].(string); ok && strings.TrimSpace(sm) != "" && sm != "未命名会话" {
 				cleanTitle := SanitizeTitle(sm)
@@ -1084,7 +1105,7 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 	}
 
 	// Non-blocking auto-translation check for newly generated recent conversation titles.
-	p.MaybeAutoTranslateSummaries(summaries)
+	p.maybeAutoTranslateSummaries(summaries, rawTitlesForTranslate)
 
 	// 1. In-memory fast inspection: check sessions already cached in trajCache (instant, zero network cost)
 	defaultTrajCache.trajCacheMu.RLock()
