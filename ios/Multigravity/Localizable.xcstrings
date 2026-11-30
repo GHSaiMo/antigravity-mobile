@@ -60285,198 +60285,198 @@
         }
       }
     },
-    "任务摘要显示": {
+    "标题与摘要显示": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Task Summary Display"
+            "value": "Title & Summary Display"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "タスク概要の表示"
+            "value": "タイトルと概要の表示"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "任务摘要显示"
+            "value": "标题与摘要显示"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "任務摘要顯示"
+            "value": "標題與摘要顯示"
           }
         }
       }
     },
-    "永久显示": {
+    "全部显示": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Always"
+            "value": "Show All"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "常に表示"
+            "value": "すべて表示"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "永久显示"
+            "value": "全部显示"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "永久顯示"
+            "value": "全部顯示"
           }
         }
       }
     },
-    "解锁显示": {
+    "锁屏隐藏": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When Unlocked"
+            "value": "Hide on Lock"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ロック解除時"
+            "value": "ロック時非表示"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "解锁显示"
+            "value": "锁屏隐藏"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "解鎖顯示"
+            "value": "鎖定隱藏"
           }
         }
       }
     },
-    "永久隐藏": {
+    "全部隐藏": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Never"
+            "value": "Hide All"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "常に非表示"
+            "value": "すべて非表示"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "永久隐藏"
+            "value": "全部隐藏"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "永久隱藏"
+            "value": "全部隱藏"
           }
         }
       }
     },
-    "实时活动与灵动岛始终显示会话标题、命令与操作进度（默认）。仅在本机生效，切换后立即刷新。": {
+    "锁屏实时活动与灵动岛均显示会话标题、命令与操作进度（默认）。仅在本机生效，切换后立即刷新。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live Activities and Dynamic Island always show conversation titles, commands, and progress (default). Applies to this device only and updates immediately."
+            "value": "Both Lock Screen Live Activities and Dynamic Island show conversation titles, commands, and progress (default). Applies to this device only and updates immediately."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ライブアクティビティと Dynamic Island に会話タイトル・コマンド・進行状況を常に表示します（デフォルト）。この端末のみに適用され、切り替え後すぐに反映されます。"
+            "value": "ロック画面のライブアクティビティと Dynamic Island の両方に会話タイトル・コマンド・進行状況を表示します（デフォルト）。この端末のみに適用され、すぐに反映されます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "实时活动与灵动岛始终显示会话标题、命令与操作进度（默认）。仅在本机生效，切换后立即刷新。"
+            "value": "锁屏实时活动与灵动岛均显示会话标题、命令与操作进度（默认）。仅在本机生效，切换后立即刷新。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "即時動態與動態島始終顯示對話標題、指令與操作進度（預設）。僅在本機生效，切換後立即重新整理。"
+            "value": "鎖定畫面即時動態與動態島均顯示對話標題、指令與操作進度（預設）。僅在本機生效，切換後立即重新整理。"
           }
         }
       }
     },
-    "未解锁时仅展示状态与步数并收起审批快捷按钮，面容 ID 解锁后自动显露完整进展。仅在本机生效。": {
+    "锁屏卡片仅展示通用状态与步数并收起审批按钮，隐藏会话标题与详情；使用手机时长按顶部灵动岛仍可查看完整进展。仅在本机生效。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows only status and step count while locked and hides quick approval buttons until unlocked with Face ID. Applies to this device only."
+            "value": "Lock Screen cards show only generic status and step count without titles or summaries, and collapse quick approval buttons; long-press the Dynamic Island while using your phone to view full progress. Applies to this device only."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ロック中はステータスとステップ数のみを表示して承認ボタンを非表示にし、Face ID でロック解除すると詳細を表示します。この端末のみに適用されます。"
+            "value": "ロック画面カードにはステータスとステップ数のみを表示してタイトル・詳細と承認ボタンを非表示にします。使用中に Dynamic Island を長押しすると詳細を確認できます。この端末のみに適用されます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未解锁时仅展示状态与步数并收起审批快捷按钮，面容 ID 解锁后自动显露完整进展。仅在本机生效。"
+            "value": "锁屏卡片仅展示通用状态与步数并收起审批按钮，隐藏会话标题与详情；使用手机时长按顶部灵动岛仍可查看完整进展。仅在本机生效。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "未解鎖時僅顯示狀態與步數並收合審批快捷按鈕，Face ID 解鎖後自動顯示完整進展。僅在本機生效。"
+            "value": "鎖定畫面卡片僅顯示通用狀態與步數並收合審批按鈕，隱藏對話標題與詳情；使用手機時長按頂部動態島仍可查看完整進展。僅在本機生效。"
           }
         }
       }
     },
-    "实时活动与灵动岛始终仅展示状态与步数，隐藏标题与操作摘要，待审批操作需进入 App 确认。仅在本机生效。": {
+    "锁屏实时活动与灵动岛均仅展示通用状态与步数，隐藏会话标题、命令与摘要，待审批操作需进入 App 确认。仅在本机生效。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live Activities and Dynamic Island always show only status and step count without titles or summaries; pending approvals must be confirmed in the app. Applies to this device only."
+            "value": "Both Lock Screen Live Activities and Dynamic Island show only generic status and step count without titles, commands, or summaries; pending approvals must be confirmed in the app. Applies to this device only."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ライブアクティビティと Dynamic Island には常にステータスとステップ数のみを表示し、タイトルや概要を非表示にします。承認操作はアプリ内で確認します。この端末のみに適用されます。"
+            "value": "ロック画面と Dynamic Island の両方でステータスとステップ数のみを表示し、タイトル・コマンド・概要を非表示にします。承認操作はアプリ内で確認します。この端末のみに適用されます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "实时活动与灵动岛始终仅展示状态与步数，隐藏标题与操作摘要，待审批操作需进入 App 确认。仅在本机生效。"
+            "value": "锁屏实时活动与灵动岛均仅展示通用状态与步数，隐藏会话标题、命令与摘要，待审批操作需进入 App 确认。仅在本机生效。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "即時動態與動態島始終僅顯示狀態與步數，隱藏標題與操作摘要，待審批操作需進入 App 確認。僅在本機生效。"
+            "value": "鎖定畫面即時動態與動態島均僅顯示通用狀態與步數，隱藏對話標題、指令與摘要，待審批操作需進入 App 確認。僅在本機生效。"
           }
         }
       }

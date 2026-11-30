@@ -448,7 +448,6 @@ public final class ActivityManager {
     /// re-evaluates SwiftUI views after local display preferences (e.g. summary visibility) change.
     public func refreshActiveActivitiesForDisplayPreference() {
         let alive = Activity<AgentActivityAttributes>.activities.filter { isAlive($0.activityState) }
-        guard !alive.isEmpty else { return }
         for activity in alive {
             let current = activity.content.state
             let refreshed = AgentActivityAttributes.ContentState(
@@ -467,6 +466,20 @@ public final class ActivityManager {
             )
             Task {
                 await activity.update(.init(state: refreshed, staleDate: nil))
+            }
+        }
+        let aliveRecordings = Activity<AudioRecordingActivityAttributes>.activities.filter { isAlive($0.activityState) }
+        for rec in aliveRecordings {
+            let current = rec.content.state
+            let refreshed = AudioRecordingActivityAttributes.ContentState(
+                recordingStartDate: current.recordingStartDate.addingTimeInterval(0.001),
+                isPaused: current.isPaused,
+                pausedDuration: current.pausedDuration,
+                conversationTitle: current.conversationTitle,
+                cascadeId: current.cascadeId
+            )
+            Task {
+                await rec.update(.init(state: refreshed, staleDate: nil))
             }
         }
     }

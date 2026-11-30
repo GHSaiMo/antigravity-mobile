@@ -940,7 +940,7 @@ private struct NotificationAlertsSettingsView: View {
             ) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 6) {
-                        Text("任务摘要显示")
+                        Text("标题与摘要显示")
                         Spacer()
                         if settings.liveActivitySummaryVisibility == .always {
                             Text("默认")
@@ -953,7 +953,7 @@ private struct NotificationAlertsSettingsView: View {
                         }
                     }
 
-                    Picker("任务摘要显示", selection: $settings.liveActivitySummaryVisibility) {
+                    Picker("标题与摘要显示", selection: $settings.liveActivitySummaryVisibility) {
                         ForEach(LiveActivitySummaryVisibility.allCases) { mode in
                             Text(mode.displayName).tag(mode)
                         }
@@ -999,22 +999,22 @@ private extension LiveActivitySummaryVisibility {
     var displayName: String {
         switch self {
         case .always:
-            return String(localized: "永久显示")
-        case .whenUnlocked:
-            return String(localized: "解锁显示")
+            return String(localized: "全部显示")
+        case .lockScreenHidden:
+            return String(localized: "锁屏隐藏")
         case .never:
-            return String(localized: "永久隐藏")
+            return String(localized: "全部隐藏")
         }
     }
 
     var footerDescription: String {
         switch self {
         case .always:
-            return String(localized: "实时活动与灵动岛始终显示会话标题、命令与操作进度（默认）。仅在本机生效，切换后立即刷新。")
-        case .whenUnlocked:
-            return String(localized: "未解锁时仅展示状态与步数并收起审批快捷按钮，面容 ID 解锁后自动显露完整进展。仅在本机生效。")
+            return String(localized: "锁屏实时活动与灵动岛均显示会话标题、命令与操作进度（默认）。仅在本机生效，切换后立即刷新。")
+        case .lockScreenHidden:
+            return String(localized: "锁屏卡片仅展示通用状态与步数并收起审批按钮，隐藏会话标题与详情；使用手机时长按顶部灵动岛仍可查看完整进展。仅在本机生效。")
         case .never:
-            return String(localized: "实时活动与灵动岛始终仅展示状态与步数，隐藏标题与操作摘要，待审批操作需进入 App 确认。仅在本机生效。")
+            return String(localized: "锁屏实时活动与灵动岛均仅展示通用状态与步数，隐藏会话标题、命令与摘要，待审批操作需进入 App 确认。仅在本机生效。")
         }
     }
 }

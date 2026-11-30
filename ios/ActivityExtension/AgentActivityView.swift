@@ -154,18 +154,9 @@ public struct AgentActivityWidget: Widget {
 
 private struct AgentExpandedLeadingView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
-    @Environment(\.redactionReasons) private var redactionReasons
-
-    private var summaryVisibility: LiveActivitySummaryVisibility {
-        currentLiveActivitySummaryVisibility()
-    }
-
-    private var isUnlockGated: Bool {
-        summaryVisibility == .whenUnlocked
-    }
 
     private var shouldHideSummary: Bool {
-        summaryVisibility == .never || (isUnlockGated && redactionReasons.contains(.privacy))
+        currentLiveActivitySummaryVisibility().hidesDynamicIslandDetails
     }
 
     var body: some View {
@@ -190,19 +181,10 @@ private struct AgentExpandedLeadingView: View {
                     .frame(width: 24, height: 15)
             }
             
-            if shouldHideSummary {
-                Text("Multigravity Agent")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                    .unredacted()
-            } else {
-                Text(resolvedTitle(context: context))
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                    .privacySensitive(isUnlockGated)
-            }
+            Text(shouldHideSummary ? "Multigravity Agent" : resolvedTitle(context: context))
+                .font(.system(size: 15, weight: .bold))
+                .foregroundColor(.white)
+                .lineLimit(1)
         }
         .padding(.leading, 4)
     }
@@ -210,18 +192,9 @@ private struct AgentExpandedLeadingView: View {
 
 private struct AgentExpandedBottomView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
-    @Environment(\.redactionReasons) private var redactionReasons
-
-    private var summaryVisibility: LiveActivitySummaryVisibility {
-        currentLiveActivitySummaryVisibility()
-    }
-
-    private var isUnlockGated: Bool {
-        summaryVisibility == .whenUnlocked
-    }
 
     private var shouldHideSummary: Bool {
-        summaryVisibility == .never || (isUnlockGated && redactionReasons.contains(.privacy))
+        currentLiveActivitySummaryVisibility().hidesDynamicIslandDetails
     }
 
     var body: some View {
@@ -237,18 +210,17 @@ private struct AgentExpandedBottomView: View {
             }
             
             if shouldHideSummary {
-                let iconInfo = hiddenLiveActivitySummaryIcon(for: context.state, visibility: summaryVisibility, isDark: true)
+                let iconInfo = hiddenLiveActivitySummaryIcon(for: context.state, isDark: true)
                 HStack(alignment: .center, spacing: 6) {
                     Image(systemName: iconInfo.name)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(iconInfo.color)
-                    Text(hiddenLiveActivitySummaryText(for: context.state, visibility: summaryVisibility))
+                    Text(hiddenLiveActivitySummaryText(for: context.state))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(Color.white.opacity(0.75))
                         .lineLimit(1)
                 }
                 .padding(.vertical, 2)
-                .unredacted()
             } else if context.state.runningTaskCount > 0 {
                 let islandTasks: [AgentTaskSnapshot] = !context.state.runningTasks.isEmpty
                     ? Array(context.state.runningTasks.prefix(2))
@@ -266,13 +238,11 @@ private struct AgentExpandedBottomView: View {
                                     .font(.system(size: 11, design: .monospaced))
                                     .lineLimit(1)
                                     .foregroundColor(.cyan.opacity(0.95))
-                                    .privacySensitive(isUnlockGated)
                             } else {
                                 Text(task.title)
                                     .font(.system(size: 11))
                                     .lineLimit(1)
                                     .foregroundColor(.white)
-                                    .privacySensitive(isUnlockGated)
                             }
                             
                             Spacer()
@@ -305,7 +275,6 @@ private struct AgentExpandedBottomView: View {
                         .font(.system(size: 13, weight: .medium))
                         .lineLimit(2)
                         .lineSpacing(2)
-                        .privacySensitive(isUnlockGated)
                 }
                 .padding(.vertical, 2)
             }
@@ -324,7 +293,6 @@ private struct AgentExpandedBottomView: View {
                     .background(Color.orange.opacity(0.18))
                     .clipShape(Capsule())
                     .padding(.top, 2)
-                    .unredacted()
                 } else {
                     let stepIdx = context.state.pendingStepIndex ?? -1
                     HStack(spacing: 8) {
@@ -359,7 +327,6 @@ private struct AgentExpandedBottomView: View {
                         .buttonStyle(.plain)
                     }
                     .padding(.top, 2)
-                    .privacySensitive(isUnlockGated)
                 }
             } else if context.state.status == "RUNNING" {
                 HStack {
@@ -407,18 +374,9 @@ private struct AgentActivityPresentationView: View {
 private struct AgentSmallActivityView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.redactionReasons) private var redactionReasons
-
-    private var summaryVisibility: LiveActivitySummaryVisibility {
-        currentLiveActivitySummaryVisibility()
-    }
-
-    private var isUnlockGated: Bool {
-        summaryVisibility == .whenUnlocked
-    }
 
     private var shouldHideSummary: Bool {
-        summaryVisibility == .never || (isUnlockGated && redactionReasons.contains(.privacy))
+        currentLiveActivitySummaryVisibility().hidesLockScreenDetails
     }
 
     private var isDark: Bool { colorScheme == .dark }
@@ -523,19 +481,10 @@ private struct AgentSmallActivityView: View {
             HStack(alignment: .center, spacing: 6) {
                 leadingIcon
 
-                if shouldHideSummary {
-                    Text("Multigravity Agent")
-                        .font(.system(size: 14.5, weight: .bold))
-                        .foregroundColor(primaryColor)
-                        .lineLimit(1)
-                        .unredacted()
-                } else {
-                    Text(resolvedTitle(context: context))
-                        .font(.system(size: 14.5, weight: .bold))
-                        .foregroundColor(primaryColor)
-                        .lineLimit(1)
-                        .privacySensitive(isUnlockGated)
-                }
+                Text(shouldHideSummary ? "Multigravity Agent" : resolvedTitle(context: context))
+                    .font(.system(size: 14.5, weight: .bold))
+                    .foregroundColor(primaryColor)
+                    .lineLimit(1)
 
                 Spacer(minLength: 4)
 
@@ -552,17 +501,16 @@ private struct AgentSmallActivityView: View {
             // Row 2: Concrete current step / active background task (up to 2 lines, high legibility)
             if shouldHideSummary {
                 HStack(alignment: .center, spacing: 6) {
-                    let iconInfo = hiddenLiveActivitySummaryIcon(for: context.state, visibility: summaryVisibility, isDark: isDark)
+                    let iconInfo = hiddenLiveActivitySummaryIcon(for: context.state, isDark: isDark)
                     Image(systemName: iconInfo.name)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(iconInfo.color)
 
-                    Text(hiddenLiveActivitySummaryText(for: context.state, visibility: summaryVisibility))
+                    Text(hiddenLiveActivitySummaryText(for: context.state))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(secondaryColor)
                         .lineLimit(1)
                 }
-                .unredacted()
             } else {
                 HStack(alignment: .top, spacing: 6) {
                     let iconInfo = dynamicActionIcon(
@@ -580,7 +528,6 @@ private struct AgentSmallActivityView: View {
                         .lineLimit(2)
                         .lineSpacing(1.5)
                         .fixedSize(horizontal: false, vertical: true)
-                        .privacySensitive(isUnlockGated)
                 }
             }
         }
@@ -595,18 +542,9 @@ private struct AgentSmallActivityView: View {
 struct AgentLockScreenView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
     @Environment(\.colorScheme) var colorScheme
-    @Environment(\.redactionReasons) private var redactionReasons
-
-    private var summaryVisibility: LiveActivitySummaryVisibility {
-        currentLiveActivitySummaryVisibility()
-    }
-
-    private var isUnlockGated: Bool {
-        summaryVisibility == .whenUnlocked
-    }
 
     private var shouldHideSummary: Bool {
-        summaryVisibility == .never || (isUnlockGated && redactionReasons.contains(.privacy))
+        currentLiveActivitySummaryVisibility().hidesLockScreenDetails
     }
     
     private var isDark: Bool {
@@ -659,19 +597,10 @@ struct AgentLockScreenView: View {
             VStack(alignment: .leading, spacing: 5) {
                 // Headline row: Title + Status Capsule
                 HStack(alignment: .center, spacing: 8) {
-                    if shouldHideSummary {
-                        Text("Multigravity Agent")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(titleColor)
-                            .lineLimit(1)
-                            .unredacted()
-                    } else {
-                        Text(resolvedTitle(context: context))
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(titleColor)
-                            .lineLimit(1)
-                            .privacySensitive(isUnlockGated)
-                    }
+                    Text(shouldHideSummary ? "Multigravity Agent" : resolvedTitle(context: context))
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(titleColor)
+                        .lineLimit(1)
                     
                     Spacer(minLength: 6)
                     
@@ -680,19 +609,18 @@ struct AgentLockScreenView: View {
                 
                 // Middle row: Current Action / Subtask
                 if shouldHideSummary {
-                    let iconInfo = hiddenLiveActivitySummaryIcon(for: context.state, visibility: summaryVisibility, isDark: isDark)
+                    let iconInfo = hiddenLiveActivitySummaryIcon(for: context.state, isDark: isDark)
                     HStack(alignment: .center, spacing: 6) {
                         Image(systemName: iconInfo.name)
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundColor(iconInfo.color)
                         
-                        Text(hiddenLiveActivitySummaryText(for: context.state, visibility: summaryVisibility))
+                        Text(hiddenLiveActivitySummaryText(for: context.state))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(secondaryTextColor)
                             .lineLimit(1)
                     }
                     .padding(.vertical, 2)
-                    .unredacted()
                 } else if context.state.runningTaskCount > 0 {
                     compositeRunningTasksBlock
                 } else {
@@ -707,7 +635,6 @@ struct AgentLockScreenView: View {
                             .font(.system(size: 13.5, weight: .medium))
                             .lineLimit(2)
                             .lineSpacing(2)
-                            .privacySensitive(isUnlockGated)
                     }
                     .padding(.vertical, 1)
                 }
@@ -758,7 +685,6 @@ struct AgentLockScreenView: View {
                             .padding(.vertical, 3.5)
                             .background(Color.orange.opacity(isDark ? 0.22 : 0.14))
                             .clipShape(Capsule())
-                            .unredacted()
                         } else {
                             let stepIdx = context.state.pendingStepIndex ?? -1
                             HStack(spacing: 6) {
@@ -790,7 +716,6 @@ struct AgentLockScreenView: View {
                             }
                             .fixedSize(horizontal: true, vertical: false)
                             .layoutPriority(2)
-                            .privacySensitive(isUnlockGated)
                         }
                     } else if context.state.status == "RUNNING" {
                         Button(intent: StopAgentRunIntent(cascadeId: context.attributes.cascadeId, gatewayId: context.attributes.gatewayId ?? "")) {
@@ -921,13 +846,11 @@ struct AgentLockScreenView: View {
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .lineLimit(1)
                         .foregroundColor(titleColor)
-                        .privacySensitive(isUnlockGated)
                 } else {
                     Text(displayedTask.title)
                         .font(.system(size: 11, weight: .medium))
                         .lineLimit(1)
                         .foregroundColor(titleColor)
-                        .privacySensitive(isUnlockGated)
                 }
                 
                 Spacer(minLength: 4)
@@ -984,7 +907,6 @@ struct AgentLockScreenView: View {
                     Text(renderMarkdownText(context.state.latestAction, defaultColor: actionTextColor, isDark: isDark))
                         .font(.system(size: 12, weight: .medium))
                         .lineLimit(1)
-                        .privacySensitive(isUnlockGated)
                 }
                 .padding(.leading, 2)
             }
@@ -999,49 +921,31 @@ private func currentLiveActivitySummaryVisibility() -> LiveActivitySummaryVisibi
 }
 
 private func hiddenLiveActivitySummaryText(
-    for state: AgentActivityAttributes.ContentState,
-    visibility: LiveActivitySummaryVisibility
+    for state: AgentActivityAttributes.ContentState
 ) -> String {
-    let isUnlockPrompt = (visibility == .whenUnlocked)
     if state.hasPendingAction {
-        return isUnlockPrompt
-            ? String(localized: "有待确认操作 · 解锁查看")
-            : String(localized: "有待确认操作 · 进入 App 处理")
+        return String(localized: "有待确认操作 · 进入 App 处理")
     }
     if state.runningTaskCount > 1 {
         let count = state.runningTaskCount
-        return isUnlockPrompt
-            ? String(localized: "\(count) 个后台任务运行中 · 解锁查看")
-            : String(localized: "\(count) 个后台任务运行中 · 轻点查看")
+        return String(localized: "\(count) 个后台任务运行中 · 轻点查看")
     }
     if state.runningTaskCount == 1 {
-        return isUnlockPrompt
-            ? String(localized: "后台任务运行中 · 解锁查看")
-            : String(localized: "后台任务运行中 · 轻点查看")
+        return String(localized: "后台任务运行中 · 轻点查看")
     }
     if state.status == "COMPLETED" {
-        return isUnlockPrompt
-            ? String(localized: "任务已完成 · 解锁查看结果")
-            : String(localized: "任务已完成 · 轻点查看结果")
+        return String(localized: "任务已完成 · 轻点查看结果")
     }
     if state.status == "FAILED" || state.status == "CANCELLED" {
-        return isUnlockPrompt
-            ? String(localized: "执行已结束 · 解锁查看详情")
-            : String(localized: "执行已结束 · 轻点查看详情")
+        return String(localized: "执行已结束 · 轻点查看详情")
     }
-    return isUnlockPrompt
-        ? String(localized: "解锁查看执行进度")
-        : String(localized: "任务执行中 · 轻点查看进度")
+    return String(localized: "任务执行中 · 轻点查看进度")
 }
 
 private func hiddenLiveActivitySummaryIcon(
     for state: AgentActivityAttributes.ContentState,
-    visibility: LiveActivitySummaryVisibility,
     isDark: Bool
 ) -> (name: String, color: Color) {
-    if visibility == .whenUnlocked {
-        return ("lock.fill", isDark ? Color.white.opacity(0.68) : Color(red: 0.42, green: 0.45, blue: 0.50))
-    }
     if state.hasPendingAction {
         return ("exclamationmark.circle.fill", .orange)
     }

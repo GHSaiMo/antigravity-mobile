@@ -312,7 +312,7 @@ public final class AppSettings {
         }
     }
 
-    /// 实时活动与灵动岛任务摘要显示模式（永久显示 / 解锁显示 / 永久隐藏），仅本机生效并双写至 App Group。
+    /// 实时活动与灵动岛标题与摘要显示模式（全部显示 / 锁屏隐藏 / 全部隐藏），仅本机生效并双写至 App Group。
     public var liveActivitySummaryVisibility: LiveActivitySummaryVisibility {
         didSet {
             UserDefaults.standard.set(liveActivitySummaryVisibility.rawValue, forKey: liveActivitySummaryVisibilityKey)
@@ -1058,12 +1058,13 @@ public final class AppSettings {
         self.enableLiveActivities = savedLive
         let savedSummaryVisibility: LiveActivitySummaryVisibility
         if let raw = UserDefaults.standard.string(forKey: QuotaWidgetConstants.liveActivitySummaryVisibilityKey),
-           let parsed = LiveActivitySummaryVisibility(rawValue: raw) {
+           let parsed = LiveActivitySummaryVisibility.fromStored(raw) {
             savedSummaryVisibility = parsed
         } else {
             savedSummaryVisibility = QuotaWidgetStore.shared.loadLiveActivitySummaryVisibility()
         }
         self.liveActivitySummaryVisibility = savedSummaryVisibility
+        UserDefaults.standard.set(savedSummaryVisibility.rawValue, forKey: QuotaWidgetConstants.liveActivitySummaryVisibilityKey)
         QuotaWidgetStore.shared.saveLiveActivitySummaryVisibility(savedSummaryVisibility)
         let savedPush = UserDefaults.standard.object(forKey: enablePushNotificationsKey) as? Bool ?? true
         self.enablePushNotifications = savedPush

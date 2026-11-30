@@ -90,7 +90,8 @@ public struct AudioRecordingActivityWidget: Widget {
             }
             .frame(width: 28, height: 28)
             
-            Text(resolvedRecordingTitle(context.state.conversationTitle))
+            let hideTitle = QuotaWidgetStore.shared.loadLiveActivitySummaryVisibility().hidesDynamicIslandDetails
+            Text(hideTitle ? String(localized: "录音中") : resolvedRecordingTitle(context.state.conversationTitle))
                 .font(.system(size: 15, weight: .bold))
                 .foregroundColor(.white)
                 .lineLimit(1)
@@ -181,7 +182,8 @@ public struct AudioRecordingLockScreenView: View {
                 }
                 .frame(width: 36, height: 36)
                 
-                Text(resolvedRecordingTitle(context.state.conversationTitle))
+                let hideTitle = QuotaWidgetStore.shared.loadLiveActivitySummaryVisibility().hidesLockScreenDetails
+                Text(hideTitle ? String(localized: "录音中") : resolvedRecordingTitle(context.state.conversationTitle))
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(.white)
                     .lineLimit(1)

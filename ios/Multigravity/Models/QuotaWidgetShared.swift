@@ -35,10 +35,32 @@ nonisolated public enum QuotaWidgetConstants {
 
 nonisolated public enum LiveActivitySummaryVisibility: String, CaseIterable, Identifiable, Sendable {
     case always = "always"
-    case whenUnlocked = "when_unlocked"
+    case lockScreenHidden = "lock_screen_hidden"
     case never = "never"
 
     public var id: String { rawValue }
+
+    /// Parses stored preference values, smoothly migrating legacy Build 62 `"when_unlocked"` to `.lockScreenHidden`.
+    public static func fromStored(_ raw: String?) -> LiveActivitySummaryVisibility? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        if let direct = LiveActivitySummaryVisibility(rawValue: trimmed) {
+            return direct
+        }
+        if trimmed == "when_unlocked" {
+            return .lockScreenHidden
+        }
+        return nil
+    }
+
+    public var hidesLockScreenDetails: Bool {
+        self == .lockScreenHidden || self == .never
+    }
+
+    public var hidesDynamicIslandDetails: Bool {
+        self == .never
+    }
 }
 
 // MARK: - Widget Provider Preference (follows App selection in StaticConfiguration)
@@ -982,14 +1004,13 @@ nonisolated public final class QuotaWidgetStore: Sendable {
 
     public func loadLiveActivitySummaryVisibility() -> LiveActivitySummaryVisibility {
         if let url = liveActivitySummaryVisibilityURL,
-           let raw = try? String(contentsOf: url, encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-           let parsed = LiveActivitySummaryVisibility(rawValue: raw) {
+           let raw = try? String(contentsOf: url, encoding: .utf8),
+           let parsed = LiveActivitySummaryVisibility.fromStored(raw) {
             return parsed
         }
         if let sharedDefaults = UserDefaults(suiteName: QuotaWidgetConstants.appGroupID),
            let raw = sharedDefaults.string(forKey: QuotaWidgetConstants.liveActivitySummaryVisibilityKey),
-           let parsed = LiveActivitySummaryVisibility(rawValue: raw) {
+           let parsed = LiveActivitySummaryVisibility.fromStored(raw) {
             return parsed
         }
         return .always
