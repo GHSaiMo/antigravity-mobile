@@ -1419,18 +1419,27 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 						cfRes = freshRes
 					}
 				} else if cfRes.EffectiveMode() == tunnel.ModeCloudflare && cfgCopy.Token == "" && cfgCopy.WorkerURL != "" {
-					// All mobile devices are already E2EE-ready, but local cf_tunnel.json still caches a legacy CF tunnel:
-					// proactively upgrade to the E2EE relay pool so legacy cloudflared retires on next restart.
-					refreshCtx, cancelRefresh := context.WithTimeout(watcherCtx, 8*time.Second)
-					freshRes, rErr := tunnel.RegisterOrFetchTunnelWithOptions(refreshCtx, cfgCopy.WorkerURL, cfgCopy.InviteCode, tunnel.RegisterOptions{
-						ClientVersion: Version,
-						Capabilities:  tunnel.SupportedCapabilities(),
-						SkipCache:     true,
-					})
-					cancelRefresh()
-					if rErr == nil && freshRes != nil && freshRes.EffectiveMode() == tunnel.ModeRelayV1 {
-						_ = tunnel.InvalidateTunnelCache()
-						cfRes = freshRes
+					// All active mobile devices are already E2EE-ready, but local cf_tunnel.json still caches a legacy CF tunnel:
+					// proactively upgrade to the E2EE relay pool (2 quick attempts before falling back to cached CF).
+					for attempt := 0; attempt < 2 && watcherCtx.Err() == nil; attempt++ {
+						refreshCtx, cancelRefresh := context.WithTimeout(watcherCtx, 8*time.Second)
+						freshRes, rErr := tunnel.RegisterOrFetchTunnelWithOptions(refreshCtx, cfgCopy.WorkerURL, cfgCopy.InviteCode, tunnel.RegisterOptions{
+							ClientVersion: Version,
+							Capabilities:  tunnel.SupportedCapabilities(),
+							SkipCache:     true,
+						})
+						cancelRefresh()
+						if rErr == nil && freshRes != nil && freshRes.EffectiveMode() == tunnel.ModeRelayV1 {
+							_ = tunnel.InvalidateTunnelCache()
+							cfRes = freshRes
+							break
+						}
+						if attempt == 0 {
+							select {
+							case <-watcherCtx.Done():
+							case <-time.After(3 * time.Second):
+							}
+						}
 					}
 				}
 			}
@@ -1468,6 +1477,74 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			// For relay_v1, defer QR re-print until OnConnected fires so the scanned node actually has a live tunnel.
 			if prov.Mode() != tunnel.ModeRelayV1 {
 				printLiveTunnelQRIfNeeded(prov.Subdomain())
+			}
+
+			// If a transient boot-time network failure forced an E2EE-ready gateway to start with cached CF,
+			// retry migrating to the E2EE relay pool in the background so legacy cloudflared retires without restart.
+			if !hasLegacy && prov.Mode() == tunnel.ModeCloudflare && cfgCopy.Token == "" && cfgCopy.WorkerURL != "" {
+				go func(oldCF tunnel.Provider) {
+					backoffs := []time.Duration{30 * time.Second, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute}
+					for attempt := 0; watcherCtx.Err() == nil; attempt++ {
+						wait := backoffs[len(backoffs)-1]
+						if attempt < len(backoffs) {
+							wait = backoffs[attempt]
+						}
+						timer := time.NewTimer(wait)
+						select {
+						case <-watcherCtx.Done():
+							timer.Stop()
+							return
+						case <-timer.C:
+						}
+						if authStore.HasLegacyNonE2EEDevices() || watcherCtx.Err() != nil {
+							continue
+						}
+						refreshCtx, cancelRefresh := context.WithTimeout(watcherCtx, 10*time.Second)
+						freshRes, rErr := tunnel.RegisterOrFetchTunnelWithOptions(refreshCtx, cfgCopy.WorkerURL, cfgCopy.InviteCode, tunnel.RegisterOptions{
+							ClientVersion: Version,
+							Capabilities:  tunnel.SupportedCapabilities(),
+							SkipCache:     true,
+						})
+						cancelRefresh()
+						if rErr != nil || freshRes == nil || freshRes.EffectiveMode() != tunnel.ModeRelayV1 {
+							continue
+						}
+						relayProv, pErr := tunnel.NewProviderWithOptions(watcherCtx, freshRes, &cfgCopy, makeRelayOpts(false))
+						if pErr != nil {
+							continue
+						}
+						if sErr := relayProv.Start(watcherCtx); sErr != nil {
+							continue
+						}
+						cfMu.Lock()
+						if watcherCtx.Err() != nil || activeTunnel != oldCF {
+							cfMu.Unlock()
+							relayProv.Stop()
+							return
+						}
+						activeTunnel = relayProv
+						cfMu.Unlock()
+
+						authHandler.SetCloudEndpoint(relayProv.PublicURL(), tunnel.ModeRelayV1)
+						authHandler.SetPrimary(relayProv.Subdomain(), 443, true)
+						_ = tunnel.InvalidateTunnelCache()
+						if poolProv, ok := relayProv.(*relay.PoolProvider); ok {
+							activeNode := poolProv.ActiveNode()
+							_ = tunnel.UpdateCachedRelayPool(&activeNode, freshRes.RelayNodes, freshRes)
+						}
+						announcePortalURLIfNew(relayProv.Subdomain())
+						slog.Info("✅ [RelayPool] 后台重试成功：已从缓存 Cloudflare Tunnel 自动迁移至 E2EE 中继节点池", "url", relayProv.PublicURL())
+
+						drain := time.NewTimer(15 * time.Second)
+						select {
+						case <-watcherCtx.Done():
+							drain.Stop()
+						case <-drain.C:
+						}
+						oldCF.Stop()
+						return
+					}
+				}(prov)
 			}
 
 			// Dual-Track Step 2: While legacy Cloudflare Tunnel serves older Apps, attempt to launch parallel
@@ -1514,10 +1591,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 								"relay_url", relayProv.PublicURL())
 							announcePortalURLIfNew(relayProv.Subdomain())
 
-							authHandler.SetOnDeviceE2EEUpgraded(func(allUpgraded bool) {
-								if !allUpgraded {
-									return
-								}
+							triggerRetireCF := func(reason string) {
 								retireCFOnce.Do(func() {
 									go func() {
 										timer := time.NewTimer(30 * time.Second)
@@ -1550,11 +1624,36 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 												activeNode := poolProv.ActiveNode()
 												_ = tunnel.UpdateCachedRelayPool(&activeNode, relayRes.RelayNodes, relayRes)
 											}
-											slog.Info("✅ [DualTrack] 全部已配对设备已完成 E2EE 升级，已平滑退役旧版 Cloudflare Tunnel")
+											slog.Info("✅ [DualTrack] 已平滑退役旧版 Cloudflare Tunnel，全面切换至 E2EE 中继节点池", "reason", reason)
 										}
 									}()
 								})
+							}
+
+							authHandler.SetOnDeviceE2EEUpgraded(func(allUpgraded bool) {
+								if !allUpgraded {
+									return
+								}
+								triggerRetireCF("all_devices_e2ee_upgraded")
 							})
+
+							// Periodically check whether remaining legacy devices aged past LegacyNonE2EEActiveWindow
+							// so long-running gateways also retire legacy Cloudflare Tunnels automatically without restart.
+							go func() {
+								ticker := time.NewTicker(6 * time.Hour)
+								defer ticker.Stop()
+								for {
+									select {
+									case <-watcherCtx.Done():
+										return
+									case <-ticker.C:
+										if !authStore.HasLegacyNonE2EEDevices() {
+											triggerRetireCF("legacy_devices_inactive_expired")
+											return
+										}
+									}
+								}
+							}()
 					}
 				}
 			}

@@ -817,3 +817,64 @@ func TestHasLegacyNonE2EEDevices_IgnoresWebAndLocalBrowsers(t *testing.T) {
 	}
 }
 
+func TestHasLegacyNonE2EEDevices_IgnoresStaleZombieDevices(t *testing.T) {
+	store, err := NewAuthStore(t.TempDir() + "/auth.json")
+	if err != nil {
+		t.Fatalf("NewAuthStore: %v", err)
+	}
+	defer store.Close()
+
+	now := time.Now()
+	// E2EE-ready active device + zombie legacy phones inactive > 14 days must NOT keep CF alive
+	_ = store.AddDevice(PairedDevice{
+		DeviceID:   "ios-modern",
+		Platform:   "ios",
+		E2EEReady:  true,
+		CreatedAt:  now.Add(-30 * 24 * time.Hour),
+		LastSeenAt: now.Add(-1 * time.Hour),
+	})
+	_ = store.AddDevice(PairedDevice{
+		DeviceID:   "ios-zombie-seen",
+		Platform:   "ios",
+		E2EEReady:  false,
+		CreatedAt:  now.Add(-40 * 24 * time.Hour),
+		LastSeenAt: now.Add(-15 * 24 * time.Hour),
+	})
+	_ = store.AddDevice(PairedDevice{
+		DeviceID:  "android-zombie-created",
+		Platform:  "android",
+		E2EEReady: false,
+		CreatedAt: now.Add(-20 * 24 * time.Hour),
+	})
+	if store.hasLegacyNonE2EEDevicesAt(now) {
+		t.Fatalf("expected stale legacy devices (>14d inactive) not to trigger Dual-Track CF")
+	}
+
+	// A recently created legacy device (within 14d, LastSeenAt zero) MUST still return true
+	_ = store.AddDevice(PairedDevice{
+		DeviceID:  "android-recent-created",
+		Platform:  "android",
+		E2EEReady: false,
+		CreatedAt: now.Add(-2 * 24 * time.Hour),
+	})
+	if !store.hasLegacyNonE2EEDevicesAt(now) {
+		t.Fatalf("expected legacy device created within 14d to trigger HasLegacyNonE2EEDevices() == true")
+	}
+
+	// Removing that device and adding one seen 3 days ago MUST still return true, then expire after 14d
+	_ = store.RemoveDevice("android-recent-created")
+	_ = store.AddDevice(PairedDevice{
+		DeviceID:   "ios-recent-seen",
+		Platform:   "ios",
+		E2EEReady:  false,
+		CreatedAt:  now.Add(-30 * 24 * time.Hour),
+		LastSeenAt: now.Add(-3 * 24 * time.Hour),
+	})
+	if !store.hasLegacyNonE2EEDevicesAt(now) {
+		t.Fatalf("expected legacy device seen 3d ago to trigger HasLegacyNonE2EEDevices() == true")
+	}
+	if store.hasLegacyNonE2EEDevicesAt(now.Add(12 * 24 * time.Hour)) {
+		t.Fatalf("expected legacy device to stop triggering Dual-Track CF once inactive > 14d")
+	}
+}
+

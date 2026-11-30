@@ -655,16 +655,35 @@ func isWebOrLocalPlatform(platform string) bool {
 	return false
 }
 
-// HasLegacyNonE2EEDevices reports whether there is at least one paired native mobile device
-// that has not yet upgraded to E2EE. Brand-new gateways (0 paired devices) and browser-only
-// non-E2EE entries (LAN/desktop web) return false so they run directly on E2EE relay_v1.
+// LegacyNonE2EEActiveWindow bounds how long an inactive legacy (non-E2EE) mobile device
+// can keep a gateway in Dual-Track Cloudflare Tunnel migration mode. Abandoned or reinstalled
+// devices inactive beyond this window (aligned with the Worker's 14-day stale tunnel GC)
+// no longer block retirement of legacy cloudflared tunnels.
+const LegacyNonE2EEActiveWindow = 14 * 24 * time.Hour
+
+// HasLegacyNonE2EEDevices reports whether there is at least one recently active paired native
+// mobile device that has not yet upgraded to E2EE. Brand-new gateways (0 paired devices),
+// browser-only non-E2EE entries (LAN/desktop web), and stale zombie devices inactive longer
+// than LegacyNonE2EEActiveWindow return false so they migrate cleanly to E2EE relay_v1.
 func (s *AuthStore) HasLegacyNonE2EEDevices() bool {
+	return s.hasLegacyNonE2EEDevicesAt(time.Now())
+}
+
+func (s *AuthStore) hasLegacyNonE2EEDevicesAt(now time.Time) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, dev := range s.devices {
-		if !dev.E2EEReady && !isWebOrLocalPlatform(dev.Platform) {
-			return true
+		if dev.E2EEReady || isWebOrLocalPlatform(dev.Platform) {
+			continue
 		}
+		lastActive := dev.LastSeenAt
+		if lastActive.IsZero() {
+			lastActive = dev.CreatedAt
+		}
+		if !lastActive.IsZero() && now.Sub(lastActive) > LegacyNonE2EEActiveWindow {
+			continue
+		}
+		return true
 	}
 	return false
 }
