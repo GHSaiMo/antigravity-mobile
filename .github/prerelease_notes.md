@@ -2,15 +2,15 @@
 >
 > - 此版本仅供灰度内测与尝鲜体验，**不会推送给正式版用户**（`mgy update`、Android 应用内自动更新及一键安装脚本均自动跳过预发布版，`v1.2.9` 仍保持为 `Latest` 正式版）。
 > - **网关更新至本测试版**：运行 `mgy update v1.3.0-beta.3`；测试完毕后运行 `mgy update` 即可切回最新正式版。
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.0-beta.3.apk` 安装即可（`versionCode 50`，沿用与 `v1.2.7+` 相同的独立私有正式签名，可直接覆盖升级，后续亦可无缝升至 `v1.3.0` 正式版）。
-> - **iOS 测试安装**：通过 **[TestFlight 公开测试链接](https://testflight.apple.com/join/YM7f4aSK)** 加入并安装 `1.3.0 (59)`；或下载下方 `Multigravity-v1.3.0-beta.3-unsigned.ipa` 自签侧载（自签版不包含官方远程 APNs 推送）。
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.0-beta.3.apk` 安装即可（`versionCode 51`，沿用与 `v1.2.7+` 相同的独立私有正式签名，可直接覆盖升级，后续亦可无缝升至 `v1.3.0` 正式版）。
+> - **iOS 测试安装**：通过 **[TestFlight 公开测试链接](https://testflight.apple.com/join/YM7f4aSK)** 加入并安装 `1.3.0 (60)`；或下载下方 `Multigravity-v1.3.0-beta.3-unsigned.ipa` 自签侧载（自签版不包含官方远程 APNs 推送）。
 >
 > ---
 >
 > - This is a **Pre-release** build for grayscale testing and **will not be pushed to stable users** (`mgy update`, Android in-app updater, and install scripts ignore pre-releases; `v1.2.9` remains the `Latest` stable release).
 > - **Gateway CLI**: run `mgy update v1.3.0-beta.3` to install this beta, or `mgy update` anytime to return to the latest stable release.
-> - **Android**: download and install `Multigravity-v1.3.0-beta.3.apk` below (`versionCode 50`, signed with the same private release keystore as `v1.2.7+` for seamless in-place upgrades).
-> - **iOS**: join via **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** and install `1.3.0 (59)`, or sideload `Multigravity-v1.3.0-beta.3-unsigned.ipa` attached below (self-signed builds do not receive official remote APNs push).
+> - **Android**: download and install `Multigravity-v1.3.0-beta.3.apk` below (`versionCode 51`, signed with the same private release keystore as `v1.2.7+` for seamless in-place upgrades).
+> - **iOS**: join via **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** and install `1.3.0 (60)`, or sideload `Multigravity-v1.3.0-beta.3-unsigned.ipa` attached below (self-signed builds do not receive official remote APNs push).
 
 ---
 
@@ -26,9 +26,9 @@
   - **三端统一对齐**：iOS / Android / Web 统一在打开配额面板实时 Tab 时静默触发 `mode=lazy`、手动点刷新走 `mode=manual`，并按网关 `refresh_status` 消除无谓等待；修复 Android 打开面板与切号后直接触发全量强刷的问题。
 - 🎙️ **iOS 长按语音听写松手收尾修复（iOS）**：
   - 保持 `VoiceModeButton` 在按住听写期间持续挂载，修复松手后状态偶发未正常结束的问题。
-- 📱 **Android 列表卡片排版收紧与 Demo 视觉打磨（Android / iOS）**：
-  - 收紧 Android 会话列表卡片高度与间距，提升单屏信息密度；同步刷新 `v1.3.0` 三语演示数据与英文 ROI 卡片排版。
-- 📦 **本测试版全端版本对齐**：iOS `1.3.0`（Build `59`）；Android `1.3.0-beta.3`（`versionCode 50`）；网关 `mgy` `1.3.0-beta.3`；Web / PWA Service Worker `v101`。
+- 📱 **XHigh 胶囊视觉统一、Android 列表卡片收紧与 Demo 视觉打磨（iOS / Android / Web）**：
+  - 统一三端 XHigh 模型胶囊底色为标准品牌浅底（移除偏暗的深色渐变底，保留流光边框与微光）；收紧 Android 会话列表卡片高度与间距，提升单屏信息密度；同步刷新 `v1.3.0` 三语演示数据与英文 ROI 卡片排版。
+- 📦 **本测试版全端版本对齐**：iOS `1.3.0`（Build `60`）；Android `1.3.0-beta.3`（`versionCode 51`）；网关 `mgy` `1.3.0-beta.3`；Web / PWA Service Worker `v102`。
 
 > *(以上均累计包含 `v1.3.0-beta.2` 与 `v1.3.0-beta.1` 的全部特性：只读备用重置额度卡片、Antigravity 2.36.0 对齐与语音中继检测、大纲标题与按展开懒翻译、自定义 AI Assist API Key、单会话权限覆盖、按需全屏输入框、iOS 键盘同步跟底、双排序模式与四语逐屏视觉打磨。)*
 
@@ -46,8 +46,8 @@
   - **Cross-client parity**: iOS, Android, and Web all send `mode=lazy` on opening the live Quota tab and `mode=manual` on explicit refresh, honoring `refresh_status` to eliminate idle polling waits; fixed Android triggering full forced refreshes on sheet open and post-switch.
 - 🎙️ **iOS Hold-to-Dictate Release Fix (iOS)**:
   - Kept `VoiceModeButton` mounted throughout hold-to-dictate gestures so releasing always stops recording cleanly.
-- 📱 **Android Conversation Card Spacing & Demo Polish (Android / iOS)**:
-  - Tightened Android conversation list card height and vertical spacing for better information density, and refreshed `v1.3.0` trilingual demo payloads and English ROI card layout.
-- 📦 **Version Alignment**: iOS `1.3.0` (Build `59`), Android `1.3.0-beta.3` (`versionCode 50`), Gateway `mgy` `1.3.0-beta.3`, Web / PWA Service Worker `v101`.
+- 📱 **XHigh Chip Fill Parity, Android Card Spacing & Demo Polish (iOS / Android / Web)**:
+  - Unified the XHigh model chip background fill across iOS, Android, and Web to match standard model chips (removing the darker cosmic gradient while keeping the animated shimmer rim); tightened Android conversation list card height and vertical spacing, and refreshed `v1.3.0` trilingual demo payloads and English ROI card layout.
+- 📦 **Version Alignment**: iOS `1.3.0` (Build `60`), Android `1.3.0-beta.3` (`versionCode 51`), Gateway `mgy` `1.3.0-beta.3`, Web / PWA Service Worker `v102`.
 
 > *(Includes all changes from `v1.3.0-beta.2` and `v1.3.0-beta.1`: read-only Banked Quota Reset cards, Antigravity 2.36.0 parity & voice relay detection, outline/lazy step translation, custom AI Assist API keys, per-conversation permission overrides, non-destructive fullscreen composer, keyboard-synced iOS scroll pinning, conversation sort modes, and 4-locale visual QA.)*
