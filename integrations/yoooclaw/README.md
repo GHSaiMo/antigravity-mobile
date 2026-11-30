@@ -1,6 +1,6 @@
-# YoooClaw ✕ Antigravity 集成网桥
+# YoooClaw ✕ Multigravity (`mgy`) 集成网桥
 
-本目录收录 YoooClaw 物理外设及 App 与 Antigravity Mobile 网关（:58900）直连注入的桥接层核心实现：
+本目录收录 YoooClaw 物理外设及 App 与 Multigravity 网关（`mgy`，默认 `:58900`）直连注入的桥接层核心实现：
 
 1. `antigravity_bridge.py`：
    - **Gateway-First 代理注入**：优先通过 `http://127.0.0.1:58900/api/...` 发起 `StartCascade` 与 `SendUserCascadeMessage`，自动享受模型合成、CSRF 处理与前端 SSE 缓存清除；

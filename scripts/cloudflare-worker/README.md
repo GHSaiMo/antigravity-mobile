@@ -1,54 +1,70 @@
-# Multigravity Cloudflare Tunnel 自动分发 Worker 部署指南
+# Multigravity 隧道与多地域 E2EE 中继调度 Worker 部署指南 / Relay & Tunnel Dispatcher Worker
 
-本服务托管在 Cloudflare Workers（免费版），用于为所有运行 `mgy` 网关的电脑**全自动申请、配置并绑定专属永久子域名与 Cloudflare Tunnel**，并支持多域名池自动溢流与未来自建中继（`relay_v1`）灰度调度。
+> 🌐 **简体中文** &nbsp;|&nbsp; [English Quick Guide](#english-quick-guide)
+
+本服务（当前版本 **`v1.8.1`**）托管在 Cloudflare Workers，用于为 `mgy` 网关提供：
+- **多地域零知识 E2EE 中继池调度（`RELAY_POOL`）**：下发按区域优先排序的多节点清单、签发无状态 `mgyr1.*` HMAC 令牌，并支持固定门户子域名（`<8hex>.multigravity.app`）到活跃节点的跨节点 SSO 路由；
+- **Cloudflare Tunnel 自动分配与垃圾回收（可选兼容层）**：支持单 Zone 或多 Zone 域名池（`CF_ZONES`）自动溢流、TOFU 归属绑定与僵尸隧道定时回收。
+
+> 💡 **只需单台自建 VPS 中继？** 无需部署本 Worker，直接使用内置离线 Token 的 **[自建中继节点（BYO-Relay）指南](../../docs/self_hosted_relay_guide.md)** 即可。本 Worker 适用于拥有**多台跨地域 VPS**、希望自动测速与故障转移，或自建 Cloudflare Tunnel 池的进阶用户。
 
 ---
 
-## ⚡ 极速部署步骤 (2 分钟完成)
+## ⚡ 部署步骤
 
-### 1. 登录并创建 Worker
-1. 访问 [Cloudflare 控制台](https://dash.cloudflare.com)；
-2. 左侧导航栏点击 **Compute (Workers) -> Workers & Pages**；
-3. 点击 **Create application** -> **Create Worker**；
-4. 名称自定义（如 `mgy-tunnel-dispatcher`），点击 **Deploy**。
+### 1. 创建 Worker 并粘贴代码
+1. 登录 [Cloudflare 控制台](https://dash.cloudflare.com) → **Compute (Workers) → Workers & Pages → Create Worker**；
+2. 命名（如 `mgy-tunnel-dispatcher`）并部署后，点击 **Edit code**，将本目录下 [`worker.js`](worker.js) 完整粘贴进去并点击 **Deploy**。
 
-### 2. 粘贴代码
-1. 部署完成后，点击 **Edit code** 进入在线编辑器；
-2. 清空默认代码，将本项目中的 [`worker.js`](worker.js) 内容全部复制并粘贴进去；
-3. 点击右上角 **Deploy** 保存。
+### 2. 配置多地域 E2EE 中继池（推荐主路径）
+在 **Settings → Variables and Secrets** 中添加：
 
-### 3. 配置环境变量与密钥 (Settings -> Variables)
-返回该 Worker 的详情页，进入 **Settings** -> **Variables and Secrets**，点击 **Add** 配置以下变量：
+| 变量名称 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `RELAY_POLICY` | Variable | `prefer`（推荐：优先多地域 E2EE 中继池）/ `spillover`（CF 配额满时溢流）/ `off`（关闭） |
+| `RELAY_POOL` | Variable | 多节点 JSON 数组，例如：`[{"id":"jp1","region":"ap","endpoint":"wss://jp1.relay.example.com/_mgy_tunnel","base_domain":"jp1.example.com","priority":10},{"id":"us1","region":"us","endpoint":"wss://us1.relay.example.com/_mgy_tunnel","base_domain":"us1.example.com","priority":20}]` |
+| `RELAY_SIGNING_SECRET` | **Secret** | 用于签发无状态 HMAC-SHA256 中继令牌（`mgyr1.<payload>.<sig>`）的共享密钥，须与所有 `mgy-relay` 节点一致 |
+| `RELAY_SUBDOMAIN_PREFIX` | Variable | 可选，中继子域名前缀 |
+| `INVITE_CODE` | **Secret** | 可选，私有准入暗号；留空则允许任意持有该 Worker 地址的网关接入 |
 
-| 变量名称 | 类型 | 必填 | 说明与获取方式 |
-| :--- | :--- | :---: | :--- |
-| `CF_ACCOUNT_ID` | Variable | 是 | **你的 Cloudflare 账户 ID**。在 Cloudflare 任意域名主页右下角或控制台 URL 中复制。 |
-| `CF_ZONE_ID` | Variable | 是* | **主域名的 Zone ID**（与 `BASE_DOMAIN` 搭配使用；若配置了 `CF_ZONES` 则会自动作为首选主域名）。 |
-| `BASE_DOMAIN` | Variable | 是* | **主域名**，例如 `jiuge.space`（需确保根域名已托管在 Cloudflare）。 |
-| `CF_API_TOKEN` | **Secret** | 是 | **Cloudflare API 令牌**，需拥有：<br>1. **Account** -> **Cloudflare Tunnel** -> **Edit**<br>2. **Zone** -> **DNS** -> **Edit**（多域名时选 **All zones** 或勾选池内全部域名） |
-| `INVITE_CODE` | Secret | 否 | 私有准入暗号；**留空则全公开无感接入**。 |
-| `STALE_DAYS` | Variable | 否 | 离线隧道（`status: "down"`）按 `conns_inactive_at` 计算的回收天数（默认 `14`）。 |
-| `NEVER_USED_DAYS` | Variable | 否 | 创建后从未连接过（`status: "inactive"`）的隧道回收天数（默认 `3`）。 |
-| `CF_ALLOW_NEW_TUNNELS` | Variable | 否 | 是否允许为新机器新建 Cloudflare Tunnel（默认 `true`；设为 `false` 进入「只收不发」模式：已有存量隧道照常复用，拒绝新建并引导升级至 E2EE `relay_v1` 多池）。 |
-| `CF_ZONES` | Variable | 否 | **多域名扩容池**（突破免费版单域名 200 条 DNS 配额上限，吃满单账号 1,000 Tunnel）。支持简洁写法 `zoneId1:jiuge.space,zoneId2:mgy1.xyz` 或 JSON 数组 `[{"zone_id":"...","base_domain":"..."}]`。 |
-| `ZONE_STRATEGY` | Variable | 否 | 多域名分配策略：`spillover`（默认，优先填满主域名，配额满且 GC 后自动溢流到备用域名）或 `hash`（按机器哈希均匀分散）。 |
+*(兼容旧版单区域变量：`RELAY_ENDPOINTS` 与 `RELAY_BASE_DOMAINS`。)*
 
-### 4. 配置定时垃圾回收 Cron Trigger（推荐）
-在 Worker 详情页进入 **Settings -> Triggers -> Cron Triggers**，添加一条定时任务（例如 `0 */6 * * *`，每 6 小时执行一次），即可定时回收长期失联的僵尸隧道与孤儿 DNS 记录。
+### 3. 配置 Cloudflare Tunnel 兼容池（可选）
+如需同时支持旧版 Cloudflare Tunnel 分配，额外配置：
 
-### 5. 未来自建中继（`relay_v1`）预埋变量（默认关闭）
-以下变量仅在未来上线自建 Go 反向中继（`mgy-relay`）时配置；`RELAY_POLICY` 缺省为 `off`，不会影响现有 Cloudflare 流量：
+| 变量名称 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `CF_ACCOUNT_ID` | Variable | Cloudflare 账户 ID |
+| `CF_ZONE_ID` / `BASE_DOMAIN` | Variable | 主域名 Zone ID 与根域名（如 `example.com`） |
+| `CF_API_TOKEN` | **Secret** | 需具备 **Account → Cloudflare Tunnel → Edit** 与 **Zone → DNS → Edit** 权限 |
+| `CF_ALLOW_NEW_TUNNELS` | Variable | 是否允许新建 CF Tunnel（设为 `false` 仅保留存量复用，引导新设备走 E2EE 中继池） |
+| `CF_ZONES` / `ZONE_STRATEGY` | Variable | 多域名扩容池（`zoneId1:d1.com,zoneId2:d2.com`）及策略（`spillover` / `hash`） |
+| `STALE_DAYS` / `NEVER_USED_DAYS` | Variable | 离线隧道回收天数（默认 `14`）与从未连接回收天数（默认 `3`） |
 
-| 变量名称 | 说明 |
-| :--- | :--- |
-| `RELAY_POLICY` | `off`（默认）/ `spillover`（CF 配额满时自动溢流给支持 `relay_v1` 的客户端）/ `prefer`（支持 `relay_v1` 的客户端优先走中继） |
-| `RELAY_ENDPOINTS` | 按区域映射的中继接入点 JSON，如 `{"ap":"wss://ap.relay.jiuge.space/_mgy_tunnel","us":"wss://us.relay.jiuge.space/_mgy_tunnel","default":"wss://ap.relay.jiuge.space/_mgy_tunnel"}` |
-| `RELAY_BASE_DOMAINS` | 按区域映射的用户泛解析基域 JSON，如 `{"ap":"ap.jiuge.space","us":"us.jiuge.space","default":"r.jiuge.space"}` |
-| `RELAY_SIGNING_SECRET` | 用于签发无状态 HMAC-SHA256 中继令牌（`mgyr1.<payload>.<sig>`）的共享密钥 |
+并在 **Settings → Triggers → Cron Triggers** 添加定时任务（如 `0 */6 * * *`）以定期回收僵尸隧道。
 
-### 6. 获取 Worker 调度入口
-配置完成后，在 Worker 概览页复制分配的公网 URL（或绑定自定义域名如 `https://dispatcher.jiuge.space`），写入服务端网关的 `.env`：
-```bash
-CF_WORKER_URL=https://dispatcher.jiuge.space
+### 4. 在网关端启用
+绑定自定义域名（例如 `https://dispatcher.example.com`；官方托管入口为 `https://dispatcher.multigravity.app`），写入电脑端 `~/.multigravity/.env`：
+```env
+CF_WORKER_URL=https://dispatcher.example.com
 ```
-客户端 `mgy` 首次启动即会自动向该 Worker 注册并获取专属永久域名。
+
+---
+
+<a id="english-quick-guide"></a>
+## English Quick Guide
+
+This Cloudflare Worker (`v1.8.1`) dispatches multi-region zero-knowledge `mgy-relay` pools (`RELAY_POOL` + `mgyr1.*` stateless HMAC tokens) and optional Cloudflare Tunnel pools with automatic stale-tunnel garbage collection.
+
+> For a **single self-hosted VPS**, you do not need this Worker—follow the **[Self-Hosted Relay (BYO-Relay) Guide](../../docs/self_hosted_relay_guide_en.md)** instead.
+
+1. Deploy [`worker.js`](worker.js) to Cloudflare Workers and bind a custom domain (e.g., `https://dispatcher.example.com`).
+2. Under **Settings → Variables and Secrets**, configure:
+   - `RELAY_POLICY=prefer`
+   - `RELAY_POOL` (JSON array of `{id, region, endpoint, base_domain, priority}` entries)
+   - `RELAY_SIGNING_SECRET` *(Secret, matching your `mgy-relay` nodes)*
+   - Optional: `INVITE_CODE` *(Secret)*, plus `CF_ACCOUNT_ID` / `CF_ZONE_ID` / `BASE_DOMAIN` / `CF_API_TOKEN` / `CF_ALLOW_NEW_TUNNELS` if also managing Cloudflare Tunnels.
+3. Point your desktop gateway `~/.multigravity/.env` to your worker:
+   ```env
+   CF_WORKER_URL=https://dispatcher.example.com
+   ```

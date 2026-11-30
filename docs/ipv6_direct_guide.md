@@ -1,11 +1,11 @@
 # Multigravity (`mgy`) IPv6 直连配置指南
 
-> 🌐 **简体中文** | [English](ipv6_direct_guide_en.md) | [日本語](ipv6_direct_guide_ja.md)
+> 🌐 **简体中文** | [繁體中文](ipv6_direct_guide_zh_hant.md) | [English](ipv6_direct_guide_en.md) | [日本語](ipv6_direct_guide_ja.md)
 
 如果你所在的家庭宽带、校园网、公司内网或云主机具备 **IPv6**，可以通过本指南为 Multigravity 网关开启 **IPv4/IPv6 双栈监听**（以及可选的**免反代原生 HTTPS 端口**），让手机在 5G/4G 或其他支持 IPv6 的网络下直接连接你的电脑，获得更低延迟和更高带宽；当手机处于无 IPv6 的 Wi-Fi 环境时，仍会自动回退到官方 E2EE 加密中继，无缝不断联。
 
-> **适用版本**：网关 `mgy >= v1.2.9-hotfix.1`（及后续 `v1.2.9+` 正式版），**默认保持纯 IPv4 (`tcp4`) 关闭状态**，按需手动开启，对现有用户零影响。  
-> **手机端**：iOS / Android 无需更新即可直接使用 **DDNS + HTTPS** 方式直连。
+> **适用版本**：网关 `mgy >= v1.3.0`（最早引入于 `v1.2.9-hotfix.1`，现已完整内置于正式版），**默认保持纯 IPv4 (`tcp4`) 关闭状态**，按需手动开启，对现有用户零影响。  
+> **手机端**：iOS / Android 无需额外配置即可直接使用 **DDNS + HTTPS** 方式直连。
 
 ---
 
@@ -29,11 +29,11 @@
 在运行 `mgy` 的电脑终端执行：
 
 ```bash
-# 首次升级到包含 IPv6 直连支持的定向热修复版
-mgy update v1.2.9-hotfix.1
+# 升级到最新正式版（v1.3.0+，内置 IPv6 双栈与原生 TLS 支持）
+mgy update
 
-# 如果此前已安装过早期 v1.2.9-hotfix.1，请加 -force 强制刷新
-mgy update -force v1.2.9-hotfix.1
+# 查看当前版本号
+mgy version
 ```
 
 验证新参数已就绪：

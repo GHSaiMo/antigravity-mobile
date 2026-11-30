@@ -16,9 +16,9 @@
 [![Linux](https://img.shields.io/badge/Linux-x86__64%20%7C%20NAS-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
 [![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%2B%20Intel-000000?style=flat-square&logo=apple&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
 [![Windows](https://img.shields.io/badge/Windows-x86__64-0078D6?style=flat-square&logo=windows&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
-[![Kotlin](https://img.shields.io/badge/Kotlin-1.9+-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.2+-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Swift](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
-[![Go](https://img.shields.io/badge/Go-1.22+-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
+[![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
 [![X](https://img.shields.io/badge/X-@MultigravityApp-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/MultigravityApp)
 [![Telegram](https://img.shields.io/badge/Telegram-@mgyapp-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/mgyapp)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
@@ -69,7 +69,7 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 </details>
 
 ### 2. Install or Open the Mobile / Web Client
-- **iOS**: 🎉 Officially released on the Apple App Store! Install directly via **[App Store](https://apps.apple.com/app/id6835508934)** with one tap (native **English / 简体中文 / 繁體中文 / 日本語** UI), join the **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.0-unsigned.ipa` from [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (for building from source, see [iOS Local Build & Device Debugging Guide](docs/ios_build_guide.md)).
+- **iOS**: 🎉 Officially released on the Apple App Store! Install directly via **[App Store](https://apps.apple.com/app/id6835508934)** with one tap (native **English / 简体中文 / 繁體中文 / 日本語** UI), join the **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.0-unsigned.ipa` from [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (for building from source, see [iOS Local Build & Device Debugging Guide](docs/ios_build_guide_en.md)).
 - **Android**: Download `Multigravity-v1.3.0.apk` directly from [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (signed with our private release keystore with built-in SHA-256 verified in-app updates under **Settings → About → Version** and [Obtainium](https://github.com/ImranR98/Obtainium) tracking; existing `v1.2.7`–`v1.2.9` users upgrade in-place, while `v1.2.6` or earlier users need a one-time uninstall first).
 - **PC Desktop Web / Mobile PWA**: No app installation needed. Open your permanent dedicated subdomain (`https://<8hex>.multigravity.app`) shown in the `mgy` console to use the full **Desktop Workbench (non-PWA)** on PC or add the mobile PWA (`/?view=pwa`) to your Home Screen — fully E2EE and automatically tracking node switches without re-pairing.
 
@@ -104,7 +104,7 @@ When launched in the foreground, `mgy` automatically connects to the multi-regio
   </tr>
 </table>
 
-> *All screenshots above are captured from the built-in **offline Demo Mode** (v1.2.7 native dark English UI, aligned with Antigravity 2.35 protocols plus live iOS Dynamic Island, Lock Screen Live Activities & Home Screen Widgets) — try it out-of-the-box before pairing.*
+> *All screenshots above are captured from the built-in **offline Demo Mode** (v1.3.0 native dark English UI, aligned with Antigravity 2.36.0 protocols plus live iOS Dynamic Island, Lock Screen Live Activities & Home Screen Widgets) — try it out-of-the-box before pairing.*
 
 ### 📱 Native iPhone Duo Foldable Support
 
@@ -195,7 +195,7 @@ mgy help             # Show full command list and startup options
 
 - **Default Config Path**: `~/.multigravity/.env` (automatically migrates legacy `~/.antigravity-mobile/`).
 - **Core Environment Variables**: `MULTIGRAVITY_PORT` (`58900`), `CF_TUNNEL_ENABLED` (`1`), `APNS_ENABLED` (`1`), `MGY_PREVENT_SLEEP` (`1` task-time idle-sleep guard), `MGY_LANG` (`zh` / `zh-Hant` / `en` / `ja` auto-detect), `MULTIGRAVITY_LOG_LEVEL` (`info`).
-- **Advanced Documentation**: See [Self-Hosted Relay (BYO-Relay) Guide](docs/self_hosted_relay_guide_en.md) to run your own VPS relay, [IPv6 Direct Guide](docs/ipv6_direct_guide_en.md) for IPv6/DDNS direct access, [Multi-Host Hub Guide](docs/hub_guide.md#english-guide) for LAN aggregation, [Installation & Testing Guide](docs/installation_and_testing_guide.md) for troubleshooting, and [language_server RPC Notes](docs/ls_rpc_integration_notes.md) for RPC protocol specifications.
+- **Advanced Documentation**: Browse the [Documentation Hub](docs/README.md) — including [Self-Hosted Relay (BYO-Relay) Guide](docs/self_hosted_relay_guide_en.md), [IPv6 Direct Guide](docs/ipv6_direct_guide_en.md), [Multi-Host Hub Guide](docs/hub_guide_en.md), [Installation & Operations Guide](docs/installation_and_testing_guide_en.md), [iOS Build Guide](docs/ios_build_guide_en.md), and [language_server RPC Notes](docs/ls_rpc_integration_notes.md).
 
 <details>
 <summary>🗑️ Completely Uninstall Gateway & Clean Configurations</summary>
@@ -244,7 +244,7 @@ make test           # Run Go unit and integration tests
 - **How is Multigravity different from `multigravity-pro` or third-party wrappers like T3 Code?**  
   Multigravity is strictly a **mobile & remote companion** (CLI binary `mgy`, official site [multigravity.app](https://multigravity.app/)) for your official local Antigravity IDE/CLI — it is **not** a desktop multi-profile launcher (`multigravity-pro`) and **not** a third-party coding harness. Your official local Antigravity instance executes every model call, skill, MCP server, and `/swarm` worker natively on your own machine.
 - **Does Multigravity upload my source code or Google account credentials to a third-party cloud?**  
-  No. Multigravity does not extract Google auth tokens or proxy Google APIs. All conversations, diffs, and attachments stay between your phone and the local `mgy` gateway running on your own computer. Remote relay connections enforce end-to-end encryption (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; plaintext rejected with HTTP 426). The optional APNs push relay (`push.jiuge.space`) is stateless and stores no database or message logs.
+  No. Multigravity does not extract Google auth tokens or proxy Google APIs. All conversations, diffs, and attachments stay between your phone and the local `mgy` gateway running on your own computer. Remote relay connections enforce end-to-end encryption (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; plaintext rejected with HTTP 426). The optional APNs push relay (`push.multigravity.app`) is stateless and stores no database or message logs.
 - **Can I try Multigravity before installing the desktop gateway?**  
   Yes. The official [iOS App Store release](https://apps.apple.com/app/id6835508934) includes a zero-config **offline Demo Mode** so you can explore the chat UI, approval cards, `/swarm` Hive topology, Mermaid plan review, and quota/token dashboards immediately before pairing.
 

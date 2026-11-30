@@ -1,9 +1,11 @@
-# Multigravity APNs 无状态推送中继 Worker 部署指南
+# Multigravity APNs 无状态推送中继 Worker 部署指南 / APNs Stateless Push Relay Worker
+
+> 🌐 **简体中文** &nbsp;|&nbsp; [English Quick Guide](#english-quick-guide)
 
 本服务托管在 Cloudflare Workers（**免费版即可**，每日 100,000 次免费请求），用于在**不暴露 `.p8` 私钥**的前提下，将本地 `mgy` 网关的推送事件转发至 Apple APNs，驱动 iOS 原生通知与灵动岛（Live Activity）后台远程刷新。
 
 - **零数据库 / 无状态**：仅在内存中缓存 45 分钟 ES256 JWT，不落盘、不记录日志、不保存任何用户数据。
-- **独立隔离**：与隧道调度 Worker（`dispatcher.jiuge.space`）完全隔离，互不影响密钥安全与配额。
+- **独立隔离**：与隧道调度 Worker（`dispatcher.multigravity.app`）完全隔离，互不影响密钥安全与配额。
 
 ---
 
@@ -17,25 +19,47 @@
 
 ### 2. 绑定自定义域名（强烈推荐）
 1. 进入 `mgy-apns-relay` → **Settings → Domains & Routes → Add → Custom Domain**；
-2. 填入 **`push.jiuge.space`**（或你的自有域名），Cloudflare 会自动签发 SSL 证书与 DNS 路由，避免 `*.workers.dev` 在国内网络环境波动。
+2. 填入你的自有域名（例如 `push.example.com`；官方默认托管端为 `push.multigravity.app`），Cloudflare 会自动签发 SSL 证书与 DNS 路由，避免 `*.workers.dev` 在部分网络环境下波动。
 
 ### 3. 配置环境变量与 Secrets
-在 **Settings → Variables and Secrets** 中添加以下 4 项：
+在 **Settings → Variables and Secrets** 中添加以下配置：
 
-| 变量名 | 类型 | 示例 / 说明 |
-| :--- | :--- | :--- |
-| `APNS_PRIVATE_KEY` | **Secret**（加密） | 粘贴从 Apple Developer 下载的 `AuthKey_XXXXXXXXXX.p8` 完整内容（含 `-----BEGIN/END PRIVATE KEY-----`） |
-| `APNS_KEY_ID` | Text | 苹果后台生成的 10 位 Key ID |
-| `APNS_TEAM_ID` | Text | Apple Developer Team ID（如 `7ZW5X4CFNP`） |
-| `APNS_BUNDLE_ID` | Text | 主 App Bundle ID（如 `com.ghsaimo.antigravity`） |
+| 变量名 | 类型 | 必填 | 示例 / 说明 |
+| :--- | :--- | :---: | :--- |
+| `APNS_PRIVATE_KEY` | **Secret**（加密） | 是 | 从 Apple Developer 下载的 `AuthKey_XXXXXXXXXX.p8` 完整内容（含 `-----BEGIN/END PRIVATE KEY-----`） |
+| `APNS_KEY_ID` | Text | 是 | 苹果后台生成的 10 位 Key ID |
+| `APNS_TEAM_ID` | Text | 是 | Apple Developer Team ID（如 `7ZW5X4CFNP`） |
+| `APNS_BUNDLE_ID` | Text | 是 | 你重签后的主 App Bundle ID（例如 `com.yourname.multigravity`） |
+| `APNS_RELAY_AUTH_TOKEN` | **Secret**（加密） | 否 | 可选共享鉴权令牌；配置后仅放行携带 `Authorization: Bearer <token>` 的请求（推荐自建私有推送时开启） |
 
 ### 4. 配置防刷限流（推荐，免费）
 在 Cloudflare 域名管理 → **Security → WAF → Rate limiting rules** 添加 1 条免费规则：
-- 条件：`Hostname equals push.jiuge.space`
+- 条件：`Hostname equals push.example.com`
 - 阈值：单 IP 每 10 秒超过 60 次请求 → Action: `Block`（返回 `429`）。
 
 ### 5. 验证部署
 ```bash
-curl -s https://push.jiuge.space/healthz
-# 预期返回：{"status":"ok","service":"Multigravity APNs Stateless Push Relay","version":"1.0.0","configured":true}
+curl -s https://push.example.com/healthz
+# 预期返回：{"status":"ok","service":"Multigravity APNs Stateless Push Relay","version":"1.3.0","configured":true}
 ```
+
+---
+
+<a id="english-quick-guide"></a>
+## English Quick Guide
+
+This stateless Cloudflare Worker forwards Apple Push Notification service (APNs) alerts and remote Live Activity updates from your local `mgy` gateway without exposing your `.p8` key to clients. It keeps zero databases and zero message logs (caching only a short-lived ES256 JWT in memory).
+
+1. **Create Worker**: In the Cloudflare Dashboard (**Workers & Pages → Create Worker**), deploy [`worker.js`](worker.js).
+2. **Bind Custom Domain**: Add a custom domain (e.g., `push.example.com`; the official public endpoint is `push.multigravity.app`).
+3. **Configure Secrets / Variables** under **Settings → Variables and Secrets**:
+   - `APNS_PRIVATE_KEY` *(Secret)*: Full `.p8` key text from Apple Developer.
+   - `APNS_KEY_ID` *(Text)*: 10-character Apple Key ID.
+   - `APNS_TEAM_ID` *(Text)*: Apple Developer Team ID.
+   - `APNS_BUNDLE_ID` *(Text)*: Your signed iOS app Bundle ID (`APP_BUNDLE_ID_BASE`).
+   - `APNS_RELAY_AUTH_TOKEN` *(Secret, optional)*: Bearer token required on `POST` requests when running a private push relay.
+4. **Verify**:
+   ```bash
+   curl -s https://push.example.com/healthz
+   # {"status":"ok","service":"Multigravity APNs Stateless Push Relay","version":"1.3.0","configured":true}
+   ```

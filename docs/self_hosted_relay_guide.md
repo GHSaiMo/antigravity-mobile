@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) 自建中继节点（BYO-Relay）配置指南
 
-> 🌐 **简体中文** | [English](self_hosted_relay_guide_en.md) | [日本語](self_hosted_relay_guide_ja.md)
+> 🌐 **简体中文** | [繁體中文](self_hosted_relay_guide_zh_hant.md) | [English](self_hosted_relay_guide_en.md) | [日本語](self_hosted_relay_guide_ja.md)
 
 如果你想让 Multigravity 的公网中继流量**完全走自己的服务器（VPS / 云主机）**，可以通过本指南启用内置的 **BYO-Relay（Bring Your Own Relay）自托管中继模式**。
 
@@ -9,7 +9,7 @@
 - **彻底脱离官方中继**：配置后电脑端 `mgy` 不再连接官方调度器，也不下载 `cloudflared`，手机端断连时也不会回拨官方节点池；
 - **强制零知识端到端加密（`mgy-e2ee-v1`）**：即使走公网中继，你的 VPS 也仅转发 AES-256-GCM 密文，任何明文请求会被电脑端网关直接拒绝（`HTTP 426`）。
 
-> **版本要求**：电脑端网关 `mgy >= v1.2.8`、手机端 iOS / Android App `>= v1.2.8`。
+> **版本要求**：电脑端网关 `mgy >= v1.2.8`、手机端 iOS / Android App `>= v1.2.8`（推荐使用最新正式版 **`v1.3.0`**）。
 
 ---
 
@@ -234,7 +234,7 @@ curl -s https://ctl.example.com/healthz
 看到类似如下 JSON 即表示服务端与 HTTPS 均配置成功：
 
 ```json
-{"active_conns":0,"active_streams":0,"active_tunnels":0,"service":"mgy-relay","status":"ok","total_streams":0,"uptime_sec":12,"version":"1.1.0"}
+{"active_conns":0,"active_streams":0,"active_tunnels":0,"service":"mgy-relay","status":"ok","total_streams":0,"uptime_sec":12,"version":"1.2.0"}
 ```
 
 ---

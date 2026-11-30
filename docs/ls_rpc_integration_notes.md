@@ -1,14 +1,15 @@
 # language_server RPC 接入说明（实测版）
 
-> 实测环境：Antigravity 2.25.0（macOS，standalone hub 模式），2026-10-21（基线更新：346 个 RPC）。
-> 方法清单与形状均来自对本机真实运行的 language_server 的**只读探测**（`scripts/ls-rpc-probe.sh`），
-> 字段以实测为准；未实测的标为「未验证」。升级后请先跑 `scripts/ls-rpc-snapshot.sh` 再对照本文。
+> **Current Baseline / 当前基线**：Antigravity **`2.36.0`**（2026-11-30，基线文件 [`internal/proxy/testdata/ls_rpc_methods.txt`](../internal/proxy/testdata/ls_rpc_methods.txt) 共 **370 个 RPC**）。  
+> *English summary*: Technical notes on Antigravity `language_server` ConnectRPC probing (`scripts/ls-rpc-probe.sh`), binary method extraction (`scripts/ls-rpc-snapshot.sh`), and offline contract tests (`internal/proxy/ls_rpc_contract_test.go`). Sections §1–§5 preserve the original 2026-10 empirical records; see **§6** for the `v1.3.0` / Antigravity `2.36.0` updates.
+>
+> 方法清单与形状均来自对本机真实运行的 `language_server` 的**只读探测**（`scripts/ls-rpc-probe.sh`），字段以实测为准；升级 Antigravity 后请先跑 `scripts/ls-rpc-snapshot.sh` 再对照本文。
 
 ## 0. 工具与回归保护
 
 | 工具 | 作用 |
 |---|---|
-| `scripts/ls-rpc-snapshot.sh` | 从二进制抽取 `LanguageServerServiceHandler.<Method>` 清单（346 个），与基线 `internal/proxy/testdata/ls_rpc_methods.txt` 比对：列出新增/消失，**已使用的 RPC 消失时退出码为 1**。升级核对完后 `--update` 刷新基线 |
+| `scripts/ls-rpc-snapshot.sh` | 从二进制抽取 `LanguageServerServiceHandler.<Method>` 清单（当前基线 **370 个**），与基线 `internal/proxy/testdata/ls_rpc_methods.txt` 比对：列出新增/消失，**已使用的 RPC 消失时退出码为 1**。升级核对完后 `--update` 刷新基线 |
 | `internal/proxy/ls_rpc_contract_test.go` | 离线契约测试：Go/Web/Android/iOS 源码里引用的 RPC 名必须在基线中，拼错或被移除会让 `go test` 失败 |
 | `scripts/ls-rpc-probe.sh` | 对本机 language_server 发 ConnectRPC(JSON) 请求，用于探测形状；只探测只读方法 |
 
@@ -233,3 +234,19 @@
 4. **对 Multigravity (网关/移动端) 的影响边界**
    - **职责分离**：Multigravity 移动网关专注于与 `LanguageServerService` 通信，不需要亦不应挂载或直接访问 `HostBridgeService`。
    - **脱敏合规**：网关在遍历或探查本机 `language_server` 进程时，必须将 `--host_bridge_token` 视同 `--csrf_token` 进行日志脱敏，绝不输出到日志或外部状态 API。
+
+---
+
+## 6. `v1.3.0` / Antigravity `2.36.0` 演进补充（2026-11-30）
+
+上述 §1–§5 保留了早期 2026-10 探测时的原始实测上下文；截至 Multigravity **`v1.3.0`** 与 Antigravity **`2.36.0`**（基线 370 个 RPC），以下能力已完成演进与全栈落地：
+
+1. **低风控配额刷新架构（取代 §5.6 旧轮询描述）**：
+   - 当前活跃主号全程直读本地 `language_server`（零额外上游请求）；备用账号彻底移除 `mgy` 10 分钟定时后台轮询与直连上游兜底，改为打开「实时配额」面板时的 **10 分钟冷却懒加载**（`COCKPIT_LAZY_REFRESH_COOLDOWN_SEC` 可配）与手动刷新（优先走 Cockpit Tools v1.5+ 本地 WebSocket）；
+   - 低水位、官方提前回满与异常骤降告警现已覆盖**全 5 个额度池**（Gemini 5h/Weekly、Claude 5h/Weekly、Argon），并新增只读**备用重置额度（Banked Quota Resets）**展示。
+2. **定时任务（Automations）全生命周期写操作**：
+   - 在只读 `GetSidecars` / `GetSidecarEvents` 基础上，全端已落地用 Prompt 创建定时任务、编辑、启停与立即运行（Run Now）。
+3. **Antigravity `2.36.0` 原生生态补齐**：
+   - 支持单会话权限模式覆盖（`Review` / `Auto` / `Turbo`）、`/swarm` 蜂群协作板、动态工作流 `run_workflow`、浏览器实时预览（Live View）与触控接管、远程 SSH 主机管理、插件市场检索与 Plugin/MCP OAuth 闭环；
+   - 自动探测 `agy CLI` 后端是否开启 `/voice/*` 语音中继；
+   - 长会话尾部步骤支持按 `GetCascadeTrajectorySteps` 分页补齐，且原生解码超 64 MiB 大轨迹流。

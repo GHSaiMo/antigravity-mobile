@@ -1,10 +1,12 @@
 # Multigravity Hub (`mgy hub`) 多机聚合接入指南
 
-> 🌐 [English Quick Guide →](#english-guide)
+> 🌐 **简体中文** | [繁體中文](hub_guide_zh_hant.md) | [English](hub_guide_en.md) | [日本語](hub_guide_ja.md)
 
-**Multigravity Hub（`mgy hub`）** 让你把同一局域网内的多台电脑（如主力 MacBook、Mac Mini、Windows 台式机、Linux 开发机）聚合为**一个统一网关入口**——手机只需扫码配对 Hub 一台，即可同屏管理所有机器上的 Antigravity 会话、项目、审批与灵动岛进度，并共享 Hub 的单一 E2EE 公网隧道与推送通道。
+**Multigravity Hub（`mgy hub`）** 让你把同一局域网内的多台电脑（如主力 MacBook、Mac Mini、Windows 台式机、Linux 开发机）聚合为**一个统一网关入口**——手机只需扫码配对 Hub 一台，即可同屏管理所有机器上的 Antigravity 会话、项目、审批与灵动岛进度，并共享 Hub 的单一永久专属子域名（`https://<8位ID>.multigravity.app`）、E2EE 公网中继与推送通道。
 
 同时，被接入的普通 `mgy` 主机**依然完整保留独立服务能力**：可以照常单独配对某台手机并直连，互不冲突。
+
+> **版本建议**：推荐所有机器均升级至最新正式版 **`v1.3.0`**（执行 `mgy update`）。
 
 ---
 
@@ -17,7 +19,6 @@
 5. [环境变量与数据文件](#5-环境变量与数据文件)
 6. [安全模型与网络边界](#6-安全模型与网络边界)
 7. [常见问题排查（FAQ）](#7-常见问题排查faq)
-8. [English Quick Guide](#english-guide)
 
 ---
 
@@ -31,7 +32,7 @@
 
 Multigravity 提供两种多机方案，可以按需选择，也支持**叠加组合**：
 
-| 对比维度 | `mgy hub`（服务端局域网聚合） | 手机端多网关切换（App 端左右扫 / 长按切机） |
+| 对比维度 | `mgy hub`（服务端局域网聚合） | 手机端多网关切换（App 端左右扫 / 顶部切换） |
 | :--- | :--- | :--- |
 | **网络拓扑** | 同一局域网内的多台机器 | 跨网络、完全独立的机器（家里 / 公司 / 云服务器） |
 | **手机配对次数** | **仅配对 Hub 一台**（单一二维码与推送通道） | 每台电脑各配对一次，数据与 E2EE 密钥完全隔离 |
@@ -42,7 +43,7 @@ Multigravity 提供两种多机方案，可以按需选择，也支持**叠加�
 
 ## 2. 推荐接入方式：普通 `mgy` + 6 位确认码热接入
 
-这是**配置成本最低、且保留单机直连能力**的标准方式：所有电脑只需要照常跑 `mgy`，不需要记特殊子节点命令，也不需要查局域网 IP。
+这是**配置成本最低、且保留单机直连能力**的标准方式：所有电脑只需照常运行 `mgy`，不需要记特殊子节点命令，也不需要查局域网 IP。
 
 ### 第一步：各台电脑正常启动普通 `mgy`
 
@@ -52,7 +53,7 @@ Multigravity 提供两种多机方案，可以按需选择，也支持**叠加�
 mgy
 ```
 
-> 普通 `mgy` 默认开启**被动局域网发现**（仅回应局域网 Hub 探针，不主动往外刷屏广播，也不会未经确认自动放行任何连接）。
+> 普通 `mgy` 默认开启**被动局域网发现**（仅回应局域网 Hub 探针，不主动向外广播，也不会未经确认自动放行任何连接）。
 
 ### 第二步：在主控机或 NAS 上启动 `mgy hub`
 
@@ -60,7 +61,7 @@ mgy
   ```bash
   mgy hub -name HomeHub
   ```
-- **NAS / 常驻小主机无头 Hub**（本机不装 Antigravity，只做聚合、E2EE 隧道与推送出口）：
+- **NAS / 常驻小主机无头 Hub**（本机不装 Antigravity，只做聚合、E2EE 中继与推送出口）：
   ```bash
   mgy hub -headless -name HomeHub
   ```
@@ -74,7 +75,7 @@ mgy
        • WinPC   (http://192.168.50.18:58900)  [mgy hub pair WinPC]
 ```
 
-如果其他电脑是稍后才启动 `mgy` 的，随时在 Hub 端运行一次主动扫描即可：
+如果其他电脑稍后才启动 `mgy`，随时在 Hub 端运行一次主动扫描即可：
 
 ```bash
 mgy hub scan
@@ -84,7 +85,7 @@ mgy hub scan
 
 #### 场景 A：目标机前台终端可见（默认交互模式，类似 AirPlay 弹码）
 
-在 Hub 端直接按名称或局域网 IP 发起配对：
+在 Hub 端按名称或局域网 IP 发起配对：
 
 ```bash
 mgy hub pair MacMini
@@ -93,7 +94,7 @@ mgy hub pair 192.168.50.99
 mgy hub pair http://192.168.50.99:58910 -name 客厅MacMini
 ```
 
-1. `MacMini` 的 `mgy` 终端会立刻醒目打印一个 **6 位一次性确认码**（如 `A7K 9P2`，有效期 2 分钟，限试 3 次）；
+1. `MacMini` 的 `mgy` 终端会立刻打印一个 **6 位一次性确认码**（如 `A7K 9P2`，有效期 2 分钟，限试 3 次）；
 2. 在 Hub 端提示处输入该确认码（支持空格和大小写，如 `a7k9p2`）；
 3. 校验通过后，**目标机无需重启**即刻热生效：Hub 自动保存节点与专属随机令牌，目标机持久化授权并热挂载推送/灵动岛转发。此后双方任意重启均自动重连，无需再输第二次码。
 
@@ -212,7 +213,7 @@ mgy hub -headless -no-discovery \
 
 1. **普通 `mgy` 零默认越权**：被动发现仅返回非敏感元信息（`NodeID`、主机名、OS、端口、引擎健康态），**不会开放任何 API 权限**；若指定 `-host 127.0.0.1` 或 `-no-discovery`，连发现应答也会完全关闭。
 2. **仅限私有局域网直连**：配对接口（`/api/v1/hub/pair-request`、`/api/v1/hub/pair-confirm`、`/api/v1/hub/verify`）硬校验源地址必须为私网 IP 或本机回环，且拒绝一切经反向代理、Cloudflare Tunnel 或 E2EE 中继转发的请求（直接返回 `403`）。
-3. **防暴力破解与防刷屏**：6 位确认码采用 32 字符去混淆字母数字集（$32^6 \approx 10.7\text{ 亿}$ 组合），有效期 120 秒，**输错 3 次立即销毁**；同一来源 IP 发起配对请求限流为每分钟最多 2 次，且确认码与发起方 `HubID` 绑定防止其他 Hub 截胡。
+3. **防暴力破解与防刷屏**：6 位确认码采用 32 字符去混淆字母数字集（32⁶ ≈ 10.7 亿组合），有效期 120 秒，**输错 3 次立即销毁**；同一来源 IP 发起配对请求限流为每分钟最多 2 次，且确认码与发起方 `HubID` 绑定防止其他 Hub 截胡。
 4. **防 DHCP 换 IP 时的令牌窃取**：当已配对节点更换局域网 IP 后，Hub **绝不直接向新 IP 发送 `nodeToken`**，而是先发送随机 `nonce` 要求目标机返回 `HMAC-SHA256(nodeToken, nonce)` 证明持有密钥，验明正身后才迁移 `BaseURL`。
 5. **随时可审计与单向吊销**：目标机可随时通过 `mgy hub links` / `mgy hub unlink` 查看或切断任意 Hub 授权，令牌即时失效，且完全不影响该机上直连的手机设备。
 
@@ -221,7 +222,7 @@ mgy hub -headless -no-discovery \
 ## 7. 常见问题排查（FAQ）
 
 - **`mgy hub` 启动或 `mgy hub scan` 扫不到局域网里的其他 `mgy`？**
-  1. 确认目标机运行的是包含 Hub 发现能力的最新版 `mgy`，且未加 `-host 127.0.0.1` 或 `-no-discovery`；
+  1. 确认目标机运行的是最新正式版 `mgy`（`v1.3.0`），且未加 `-host 127.0.0.1` 或 `-no-discovery`；
   2. 检查两台机器是否在同一二层网段，路由器/办公 Wi-Fi 是否开启了 **AP 隔离（客户端隔离）**；
   3. 检查 macOS「本地网络权限」或 Windows 防火墙是否放行了 `mgy`（TCP `58900` 与 UDP `58901`），以及 Clash/Surge 等 TUN 代理是否劫持了局域网路由；
   4. 即使 UDP 广播受阻，仍可直接按 IP 配对：`mgy hub pair 192.168.50.99`（无需依赖广播即可完成 6 位码接入）。
@@ -231,58 +232,3 @@ mgy hub -headless -no-discovery \
 
 - **在公共 Wi-Fi 或公司内网下，不想被局域网扫到本机 `mgy`？**
   启动时加 `-no-discovery`，或在 `~/.multigravity/.env` 中设置 `MGY_DISABLE_DISCOVERY=1` 即可完全关闭局域网发现应答。
-
----
-
-<a id="english-guide"></a>
-## 8. English Quick Guide
-
-**Multigravity Hub (`mgy hub`)** aggregates multiple LAN machines running `mgy` behind a single unified gateway—so your phone only pairs once with the Hub, sees all sessions and projects prefixed with `[HostName]`, and shares one E2EE tunnel and push channel. Each ordinary `mgy` host still remains a full standalone gateway that can serve directly paired phones at the same time.
-
-### Quickstart (Recommended: Ordinary `mgy` + 6-Char Confirmation Code)
-
-1. **Run ordinary `mgy` on each workstation** (zero extra flags required):
-   ```bash
-   mgy
-   ```
-   Ordinary `mgy` enables **passive LAN discovery** by default (replies only to LAN Hub probes; never broadcasts unsolicited and never auto-grants access).
-2. **Start the Hub** on your primary machine or an always-on NAS/server:
-   ```bash
-   mgy hub -name HomeHub            # Local Antigravity + LAN nodes
-   mgy hub -headless -name HomeHub  # Headless aggregator (ideal for NAS / Linux server)
-   ```
-   On startup, `mgy hub` automatically scans the LAN (~1.2s) and lists discovered `mgy` hosts right in the banner. You can re-scan anytime with `mgy hub scan`.
-3. **Pair a discovered host using a one-time 6-char confirmation code**:
-   - **Interactive (target terminal visible)**:
-     ```bash
-     mgy hub pair MacMini          # or: mgy hub pair 192.168.50.99
-     ```
-     The target `mgy` terminal prints a 6-char confirmation code (valid 2 mins, max 3 tries). Enter it on the Hub to bind permanently—no restart required on the target host.
-   - **Background / `tmux` host**:
-     Run `mgy pair -hub` on the target host to generate a 6-char code, then run on the Hub:
-     ```bash
-     mgy hub pair http://192.168.50.99:58900 -code A7K9P2
-     ```
-4. **Pair your phone with the Hub** (`mgy pair` on the Hub).
-
-### Dedicated LAN Node Mode (`mgy node`)
-
-For dedicated LAN workers that do not need their own public tunnel or mobile QR code:
-```bash
-# Join via 6-char Hub join code:
-mgy node -hub http://192.168.50.10:58900 -code <JOIN_CODE> -name MacMini
-
-# Or zero-touch LAN auto-join via shared cluster secret (inspect via `mgy hub secret`):
-mgy node -secret <HUB_CLUSTER_SECRET> -name MacMini
-```
-*(Set `MGY_NODE_ENABLE_TUNNEL=1` if a `mgy node` also needs its own independent public tunnel.)*
-
-### Essential Commands & Security Guarantees
-
-- **Hub side**: `mgy hub scan` · `mgy hub pair <name|IP|URL> [-code CODE]` · `mgy hub status` · `mgy hub filter <all|local|node>` · `mgy hub remove <id|name>`
-- **Target `mgy` host side**: `mgy pair -hub` · `mgy hub links` · `mgy hub unlink <hub_id|name>`
-- **Security**:
-  - Pairing & verification endpoints strictly enforce direct private LAN / loopback origin (`403` for proxied, public, Cloudflare, or E2EE relay requests).
-  - 6-char unambiguous code ($32^6 \approx 1.07\text{B}$ space), 120s TTL, burned after 3 wrong tries, per-IP rate-limited, and bound to requester `HubID`.
-  - DHCP IP migrations are verified via `HMAC-SHA256(nodeToken, nonce)` (`/api/v1/hub/verify`) before updating `BaseURL`—`nodeToken` is never sent to unverified LAN IPs.
-  - Disable LAN discovery completely anytime via `-no-discovery` or `MGY_DISABLE_DISCOVERY=1`.

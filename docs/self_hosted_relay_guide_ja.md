@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) セルフホストリレー（BYO-Relay）構築ガイド
 
-> 🌐 [简体中文](self_hosted_relay_guide.md) | [English](self_hosted_relay_guide_en.md) | **日本語**
+> 🌐 [简体中文](self_hosted_relay_guide.md) | [繁體中文](self_hosted_relay_guide_zh_hant.md) | [English](self_hosted_relay_guide_en.md) | **日本語**
 
 Multigravity の外出先リモート通信を**すべてご自身のサーバー（VPS / クラウドサーバー）経由**で運用したい場合、内蔵の **BYO-Relay（Bring Your Own Relay）モード**を利用できます。
 
@@ -9,7 +9,7 @@ Multigravity の外出先リモート通信を**すべてご自身のサーバ�
 - **公式リレーから完全独立**：設定後、PC 側の `mgy` は公式ディスパッチャーへ接続せず `cloudflared` もダウンロードしません。スマホ側も切断時に公式リレープールへ問い合わせることはありません。
 - **ゼロ知識エンドツーエンド暗号化（`mgy-e2ee-v1`）を強制**：自前 VPS 経由でも中継されるのは AES-256-GCM 暗号文のみで、平文リクエストは PC 側ゲートウェイが `HTTP 426` で即座に拒否します。
 
-> **動作要件**：PC 側ゲートウェイ `mgy >= v1.2.8`、スマホ側 iOS / Android アプリ `>= v1.2.8`。
+> **動作要件**：PC 側ゲートウェイ `mgy >= v1.2.8`、スマホ側 iOS / Android アプリ `>= v1.2.8`（最新安定版 **`v1.3.0`** 推奨）。
 
 ---
 
@@ -234,7 +234,7 @@ curl -s https://ctl.example.com/healthz
 以下のような JSON が返ればサーバーと HTTPS の準備は完了です：
 
 ```json
-{"active_conns":0,"active_streams":0,"active_tunnels":0,"service":"mgy-relay","status":"ok","total_streams":0,"uptime_sec":12,"version":"1.1.0"}
+{"active_conns":0,"active_streams":0,"active_tunnels":0,"service":"mgy-relay","status":"ok","total_streams":0,"uptime_sec":12,"version":"1.2.0"}
 ```
 
 ---

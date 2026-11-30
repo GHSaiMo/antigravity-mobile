@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) Self-Hosted Relay (BYO-Relay) Guide
 
-> 🌐 [简体中文](self_hosted_relay_guide.md) | **English** | [日本語](self_hosted_relay_guide_ja.md)
+> 🌐 [简体中文](self_hosted_relay_guide.md) | [繁體中文](self_hosted_relay_guide_zh_hant.md) | **English** | [日本語](self_hosted_relay_guide_ja.md)
 
 If you want all remote Multigravity traffic to route **exclusively through your own server (VPS / cloud host)**, use the built-in **BYO-Relay (Bring Your Own Relay)** mode described in this guide.
 
@@ -9,7 +9,7 @@ If you want all remote Multigravity traffic to route **exclusively through your 
 - **Completely detached from official relays**: Once configured, your desktop `mgy` gateway stops contacting the official dispatcher and skips downloading `cloudflared`, and your phone will never phone home to the official relay pool even when offline;
 - **Mandatory zero-knowledge E2EE (`mgy-e2ee-v1`)**: Your VPS only forwards AES-256-GCM ciphertext; any plaintext request arriving over the relay is rejected by your desktop gateway with `HTTP 426`.
 
-> **Version requirements**: Desktop gateway `mgy >= v1.2.8` and iOS / Android app `>= v1.2.8`.
+> **Version requirements**: Desktop gateway `mgy >= v1.2.8` and iOS / Android app `>= v1.2.8` (latest stable **`v1.3.0`** recommended).
 
 ---
 
@@ -234,7 +234,7 @@ curl -s https://ctl.example.com/healthz
 Expected output:
 
 ```json
-{"active_conns":0,"active_streams":0,"active_tunnels":0,"service":"mgy-relay","status":"ok","total_streams":0,"uptime_sec":12,"version":"1.1.0"}
+{"active_conns":0,"active_streams":0,"active_tunnels":0,"service":"mgy-relay","status":"ok","total_streams":0,"uptime_sec":12,"version":"1.2.0"}
 ```
 
 ---

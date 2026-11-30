@@ -1,11 +1,11 @@
 # Multigravity (`mgy`) IPv6 Direct Connection Guide
 
-> 🌐 [简体中文](ipv6_direct_guide.md) | **English** | [日本語](ipv6_direct_guide_ja.md)
+> 🌐 [简体中文](ipv6_direct_guide.md) | [繁體中文](ipv6_direct_guide_zh_hant.md) | **English** | [日本語](ipv6_direct_guide_ja.md)
 
 If your home broadband, campus network, office intranet, or cloud host has **IPv6**, you can enable **IPv4/IPv6 dual-stack listening** (and an optional **reverse-proxy-free native HTTPS port**) on the Multigravity gateway. Your phone can then connect directly to your computer over 5G/4G or any IPv6-capable network with lower latency and higher throughput—while automatically falling back to the official zero-knowledge E2EE relay whenever you are on an IPv4-only Wi-Fi network.
 
-> **Version requirements**: Desktop gateway `mgy >= v1.2.9-hotfix.1` (and upcoming `v1.2.9+` stable releases). **Disabled by default (IPv4-only `tcp4`)**, opt-in with zero impact on existing users.  
-> **Mobile apps**: No iOS / Android update is required for **DDNS + HTTPS** direct connections.
+> **Version requirements**: Desktop gateway `mgy >= v1.3.0` (first introduced in `v1.2.9-hotfix.1` and now built into all stable releases). **Disabled by default (IPv4-only `tcp4`)**, opt-in with zero impact on existing users.  
+> **Mobile apps**: iOS / Android work out-of-the-box with **DDNS + HTTPS** direct connections.
 
 ---
 
@@ -29,11 +29,11 @@ If your home broadband, campus network, office intranet, or cloud host has **IPv
 Run the following command on the computer hosting `mgy`:
 
 ```bash
-# Install the hotfix build with opt-in IPv6 dual-stack & native TLS support
-mgy update v1.2.9-hotfix.1
+# Update to the latest stable release (v1.3.0+, with built-in IPv6 dual-stack & native TLS)
+mgy update
 
-# If you already installed an earlier v1.2.9-hotfix.1 build, add -force to refresh:
-mgy update -force v1.2.9-hotfix.1
+# Confirm the installed version
+mgy version
 ```
 
 Verify that the new flags are available:
