@@ -683,3 +683,106 @@ func TestLiveActivityDispatcher_FailureExponentialBackoffNoStorm(t *testing.T) {
 	}
 }
 
+func TestLiveActivityDispatcher_SuppressesRoutinePushWhileDeviceStreaming(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		requests []APNsLiveActivityRequest
+	)
+
+	relaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req APNsLiveActivityRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		requests = append(requests, req)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(APNsRelayResponse{OK: true, Status: 200})
+	}))
+	defer relaySrv.Close()
+
+	store, _ := NewPushDeviceStore("")
+	tok1 := sampleHexToken("1111")
+	tok2 := sampleHexToken("2222")
+	_ = store.UpsertLiveActivityToken("dev-fg", "ios", "casc-stream", tok1, "production")
+	_ = store.UpsertLiveActivityToken("dev-bg", "ios", "casc-stream", tok2, "production")
+
+	apns := NewAPNsRelayClient(relaySrv.URL, store)
+	disp := NewLiveActivityDispatcher(apns, true)
+	curTime := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	disp.nowFunc = func() time.Time { return curTime }
+
+	streaming := map[string]bool{"dev-fg": true}
+	disp.SetActiveStreamChecker(func(deviceID, cascadeID string) bool {
+		return cascadeID == "casc-stream" && streaming[deviceID]
+	})
+
+	details := &proxy.TrajectoryDetails{
+		CascadeID:  "casc-stream",
+		Title:      "Stream Dedup",
+		Status:     "CASCADE_RUN_STATUS_RUNNING",
+		TotalSteps: 1,
+	}
+
+	// 1. Initial critical transition (!exists) notifies both devices once.
+	disp.SyncFromDetails(context.Background(), details)
+	mu.Lock()
+	if len(requests) != 2 {
+		mu.Unlock()
+		t.Fatalf("expected 2 initial pushes, got %d", len(requests))
+	}
+	mu.Unlock()
+
+	// 2. Routine progress update after 35s: dev-fg is actively streaming -> skipped; dev-bg still receives it!
+	curTime = curTime.Add(35 * time.Second)
+	details.TotalSteps = 4
+	disp.SyncFromDetails(context.Background(), details)
+	mu.Lock()
+	if len(requests) != 3 {
+		mu.Unlock()
+		t.Fatalf("expected only background device to receive routine update (total 3), got %d", len(requests))
+	}
+	if requests[2].PushToken != tok2 || requests[2].Priority != 5 {
+		mu.Unlock()
+		t.Fatalf("expected routine push only for dev-bg (%s), got %+v", tok2, requests[2])
+	}
+	mu.Unlock()
+
+	// 3. Critical transition (WAITING_APPROVAL) MUST bypass active-stream suppression for both devices.
+	curTime = curTime.Add(5 * time.Second)
+	details.PendingInteraction = &proxy.PendingInteraction{Type: "run_command", StepIndex: 4, Target: "go test"}
+	disp.SyncFromDetails(context.Background(), details)
+	mu.Lock()
+	if len(requests) != 5 {
+		mu.Unlock()
+		t.Fatalf("expected critical WAITING_APPROVAL to notify both devices (total 5), got %d", len(requests))
+	}
+	mu.Unlock()
+
+	// 4. Return to RUNNING, suppress routine push while dev-fg stays streaming, then disconnect dev-fg
+	// and verify the very next routine tick syncs the missed step to dev-fg.
+	curTime = curTime.Add(5 * time.Second)
+	details.PendingInteraction = nil
+	details.TotalSteps = 5
+	disp.SyncFromDetails(context.Background(), details) // critical transition (WAITING_APPROVAL -> RUNNING): +2 => 7
+
+	curTime = curTime.Add(35 * time.Second)
+	details.TotalSteps = 8
+	disp.SyncFromDetails(context.Background(), details) // routine: dev-fg skipped, dev-bg gets step 8: +1 => 8
+
+	streaming["dev-fg"] = false
+	curTime = curTime.Add(35 * time.Second)
+	disp.SyncFromDetails(context.Background(), details) // dev-fg disconnected: hash mismatch triggers sync for dev-fg, dev-bg unchanged -> +1 => 9
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(requests) != 9 {
+		t.Fatalf("expected 9 total pushes after dev-fg disconnect resync, got %d", len(requests))
+	}
+	if requests[8].PushToken != tok1 || requests[8].ContentState.StepCount != 8 {
+		t.Fatalf("expected dev-fg resync at step 8, got %+v", requests[8])
+	}
+}
+

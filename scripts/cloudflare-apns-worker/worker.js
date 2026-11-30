@@ -25,16 +25,42 @@ let cachedJWT = "";
 let cachedJWTIssuedAt = 0;
 
 const TOKEN_THROTTLE_MAX_ENTRIES = 2000;
-const TOKEN_ROUTINE_UPDATE_MIN_MS = 1500;
+const TOKEN_ROUTINE_UPDATE_MIN_MS = 5_000;
+const TOKEN_IDENTICAL_STATE_TTL_MS = 60_000;
+const BG_DEDUP_WINDOW_MS = 2_000;
 const TOKEN_WINDOW_MS = 10_000;
 const TOKEN_MAX_BURST_PER_WINDOW = 12;
 const ALERT_MAX_BURST_PER_WINDOW = 8;
-const tokenThrottleMap = new Map(); // tokenKey -> { lastRoutineAt, windowStartAt, count }
+const tokenThrottleMap = new Map(); // tokenKey -> { lastRoutineAt, lastRoutineSig, lastRoutineSigAt, lastBgSig, lastBgAt, windowStartAt, count }
 
 const IP_THROTTLE_MAX_ENTRIES = 4096;
 const IP_WINDOW_MS = 10_000;
 const IP_MAX_REQUESTS_PER_WINDOW = 40;
 const ipThrottleMap = new Map(); // ipKey -> { windowStartAt, count }
+
+function canonicalizeValue(val) {
+  if (val === null || typeof val !== "object") {
+    return val;
+  }
+  if (Array.isArray(val)) {
+    return val.map(canonicalizeValue);
+  }
+  const sorted = {};
+  for (const key of Object.keys(val).sort()) {
+    if (key === "lastUpdated") continue;
+    sorted[key] = canonicalizeValue(val[key]);
+  }
+  return sorted;
+}
+
+function contentStateSignature(state) {
+  if (!state || typeof state !== "object") return "";
+  try {
+    return JSON.stringify(canonicalizeValue(state));
+  } catch {
+    return "";
+  }
+}
 
 function evictMapFIFO(map, maxEntries, windowMs, now) {
   if (map.size < maxEntries) return;
@@ -67,7 +93,7 @@ function checkIPThrottle(clientIP) {
   return entry.count <= IP_MAX_REQUESTS_PER_WINDOW;
 }
 
-function checkTokenThrottle(rawToken, event, priority) {
+function checkTokenThrottle(rawToken, event, priority, dedupSig = "") {
   const now = Date.now();
   const kind = event === "alert" ? "a" : event === "background" ? "bg" : "la";
   const key = `${kind}:${rawToken.slice(0, 16)}:${rawToken.slice(-8)}`;
@@ -79,14 +105,37 @@ function checkTokenThrottle(rawToken, event, priority) {
   if (!entry || now - entry.windowStartAt >= TOKEN_WINDOW_MS) {
     entry = {
       lastRoutineAt: entry ? entry.lastRoutineAt : 0,
+      lastRoutineSig: entry ? entry.lastRoutineSig : "",
+      lastRoutineSigAt: entry ? entry.lastRoutineSigAt : 0,
+      lastBgSig: entry ? entry.lastBgSig : "",
+      lastBgAt: entry ? entry.lastBgAt : 0,
       windowStartAt: now,
       count: 0,
     };
   }
 
-  // Coalesce duplicate low-priority routine updates within 1.5s without hitting Apple APNs
-  if (event === "update" && priority === "5" && now - entry.lastRoutineAt < TOKEN_ROUTINE_UPDATE_MIN_MS) {
-    return { action: "coalesce" };
+  // Coalesce identical or rapid low-priority routine Live Activity updates without hitting Apple APNs.
+  if (event === "update" && priority === "5") {
+    if (
+      dedupSig &&
+      entry.lastRoutineSig === dedupSig &&
+      now - entry.lastRoutineSigAt < TOKEN_IDENTICAL_STATE_TTL_MS
+    ) {
+      return { action: "coalesce", reason: "coalesced_unchanged" };
+    }
+    if (now - entry.lastRoutineAt < TOKEN_ROUTINE_UPDATE_MIN_MS) {
+      return { action: "coalesce", reason: "coalesced_interval" };
+    }
+  }
+
+  // Coalesce duplicate silent background pushes (e.g. repeated dismiss_approval) within 10s.
+  if (
+    event === "background" &&
+    dedupSig &&
+    entry.lastBgSig === dedupSig &&
+    now - entry.lastBgAt < BG_DEDUP_WINDOW_MS
+  ) {
+    return { action: "coalesce", reason: "coalesced_background" };
   }
 
   entry.count += 1;
@@ -100,6 +149,19 @@ function checkTokenThrottle(rawToken, event, priority) {
 
   if (event === "update" && priority === "5") {
     entry.lastRoutineAt = now;
+    if (dedupSig) {
+      entry.lastRoutineSig = dedupSig;
+      entry.lastRoutineSigAt = now;
+    }
+  } else if (event === "end") {
+    entry.lastRoutineSig = "";
+    entry.lastRoutineSigAt = 0;
+  } else if (event === "start" || (event === "update" && priority === "10")) {
+    entry.lastRoutineSig = dedupSig || "";
+    entry.lastRoutineSigAt = dedupSig ? now : 0;
+  } else if (event === "background" && dedupSig) {
+    entry.lastBgSig = dedupSig;
+    entry.lastBgAt = now;
   }
   return { action: "allow" };
 }
@@ -155,7 +217,7 @@ export default {
       return jsonResponse({
         status: configured ? "ok" : "unconfigured",
         service: "Multigravity APNs Stateless Push Relay",
-        version: "1.2.1",
+        version: "1.3.0",
         configured,
       });
     }
@@ -330,7 +392,20 @@ async function handleBackgroundPush(body, env) {
     return jsonResponse({ ok: false, error: "invalid or missing action" }, 400);
   }
 
-  const throttle = checkTokenThrottle(deviceToken, "background", "5");
+  const bgCascadeId = body.cascade_id ? String(body.cascade_id).trim().slice(0, 128) : "";
+  const bgCollapseId = body.collapse_id ? String(body.collapse_id).trim().slice(0, 64) : "";
+  const bgSig = `${action}|${bgCascadeId}|${bgCollapseId}`;
+
+  const throttle = checkTokenThrottle(deviceToken, "background", "5", bgSig);
+  if (throttle.action === "coalesce") {
+    return jsonResponse({
+      ok: true,
+      status: 200,
+      throttled: true,
+      reason: throttle.reason || "coalesced_background",
+      env: String(body.env || "").trim().toLowerCase() === "sandbox" ? "sandbox" : "production",
+    });
+  }
   if (throttle.action === "ratelimit") {
     return jsonResponse(
       {
@@ -449,12 +524,14 @@ async function handleLiveActivityPush(body, env) {
   }
 
   const priority = body.priority === 5 || String(body.priority) === "5" ? "5" : "10";
-  const throttle = checkTokenThrottle(pushToken, event, priority);
+  const stateSig = event === "end" ? "" : contentStateSignature(body.content_state);
+  const throttle = checkTokenThrottle(pushToken, event, priority, stateSig);
   if (throttle.action === "coalesce") {
     return jsonResponse({
       ok: true,
       status: 200,
       throttled: true,
+      reason: throttle.reason || "coalesced_interval",
       env: String(body.env || "").trim().toLowerCase() === "sandbox" ? "sandbox" : "production",
     });
   }

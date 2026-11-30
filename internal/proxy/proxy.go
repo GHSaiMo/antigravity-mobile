@@ -159,6 +159,10 @@ type Proxy struct {
 	activeStreamCascadeID string
 	activeStreamTitle     string
 
+	deviceIDResolver func(r *http.Request) string
+	deviceStreamsMu  sync.RWMutex
+	deviceStreams    map[string]map[string]int // deviceID -> cascadeID -> active WS stream count
+
 	streamListenersMu sync.Mutex
 	streamListeners   map[string][]chan struct{}
 
@@ -536,6 +540,79 @@ func (p *Proxy) trackWSConn(conn *websocket.Conn) func() {
 		delete(p.wsConns, conn)
 		p.wsConnsMu.Unlock()
 	}
+}
+
+// SetDeviceIDResolver registers a callback that extracts the authenticated device ID
+// from an HTTP request without introducing an import cycle with internal/auth.
+func (p *Proxy) SetDeviceIDResolver(fn func(r *http.Request) string) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	p.deviceIDResolver = fn
+	p.mu.Unlock()
+}
+
+func (p *Proxy) resolveDeviceID(r *http.Request) string {
+	if p == nil || r == nil {
+		return ""
+	}
+	p.mu.RLock()
+	fn := p.deviceIDResolver
+	p.mu.RUnlock()
+	if fn == nil {
+		return ""
+	}
+	return strings.TrimSpace(fn(r))
+}
+
+// trackDeviceStream increments the active WebSocket stream count for (deviceID, cascadeID)
+// and returns a cleanup callback to decrement it on disconnect.
+func (p *Proxy) trackDeviceStream(deviceID, cascadeID string) func() {
+	deviceID = strings.TrimSpace(deviceID)
+	cascadeID = strings.TrimSpace(cascadeID)
+	if p == nil || deviceID == "" || cascadeID == "" {
+		return func() {}
+	}
+	p.deviceStreamsMu.Lock()
+	if p.deviceStreams == nil {
+		p.deviceStreams = make(map[string]map[string]int)
+	}
+	byCascade := p.deviceStreams[deviceID]
+	if byCascade == nil {
+		byCascade = make(map[string]int)
+		p.deviceStreams[deviceID] = byCascade
+	}
+	byCascade[cascadeID]++
+	p.deviceStreamsMu.Unlock()
+
+	return func() {
+		p.deviceStreamsMu.Lock()
+		if byCascade := p.deviceStreams[deviceID]; byCascade != nil {
+			if byCascade[cascadeID] <= 1 {
+				delete(byCascade, cascadeID)
+			} else {
+				byCascade[cascadeID]--
+			}
+			if len(byCascade) == 0 {
+				delete(p.deviceStreams, deviceID)
+			}
+		}
+		p.deviceStreamsMu.Unlock()
+	}
+}
+
+// HasActiveDeviceStream reports whether deviceID currently holds an open live stream
+// WebSocket for cascadeID (meaning the foreground app is already updating Live Activity locally).
+func (p *Proxy) HasActiveDeviceStream(deviceID, cascadeID string) bool {
+	deviceID = strings.TrimSpace(deviceID)
+	cascadeID = strings.TrimSpace(cascadeID)
+	if p == nil || deviceID == "" || cascadeID == "" {
+		return false
+	}
+	p.deviceStreamsMu.RLock()
+	defer p.deviceStreamsMu.RUnlock()
+	return p.deviceStreams[deviceID][cascadeID] > 0
 }
 
 // streamingHTTPClient returns a timeout-free HTTP client suitable for long-lived Connect streams,

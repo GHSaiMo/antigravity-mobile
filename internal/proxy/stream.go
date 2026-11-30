@@ -316,6 +316,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	streamLangHint := extractRequestLangHint(r)
 	var deltaState streamDeltaState
 
+	streamDeviceID := p.resolveDeviceID(r)
 	sanitizeWebSocketHeaders(r)
 
 	clientConn, err := streamUpgrader.Upgrade(w, r, nil)
@@ -326,6 +327,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	_ = clientConn.SetCompressionLevel(flate.BestSpeed)
 	defer clientConn.Close()
 	defer p.trackWSConn(clientConn)()
+	defer p.trackDeviceStream(streamDeviceID, cascadeID)()
 
 	releaseReactive := p.agentStateHub.Acquire(p, cascadeID)
 	defer releaseReactive()

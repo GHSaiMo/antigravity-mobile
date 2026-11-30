@@ -94,8 +94,32 @@ type LiveActivityDispatcher struct {
 	coalesceMu          sync.Mutex
 	pendingLatest       map[string]*proxy.TrajectoryDetails
 	detailsPreprocessor func(ctx context.Context, details *proxy.TrajectoryDetails, fallbackLang string)
+	activeStreamCheck   func(deviceID, cascadeID string) bool
 	coalesceInFlight map[string]bool
 	coalesceWorkers  int
+}
+
+// SetActiveStreamChecker registers a callback reporting whether deviceID is actively streaming cascadeID
+// over WebSocket. When true, routine (priority=5) APNs Live Activity updates for that device are skipped
+// because the foreground app already updates ActivityKit locally from the live stream.
+func (d *LiveActivityDispatcher) SetActiveStreamChecker(fn func(deviceID, cascadeID string) bool) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	d.activeStreamCheck = fn
+	d.mu.Unlock()
+}
+
+func (d *LiveActivityDispatcher) isDeviceStreamingCascade(deviceID, cascadeID string) bool {
+	if d == nil || deviceID == "" || cascadeID == "" {
+		return false
+	}
+	fn := d.activeStreamCheck
+	if fn == nil {
+		return false
+	}
+	return fn(deviceID, cascadeID)
 }
 
 // SetRedact enables or disables strict push redaction for Live Activity updates and Push-to-Start payloads.
@@ -640,8 +664,16 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 			}
 			candidates = append(candidates, t)
 		} else {
-			if !isCriticalTransition && now.Sub(tr.lastSentAt) < liveActivityMinRoutineInterval {
-				continue
+			if !isCriticalTransition {
+				if d.isDeviceStreamingCascade(t.DeviceID, cascadeID) {
+					// Foreground app is already receiving live WS frames for this cascade and
+					// updating ActivityKit locally; skip redundant routine APNs pushes while
+					// preserving lastHashByDevice so locking the phone syncs immediately.
+					continue
+				}
+				if now.Sub(tr.lastSentAt) < liveActivityMinRoutineInterval {
+					continue
+				}
 			}
 			prevHashes[t.DeviceID] = tr.lastHashByDevice[t.DeviceID]
 			candidates = append(candidates, t)

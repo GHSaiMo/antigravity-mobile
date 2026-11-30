@@ -590,6 +590,12 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			)
 		}
 	}
+	p.SetDeviceIDResolver(func(r *http.Request) string {
+		if dev, ok := auth.DeviceFromContext(r.Context()); ok && dev != nil {
+			return dev.DeviceID
+		}
+		return ""
+	})
 	if pushStore, storeErr := notifier.NewPushDeviceStore(notifCfg.PushStorePath); storeErr != nil {
 		slog.Warn(i18n.T("⚠️  初始化设备推送存储失败", "⚠️  Failed to initialize device push storage"), "err", storeErr)
 	} else {
@@ -601,6 +607,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				la.SetDetailsPreprocessor(func(ctx context.Context, details *proxy.TrajectoryDetails, fallbackLang string) {
 					p.EnsureLiveTextTranslatedForLiveActivity(ctx, details, fallbackLang)
 				})
+				la.SetActiveStreamChecker(p.HasActiveDeviceStream)
 			}
 		}
 		authStore.SetOnDeviceRemoved(func(deviceID string) {
