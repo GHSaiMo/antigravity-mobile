@@ -300,25 +300,21 @@ fun QuickActionChips(
         val isXHighActive = remember(activeModel, modelCatalog) {
             ModelDefaults.effortRank(activeModel, modelCatalog?.models.orEmpty()) == ModelEffortRank.EXTRA
         }
-        val (xhighCosmicStart, xhighGlowColor, xhighRimColors) = remember(providerKind) {
+        val (xhighGlowColor, xhighRimColors) = remember(providerKind) {
             when (providerKind.lowercase()) {
-                "gemini" -> Triple(
-                    Color(0xFF13174A),
+                "gemini" -> Pair(
                     Color(0xFF38BDF8),
                     listOf(Color(0xFF38BDF8), Color(0xFF6366F1), Color(0xFF2563EB), Color(0xFF38BDF8))
                 )
-                "claude" -> Triple(
-                    Color(0xFF451A03),
+                "claude" -> Pair(
                     Color(0xFFFB923C),
                     listOf(Color(0xFFFBBF24), Color(0xFFF97316), Color(0xFFC2410C), Color(0xFFFBBF24))
                 )
-                "orchestrator" -> Triple(
-                    Color(0xFF0B101C),
+                "orchestrator" -> Pair(
                     Color(0xFFCBD5E1),
                     listOf(Color(0xFFE2E8F0), Color(0xFF94A3B8), Color(0xFF475569), Color(0xFFE2E8F0))
                 )
-                else -> Triple(
-                    Color(0xFF042F2E),
+                else -> Pair(
                     Color(0xFF2DD4BF),
                     listOf(Color(0xFF5EEAD4), Color(0xFF14B8A6), Color(0xFF0F766E), Color(0xFF5EEAD4))
                 )
@@ -364,20 +360,11 @@ fun QuickActionChips(
                     .clip(chipShape)
                     .then(
                         if (isXHighActive) {
-                            // Pre-composite the translucent tint onto the opaque surface color so
-                            // Android's RenderNode elevation shadow (Modifier.shadow) cannot bleed
-                            // through the interior and expose its opaque-occluder cutout rectangle.
+                            // Match the standard model chip fill while pre-compositing onto the
+                            // opaque surface color so Android's RenderNode elevation shadow
+                            // (Modifier.shadow) cannot bleed through the interior.
                             Modifier.background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        xhighCosmicStart
-                                            .copy(alpha = if (colors.isDark) 0.34f else 0.14f)
-                                            .compositeOver(colors.surface),
-                                        xhighGlowColor
-                                            .copy(alpha = if (colors.isDark) 0.22f else 0.12f)
-                                            .compositeOver(colors.surface)
-                                    )
-                                )
+                                chipTextColor.copy(alpha = 0.12f).compositeOver(colors.surface)
                             )
                         } else {
                             Modifier.background(chipTextColor.copy(alpha = 0.12f))

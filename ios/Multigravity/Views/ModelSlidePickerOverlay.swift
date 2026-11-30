@@ -683,7 +683,6 @@ public struct ModelSlidePickerOverlay: View {
 }
 
 private struct XHighChipBorderStyle {
-    let cosmicStart: Color
     let glowColor: Color
     let rimColors: [Color]
 
@@ -691,7 +690,6 @@ private struct XHighChipBorderStyle {
         switch kind {
         case .gemini:
             return XHighChipBorderStyle(
-                cosmicStart: Color(red: 0x13 / 255.0, green: 0x17 / 255.0, blue: 0x4A / 255.0),
                 glowColor: Color(red: 0x38 / 255.0, green: 0xBD / 255.0, blue: 0xF8 / 255.0),
                 rimColors: [
                     Color(red: 0x38 / 255.0, green: 0xBD / 255.0, blue: 0xF8 / 255.0),
@@ -702,7 +700,6 @@ private struct XHighChipBorderStyle {
             )
         case .claude:
             return XHighChipBorderStyle(
-                cosmicStart: Color(red: 0x45 / 255.0, green: 0x1A / 255.0, blue: 0x03 / 255.0),
                 glowColor: Color(red: 0xFB / 255.0, green: 0x92 / 255.0, blue: 0x3C / 255.0),
                 rimColors: [
                     Color(red: 0xFB / 255.0, green: 0xBF / 255.0, blue: 0x24 / 255.0),
@@ -713,7 +710,6 @@ private struct XHighChipBorderStyle {
             )
         case .orchestrator:
             return XHighChipBorderStyle(
-                cosmicStart: Color(red: 0x0B / 255.0, green: 0x10 / 255.0, blue: 0x1C / 255.0),
                 glowColor: Color(red: 0xCB / 255.0, green: 0xD5 / 255.0, blue: 0xE1 / 255.0),
                 rimColors: [
                     Color(red: 0xE2 / 255.0, green: 0xE8 / 255.0, blue: 0xF0 / 255.0),
@@ -724,7 +720,6 @@ private struct XHighChipBorderStyle {
             )
         case .other:
             return XHighChipBorderStyle(
-                cosmicStart: Color(red: 0x04 / 255.0, green: 0x2F / 255.0, blue: 0x2E / 255.0),
                 glowColor: Color(red: 0x2D / 255.0, green: 0xD4 / 255.0, blue: 0xBF / 255.0),
                 rimColors: [
                     Color(red: 0x5E / 255.0, green: 0xEA / 255.0, blue: 0xD4 / 255.0),
@@ -792,35 +787,22 @@ public struct ModelSwitchChipButton: View {
             .foregroundColor(foregroundColor)
             .padding(.horizontal, 11)
             .frame(height: 32)
-            .background {
-                if isXHigh {
-                    LinearGradient(
-                        colors: [
-                            xhighStyle.cosmicStart.opacity(isDark ? 0.34 : 0.14),
-                            xhighStyle.glowColor.opacity(isDark ? 0.22 : 0.12)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                } else {
-                    backgroundColor
-                }
-            }
+            .background(backgroundColor)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay {
                 if isXHigh {
                     xhighChipShimmerBorder(style: xhighStyle)
+                        .shadow(
+                            color: xhighStyle.glowColor.opacity(isDark ? 0.36 : 0.26),
+                            radius: 4.5,
+                            x: 0,
+                            y: 0
+                        )
                 } else {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .stroke(borderColor, lineWidth: 1)
                 }
             }
-            .shadow(
-                color: isXHigh ? xhighStyle.glowColor.opacity(isDark ? 0.36 : 0.26) : .clear,
-                radius: isXHigh ? 4.5 : 0,
-                x: 0,
-                y: 0
-            )
             .scaleEffect(isPressing ? 0.96 : 1.0)
             .animation(.easeOut(duration: 0.12), value: isPressing)
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
