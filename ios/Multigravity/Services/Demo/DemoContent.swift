@@ -57,7 +57,7 @@ extension DemoGateway {
             )
         ]
 
-        // MARK: Accounts & Quotas (Aligned with real Cockpit 5h / Weekly + independent Argon pool)
+        // MARK: Accounts & Quotas (Aligned with real Cockpit 5h / Weekly + independent Argon pool + banked resets)
         accounts = [
             QuotaAccount(
                 id: "acc-ultra",
@@ -72,7 +72,18 @@ extension DemoGateway {
                 claude5hOffsetHours: 4.2,
                 claudeWeeklyOffsetDays: 6.1,
                 gemini5hOffsetHours: 3.8,
-                geminiWeeklyOffsetDays: 5.6
+                geminiWeeklyOffsetDays: 5.6,
+                bankedResets: [
+                    DemoBankedReset(
+                        resetId: "demo-reset-ultra-5h",
+                        displayLabel: Self.t("5h 额度重置卡", "5h 額度重置卡", "5h Quota Reset", "5時間クォータリセット"),
+                        expireOffsetDays: 14.0,
+                        claimable: true,
+                        ineligibleReason: nil,
+                        remainingCount: 2,
+                        bucketIds: ["gemini-5h", "3p-5h"]
+                    )
+                ]
             ),
             QuotaAccount(
                 id: "acc-pro",
@@ -87,7 +98,18 @@ extension DemoGateway {
                 claude5hOffsetHours: 1.7,
                 claudeWeeklyOffsetDays: 2.4,
                 gemini5hOffsetHours: 2.4,
-                geminiWeeklyOffsetDays: 3.2
+                geminiWeeklyOffsetDays: 3.2,
+                bankedResets: [
+                    DemoBankedReset(
+                        resetId: "demo-reset-pro-5h",
+                        displayLabel: Self.t("5h 额度重置卡", "5h 額度重置卡", "5h Quota Reset", "5時間クォータリセット"),
+                        expireOffsetDays: 9.0,
+                        claimable: false,
+                        ineligibleReason: "USAGE_BELOW_THRESHOLD",
+                        remainingCount: 1,
+                        bucketIds: ["gemini-5h"]
+                    )
+                ]
             ),
             QuotaAccount(
                 id: "acc-free",
@@ -106,6 +128,13 @@ extension DemoGateway {
             )
         ]
         activeAccountId = "acc-ultra"
+        globalPermissionMode = "default"
+        cascadePermissionOverrides = [
+            "demo-0017-cmd-approval": "strict",
+            "demo-0013-wf-approval": "strict",
+            "demo-0011-workflow": "auto",
+            "demo-0012-swarm": "auto"
+        ]
 
         // MARK: Demo Files (PDF, CSV, Markdown, Charts, Invoices, Plan, Jupyter Notebook)
         func registerFile(path: String, name: String, data: Data) {

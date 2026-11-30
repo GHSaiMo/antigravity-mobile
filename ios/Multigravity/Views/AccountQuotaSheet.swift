@@ -1583,6 +1583,8 @@ extension AccountQuotaSheet {
                 .font(.system(size: 11))
                 .foregroundColor(.secondary.opacity(0.8))
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .allowsTightening(true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)

@@ -338,6 +338,28 @@ private enum DemoRouter {
             let taskId = (obj["taskId"] as? String) ?? ""
             return json(gw.backgroundTaskLogPayload(conversationId: convId, taskId: taskId))
 
+        case ("GET", "/gateway/permissions"):
+            return json(gw.permissionsPayload(cascadeId: param("cascadeId")))
+
+        case ("POST", "/gateway/permissions"):
+            let obj = bodyJSON(body)
+            return json(gw.updateGlobalPermission(
+                mode: obj["mode"] as? String,
+                preset: obj["preset"] as? String
+            ))
+
+        case ("GET", "/gateway/cascade/permissions"):
+            return json(gw.permissionsPayload(cascadeId: param("cascadeId")))
+
+        case ("POST", "/gateway/cascade/permissions"):
+            let obj = bodyJSON(body)
+            let cid = (obj["cascadeId"] as? String) ?? ""
+            return json(gw.updateCascadePermission(
+                cascadeId: cid,
+                mode: obj["mode"] as? String,
+                preset: obj["preset"] as? String
+            ))
+
         case ("GET", "/api/v1/cockpit/quotas"):
             return json(gw.quotasPayload())
 
@@ -371,7 +393,7 @@ private enum DemoRouter {
             ])
 
         case ("GET", "/api/v1/version"):
-            return json(["version": "2.35.0-demo", "gateway": "multigravity-demo"])
+            return json(["version": "2.36.0-demo", "gateway": "multigravity-demo"])
 
         case ("POST", "/api/v1/attachments"):
             let headerName = request.value(forHTTPHeaderField: "X-File-Name")?.removingPercentEncoding

@@ -224,6 +224,16 @@ final class DemoGateway: @unchecked Sendable {
 
     static let inboxPath = "/Users/demo/Multigravity/Inbox/2026-11"
 
+    struct DemoBankedReset {
+        let resetId: String
+        let displayLabel: String
+        let expireOffsetDays: Double
+        let claimable: Bool
+        let ineligibleReason: String?
+        let remainingCount: Int
+        let bucketIds: [String]
+    }
+
     struct QuotaAccount {
         let id: String
         let email: String
@@ -238,6 +248,7 @@ final class DemoGateway: @unchecked Sendable {
         var claudeWeeklyOffsetDays: Double
         var gemini5hOffsetHours: Double
         var geminiWeeklyOffsetDays: Double
+        var bankedResets: [DemoBankedReset] = []
     }
 
     let lock = NSLock()
@@ -247,6 +258,8 @@ final class DemoGateway: @unchecked Sendable {
     var accounts: [QuotaAccount] = []
     var activeAccountId: String = "acc-ultra"
     var activeGlobalModelId: String = "gemini-4-neon-high"
+    var globalPermissionMode: String = "default"
+    var cascadePermissionOverrides: [String: String] = [:]
     var nextIdCounter = 100
     var plugins: [[String: Any]] = []
     var pluginProviders: [[String: Any]] = []
@@ -271,6 +284,8 @@ final class DemoGateway: @unchecked Sendable {
         accounts = []
         activeAccountId = "acc-ultra"
         activeGlobalModelId = "gemini-4-neon-high"
+        globalPermissionMode = "default"
+        cascadePermissionOverrides = [:]
         nextIdCounter = 100
         plugins = []
         pluginProviders = []
@@ -560,10 +575,10 @@ final class DemoGateway: @unchecked Sendable {
                 "pid": 8341,
                 "port": 65020,
                 "is_healthy": true,
-                "version": "2.34.0"
+                "version": "2.36.0"
             ],
             "compat": [
-                "version": "2.34.0",
+                "version": "2.36.0",
                 "checked": true,
                 "coreOk": true,
                 "unavailable": [],
@@ -769,20 +784,32 @@ final class DemoGateway: @unchecked Sendable {
         defer { lock.unlock() }
         let now = Date()
         let updatedMs = Int64(now.timeIntervalSince1970 * 1000)
-        func bucket(_ pct: Double, _ reset: Date) -> [String: Any] {
+        func bucket(_ pct: Double, _ reset: Date, estTotal: Int64? = nil) -> [String: Any] {
             let rounded = (pct * 10.0).rounded() / 10.0
-            return [
+            var d: [String: Any] = [
                 "remaining_fraction": rounded / 100.0,
                 "remaining_percent": rounded,
                 "reset_time": Self.iso(reset),
                 "reset_friendly": friendlyCountdown(from: now, to: reset)
             ]
+            if let estTotal, estTotal > 0 {
+                let estRem = max(Int64(0), Int64((Double(estTotal) * rounded / 100.0).rounded()))
+                let estUsed = max(Int64(0), estTotal - estRem)
+                d["est_cycle_used_tokens"] = estUsed
+                d["est_remaining_tokens"] = estRem
+                d["est_total_tokens"] = estTotal
+                d["est_reliable"] = true
+            }
+            return d
         }
         func accountDict(_ acc: QuotaAccount) -> [String: Any] {
             let claude5hReset = now.addingTimeInterval(acc.claude5hOffsetHours * 3600)
             let claudeWeeklyReset = now.addingTimeInterval(acc.claudeWeeklyOffsetDays * 86400)
             let gemini5hReset = now.addingTimeInterval(acc.gemini5hOffsetHours * 3600)
             let geminiWeeklyReset = now.addingTimeInterval(acc.geminiWeeklyOffsetDays * 86400)
+            let tierUpper = acc.tier.uppercased()
+            let est5h: Int64 = tierUpper == "ULTRA" ? 68_000_000 : 26_000_000
+            let estWeekly: Int64 = tierUpper == "ULTRA" ? 420_000_000 : (tierUpper == "PRO" ? 150_000_000 : 24_000_000)
 
             var d: [String: Any] = [
                 "id": acc.id,
@@ -791,15 +818,31 @@ final class DemoGateway: @unchecked Sendable {
                 "subscription_tier": acc.tier,
                 "is_current": acc.id == activeAccountId,
                 "updated_at": updatedMs,
-                "claude_weekly": bucket(acc.claudeWeekly, claudeWeeklyReset),
-                "gemini_weekly": bucket(acc.geminiWeekly, geminiWeeklyReset)
+                "claude_weekly": bucket(acc.claudeWeekly, claudeWeeklyReset, estTotal: estWeekly),
+                "gemini_weekly": bucket(acc.geminiWeekly, geminiWeeklyReset, estTotal: estWeekly)
             ]
-            if acc.tier.uppercased() != "FREE" {
-                d["claude_5h"] = bucket(acc.claude5h, claude5hReset)
-                d["gemini_5h"] = bucket(acc.gemini5h, gemini5hReset)
+            if tierUpper != "FREE" {
+                d["claude_5h"] = bucket(acc.claude5h, claude5hReset, estTotal: est5h)
+                d["gemini_5h"] = bucket(acc.gemini5h, gemini5hReset, estTotal: est5h)
             }
             if let argon = acc.argon {
-                d["gemini_4_argon"] = bucket(argon, gemini5hReset)
+                d["gemini_4_argon"] = bucket(argon, gemini5hReset, estTotal: est5h)
+            }
+            if !acc.bankedResets.isEmpty {
+                d["banked_resets"] = acc.bankedResets.map { br -> [String: Any] in
+                    var entry: [String: Any] = [
+                        "reset_id": br.resetId,
+                        "display_label": br.displayLabel,
+                        "expire_time": Self.iso(now.addingTimeInterval(br.expireOffsetDays * 86400)),
+                        "claimable": br.claimable,
+                        "remaining_count": br.remainingCount,
+                        "bucket_ids": br.bucketIds
+                    ]
+                    if let reason = br.ineligibleReason, !reason.isEmpty {
+                        entry["ineligible_reason"] = reason
+                    }
+                    return entry
+                }
             }
             return d
         }
@@ -824,8 +867,14 @@ final class DemoGateway: @unchecked Sendable {
     }
 
     func tokenHistoryPayload() -> Data {
+        lock.lock()
+        let activeTierUpper = (accounts.first { $0.id == activeAccountId }?.tier ?? "ULTRA").uppercased()
+        lock.unlock()
+
         let cal = Calendar(identifier: .gregorian)
         let today = cal.startOfDay(for: Date())
+        let todayComps = cal.dateComponents([.year, .month, .day], from: today)
+        let useRolling30d = (todayComps.day ?? 15) < 3
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd"
         df.timeZone = TimeZone.current
@@ -836,21 +885,26 @@ final class DemoGateway: @unchecked Sendable {
             let inputPricePerM: Double
             let cachePricePerM: Double
             let outputPricePerM: Double
+            let medianTps: Double
+            let medianTtftSec: Double
         }
 
         let specs: [ModelSpec] = [
-            ModelSpec(name: "Gemini 4 Neon (High)", weight: 0.35, inputPricePerM: 2.00, cachePricePerM: 0.20, outputPricePerM: 12.0),
-            ModelSpec(name: "Gemini 4 Carbon (High)", weight: 0.22, inputPricePerM: 2.50, cachePricePerM: 0.25, outputPricePerM: 15.0),
-            ModelSpec(name: "Gemini 4 Hydrogen (High)", weight: 0.17, inputPricePerM: 0.60, cachePricePerM: 0.06, outputPricePerM: 3.0),
-            ModelSpec(name: "Claude Opus 5.5 (High)", weight: 0.13, inputPricePerM: 5.00, cachePricePerM: 0.50, outputPricePerM: 25.0),
-            ModelSpec(name: "Gemini 4 Neon (XHigh)", weight: 0.08, inputPricePerM: 2.00, cachePricePerM: 0.20, outputPricePerM: 12.0),
-            ModelSpec(name: "Gemini 3.8 Flash (High)", weight: 0.05, inputPricePerM: 0.15, cachePricePerM: 0.015, outputPricePerM: 0.60)
+            ModelSpec(name: "Gemini 4 Neon (High)", weight: 0.35, inputPricePerM: 2.00, cachePricePerM: 0.20, outputPricePerM: 12.0, medianTps: 138.4, medianTtftSec: 3.4),
+            ModelSpec(name: "Gemini 4 Carbon (High)", weight: 0.22, inputPricePerM: 2.50, cachePricePerM: 0.25, outputPricePerM: 15.0, medianTps: 112.6, medianTtftSec: 4.1),
+            ModelSpec(name: "Gemini 4 Hydrogen (High)", weight: 0.17, inputPricePerM: 0.60, cachePricePerM: 0.06, outputPricePerM: 3.0, medianTps: 186.2, medianTtftSec: 1.7),
+            ModelSpec(name: "Claude Opus 5.5 (High)", weight: 0.13, inputPricePerM: 5.00, cachePricePerM: 0.50, outputPricePerM: 25.0, medianTps: 74.8, medianTtftSec: 3.2),
+            ModelSpec(name: "Gemini 4 Neon (XHigh)", weight: 0.08, inputPricePerM: 2.00, cachePricePerM: 0.20, outputPricePerM: 12.0, medianTps: 124.5, medianTtftSec: 6.8),
+            ModelSpec(name: "Gemini 3.8 Flash (High)", weight: 0.05, inputPricePerM: 0.15, cachePricePerM: 0.015, outputPricePerM: 0.60, medianTps: 242.0, medianTtftSec: 0.9)
         ]
+        let specByName = Dictionary(uniqueKeysWithValues: specs.map { ($0.name, $0) })
 
         var matrix: [DailyTokenRecord] = []
         var totalTokens: Int64 = 0
         var todayTokens: Int64 = 0
         var last7dTokens: Int64 = 0
+        var thisMonthTokens: Int64 = 0
+        var thisMonthCostUsd: Double = 0
         var totalCostUsd: Double = 0
         var activeDays = 0
         var totalSteps = 0
@@ -933,7 +987,10 @@ final class DemoGateway: @unchecked Sendable {
                     cacheRead: mCache,
                     thinking: mThink,
                     steps: mSteps,
-                    costUsd: (mCost * 10000).rounded() / 10000
+                    costUsd: (mCost * 10000).rounded() / 10000,
+                    medianTps: sp.medianTps,
+                    medianTtftSec: sp.medianTtftSec,
+                    speedSamples: mSteps
                 )
 
                 var cur = aggTotals[sp.name] ?? (0, 0, 0, 0, 0, 0, 0)
@@ -964,6 +1021,14 @@ final class DemoGateway: @unchecked Sendable {
             totalTokens += dayTotal
             if offset == 0 { todayTokens = dayTotal }
             if offset >= -6 { last7dTokens += dayTotal }
+            let dComps = cal.dateComponents([.year, .month], from: date)
+            let isInCurrentMonth = useRolling30d
+                ? (offset >= -29)
+                : (dComps.year == todayComps.year && dComps.month == todayComps.month)
+            if isInCurrentMonth {
+                thisMonthTokens += dayTotal
+                thisMonthCostUsd += dayCost
+            }
             totalCostUsd += dayCost
             activeDays += 1
             totalSteps += daySteps
@@ -971,7 +1036,8 @@ final class DemoGateway: @unchecked Sendable {
 
         let modelSummary: [ModelTokenBreakdown] = aggTotals
             .map { key, v in
-                ModelTokenBreakdown(
+                let sp = specByName[key]
+                return ModelTokenBreakdown(
                     model: key,
                     total: v.total,
                     input: v.input,
@@ -979,13 +1045,34 @@ final class DemoGateway: @unchecked Sendable {
                     cacheRead: v.cacheRead,
                     thinking: v.thinking,
                     steps: v.steps,
-                    costUsd: (v.cost * 100).rounded() / 100
+                    costUsd: (v.cost * 100).rounded() / 100,
+                    medianTps: sp?.medianTps,
+                    medianTtftSec: sp?.medianTtftSec,
+                    speedSamples: v.steps
                 )
             }
             .sorted { $0.total > $1.total }
 
         let desktopTokens = Int64(Double(totalTokens) * 0.78)
         let cliTokens = totalTokens - desktopTokens
+        let roundedMonthCostUsd = (thisMonthCostUsd * 100).rounded() / 100
+        let planTier: String?
+        let planMonthlyUsd: Double?
+        let monthlyRoiMultiple: Double?
+        if activeTierUpper == "ULTRA" {
+            planTier = "Ultra"
+            planMonthlyUsd = 249.99
+            monthlyRoiMultiple = (roundedMonthCostUsd / 249.99 * 10.0).rounded() / 10.0
+        } else if activeTierUpper == "PRO" {
+            planTier = "Pro"
+            planMonthlyUsd = 19.99
+            monthlyRoiMultiple = (roundedMonthCostUsd / 19.99 * 10.0).rounded() / 10.0
+        } else {
+            planTier = nil
+            planMonthlyUsd = nil
+            monthlyRoiMultiple = nil
+        }
+
         let summary = TokenHistorySummary(
             totalTokens: totalTokens,
             todayTokens: todayTokens,
@@ -995,7 +1082,12 @@ final class DemoGateway: @unchecked Sendable {
             estimatedCostUsd: (totalCostUsd * 100).rounded() / 100,
             estimatedCostCny: (totalCostUsd * 7.25 * 100).rounded() / 100,
             activeDays: activeDays,
-            totalSteps: totalSteps
+            totalSteps: totalSteps,
+            thisMonthTokens: thisMonthTokens,
+            thisMonthCostUsd: roundedMonthCostUsd,
+            planTier: planTier,
+            planMonthlyUsd: planMonthlyUsd,
+            monthlyRoiMultiple: monthlyRoiMultiple
         )
         let resp = TokenHistoryResponse(
             updatedAt: Int64(Date().timeIntervalSince1970 * 1000),
@@ -1285,10 +1377,10 @@ final class DemoGateway: @unchecked Sendable {
                     modelName: activeModelName,
                     text: String(
                         format: Self.t(
-                            "已完成上下文压缩 **`/compact`** ✅\n\n- 上下文占用从 **%.1f%%** 降至 **%.1f%%**（48.6K / 200K tokens）\n- 保留了核心需求、文件路径、改动 Diff 与验收约束，移除了冗余中间工具输出\n\n现在可以继续畅通对话了。",
-                            "已完成上下文壓縮 **`/compact`** ✅\n\n- 上下文佔用從 **%.1f%%** 降至 **%.1f%%**（48.6K / 200K tokens）\n- 保留了核心需求、檔案路徑、變更 Diff 與驗收約束，移除了冗餘中間工具輸出\n\n現在可以繼續暢通對話了。",
-                            "Compacted conversation context via **`/compact`** ✅\n\n- Context usage dropped from **%.1f%%** to **%.1f%%** (48.6K / 200K tokens)\n- Preserved key requirements, file paths, code diffs, and constraints while trimming intermediate tool noise",
-                            "コンテキスト圧縮 **`/compact`** を完了しました ✅\n\n- コンテキスト使用率：**%.1f%%** → **%.1f%%**（48.6K / 200K tokens）\n- 主要要件・ファイルパス・差分・制約を保持し、冗長な中間ツール出力を整理\n\nこのままスムーズに会話を続けられます。"
+                            "已完成上下文压缩 **`/compact`** ✅\n\n- 上下文占用从 **%.1f%%** 降至 **%.1f%%**（124.6K / 512K tokens）\n- 保留了核心需求、文件路径、改动 Diff 与验收约束，移除了冗余中间工具输出\n\n现在可以继续畅通对话了。",
+                            "已完成上下文壓縮 **`/compact`** ✅\n\n- 上下文佔用從 **%.1f%%** 降至 **%.1f%%**（124.6K / 512K tokens）\n- 保留了核心需求、檔案路徑、變更 Diff 與驗收約束，移除了冗餘中間工具輸出\n\n現在可以繼續暢通對話了。",
+                            "Compacted conversation context via **`/compact`** ✅\n\n- Context usage dropped from **%.1f%%** to **%.1f%%** (124.6K / 512K tokens)\n- Preserved key requirements, file paths, code diffs, and constraints while trimming intermediate tool noise",
+                            "コンテキスト圧縮 **`/compact`** を完了しました ✅\n\n- コンテキスト使用率：**%.1f%%** → **%.1f%%**（124.6K / 512K tokens）\n- 主要要件・ファイルパス・差分・制約を保持し、冗長な中間ツール出力を整理\n\nこのままスムーズに会話を続けられます。"
                         ),
                         prevPct, newPct
                     )
@@ -2436,6 +2528,106 @@ final class DemoGateway: @unchecked Sendable {
             "truncated": false,
             "sizeBytes": Int64(content.utf8.count)
         ]
+    }
+
+    // MARK: - Permissions (Global & Per-Conversation)
+
+    private static func normalizePermissionMode(_ raw: String?) -> String? {
+        let lower = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch lower {
+        case "strict", "request_review", "agent_permission_preset_request_review":
+            return "strict"
+        case "default", "sandbox", "agent_permission_preset_default":
+            return "default"
+        case "auto", "smart_auto", "agent_permission_preset_auto":
+            return "auto"
+        case "turbo", "agent_permission_preset_turbo":
+            return "turbo"
+        default:
+            return nil
+        }
+    }
+
+    private static func legacyPermissionPreset(forMode mode: String) -> String {
+        switch mode {
+        case "strict": return "strict"
+        case "default": return "sandbox"
+        case "auto": return "smart_auto"
+        case "turbo": return "auto"
+        default: return "strict"
+        }
+    }
+
+    private static func localizedPermissionLabel(forMode mode: String) -> String {
+        switch mode {
+        case "strict":
+            return Self.t("严格审批", "嚴格審批", "Strict Review", "厳格承認")
+        case "default":
+            return Self.t("默认沙箱", "預設沙箱", "Default Sandbox", "デフォルトサンドボックス")
+        case "auto":
+            return Self.t("智能自动 (沙箱)", "智慧自動 (沙箱)", "Smart Auto (Sandbox)", "スマート自動 (サンドボックス)")
+        case "turbo":
+            return Self.t("全自动 (无沙箱)", "全自動 (無沙箱)", "Turbo (No Sandbox)", "フル自動 (サンドボックスなし)")
+        default:
+            return Self.t("严格审批", "嚴格審批", "Strict Review", "厳格承認")
+        }
+    }
+
+    private func buildPermissionPayloadLocked(cascadeId: String?) -> [String: Any] {
+        let globalM = Self.normalizePermissionMode(globalPermissionMode) ?? "default"
+        let globalL = Self.localizedPermissionLabel(forMode: globalM)
+        let cleanCid = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let overrideMode = cleanCid.isEmpty ? nil : cascadePermissionOverrides[cleanCid]
+        let effectiveMode = overrideMode ?? globalM
+        let isOverride = overrideMode != nil
+
+        var payload: [String: Any] = [
+            "ok": true,
+            "preset": Self.legacyPermissionPreset(forMode: effectiveMode),
+            "mode": effectiveMode,
+            "label": Self.localizedPermissionLabel(forMode: effectiveMode),
+            "isUnlocked": effectiveMode != "strict",
+            "globalMode": globalM,
+            "globalLabel": globalL
+        ]
+        if !cleanCid.isEmpty {
+            payload["cascadeId"] = cleanCid
+            payload["isCascadeOverride"] = isOverride
+            if let overrideMode {
+                payload["cascadeMode"] = overrideMode
+            }
+        }
+        return payload
+    }
+
+    func permissionsPayload(cascadeId: String?) -> [String: Any] {
+        lock.lock()
+        defer { lock.unlock() }
+        return buildPermissionPayloadLocked(cascadeId: cascadeId)
+    }
+
+    func updateGlobalPermission(mode: String?, preset: String?) -> [String: Any] {
+        lock.lock()
+        defer { lock.unlock() }
+        if let resolved = Self.normalizePermissionMode(mode) ?? Self.normalizePermissionMode(preset) {
+            globalPermissionMode = resolved
+        }
+        return buildPermissionPayloadLocked(cascadeId: nil)
+    }
+
+    func updateCascadePermission(cascadeId: String, mode: String?, preset: String?) -> [String: Any] {
+        lock.lock()
+        defer { lock.unlock() }
+        let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = (mode ?? preset ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !cid.isEmpty {
+            if raw.isEmpty || raw == "inherit" || raw == "global" || raw == "unspecified" || raw == "agent_permission_preset_unspecified" {
+                cascadePermissionOverrides.removeValue(forKey: cid)
+            } else if let resolved = Self.normalizePermissionMode(raw) {
+                cascadePermissionOverrides[cid] = resolved
+            }
+        }
+        return buildPermissionPayloadLocked(cascadeId: cid.isEmpty ? nil : cid)
     }
 
     // MARK: - Accounts & Files

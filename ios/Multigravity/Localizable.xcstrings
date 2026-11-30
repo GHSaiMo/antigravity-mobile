@@ -39203,7 +39203,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This month %@ · %@ %@"
+            "value": "Month %@ · %@ %@"
           }
         },
         "ja": {
