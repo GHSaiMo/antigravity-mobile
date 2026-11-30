@@ -355,10 +355,18 @@ public struct TokenHistoryShareCardView: View {
             Text("由 Multigravity 自动统计生成 · 跨端协同 AI 控制台")
                 .font(.system(size: 10, weight: .medium))
                 .foregroundColor(secondaryTextColor.opacity(0.85))
-            if history.updatedAt > 0 {
-                Text("本地数据扫描于 \(Self.scanTimeFormatter.string(from: history.updatedAtDate))")
-                    .font(.system(size: 9.5))
-                    .foregroundColor(secondaryTextColor.opacity(0.6))
+            HStack(spacing: 6) {
+                Text("multigravity.app")
+                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .foregroundColor(secondaryTextColor.opacity(0.75))
+                if history.updatedAt > 0 {
+                    Text("·")
+                        .font(.system(size: 9.5))
+                        .foregroundColor(secondaryTextColor.opacity(0.5))
+                    Text("本地数据扫描于 \(Self.scanTimeFormatter.string(from: history.updatedAtDate))")
+                        .font(.system(size: 9.5))
+                        .foregroundColor(secondaryTextColor.opacity(0.6))
+                }
             }
         }
         .padding(.horizontal, 4)

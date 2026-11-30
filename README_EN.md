@@ -44,7 +44,12 @@ https://github.com/user-attachments/assets/37360cde-3875-45bf-947e-7774e800094c
 
 Supports **macOS (Apple Silicon / Intel)**, **Linux (x86_64 / NAS / Headless Servers)**, and **Windows (x86_64)** with native **English / 简体中文 / 日本語** installer & uninstaller output. Automatically probes local proxies and selects direct GitHub or accelerated mirrors based on locale and reachability:
 
-**macOS / Linux / Windows (Git Bash):**
+**Homebrew (macOS / Linux — recommended):**
+```bash
+brew install GHSaiMo/tap/mgy
+```
+
+**One-line script (macOS / Linux / Windows Git Bash):**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```

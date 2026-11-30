@@ -352,6 +352,9 @@ jobs:
     name: Publish GitHub Release
     needs: [build-android, build-ios, build-macos, build-windows, build-linux]
     runs-on: ubuntu-latest
+    outputs:
+      tag_name: ${{ steps.release_meta.outputs.tag_name }}
+      is_prerelease: ${{ steps.release_meta.outputs.is_prerelease }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -466,4 +469,40 @@ jobs:
           prerelease: ${{ steps.release_meta.outputs.is_prerelease }}
           generate_release_notes: ${{ steps.release_meta.outputs.generate_release_notes }}
           make_latest: ${{ steps.release_meta.outputs.make_latest }}
+
+      - name: Upload Release Checksums Artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-checksums
+          path: release-assets/checksums.txt
+
+  # ============================================================================
+  # 5. 自动同步稳定版至 Homebrew Tap (GHSaiMo/homebrew-tap)
+  # ============================================================================
+  update-homebrew-tap:
+    name: Update Homebrew Tap
+    needs: [publish-release]
+    if: needs.publish-release.outputs.is_prerelease != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Download Release Checksums
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-checksums
+          path: release-checksums
+
+      - name: Push Updated Formula to GHSaiMo/homebrew-tap
+        env:
+          TAG_NAME: ${{ needs.publish-release.outputs.tag_name }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN secret is not configured; skipping automatic Homebrew tap sync for ${TAG_NAME}. Run ./scripts/update-homebrew-tap.sh ${TAG_NAME} locally or add the secret."
+            exit 0
+          fi
+          chmod +x scripts/update-homebrew-tap.sh
+          ./scripts/update-homebrew-tap.sh "$TAG_NAME" release-checksums/checksums.txt
 

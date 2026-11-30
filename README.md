@@ -48,6 +48,11 @@ https://github.com/user-attachments/assets/37360cde-3875-45bf-947e-7774e800094c
 curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```
 
+**Homebrew（macOS / Linux）：**
+```bash
+brew install GHSaiMo/tap/mgy
+```
+
 **Windows (PowerShell)：**
 ```powershell
 irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex

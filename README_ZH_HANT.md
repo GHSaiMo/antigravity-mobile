@@ -44,7 +44,12 @@ https://github.com/user-attachments/assets/37360cde-3875-45bf-947e-7774e800094c
 
 支援 **macOS (Apple Silicon / Intel)**、**Linux (x86_64 / ARM64 / NAS / 無頭伺服器)** 與 **Windows (x86_64)**，自動偵測本機代理並依網路環境切換 GitHub 直連或鏡像加速：
 
-**macOS / Linux / Windows (Git Bash)：**
+**Homebrew（macOS / Linux 推薦）：**
+```bash
+brew install GHSaiMo/tap/mgy
+```
+
+**一鍵安裝腳本（macOS / Linux / Windows Git Bash）：**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```

@@ -551,18 +551,35 @@ private fun FooterSection(
             fontWeight = FontWeight.Medium,
             color = colors.textSecondary
         )
-        if (tokenHistory.updatedAt > 0) {
-            val timeFmt = remember(TimeZone.getDefault().id) {
-                SimpleDateFormat("HH:mm:ss", Locale.US).apply {
-                    timeZone = TimeZone.getDefault()
-                }
-            }
-            val timeStr = timeFmt.format(Date(tokenHistory.updatedAtEpochMs))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                text = "本地数据扫描于 %s".loc(timeStr),
+                text = "multigravity.app",
                 fontSize = 9.5.sp,
-                color = colors.textMuted
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                color = colors.textSecondary.copy(alpha = 0.85f)
             )
+            if (tokenHistory.updatedAt > 0) {
+                val timeFmt = remember(TimeZone.getDefault().id) {
+                    SimpleDateFormat("HH:mm:ss", Locale.US).apply {
+                        timeZone = TimeZone.getDefault()
+                    }
+                }
+                val timeStr = timeFmt.format(Date(tokenHistory.updatedAtEpochMs))
+                Text(
+                    text = "·",
+                    fontSize = 9.5.sp,
+                    color = colors.textMuted
+                )
+                Text(
+                    text = "本地数据扫描于 %s".loc(timeStr),
+                    fontSize = 9.5.sp,
+                    color = colors.textMuted
+                )
+            }
         }
     }
 }

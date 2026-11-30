@@ -44,7 +44,12 @@ https://github.com/user-attachments/assets/37360cde-3875-45bf-947e-7774e800094c
 
 **macOS (Apple Silicon / Intel)**、**Linux (x86_64 / NAS / ヘッドレスサーバー)**、**Windows (x86_64)** に対応。インストール／アンインストールスクリプトは **日本語 / English / 简体中文** にネイティブ対応し、ローカルプロキシとロケールに応じて GitHub 直結または高速ミラーへ自動ルーティングします。
 
-**macOS / Linux / Windows (Git Bash):**
+**Homebrew (macOS / Linux · 推奨):**
+```bash
+brew install GHSaiMo/tap/mgy
+```
+
+**ワンライナースクリプト (macOS / Linux / Windows Git Bash):**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```

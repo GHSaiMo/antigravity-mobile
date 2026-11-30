@@ -773,6 +773,10 @@ Write-Host (Get-Msg "   • 配置公网穿透:     mgy cloudflare" "   • Conf
 Write-Host (Get-Msg "   • 查看已连接设备:   mgy list"       "   • List paired devices:      mgy list"       "   • ペアリング済み端末一覧:   mgy list") -ForegroundColor White
 Write-Host (Get-Msg "   • 清空已配对设备:   mgy clear all"  "   • Revoke all devices:       mgy clear all"  "   • 全ペアリング端末を解除:   mgy clear all") -ForegroundColor White
 Write-Host (Get-Msg "   • 查看命令帮助:     mgy help"       "   • Show CLI help:            mgy help"       "   • コマンドヘルプを表示:     mgy help") -ForegroundColor White
+Write-Host (Get-Msg `
+    "   💡 非 C 盘项目: 先在桌面端 Antigravity 打开一次，或在 $confDir\.env 配置 ALLOWED_WORKSPACE_ROOTS=~;D:\Projects" `
+    "   💡 Non-C: projects: Open once in desktop Antigravity, or set ALLOWED_WORKSPACE_ROOTS=~;D:\Projects in $confDir\.env" `
+    "   💡 C ドライブ以外: デスクトップ版 Antigravity で一度開くか、$confDir\.env に ALLOWED_WORKSPACE_ROOTS=~;D:\Projects を設定") -ForegroundColor Gray
 Write-Host ""
 Write-Host (Get-Msg "📱 手机端使用:" "📱 Mobile app:" "📱 モバイルアプリ:") -ForegroundColor Yellow
 Write-Host "   • iOS (App Store): $appStoreUrl" -ForegroundColor White
