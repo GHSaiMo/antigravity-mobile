@@ -17,6 +17,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -78,6 +79,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -2265,7 +2267,7 @@ private fun ConversationListContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp)
+                        .padding(top = if (isFirst) 6.dp else 4.5.dp)
                         .animateItem(
                             placementSpec = spring(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
@@ -2870,7 +2872,7 @@ private fun BranchGroupDrawer(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .height(35.dp)
                     .clickable(onClick = onToggle)
                     .drawBehind {
                         if (stemAlpha > 0.01f) {
@@ -3363,6 +3365,10 @@ private fun SwipeableConversationCard(
     }
 }
 
+private val ConversationCardCompactTextStyle = TextStyle(
+    platformStyle = PlatformTextStyle(includeFontPadding = false)
+)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ConversationCard(
@@ -3449,8 +3455,8 @@ fun ConversationCard(
             colors = CardDefaults.cardColors(containerColor = colors.surface)
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.5.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3567,8 +3573,8 @@ fun ConversationCard(
         colors = CardDefaults.cardColors(containerColor = colors.surface)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -3609,6 +3615,8 @@ fun ConversationCard(
                         text = conversation.displayTitle,
                         color = colors.textPrimary,
                         fontSize = 15.5.sp,
+                        lineHeight = 21.sp,
+                        style = ConversationCardCompactTextStyle,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -3637,12 +3645,30 @@ fun ConversationCard(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.weight(1f, fill = false)
                     ) {
+                        // Preserve 24dp touch target without inflating the 17dp metadata row height.
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
+                                .layout { measurable, constraints ->
+                                    val hitPx = 24.dp.roundToPx()
+                                    val placeable = measurable.measure(
+                                        constraints.copy(
+                                            minWidth = hitPx,
+                                            maxWidth = hitPx,
+                                            minHeight = hitPx,
+                                            maxHeight = hitPx
+                                        )
+                                    )
+                                    val layoutSize = 17.dp.roundToPx()
+                                    layout(layoutSize, layoutSize) {
+                                        placeable.placeRelative(
+                                            x = (layoutSize - placeable.width) / 2,
+                                            y = (layoutSize - placeable.height) / 2
+                                        )
+                                    }
+                                }
                                 .then(
                                     if (onWorkspaceIconBoundsChanged != null) {
                                         Modifier.onGloballyPositioned { coords ->
@@ -3676,6 +3702,8 @@ fun ConversationCard(
                             text = conversation.workspaceName,
                             color = colors.textSecondary,
                             fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            style = ConversationCardCompactTextStyle,
                             fontFamily = FontFamily.Monospace,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -3706,6 +3734,8 @@ fun ConversationCard(
                     text = metaText,
                     color = colors.textSecondary,
                     fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    style = ConversationCardCompactTextStyle,
                     maxLines = 1,
                     softWrap = false
                 )

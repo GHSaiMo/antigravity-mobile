@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -94,6 +96,10 @@ fun TerminalRunningIndicator(
     }
 }
 
+private val BadgeCompactTextStyle = TextStyle(
+    platformStyle = PlatformTextStyle(includeFontPadding = false)
+)
+
 @Composable
 fun StatusBadge(
     status: ConversationStatus,
@@ -140,7 +146,7 @@ fun StatusBadge(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
             .background(config.bg)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .padding(horizontal = 7.dp, vertical = 2.5.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -149,7 +155,7 @@ fun StatusBadge(
         ) {
             if (config.isTerminal) {
                 TerminalRunningIndicator(
-                    size = 12.dp,
+                    size = 11.5.dp,
                     color = config.fg
                 )
             }
@@ -157,6 +163,8 @@ fun StatusBadge(
                 text = config.label,
                 color = config.fg,
                 fontSize = 11.sp,
+                lineHeight = 14.sp,
+                style = BadgeCompactTextStyle,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false
@@ -172,13 +180,15 @@ fun DraftBadge(modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
             .background(colors.accentYellow.copy(alpha = 0.15f))
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .padding(horizontal = 7.dp, vertical = 2.5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = "草稿".loc,
             color = colors.accentYellow,
             fontSize = 11.sp,
+            lineHeight = 14.sp,
+            style = BadgeCompactTextStyle,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false
