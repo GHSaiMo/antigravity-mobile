@@ -2030,12 +2030,20 @@ private fun MainSettingsContent(
                     )
                 }
                 HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                val communityLangPref by L10n.currentLangFlow.collectAsState()
+                val isSimplifiedChineseCommunity = remember(communityLangPref) { L10n.isSimplifiedChinese }
+                val communityUrl = if (isSimplifiedChineseCommunity) {
+                    "https://multigravity.app/wechat"
+                } else {
+                    "https://t.me/mgyapp"
+                }
+                val communityChannelLabel = if (isSimplifiedChineseCommunity) "微信群" else "Telegram"
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
                             updateHaptic.light()
-                            openExternalUrl(localContext, "https://t.me/mgyapp")
+                            openExternalUrl(localContext, communityUrl)
                         }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2054,7 +2062,7 @@ private fun MainSettingsContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Telegram",
+                            text = communityChannelLabel,
                             color = colors.textSecondary,
                             fontSize = 14.sp,
                             maxLines = 1,

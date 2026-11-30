@@ -543,8 +543,21 @@ function initApp() {
     }
   };
 
+  const syncCommunityFeedbackLink = () => {
+    const linkEl = document.getElementById("settings-community-link");
+    const labelEl = document.getElementById("settings-community-label");
+    const isZhHans = Boolean(window.I18n && typeof window.I18n.isZhHans === "function" && window.I18n.isZhHans());
+    if (linkEl) {
+      linkEl.setAttribute("href", isZhHans ? "https://multigravity.app/wechat" : "https://t.me/mgyapp");
+    }
+    if (labelEl) {
+      labelEl.textContent = isZhHans ? "微信群" : "Telegram";
+    }
+  };
+
   window.addEventListener("mgy:languagechange", () => {
     syncCompactUI();
+    syncCommunityFeedbackLink();
     if (langSelect && window.I18n?.getPreference) {
       langSelect.value = window.I18n.getPreference();
     }
@@ -610,6 +623,7 @@ function initApp() {
   };
 
   syncCompactUI();
+  syncCommunityFeedbackLink();
   toolDetailsCheckbox?.addEventListener("change", (e) => {
     try { localStorage.setItem("mgy_show_tool_details", e.target.checked ? "1" : "0"); } catch (_) {}
     syncCompactUI();

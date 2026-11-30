@@ -554,9 +554,14 @@ public struct SettingsSheet: View {
                             }
                         }
                     }
+                    let isSimplifiedChinese = AppUILanguage.current == .zhHans
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        if let url = URL(string: "https://t.me/mgyapp") {
+                        if isSimplifiedChinese {
+                            if let url = URL(string: "https://multigravity.app/wechat") {
+                                webSheetURL = IdentifiableURL(url: url)
+                            }
+                        } else if let url = URL(string: "https://t.me/mgyapp") {
                             openURL(url)
                         }
                     } label: {
@@ -566,7 +571,7 @@ public struct SettingsSheet: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
                             Spacer(minLength: 8)
-                            Text(verbatim: "Telegram")
+                            Text(verbatim: isSimplifiedChinese ? "微信群" : "Telegram")
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .fixedSize()
