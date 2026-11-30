@@ -236,7 +236,7 @@ func renderDesktopRelayShellHTML(lang string) string {
 <meta name="color-scheme" content="light dark">
 <title>%s</title>
 <link rel="icon" type="image/x-icon" href="/favicon.ico?v=4" />
-<script src="/js/e2ee.js?v=2"></script>
+<script src="/js/e2ee.js?v=3"></script>
 <style>
   :root { color-scheme: light dark; --bg:#f5f6f8; --card:#fff; --fg:#18181b; --sub:#64748b; --line:#e2e8f0; --accent:#4f46e5; --err:#dc2626; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#171a21; --fg:#f1f5f9; --sub:#94a3b8; --line:#272c38; --accent:#6366f1; --err:#f87171; } }
@@ -417,6 +417,10 @@ func renderDesktopRelayShellHTML(lang string) string {
       return r.json().catch(function () { return {}; }).then(function (d) {
         if (!r.ok) throw new Error(d.error || (%q + r.status + ")"));
         try { localStorage.setItem("agy_device_id", d.device_id || ""); } catch (_) {}
+        if (window.__MGY_E2EE__ && window.__MGY_E2EE__.syncCredsToPortal && window.__MGY_E2EE__.syncCredsToPortal(true)) {
+          showBoot();
+          return;
+        }
         loadDesktopWorkbench();
       });
     }).catch(function (ex) {
@@ -425,7 +429,9 @@ func renderDesktopRelayShellHTML(lang string) string {
     });
   });
 
-  if (window.__MGY_E2EE__ && window.__MGY_E2EE__.getCreds && window.__MGY_E2EE__.getCreds()) {
+  if (window.__MGY_E2EE__ && window.__MGY_E2EE__.isPortalRedirecting && window.__MGY_E2EE__.isPortalRedirecting()) {
+    showBoot();
+  } else if (window.__MGY_E2EE__ && window.__MGY_E2EE__.getCreds && window.__MGY_E2EE__.getCreds()) {
     loadDesktopWorkbench();
   } else {
     showPair("");

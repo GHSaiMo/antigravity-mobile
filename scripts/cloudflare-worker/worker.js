@@ -17,7 +17,7 @@
  *   - 内置单 IP 滑动窗口注册限流（FIFO 满容淘汰）与 `INVITE_CODE` SHA-256 恒定时间校验。
  */
 
-const WORKER_VERSION = "1.8.0";
+const WORKER_VERSION = "1.8.1";
 const MGY_TUNNEL_NAME_RE = /^mgy-([0-9a-f]{8})$/;
 const PORTAL_HOST_RE = /^([0-9a-f]{8})\.multigravity\.app$/i;
 const DISPATCHER_HOSTS = new Set(["dispatcher.multigravity.app", "dispatcher.jiuge.space"]);
@@ -1530,18 +1530,60 @@ export function renderDedicatedPortalHTML(sid, candidates) {
   }
 
   function encodeHandoff(creds) {
-    const payload = JSON.stringify({ d: creds.d, k: creds.k, b: creds.b, s: SID, p: location.origin });
+    const payload = JSON.stringify({ d: creds.d, k: creds.k, b: creds.b, s: SID, p: location.origin, v: 1 });
     return b64UrlEncode(enc.encode(payload));
   }
 
-  function buildTargetURL(liveOrigin, creds) {
+  function validateNextRelayURL(raw) {
+    if (!raw) return null;
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== "https:" || u.port) return null;
+      const host = u.hostname.toLowerCase();
+      const re = new RegExp("^r-" + SID + "\\\\.(?:[a-z0-9-]+\\\\.)?(?:multigravity\\\\.app|jiuge\\\\.space)$");
+      if (!re.test(host)) return null;
+      return u.origin + u.pathname + u.search;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function absorbPortalHandoff() {
+    const rawHash = location.hash || "";
+    const prefix = "#mgy_handoff=";
+    if (!rawHash.startsWith(prefix)) return null;
+    const encoded = rawHash.slice(prefix.length).trim();
+    try {
+      history.replaceState(null, "", location.pathname + location.search);
+    } catch (_) {}
+    if (!encoded) return null;
+    try {
+      const parsed = JSON.parse(dec.decode(b64DecodeFlexible(encoded)));
+      if (!parsed || typeof parsed.d !== "string" || typeof parsed.k !== "string" || typeof parsed.b !== "string") {
+        return null;
+      }
+      if (!parsed.d || !parsed.k || !parsed.b) return null;
+      if (parsed.s && String(parsed.s).toLowerCase() !== SID) return null;
+      saveStoredCreds(parsed.d, parsed.k, parsed.b);
+      return { d: parsed.d, k: parsed.k, b: parsed.b };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function buildTargetURL(liveOrigin, creds, nextTarget) {
+    const hash = creds ? ("#mgy_handoff=" + encodeHandoff(creds)) : "";
+    if (nextTarget) {
+      return nextTarget + hash;
+    }
     const qs = new URLSearchParams(location.search);
     qs.delete("reauth");
     qs.delete("pair_code");
     qs.delete("code");
+    qs.delete("sso");
+    qs.delete("next");
     const searchStr = qs.toString() ? ("?" + qs.toString()) : "";
     const path = (location.pathname === "/pwa" || location.pathname === "/desktop") ? location.pathname : "/";
-    const hash = creds ? ("#mgy_handoff=" + encodeHandoff(creds)) : "";
     return liveOrigin + path + searchStr + hash;
   }
 
@@ -1649,9 +1691,19 @@ export function renderDedicatedPortalHTML(sid, candidates) {
   if (qs.get("reauth") === "1") {
     clearStoredCreds();
   }
+  const importedCreds = absorbPortalHandoff();
+  const nextRelayURL = validateNextRelayURL(qs.get("next"));
   const preCode = qs.get("pair_code") || qs.get("code");
   if (preCode) {
     document.getElementById("codeInput").value = preCode;
+  }
+
+  // Fast-path: when a same-SID relay node bounced here for SSO or vault backup and we have
+  // credentials in the central portal vault, hand them back immediately without re-probing.
+  const immediateCreds = importedCreds || getStoredCreds();
+  if (nextRelayURL && immediateCreds) {
+    location.replace(buildTargetURL("", immediateCreds, nextRelayURL));
+    return;
   }
 
   let activeNode = null;
@@ -1659,7 +1711,15 @@ export function renderDedicatedPortalHTML(sid, candidates) {
   async function boot() {
     showView("viewLoading", "");
     document.getElementById("nodeBadge").textContent = "";
-    const found = await discoverLiveNode();
+    let found = null;
+    if (nextRelayURL) {
+      try {
+        found = await probeOrigin(new URL(nextRelayURL).origin);
+      } catch (_) {}
+    }
+    if (!found) {
+      found = await discoverLiveNode();
+    }
     if (!found) {
       showView("viewOffline", "err");
       return;
@@ -1673,11 +1733,12 @@ export function renderDedicatedPortalHTML(sid, candidates) {
 
     const creds = getStoredCreds();
     if (creds) {
-      location.replace(buildTargetURL(found.origin, creds));
+      const targetNext = nextRelayURL && new URL(nextRelayURL).origin === found.origin ? nextRelayURL : null;
+      location.replace(buildTargetURL(found.origin, creds, targetNext));
       return;
     }
     if (!found.e2ee_pub || !(window.crypto && window.crypto.subtle)) {
-      location.replace(buildTargetURL(found.origin, null));
+      location.replace(buildTargetURL(found.origin, null, null));
       return;
     }
     showView("viewPair", "ok");
@@ -1697,7 +1758,8 @@ export function renderDedicatedPortalHTML(sid, candidates) {
     try {
       const creds = await e2eePair(activeNode.origin, activeNode.e2ee_pub, code);
       saveStoredCreds(creds.d, creds.k, creds.b);
-      location.replace(buildTargetURL(activeNode.origin, creds));
+      const targetNext = nextRelayURL && new URL(nextRelayURL).origin === activeNode.origin ? nextRelayURL : null;
+      location.replace(buildTargetURL(activeNode.origin, creds, targetNext));
     } catch (ex) {
       errEl.textContent = (ex && ex.message) ? ex.message : COPY[curLang].errFail;
       btn.disabled = false;

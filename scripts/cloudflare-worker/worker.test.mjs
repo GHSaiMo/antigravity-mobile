@@ -86,6 +86,9 @@ test("dedicated portal serves HTML on https://<8hex>.multigravity.app and includ
   assert.ok(html.includes("mgy_handoff"));
   // Verify template literal escaping didn't corrupt regexes
   assert.ok(html.includes(".replace(/\\+/g, \"-\")"));
+  assert.ok(html.includes("absorbPortalHandoff"));
+  assert.ok(html.includes("validateNextRelayURL"));
+  assert.ok(html.includes("^r-\" + SID + \"\\\\.(?:[a-z0-9-]+\\\\.)?(?:multigravity\\\\.app|jiuge\\\\.space)$"));
 
   // Portal /healthz returns JSON metadata
   const hzRes = await worker.fetch(new Request("https://825a5a50.multigravity.app/healthz"), env, {});
@@ -102,7 +105,7 @@ test("dedicated portal serves HTML on https://<8hex>.multigravity.app and includ
   // Dispatcher /healthz exposes allow_new_cf_tunnels=false
   const dispHz = await (await worker.fetch(new Request("https://dispatcher.multigravity.app/healthz"), env, {})).json();
   assert.equal(dispHz.allow_new_cf_tunnels, false);
-  assert.equal(dispHz.version, "1.8.0");
+  assert.equal(dispHz.version, "1.8.1");
 });
 
 test("CF_ALLOW_NEW_TUNNELS=false rejects brand-new legacy cloudflare tunnel creation with 410 while allowing existing reuse", async () => {

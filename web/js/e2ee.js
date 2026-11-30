@@ -20,6 +20,9 @@
   const LS_KEY_B64 = "agy_e2ee_key_b64";
   const LS_BEARER = "agy_e2ee_bearer";
   const LS_PORTAL = "agy_e2ee_portal";
+  const LS_PORTAL_SYNCED = "agy_e2ee_portal_synced";
+  const SS_PORTAL_SSO_TRIED = "mgy_portal_sso_tried";
+  const SS_PORTAL_SYNC_TRIED = "mgy_portal_sync_tried";
   const HEADER_DEVICE_ID = "X-Mgy-E2EE-Device";
   const HEADER_ACCEPT_ENC = "X-Mgy-E2EE-Enc";
   const HEADER_CAPS = "X-Mgy-E2EE-Caps";
@@ -263,10 +266,18 @@
       localStorage.removeItem(LS_DEVICE_ID);
       localStorage.removeItem(LS_KEY_B64);
       localStorage.removeItem(LS_BEARER);
+      localStorage.removeItem(LS_PORTAL_SYNCED);
       cachedAesKey = null;
       cachedAesKeyB64 = null;
     } catch (_) {}
     syncCredsToSW();
+  }
+
+  function getOfficialPortalOrigin() {
+    if (!isRelayOrigin()) return "";
+    const host = (window.location.hostname || "").toLowerCase();
+    const m = /^r-([0-9a-f]{8})\.(?:[a-z0-9-]+\.)?(?:multigravity\.app|jiuge\.space)$/.exec(host);
+    return m ? ("https://" + m[1] + ".multigravity.app") : "";
   }
 
   // Synchronously import cross-node E2EE credential handoff from URL #fragment (never sent over HTTP)
@@ -294,8 +305,76 @@
       if (typeof parsed.p === "string" && parsed.p.startsWith("https://")) {
         try { localStorage.setItem(LS_PORTAL, parsed.p); } catch (_) {}
       }
+      if (parsed.v === 1) {
+        try { localStorage.setItem(LS_PORTAL_SYNCED, parsed.d); } catch (_) {}
+      }
     } catch (_) {}
   })();
+
+  function buildCleanNextURL() {
+    const cleanQs = new URLSearchParams(window.location.search || "");
+    cleanQs.delete("reauth");
+    cleanQs.delete("pair_code");
+    cleanQs.delete("code");
+    const cleanSearch = cleanQs.toString() ? ("?" + cleanQs.toString()) : "";
+    return window.location.origin + window.location.pathname + cleanSearch;
+  }
+
+  function tryPortalSSO() {
+    const portal = getOfficialPortalOrigin();
+    if (!portal || getStoredCreds()) return false;
+    try {
+      const qs = new URLSearchParams(window.location.search || "");
+      if (qs.get("reauth") === "1" || qs.get("pair_code") || qs.get("code")) return false;
+      if (sessionStorage.getItem(SS_PORTAL_SSO_TRIED) === "1") return false;
+      sessionStorage.setItem(SS_PORTAL_SSO_TRIED, "1");
+    } catch (_) {
+      return false;
+    }
+    window.location.replace(portal + "/?sso=1&next=" + encodeURIComponent(buildCleanNextURL()));
+    return true;
+  }
+
+  function syncCredsToPortal(force) {
+    const portal = getOfficialPortalOrigin();
+    const creds = getStoredCreds();
+    if (!portal || !creds || !creds.bearer) return false;
+    try {
+      if (!force && localStorage.getItem(LS_PORTAL_SYNCED) === creds.deviceId) return false;
+      if (!force && sessionStorage.getItem(SS_PORTAL_SYNC_TRIED) === creds.deviceId) return false;
+      sessionStorage.setItem(SS_PORTAL_SYNC_TRIED, creds.deviceId);
+    } catch (_) {
+      return false;
+    }
+    const sid = extractRelaySID();
+    const payload = JSON.stringify({
+      d: creds.deviceId,
+      k: creds.keyB64,
+      b: creds.bearer,
+      s: sid,
+      p: portal,
+    });
+    const hash = "#mgy_handoff=" + b64UrlEncode(enc.encode(payload));
+    window.location.replace(portal + "/?next=" + encodeURIComponent(buildCleanNextURL()) + hash);
+    return true;
+  }
+
+  let portalRedirecting = false;
+  if (isRelayOrigin()) {
+    try {
+      const qs = new URLSearchParams(window.location.search || "");
+      if (qs.get("reauth") === "1") {
+        clearStoredCreds();
+        qs.delete("reauth");
+        const cleanSearch = qs.toString() ? ("?" + qs.toString()) : "";
+        try { history.replaceState(null, "", window.location.pathname + cleanSearch); } catch (_) {}
+      } else if (!getStoredCreds()) {
+        portalRedirecting = tryPortalSSO();
+      } else {
+        portalRedirecting = syncCredsToPortal(false);
+      }
+    } catch (_) {}
+  }
 
   if ("serviceWorker" in navigator && isRelayOrigin()) {
     navigator.serviceWorker.addEventListener("controllerchange", () => {
@@ -961,5 +1040,9 @@
     syncSW: syncCredsToSW,
     isRelayOrigin: isRelayOrigin,
     autoHealOnOffline: autoHealOnOffline,
+    getOfficialPortalOrigin: getOfficialPortalOrigin,
+    tryPortalSSO: tryPortalSSO,
+    syncCredsToPortal: syncCredsToPortal,
+    isPortalRedirecting: () => portalRedirecting,
   };
 })();
