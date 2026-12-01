@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1480,5 +1481,143 @@ func TestHubSlashCommandsScopedAndAggregated(t *testing.T) {
 	}
 	if allCmds["plan"].UsageCount != 5 {
 		t.Errorf("expected summed plan usageCount=5, got %d", allCmds["plan"].UsageCount)
+	}
+}
+
+func TestHubForwardInspectedResponseOver8MiBIntact(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	// Build a valid JSON response strictly larger than the 8 MiB passive inspection cap.
+	bigBlob := strings.Repeat("A", (8<<20)+256*1024)
+	payload, err := json.Marshal(map[string]any{
+		"cascadeId": "cid-huge",
+		"blob":      bigBlob,
+		"tail":      "end-sentinel",
+	})
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	if len(payload) <= 8<<20 {
+		t.Fatalf("expected payload > 8 MiB, got %d", len(payload))
+	}
+
+	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/gateway/cascade/messages" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(payload)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer m1.Close()
+
+	h, err := NewHub(Options{
+		HubID:            "hub-big-resp",
+		HubName:          "HubMac",
+		DataDir:          t.TempDir(),
+		StaticNodes:      []string{"m1=" + m1.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true, port: 44444},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+	h.indexCascade("cid-huge", "m1")
+
+	handler := h.WrapHandler(http.NotFoundHandler())
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/gateway/cascade/messages?cascadeId=cid-huge", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	if rec.Body.Len() != len(payload) {
+		t.Fatalf("response truncated: got %d bytes, want %d bytes", rec.Body.Len(), len(payload))
+	}
+	if gotCL := rec.Header().Get("Content-Length"); gotCL != "" && gotCL != strconv.Itoa(len(payload)) {
+		t.Fatalf("unexpected Content-Length header %q, want %d", gotCL, len(payload))
+	}
+	var decoded struct {
+		CascadeID string `json:"cascadeId"`
+		Tail      string `json:"tail"`
+		Blob      string `json:"blob"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &decoded); err != nil {
+		t.Fatalf("large response was not valid JSON: %v", err)
+	}
+	if decoded.CascadeID != "cid-huge" || decoded.Tail != "end-sentinel" || len(decoded.Blob) != len(bigBlob) {
+		t.Fatalf("decoded payload mismatch: cid=%q tail=%q blobLen=%d", decoded.CascadeID, decoded.Tail, len(decoded.Blob))
+	}
+}
+
+func TestHubDiagnosticsLogsPinnedLocallyWithOptionalNodeOverride(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/gateway/diagnostics/logs" {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"gateway_name": "RemoteM1",
+				"lines":        []string{"remote-log-line"},
+			})
+			return
+		}
+		if r.URL.Path == "/gateway/status" {
+			writeJSON(w, http.StatusOK, proxy.GatewayStatus{Status: "connected", GatewayName: "RemoteM1"})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer m1.Close()
+
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/gateway/diagnostics/logs", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"gateway_name": "HeadlessHub",
+			"lines":        []string{"hub-local-log-line"},
+		})
+	})
+
+	h, err := NewHub(Options{
+		HubID:            "hub-diag",
+		HubName:          "HeadlessHub",
+		Headless:         true,
+		DataDir:          t.TempDir(),
+		StaticNodes:      []string{"m1=" + m1.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: false},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+	handler := h.WrapHandler(localMux)
+
+	// 1. Default request in headless Hub mode MUST stay on local Hub (not routed to m1).
+	recLocal := httptest.NewRecorder()
+	handler.ServeHTTP(recLocal, httptest.NewRequest(http.MethodGet, "/gateway/diagnostics/logs?lines=50", nil))
+	if recLocal.Code != http.StatusOK {
+		t.Fatalf("local diagnostics logs failed: %d %s", recLocal.Code, recLocal.Body.String())
+	}
+	if !strings.Contains(recLocal.Body.String(), `"HeadlessHub"`) || strings.Contains(recLocal.Body.String(), `"RemoteM1"`) {
+		t.Fatalf("expected Hub local diagnostics logs, got: %s", recLocal.Body.String())
+	}
+
+	// 2. Explicit ?node=m1 forwards to remote node m1.
+	recRemote := httptest.NewRecorder()
+	handler.ServeHTTP(recRemote, httptest.NewRequest(http.MethodGet, "/gateway/diagnostics/logs?node=m1", nil))
+	if recRemote.Code != http.StatusOK {
+		t.Fatalf("remote diagnostics logs failed: %d %s", recRemote.Code, recRemote.Body.String())
+	}
+	if !strings.Contains(recRemote.Body.String(), `"RemoteM1"`) {
+		t.Fatalf("expected remote node logs for ?node=m1, got: %s", recRemote.Body.String())
+	}
+
+	// 3. Explicit unknown node returns 503 instead of silently falling back.
+	recMissing := httptest.NewRecorder()
+	handler.ServeHTTP(recMissing, httptest.NewRequest(http.MethodGet, "/gateway/diagnostics/logs?node=missing-node", nil))
+	if recMissing.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for unknown ?node=, got %d %s", recMissing.Code, recMissing.Body.String())
 	}
 }

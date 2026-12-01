@@ -52,6 +52,7 @@ import kotlinx.coroutines.launch
 /**
  * Full-screen diagnostic error view for empty conversation list or chat load failure.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ErrorDiagnosticStateView(
     rawError: String,
@@ -145,18 +146,42 @@ fun ErrorDiagnosticStateView(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        val preferOpenSettingsPrimary =
+            guide.primaryAction == ErrorSuggestedAction.OPEN_SETTINGS && onOpenSettings != null
+        val primaryRenderedSettings = preferOpenSettingsPrimary
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             when {
+                preferOpenSettingsPrimary -> {
+                    Button(
+                        onClick = onOpenSettings!!,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = "打开连接设置".loc,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 onSmartProbe != null -> {
                     Button(
                         onClick = onSmartProbe,
                         colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("智能重测端点".loc, color = Color.White)
+                        Text(
+                            text = "智能重测端点".loc,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 guide.primaryAction == ErrorSuggestedAction.NEW_SESSION && onStartNewSession != null -> {
@@ -165,16 +190,12 @@ fun ErrorDiagnosticStateView(
                         colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("新建对话测试".loc, color = Color.White)
-                    }
-                }
-                guide.primaryAction == ErrorSuggestedAction.OPEN_SETTINGS && onOpenSettings != null -> {
-                    Button(
-                        onClick = onOpenSettings,
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("打开连接设置".loc, color = Color.White)
+                        Text(
+                            text = "新建对话测试".loc,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 onRetry != null -> {
@@ -183,17 +204,39 @@ fun ErrorDiagnosticStateView(
                         colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("重试".loc, color = Color.White)
+                        Text(
+                            text = "重试".loc,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
 
-            if ((onSmartProbe != null || guide.primaryAction == ErrorSuggestedAction.NEW_SESSION) && onRetry != null) {
+            if (preferOpenSettingsPrimary && onSmartProbe != null) {
+                OutlinedButton(
+                    onClick = onSmartProbe,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = "智能重测端点".loc,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else if ((preferOpenSettingsPrimary || onSmartProbe != null || guide.primaryAction == ErrorSuggestedAction.NEW_SESSION) && onRetry != null) {
                 OutlinedButton(
                     onClick = onRetry,
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("重试".loc, color = colors.textPrimary)
+                    Text(
+                        text = "重试".loc,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             } else if (guide.primaryAction != ErrorSuggestedAction.NEW_SESSION &&
                 onStartNewSession != null &&
@@ -205,16 +248,22 @@ fun ErrorDiagnosticStateView(
                     onClick = onStartNewSession,
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("新建对话".loc, color = colors.textPrimary)
+                    Text(
+                        text = "新建对话".loc,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             if (guide.showsLinkDiagnostics && onRunLinkProbe != null) {
                 TextButton(
@@ -231,7 +280,9 @@ fun ErrorDiagnosticStateView(
                         text = if (isProbing) "检测中...".loc else "一键链路自检".loc,
                         color = colors.accentIndigo,
                         fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -241,16 +292,20 @@ fun ErrorDiagnosticStateView(
                         text = "切换其他主机".loc,
                         color = colors.accentIndigo,
                         fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
-            if (onOpenSettings != null && guide.primaryAction != ErrorSuggestedAction.OPEN_SETTINGS) {
+            if (onOpenSettings != null && !primaryRenderedSettings) {
                 TextButton(onClick = onOpenSettings) {
                     Text(
                         text = "打开设置".loc,
                         color = colors.textSecondary,
-                        fontSize = 13.5.sp
+                        fontSize = 13.5.sp,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -289,7 +344,7 @@ fun ChatErrorBanner(
     val colors = AntigravityTheme.colors
     val guide = remember(rawError) { ErrorDiagnostics.diagnose(rawError) }
     val accent = if (guide.severity == ErrorSeverity.CRITICAL) colors.accentRed else colors.accentOrange
-    val isActionable = guide.category != ErrorCategory.GENERIC || rawError.contains("HTTP") || rawError.contains("失败")
+    val isActionable = guide.category != ErrorCategory.GENERIC || rawError.isNotBlank()
 
     Row(
         modifier = modifier
@@ -515,6 +570,7 @@ fun ErrorTroubleshootSheet(
 /**
  * Guided in-chat error bubble card for known upstream error kinds (400 / 429 / auth / 503 / network).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GuidedBubbleErrorCard(
     guide: FriendlyErrorGuide,
@@ -615,10 +671,10 @@ fun GuidedBubbleErrorCard(
                 }
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (guide.primaryAction == ErrorSuggestedAction.NEW_SESSION && onStartNewSessionClick != null) {
                     Button(
@@ -626,14 +682,24 @@ fun GuidedBubbleErrorCard(
                         colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.height(32.dp)
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .heightIn(min = 32.dp)
                     ) {
-                        Text("开启新会话".loc, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "开启新会话".loc,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
                 Row(
                     modifier = Modifier
+                        .align(Alignment.CenterVertically)
                         .clip(RoundedCornerShape(6.dp))
                         .clickable { showRaw = !showRaw }
                         .padding(horizontal = 4.dp, vertical = 4.dp),
@@ -644,7 +710,9 @@ fun GuidedBubbleErrorCard(
                         text = if (showRaw) "收起原始报错".loc else "查看原始报错".loc,
                         color = colors.textSecondary,
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Icon(
                         imageVector = if (showRaw) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -654,10 +722,9 @@ fun GuidedBubbleErrorCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.weight(1f))
-
                 Row(
                     modifier = Modifier
+                        .align(Alignment.CenterVertically)
                         .clip(RoundedCornerShape(6.dp))
                         .clickable {
                             copyTextToClipboard(context, rawContent)
@@ -680,7 +747,9 @@ fun GuidedBubbleErrorCard(
                     Text(
                         text = if (copied) "已复制".loc else "复制".loc,
                         color = if (copied) colors.accentGreen else colors.textSecondary,
-                        fontSize = 11.5.sp
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -836,6 +905,7 @@ internal fun DiagnosticProbeCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TechnicalDetailSection(
     detail: String,
@@ -849,13 +919,14 @@ private fun TechnicalDetailSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier
+                    .align(Alignment.CenterVertically)
                     .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onToggle)
                     .padding(horizontal = 4.dp, vertical = 4.dp),
@@ -866,7 +937,9 @@ private fun TechnicalDetailSection(
                     text = if (expanded) "收起技术详情".loc else "查看技术详情".loc,
                     color = colors.textSecondary,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Icon(
                     imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -878,6 +951,7 @@ private fun TechnicalDetailSection(
 
             Row(
                 modifier = Modifier
+                    .align(Alignment.CenterVertically)
                     .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onCopy)
                     .padding(horizontal = 6.dp, vertical = 4.dp),
@@ -894,7 +968,9 @@ private fun TechnicalDetailSection(
                     text = if (copied) "已复制诊断信息".loc else "复制诊断信息".loc,
                     color = if (copied) colors.accentGreen else colors.accentIndigo,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

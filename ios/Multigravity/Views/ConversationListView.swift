@@ -482,6 +482,7 @@ public struct ConversationListView: View {
     private func applyLifecycleModifiers<Content: View>(_ content: Content) -> some View {
         content
         .onAppear {
+            DiagnosticLogStore.shared.setCurrentScreen("ConversationList")
             handleListAppear()
         }
         .onChange(of: navigationPath) { oldPath, newPath in
@@ -491,6 +492,7 @@ public struct ConversationListView: View {
                 dismissHomeDiscoveryTooltips()
                 PushNotificationManager.shared.clearDeliveredNotifications(for: viewingId)
             } else if !oldPath.isEmpty && !hasBlockingModalPresented {
+                DiagnosticLogStore.shared.setCurrentScreen("ConversationList")
                 // 用户看完刚跑完的会话后心满意足返回列表页：顺势承接未过期的爽点窗口
                 AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
                 scheduleHomeDiscoveryTooltipIfNeeded()

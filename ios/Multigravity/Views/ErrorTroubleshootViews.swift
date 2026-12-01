@@ -115,17 +115,20 @@ public struct ErrorDiagnosticStateView: View {
 
                 // Primary & secondary action buttons
                 VStack(spacing: 10) {
+                    let primaryShowsSettings = (guide.primaryAction == .openSettings && onOpenSettings != nil)
+                    let primaryShowsSmartProbe = !primaryShowsSettings && onSmartProbe != nil
+
                     HStack(spacing: 10) {
-                        if let onSmartProbe {
+                        if primaryShowsSettings, let onOpenSettings {
+                            Button("打开连接设置") { onOpenSettings() }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.indigo)
+                        } else if primaryShowsSmartProbe, let onSmartProbe {
                             Button("智能重测端点") { onSmartProbe() }
                                 .buttonStyle(.borderedProminent)
                                 .tint(.indigo)
                         } else if guide.primaryAction == .newSession, let onStartNewSession {
                             Button("新建对话测试") { onStartNewSession() }
-                                .buttonStyle(.borderedProminent)
-                                .tint(.indigo)
-                        } else if guide.primaryAction == .openSettings, let onOpenSettings {
-                            Button("打开连接设置") { onOpenSettings() }
                                 .buttonStyle(.borderedProminent)
                                 .tint(.indigo)
                         } else if let onRetry {
@@ -134,7 +137,15 @@ public struct ErrorDiagnosticStateView: View {
                                 .tint(.indigo)
                         }
 
-                        if onSmartProbe != nil, let onRetry {
+                        if primaryShowsSettings {
+                            if let onSmartProbe {
+                                Button("智能重测端点") { onSmartProbe() }
+                                    .buttonStyle(.bordered)
+                            } else if let onRetry {
+                                Button("重试") { onRetry() }
+                                    .buttonStyle(.bordered)
+                            }
+                        } else if primaryShowsSmartProbe, let onRetry {
                             Button("重试") { onRetry() }
                                 .buttonStyle(.bordered)
                         } else if guide.primaryAction == .newSession, let onRetry {
@@ -168,7 +179,7 @@ public struct ErrorDiagnosticStateView: View {
                                 .foregroundColor(.indigo)
                         }
 
-                        if let onOpenSettings, guide.primaryAction != .openSettings {
+                        if let onOpenSettings, !primaryShowsSettings {
                             Button("打开设置") { onOpenSettings() }
                                 .font(.system(size: 13.5))
                                 .foregroundColor(.secondary)

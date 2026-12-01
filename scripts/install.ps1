@@ -295,18 +295,25 @@ function Resolve-LocalProxyUrl {
     return $null
 }
 
+function Format-SafeProxyUrl {
+    param([string]$Url)
+    if (-not $Url) { return $Url }
+    return ($Url -replace '(://)[^/\s]+@', '$1***@')
+}
+
 $proxyUrl = Resolve-LocalProxyUrl
 if ($proxyUrl) {
+    $safeProxyUrl = Format-SafeProxyUrl $proxyUrl
     if ($preferMirror) {
         Write-Host (Get-Msg `
-            "⚡ 检测到本机代理环境 ($proxyUrl)，将优先从加速镜像站直连下载（官方源备用加速）" `
-            "⚡ Detected local proxy ($proxyUrl); trying mirrors first (official source via proxy as fallback)" `
-            "⚡ ローカルプロキシ ($proxyUrl) を検出しました。加速ミラー優先でダウンロードします（公式ソースはプロキシ経由で予備利用）") -ForegroundColor Cyan
+            "⚡ 检测到本机代理环境 ($safeProxyUrl)，将优先从加速镜像站直连下载（官方源备用加速）" `
+            "⚡ Detected local proxy ($safeProxyUrl); trying mirrors first (official source via proxy as fallback)" `
+            "⚡ ローカルプロキシ ($safeProxyUrl) を検出しました。加速ミラー優先でダウンロードします（公式ソースはプロキシ経由で予備利用）") -ForegroundColor Cyan
     } else {
         Write-Host (Get-Msg `
-            "⚡ 检测到本机代理环境 ($proxyUrl)，将通过本机代理加速访问 GitHub 官方源" `
-            "⚡ Detected local proxy ($proxyUrl); GitHub official downloads will use it" `
-            "⚡ ローカルプロキシ ($proxyUrl) を検出しました。GitHub 公式ソースのダウンロードに使用します") -ForegroundColor Cyan
+            "⚡ 检测到本机代理环境 ($safeProxyUrl)，将通过本机代理加速访问 GitHub 官方源" `
+            "⚡ Detected local proxy ($safeProxyUrl); GitHub official downloads will use it" `
+            "⚡ ローカルプロキシ ($safeProxyUrl) を検出しました。GitHub 公式ソースのダウンロードに使用します") -ForegroundColor Cyan
     }
 }
 
@@ -630,10 +637,11 @@ if ($cfExisting) {
             $isOfficial = ($url -like "https://github.com/*")
             if ($isOfficial) {
                 if ($cfProxyUrl) {
+                    $safeCfProxyUrl = Format-SafeProxyUrl $cfProxyUrl
                     Write-Host (Get-Msg `
-                        "🔗 尝试从 Cloudflare 官方源（走本机代理 ${cfProxyUrl}）下载..." `
-                        "🔗 Downloading from Cloudflare official source (via local proxy ${cfProxyUrl})..." `
-                        "🔗 Cloudflare 公式ソース（ローカルプロキシ ${cfProxyUrl} 経由）からダウンロード中...") -ForegroundColor Gray
+                        "🔗 尝试从 Cloudflare 官方源（走本机代理 ${safeCfProxyUrl}）下载..." `
+                        "🔗 Downloading from Cloudflare official source (via local proxy ${safeCfProxyUrl})..." `
+                        "🔗 Cloudflare 公式ソース（ローカルプロキシ ${safeCfProxyUrl} 経由）からダウンロード中...") -ForegroundColor Gray
                 } else {
                     Write-Host (Get-Msg `
                         "🔗 尝试从 Cloudflare 官方源下载: $url" `

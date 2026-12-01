@@ -730,8 +730,8 @@
     }
     if (status === 401) {
       const innerPath = parsedUrl?.pathname || "";
-      const isUpstreamSubroute = /^\/gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self)\//.test(innerPath) ||
-        /^\/api\/v1\/cockpit\//.test(innerPath);
+      const isUpstreamSubroute = /^\/gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self)(?:\/|$)/.test(innerPath) ||
+        /^\/api\/v1\/cockpit(?:\/|$)/.test(innerPath);
       if (!isUpstreamSubroute) {
         clearStoredCreds();
       }

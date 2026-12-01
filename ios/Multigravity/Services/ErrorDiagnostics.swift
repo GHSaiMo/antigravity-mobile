@@ -10,6 +10,7 @@ public struct FriendlyErrorGuide: Identifiable, Sendable, Equatable {
         case requestRejected = "request_rejected"
         case attachmentInvalid = "attachment_invalid"
         case protocolMismatch = "protocol_mismatch"
+        case policyBlocked = "policy_blocked"
         case authExpired = "auth_expired"
         case notFound = "not_found"
         case payloadTooLarge = "payload_too_large"
@@ -99,7 +100,71 @@ public struct DiagnosticHopResult: Identifiable, Sendable, Equatable {
     }
 }
 
+public struct StructuredErrorContext: Sendable {
+    public let statusCode: Int?
+    public let mgyError: String?
+    public let upstreamReason: String?
+    public let isNetworkError: Bool
+    public let rawDetail: String
+
+    public init(
+        statusCode: Int? = nil,
+        mgyError: String? = nil,
+        upstreamReason: String? = nil,
+        isNetworkError: Bool = false,
+        rawDetail: String
+    ) {
+        self.statusCode = statusCode
+        self.mgyError = mgyError
+        self.upstreamReason = upstreamReason
+        self.isNetworkError = isNetworkError
+        self.rawDetail = rawDetail
+    }
+}
+
 public enum ErrorDiagnostics {
+    private static let contextLock = NSLock()
+    private static var recentContexts: [(key: String, context: StructuredErrorContext)] = []
+    private static let maxRecentContexts = 48
+
+    /// Records structured diagnostic metadata alongside a localized `errorDescription` so subsequent
+    /// troubleshooting sheets/banners never lose `[mgy]` error codes, upstream reasons, or raw server details.
+    public static func recordStructuredContext(_ context: StructuredErrorContext, forDescription description: String) {
+        let key = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        contextLock.lock()
+        defer { contextLock.unlock() }
+        recentContexts.removeAll { $0.key == key }
+        recentContexts.append((key: key, context: context))
+        if recentContexts.count > maxRecentContexts {
+            recentContexts.removeFirst(recentContexts.count - maxRecentContexts)
+        }
+    }
+
+    private static func lookupStructuredContext(for message: String) -> StructuredErrorContext? {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        contextLock.lock()
+        let snapshot = recentContexts
+        contextLock.unlock()
+        if let exact = snapshot.last(where: { $0.key == trimmed }) {
+            return exact.context
+        }
+        if let suffixMatch = snapshot.last(where: { !$0.key.isEmpty && (trimmed.hasSuffix($0.key) || trimmed.contains($0.key)) }) {
+            return suffixMatch.context
+        }
+        return nil
+    }
+
+    private static func stripLeadingErrorCodeTag(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("["), let closeIdx = trimmed.firstIndex(of: "]") else {
+            return trimmed
+        }
+        let after = trimmed[trimmed.index(after: closeIdx)...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return after.isEmpty ? trimmed : after
+    }
+
     /// Extracts a human-readable message snippet from a JSON or plain-text HTTP error body.
     public static func extractBodySummary(from data: Data, headers: [AnyHashable: Any]? = nil, statusCode: Int) -> (mgyError: String?, detail: String) {
         let headerCode = headers?.first { key, _ in
@@ -134,23 +199,51 @@ public enum ErrorDiagnostics {
 
     /// Concise localized description for `APIError.serverError(statusCode:message:)`.
     public static func conciseServerErrorDescription(statusCode: Int, rawMessage: String, mgyError: String? = nil) -> String {
-        let guide = diagnose(statusCode: statusCode, mgyError: mgyError, rawMessage: rawMessage)
-        if guide.category == .generic {
-            let clean = sanitizeSnippet(rawMessage)
+        let resolvedCode = (mgyError?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? mgyError : nil)
+            ?? extractKnownCode(from: rawMessage)
+        let guide = diagnose(statusCode: statusCode, mgyError: resolvedCode, rawMessage: rawMessage)
+        let cleanRaw = sanitizeSnippet(rawMessage)
+        let result: String
+        if guide.category == .policyBlocked {
+            result = guide.summary.isEmpty ? "\(guide.title)（HTTP \(statusCode)）" : guide.summary
+        } else if guide.category == .generic {
+            let clean = stripLeadingErrorCodeTag(cleanRaw)
             if clean.isEmpty || clean.lowercased() == "http \(statusCode)" {
-                return String(localized: "请求异常（HTTP \(statusCode)），请稍后重试或点击查看排查")
+                result = String(localized: "请求异常（HTTP \(statusCode)），请稍后重试或点击查看排查")
+            } else {
+                result = String(localized: "请求异常（HTTP \(statusCode)）：\(clean)")
             }
-            return String(localized: "请求异常（HTTP \(statusCode)）：\(clean)")
+        } else {
+            result = "\(guide.title)（HTTP \(statusCode)）"
         }
-        return "\(guide.title)（HTTP \(statusCode)）"
+        recordStructuredContext(
+            StructuredErrorContext(
+                statusCode: statusCode,
+                mgyError: resolvedCode,
+                upstreamReason: nil,
+                isNetworkError: false,
+                rawDetail: cleanRaw.isEmpty ? "HTTP \(statusCode)" : cleanRaw
+            ),
+            forDescription: result
+        )
+        return result
     }
 
     /// Diagnoses a pre-formatted error message string (such as `viewModel.errorMessage`).
     public static func diagnose(message: String, action: String? = nil) -> FriendlyErrorGuide {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        let statusCode = extractHTTPStatusCode(from: trimmed)
-        let mgyCode = extractKnownCode(from: trimmed)
-        return diagnose(statusCode: statusCode, mgyError: mgyCode, rawMessage: trimmed, action: action)
+        let structured = lookupStructuredContext(for: trimmed)
+        let statusCode = structured?.statusCode ?? extractHTTPStatusCode(from: trimmed)
+        let mgyCode = structured?.mgyError ?? extractKnownCode(from: trimmed)
+        let rawDetail = (structured?.rawDetail.isEmpty == false) ? structured!.rawDetail : trimmed
+        return diagnose(
+            statusCode: statusCode,
+            mgyError: mgyCode,
+            rawMessage: rawDetail,
+            action: action,
+            upstreamReason: structured?.upstreamReason,
+            isNetworkError: structured?.isNetworkError ?? false
+        )
     }
 
     /// Core classifier mapping `(statusCode, mgyError, rawMessage)` to a structured user guide.
@@ -158,15 +251,18 @@ public enum ErrorDiagnostics {
         statusCode: Int?,
         mgyError: String?,
         rawMessage: String,
-        action: String? = nil
+        action: String? = nil,
+        upstreamReason: String? = nil,
+        isNetworkError: Bool = false
     ) -> FriendlyErrorGuide {
         let code = (mgyError ?? extractKnownCode(from: rawMessage) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let reason = (upstreamReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let lower = rawMessage.lowercased()
         let cleanRaw = sanitizeSnippet(rawMessage)
         let techDetail = buildTechnicalDetail(statusCode: statusCode, code: code, action: action, raw: cleanRaw)
 
         // 1. Cloudflare legacy tunnel offline (HTTP 530 / 1033)
-        if statusCode == 530 || lower.contains("cloudflare 1033") || lower.contains("error code: 1033") || lower.contains("argo tunnel") {
+        if statusCode == 530 || code == "cloudflare_1033" || lower.contains("cloudflare 1033") || lower.contains("error code: 1033") || lower.contains("argo tunnel") {
             return FriendlyErrorGuide(
                 category: .tunnelOffline,
                 severity: .critical,
@@ -186,20 +282,30 @@ public enum ErrorDiagnostics {
 
         // 2. Upstream Antigravity IDE not connected / permission isolated / warming up
         if code == "upstream_not_connected" ||
+            !reason.isEmpty ||
+            lower.contains("ls_access_denied") ||
+            lower.contains("ls_not_ready") ||
             lower.contains("antigravity 未打开") ||
+            lower.contains("antigravity 未開啟") ||
+            lower.contains("antigravity is not open") ||
+            lower.contains("antigravity が起動") ||
             lower.contains("权限隔离") ||
+            lower.contains("權限隔離") ||
+            lower.contains("privilege") ||
+            lower.contains("権限") ||
             lower.contains("等待服务就绪") ||
+            lower.contains("等待服務就緒") ||
             lower.contains("antigravity upstream not connected") ||
             lower.contains("language_server is not connected") ||
             lower.contains("language_server not connected") {
             let checks: [String]
-            if lower.contains("ls_access_denied") || lower.contains("权限隔离") {
+            if reason == "ls_access_denied" || lower.contains("ls_access_denied") || lower.contains("权限隔离") || lower.contains("權限隔離") || lower.contains("privilege") || lower.contains("権限") {
                 checks = [
                     String(localized: "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）"),
                     String(localized: "请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关"),
                     String(localized: "重启完成后点击下方「重试」即可恢复")
                 ]
-            } else if lower.contains("ls_not_ready") || lower.contains("等待服务就绪") {
+            } else if reason == "ls_not_ready" || lower.contains("ls_not_ready") || lower.contains("等待服务就绪") || lower.contains("等待服務就緒") || lower.contains("warming up") || lower.contains("waiting for service") || lower.contains("起動処理") {
                 checks = [
                     String(localized: "已检测到电脑端 Antigravity 进程，服务仍在初始化中"),
                     String(localized: "请确认电脑端 Antigravity 已登录账号并进入主工作区"),
@@ -277,9 +383,11 @@ public enum ErrorDiagnostics {
         // 5. Attachment / image / slash command validation rejected (HTTP 400)
         if code == "invalid_attachments" || code == "invalid_image" || code == "invalid_slash_command" ||
             lower.contains("图片") && (lower.contains("损坏") || lower.contains("截断")) ||
+            lower.contains("圖片") && (lower.contains("損壞") || lower.contains("截斷")) ||
             lower.contains("invalid_attachments") {
-            let reasonLine = !cleanRaw.isEmpty && !cleanRaw.lowercased().hasPrefix("http ")
-                ? cleanRaw
+            let strippedReason = stripLeadingErrorCodeTag(cleanRaw)
+            let reasonLine = !strippedReason.isEmpty && !strippedReason.lowercased().hasPrefix("http ") && strippedReason.lowercased() != code
+                ? strippedReason
                 : String(localized: "本条消息附带的图片、文件或斜杠命令未通过网关校验。")
             return FriendlyErrorGuide(
                 category: .attachmentInvalid,
@@ -346,6 +454,38 @@ public enum ErrorDiagnostics {
             )
         }
 
+        // 7b. Enterprise / Administrator policy restrictions (HTTP 403) — classify BEFORE bare 403 -> authExpired
+        if code == "marketplace_disabled" ||
+            code == "admin_policy_blocked" ||
+            (statusCode == 403 && (
+                lower.contains("marketplace_disabled") ||
+                lower.contains("admin_policy_blocked") ||
+                lower.contains("administrator") ||
+                lower.contains("policy") ||
+                lower.contains("禁用插件市场") ||
+                lower.contains("停用外掛市場") ||
+                lower.contains("管理者")
+            )) {
+            let strippedDetail = stripLeadingErrorCodeTag(cleanRaw)
+            let summaryLine = (!strippedDetail.isEmpty && !strippedDetail.lowercased().hasPrefix("http ") && strippedDetail.lowercased() != code)
+                ? strippedDetail
+                : String(localized: "当前组织或管理员策略已限制该功能访问。")
+            return FriendlyErrorGuide(
+                category: .policyBlocked,
+                severity: .warning,
+                title: String(localized: "管理员策略已限制此功能"),
+                summary: summaryLine,
+                checks: [
+                    String(localized: "该限制由账号所属组织管理员策略下发，并非设备配对失效"),
+                    String(localized: "如需启用请联系管理员，或切换其他不受限制的账号")
+                ],
+                primaryAction: .dismiss,
+                secondaryAction: nil,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: false
+            )
+        }
+
         // 8. Auth / permission expired (HTTP 401 / 403)
         if statusCode == 401 || statusCode == 403 ||
             code == "upstream_auth_expired" ||
@@ -397,7 +537,7 @@ public enum ErrorDiagnostics {
         }
 
         // 10. Payload too large (HTTP 413)
-        if statusCode == 413 || code == "payload_too_large" || code == "relay_response_too_large" || lower.contains("too large") {
+        if statusCode == 413 || code == "payload_too_large" || code == "too_large" || code == "relay_response_too_large" || lower.contains("too large") {
             return FriendlyErrorGuide(
                 category: .payloadTooLarge,
                 severity: .warning,
@@ -463,7 +603,15 @@ public enum ErrorDiagnostics {
         }
 
         // 13. Local network / SSL / DNS / timeout errors
-        if lower.contains("ssl") || lower.contains("tls") || lower.contains("certificate") || lower.contains("握手失败") {
+        if lower.contains("ssl") ||
+            lower.contains("tls") ||
+            lower.contains("certificate") ||
+            lower.contains("握手失败") ||
+            lower.contains("交握失敗") ||
+            lower.contains("ハンドシェイク") ||
+            lower.contains("证书") ||
+            lower.contains("憑證") ||
+            lower.contains("証明書") {
             return FriendlyErrorGuide(
                 category: .networkUnavailable,
                 severity: .critical,
@@ -481,7 +629,8 @@ public enum ErrorDiagnostics {
             )
         }
 
-        if lower.contains("timed out") ||
+        if isNetworkError ||
+            lower.contains("timed out") ||
             lower.contains("timeout") ||
             lower.contains("offline") ||
             lower.contains("could not connect") ||
@@ -490,8 +639,16 @@ public enum ErrorDiagnostics {
             lower.contains("connection refused") ||
             lower.contains("connection reset") ||
             lower.contains("网络连接失败") ||
+            lower.contains("網路連線失敗") ||
             lower.contains("无法连接") ||
-            lower.contains("超时") {
+            lower.contains("無法連線") ||
+            lower.contains("超时") ||
+            lower.contains("逾時") ||
+            lower.contains("離線") ||
+            lower.contains("タイムアウト") ||
+            lower.contains("オフライン") ||
+            lower.contains("ネットワーク") ||
+            lower.contains("接続できません") {
             return FriendlyErrorGuide(
                 category: .networkUnavailable,
                 severity: .critical,
@@ -692,11 +849,16 @@ public enum ErrorDiagnostics {
             "invalid_inner_request",
             "e2ee_replay_required",
             "e2ee_replay_invalid_id",
+            "e2ee_replay_clock_skew",
             "e2ee_decrypt_failed",
             "unknown_e2ee_device",
             "e2ee_required",
+            "marketplace_disabled",
+            "admin_policy_blocked",
             "payload_too_large",
+            "too_large",
             "relay_response_too_large",
+            "cloudflare_1033",
             "unknown_host"
         ]
         for k in known where lower.contains(k) {

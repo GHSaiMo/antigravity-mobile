@@ -879,7 +879,6 @@ func applyAttachmentsToMessage(rawMap map[string]interface{}) (bool, error) {
 	}
 	if !handled {
 		rawMap["items"] = []interface{}{map[string]interface{}{"text": block}}
-		rawMap["text"] = block
 	}
 	return true, nil
 }

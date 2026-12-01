@@ -176,17 +176,32 @@ func (h *Hub) forwardHTTPToNode(
 	}
 	defer resp.Body.Close()
 
+	const maxHubInspectResponseBytes = 8 << 20 // 8 MiB passive inspection cap
+
 	if inspectResp != nil {
-		respBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		respBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, maxHubInspectResponseBytes+1))
 		if readErr != nil {
 			writeJSONError(w, http.StatusBadGateway, "failed to read node response")
 			return
 		}
-		inspectResp(resp.StatusCode, respBytes)
-		copyResponseHeaders(w.Header(), resp.Header, true)
-		w.Header().Set("Content-Length", strconv.Itoa(len(respBytes)))
+		if len(respBytes) <= maxHubInspectResponseBytes {
+			inspectResp(resp.StatusCode, respBytes)
+			copyResponseHeaders(w.Header(), resp.Header, true)
+			w.Header().Set("Content-Length", strconv.Itoa(len(respBytes)))
+			w.WriteHeader(resp.StatusCode)
+			_, _ = w.Write(respBytes)
+			return
+		}
+		// Response exceeds passive JSON inspection cap: skip body parsing (still pass nil so
+		// status-only hooks like BumpEvents can run), preserve upstream framing/Content-Length,
+		// and stream the buffered prefix plus remainder intact without truncation.
+		inspectResp(resp.StatusCode, nil)
+		copyResponseHeaders(w.Header(), resp.Header, false)
 		w.WriteHeader(resp.StatusCode)
-		_, _ = w.Write(respBytes)
+		if _, wErr := w.Write(respBytes); wErr != nil {
+			return
+		}
+		_, _ = io.Copy(w, resp.Body)
 		return
 	}
 

@@ -4929,6 +4929,7 @@ private fun NetworkDiagnosticsSubpageContent(
     var isReconnecting by remember { mutableStateOf(false) }
     var isRunningDiagnostic by remember { mutableStateOf(false) }
     var diagnosticHops by remember { mutableStateOf<List<DiagnosticHopResult>>(emptyList()) }
+    var isCopyingDiagnostic by remember { mutableStateOf(false) }
     var copiedDiagnostic by remember { mutableStateOf(false) }
 
     val nowMs by produceState(System.currentTimeMillis()) {
@@ -5426,38 +5427,65 @@ private fun NetworkDiagnosticsSubpageContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
+                            .clickable(enabled = !isCopyingDiagnostic) {
                                 haptic.light()
                                 val routeSummary = route?.let { "${it.shortLabel} (${it.hostDisplay}) · ${it.securityLabel}" }.orEmpty()
                                 val probeReport = ErrorDiagnostics.formatProbeReport(routeSummary, diagnosticHops)
-                                copiedDiagnostic = true
+                                isCopyingDiagnostic = true
+                                copiedDiagnostic = false
                                 scope.launch {
-                                    val fieldRes = com.antigravity.mobile.data.service.DiagnosticLogStore.buildFieldDiagnosticReport(
-                                        context = context,
-                                        prefs = prefs,
-                                        connectionManager = connectionManager,
-                                        apiClient = com.antigravity.mobile.data.service.ApiClient.defaultInstance
-                                    )
-                                    val combined = "$probeReport\n\n${fieldRes.report}"
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Multigravity Diagnostic", combined))
-                                    delay(1800L)
-                                    copiedDiagnostic = false
+                                    var didCopy = false
+                                    try {
+                                        val fieldRes = com.antigravity.mobile.data.service.DiagnosticLogStore.buildFieldDiagnosticReport(
+                                            context = context,
+                                            prefs = prefs,
+                                            connectionManager = connectionManager,
+                                            apiClient = com.antigravity.mobile.data.service.ApiClient.defaultInstance
+                                        )
+                                        val combined = "$probeReport\n\n${fieldRes.report}"
+                                        val clipboard = context.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        clipboard?.setPrimaryClip(ClipData.newPlainText("Multigravity Diagnostic", combined))
+                                        didCopy = true
+                                    } finally {
+                                        isCopyingDiagnostic = false
+                                    }
+                                    if (didCopy) {
+                                        haptic.success()
+                                        copiedDiagnostic = true
+                                        delay(1800L)
+                                        copiedDiagnostic = false
+                                    }
                                 }
                             }
                             .padding(horizontal = 16.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = if (copiedDiagnostic) Icons.Default.Check else Icons.Default.ContentCopy,
-                            contentDescription = null,
-                            tint = if (copiedDiagnostic) colors.accentGreen else colors.accentIndigo,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        if (isCopyingDiagnostic) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(15.dp),
+                                strokeWidth = 2.dp,
+                                color = colors.accentIndigo
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (copiedDiagnostic) Icons.Default.Check else Icons.Default.ContentCopy,
+                                contentDescription = null,
+                                tint = if (copiedDiagnostic) colors.accentGreen else colors.accentIndigo,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                         Text(
-                            text = if (copiedDiagnostic) "已复制诊断报告".loc else "复制诊断报告".loc,
-                            color = if (copiedDiagnostic) colors.accentGreen else colors.accentIndigo,
+                            text = when {
+                                isCopyingDiagnostic -> "正在收集诊断报告...".loc
+                                copiedDiagnostic -> "已复制诊断报告".loc
+                                else -> "复制诊断报告".loc
+                            },
+                            color = when {
+                                isCopyingDiagnostic -> colors.textSecondary
+                                copiedDiagnostic -> colors.accentGreen
+                                else -> colors.accentIndigo
+                            },
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
                         )

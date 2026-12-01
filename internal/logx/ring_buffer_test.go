@@ -49,29 +49,84 @@ func TestRingBufferPartialWriteAndTruncation(t *testing.T) {
 
 func TestSanitizeDiagnosticLine(t *testing.T) {
 	cases := []struct {
-		in      string
-		mustNot []string
+		name     string
+		in       string
+		mustNot  []string
+		mustKeep []string
 	}{
 		{
+			name:    "bearer_header",
 			in:      "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret",
-			mustNot: []string{"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"},
+			mustNot: []string{"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", "secret"},
 		},
 		{
+			name:     "basic_auth_header_and_json",
+			in:       `Authorization: Basic dXNlcjpwYXNz {"Authorization":"Basic YTpi"} basic configuration check`,
+			mustNot:  []string{"dXNlcjpwYXNz", "YTpi"},
+			mustKeep: []string{"basic configuration check"},
+		},
+		{
+			name:    "pair_uri",
 			in:      "pair uri agy://pair?host=192.168.1.2&port=58900&code=ABC123&pk=deadbeef",
 			mustNot: []string{"ABC123", "deadbeef"},
 		},
 		{
-			in:      "request failed csrf_token=tok_supersecret123 admin_token=adm_999999 /api/v1/x?token=qry_secret&ok=1",
-			mustNot: []string{"tok_supersecret123", "adm_999999", "qry_secret"},
+			name:     "kv_and_query_secrets",
+			in:       "request failed csrf_token=tok_supersecret123 admin_token=adm_999999 /api/v1/x?token=qry_secret&ws_ticket=tkt_888&X-Amz-Signature=amz_sig_777&jwt=jwt_666&sig=sig_555&signature=sign_444&ok=1",
+			mustNot:  []string{"tok_supersecret123", "adm_999999", "qry_secret", "tkt_888", "amz_sig_777", "jwt_666", "sig_555", "sign_444"},
+			mustKeep: []string{"ok=1"},
+		},
+		{
+			name:     "json_quoted_keys_and_token_variants",
+			in:       `{"access_token":"ya29.secret_acc","device_token":"dev_tok_1","relay_token":"rel_tok_2","session_token":"ses_tok_3","cf_tunnel_token":"cf_tok_4","hub_secret":"hub_sec_5","csrf_token": "csrf_tok_6","api_key":"ak_7","jwt":"eyJ.a.b","sig":"s_8","signature":"sign_9","X-Amz-Signature":"amz_10","x-mgy-hub-token":"hm_11","status":"ok"}`,
+			mustNot:  []string{"ya29.secret_acc", "dev_tok_1", "rel_tok_2", "ses_tok_3", "cf_tok_4", "hub_sec_5", "csrf_tok_6", "ak_7", "eyJ.a.b", "s_8", "sign_9", "amz_10", "hm_11"},
+			mustKeep: []string{`"status":"ok"`},
+		},
+		{
+			name:     "escaped_json_in_slog_json",
+			in:       `{"level":"ERROR","msg":"upstream {\"access_token\":\"ya29.nested\",\"hub_secret\":\"nested_sec\",\"ok\":true}"}`,
+			mustNot:  []string{"ya29.nested", "nested_sec"},
+			mustKeep: []string{`\"ok\":true`},
+		},
+		{
+			name:     "cookie_and_set_cookie",
+			in:       "Cookie: agy_dt=cookie_secret_1; other=val_2",
+			mustNot:  []string{"cookie_secret_1", "val_2"},
+			mustKeep: []string{"Cookie:"},
+		},
+		{
+			name:     "set_cookie_header",
+			in:       "Set-Cookie: agy_dt=set_cookie_sec; Path=/; HttpOnly",
+			mustNot:  []string{"set_cookie_sec"},
+			mustKeep: []string{"Set-Cookie:"},
+		},
+		{
+			name:     "json_quoted_cookie",
+			in:       `{"Cookie":"agy_dt=json_cookie_sec; foo=bar","status":200}`,
+			mustNot:  []string{"json_cookie_sec", "foo=bar"},
+			mustKeep: []string{`"status":200`},
+		},
+		{
+			name:     "url_userinfo_credentials",
+			in:       "proxy=http://alice:s3cr3t@127.0.0.1:7890 socks5://bob:p@ss@10.0.0.2:1080 https://example.com/@handle user@example.com",
+			mustNot:  []string{"alice:s3cr3t", "s3cr3t", "bob:p@ss"},
+			mustKeep: []string{"http://<redacted>@127.0.0.1:7890", "socks5://<redacted>@10.0.0.2:1080", "https://example.com/@handle", "user@example.com"},
 		},
 	}
 	for _, tc := range cases {
-		got := SanitizeDiagnosticLine(tc.in)
-		for _, bad := range tc.mustNot {
-			if strings.Contains(got, bad) {
-				t.Errorf("SanitizeDiagnosticLine(%q) leaked %q -> %q", tc.in, bad, got)
+		t.Run(tc.name, func(t *testing.T) {
+			got := SanitizeDiagnosticLine(tc.in)
+			for _, bad := range tc.mustNot {
+				if strings.Contains(got, bad) {
+					t.Errorf("SanitizeDiagnosticLine(%q) leaked %q -> %q", tc.in, bad, got)
+				}
 			}
-		}
+			for _, want := range tc.mustKeep {
+				if !strings.Contains(got, want) {
+					t.Errorf("SanitizeDiagnosticLine(%q) unexpectedly stripped %q -> %q", tc.in, want, got)
+				}
+			}
+		})
 	}
 }
 

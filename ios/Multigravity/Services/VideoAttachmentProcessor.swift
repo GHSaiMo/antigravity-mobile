@@ -371,6 +371,7 @@ public enum VideoAttachmentProcessor {
             }
         }
 
+        try Task.checkCancellation()
         guard writer.startWriting() else {
             throw ProcessorError.exportFailed(writer.error?.localizedDescription ?? String(localized: "无法写入压缩文件"))
         }
@@ -381,25 +382,39 @@ public enum VideoAttachmentProcessor {
         writer.startSession(atSourceTime: .zero)
 
         let cancelledFlag = CancelFlag()
+        let videoDone = OnceFlag()
+        let audioDone = OnceFlag()
         let vBox = UncheckedBox((videoInput, videoOutput))
         let aBox: UncheckedBox<(AVAssetWriterInput, AVAssetReaderTrackOutput)>? =
             (audioInput != nil && audioOutput != nil) ? UncheckedBox((audioInput!, audioOutput!)) : nil
         let rwBox = UncheckedBox((reader, writer))
+        let group = DispatchGroup()
+        let vQueue = DispatchQueue(label: "com.antigravity.mobile.video-compress.video", qos: .userInitiated)
+        let aQueue = DispatchQueue(label: "com.antigravity.mobile.video-compress.audio", qos: .userInitiated)
+
+        group.enter()
+        if aBox != nil {
+            group.enter()
+        }
 
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-                let group = DispatchGroup()
-                let vQueue = DispatchQueue(label: "com.antigravity.mobile.video-compress.video", qos: .userInitiated)
-                let aQueue = DispatchQueue(label: "com.antigravity.mobile.video-compress.audio", qos: .userInitiated)
-
-                group.enter()
                 var lastPct = -1
                 vBox.value.0.requestMediaDataWhenReady(on: vQueue) {
                     let (vIn, vOut) = vBox.value
-                    while vIn.isReadyForMoreMediaData {
-                        if cancelledFlag.isCancelled {
+                    func finishVideo() {
+                        if videoDone.triggerIfNeeded() {
                             vIn.markAsFinished()
                             group.leave()
+                        }
+                    }
+                    if cancelledFlag.isCancelled {
+                        finishVideo()
+                        return
+                    }
+                    while vIn.isReadyForMoreMediaData {
+                        if cancelledFlag.isCancelled {
+                            finishVideo()
                             return
                         }
                         if let sample = vOut.copyNextSampleBuffer() {
@@ -413,37 +428,41 @@ public enum VideoAttachmentProcessor {
                                 }
                             }
                             if !vIn.append(sample) {
-                                vIn.markAsFinished()
-                                group.leave()
+                                finishVideo()
                                 return
                             }
                         } else {
-                            vIn.markAsFinished()
-                            group.leave()
+                            finishVideo()
                             return
                         }
                     }
                 }
 
                 if let aBox {
-                    group.enter()
                     aBox.value.0.requestMediaDataWhenReady(on: aQueue) {
                         let (aIn, aOut) = aBox.value
-                        while aIn.isReadyForMoreMediaData {
-                            if cancelledFlag.isCancelled {
+                        func finishAudio() {
+                            if audioDone.triggerIfNeeded() {
                                 aIn.markAsFinished()
                                 group.leave()
+                            }
+                        }
+                        if cancelledFlag.isCancelled {
+                            finishAudio()
+                            return
+                        }
+                        while aIn.isReadyForMoreMediaData {
+                            if cancelledFlag.isCancelled {
+                                finishAudio()
                                 return
                             }
                             if let sample = aOut.copyNextSampleBuffer() {
                                 if !aIn.append(sample) {
-                                    aIn.markAsFinished()
-                                    group.leave()
+                                    finishAudio()
                                     return
                                 }
                             } else {
-                                aIn.markAsFinished()
-                                group.leave()
+                                finishAudio()
                                 return
                             }
                         }
@@ -475,6 +494,21 @@ public enum VideoAttachmentProcessor {
             }
         } onCancel: {
             cancelledFlag.cancel()
+            rwBox.value.0.cancelReading()
+            vQueue.async {
+                if videoDone.triggerIfNeeded() {
+                    vBox.value.0.markAsFinished()
+                    group.leave()
+                }
+            }
+            if let aBox {
+                aQueue.async {
+                    if audioDone.triggerIfNeeded() {
+                        aBox.value.0.markAsFinished()
+                        group.leave()
+                    }
+                }
+            }
         }
     }
 
@@ -542,6 +576,19 @@ private final class CancelFlag: @unchecked Sendable {
         lock.lock()
         cancelled = true
         lock.unlock()
+    }
+}
+
+private final class OnceFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fired = false
+
+    func triggerIfNeeded() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !fired else { return false }
+        fired = true
+        return true
     }
 }
 

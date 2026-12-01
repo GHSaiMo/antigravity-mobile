@@ -4,12 +4,33 @@
 // Web/PWA relies on HttpOnly Session Cookie (agy_dt) automatically managed by the browser.
 // Secret tokens are not kept in localStorage to eliminate token theft via XSS.
 const originalFetch = window.fetch;
-window.fetch = async function (url, options = {}) {
-  const response = await originalFetch(url, options);
+function isNonSessionAuth401Path(rawUrl) {
+  try {
+    const pathname = new URL(rawUrl, window.location.origin).pathname;
+    return (
+      pathname === "/api/v1/auth/pair" ||
+      pathname === "/gateway/diagnostics/logs" ||
+      /^\/gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self)(?:\/|$)/.test(pathname) ||
+      /^\/api\/v1\/cockpit(?:\/|$)/.test(pathname)
+    );
+  } catch (_) {
+    return String(rawUrl || "").includes("/api/v1/auth/pair");
+  }
+}
 
-  // Auto trigger pairing sheet if 401 Unauthorized encountered on protected API routes
-  if (response.status === 401 && typeof url === "string" && !url.includes("/api/v1/auth/pair")) {
-    console.warn("[Auth] 401 Unauthorized received for:", url);
+window.fetch = async function (url, options = {}) {
+  const skipGlobal401 = Boolean(options && typeof options === "object" && options._mgySkipGlobal401);
+  let fetchOptions = options;
+  if (skipGlobal401) {
+    fetchOptions = { ...options };
+    delete fetchOptions._mgySkipGlobal401;
+  }
+  const response = await originalFetch(url, fetchOptions);
+
+  // Auto trigger pairing sheet if 401 Unauthorized encountered on protected session API routes
+  const reqUrlStr = typeof url === "string" ? url : (url && typeof url.url === "string" ? url.url : "");
+  if (response.status === 401 && !skipGlobal401 && reqUrlStr && !isNonSessionAuth401Path(reqUrlStr)) {
+    console.warn("[Auth] 401 Unauthorized received for:", reqUrlStr);
     localStorage.removeItem("agy_paired");
     localStorage.removeItem("agy_device_id");
     localStorage.removeItem("agy_device_token");
@@ -626,9 +647,12 @@ async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
     } catch (_) {}
     const friendly = formatUpstreamUnavailableError(resp, errObj);
     if (friendly) {
+      const reason = String(errObj?.reason || "").trim().toLowerCase();
       const e = new Error(friendly);
       e.statusCode = resp.status;
       e.mgyError = "upstream_not_connected";
+      e.upstreamReason = reason;
+      e.rawMessage = reason ? `${friendly} (${reason})` : friendly;
       throw e;
     }
     if (window.ErrorDiagnostics && typeof window.ErrorDiagnostics.buildHttpError === "function") {

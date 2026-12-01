@@ -1162,9 +1162,20 @@ public struct McpSkillsSheet: View {
             marketplaceItems = try await APIClient.shared.searchMarketplace(query: query, baseURL: url)
         } catch {
             let desc = error.localizedDescription
+            let guide = ErrorDiagnostics.diagnose(message: desc)
             let lower = desc.lowercased()
-            if lower.contains("marketplace_disabled") || lower.contains("403") || lower.contains("administrator") || lower.contains("禁用插件市场") || lower.contains("policy") {
-                marketplaceDisabledReason = desc
+            let isPolicyBlocked = guide.category == .policyBlocked
+                || lower.contains("marketplace_disabled")
+                || lower.contains("admin_policy_blocked")
+                || lower.contains("administrator")
+                || lower.contains("禁用插件市场")
+                || lower.contains("停用外掛市場")
+                || lower.contains("policy")
+            if isPolicyBlocked {
+                marketplaceDisabledReason = guide.category == .policyBlocked ? guide.summary : desc
+                marketplaceItems = []
+            } else if case APIError.serverError(let sc, _) = error, sc == 403 {
+                marketplaceDisabledReason = String(localized: "管理员策略已禁用官方插件市场")
                 marketplaceItems = []
             } else {
                 actionErrorMessage = desc

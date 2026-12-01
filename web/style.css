@@ -1782,15 +1782,15 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
   color: var(--ios-indigo);
 }
 
-.chip-continue,
-.chip-proceed {
+.chip-pill.chip-continue,
+.chip-pill.chip-proceed {
   background-color: var(--ios-blue);
   border-color: var(--ios-blue);
   color: #ffffff;
   box-shadow: 0 2px 8px rgba(10, 132, 255, 0.35);
 }
-.chip-continue svg,
-.chip-proceed svg {
+.chip-pill.chip-continue svg,
+.chip-pill.chip-proceed svg {
   color: #ffffff;
 }
 
@@ -6382,7 +6382,11 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
   display: none;
 }
 
-.chip-continue, .chip-proceed {
+.chip-pill.chip-continue,
+.chip-pill.chip-proceed {
+  background: var(--ios-blue);
+  border-color: var(--ios-blue);
+  color: #ffffff;
   box-shadow: none;
 }
 

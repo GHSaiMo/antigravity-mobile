@@ -171,15 +171,17 @@ function initApp() {
       openNewSheet();
     });
   }
-  // Lightweight in-memory Web diagnostic ring buffer + long-press Settings one-tap field log copy
+  // Lightweight in-memory Web diagnostic ring buffer + one-tap field log export (Settings button & long-press)
   if (!window.MgyDiagLogs) {
     const MAX_WEB_DIAG_LOGS = 150;
     const webLogRing = [];
     const sanitizeDiag = (raw) => String(raw || "")
       .replace(/\b(?:agy|multigravity):\/\/pair\?[^\s"']+/gi, "<redacted-pair-uri>")
-      .replace(/(authorization\s*[:=]\s*bearer\s+|bearer\s+)([A-Za-z0-9._\-+/=]{8,})/gi, "$1<redacted>")
-      .replace(/([?&](?:token|code|pk|secret|key|auth|csrf)=)([^&\s"']+)/gi, "$1<redacted>")
-      .replace(/(\b(?:token|access_token|refresh_token|auth_token|admin_token|csrf_token|csrf|pair_code|pairing_code|secret|password|passwd|api_key|apikey|device_key|private_key|x-auth-token|x-admin-token|x-codeium-csrf-token|pk)\s*[:=]\s*"?)([^\s"&,;'\]]+)/gi, "$1<redacted>");
+      .replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^/\s@:]+:[^/\s@]+@)/g, "$1<redacted>@")
+      .replace(/(authorization\s*[:=]\s*(?:bearer|basic)\s+|(?:bearer|basic)\s+)([A-Za-z0-9._\-+/=]{6,})/gi, "$1<redacted>")
+      .replace(/(\b(?:set-cookie|cookie)\s*[:=]\s*["']?)([^\r\n;"]+)/gi, "$1<redacted>")
+      .replace(/([?&](?:token|auth_token|access_token|refresh_token|device_token|relay_token|session_token|id_token|code|pair_code|invite_code|pk|secret|client_secret|hub_secret|key|api_key|apikey|auth|csrf|csrf_token|ticket|ws_ticket|jwt|sig|signature|x-amz-signature|x-amz-security-token|x-amz-credential)=)([^&\s"']+)/gi, "$1<redacted>")
+      .replace(/(\b(?:[a-z0-9_-]*_token|token|csrf|pair_code|pairing_code|invite_code|secret|hub_secret|client_secret|password|passwd|api_key|apikey|device_key|private_key|x-auth-token|x-admin-token|x-mgy-hub-token|x-codeium-csrf-token|x-amz-signature|x-amz-security-token|jwt|sig|signature|agy_dt|pk)["']?\s*[:=]\s*["']?)([^\s"&,;'\}\]]+)/gi, "$1<redacted>");
     const pushWebLog = (level, tag, msg) => {
       const d = new Date();
       const ts = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}.${String(d.getMilliseconds()).padStart(3, "0")}`;
@@ -202,68 +204,184 @@ function initApp() {
       return origConsoleError.apply(this, args);
     };
     pushWebLog("INFO", "Lifecycle", `web init ua=${navigator.userAgent}`);
+
+    const buildFieldLogsBundle = async () => {
+      let gwData = null;
+      let gwErr = "";
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3000);
+      try {
+        const resp = await fetch("/gateway/diagnostics/logs?lines=120", {
+          cache: "no-store",
+          signal: ctrl.signal,
+          _mgySkipGlobal401: true
+        });
+        if (resp.ok) {
+          gwData = await resp.json();
+        } else {
+          gwErr = resp.status === 404 ? "HTTP 404 (upgrade mgy gateway)" : `HTTP ${resp.status}`;
+        }
+      } catch (err) {
+        gwErr = sanitizeDiag(err?.message || String(err || "unreachable"));
+      } finally {
+        clearTimeout(timer);
+      }
+      const clientLines = webLogRing.slice(-100);
+      const safeGwLines = Array.isArray(gwData?.lines) ? gwData.lines.map((l) => sanitizeDiag(l)) : [];
+      const safeGwReason = gwData?.upstream_reason ? sanitizeDiag(gwData.upstream_reason) : "";
+      const safeGwErr = sanitizeDiag(gwErr || "unreachable");
+      const text = [
+        "=== Multigravity Field Diagnostic Logs ===",
+        `Time: ${new Date().toISOString()}`,
+        `Platform: Web (${navigator.platform || "unknown"})`,
+        `UserAgent: ${navigator.userAgent}`,
+        `URL: ${location.origin}${location.pathname}`,
+        gwData
+          ? `Gateway: v${gwData.gateway_version || "?"} (${gwData.os || "?"}/${gwData.arch || "?"}) | uptime=${gwData.uptime_sec || 0}s | upstream=${gwData.upstream_connected ? "connected" : "disconnected"}${safeGwReason ? ` (${safeGwReason})` : ""}`
+          : `Gateway: unavailable (${safeGwErr})`,
+        "",
+        `[Client Recent Logs (${clientLines.length})]`,
+        ...(clientLines.length ? clientLines : ["(empty)"]),
+        "",
+        `[Gateway Recent Logs (${safeGwLines.length}/${gwData?.total_buffered || 0})]`,
+        ...(gwData ? (safeGwLines.length ? safeGwLines : ["(empty)"]) : [`(unavailable: ${safeGwErr})`])
+      ].join("\n");
+      return { text, hasGatewayLogs: safeGwLines.length > 0 };
+    };
+
+    const execCopyFallback = (text) => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return Boolean(ok);
+      } catch (_) {
+        return false;
+      }
+    };
+
+    const downloadLogsTxt = (text) => {
+      try {
+        const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `multigravity-diagnostics-${ts}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    };
+
+    const openFieldLogsDialog = (text, hasGatewayLogs) => {
+      const tr = (s) => (typeof t === "function" ? t(s) : s);
+      const dlg = document.getElementById("dialog-field-logs");
+      const ta = document.getElementById("field-logs-textarea");
+      const closeBtn = document.getElementById("btn-field-logs-close");
+      const copyBtn = document.getElementById("btn-field-logs-copy");
+      const dlBtn = document.getElementById("btn-field-logs-download");
+      if (!dlg || !ta) return false;
+      ta.value = text;
+      if (closeBtn) closeBtn.onclick = () => dlg.close();
+      if (dlBtn) {
+        dlBtn.onclick = () => {
+          if (downloadLogsTxt(text) && typeof showToast === "function") {
+            showToast(tr("已下载诊断日志"), 2200);
+          }
+        };
+      }
+      if (copyBtn) {
+        copyBtn.onclick = async () => {
+          let ok = false;
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+              await navigator.clipboard.writeText(text);
+              ok = true;
+            }
+          } catch (_) {}
+          if (!ok) {
+            ta.focus();
+            ta.select();
+            try { ok = Boolean(document.execCommand("copy")); } catch (_) {}
+          }
+          if (ok) {
+            const msg = hasGatewayLogs ? tr("已复制现场日志（含网关日志）") : tr("已复制现场日志");
+            if (typeof showToast === "function") showToast(msg, 2200);
+            dlg.close();
+          } else if (typeof showToast === "function") {
+            showToast(tr("复制现场日志失败"), 2200);
+          }
+        };
+      }
+      if (!dlg.open) {
+        try { dlg.showModal(); } catch (_) { dlg.setAttribute("open", ""); }
+      }
+      setTimeout(() => { try { ta.focus(); ta.select(); } catch (_) {} }, 40);
+      return true;
+    };
+
+    let copyingFieldLogs = false;
     window.MgyDiagLogs = {
       record: pushWebLog,
+      sanitize: sanitizeDiag,
       recent: (n = 100) => webLogRing.slice(-n),
       async copyFieldLogs() {
+        if (copyingFieldLogs) return;
+        copyingFieldLogs = true;
         const tr = (s) => (typeof t === "function" ? t(s) : s);
-        let gwData = null;
-        let gwErr = "";
         try {
-          const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 3000);
-          const resp = await fetch("/gateway/diagnostics/logs?lines=120", { cache: "no-store", signal: ctrl.signal });
-          clearTimeout(timer);
-          if (resp.ok) {
-            gwData = await resp.json();
-          } else {
-            gwErr = resp.status === 404 ? "HTTP 404 (upgrade mgy gateway)" : `HTTP ${resp.status}`;
+          // Kick off bundle fetch immediately; on Safari/WebKit, register ClipboardItem Promise
+          // synchronously before awaiting network I/O so transient user activation does not expire.
+          const bundlePromise = buildFieldLogsBundle();
+          let copied = false;
+          if (
+            typeof ClipboardItem === "function" &&
+            navigator.clipboard &&
+            typeof navigator.clipboard.write === "function" &&
+            window.isSecureContext
+          ) {
+            try {
+              const item = new ClipboardItem({
+                "text/plain": bundlePromise.then((b) => new Blob([b.text], { type: "text/plain" }))
+              });
+              await navigator.clipboard.write([item]);
+              copied = true;
+            } catch (_) {}
           }
-        } catch (err) {
-          gwErr = err?.message || String(err || "unreachable");
-        }
-        const clientLines = webLogRing.slice(-100);
-        const out = [
-          "=== Multigravity Field Diagnostic Logs ===",
-          `Time: ${new Date().toISOString()}`,
-          `Platform: Web (${navigator.platform || "unknown"})`,
-          `UserAgent: ${navigator.userAgent}`,
-          `URL: ${location.origin}${location.pathname}`,
-          gwData
-            ? `Gateway: v${gwData.gateway_version || "?"} (${gwData.os || "?"}/${gwData.arch || "?"}) | uptime=${gwData.uptime_sec || 0}s | upstream=${gwData.upstream_connected ? "connected" : "disconnected"}${gwData.upstream_reason ? ` (${gwData.upstream_reason})` : ""}`
-            : `Gateway: unavailable (${gwErr || "unknown"})`,
-          "",
-          `[Client Recent Logs (${clientLines.length})]`,
-          ...(clientLines.length ? clientLines : ["(empty)"]),
-          "",
-          `[Gateway Recent Logs (${gwData?.lines?.length || 0}/${gwData?.total_buffered || 0})]`,
-          ...(gwData ? (gwData.lines?.length ? gwData.lines : ["(empty)"]) : [`(unavailable: ${gwErr || "unreachable"})`])
-        ].join("\n");
-
-        let copied = false;
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(out);
-            copied = true;
+          const bundle = await bundlePromise;
+          if (!copied && navigator.clipboard && typeof navigator.clipboard.writeText === "function" && window.isSecureContext) {
+            try {
+              await navigator.clipboard.writeText(bundle.text);
+              copied = true;
+            } catch (_) {}
           }
-        } catch (_) {}
-        if (!copied) {
-          try {
-            const ta = document.createElement("textarea");
-            ta.value = out;
-            ta.style.position = "fixed";
-            ta.style.opacity = "0";
-            document.body.appendChild(ta);
-            ta.select();
-            copied = document.execCommand("copy");
-            document.body.removeChild(ta);
-          } catch (_) {}
-        }
-        if (copied) {
-          const msg = gwData?.lines?.length ? tr("已复制现场日志（含网关日志）") : tr("已复制现场日志");
-          if (typeof showToast === "function") showToast(msg, 2200);
-        } else if (typeof showToast === "function") {
-          showToast(tr("复制现场日志失败"), 2200);
+          if (!copied) {
+            copied = execCopyFallback(bundle.text);
+          }
+          if (copied) {
+            const msg = bundle.hasGatewayLogs ? tr("已复制现场日志（含网关日志）") : tr("已复制现场日志");
+            if (typeof showToast === "function") showToast(msg, 2200);
+          } else if (!openFieldLogsDialog(bundle.text, bundle.hasGatewayLogs)) {
+            if (downloadLogsTxt(bundle.text)) {
+              if (typeof showToast === "function") showToast(tr("已下载诊断日志"), 2200);
+            } else if (typeof showToast === "function") {
+              showToast(tr("复制现场日志失败"), 2200);
+            }
+          }
+        } finally {
+          copyingFieldLogs = false;
         }
       }
     };
@@ -340,6 +458,10 @@ function initApp() {
     closeSettingsSheet();
   });
   document.getElementById("btn-rescan-gateway")?.addEventListener("click", rescanGateway);
+  document.getElementById("btn-export-diag-logs")?.addEventListener("click", () => {
+    triggerHaptic("light");
+    window.MgyDiagLogs?.copyFieldLogs?.();
+  });
   document.getElementById("btn-open-pairing")?.addEventListener("click", () => {
     closeSettingsSheet();
     openPairingSheet();

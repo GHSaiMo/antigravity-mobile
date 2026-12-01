@@ -146,16 +146,24 @@ func (rb *RingBuffer) RecentSanitizedLines(limit int) ([]string, int) {
 }
 
 var (
-	reBearerToken = regexp.MustCompile(`(?i)(authorization\s*[:=]\s*bearer\s+|bearer\s+)([A-Za-z0-9._\-+/=]{8,})`)
-	reSensitiveKV = regexp.MustCompile(`(?i)(\b(?:token|access_token|refresh_token|auth_token|admin_token|csrf_token|csrf|pair_code|pairing_code|secret|password|passwd|api_key|apikey|device_key|private_key|x-auth-token|x-admin-token|x-codeium-csrf-token|pk)\s*[:=]\s*"?)([^\s"&,;'\]]+)`)
-	rePairURI     = regexp.MustCompile(`(?i)\b(?:agy|multigravity)://pair\?[^\s"']+`)
-	reQuerySecret = regexp.MustCompile(`(?i)([?&](?:token|code|pk|secret|key|auth|csrf)=)([^&\s"']+)`)
+	rePairURI      = regexp.MustCompile(`(?i)\b(?:agy|multigravity)://pair\?[^\s"'\\]+`)
+	reURLUserinfo  = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s"'<>\\]+@)`)
+	reAuthHeader   = regexp.MustCompile(`(?i)(authorization(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?(?:bearer|basic)\s+)([^\s"'\r\n,;{}\\]+)`)
+	reBearerToken  = regexp.MustCompile(`(?i)(\bbearer\s+)([A-Za-z0-9._\-+/=]{8,})`)
+	reCookieQuoted = regexp.MustCompile(`(?i)(\b(?:set-)?cookie(?:\\?["'])?\s*[:=]\s*\\?")([^"\\\r\n]+)`)
+	reCookieHeader = regexp.MustCompile(`(?i)(\b(?:set-)?cookie\s*:\s*)([^\r\n"'\\]+)`)
+	reQuerySecret  = regexp.MustCompile(`(?i)([?&](?:token|auth_token|access_token|refresh_token|id_token|device_token|relay_token|session_token|cf_tunnel_token|ticket|ws_ticket|code|invite_code|pk|secret|client_secret|hub_secret|key|api_key|apikey|auth|csrf|csrf_token|jwt|sig|signature|x-amz-signature|x-amz-credential|x-amz-security-token)=)([^&\s"'<>\\]+)`)
+	reSensitiveKV  = regexp.MustCompile(`(?i)(\b(?:token|access_token|refresh_token|auth_token|admin_token|csrf_token|device_token|relay_token|session_token|cf_tunnel_token|id_token|csrf|ticket|ws_ticket|pair_code|pairing_code|invite_code|secret|hub_secret|client_secret|password|passwd|api_key|apikey|device_key|private_key|x-auth-token|x-admin-token|x-codeium-csrf-token|x-mgy-hub-token|agy_dt|cookie|set-cookie|jwt|sig|signature|x-amz-signature|pk)(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?)([^\s"&,;'\]{}\\]+)`)
 )
 
-// SanitizeDiagnosticLine redacts tokens, pairing links, keys, and credentials from a log line.
+// SanitizeDiagnosticLine redacts tokens, pairing links, cookies, keys, and credentials from a log line.
 func SanitizeDiagnosticLine(line string) string {
 	s := rePairURI.ReplaceAllString(line, "<redacted-pair-uri>")
+	s = reURLUserinfo.ReplaceAllString(s, "${1}<redacted>@")
+	s = reAuthHeader.ReplaceAllString(s, "${1}<redacted>")
 	s = reBearerToken.ReplaceAllString(s, "${1}<redacted>")
+	s = reCookieQuoted.ReplaceAllString(s, "${1}<redacted>")
+	s = reCookieHeader.ReplaceAllString(s, "${1}<redacted>")
 	s = reQuerySecret.ReplaceAllString(s, "${1}<redacted>")
 	s = reSensitiveKV.ReplaceAllString(s, "${1}<redacted>")
 	return s

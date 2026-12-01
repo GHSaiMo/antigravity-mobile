@@ -340,6 +340,9 @@ public final class StreamWebSocketClient {
     }
 
     private func handleConnectionLoss() {
+        if !isIntentionallyClosed {
+            DiagnosticLogStore.shared.record(tag: "StreamWS", message: "Connection lost (attempt=\(reconnectAttempt + 1))", level: "WARN")
+        }
         if let opened = openedAt, Date().timeIntervalSince(opened) >= 15.0 {
             reconnectAttempt = 0
         }

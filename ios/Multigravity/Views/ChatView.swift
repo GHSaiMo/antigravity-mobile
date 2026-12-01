@@ -1252,6 +1252,7 @@ public struct ChatView: View {
     }
 
     private func handleViewAppear() {
+        DiagnosticLogStore.shared.setCurrentScreen(viewModel.isDraftConversation ? "ChatDraft" : "Chat")
         ensureFreshVisitPrepared()
         sessionStore.markMounted(sessionKey: sessionKey, viewModel: viewModel, scrollHUD: scrollHUD)
         isViewAppeared = true

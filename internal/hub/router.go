@@ -644,6 +644,9 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		case strings.HasPrefix(path, "/gateway/self/"):
 			local.ServeHTTP(w, r)
 			return
+		case path == "/gateway/diagnostics/logs":
+			h.handleHubDiagnosticsLogs(w, r, local)
+			return
 		}
 
 		// 2. Readiness probe: ready if local LS is healthy OR any remote node is healthy.
@@ -791,6 +794,24 @@ func isHubRoutablePath(path string) bool {
 		return true
 	}
 	return false
+}
+
+// handleHubDiagnosticsLogs keeps /gateway/diagnostics/logs pinned to the local Hub gateway by
+// default (including in headless mode or when the local LS is unhealthy) so field-log export
+// captures Hub/relay/E2EE diagnostics rather than an arbitrary remote node. Callers may still
+// explicitly target a remote node via ?node=<id> (or ?mgy_node=<id>).
+func (h *Hub) handleHubDiagnosticsLogs(w http.ResponseWriter, r *http.Request, local http.Handler) {
+	targetNodeID := firstNonEmpty(r.URL.Query().Get("node"), r.URL.Query().Get(nodeURIQueryParam))
+	if targetNodeID != "" && !strings.EqualFold(targetNodeID, LocalNodeID) {
+		node, ok := h.store.GetNode(targetNodeID)
+		if !ok || !node.Enabled {
+			writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("node %s unavailable", targetNodeID))
+			return
+		}
+		h.forwardHTTPToNode(w, r, node, "", nil, nil, nil)
+		return
+	}
+	local.ServeHTTP(w, r)
 }
 
 // =========================================================================

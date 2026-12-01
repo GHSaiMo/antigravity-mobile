@@ -191,7 +191,7 @@ extension ChatView {
     var errorBanner: some View {
         if let err = viewModel.errorMessage, (!viewModel.messages.isEmpty || viewModel.isNewConversation) {
             let guide = ErrorDiagnostics.diagnose(message: err)
-            let isActionable = guide.category != .generic || err.contains("HTTP") || err.contains("失败")
+            let isActionable = !err.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             HStack(spacing: 8) {
                 Button {
                     showErrorTroubleshootSheet = true

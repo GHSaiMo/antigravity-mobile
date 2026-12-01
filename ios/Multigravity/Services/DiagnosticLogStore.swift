@@ -68,14 +68,20 @@ public final class DiagnosticLogStore: @unchecked Sendable {
     private static let pairURIRegex = try? NSRegularExpression(
         pattern: "(?i)\\b(?:agy|multigravity)://pair\\?[^\\s\"']+"
     )
-    private static let bearerRegex = try? NSRegularExpression(
-        pattern: "(?i)(authorization\\s*[:=]\\s*bearer\\s+|bearer\\s+)([A-Za-z0-9._\\-+/=]{8,})"
+    private static let authHeaderRegex = try? NSRegularExpression(
+        pattern: "(?i)(authorization\\s*[:=]\\s*(?:bearer|basic)\\s+|bearer\\s+)([A-Za-z0-9._\\-+/=]{8,})"
+    )
+    private static let cookieHeaderRegex = try? NSRegularExpression(
+        pattern: "(?i)([\"']?\\b(?:set-cookie|cookie)\\b[\"']?\\s*[:=]\\s*[\"']?)([^\\r\\n\"'\\}]+)"
+    )
+    private static let urlUserinfoRegex = try? NSRegularExpression(
+        pattern: "(?i)([a-z][a-z0-9+.\\-]*://)([^\\s/@:]+:[^\\s/@]+)@"
     )
     private static let querySecretRegex = try? NSRegularExpression(
-        pattern: "(?i)([?&](?:token|code|pk|secret|key|auth|csrf)=)([^&\\s\"']+)"
+        pattern: "(?i)([?&](?:token|auth_token|access_token|refresh_token|device_token|relay_token|session_token|code|pk|secret|key|api_key|apikey|auth|csrf|sig|signature|x-amz-signature|x-amz-credential|x-amz-security-token)=)([^&\\s\"']+)"
     )
     private static let sensitiveKVRegex = try? NSRegularExpression(
-        pattern: "(?i)(\\b(?:token|access_token|refresh_token|auth_token|admin_token|csrf_token|csrf|pair_code|pairing_code|secret|password|passwd|api_key|apikey|device_key|private_key|x-auth-token|x-admin-token|x-codeium-csrf-token|pk)\\s*[:=]\\s*\"?)([^\\s\"&,;'\\]]+)"
+        pattern: "(?i)([\"']?\\b(?:[a-z0-9_\\-]*_(?:token|secret|key)|token|csrf|secret|password|passwd|apikey|jwt|sig|signature|x-auth-token|x-admin-token|x-codeium-csrf-token|x-amz-signature|pk|pair_code|pairing_code)\\b[\"']?\\s*[:=]\\s*[\"']?)([^\\s\"&,;'\\]\\}]+)"
     )
 
     private init() {}
@@ -141,8 +147,14 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         if let rx = pairURIRegex {
             s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "<redacted-pair-uri>")
         }
-        if let rx = bearerRegex {
+        if let rx = authHeaderRegex {
             s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1<redacted>")
+        }
+        if let rx = cookieHeaderRegex {
+            s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1<redacted>")
+        }
+        if let rx = urlUserinfoRegex {
+            s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1<redacted>@")
         }
         if let rx = querySecretRegex {
             s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1<redacted>")
@@ -151,6 +163,12 @@ public final class DiagnosticLogStore: @unchecked Sendable {
             s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1<redacted>")
         }
         return s
+    }
+
+    private func formatISOTimestamp(_ date: Date) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return Self.isoFormatter.string(from: date)
     }
 
     private func crashFileURL() -> URL? {
@@ -163,11 +181,19 @@ public final class DiagnosticLogStore: @unchecked Sendable {
 
     fileprivate func persistExceptionCrashSync(_ exception: NSException) {
         guard let url = crashFileURL() else { return }
-        lock.lock()
-        let screen = currentScreen
-        let tail = Array(ring.suffix(15))
-        let ts = Self.isoFormatter.string(from: Date())
-        lock.unlock()
+        let screen: String
+        let tail: [String]
+        let ts: String
+        if lock.try() {
+            screen = currentScreen
+            tail = Array(ring.suffix(15))
+            ts = Self.isoFormatter.string(from: Date())
+            lock.unlock()
+        } else {
+            screen = "Unknown"
+            tail = []
+            ts = ISO8601DateFormatter().string(from: Date())
+        }
 
         let reason = Self.sanitize(exception.reason ?? "")
         let symbols = Self.sanitize(exception.callStackSymbols.joined(separator: "\n"))
@@ -248,7 +274,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
     ) async -> FieldLogCopyResult {
         let settings = AppSettings.shared
         let transport = NetworkTransport.shared
-        let nowStr = Self.isoFormatter.string(from: Date())
+        let nowStr = formatISOTimestamp(Date())
         let osStr = "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"
         let deviceStr = Self.hardwareModel()
         let appStr = Self.appVersionString()
@@ -265,24 +291,26 @@ public final class DiagnosticLogStore: @unchecked Sendable {
             netType = "Unknown"
         }
 
-        let routeSummary: String
+        let rawRouteSummary: String
         if let override = routeSummaryOverride, !override.isEmpty {
-            routeSummary = override
+            rawRouteSummary = override
         } else if let activeURL = settings.serverURL {
             let desc = AppSettings.classifyRoute(
                 url: activeURL,
                 lanURL: settings.lanServerURL,
                 customURL: settings.customServerURL
             )
-            routeSummary = "\(desc.shortLabel) (\(desc.hostDisplay)) · \(desc.securityLabel)"
+            rawRouteSummary = "\(desc.shortLabel) (\(desc.hostDisplay)) · \(desc.securityLabel)"
         } else {
-            routeSummary = settings.isDemoMode ? "Demo Mode" : "unpaired"
+            rawRouteSummary = settings.isDemoMode ? "Demo Mode" : "unpaired"
         }
+        let routeSummary = Self.sanitize(rawRouteSummary)
 
-        let crashText = readSavedCrashes()
+        let crashText = readSavedCrashes().map { Self.sanitize($0) }
         let gwRes = settings.isDemoMode
             ? (payload: nil as GatewayDiagnosticLogsPayload?, error: "demo mode" as String?)
             : await fetchGatewayDiagnosticLogs(lines: gatewayLines)
+        let safeGwError = gwRes.error.map { Self.sanitize($0) }
         let clientLogs = recentEntries(limit: 100)
 
         var out: [String] = [
@@ -299,10 +327,10 @@ public final class DiagnosticLogStore: @unchecked Sendable {
             let ver = gw.gatewayVersion?.isEmpty == false ? gw.gatewayVersion! : "?"
             let osArch = "\(gw.os ?? "?")/\(gw.arch ?? "?")"
             let up = (gw.upstreamConnected == true) ? "connected" : "disconnected"
-            let reasonSuffix = (gw.upstreamReason?.isEmpty == false) ? " (\(gw.upstreamReason!))" : ""
+            let reasonSuffix = (gw.upstreamReason?.isEmpty == false) ? " (\(Self.sanitize(gw.upstreamReason!)))" : ""
             out.append("Gateway: v\(ver) (\(osArch)) | uptime=\(gw.uptimeSec ?? 0)s | upstream=\(up)\(reasonSuffix)")
         } else {
-            out.append("Gateway: unavailable (\(gwRes.error ?? "unknown"))")
+            out.append("Gateway: unavailable (\(safeGwError ?? "unknown"))")
         }
 
         if let hops = probeHops, !hops.isEmpty {
@@ -318,7 +346,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
                 case .running: statusLabel = "RUNNING"
                 case .pending: statusLabel = "SKIP"
                 }
-                out.append("- \(hop.title): \(statusLabel)\(lat) — \(hop.detail)")
+                out.append("- \(hop.title): \(statusLabel)\(lat) — \(Self.sanitize(hop.detail))")
             }
         }
 
@@ -336,7 +364,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
             out.append(contentsOf: clientLogs)
         }
 
-        let gwLines = gwRes.payload?.lines ?? []
+        let gwLines = (gwRes.payload?.lines ?? []).map { Self.sanitize($0) }
         let gwTotal = gwRes.payload?.totalBuffered ?? gwLines.count
         out.append("")
         out.append("[Gateway Recent Logs (\(gwLines.count)/\(gwTotal))]")
@@ -347,7 +375,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
                 out.append(contentsOf: gwLines)
             }
         } else {
-            out.append("(unavailable: \(gwRes.error ?? "unreachable"))")
+            out.append("(unavailable: \(safeGwError ?? "unreachable"))")
         }
 
         return FieldLogCopyResult(

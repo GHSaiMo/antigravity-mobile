@@ -1,5 +1,7 @@
 package com.antigravity.mobile.data.service
 
+import com.antigravity.mobile.ui.theme.ThemePresetCatalog
+import com.antigravity.mobile.ui.util.L10n
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Request
@@ -132,5 +134,73 @@ class ErrorDiagnosticsTest {
         val denied = ErrorDiagnostics.parseUpstreamStatusHop("""{"status":"ok","upstream":{"is_healthy":false},"upstream_reason":"ls_access_denied"}""")
         assertEquals(DiagnosticHopStatus.FAILED, denied.status)
         assertTrue(denied.detail.contains("权限"))
+    }
+
+    @Test
+    fun `403 marketplace_disabled_by_admin and admin_policy_blocked do not map to AUTH_EXPIRED`() {
+        val resp1 = fakeResponse(
+            403,
+            """{"code":"MARKETPLACE_DISABLED_BY_ADMIN","error":"Marketplace disabled by admin"}""",
+            "marketplace_disabled"
+        )
+        val formatted1 = ErrorDiagnostics.formatHttpResponseError(resp1)
+        val guide1 = ErrorDiagnostics.diagnose(formatted1)
+        assertEquals(ErrorCategory.REQUEST_REJECTED, guide1.category)
+        assertEquals(ErrorSuggestedAction.DISMISS, guide1.primaryAction)
+
+        val guide2 = ErrorDiagnostics.diagnose(403, "admin_policy_blocked", "Blocked by enterprise policy")
+        assertEquals(ErrorCategory.REQUEST_REJECTED, guide2.category)
+        assertEquals(ErrorSeverity.WARNING, guide2.severity)
+    }
+
+    @Test
+    fun `non-zh-Hans upstream and network errors preserve diagnosis across languages`() {
+        val prevPref = L10n.getLanguagePreference()
+        try {
+            L10n.setLanguagePreference("en")
+            val resp = fakeResponse(
+                503,
+                """{"code":"upstream_not_connected","reason":"ls_access_denied","error":"权限隔离"}""",
+                "upstream_not_connected"
+            )
+            val formatted = ErrorDiagnostics.formatHttpResponseError(resp, "Failed to load")
+            val reDiagnosed = ErrorDiagnostics.diagnose(formatted)
+            assertEquals(ErrorCategory.UPSTREAM_NOT_CONNECTED, reDiagnosed.category)
+            assertTrue(reDiagnosed.checks.any { it.contains("privilege", ignoreCase = true) })
+
+            L10n.setLanguagePreference("ja")
+            val jaNet = ErrorDiagnostics.diagnose("ネットワーク接続が中断またはタイムアウトしました")
+            assertEquals(ErrorCategory.NETWORK_UNAVAILABLE, jaNet.category)
+        } finally {
+            L10n.setLanguagePreference(prevPref)
+        }
+    }
+
+    @Test
+    fun `L10n and ThemePresetCatalog dynamically resolve across all 4 languages`() {
+        val prevPref = L10n.getLanguagePreference()
+        try {
+            L10n.setLanguagePreference("en")
+            assertEquals("Include Question", L10n.t("包含提问"))
+            assertEquals("Send to Desktop AI Agent", L10n.t("发给电脑上的 AI Agent"))
+            assertEquals("Video Exceeds Upload Limit", L10n.t("视频超过上传上限"))
+            assertEquals("Compress & Upload", L10n.t("压缩并上传"))
+            assertEquals("Dark", ThemePresetCatalog.defaultDark.name)
+            assertEquals("Light", ThemePresetCatalog.defaultLight.name)
+
+            L10n.setLanguagePreference("ja")
+            assertEquals("質問を含める", L10n.t("包含提问"))
+            assertEquals("動画がアップロード上限を超えています", L10n.t("视频超过上传上限"))
+            assertEquals("ダーク", ThemePresetCatalog.defaultDark.name)
+            assertEquals("ライト", ThemePresetCatalog.defaultLight.name)
+
+            L10n.setLanguagePreference("zh-Hant")
+            assertEquals("包含提問", L10n.t("包含提问"))
+            assertEquals("影片超過上傳上限", L10n.t("视频超过上传上限"))
+            assertEquals("深色", ThemePresetCatalog.defaultDark.name)
+            assertEquals("淺色", ThemePresetCatalog.defaultLight.name)
+        } finally {
+            L10n.setLanguagePreference(prevPref)
+        }
     }
 }

@@ -1,24 +1,24 @@
-const CACHE_NAME = "antigravity-mobile-v109";
+const CACHE_NAME = "antigravity-mobile-v110";
 const ASSETS = [
   "/",
   "/index.html",
   "/js/vendor/katex/katex.min.css?v=1",
   "/js/vendor/katex/katex.min.js?v=1",
   "/js/vendor/katex/mhchem.min.js?v=1",
-  "/style.css?v=86",
-  "/js/i18n.js?v=24",
-  "/js/e2ee.js?v=4",
-  "/js/error_diagnostics.js?v=1",
-  "/js/core.js?v=48",
+  "/style.css?v=87",
+  "/js/i18n.js?v=25",
+  "/js/e2ee.js?v=5",
+  "/js/error_diagnostics.js?v=2",
+  "/js/core.js?v=49",
   "/js/nav.js?v=64",
   "/js/wechat_archive.js?v=2",
-  "/js/chat.js?v=54",
-  "/js/actions.js?v=47",
+  "/js/chat.js?v=55",
+  "/js/actions.js?v=48",
   "/js/media.js?v=44",
   "/js/cockpit.js?v=45",
   "/js/scan.js?v=2",
   "/js/msgmenu.js?v=7",
-  "/js/slash.js?v=6",
+  "/js/slash.js?v=7",
   "/js/workflows.js?v=4",
   "/js/changes.js?v=3",
   "/js/git.js?v=8",
@@ -26,10 +26,10 @@ const ASSETS = [
   "/js/subagents.js?v=6",
   "/js/swarm.js?v=9",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=17",
-  "/js/v233.js?v=13",
+  "/js/phase3.js?v=18",
+  "/js/v233.js?v=14",
   "/js/phase4.js?v=5",
-  "/js/init.js?v=60",
+  "/js/init.js?v=61",
   "/manifest.json",
   "/manifest-zh-hant.json",
   "/manifest-en.json",
@@ -308,6 +308,7 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/gateway/") ||
     url.pathname.startsWith("/static/") ||
     url.pathname.startsWith("/exa.language_server_pb.") ||
+    url.pathname === "/healthz" ||
     url.pathname === "/connect-websocket" ||
     url.pathname === "/voice/ws" ||
     url.pathname === "/main.js" ||

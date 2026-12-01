@@ -963,3 +963,144 @@ func TestHandleRPC_ResponseOverflowGuard(t *testing.T) {
 		t.Fatalf("unexpected inner body: %s", string(bodyBytes))
 	}
 }
+
+func TestHandleRPC_CrossDeviceTokenBinding(t *testing.T) {
+	keyA := make([]byte, KeySize)
+	for i := range keyA {
+		keyA[i] = byte(i + 41)
+	}
+	const (
+		devA = "dev_a"
+		devB = "dev_b"
+		tokA = "tok_device_a_secret"
+		tokB = "tok_device_b_secret"
+	)
+
+	var innerCalls int
+	h := &Handler{
+		LookupKey: func(id string) ([]byte, bool) {
+			if id == devA {
+				return keyA, true
+			}
+			return nil, false
+		},
+		ValidateToken: func(raw string) (string, bool) {
+			switch raw {
+			case tokA:
+				return devA, true
+			case tokB:
+				return devB, true
+			default:
+				return "", false
+			}
+		},
+		InnerHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			innerCalls++
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		}),
+	}
+
+	cases := []struct {
+		name       string
+		path       string
+		headers    map[string]string
+		wantStatus int
+		wantInner  bool
+	}{
+		{
+			name:       "same_device_cookie_allowed",
+			path:       "/gateway/status",
+			headers:    map[string]string{"Cookie": "agy_dt=" + tokA},
+			wantStatus: http.StatusOK,
+			wantInner:  true,
+		},
+		{
+			name:       "cross_device_cookie_rejected",
+			path:       "/gateway/status",
+			headers:    map[string]string{"Cookie": "other=1; agy_dt=" + tokB},
+			wantStatus: http.StatusUnauthorized,
+			wantInner:  false,
+		},
+		{
+			name:       "cross_device_lowercase_cookie_rejected",
+			path:       "/gateway/status",
+			headers:    map[string]string{"cookie": "agy_dt=" + tokB},
+			wantStatus: http.StatusUnauthorized,
+			wantInner:  false,
+		},
+		{
+			name:       "cross_device_query_auth_token_rejected",
+			path:       "/api/v1/files/raw?uri=/tmp/a.png&auth_token=" + tokB,
+			wantStatus: http.StatusUnauthorized,
+			wantInner:  false,
+		},
+		{
+			name:       "cross_device_query_token_with_malformed_sibling_rejected",
+			path:       "/api/v1/files/raw?bad=%ZZ&token=" + tokB,
+			wantStatus: http.StatusUnauthorized,
+			wantInner:  false,
+		},
+		{
+			name:       "cross_device_bearer_rejected",
+			path:       "/gateway/status",
+			headers:    map[string]string{"Authorization": "Bearer " + tokB},
+			wantStatus: http.StatusUnauthorized,
+			wantInner:  false,
+		},
+		{
+			name: "same_device_bearer_plus_smuggled_cookie_rejected",
+			path: "/gateway/status",
+			headers: map[string]string{
+				"Authorization": "Bearer " + tokA,
+				"Cookie":        "agy_dt=" + tokB,
+			},
+			wantStatus: http.StatusUnauthorized,
+			wantInner:  false,
+		},
+		{
+			name:       "same_device_query_auth_token_allowed",
+			path:       "/api/v1/files/raw?uri=/tmp/a.png&auth_token=" + tokA,
+			wantStatus: http.StatusOK,
+			wantInner:  true,
+		},
+		{
+			name:       "unrelated_non_device_query_token_allowed",
+			path:       "/api/v1/something?token=not_a_paired_device_token",
+			wantStatus: http.StatusOK,
+			wantInner:  true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			innerCalls = 0
+			plainReq, err := json.Marshal(InnerHTTPRequest{
+				Method:  http.MethodGet,
+				Path:    tc.path,
+				Headers: tc.headers,
+			})
+			if err != nil {
+				t.Fatalf("marshal inner req: %v", err)
+			}
+			encReq, err := Encrypt(keyA, plainReq, FrameAAD(devA, "c2s"))
+			if err != nil {
+				t.Fatalf("encrypt inner req: %v", err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader(encReq))
+			req.Header.Set(HeaderDeviceID, devA)
+			rr := httptest.NewRecorder()
+			h.HandleRPC(rr, req)
+
+			if rr.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d (body=%s)", rr.Code, tc.wantStatus, rr.Body.String())
+			}
+			if tc.wantStatus == http.StatusUnauthorized && !strings.Contains(rr.Body.String(), "invalid_auth") {
+				t.Fatalf("expected invalid_auth error body, got %s", rr.Body.String())
+			}
+			if gotInner := innerCalls > 0; gotInner != tc.wantInner {
+				t.Fatalf("innerCalled = %v, want %v", gotInner, tc.wantInner)
+			}
+		})
+	}
+}

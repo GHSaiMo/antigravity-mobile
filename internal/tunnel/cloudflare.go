@@ -601,7 +601,7 @@ func createDownloadHTTPClient(downloadURL string) *http.Client {
 	if isOfficialGitHub {
 		// 官方源：尝试使用环境变量或本地探测到的代理
 		if proxyURL := detectLocalProxy(); proxyURL != nil {
-			slog.Info(fmt.Sprintf("⚡ 官方 GitHub 源将使用代理加速连接: %s", proxyURL.String()))
+			slog.Info(fmt.Sprintf("⚡ 官方 GitHub 源将使用代理加速连接: %s", proxyURL.Redacted()))
 			transport.Proxy = http.ProxyURL(proxyURL)
 		} else {
 			transport.Proxy = http.ProxyFromEnvironment

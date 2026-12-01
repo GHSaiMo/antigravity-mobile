@@ -174,46 +174,40 @@ public struct OnboardingGuideView: View {
                         // Primary: One-click AI Agent setup prompt (cross-platform + background daemon)
                         VStack(alignment: .leading, spacing: 10) {
                             VStack(alignment: .leading, spacing: 7) {
-                                HStack(spacing: 6) {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "sparkles")
-                                            .font(.system(size: 11.5, weight: .semibold))
-                                            .foregroundColor(.indigo)
-                                        Text("发给电脑上的 AI Agent")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundColor(.primary)
-                                            .lineLimit(1)
-                                        Text("推荐")
-                                            .font(.system(size: 10, weight: .semibold))
-                                            .foregroundColor(.indigo)
-                                            .padding(.horizontal, 5)
-                                            .padding(.vertical, 1.5)
-                                            .background(
-                                                Capsule()
-                                                    .fill(Color.indigo.opacity(0.12))
-                                            )
-                                    }
-                                    Spacer(minLength: 4)
-                                    Button(action: { copyCommand(agentInstallPrompt, target: .agent) }) {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: isAgentCopied ? "checkmark" : "doc.on.doc")
-                                                .font(.system(size: 11, weight: .semibold))
-                                                .frame(width: 13, height: 13)
-                                            Text(isAgentCopied ? String(localized: "已复制") : String(localized: "一键复制"))
-                                                .font(.system(size: 11, weight: .semibold))
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: 6) {
+                                        HStack(spacing: 5) {
+                                            Image(systemName: "sparkles")
+                                                .font(.system(size: 11.5, weight: .semibold))
+                                                .foregroundColor(.indigo)
+                                            Text("发给电脑上的 AI Agent")
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .foregroundColor(.primary)
                                                 .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
+                                            agentRecommendedBadge
                                         }
-                                        .fixedSize(horizontal: true, vertical: false)
-                                        .foregroundColor(isAgentCopied ? .green : .blue)
-                                        .padding(.horizontal, 8)
-                                        .frame(minWidth: 70, minHeight: 24)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                .fill(isAgentCopied ? Color.green.opacity(0.12) : Color.blue.opacity(0.1))
-                                        )
+                                        Spacer(minLength: 4)
+                                        agentCopyButton
                                     }
-                                    .buttonStyle(.plain)
-                                    .animation(.easeInOut(duration: 0.2), value: isAgentCopied)
+
+                                    HStack(alignment: .center, spacing: 6) {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            HStack(spacing: 5) {
+                                                Image(systemName: "sparkles")
+                                                    .font(.system(size: 11.5, weight: .semibold))
+                                                    .foregroundColor(.indigo)
+                                                Text("发给电脑上的 AI Agent")
+                                                    .font(.system(size: 12, weight: .semibold))
+                                                    .foregroundColor(.primary)
+                                                    .lineLimit(2)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                            }
+                                            agentRecommendedBadge
+                                        }
+                                        Spacer(minLength: 4)
+                                        agentCopyButton
+                                    }
                                 }
                                 .frame(minHeight: 24)
                                 
@@ -406,7 +400,47 @@ public struct OnboardingGuideView: View {
                     .frame(height: 0.5)
                     .background(Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top))
             }
+            .onAppear {
+                DiagnosticLogStore.shared.setCurrentScreen("Onboarding")
+            }
         }
+    }
+
+    private var agentRecommendedBadge: some View {
+        Text("推荐")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundColor(.indigo)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1.5)
+            .background(
+                Capsule()
+                    .fill(Color.indigo.opacity(0.12))
+            )
+    }
+
+    private var agentCopyButton: some View {
+        Button(action: { copyCommand(agentInstallPrompt, target: .agent) }) {
+            HStack(spacing: 4) {
+                Image(systemName: isAgentCopied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 13, height: 13)
+                Text(isAgentCopied ? String(localized: "已复制") : String(localized: "一键复制"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundColor(isAgentCopied ? .green : .blue)
+            .padding(.horizontal, 8)
+            .frame(minWidth: 58, minHeight: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isAgentCopied ? Color.green.opacity(0.12) : Color.blue.opacity(0.1))
+            )
+        }
+        .buttonStyle(.plain)
+        .animation(.easeInOut(duration: 0.2), value: isAgentCopied)
     }
 
     private var manualCommandsContent: some View {

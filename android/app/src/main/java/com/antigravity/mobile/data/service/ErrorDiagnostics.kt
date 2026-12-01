@@ -104,7 +104,10 @@ object ErrorDiagnostics {
         "e2ee_required",
         "payload_too_large",
         "relay_response_too_large",
-        "unknown_host"
+        "unknown_host",
+        "marketplace_disabled_by_admin",
+        "marketplace_disabled",
+        "admin_policy_blocked"
     )
 
     /**
@@ -162,11 +165,16 @@ object ErrorDiagnostics {
         return when {
             guide.category == ErrorCategory.UPSTREAM_NOT_CONNECTED ||
                 guide.category == ErrorCategory.TUNNEL_OFFLINE -> {
-                if (detail.isNotBlank() && (detail.contains("权限隔离") || detail.contains("等待服务就绪"))) {
-                    detail
-                } else {
-                    "${guide.title}（HTTP ${response.code}$codeTag）"
+                val reasonTag = when {
+                    detail.contains("ls_access_denied", ignoreCase = true) ||
+                        detail.contains("权限隔离") ||
+                        detail.contains("權限隔離") -> " [ls_access_denied]"
+                    detail.contains("ls_not_ready", ignoreCase = true) ||
+                        detail.contains("等待服务就绪") ||
+                        detail.contains("等待服務就緒") -> " [ls_not_ready]"
+                    else -> ""
                 }
+                "${guide.title}（HTTP ${response.code}$codeTag$reasonTag）"
             }
             guide.category != ErrorCategory.GENERIC -> {
                 val base = "${guide.title}（HTTP ${response.code}$codeTag）"
@@ -235,20 +243,36 @@ object ErrorDiagnostics {
 
         // 2. Upstream Antigravity IDE not connected / permission isolated / warming up
         if (code == "upstream_not_connected" ||
+            lower.contains("ls_access_denied") ||
+            lower.contains("ls_not_ready") ||
             lower.contains("antigravity 未打开") ||
+            lower.contains("antigravity 未就绪") ||
+            lower.contains("antigravity 尚未就緒") ||
+            lower.contains("desktop antigravity not ready") ||
+            lower.contains("antigravity が未起動") ||
             lower.contains("权限隔离") ||
+            lower.contains("權限隔離") ||
+            lower.contains("privilege mismatch") ||
+            lower.contains("権限不一致") ||
             lower.contains("等待服务就绪") ||
+            lower.contains("等待服務就緒") ||
             lower.contains("antigravity upstream not connected") ||
             lower.contains("language_server is not connected") ||
             lower.contains("language_server not connected")
         ) {
             val checks = when {
-                lower.contains("ls_access_denied") || lower.contains("权限隔离") -> listOf(
+                lower.contains("ls_access_denied") ||
+                    lower.contains("权限隔离") ||
+                    lower.contains("權限隔離") ||
+                    lower.contains("privilege mismatch") ||
+                    lower.contains("権限不一致") -> listOf(
                     "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）".loc,
                     "请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关".loc,
                     "重启完成后点击下方「重试」即可恢复".loc
                 )
-                lower.contains("ls_not_ready") || lower.contains("等待服务就绪") -> listOf(
+                lower.contains("ls_not_ready") ||
+                    lower.contains("等待服务就绪") ||
+                    lower.contains("等待服務就緒") -> listOf(
                     "已检测到电脑端 Antigravity 进程，服务仍在初始化中".loc,
                     "请确认电脑端 Antigravity 已登录账号并进入主工作区".loc,
                     "等待几秒后点击「重试」".loc
@@ -331,6 +355,9 @@ object ErrorDiagnostics {
         // 5. Attachment / image / slash command rejected (HTTP 400)
         if (code == "invalid_attachments" || code == "invalid_image" || code == "invalid_slash_command" ||
             (lower.contains("图片") && (lower.contains("损坏") || lower.contains("截断"))) ||
+            (lower.contains("圖片") && (lower.contains("損壞") || lower.contains("截斷"))) ||
+            (lower.contains("image") && (lower.contains("corrupt") || lower.contains("truncat"))) ||
+            (lower.contains("画像") && lower.contains("破損")) ||
             lower.contains("invalid_attachments")
         ) {
             val summaryText = if (cleanRaw.isNotEmpty() && !cleanRaw.startsWith("HTTP ", ignoreCase = true)) {
@@ -400,6 +427,34 @@ object ErrorDiagnostics {
                 ),
                 primaryAction = ErrorSuggestedAction.NEW_SESSION,
                 secondaryAction = ErrorSuggestedAction.RETRY,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = false
+            )
+        }
+
+        // 7.5. Organization admin policy / marketplace disabled (HTTP 403) — classify before bare 403 -> AUTH_EXPIRED
+        if (code == "marketplace_disabled" ||
+            code == "marketplace_disabled_by_admin" ||
+            code == "admin_policy_blocked" ||
+            lower.contains("marketplace_disabled_by_admin") ||
+            lower.contains("marketplace_disabled") ||
+            lower.contains("admin_policy_blocked") ||
+            lower.contains("组织管理员已禁用") ||
+            lower.contains("組織管理員已停用") ||
+            lower.contains("disabled by your organization administrator") ||
+            lower.contains("組織の管理者によりマーケットプレイスが無効化")
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.REQUEST_REJECTED,
+                severity = ErrorSeverity.WARNING,
+                title = "插件市场或功能已被组织策略禁用".loc,
+                summary = "当前账号所属组织的管理员已限制访问此功能（并非手机配对凭证失效）。".loc,
+                checks = listOf(
+                    "如需启用，请联系您的 Google Workspace / 组织管理员调整插件市场策略".loc,
+                    "其他对话与本地功能不受影响，可正常继续使用".loc
+                ),
+                primaryAction = ErrorSuggestedAction.DISMISS,
+                secondaryAction = null,
                 technicalDetail = techDetail,
                 showsLinkDiagnostics = false
             )
@@ -535,7 +590,14 @@ object ErrorDiagnostics {
         }
 
         // 13. TLS/SSL & local network errors
-        if (lower.contains("ssl") || lower.contains("tls") || lower.contains("certificate") || lower.contains("握手失败")) {
+        if (lower.contains("ssl") ||
+            lower.contains("tls") ||
+            lower.contains("certificate") ||
+            lower.contains("handshake") ||
+            lower.contains("握手失败") ||
+            lower.contains("交握失敗") ||
+            lower.contains("ハンドシェイク")
+        ) {
             return FriendlyErrorGuide(
                 category = ErrorCategory.NETWORK_UNAVAILABLE,
                 severity = ErrorSeverity.CRITICAL,
@@ -563,9 +625,19 @@ object ErrorDiagnostics {
             lower.contains("eofexception") ||
             lower.contains("connection refused") ||
             lower.contains("connection reset") ||
+            lower.contains("no route to host") ||
+            lower.contains("network is unreachable") ||
+            lower.contains("network connection interrupted") ||
+            lower.contains("cannot reach the gateway") ||
             lower.contains("网络连接失败") ||
+            lower.contains("網路連線失敗") ||
             lower.contains("无法连接") ||
-            lower.contains("超时")
+            lower.contains("無法連線") ||
+            lower.contains("超时") ||
+            lower.contains("逾時") ||
+            lower.contains("タイムアウト") ||
+            lower.contains("接続に失敗") ||
+            lower.contains("ネットワーク接続が中断")
         ) {
             return FriendlyErrorGuide(
                 category = ErrorCategory.NETWORK_UNAVAILABLE,

@@ -324,6 +324,9 @@ public final class ConnectionManager {
                 }
                 
                 if !isSatisfied {
+                    if wasConnected {
+                        DiagnosticLogStore.shared.record(tag: "Net", message: "Network path unsatisfied (offline)", level: "WARN")
+                    }
                     self.lastFailedLanProbeDate = nil
                     NetworkStatus.shared.clearVerifiedLanEndpoint()
                     // Interface switching in progress (e.g. Wi-Fi severed, cellular acquiring)
@@ -341,6 +344,10 @@ public final class ConnectionManager {
                     let vpnChanged = (wasVpn != vpnState.active) || (wasVpnSig != vpnState.signature)
                     let routeChanged = wasInitial || !wasConnected || wasCellular != currentCellular || wasWifi != currentWifi || vpnChanged || gatewayChanged
                     if routeChanged {
+                        DiagnosticLogStore.shared.record(
+                            tag: "Net",
+                            message: "Path changed: wifi=\(currentWifi) cell=\(currentCellular) vpn=\(vpnState.active)"
+                        )
                         self.lastFailedLanProbeDate = nil
                         let nowDirectWifi = currentWifi && !currentCellular
                         if !nowDirectWifi && (wasDirectWifi || vpnChanged || !vpnState.active) {
@@ -687,10 +694,17 @@ public final class ConnectionManager {
             guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch else {
                 return settings.activeServerURL
             }
+            let prev = settings.activeServerURL
             settings.activeServerURL = best
+            if Self.normalizedEndpointKey(prev) != Self.normalizedEndpointKey(best) {
+                DiagnosticLogStore.shared.record(tag: "Route", message: "Elected endpoint: \(NetworkTransport.extractHost(from: best)) (reachable=\(reachable.count)/\(endpointsToTest.count))")
+            }
             return best
         }
-        
+
+        if reachable.isEmpty {
+            DiagnosticLogStore.shared.record(tag: "Route", message: "Endpoint probe found 0/\(endpointsToTest.count) reachable", level: "WARN")
+        }
         return settings.activeServerURL
     }
     

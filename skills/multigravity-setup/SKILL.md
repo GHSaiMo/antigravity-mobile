@@ -147,7 +147,7 @@ mgy --version
      ```
      *(Open a new terminal and restart `mgy` after setting.)*
 2. **Port already in use (`bind: address already in use`)**
-   - Check if `mgy` is already running (`mgy service status`, or `lsof -i :9888` / `ss -ltnp`) instead of spawning a second instance, or pass `-port <port>`.
+   - Check if `mgy` is already running (`mgy service status`, or `lsof -i :58900` / `ss -ltnp`) instead of spawning a second instance, or pass `-port <port>`.
 3. **Proxy interference with LAN / local discovery**
    - Ensure local addresses bypass HTTP proxies (`NO_PROXY=localhost,127.0.0.1,::1,192.168.0.0/16,*.local`). For self-hosted relays, see [BYO-Relay Guide](https://github.com/GHSaiMo/antigravity-mobile/blob/main/docs/self_hosted_relay_guide_en.md).
 4. **Google Antigravity instance not detected**

@@ -656,6 +656,7 @@ public struct SettingsSheet: View {
             }
         }
         .task {
+            DiagnosticLogStore.shared.setCurrentScreen("Settings")
             async let authRefresh: Void = pushManager.refreshAuthorizationStatus()
             _ = await connectionManager.probeEndpoints()
             await authRefresh
@@ -977,6 +978,7 @@ private struct NetworkDiagnosticsSettingsView: View {
 
     @State private var isReconnecting = false
     @State private var isRunningDiagnostic = false
+    @State private var isCopyingDiagnostic = false
     @State private var diagnosticHops: [DiagnosticHopResult] = []
     @State private var copiedDiagnostic = false
     @State private var nowDate = Date()
@@ -1353,19 +1355,28 @@ private struct NetworkDiagnosticsSettingsView: View {
                             copyDiagnosticReport(route: route)
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: copiedDiagnostic ? "checkmark" : "doc.on.doc")
-                                    .font(.system(size: 13.5, weight: .medium))
+                                if isCopyingDiagnostic {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Image(systemName: copiedDiagnostic ? "checkmark" : "doc.on.doc")
+                                        .font(.system(size: 13.5, weight: .medium))
+                                }
                                 Text(copiedDiagnostic ? String(localized: "已复制诊断报告") : String(localized: "复制诊断报告"))
                                 Spacer()
                             }
-                            .foregroundColor(copiedDiagnostic ? .green : .indigo)
+                            .foregroundColor(copiedDiagnostic ? .green : (isCopyingDiagnostic ? .secondary : .indigo))
                         }
+                        .disabled(isCopyingDiagnostic)
                     }
                 }
             }
         }
         .navigationTitle("网络连接与诊断")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            DiagnosticLogStore.shared.setCurrentScreen("NetworkDiagnostics")
+        }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -1404,14 +1415,17 @@ private struct NetworkDiagnosticsSettingsView: View {
     }
 
     private func copyDiagnosticReport(route: GatewayRouteDescriptor?) {
+        guard !isCopyingDiagnostic else { return }
         let routeSummary = route.map { "\($0.shortLabel) (\($0.hostDisplay)) · \($0.securityLabel)" } ?? ""
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        copiedDiagnostic = true
+        isCopyingDiagnostic = true
         Task { @MainActor in
             _ = await DiagnosticLogStore.shared.copyFieldLogsToClipboard(
                 routeSummaryOverride: routeSummary,
                 probeHops: diagnosticHops
             )
+            isCopyingDiagnostic = false
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            copiedDiagnostic = true
             try? await Task.sleep(nanoseconds: 1_800_000_000)
             copiedDiagnostic = false
         }

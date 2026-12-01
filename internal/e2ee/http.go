@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -413,7 +414,7 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.ValidateToken != nil {
-		if rawToken := extractBearer(innerHeaders); rawToken != "" {
+		for _, rawToken := range extractInnerAuthTokens(innerHeaders, innerPath) {
 			if tokDevID, valid := h.ValidateToken(rawToken); valid && tokDevID != "" && tokDevID != deviceID {
 				writeE2EEError(w, http.StatusUnauthorized, "invalid_auth")
 				return
@@ -696,3 +697,50 @@ func (b *bufferedResponseWriter) Write(p []byte) (int, error) {
 }
 
 func (b *bufferedResponseWriter) Flush() {}
+
+const deviceCookieName = "agy_dt"
+
+// extractInnerAuthTokens collects all credential candidates that auth.ExtractToken may accept on
+// an inner E2EE HTTP request (Authorization: Bearer, Cookie: agy_dt, and query auth_token/token)
+// so HandleRPC can reject any cross-device credential mismatched against X-Mgy-E2EE-Device.
+func extractInnerAuthTokens(headers map[string]string, innerPath string) []string {
+	var tokens []string
+	for k, v := range headers {
+		trimmedKey := strings.TrimSpace(k)
+		if strings.EqualFold(trimmedKey, "Authorization") {
+			val := strings.TrimSpace(v)
+			if len(val) > 7 && strings.EqualFold(val[:7], "Bearer ") {
+				if tok := strings.TrimSpace(val[7:]); tok != "" {
+					tokens = append(tokens, tok)
+				}
+			}
+			continue
+		}
+		if strings.EqualFold(trimmedKey, "Cookie") && strings.TrimSpace(v) != "" {
+			probeReq := http.Request{Header: http.Header{"Cookie": []string{v}}}
+			for _, c := range probeReq.Cookies() {
+				if c.Name == deviceCookieName {
+					if tok := strings.TrimSpace(c.Value); tok != "" {
+						tokens = append(tokens, tok)
+					}
+				}
+			}
+		}
+	}
+	if idx := strings.IndexByte(innerPath, '?'); idx >= 0 {
+		rawQuery := innerPath[idx+1:]
+		if frag := strings.IndexByte(rawQuery, '#'); frag >= 0 {
+			rawQuery = rawQuery[:frag]
+		}
+		// Match net/http Request.URL.Query(): inspect all valid params even if a sibling param is malformed.
+		q, _ := url.ParseQuery(rawQuery)
+		for _, key := range []string{"auth_token", "token"} {
+			for _, raw := range q[key] {
+				if tok := strings.TrimSpace(raw); tok != "" {
+					tokens = append(tokens, tok)
+				}
+			}
+		}
+	}
+	return tokens
+}

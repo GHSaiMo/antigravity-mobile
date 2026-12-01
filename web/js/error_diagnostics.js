@@ -23,11 +23,16 @@
     "invalid_inner_request",
     "e2ee_replay_required",
     "e2ee_replay_invalid_id",
+    "e2ee_replay_clock_skew",
     "e2ee_decrypt_failed",
     "unknown_e2ee_device",
     "e2ee_required",
     "payload_too_large",
+    "too_large",
     "relay_response_too_large",
+    "marketplace_disabled",
+    "marketplace_disabled_by_admin",
+    "admin_policy_blocked",
     "unknown_host"
   ];
 
@@ -85,10 +90,11 @@
     return head ? `${head}\n${raw}` : raw;
   }
 
-  function diagnose({ statusCode = null, mgyError = "", rawMessage = "", action = "" } = {}) {
+  function diagnose({ statusCode = null, mgyError = "", rawMessage = "", action = "", upstreamReason = "" } = {}) {
     const rawStr = String(rawMessage || "");
     const sc = statusCode || extractHttpStatus(rawStr);
     const code = String(mgyError || extractKnownCode(rawStr) || "").trim().toLowerCase();
+    const reason = String(upstreamReason || "").trim().toLowerCase();
     const lower = rawStr.toLowerCase();
     const cleanRaw = sanitizeSnippet(rawStr);
     const techDetail = buildTechnicalDetail(sc, code, action, cleanRaw);
@@ -120,13 +126,13 @@
       lower.includes("language_server not connected")
     ) {
       let checks;
-      if (lower.includes("ls_access_denied") || lower.includes("权限隔离")) {
+      if (reason === "ls_access_denied" || lower.includes("ls_access_denied") || lower.includes("权限隔离")) {
         checks = [
           tr("检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）"),
           tr("请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关"),
           tr("重启完成后点击下方「重试」即可恢复")
         ];
-      } else if (lower.includes("ls_not_ready") || lower.includes("等待服务就绪")) {
+      } else if (reason === "ls_not_ready" || lower.includes("ls_not_ready") || lower.includes("等待服务就绪")) {
         checks = [
           tr("已检测到电脑端 Antigravity 进程，服务仍在初始化中"),
           tr("请确认电脑端 Antigravity 已登录账号并进入主工作区"),
@@ -273,6 +279,35 @@
     }
 
     if (
+      code === "marketplace_disabled" ||
+      code === "marketplace_disabled_by_admin" ||
+      code === "admin_policy_blocked" ||
+      lower.includes("marketplace_disabled") ||
+      lower.includes("admin_policy_blocked") ||
+      lower.includes("disabled by admin") ||
+      lower.includes("组织管理员已禁用")
+    ) {
+      const isMkt = code.includes("marketplace") || lower.includes("marketplace") || lower.includes("插件市场");
+      return {
+        category: "policy_blocked",
+        severity: "warning",
+        title: isMkt ? tr("该组织管理员已禁用插件市场") : tr("该操作被组织策略限制"),
+        summary: cleanRaw && !/^http\s+\d+/i.test(cleanRaw)
+          ? cleanRaw
+          : (isMkt
+            ? tr("当前账号所属组织策略已禁用插件市场，并非设备配对失效。")
+            : tr("当前账号所属组织策略限制了此功能，并非设备配对失效。")),
+        checks: [
+          tr("请联系组织管理员确认对应功能策略权限"),
+          tr("如需使用个人工作区功能，可切换至个人账号后重试")
+        ],
+        primaryAction: "dismiss",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: false
+      };
+    }
+
+    if (
       sc === 401 ||
       sc === 403 ||
       code === "upstream_auth_expired" ||
@@ -323,7 +358,7 @@
       };
     }
 
-    if (sc === 413 || code === "payload_too_large" || code === "relay_response_too_large" || lower.includes("too large")) {
+    if (sc === 413 || code === "payload_too_large" || code === "too_large" || code === "relay_response_too_large" || lower.includes("too large")) {
       return {
         category: "payload_too_large",
         severity: "warning",
@@ -440,7 +475,8 @@
         statusCode: errOrMsg.statusCode || null,
         mgyError: errOrMsg.mgyError || "",
         rawMessage: errOrMsg.rawMessage || errOrMsg.message || String(errOrMsg),
-        action: action || errOrMsg.action || ""
+        action: action || errOrMsg.action || "",
+        upstreamReason: errOrMsg.upstreamReason || ""
       });
     }
     return diagnose({ rawMessage: String(errOrMsg || ""), action });
@@ -461,13 +497,14 @@
     if (jsonReason && !rawMsg.toLowerCase().includes(jsonReason)) {
       rawMsg = `${rawMsg} (${jsonReason})`;
     }
-    const guide = diagnose({ statusCode, mgyError, rawMessage: rawMsg, action });
+    const guide = diagnose({ statusCode, mgyError, rawMessage: rawMsg, action, upstreamReason: jsonReason });
     const display = guide.category === "generic"
       ? `${sanitizeSnippet(rawMsg)} (HTTP ${statusCode})`
       : `${guide.title} (HTTP ${statusCode})`;
     const err = new Error(display);
     err.statusCode = statusCode;
     err.mgyError = mgyError;
+    err.upstreamReason = jsonReason;
     err.rawMessage = rawMsg;
     err.action = action;
     err.guide = guide;
@@ -647,10 +684,10 @@
       return hops;
     }
 
-    // Hop 3 & 4: /gateway/status
+    // Hop 3 & 4: /gateway/status (skip global 401 pairing redirect so probe never opens #sheet-pairing behind a top-layer <dialog>)
     const sStart = performance.now();
     try {
-      const resp = await fetch("/gateway/status", { cache: "no-store" });
+      const resp = await fetch("/gateway/status", { cache: "no-store", _mgySkipGlobal401: true });
       const ms = Math.max(1, Math.round(performance.now() - sStart));
       if (resp.ok) {
         const data = await resp.json().catch(() => ({}));

@@ -57,12 +57,16 @@ object DiagnosticLogStore {
     @Volatile
     private var crashHandlerInstalled = false
 
-    private val bearerRegex = Regex("(?i)(authorization\\s*[:=]\\s*bearer\\s+|bearer\\s+)([A-Za-z0-9._\\-+/=]{8,})")
+    private val urlUserInfoRegex = Regex("""([a-zA-Z][a-zA-Z0-9+.\-]*://)([^/\s@:]+:[^/\s@]+@)""")
+    private val authHeaderRegex = Regex("""(?i)((?:authorization["']?\s*[:=]\s*["']?\s*)?(?:bearer|basic)\s+)([A-Za-z0-9._\-+/=]{6,})""")
+    private val cookieHeaderRegex = Regex("""(?i)(\b(?:set-)?cookie["']?\s*[:=]\s*["']?)([^\r\n"']+)""")
     private val sensitiveKvRegex = Regex(
-        "(?i)(\\b(?:token|access_token|refresh_token|auth_token|admin_token|csrf_token|csrf|pair_code|pairing_code|secret|password|passwd|api_key|apikey|device_key|private_key|x-auth-token|x-admin-token|x-codeium-csrf-token|pk)\\s*[:=]\\s*\"?)([^\\s\"&,;'\\]]+)"
+        """(?i)(["']?\b(?:[a-z0-9_\-]*(?:token|secret|password|passwd)|(?:[a-z0-9_\-]*[_-])?(?:api|private|device|e2ee|shared|signing|session|auth|master)[_-]?key|apikey|csrf|pair_code|pairing_code|invite_code|jwt|sig|signature|x-amz-signature|pk)["']?\s*[:=]\s*["']?)([^\s"&,;'\]\}]+)"""
     )
-    private val pairUriRegex = Regex("(?i)\\b(?:agy|multigravity)://pair\\?[^\\s\"']+")
-    private val querySecretRegex = Regex("(?i)([?&](?:token|code|pk|secret|key|auth|csrf)=)([^&\\s\"']+)")
+    private val pairUriRegex = Regex("""(?i)\b(?:agy|multigravity)://pair\?[^\s"']+""")
+    private val querySecretRegex = Regex(
+        """(?i)([?&](?:[a-z0-9_.\-]*(?:token|secret|key|ticket|signature|jwt)|(?:pair_|pairing_|invite_|auth_)?code|pk|auth|csrf|sig|x-amz-signature)=)([^&\s"']+)"""
+    )
 
     fun setCurrentScreen(name: String) {
         val clean = name.trim().ifBlank { "Unknown" }
@@ -103,7 +107,9 @@ object DiagnosticLogStore {
 
     fun sanitize(raw: String): String {
         var s = pairUriRegex.replace(raw, "<redacted-pair-uri>")
-        s = bearerRegex.replace(s, "$1<redacted>")
+        s = urlUserInfoRegex.replace(s, "$1<redacted>@")
+        s = authHeaderRegex.replace(s, "$1<redacted>")
+        s = cookieHeaderRegex.replace(s, "$1<redacted>")
         s = querySecretRegex.replace(s, "$1<redacted>")
         s = sensitiveKvRegex.replace(s, "$1<redacted>")
         return s
@@ -203,9 +209,11 @@ object DiagnosticLogStore {
         } else {
             "unpaired"
         }
+        val isVpn = connectionManager?.isVpnActive == true
         val netType = when {
-            connectionManager?.isWifi == true -> "Wi-Fi"
-            connectionManager?.isCellular == true -> "Cellular"
+            connectionManager?.isWifi == true -> if (isVpn) "Wi-Fi (VPN)" else "Wi-Fi"
+            connectionManager?.isCellular == true -> if (isVpn) "Cellular (VPN)" else "Cellular"
+            isVpn -> "VPN"
             else -> "Unknown"
         }
 
@@ -232,7 +240,7 @@ object DiagnosticLogStore {
                         if (gwResult.upstreamReason.isNotBlank()) " (${gwResult.upstreamReason})" else ""
                 )
             } else {
-                appendLine("Gateway: unavailable (${gwResult.error ?: "unknown"})")
+                appendLine("Gateway: unavailable (${sanitize(gwResult.error ?: "unknown")})")
             }
 
             if (!crashText.isNullOrBlank()) {
@@ -255,10 +263,10 @@ object DiagnosticLogStore {
                 if (gwResult.lines.isEmpty()) {
                     appendLine("(empty)")
                 } else {
-                    gwResult.lines.forEach { appendLine(it) }
+                    gwResult.lines.forEach { appendLine(sanitize(it)) }
                 }
             } else {
-                appendLine("(unavailable: ${gwResult.error ?: "unreachable"})")
+                appendLine("(unavailable: ${sanitize(gwResult.error ?: "unreachable")})")
             }
         }.trimEnd()
 

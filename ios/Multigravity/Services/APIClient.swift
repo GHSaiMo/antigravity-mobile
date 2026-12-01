@@ -30,6 +30,22 @@ public final class APIClient: Sendable {
     public static let sharedDecoder = JSONDecoder()
     public static let sharedEncoder = JSONEncoder()
 
+    internal static func formattedServerErrorMessage(
+        data: Data,
+        headers: [AnyHashable: Any],
+        statusCode: Int
+    ) -> String {
+        let parsed = ErrorDiagnostics.extractBodySummary(
+            from: data,
+            headers: headers,
+            statusCode: statusCode
+        )
+        if let mgy = parsed.mgyError, !mgy.isEmpty, !parsed.detail.lowercased().contains(mgy) {
+            return "[\(mgy)] \(parsed.detail)"
+        }
+        return parsed.detail
+    }
+
     internal func postTokenRevokedIfCurrentEpoch(_ reqEpoch: UInt64, url: URL? = nil, data: Data? = nil) {
         guard GatewayRuntimeState.shared.epoch == reqEpoch else { return }
         if let url {
@@ -44,6 +60,7 @@ public final class APIClient: Sendable {
             // Transient E2EE replay clock-skew rejection is NOT a revoked device token.
             return
         }
+        DiagnosticLogStore.shared.record(tag: "Auth", message: "Device token revoked (401) on \(url?.host ?? "active")", level: "ERROR")
         NotificationCenter.default.post(name: .deviceTokenRevoked, object: nil, userInfo: ["epoch": reqEpoch])
     }
 
@@ -73,6 +90,7 @@ public final class APIClient: Sendable {
         do {
             (data, response) = try await transport.send(request: request)
         } catch {
+            DiagnosticLogStore.shared.recordError(tag: "RPC", message: "\(method) transport failed", error: error)
             throw APIError.networkError(error.localizedDescription)
         }
         
@@ -89,19 +107,15 @@ public final class APIClient: Sendable {
                 headers: httpResp.allHeaderFields,
                 data: data
             ) {
+                DiagnosticLogStore.shared.record(tag: "RPC", message: "\(method) HTTP \(httpResp.statusCode) upstream_not_connected", level: "WARN")
                 throw upstreamErr
             }
-            let parsed = ErrorDiagnostics.extractBodySummary(
-                from: data,
+            let combinedMsg = Self.formattedServerErrorMessage(
+                data: data,
                 headers: httpResp.allHeaderFields,
                 statusCode: httpResp.statusCode
             )
-            let combinedMsg: String
-            if let mgy = parsed.mgyError, !mgy.isEmpty, !parsed.detail.lowercased().contains(mgy) {
-                combinedMsg = "[\(mgy)] \(parsed.detail)"
-            } else {
-                combinedMsg = parsed.detail
-            }
+            DiagnosticLogStore.shared.record(tag: "RPC", message: "\(method) HTTP \(httpResp.statusCode): \(combinedMsg)", level: "ERROR")
             throw APIError.serverError(statusCode: httpResp.statusCode, message: combinedMsg)
         }
         

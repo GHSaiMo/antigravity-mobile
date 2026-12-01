@@ -33,6 +33,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.R
@@ -135,7 +136,7 @@ fun OnboardingGuideView(
             )
 
             Text(
-                text = "Google Antigravity 移动伴侣\n随时随地监控任务状态、下发指令".loc,
+                text = "本地反重力 AI Agent 移动伴侣\n随时随地监控任务状态、下发指令".loc,
                 fontSize = 12.5.sp,
                 color = colors.textSecondary,
                 textAlign = TextAlign.Center,
@@ -226,7 +227,9 @@ fun OnboardingGuideView(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.textPrimary,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 Box(
                                     modifier = Modifier
@@ -239,7 +242,8 @@ fun OnboardingGuideView(
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.accentIndigo,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -249,14 +253,14 @@ fun OnboardingGuideView(
                             Box(
                                 modifier = Modifier
                                     .defaultMinSize(minWidth = 66.dp)
-                                    .height(22.dp)
+                                    .heightIn(min = 22.dp)
                                     .clip(RoundedCornerShape(5.dp))
                                     .background(
                                         if (isAgentCopied) colors.accentGreen.copy(alpha = 0.15f)
                                         else colors.accentBlue.copy(alpha = 0.12f)
                                     )
                                     .clickable(onClick = { copyCommand(agentInstallPrompt, "agent") })
-                                    .padding(horizontal = 7.dp),
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Row(
@@ -273,7 +277,9 @@ fun OnboardingGuideView(
                                         text = if (isAgentCopied) "已复制".loc else "一键复制".loc,
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isAgentCopied) colors.accentGreen else colors.accentBlue
+                                        color = if (isAgentCopied) colors.accentGreen else colors.accentBlue,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -362,7 +368,7 @@ fun OnboardingGuideView(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(22.dp),
+                                        .heightIn(min = 22.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -406,17 +412,19 @@ fun OnboardingGuideView(
                                         )
                                     }
 
+                                    Spacer(modifier = Modifier.width(6.dp))
+
                                     Box(
                                         modifier = Modifier
                                             .defaultMinSize(minWidth = 66.dp)
-                                            .height(22.dp)
+                                            .heightIn(min = 22.dp)
                                             .clip(RoundedCornerShape(5.dp))
                                             .background(
                                                 if (isUnixCopied) colors.accentGreen.copy(alpha = 0.15f)
                                                 else colors.accentBlue.copy(alpha = 0.12f)
                                             )
                                             .clickable(onClick = { copyCommand(unixInstallCommand, "unix") })
-                                            .padding(horizontal = 7.dp),
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Row(
@@ -433,7 +441,9 @@ fun OnboardingGuideView(
                                                 text = if (isUnixCopied) "已复制".loc else "一键复制".loc,
                                                 fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (isUnixCopied) colors.accentGreen else colors.accentBlue
+                                                color = if (isUnixCopied) colors.accentGreen else colors.accentBlue,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
@@ -475,7 +485,7 @@ fun OnboardingGuideView(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(22.dp),
+                                        .heightIn(min = 22.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -495,21 +505,24 @@ fun OnboardingGuideView(
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = colors.textPrimary,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
+
+                                    Spacer(modifier = Modifier.width(6.dp))
 
                                     Box(
                                         modifier = Modifier
                                             .defaultMinSize(minWidth = 66.dp)
-                                            .height(22.dp)
+                                            .heightIn(min = 22.dp)
                                             .clip(RoundedCornerShape(5.dp))
                                             .background(
                                                 if (isWinCopied) colors.accentGreen.copy(alpha = 0.15f)
                                                 else colors.accentBlue.copy(alpha = 0.12f)
                                             )
                                             .clickable(onClick = { copyCommand(winInstallCommand, "win") })
-                                            .padding(horizontal = 7.dp),
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Row(
@@ -526,7 +539,9 @@ fun OnboardingGuideView(
                                                 text = if (isWinCopied) "已复制".loc else "一键复制".loc,
                                                 fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (isWinCopied) colors.accentGreen else colors.accentBlue
+                                                color = if (isWinCopied) colors.accentGreen else colors.accentBlue,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }

@@ -744,6 +744,35 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Build and validate the outgoing SendUserCascadeMessage payload (including attachment refs)
+	// BEFORE calling StartCascade so invalid/expired attachments never create orphaned side cascades.
+	items := []interface{}{}
+	if strings.TrimSpace(promptText) != "" || (len(req.Attachments) == 0 && len(req.ContextItems) == 0) {
+		items = append(items, map[string]interface{}{"text": promptText})
+	}
+	msgMap := map[string]interface{}{
+		"items": items,
+	}
+	if len(req.Attachments) > 0 {
+		msgMap["attachments"] = req.Attachments
+		if _, err := applyAttachmentsToMessage(msgMap); err != nil {
+			w.Header().Set(HeaderMgyError, ErrCodeInvalidAttachments)
+			writeRPCError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	if len(req.Media) > 0 {
+		if existing, ok := msgMap["media"].([]interface{}); ok {
+			msgMap["media"] = append(existing, req.Media...)
+		} else {
+			msgMap["media"] = req.Media
+		}
+	}
+	if len(req.ContextItems) > 0 {
+		msgMap["contextItems"] = req.ContextItems
+		appendNormalizedContextItems(msgMap)
+	}
+
 	parentID := strings.TrimSpace(req.ParentCascadeID)
 	port, token := p.ActiveUpstream()
 	startPayload := map[string]interface{}{
@@ -779,10 +808,12 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 
 	startRaw, code, err := p.callUpstreamRPC(r.Context(), "StartCascade", startPayload)
 	if err != nil {
+		annotateUpstreamErrorHeader(w.Header(), code, []byte(err.Error()))
 		writeRPCError(w, code, err.Error())
 		return
 	}
 	if code != http.StatusOK {
+		annotateUpstreamErrorHeader(w.Header(), code, startRaw)
 		writeRPCError(w, code, strings.TrimSpace(string(startRaw)))
 		return
 	}
@@ -790,6 +821,7 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		CascadeID string `json:"cascadeId"`
 	}
 	if err := json.Unmarshal(startRaw, &startRes); err != nil || strings.TrimSpace(startRes.CascadeID) == "" {
+		annotateUpstreamErrorHeader(w.Header(), http.StatusBadGateway, nil)
 		writeRPCError(w, http.StatusBadGateway, "upstream StartCascade returned empty cascadeId")
 		return
 	}
@@ -805,32 +837,7 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	items := []interface{}{}
-	if strings.TrimSpace(promptText) != "" || (len(req.Attachments) == 0 && len(req.ContextItems) == 0) {
-		items = append(items, map[string]interface{}{"text": promptText})
-	}
-	msgMap := map[string]interface{}{
-		"cascadeId": sideID,
-		"items":     items,
-	}
-	if len(req.Attachments) > 0 {
-		msgMap["attachments"] = req.Attachments
-		if _, err := applyAttachmentsToMessage(msgMap); err != nil {
-			writeRPCError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-	}
-	if len(req.Media) > 0 {
-		if existing, ok := msgMap["media"].([]interface{}); ok {
-			msgMap["media"] = append(existing, req.Media...)
-		} else {
-			msgMap["media"] = req.Media
-		}
-	}
-	if len(req.ContextItems) > 0 {
-		msgMap["contextItems"] = req.ContextItems
-		appendNormalizedContextItems(msgMap)
-	}
+	msgMap["cascadeId"] = sideID
 
 	// Inherit model & cascadeConfig from parent cascade or requested model
 	p.ensureLiveModels(r.Context())
@@ -865,10 +872,12 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 
 	sendRaw, sendCode, sendErr := p.callUpstreamRPC(r.Context(), "SendUserCascadeMessage", msgMap)
 	if sendErr != nil {
+		annotateUpstreamErrorHeader(w.Header(), sendCode, []byte(sendErr.Error()))
 		writeRPCError(w, sendCode, sendErr.Error())
 		return
 	}
 	if sendCode != http.StatusOK {
+		annotateUpstreamErrorHeader(w.Header(), sendCode, sendRaw)
 		writeRPCError(w, sendCode, strings.TrimSpace(string(sendRaw)))
 		return
 	}
@@ -996,6 +1005,7 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 	if len(req.Attachments) > 0 {
 		msgMap["attachments"] = req.Attachments
 		if _, err := applyAttachmentsToMessage(msgMap); err != nil {
+			w.Header().Set(HeaderMgyError, ErrCodeInvalidAttachments)
 			writeRPCError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -1054,10 +1064,12 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 
 	sendRaw, sendCode, sendErr := p.callUpstreamRPC(r.Context(), "SendUserCascadeMessage", msgMap)
 	if sendErr != nil {
+		annotateUpstreamErrorHeader(w.Header(), sendCode, []byte(sendErr.Error()))
 		writeRPCError(w, sendCode, sendErr.Error())
 		return
 	}
 	if sendCode != http.StatusOK {
+		annotateUpstreamErrorHeader(w.Header(), sendCode, sendRaw)
 		writeRPCError(w, sendCode, strings.TrimSpace(string(sendRaw)))
 		return
 	}
@@ -1101,10 +1113,12 @@ func (p *Proxy) handleBtwCancel(w http.ResponseWriter, r *http.Request) {
 		"cascadeId": sideID,
 	})
 	if err != nil {
+		annotateUpstreamErrorHeader(w.Header(), code, []byte(err.Error()))
 		writeRPCError(w, code, err.Error())
 		return
 	}
 	if code != http.StatusOK {
+		annotateUpstreamErrorHeader(w.Header(), code, raw)
 		writeRPCError(w, code, strings.TrimSpace(string(raw)))
 		return
 	}

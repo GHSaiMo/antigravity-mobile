@@ -59,21 +59,56 @@ public enum APIError: LocalizedError, Sendable {
         case .invalidURL:
             return String(localized: "无效的服务器地址，请在设置中检查")
         case .upstreamNotConnected(let reason):
+            let desc: String
             switch reason {
             case "ls_access_denied":
-                return String(localized: "检测到电脑端 Antigravity 权限隔离（如管理员权限启动），请以相同权限运行 mgy 或用普通权限重启 Antigravity 后重试")
+                desc = String(localized: "检测到电脑端 Antigravity 权限隔离（如管理员权限启动），请以相同权限运行 mgy 或用普通权限重启 Antigravity 后重试")
             case "ls_not_ready":
-                return String(localized: "已检测到电脑端 Antigravity，正在等待服务就绪（请确认已登录并进入主界面），请稍后重试")
+                desc = String(localized: "已检测到电脑端 Antigravity，正在等待服务就绪（请确认已登录并进入主界面），请稍后重试")
             default:
-                return String(localized: "电脑端 Antigravity 未打开或尚未连接，请先在电脑上启动 Antigravity 后重试")
+                desc = String(localized: "电脑端 Antigravity 未打开或尚未连接，请先在电脑上启动 Antigravity 后重试")
             }
+            let rawDetail = (reason?.isEmpty == false) ? "[\(reason!)] \(desc)" : desc
+            ErrorDiagnostics.recordStructuredContext(
+                StructuredErrorContext(
+                    statusCode: 503,
+                    mgyError: "upstream_not_connected",
+                    upstreamReason: reason,
+                    isNetworkError: false,
+                    rawDetail: rawDetail
+                ),
+                forDescription: desc
+            )
+            return desc
         case .serverError(let code, let msg):
             if Self.isCloudflareTunnelOffline(statusCode: code, message: msg) {
-                return String(localized: "电脑端隧道未连接（Cloudflare 1033），请确认电脑上 mgy 正在运行并已联网，或升级 mgy 至最新版本后重试")
+                let desc = String(localized: "电脑端隧道未连接（Cloudflare 1033），请确认电脑上 mgy 正在运行并已联网，或升级 mgy 至最新版本后重试")
+                ErrorDiagnostics.recordStructuredContext(
+                    StructuredErrorContext(
+                        statusCode: code,
+                        mgyError: "cloudflare_1033",
+                        upstreamReason: nil,
+                        isNetworkError: false,
+                        rawDetail: msg.isEmpty ? "HTTP \(code) (Cloudflare 1033)" : msg
+                    ),
+                    forDescription: desc
+                )
+                return desc
             }
             return ErrorDiagnostics.conciseServerErrorDescription(statusCode: code, rawMessage: msg)
         case .networkError(let msg):
-            return String(localized: "网络连接失败: \(msg)")
+            let desc = String(localized: "网络连接失败: \(msg)")
+            ErrorDiagnostics.recordStructuredContext(
+                StructuredErrorContext(
+                    statusCode: nil,
+                    mgyError: nil,
+                    upstreamReason: nil,
+                    isNetworkError: true,
+                    rawDetail: msg
+                ),
+                forDescription: desc
+            )
+            return desc
         case .decodingError(let msg):
             return String(localized: "数据解析失败: \(msg)")
         }

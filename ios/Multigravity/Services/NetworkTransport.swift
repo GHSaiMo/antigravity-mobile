@@ -932,12 +932,14 @@ public final class NetworkTransport: Sendable {
            let host = reqURL.host,
            !Self.isLocalOrPrivateHost(host) {
             if let lanRes = await tryLanFastFallback(for: req, reqEpoch: reqEpoch) {
+                DiagnosticLogStore.shared.record(tag: "Transport", message: "HTTP \(http.statusCode) on \(host) -> fast fallback to LAN")
                 return lanRes
             }
             if E2EECrypto.shared.isReady,
                let migratedBase = await RelayPoolResolver.shared.migrateRelayHostIfNeeded(failedURL: reqURL, expectedEpoch: reqEpoch),
                GatewayRuntimeState.shared.epoch == reqEpoch,
                let migratedReq = Self.rewrittenRequest(req, toBaseURL: migratedBase) {
+                DiagnosticLogStore.shared.record(tag: "Transport", message: "HTTP \(http.statusCode) on \(host) -> migrated to \(migratedBase.host ?? "?")")
                 if E2EECrypto.shared.shouldEncrypt(url: migratedReq.url) {
                     return try await sendOverE2EE(migratedReq, preferCellular: preferCellular, reqEpoch: reqEpoch)
                 }

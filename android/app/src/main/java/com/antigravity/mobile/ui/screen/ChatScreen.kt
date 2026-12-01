@@ -1164,9 +1164,11 @@ fun ChatScreen(
         }
         val detailText = if (pendingVideos.size == 1) {
             val sizeStr = String.format(java.util.Locale.US, "%.1f MB", first.sizeBytes / (1024.0 * 1024.0))
-            "$channelHint\n\n「${first.name}」($sizeStr) 超出上限，是否自动压缩为 MP4 后上传？"
+            val promptBody = "「%1\$s」(%2\$s) 超出上限，是否自动压缩为 MP4 后上传？".loc(first.name, sizeStr)
+            "$channelHint\n\n$promptBody"
         } else {
-            "$channelHint\n\n已选的 ${pendingVideos.size} 个视频超出上限，是否自动压缩为 MP4 后上传？"
+            val promptBody = "已选的 %d 个视频超出上限，是否自动压缩为 MP4 后上传？".loc(pendingVideos.size)
+            "$channelHint\n\n$promptBody"
         }
         AlertDialog(
             onDismissRequest = { viewModel.dismissOversizedVideos() },
@@ -2937,7 +2939,9 @@ fun ChatScreen(
             // 底部只放仍在运行的子代理（方便随时关停）；已结束的留在消息流里的内联卡片中，不占底部位置
             val runningSubagents = uiState.subagents.filter { it.isRunning }
             val isActivelyRunningForCards = uiState.isRunning || uiState.isAwaitingResponse || uiState.runningTasks.hasBlockingTasks
-            val hasFloatingCards = uiState.runningTasks.isNotEmpty() ||
+            val hasInlineError = uiState.errorMessage != null && (uiState.messages.isNotEmpty() || uiState.isNewConversation)
+            val hasFloatingCards = hasInlineError ||
+                    uiState.runningTasks.isNotEmpty() ||
                     runningSubagents.isNotEmpty() ||
                     uiState.queuedMessages.isNotEmpty() ||
                     uiState.pendingInteraction != null ||

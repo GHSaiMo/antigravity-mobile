@@ -39,9 +39,11 @@ extension APIClient {
             if http.statusCode == 401 {
                 postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data)
             }
-            let msg = (try? Self.sharedDecoder.decode(P3GatewayErrorBody.self, from: data))?.error
-                ?? String(data: data, encoding: .utf8)
-                ?? "HTTP \(http.statusCode)"
+            if let upstreamErr = APIError.upstreamUnavailableIfMatched(statusCode: http.statusCode, headers: http.allHeaderFields, data: data) {
+                throw upstreamErr
+            }
+            let msg = Self.formattedServerErrorMessage(data: data, headers: http.allHeaderFields, statusCode: http.statusCode)
+            DiagnosticLogStore.shared.record(tag: "API", message: "GET \(pathAndQuery) HTTP \(http.statusCode): \(msg)", level: "ERROR")
             throw APIError.serverError(statusCode: http.statusCode, message: msg)
         }
         return try Self.sharedDecoder.decode(Resp.self, from: data)
@@ -83,9 +85,11 @@ extension APIClient {
             if http.statusCode == 401 {
                 postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data)
             }
-            let msg = (try? Self.sharedDecoder.decode(P3GatewayErrorBody.self, from: data))?.error
-                ?? String(data: data, encoding: .utf8)
-                ?? "HTTP \(http.statusCode)"
+            if let upstreamErr = APIError.upstreamUnavailableIfMatched(statusCode: http.statusCode, headers: http.allHeaderFields, data: data) {
+                throw upstreamErr
+            }
+            let msg = Self.formattedServerErrorMessage(data: data, headers: http.allHeaderFields, statusCode: http.statusCode)
+            DiagnosticLogStore.shared.record(tag: "API", message: "POST \(path) HTTP \(http.statusCode): \(msg)", level: "ERROR")
             throw APIError.serverError(statusCode: http.statusCode, message: msg)
         }
         return try Self.sharedDecoder.decode(Resp.self, from: data)

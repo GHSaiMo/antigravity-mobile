@@ -415,6 +415,11 @@ async function ensureSlashCommands(force = false) {
     }
     return;
   }
+  if (slashState.scopeKey !== scope.key) {
+    slashState.commands = [];
+    slashState.scopeKey = scope.key;
+    slashState.loaded = false;
+  }
   if (slashState.loading && slashState.inFlightScope === scope.key) return;
   slashState.loading = true;
   slashState.inFlightScope = scope.key;
