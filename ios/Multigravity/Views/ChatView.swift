@@ -65,11 +65,17 @@ public struct ChatView: View {
     let initialConversation: ConversationItem?
     let initialIsUnread: Bool
     let initialStatus: ConversationItem.ConversationStatus?
+    /// 进入会话瞬间捕获的本机历史访问状态（在 onAppear 标为已读前读取，用于严格区分规则 1 与规则 3）。
+    let hasVisitedLocallyOnEntry: Bool
+    let localViewDateOnEntry: Date?
+    /// 进入会话瞬间捕获的内存级阅读位置书签（规则 4，本次 App 运行期间有效）。
+    let initialBookmark: ChatScrollBookmark?
     let sessionStore: ChatSessionStore
     let sessionKey: String
     let restoredFromSessionStore: Bool
     let initialLaunchAction: HomeScreenQuickAction.ChatLaunchAction?
     let onConsumeLaunchAction: (() -> Void)?
+    @State var initialLoadCompletedTick: Int = 0
     @State var hasAutoFocused = false
     @State var initialKeyboardLatch: Bool
     @State var hasConsumedLaunchAction = false
@@ -98,6 +104,14 @@ public struct ChatView: View {
         self.initialConversation = conversation
         self.initialIsUnread = conversation.isUnread
         self.initialStatus = conversation.status
+        let localViewed = (!conversation.isDraft && !conversation.id.isEmpty)
+            ? CacheManager.shared.getLastViewDate(for: conversation.id)
+            : nil
+        self.localViewDateOnEntry = localViewed
+        self.hasVisitedLocallyOnEntry = (localViewed != nil)
+        self.initialBookmark = (!conversation.isDraft && !conversation.id.isEmpty)
+            ? ChatScrollBookmarkStore.shared.bookmark(for: conversation.id)
+            : nil
         self.sessionStore = resolvedStore
         self.sessionKey = conversation.id
         self.initialLaunchAction = initialLaunchAction
@@ -107,9 +121,14 @@ public struct ChatView: View {
             self.restoredFromSessionStore = true
             self.shouldAutoFocus = false
             _initialKeyboardLatch = State(initialValue: false)
+            retained.scrollHUD.resetForFreshMount()
+            if !conversation.isDraft && !isNewConversation && (!retained.viewModel.messages.isEmpty || conversation.stepCount > 0) {
+                retained.scrollHUD.isSettlingInitialEntry = true
+            }
             _viewModel = State(initialValue: retained.viewModel)
             _scrollHUD = State(initialValue: retained.scrollHUD)
-            _hasInitiallyAligned = State(initialValue: !retained.viewModel.messages.isEmpty || retained.scrollHUD.lastKnownVisibleMessageId != nil)
+            // 新挂载的 UIScrollView 初始偏移恒为 0（最顶部），必须走统一入口对齐（按书签或规则 1~4 精准落位）
+            _hasInitiallyAligned = State(initialValue: false)
             _useLazyMessagesStack = State(initialValue: Self.shouldUseLazyStack(for: retained.viewModel.messages))
             return
         }
@@ -198,6 +217,9 @@ public struct ChatView: View {
         self.initialConversation = nil
         self.initialIsUnread = false
         self.initialStatus = nil
+        self.hasVisitedLocallyOnEntry = false
+        self.localViewDateOnEntry = nil
+        self.initialBookmark = nil
         self.sessionStore = resolvedStore
         self.sessionKey = draftSession.id
         self.initialLaunchAction = nil
@@ -206,9 +228,10 @@ public struct ChatView: View {
             self.restoredFromSessionStore = true
             self.shouldAutoFocus = false
             _initialKeyboardLatch = State(initialValue: false)
+            retained.scrollHUD.resetForFreshMount()
             _viewModel = State(initialValue: retained.viewModel)
             _scrollHUD = State(initialValue: retained.scrollHUD)
-            _hasInitiallyAligned = State(initialValue: !retained.viewModel.messages.isEmpty || retained.scrollHUD.lastKnownVisibleMessageId != nil)
+            _hasInitiallyAligned = State(initialValue: false)
         } else {
             self.restoredFromSessionStore = false
             self.shouldAutoFocus = true
@@ -225,6 +248,9 @@ public struct ChatView: View {
         self.initialConversation = nil
         self.initialIsUnread = false
         self.initialStatus = nil
+        self.hasVisitedLocallyOnEntry = false
+        self.localViewDateOnEntry = nil
+        self.initialBookmark = nil
         self.sessionStore = resolvedStore
         self.sessionKey = ""
         self.restoredFromSessionStore = false
@@ -603,15 +629,21 @@ public struct ChatView: View {
         hasStartedInitialTask = true
         ChatViewModel.activeCascadeId = viewModel.cascadeId
         if restoredFromSessionStore && (!viewModel.messages.isEmpty || viewModel.isDraftConversation) {
-            // Re-attached after a live container resize (e.g. folding/unfolding iPhone Duo):
-            // keep the live message stream and draft state intact, and refresh Desktop permission truth.
-            scrollHUD.cancelInitialEntrySettle()
+            // Re-attached after a live container resize or quick re-entry:
+            // keep live stream intact, trigger unified entry alignment for the freshly mounted ScrollView.
+            if !viewModel.isDraftConversation && !viewModel.messages.isEmpty {
+                scrollHUD.beginInitialEntrySettle(maxDuration: 0.45)
+                initialLoadCompletedTick &+= 1
+            } else {
+                scrollHUD.cancelInitialEntrySettle()
+            }
             viewModel.connectStream()
             Task { await viewModel.refreshPermissionSettings() }
             return
         }
         if !viewModel.isDraftConversation && !viewModel.isNewConversation {
-            scrollHUD.beginInitialEntrySettle(maxDuration: 1.4)
+            // 挂起入口稳定期直至 loadMessages() 返回后再收口，避免慢网超 1.4s 导致首帧贴底失效
+            scrollHUD.holdInitialEntrySettle()
         }
         // 新建本地草稿页：让路给 350ms 导航横向推入动画，落定后再并发拉取模型/模板/权限/信任状态，避免推入中途主线程布局抖动。
         if viewModel.isDraftConversation {
@@ -639,7 +671,14 @@ public struct ChatView: View {
             await viewModel.refreshProjectTrust()
         }
         await viewModel.loadMessages()
-        scrollHUD.finishInitialEntrySettle(after: 0.25)
+        if !viewModel.isDraftConversation && !viewModel.messages.isEmpty {
+            if !scrollHUD.hasUserManuallyScrolledThisVisit {
+                scrollHUD.beginInitialEntrySettle(maxDuration: 0.45)
+            }
+            initialLoadCompletedTick &+= 1
+        } else {
+            scrollHUD.cancelInitialEntrySettle()
+        }
         viewModel.connectStream()
     }
 
@@ -1353,6 +1392,8 @@ public struct ChatView: View {
     }
 
     private func handleViewDisappear() {
+        // 规则 4：在销毁/重置状态前先捕获当前阅读锚点与已读时间戳（仅在已完成初位对齐后保存，防止未加载完滑回把 0 写入书签）。
+        saveCurrentScrollBookmarkAndReadState()
         isViewAppeared = false
         let keepScrollOnSubpage = hasInitiallyAligned && !isSplitDetail
         if keepScrollOnSubpage {

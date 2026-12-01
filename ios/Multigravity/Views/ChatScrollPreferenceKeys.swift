@@ -6,11 +6,21 @@ import UIKit
 enum ChatScrollMode: Equatable {
     /// 自动跟底态：流式增长、新消息到达、键盘或浮卡改变视口高度时保持贴底。
     case followingBottom
-    /// 入口定位到本轮开头（未读/报错/待处理）：维持阅读起点，不自动拉回底部。
+    /// 入口定位到本轮开头（后台产生未读新回复）：维持阅读起点，不自动拉回底部。
     case pinnedToTurnStart
-    /// 用户主动接管滚动（上滑翻阅历史、加载更早历史、目录跳轮）：绝不自动拉回底部，
-    /// 直到用户主动滑回最底端、点回底钮或发新消息。
+    /// 用户主动接管滚动（上滑翻阅历史、加载更早历史、目录跳轮、或恢复上次离开时的阅读高度）：
+    /// 绝不自动拉回底部，直到用户主动滑回最底端、点回底钮或发新消息。
     case userBrowsing
+}
+
+/// 进场目标位置（统一收口规则 1~4）：
+enum ChatEntryScrollTarget: Equatable {
+    /// 规则 1（从未点开）、规则 2（运行中/流式）、默认兜底：落最底部。
+    case bottom
+    /// 规则 3（已访问会话在后台产生未读新回复）：对齐本轮最后一条用户消息（或截断时的最后一条 Agent 结论）顶部。
+    case turnStart(messageId: String)
+    /// 规则 4（已访问会话无新回复且离开时手动停在非底部位置）：恢复至离开时的锚点与偏移。
+    case bookmark(messageId: String, offsetFromTop: CGFloat, fallbackContentOffsetY: CGFloat?)
 }
 
 @Observable
@@ -22,9 +32,13 @@ final class ChatScrollHUDState {
     @ObservationIgnored var messagesContentHeight: CGFloat = 0
     /// 单一权威滚动模式（替代分散的多布尔锁）。
     @ObservationIgnored var mode: ChatScrollMode = .followingBottom
-    /// 首次进入会话后的短暂稳定期：在此期间若处于自动跟底态且未处于逐字播放，
+    /// 首次进入会话后的稳定期：在此期间若处于自动跟底态且未处于逐字播放，
     /// 缓存→网络快照更新或首帧布局收敛直接同帧原子贴底，杜绝先上跳再慢爬回底。
     @ObservationIgnored var isSettlingInitialEntry: Bool = false
+    /// 本次进入会话后，用户是否**亲手**触摸/拖动/跳轮干预过滚动（区分于程序化规则 3/4 对齐）。
+    @ObservationIgnored var hasUserManuallyScrolledThisVisit: Bool = false
+    /// 本次进场已应用的目标（用于网络同步返回新未读消息时判断是否需要从旧缓存目标升级）。
+    @ObservationIgnored var activeEntryTarget: ChatEntryScrollTarget? = nil
     @ObservationIgnored var isUserDragging: Bool = false
     @ObservationIgnored var isScrollMoving: Bool = false
     @ObservationIgnored var lastRowMaterialized: Bool = false
@@ -55,15 +69,33 @@ final class ChatScrollHUDState {
         bottomPinner?.stopAllAnimations()
     }
 
-    func enterUserBrowsing() {
+    func enterUserBrowsing(userInitiated: Bool = true) {
         mode = .userBrowsing
         wasScrollingDownward = false
         cancelInitialEntrySettle()
         bottomPinner?.stopAllAnimations()
-        cancelScrollHealAndJumpTasks()
+        if userInitiated {
+            hasUserManuallyScrolledThisVisit = true
+            cancelScrollHealAndJumpTasks()
+        } else {
+            entryHealTask?.cancel()
+            entryHealTask = nil
+            blankHealTask?.cancel()
+            blankHealTask = nil
+            midScrollBlankHealTask?.cancel()
+            midScrollBlankHealTask = nil
+            cancelKeyboardBottomPin()
+        }
     }
 
-    func beginInitialEntrySettle(maxDuration: TimeInterval = 1.4) {
+    /// 挂起入口稳定期（不设过短超时），直到 `loadMessages()` 完成且调用 `finishInitialEntrySettle` 或用户手动触摸。
+    func holdInitialEntrySettle() {
+        entrySettleTask?.cancel()
+        entrySettleTask = nil
+        isSettlingInitialEntry = true
+    }
+
+    func beginInitialEntrySettle(maxDuration: TimeInterval = 4.0) {
         entrySettleTask?.cancel()
         isSettlingInitialEntry = true
         let delayNs = UInt64(max(0.2, maxDuration) * 1_000_000_000)
@@ -75,7 +107,7 @@ final class ChatScrollHUDState {
         }
     }
 
-    func finishInitialEntrySettle(after delay: TimeInterval = 0.22) {
+    func finishInitialEntrySettle(after delay: TimeInterval = 0.45) {
         guard isSettlingInitialEntry else { return }
         entrySettleTask?.cancel()
         let delayNs = UInt64(max(0.05, delay) * 1_000_000_000)
@@ -103,6 +135,7 @@ final class ChatScrollHUDState {
     @ObservationIgnored var lastFollowScrollAt: Date = .distantPast
     @ObservationIgnored var programmaticScrollGuardUntil: Date = .distantPast
     @ObservationIgnored var lastKnownVisibleMessageId: String? = nil
+    @ObservationIgnored var lastGeometrySnapshotOffsetY: CGFloat? = nil
     @ObservationIgnored var lastMidBlankHealAt: Date = .distantPast
     @ObservationIgnored var lastAnchorMaxY: CGFloat = 0
     @ObservationIgnored var lastQuantizedOffsetY: CGFloat = -1
@@ -118,6 +151,7 @@ final class ChatScrollHUDState {
     @ObservationIgnored var stepperDimTask: Task<Void, Never>? = nil
     @ObservationIgnored var stepperHideTask: Task<Void, Never>? = nil
     @ObservationIgnored var entrySettleTask: Task<Void, Never>? = nil
+    @ObservationIgnored var entryAlignTask: Task<Void, Never>? = nil
     @ObservationIgnored var entryHealTask: Task<Void, Never>? = nil
     @ObservationIgnored var blankHealTask: Task<Void, Never>? = nil
     @ObservationIgnored var midScrollBlankHealTask: Task<Void, Never>? = nil
@@ -147,6 +181,8 @@ final class ChatScrollHUDState {
     }
 
     func cancelScrollHealAndJumpTasks() {
+        entryAlignTask?.cancel()
+        entryAlignTask = nil
         entryHealTask?.cancel()
         entryHealTask = nil
         blankHealTask?.cancel()
@@ -158,12 +194,33 @@ final class ChatScrollHUDState {
         cancelKeyboardBottomPin()
     }
 
+    func resetForFreshMount() {
+        hasUserManuallyScrolledThisVisit = false
+        activeEntryTarget = nil
+        isUserDragging = false
+        isScrollMoving = false
+        lastRowMaterialized = false
+        isBottomAnchorMaterialized = false
+        materializedMessageIds.removeAll()
+        lastGeometrySnapshotOffsetY = nil
+        lastVisibleMessageGeometries = []
+        lastQuantizedOffsetY = -1
+        lastQuantizedDistanceFromBottom = 0
+        wasScrollingDownward = false
+        cancelScrollHealAndJumpTasks()
+    }
+
     func resetForUnmount() {
         mode = .followingBottom
         isNearBottom = true
+        hasUserManuallyScrolledThisVisit = false
+        activeEntryTarget = nil
         isBottomAnchorMaterialized = false
+        materializedMessageIds.removeAll()
         messagesContentHeight = 0
         lastKnownVisibleMessageId = nil
+        lastGeometrySnapshotOffsetY = nil
+        lastVisibleMessageGeometries = []
         cancelInitialEntrySettle()
         cancelScrollHealAndJumpTasks()
     }
@@ -181,7 +238,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
     let scrollHUD: ChatScrollHUDState
     let canPin: Bool
     let preserveScrollOnReturn: Bool
-    let wantsTurnStartOnEntry: Bool
+    let allowsEntryBottomPin: Bool
     let isKeyboardActive: Bool
     let hasScrollableContent: Bool
     let useLazyStack: Bool
@@ -194,7 +251,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             scrollHUD: scrollHUD,
             canPin: canPin,
             preserveScrollOnReturn: preserveScrollOnReturn,
-            wantsTurnStartOnEntry: wantsTurnStartOnEntry,
+            allowsEntryBottomPin: allowsEntryBottomPin,
             isKeyboardActive: isKeyboardActive,
             hasScrollableContent: hasScrollableContent,
             useLazyStack: useLazyStack,
@@ -217,7 +274,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         coord.scrollHUD = scrollHUD
         coord.canPin = canPin
         coord.preserveScrollOnReturn = preserveScrollOnReturn
-        coord.wantsTurnStartOnEntry = wantsTurnStartOnEntry
+        coord.allowsEntryBottomPin = allowsEntryBottomPin
         coord.isKeyboardActive = isKeyboardActive
         coord.hasScrollableContent = hasScrollableContent
         coord.useLazyStack = useLazyStack
@@ -229,6 +286,10 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         }
         if preserveScrollOnReturn || !scrollHUD.isAutoFollowing {
             coord.stopAllAnimations()
+        } else {
+            // 消除 contentSize KVO 早于 updateUIView 更新 hasScrollableContent 的时序竞态：
+            // 在入口稳定期且允许贴底时，若底层 UIScrollView 已有有效尺寸但尚未贴底，立即同帧原子锁底。
+            coord.snapBottomDuringInitialSettleIfNeeded()
         }
     }
 
@@ -267,7 +328,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         var scrollHUD: ChatScrollHUDState
         var canPin: Bool
         var preserveScrollOnReturn: Bool
-        var wantsTurnStartOnEntry: Bool
+        var allowsEntryBottomPin: Bool
         var isKeyboardActive: Bool
         var hasScrollableContent: Bool
         var useLazyStack: Bool
@@ -296,7 +357,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             scrollHUD: ChatScrollHUDState,
             canPin: Bool,
             preserveScrollOnReturn: Bool,
-            wantsTurnStartOnEntry: Bool,
+            allowsEntryBottomPin: Bool,
             isKeyboardActive: Bool,
             hasScrollableContent: Bool,
             useLazyStack: Bool,
@@ -307,7 +368,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             self.scrollHUD = scrollHUD
             self.canPin = canPin
             self.preserveScrollOnReturn = preserveScrollOnReturn
-            self.wantsTurnStartOnEntry = wantsTurnStartOnEntry
+            self.allowsEntryBottomPin = allowsEntryBottomPin
             self.isKeyboardActive = isKeyboardActive
             self.hasScrollableContent = hasScrollableContent
             self.useLazyStack = useLazyStack
@@ -342,19 +403,32 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             }
 
             // 首帧挂接：若已有内容且处于入口自动贴底态，立即同帧原子定位到底部，避免看到历史顶部闪动。
-            if hasScrollableContent,
-               !preserveScrollOnReturn,
-               !wantsTurnStartOnEntry,
-               !useLazyStack,
-               scrollHUD.isAutoFollowing,
-               scrollHUD.isSettlingInitialEntry,
-               sv.bounds.height > 1,
-               sv.contentSize.height > 0 {
-                let minY = -sv.adjustedContentInset.top
-                let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
-                if maxY > minY + 1 && abs(sv.contentOffset.y - maxY) >= 0.5 {
-                    applyOffsetY(maxY, on: sv)
-                }
+            snapBottomDuringInitialSettleIfNeeded()
+        }
+
+        func snapBottomDuringInitialSettleIfNeeded() {
+            guard let sv = scrollView,
+                  !isApplyingOffset,
+                  hasScrollableContent,
+                  !preserveScrollOnReturn,
+                  allowsEntryBottomPin,
+                  !useLazyStack,
+                  scrollHUD.isAutoFollowing,
+                  scrollHUD.isSettlingInitialEntry,
+                  !scrollHUD.isPacingActive,
+                  !scrollHUD.hasUserManuallyScrolledThisVisit,
+                  !scrollHUD.isUserDragging,
+                  !sv.isTracking,
+                  !sv.isDragging,
+                  sv.bounds.height > 1,
+                  sv.contentSize.height > 0 else {
+                return
+            }
+            let minY = -sv.adjustedContentInset.top
+            let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+            if maxY > minY + 1 && abs(sv.contentOffset.y - maxY) >= 0.5 {
+                stopAllAnimations()
+                applyOffsetY(maxY, on: sv)
             }
         }
 
@@ -474,8 +548,9 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             // 首次布局完成（oldHeight <= 1）或入口稳定期内：同帧原子贴底，不产生任何可见漂移。
             if scrollHUD.isAutoFollowing
                 && scrollHUD.isSettlingInitialEntry
-                && !wantsTurnStartOnEntry
+                && allowsEntryBottomPin
                 && !scrollHUD.isPacingActive
+                && !scrollHUD.hasUserManuallyScrolledThisVisit
                 && newHeight > 1 {
                 if !useLazyStack || isBottomReady(for: scrollView) {
                     stopAllAnimations()
@@ -483,7 +558,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                         if abs(currentY - newMaxY) >= 0.5 {
                             applyOffsetY(newMaxY, on: scrollView)
                         }
-                    } else if currentY > minY + 0.5 {
+                    } else if contentH > 1 && currentY > minY + 0.5 {
                         applyOffsetY(minY, on: scrollView)
                     }
                     return
@@ -596,8 +671,9 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             let canScrollVertically = maxY > minY + 1
             switch gesture.state {
             case .began:
-                // 手指刚触屏：立即中止一切程序化追底与入口稳定期，绝对不和手指抢方向盘
+                // 手指刚触屏拖动：立即中止一切程序化追底、入口校准与稳定期，绝对不和手指抢方向盘
                 stopAllAnimations()
+                scrollHUD.hasUserManuallyScrolledThisVisit = true
                 scrollHUD.cancelInitialEntrySettle()
                 scrollHUD.isUserDragging = true
                 scrollHUD.cancelScrollHealAndJumpTasks()
@@ -606,6 +682,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 if translationY > 6 {
                     // 手指向下拖动内容 = 向上翻阅历史：仅在存在可滚动溢出内容时中断自动跟底
                     stopAllAnimations()
+                    scrollHUD.hasUserManuallyScrolledThisVisit = true
                     scrollHUD.cancelInitialEntrySettle()
                     scrollHUD.isUserDragging = true
                     scrollHUD.isScrollMoving = true
@@ -614,6 +691,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                     interruptFollowFromUserGesture()
                 } else if translationY < -6 {
                     // 手指主动向上拖动内容 = 滑向底部
+                    scrollHUD.hasUserManuallyScrolledThisVisit = true
                     scrollHUD.wasScrollingDownward = true
                 }
             case .ended, .cancelled, .failed:
@@ -668,16 +746,19 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             let newMaxY = max(minY, newH - boundsH + bottomInset)
             let currentY = scrollView.contentOffset.y
 
-            // 1. 入口稳定期（且非逐字流式播放、非定位到本轮开头）：
+            // 1. 入口稳定期（且非逐字流式播放、目标为底部）：
             //    缓存→服务端快照合并、图片/Markdown 首次测高统一同帧原子贴底，彻底杜绝进场后先上跳再慢爬。
-            if scrollHUD.isSettlingInitialEntry && !scrollHUD.isPacingActive && !wantsTurnStartOnEntry {
+            if scrollHUD.isSettlingInitialEntry
+                && !scrollHUD.isPacingActive
+                && allowsEntryBottomPin
+                && !scrollHUD.hasUserManuallyScrolledThisVisit {
                 if !useLazyStack || (canPin && isBottomReady(for: scrollView)) {
                     stopAllAnimations()
                     if newMaxY > minY + 1 {
                         if abs(currentY - newMaxY) >= 0.5 {
                             applyOffsetY(newMaxY, on: scrollView)
                         }
-                    } else if currentY > minY + 0.5 {
+                    } else if newH > 1 && currentY > minY + 0.5 {
                         applyOffsetY(minY, on: scrollView)
                     }
                     return
@@ -691,7 +772,9 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 return
             }
 
-            let oldMaxY = oldH > 0 ? max(minY, oldH - boundsH + bottomInset) : newMaxY
+            // 修正首帧 oldH <= 1 的边界：之前误把 oldMaxY 算成 newMaxY，导致慢网加载超稳定期后
+            // distFromOldBottom > 180 直接丢弃、页面永远停在最顶部。
+            let oldMaxY = oldH > 1 ? max(minY, oldH - boundsH + bottomInset) : minY
             let distFromOldBottom = oldMaxY - currentY
 
             // 2. 内容净增长（流式吐字、新消息气泡、步骤计划/思考行增高）：
@@ -808,6 +891,28 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             }
         }
 
+        /// 无动画精准定位到指定内容偏移（自动钳制在合法 `[minY, maxY]` 内），用于规则 4 恢复离开时的阅读高度。
+        @discardableResult
+        func applyClampedOffsetY(_ rawY: CGFloat) -> Bool {
+            guard let sv = scrollView,
+                  !preserveScrollOnReturn,
+                  !scrollHUD.isUserDragging,
+                  !sv.isTracking,
+                  !sv.isDragging,
+                  sv.bounds.height > 1,
+                  sv.contentSize.height > 0 else {
+                return false
+            }
+            let minY = -sv.adjustedContentInset.top
+            let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+            let clamped = min(max(rawY, minY), maxY)
+            stopAllAnimations()
+            if abs(sv.contentOffset.y - clamped) >= 0.5 {
+                applyOffsetY(clamped, on: sv)
+            }
+            return true
+        }
+
         private func applyOffsetY(_ y: CGFloat, on sv: UIScrollView) {
             isApplyingOffset = true
             scrollHUD.markProgrammaticScroll()
@@ -832,6 +937,21 @@ struct VisibleMessageGeometry: Equatable {
     let id: String
     let minY: CGFloat
     let maxY: CGFloat
+    /// 未量化的原始视口坐标（不参与 Equatable 比较，避免高频触发 PreferenceKey 重算，但供离开时精确捕获锚点偏移）。
+    let rawMinY: CGFloat
+    let rawMaxY: CGFloat
+
+    init(id: String, minY: CGFloat, maxY: CGFloat, rawMinY: CGFloat? = nil, rawMaxY: CGFloat? = nil) {
+        self.id = id
+        self.minY = minY
+        self.maxY = maxY
+        self.rawMinY = rawMinY ?? minY
+        self.rawMaxY = rawMaxY ?? maxY
+    }
+
+    static func == (lhs: VisibleMessageGeometry, rhs: VisibleMessageGeometry) -> Bool {
+        lhs.id == rhs.id && lhs.minY == rhs.minY && lhs.maxY == rhs.maxY
+    }
 }
 
 struct ChatVisibleMessagesPreferenceKey: PreferenceKey {

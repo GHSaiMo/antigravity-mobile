@@ -194,6 +194,12 @@ import com.antigravity.mobile.ui.components.SideQuestionInlineCardsSection
 
 private val BracketPlaceholderRegex = Regex("\\[[^\\[\\]\\n]+\\]")
 
+private sealed interface EntryScrollTarget {
+    data object Bottom : EntryScrollTarget
+    data class TurnStart(val messageId: String) : EntryScrollTarget
+    data class Bookmark(val messageId: String, val scrollOffsetPx: Int) : EntryScrollTarget
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun ChatScreen(
@@ -228,7 +234,9 @@ fun ChatScreen(
     val inputText by viewModel.inputText.collectAsStateWithLifecycle()
     // 升级自检：当前 Antigravity 缺少某接口时，对应功能的入口直接不显示
     val compat by com.antigravity.mobile.data.model.GatewayCompatStore.state.collectAsStateWithLifecycle()
+    val saveScrollBookmarkRef = remember(cascadeId) { arrayOf<(() -> Unit)?>(null) }
     val handleBackNavigation: () -> Unit = {
+        saveScrollBookmarkRef[0]?.invoke()
         textToolbar.hide()
         focusManager.clearFocus()
         keyboardController?.hide()
@@ -236,6 +244,7 @@ fun ChatScreen(
         onNavigateBack()
     }
     val scrollToBottomTrigger by viewModel.scrollToBottomTrigger.collectAsStateWithLifecycle()
+    val entryLoadCompletedTick by viewModel.entryLoadCompletedTick.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val colors = AntigravityTheme.colors
     val isStreamingOrRunning = uiState.isAwaitingResponse || uiState.isRunning
@@ -478,6 +487,8 @@ fun ChatScreen(
     // 这些状态用 rememberSaveable，才能在页面离开组合后随回退栈条目恢复。
     var hasInitiallyAligned by rememberSaveable(cascadeId) { mutableStateOf(false) }
     var hasUserInteracted by rememberSaveable(cascadeId) { mutableStateOf(false) }
+    var hasUserManuallyScrolledThisVisit by remember(cascadeId) { mutableStateOf(false) }
+    var activeEntryTarget by remember(cascadeId) { mutableStateOf<EntryScrollTarget?>(null) }
     var wasUserScrollingDown by remember(cascadeId) { mutableStateOf(false) }
     var preserveScrollOnReturn by rememberSaveable(cascadeId) { mutableStateOf(false) }
     var savedScrollIndex by rememberSaveable(cascadeId) { mutableIntStateOf(0) }
@@ -487,6 +498,7 @@ fun ChatScreen(
 
     // 基于真实像素距底判定是否处于最底端，避免单条几千字超长回复时仅靠 item index 误判为“贴底”
     val bottomTolerancePx = with(LocalDensity.current) { 24.dp.toPx() }
+    val bookmarkBottomTolerancePx = with(LocalDensity.current) { 48.dp.toPx() }
     val isNearBottom by remember(bottomTolerancePx) {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
@@ -528,6 +540,9 @@ fun ChatScreen(
                 source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
             ): androidx.compose.ui.geometry.Offset {
                 if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) {
+                    if (kotlin.math.abs(available.y) > 4f) {
+                        hasUserManuallyScrolledThisVisit = true
+                    }
                     if (available.y > 4f) {
                         hasUserInteracted = true
                         wasUserScrollingDown = false
@@ -637,8 +652,11 @@ fun ChatScreen(
 
     val latestOnOpenSubagent by rememberUpdatedState(onOpenSubagent)
     val latestHasInitiallyAligned by rememberUpdatedState(hasInitiallyAligned)
+    val latestHasUserInteracted by rememberUpdatedState(hasUserInteracted)
+    val latestIsNearBottom by rememberUpdatedState(isNearBottom)
     val openSubagent: (com.antigravity.mobile.data.model.SubagentItem) -> Unit = remember(listState) {
         { sub ->
+            saveScrollBookmarkRef[0]?.invoke()
             savedScrollIndex = listState.firstVisibleItemIndex
             savedScrollOffset = listState.firstVisibleItemScrollOffset
             preserveScrollOnReturn = latestHasInitiallyAligned
@@ -650,6 +668,7 @@ fun ChatScreen(
         activeTurnJumpJob?.cancel()
         lockedTurnIndex = turn.turnIndex
         hasUserInteracted = true
+        hasUserManuallyScrolledThisVisit = true
         activeTurnJumpJob = coroutineScope.launch {
             isProgrammaticScrolling = true
             try {
@@ -1184,11 +1203,84 @@ fun ChatScreen(
         handleBackNavigation()
     }
 
+    fun saveCurrentScrollBookmarkAndReadState() {
+        val state = viewModel.uiState.value
+        val activeId = state.cascadeId
+        if (!latestHasInitiallyAligned || activeId.isBlank() || activeId != cascadeId) return
+        if (activeId.startsWith("local_draft_") || activeId.startsWith("draft_") || state.messages.isEmpty()) return
+
+        val maxStep = viewModel.confirmedMaxStepIndex
+        val msgCount = state.messages.size
+        val lastConfirmedId = viewModel.lastConfirmedMessageId ?: state.messages.lastOrNull()?.id
+
+        val layoutInfo = listState.layoutInfo
+        val visibleItems = layoutInfo.visibleItemsInfo
+        val total = layoutInfo.totalItemsCount
+        val distFromBottomPx = if (visibleItems.isEmpty() || total == 0) {
+            0f
+        } else {
+            val lastVisible = visibleItems.last()
+            if (lastVisible.index < total - 1) {
+                Float.MAX_VALUE
+            } else {
+                val lastItemBottom = lastVisible.offset + lastVisible.size
+                val viewportEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+                maxOf(0f, (lastItemBottom - viewportEnd).toFloat())
+            }
+        }
+        val isAtBottomNow = !latestHasUserInteracted || latestIsNearBottom || !listState.canScrollForward || distFromBottomPx <= bookmarkBottomTolerancePx
+
+        if (isAtBottomNow && !state.isRunning && !state.isAwaitingResponse) {
+            viewModel.markLocallyViewedNow(activeId)
+        }
+
+        if (isAtBottomNow) {
+            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.save(
+                activeId,
+                com.antigravity.mobile.ui.viewmodel.ChatScrollBookmark(
+                    wasAtBottom = true,
+                    anchorMessageId = null,
+                    anchorScrollOffsetPx = 0,
+                    lastSeenMaxStep = maxStep,
+                    lastSeenMessageCount = msgCount,
+                    lastSeenLastMessageId = lastConfirmedId
+                )
+            )
+            return
+        }
+
+        val validIds = state.messages.mapTo(HashSet(state.messages.size)) { it.id }
+        val topMessageItem = visibleItems.firstOrNull { item ->
+            val key = item.key as? String
+            key != null && validIds.contains(key) && (item.offset + item.size) > (layoutInfo.viewportStartOffset + 8)
+        } ?: visibleItems.firstOrNull { item ->
+            val key = item.key as? String
+            key != null && validIds.contains(key)
+        }
+        if (topMessageItem != null) {
+            val anchorId = topMessageItem.key as String
+            val scrollOffsetPx = maxOf(0, layoutInfo.viewportStartOffset - topMessageItem.offset)
+            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.save(
+                activeId,
+                com.antigravity.mobile.ui.viewmodel.ChatScrollBookmark(
+                    wasAtBottom = false,
+                    anchorMessageId = anchorId,
+                    anchorScrollOffsetPx = scrollOffsetPx,
+                    lastSeenMaxStep = maxStep,
+                    lastSeenMessageCount = msgCount,
+                    lastSeenLastMessageId = lastConfirmedId
+                )
+            )
+        }
+    }
+    saveScrollBookmarkRef[0] = ::saveCurrentScrollBookmarkAndReadState
+
     DisposableEffect(lifecycleOwner, cascadeId) {
         var hasLeftForeground = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
+                    saveCurrentScrollBookmarkAndReadState()
                     textToolbar.hide()
                     viewModel.saveDraftFor(cascadeId, inputText, uiState.selectedImages.map { it.byteArray })
                 }
@@ -1209,6 +1301,7 @@ fun ChatScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            saveCurrentScrollBookmarkAndReadState()
             textToolbar.hide()
             focusManager.clearFocus()
             lifecycleOwner.lifecycle.removeObserver(observer)
@@ -1223,6 +1316,8 @@ fun ChatScreen(
         if (!returningFromChild) {
             hasInitiallyAligned = false
             hasUserInteracted = false
+            hasUserManuallyScrolledThisVisit = false
+            activeEntryTarget = null
             previousMessageCount = 0
         }
         lastTrigger = scrollToBottomTrigger
@@ -1301,69 +1396,203 @@ fun ChatScreen(
         }
     }
 
-    fun computeTargetPosition(): Int {
-        val totalCount = listState.layoutInfo.totalItemsCount
-        val shouldScrollToTurnStart = viewModel.shouldScrollToTurnStartOnEntry ||
-            isUnreadOnEntry ||
-            (initialStatus?.isError == true) ||
-            (initialStatus?.needsAction == true)
-
-        val hasHeader = if (uiState.hasMore) 1 else 0
-        val fallbackLastIndex = maxOf(0, uiState.messages.size + hasHeader)
-        val defaultBottomIndex = if (totalCount > 0) totalCount - 1 else fallbackLastIndex
-
-        if (shouldScrollToTurnStart) {
-            val targetId = viewModel.latestAgentMessageId ?: viewModel.latestTurnStartMessageId
-            val msgIndex = if (targetId != null) {
-                uiState.messages.indexOfFirst { it.id == targetId }
-            } else -1
-
-            return if (msgIndex >= 0) {
-                msgIndex + hasHeader
-            } else {
-                defaultBottomIndex
-            }
-        }
-        return defaultBottomIndex
-    }
-
-    suspend fun performInitialAlignment() {
-        if (uiState.messages.isNotEmpty()) {
-            val targetIndex = computeTargetPosition()
-            if (targetIndex >= 0) {
-                isProgrammaticScrolling = true
-                try {
-                    listState.scrollToItem(targetIndex, 0)
-                } finally {
-                    delay(50)
-                    isProgrammaticScrolling = false
+    fun resolveRenderedMessagesAndItemIndex(targetMessageId: String?): Pair<List<com.antigravity.mobile.data.model.GatewayMessageItem>, Int> {
+        val state = viewModel.uiState.value
+        val branchOrigin = state.branchOrigin
+        val (sharedPrefixMessages, branchOnlyMessages) = if (branchOrigin == null || branchOrigin.forkStepIndex < 0) {
+            emptyList<com.antigravity.mobile.data.model.GatewayMessageItem>() to state.messages
+        } else {
+            var firstBranchIdx = -1
+            var lastSharedIdx = -1
+            for (idx in state.messages.indices) {
+                val si = state.messages[idx].effectiveStepIndex ?: continue
+                if (si > branchOrigin.forkStepIndex) {
+                    if (firstBranchIdx < 0) firstBranchIdx = idx
+                } else {
+                    lastSharedIdx = idx
                 }
             }
+            val split = when {
+                firstBranchIdx >= 0 -> firstBranchIdx
+                lastSharedIdx >= 0 -> lastSharedIdx + 1
+                else -> 0
+            }
+            state.messages.subList(0, split) to state.messages.subList(split, state.messages.size)
+        }
+
+        // 排除被合并进连续子代理卡片的非头节点，确保与 LazyColumn 实际渲染条目一一对应
+        val absorbedIds = HashSet<String>()
+        run {
+            var idx = 0
+            while (idx < branchOnlyMessages.size) {
+                val m = branchOnlyMessages[idx]
+                if (m.isSubagent && m.subagent != null) {
+                    var j = idx + 1
+                    while (j < branchOnlyMessages.size && branchOnlyMessages[j].isSubagent && branchOnlyMessages[j].subagent != null) {
+                        j++
+                    }
+                    if (j - idx >= 2) {
+                        for (k in (idx + 1) until j) {
+                            absorbedIds.add(branchOnlyMessages[k].id)
+                        }
+                    }
+                    idx = j
+                } else {
+                    idx++
+                }
+            }
+        }
+        val displayBranchMessages = if (absorbedIds.isEmpty()) branchOnlyMessages else branchOnlyMessages.filterNot { absorbedIds.contains(it.id) }
+        val renderedMessages = if (branchOrigin != null && !showSharedBranchContext) displayBranchMessages else {
+            if (branchOrigin != null && showSharedBranchContext) sharedPrefixMessages + displayBranchMessages else displayBranchMessages
+        }
+
+        if (targetMessageId == null) return renderedMessages to -1
+
+        var prefixCount = 0
+        if (branchOrigin != null) prefixCount += 1 // branch_origin_banner
+        val showOlderBtn = state.hasMore && (branchOrigin == null || showSharedBranchContext)
+        if (showOlderBtn) prefixCount += 1 // load_older_messages
+        if (branchOrigin != null && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
+            val sharedIdx = sharedPrefixMessages.indexOfFirst { it.id == targetMessageId }
+            if (sharedIdx >= 0) return renderedMessages to (prefixCount + sharedIdx)
+            prefixCount += sharedPrefixMessages.size + 1 // sharedPrefix + branch_fork_divider
+        }
+        val branchIdx = displayBranchMessages.indexOfFirst { it.id == targetMessageId }
+        val resolvedIdx = if (branchIdx >= 0) prefixCount + branchIdx else -1
+        return renderedMessages to resolvedIdx
+    }
+
+    fun resolveEntryTarget(): EntryScrollTarget {
+        val state = viewModel.uiState.value
+        val (renderedMessages, _) = resolveRenderedMessagesAndItemIndex(null)
+        if (renderedMessages.isEmpty()) return EntryScrollTarget.Bottom
+
+        // 规则 2：后台仍在运行或流式输出时，一律贴底看实时进度
+        val isActivelyRunning = state.isRunning || state.isAwaitingResponse || state.runningTasks.hasBlockingTasks || (initialStatus?.isRunning == true)
+        if (isActivelyRunning) return EntryScrollTarget.Bottom
+
+        // 规则 1：从未在本机点开过的会话，首次进入一律落最底部
+        if (!viewModel.hasVisitedLocallyOnEntry) return EntryScrollTarget.Bottom
+
+        // 规则 3（优先级高于规则 4）：本机访问过 + 离开后后台产生新未读回复/待审批/报错
+        val bookmark = viewModel.initialBookmarkOnEntry
+        val currentMaxStep = viewModel.confirmedMaxStepIndex
+        val currentLastConfirmedId = viewModel.lastConfirmedMessageId ?: renderedMessages.lastOrNull()?.id
+        val hasNewerThanBookmark = bookmark != null && (
+            (bookmark.lastSeenMaxStep >= 0 && currentMaxStep > bookmark.lastSeenMaxStep) ||
+                (currentLastConfirmedId != null && bookmark.lastSeenLastMessageId != null &&
+                    currentLastConfirmedId != bookmark.lastSeenLastMessageId &&
+                    state.messages.size > bookmark.lastSeenMessageCount)
+        )
+        val modTimeMs = viewModel.currentLastModifiedTime?.let { com.antigravity.mobile.data.model.ConversationItem.parseIsoDate(it) } ?: 0L
+        val hasNewerModThanLocalView = modTimeMs > 0L && viewModel.localViewTimeOnEntry > 0L && modTimeMs > viewModel.localViewTimeOnEntry
+        val isActionOrError = (initialStatus?.isError == true) ||
+            (initialStatus?.needsAction == true) ||
+            state.isLatestMessageError ||
+            state.canProceed ||
+            state.pendingInteraction != null
+
+        val hasUnreadBackgroundReply = isUnreadOnEntry ||
+            viewModel.isUnreadOnEntry ||
+            hasNewerThanBookmark ||
+            (isActionOrError && hasNewerModThanLocalView)
+
+        if (hasUnreadBackgroundReply && renderedMessages.lastOrNull()?.isUser != true) {
+            val anchorId = viewModel.turnStartAnchorMessageId(renderedMessages)
+            if (anchorId != null) {
+                return EntryScrollTarget.TurnStart(anchorId)
+            }
+            return EntryScrollTarget.Bottom
+        }
+
+        // 规则 4：无新回复时，若上次离开停在手动调整的非底部位置且锚点仍在当前列表中，精确恢复
+        if (bookmark != null && !bookmark.wasAtBottom && bookmark.anchorMessageId != null) {
+            val (_, idx) = resolveRenderedMessagesAndItemIndex(bookmark.anchorMessageId)
+            if (idx >= 0) {
+                return EntryScrollTarget.Bookmark(bookmark.anchorMessageId, bookmark.anchorScrollOffsetPx.coerceAtLeast(0))
+            }
+        }
+
+        return EntryScrollTarget.Bottom
+    }
+
+    suspend fun performInitialAlignment(allowUpgrade: Boolean = false) {
+        val state = viewModel.uiState.value
+        if (state.messages.isEmpty() || preserveScrollOnReturn || hasUserManuallyScrolledThisVisit) return
+        if (hasInitiallyAligned && !allowUpgrade) return
+
+        val target = resolveEntryTarget()
+        val totalCount = listState.layoutInfo.totalItemsCount
+        val (renderedMessages, _) = resolveRenderedMessagesAndItemIndex(null)
+        val fallbackLastIndex = maxOf(0, renderedMessages.size + (if (state.hasMore) 1 else 0) + (if (state.branchOrigin != null) 1 else 0))
+        val defaultBottomIndex = if (totalCount > 0) totalCount - 1 else fallbackLastIndex
+
+        activeEntryTarget = target
+        isProgrammaticScrolling = true
+        try {
+            when (target) {
+                is EntryScrollTarget.Bottom -> {
+                    hasUserInteracted = false
+                    if (defaultBottomIndex >= 0) {
+                        listState.scrollToItem(defaultBottomIndex, 0)
+                    }
+                }
+                is EntryScrollTarget.TurnStart -> {
+                    val (_, idx) = resolveRenderedMessagesAndItemIndex(target.messageId)
+                    if (idx >= 0) {
+                        hasUserInteracted = true
+                        listState.scrollToItem(idx, 0)
+                    } else if (defaultBottomIndex >= 0) {
+                        hasUserInteracted = false
+                        listState.scrollToItem(defaultBottomIndex, 0)
+                    }
+                }
+                is EntryScrollTarget.Bookmark -> {
+                    val (_, idx) = resolveRenderedMessagesAndItemIndex(target.messageId)
+                    if (idx >= 0) {
+                        hasUserInteracted = true
+                        listState.scrollToItem(idx, target.scrollOffsetPx.coerceAtLeast(0))
+                    } else if (defaultBottomIndex >= 0) {
+                        hasUserInteracted = false
+                        listState.scrollToItem(defaultBottomIndex, 0)
+                    }
+                }
+            }
+        } finally {
+            delay(50)
+            isProgrammaticScrolling = false
+        }
+        // 边界 3：若本轮内容不足一屏，对齐后已自然触底，不弹回底按钮
+        if (target is EntryScrollTarget.TurnStart && (isNearBottom || !listState.canScrollForward)) {
+            stepperAlphaTarget = 0f
         }
     }
 
     // Phase 1: Instant alignment when messages become available (no animation to prevent slider bounce)
     LaunchedEffect(uiState.messages.isNotEmpty(), cascadeId) {
-        if (uiState.messages.isNotEmpty() && !hasInitiallyAligned) {
-            performInitialAlignment()
+        if (uiState.messages.isNotEmpty() && !hasInitiallyAligned && !preserveScrollOnReturn) {
+            performInitialAlignment(allowUpgrade = true)
             delay(50)
-            if (!hasUserInteracted) {
-                performInitialAlignment()
+            if (!hasUserManuallyScrolledThisVisit && !preserveScrollOnReturn) {
+                performInitialAlignment(allowUpgrade = true)
             }
             delay(150)
-            if (!hasUserInteracted) {
-                performInitialAlignment()
+            if (!hasUserManuallyScrolledThisVisit && !preserveScrollOnReturn) {
+                performInitialAlignment(allowUpgrade = true)
+                hasInitiallyAligned = true
+            } else {
                 hasInitiallyAligned = true
             }
         }
     }
 
-    // Phase 2: Calibration after network sync completes (if user hasn't scrolled manually)
-    LaunchedEffect(uiState.isLoading) {
+    // Phase 2: Calibration after network sync completes (allows upgrading stale cache target to Rule 3 if new unread reply arrived)
+    LaunchedEffect(uiState.isLoading, entryLoadCompletedTick) {
         if (!uiState.isLoading && uiState.messages.isNotEmpty() && !preserveScrollOnReturn) {
-            if (!hasUserInteracted) {
+            if (!hasUserManuallyScrolledThisVisit) {
                 delay(30)
-                performInitialAlignment()
+                performInitialAlignment(allowUpgrade = true)
                 hasInitiallyAligned = true
             }
         }
@@ -1383,6 +1612,13 @@ fun ChatScreen(
         }
 
         if (isExplicitTrigger) {
+            hasUserManuallyScrolledThisVisit = true
+            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.markAtBottom(
+                cascadeId = cascadeId,
+                maxStep = viewModel.confirmedMaxStepIndex,
+                messageCount = uiState.messages.size,
+                lastMessageId = viewModel.lastConfirmedMessageId ?: uiState.messages.lastOrNull()?.id
+            )
             performAdaptiveCardScroll(resetUserInteraction = true)
             return@LaunchedEffect
         }
@@ -1457,11 +1693,17 @@ fun ChatScreen(
         }
     }
 
-    // 仅当用户主动向下手动滑回真正最底端（<= 24dp）时，才恢复自动跟底
+    // 仅当用户主动向下手动滑回真正最底端（<= 24dp）时，才恢复自动跟底并清除历史阅读锚点
     LaunchedEffect(isNearBottom, wasUserScrollingDown, listState.isScrollInProgress) {
         if (hasInitiallyAligned && hasUserInteracted && isNearBottom && wasUserScrollingDown && !isProgrammaticScrolling) {
             hasUserInteracted = false
             wasUserScrollingDown = false
+            com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.markAtBottom(
+                cascadeId = cascadeId,
+                maxStep = viewModel.confirmedMaxStepIndex,
+                messageCount = uiState.messages.size,
+                lastMessageId = viewModel.lastConfirmedMessageId ?: uiState.messages.lastOrNull()?.id
+            )
         }
     }
 
@@ -2338,7 +2580,11 @@ fun ChatScreen(
                                                 )
                                             } else {
                                                 Surface(
-                                                    onClick = { viewModel.loadOlderMessages() },
+                                                    onClick = {
+                                                        hasUserInteracted = true
+                                                        hasUserManuallyScrolledThisVisit = true
+                                                        viewModel.loadOlderMessages()
+                                                    },
                                                     shape = RoundedCornerShape(16.dp),
                                                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                                                 ) {

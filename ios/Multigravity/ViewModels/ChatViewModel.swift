@@ -588,13 +588,43 @@ public final class ChatViewModel {
     public var shouldScrollToTurnStartOnEntry: Bool {
         guard !isActivelyRunning else { return false }
         if messages.last?.sender == .user { return false }
-        if latestAgentMessageId == nil { return false }
+        if turnStartAnchorMessageId(in: messages) == nil { return false }
         return isUnreadOnEntry || hasErrorState || hasActionState
     }
-    
+
+    /// 后台新回复进入时的阅读起点锚点（规则 3 + 边界 3）：
+    /// 1. 若最新一轮中存在用户刚刚发送的消息且其后已有新回复/结果，定位到该用户消息顶部；
+    /// 2. 若最新一轮消息超过默认尾窗（15 条）导致用户消息不在当前列表，绝不回退到窗口第一条，
+    ///    改为降级定位到本轮最后一条 Agent 文本结论开头；若仍无则返回 nil（由调用方安全落最底部）。
+    public func turnStartAnchorMessageId(in visibleMessages: [ChatMessage]) -> String? {
+        guard !visibleMessages.isEmpty else { return nil }
+        guard visibleMessages.last?.sender != .user else { return nil }
+        if let lastUserIdx = visibleMessages.lastIndex(where: { $0.sender == .user }) {
+            if lastUserIdx < visibleMessages.count - 1 {
+                return visibleMessages[lastUserIdx].id
+            }
+            return nil
+        }
+        return visibleMessages.last(where: { $0.sender == .agent })?.id
+    }
+
+    /// 当前会话已确认服务端消息中的最大步骤号（排除本地乐观气泡）。
+    public var confirmedMaxStepIndex: Int {
+        messages
+            .filter { $0.id != pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }
+            .compactMap { extractStepIndex(from: $0) }
+            .max() ?? -1
+    }
+
+    /// 当前会话最后一条已确认服务端消息的 ID（排除本地乐观气泡）。
+    public var lastConfirmedMessageId: String? {
+        messages
+            .last(where: { $0.id != pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") })?
+            .id
+    }
+
     /// ID of the latest agent response message (the actual text bubble from the agent, not tool batches).
-    /// If there are user messages in the chat, this strictly checks for an agent message AFTER the latest user message.
-    /// It NEVER falls back to an agent message from an earlier turn before the latest user message.
+    /// Strictly checks AFTER the latest user message, or falls back to the latest agent bubble (never the oldest).
     public var latestAgentMessageId: String? {
         if let lastUserIdx = messages.lastIndex(where: { $0.sender == .user }) {
             let subsequent = messages.suffix(from: lastUserIdx + 1)
@@ -603,7 +633,7 @@ public final class ChatViewModel {
             }
             return nil
         }
-        return messages.first(where: { $0.sender == .agent })?.id
+        return messages.last(where: { $0.sender == .agent })?.id
     }
     
     public var activeModel: String {

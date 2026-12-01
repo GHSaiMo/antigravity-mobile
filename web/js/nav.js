@@ -54,9 +54,13 @@ function renderRoute() {
   }
   stopListEvents();
 
-  // Persist current input text to memory draft & flush deferred steps cache before leaving the session
+  // Persist current input text to memory draft, capture reading bookmark & flush deferred steps cache before leaving the session
   const chatInput = document.getElementById("chat-input");
+  const leavingCascade = activeCascadeId && (!hash.startsWith("#c=") || hash.slice(3) !== activeCascadeId);
   if (activeCascadeId) {
+    if (leavingCascade && typeof saveCurrentChatScrollBookmark === "function") {
+      saveCurrentChatScrollBookmark(activeCascadeId);
+    }
     if (chatInput) DraftManager.set(activeCascadeId, chatInput.value);
     if (typeof PersistentStepsCache !== "undefined") PersistentStepsCache.flush();
   }
@@ -71,6 +75,9 @@ function renderRoute() {
     if (changed) {
       SubagentManager.reset(); // 切换会话时清掉上一个会话的子代理 / 只读状态
       hasUserManuallySelectedModel = false;
+      if (typeof prepareChatEntryScrollContext === "function") {
+        prepareChatEntryScrollContext(newCascadeId, currentTrajectories[newCascadeId]);
+      }
     }
     markConversationAsRead(newCascadeId);
 
@@ -149,13 +156,13 @@ function renderRoute() {
       const streamEl = document.getElementById("messages-stream");
       const cached = sessionStepsCache[activeCascadeId];
       if (cached && cached.steps && cached.steps.length > 0) {
-        renderMessages(cached.steps, cached.isRunning);
+        renderMessages(cached.steps, cached.isRunning, { isFromCache: true });
       } else {
         // P1 / B-3: Query IndexedDB persistent cache first to eliminate loading spinner on cold visits
         PersistentStepsCache.get(activeCascadeId).then(persisted => {
           if (persisted && persisted.steps && persisted.steps.length > 0 && activeCascadeId === newCascadeId) {
             setSessionStepsCache(newCascadeId, persisted);
-            renderMessages(persisted.steps, persisted.isRunning);
+            renderMessages(persisted.steps, persisted.isRunning, { isFromCache: true });
           } else if (streamEl && activeCascadeId === newCascadeId && (!streamEl.children.length || streamEl.querySelector(".loading-state"))) {
             streamEl.innerHTML = `
               <div class="loading-state">

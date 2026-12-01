@@ -694,6 +694,13 @@ extension ChatViewModel {
         self.lastLocalSendAt = Date()
         if !cascadeId.isEmpty {
             apiClient.invalidateMessagesETagCache(for: cascadeId)
+            cacheManager.markConversationAsRead(cascadeId: cascadeId)
+            ChatScrollBookmarkStore.shared.markAtBottom(
+                for: cascadeId,
+                maxStep: preSendMaxStepIndex,
+                messageCount: confirmedMessages.count,
+                lastMessageId: confirmedMessages.last?.id
+            )
         }
         
         // If this was an uninitiated session, clear the flag upon sending first message
@@ -806,6 +813,13 @@ extension ChatViewModel {
                     lastModified: Date()
                 )
                 self.cacheManager.upsertConversation(newConv)
+                self.cacheManager.markConversationAsRead(cascadeId: newCascadeId)
+                ChatScrollBookmarkStore.shared.markAtBottom(
+                    for: newCascadeId,
+                    maxStep: 0,
+                    messageCount: self.messages.count,
+                    lastMessageId: self.messages.last?.id
+                )
                 
                 syncLiveActivity()
                 
@@ -974,6 +988,13 @@ extension ChatViewModel {
             lastModified: Date()
         )
         self.cacheManager.upsertConversation(newConv)
+        self.cacheManager.markConversationAsRead(cascadeId: newCascadeId)
+        ChatScrollBookmarkStore.shared.markAtBottom(
+            for: newCascadeId,
+            maxStep: 0,
+            messageCount: self.messages.count,
+            lastMessageId: self.messages.last?.id
+        )
         connectStream()
     }
 

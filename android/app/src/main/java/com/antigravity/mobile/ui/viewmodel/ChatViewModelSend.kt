@@ -390,6 +390,15 @@ internal fun ChatViewModel.sendMessage(
     knownServerMessageIds = confirmedMessages.map { it.id }.toSet()
     preSendMaxStepIndex = maxStepIndexOf(confirmedMessages)
     lastLocalSendAtMs = System.currentTimeMillis()
+    if (cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_") && !cascadeId.startsWith("draft_")) {
+        prefs?.setLastViewTime(cascadeId, System.currentTimeMillis())
+        ChatScrollBookmarkStore.markAtBottom(
+            cascadeId = cascadeId,
+            maxStep = preSendMaxStepIndex,
+            messageCount = confirmedMessages.size,
+            lastMessageId = confirmedMessages.lastOrNull()?.id
+        )
+    }
 
     // Optimistically add user bubble
     val optId = "opt_${System.currentTimeMillis()}"
@@ -481,7 +490,14 @@ internal fun ChatViewModel.sendMessage(
                     p.clearDraftFiles(oldDraftId)
                     p.clearDraftText(newCascadeId)
                     p.clearDraftImages(newCascadeId)
+                    p.setLastViewTime(newCascadeId, System.currentTimeMillis())
                 }
+                ChatScrollBookmarkStore.markAtBottom(
+                    cascadeId = newCascadeId,
+                    maxStep = 0,
+                    messageCount = _uiState.value.messages.size,
+                    lastMessageId = _uiState.value.messages.lastOrNull()?.id
+                )
 
                 val title = if (isPure) "新对话".loc else project.name
                 val wsName = if (isPure) "Chat" else project.name
@@ -780,7 +796,14 @@ internal fun ChatViewModel.bindVoiceCascadeId(newCascadeId: String, projectOverr
         p.clearDraftText(oldDraftId)
         p.clearDraftImages(oldDraftId)
         p.clearDraftFiles(oldDraftId)
+        p.setLastViewTime(newCascadeId, System.currentTimeMillis())
     }
+    ChatScrollBookmarkStore.markAtBottom(
+        cascadeId = newCascadeId,
+        maxStep = 0,
+        messageCount = _uiState.value.messages.size,
+        lastMessageId = _uiState.value.messages.lastOrNull()?.id
+    )
     val title = if (isPure) "新对话".loc else project.name
     val wsName = if (isPure) "Chat" else project.name
     _uiState.value = _uiState.value.copy(

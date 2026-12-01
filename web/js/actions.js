@@ -167,6 +167,13 @@ async function sendMessage(options = null) {
         lastModifiedTime: new Date().toISOString()
       };
 
+      try {
+        localStorage.setItem(`ag_last_view_${newCascadeId}`, Date.now().toString());
+      } catch (_) {}
+      if (typeof markChatScrollBookmarkAtBottom === "function") {
+        markChatScrollBookmarkAtBottom(newCascadeId);
+      }
+
       navigateTo("#c=" + newCascadeId);
       loadConversations();
     } catch (err) {
@@ -371,7 +378,11 @@ async function sendMessage(options = null) {
       <div class="bubble">${imgHtml}${attPreviewHtml}${textHtml}</div>
     </div>
   `);
+  autoFollowStream = true;
   userIsNearBottom = true;
+  if (typeof markChatScrollBookmarkAtBottom === "function") {
+    markChatScrollBookmarkAtBottom(activeCascadeId);
+  }
   streamEl.scrollTop = streamEl.scrollHeight;
 
   try {
@@ -444,7 +455,11 @@ async function handleProceed() {
       : `<div class="focus-tool-row static"><span class="focus-tool-text">Working</span></div>`;
     streamEl.appendChild(thinkingIndicator);
   }
+  autoFollowStream = true;
   userIsNearBottom = true;
+  if (typeof markChatScrollBookmarkAtBottom === "function") {
+    markChatScrollBookmarkAtBottom(activeCascadeId);
+  }
   streamEl.scrollTop = streamEl.scrollHeight;
 
   try {
@@ -1345,6 +1360,9 @@ async function clearWebCache() {
   currentTrajectories = {};
   discoveredProjects = [];
   mdContentCache.clear();
+  if (typeof clearChatScrollBookmarks === "function") {
+    clearChatScrollBookmarks();
+  }
 
   try {
     const paired = localStorage.getItem("agy_paired");

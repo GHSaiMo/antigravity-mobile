@@ -241,6 +241,9 @@ class ChatViewModel(
     internal val _scrollToBottomTrigger = MutableStateFlow(0)
     val scrollToBottomTrigger: StateFlow<Int> = _scrollToBottomTrigger.asStateFlow()
 
+    internal val _entryLoadCompletedTick = MutableStateFlow(0)
+    val entryLoadCompletedTick: StateFlow<Int> = _entryLoadCompletedTick.asStateFlow()
+
     /**
      * Dedicated monotonic flow for active document download progress (0f..1f).
      * Kept separate from [_uiState] so concurrent Main/IO UI state updates can never
@@ -256,6 +259,15 @@ class ChatViewModel(
         internal set
 
     var initialConversationStatus: ConversationStatus? = null
+        internal set
+
+    var hasVisitedLocallyOnEntry: Boolean = false
+        internal set
+
+    var localViewTimeOnEntry: Long = 0L
+        internal set
+
+    var initialBookmarkOnEntry: ChatScrollBookmark? = null
         internal set
 
     var currentDraftProject: ProjectItem? = null
@@ -284,6 +296,41 @@ class ChatViewModel(
         }
     }
 
+    /**
+     * 后台新回复进入时的阅读起点锚点（规则 3 + 边界 3）：
+     * 1. 若最新一轮中存在用户刚刚发送的消息且其后已有新回复/结果，定位到该用户消息顶部；
+     * 2. 若最新一轮消息超过默认尾窗（15 条）导致用户消息不在当前列表，绝不回退到窗口第一条，
+     *    改为降级定位到本轮最后一条 Agent 文本结论开头；若仍无则返回 null（由调用方安全落最底部）。
+     */
+    fun turnStartAnchorMessageId(visibleMessages: List<GatewayMessageItem>): String? {
+        if (visibleMessages.isEmpty()) return null
+        if (visibleMessages.lastOrNull()?.isUser == true) return null
+        val lastUserIdx = visibleMessages.indexOfLast { it.isUser }
+        if (lastUserIdx >= 0) {
+            return if (lastUserIdx < visibleMessages.size - 1) {
+                visibleMessages[lastUserIdx].id
+            } else {
+                null
+            }
+        }
+        return visibleMessages.lastOrNull { it.isAgent }?.id
+    }
+
+    val confirmedMaxStepIndex: Int
+        get() = maxStepIndexOf(_uiState.value.messages)
+
+    val lastConfirmedMessageId: String?
+        get() = _uiState.value.messages.lastOrNull {
+            !it.id.startsWith("opt_") && !it.id.startsWith("optimistic-")
+        }?.id
+
+    fun markLocallyViewedNow(cascadeId: String) {
+        if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")) return
+        val modTime = currentLastModifiedTime?.let { ConversationItem.parseIsoDate(it) } ?: 0L
+        val viewTime = maxOf(System.currentTimeMillis(), modTime + 1000L)
+        prefs?.setLastViewTime(cascadeId, viewTime)
+    }
+
     val latestAgentMessageId: String?
         get() {
             val msgs = _uiState.value.messages
@@ -292,27 +339,20 @@ class ChatViewModel(
                 val subsequent = msgs.subList(lastUserIdx + 1, msgs.size)
                 return subsequent.firstOrNull { it.isAgent }?.id
             }
-            return msgs.firstOrNull { it.isAgent }?.id
+            return msgs.lastOrNull { it.isAgent }?.id
         }
 
     val latestTurnStartMessageId: String?
-        get() {
-            val msgs = _uiState.value.messages
-            val lastUserIdx = msgs.indexOfLast { it.isUser }
-            if (lastUserIdx >= 0) {
-                val subsequent = msgs.subList(lastUserIdx + 1, msgs.size)
-                return subsequent.firstOrNull()?.id
-            }
-            return msgs.firstOrNull { !it.isUser }?.id ?: msgs.firstOrNull()?.id
-        }
+        get() = turnStartAnchorMessageId(_uiState.value.messages)
 
     val shouldScrollToTurnStartOnEntry: Boolean
         get() {
             val state = _uiState.value
             val isActivelyRunning = state.isRunning || state.isAwaitingResponse || state.runningTasks.hasBlockingTasks || (initialConversationStatus?.isRunning == true)
             if (isActivelyRunning) return false
+            if (!hasVisitedLocallyOnEntry) return false
             if (state.messages.lastOrNull()?.isUser == true) return false
-            if (latestAgentMessageId == null && latestTurnStartMessageId == null) return false
+            if (turnStartAnchorMessageId(state.messages) == null) return false
             val hasErrorState = state.isLatestMessageError || (initialConversationStatus?.isError == true)
             val hasActionState = state.canProceed || state.pendingInteraction != null || (initialConversationStatus?.needsAction == true)
             return isUnreadOnEntry || hasErrorState || hasActionState
@@ -630,5 +670,53 @@ class ChatViewModel(
 
     companion object {
         const val MAX_DRAFT_IMAGES = 10
+    }
+}
+
+/**
+ * 内存级会话阅读位置书签（仅在本次 App 运行期间有效；切换网关或重启 App 后清空）。
+ */
+data class ChatScrollBookmark(
+    val wasAtBottom: Boolean,
+    val anchorMessageId: String? = null,
+    val anchorScrollOffsetPx: Int = 0,
+    val lastSeenMaxStep: Int = -1,
+    val lastSeenMessageCount: Int = 0,
+    val lastSeenLastMessageId: String? = null
+)
+
+object ChatScrollBookmarkStore {
+    private val bookmarks = java.util.concurrent.ConcurrentHashMap<String, ChatScrollBookmark>()
+
+    fun get(cascadeId: String): ChatScrollBookmark? {
+        if (cascadeId.isBlank()) return null
+        return bookmarks[cascadeId]
+    }
+
+    fun save(cascadeId: String, bookmark: ChatScrollBookmark) {
+        if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")) return
+        bookmarks[cascadeId] = bookmark
+    }
+
+    fun markAtBottom(
+        cascadeId: String,
+        maxStep: Int = -1,
+        messageCount: Int = 0,
+        lastMessageId: String? = null
+    ) {
+        if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")) return
+        val existing = bookmarks[cascadeId]
+        bookmarks[cascadeId] = ChatScrollBookmark(
+            wasAtBottom = true,
+            anchorMessageId = null,
+            anchorScrollOffsetPx = 0,
+            lastSeenMaxStep = maxOf(maxStep, existing?.lastSeenMaxStep ?: -1),
+            lastSeenMessageCount = maxOf(messageCount, existing?.lastSeenMessageCount ?: 0),
+            lastSeenLastMessageId = lastMessageId ?: existing?.lastSeenLastMessageId
+        )
+    }
+
+    fun clearAll() {
+        bookmarks.clear()
     }
 }

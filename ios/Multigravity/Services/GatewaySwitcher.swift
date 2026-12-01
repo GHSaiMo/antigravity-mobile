@@ -63,6 +63,7 @@ public final class GatewaySwitcher {
         DocumentCacheManager.shared.switchStorageNamespace(target.storageNamespace)
         WeChatArchiveCacheManager.shared.switchStorageNamespace(target.storageNamespace)
         DraftFileStore.shared.switchStorageNamespace(target.storageNamespace)
+        ChatScrollBookmarkStore.shared.clearAll()
         GatewayCompatStore.shared.update(GatewayCompat())
 
         // 5. Hydrate AppSettings with target profile endpoints & metadata (without emitting intermediate route storms).

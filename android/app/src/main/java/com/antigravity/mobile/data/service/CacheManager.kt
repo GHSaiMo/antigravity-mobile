@@ -357,6 +357,7 @@ class CacheManager(context: Context) {
         memSessions.evictAll()
         sessionTitleCache.clear()
         pendingWrites.clear()
+        com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clearAll()
         ioScope.launch {
             fileMutex.withLock {
                 try {

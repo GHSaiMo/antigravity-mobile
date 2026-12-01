@@ -212,6 +212,11 @@ internal fun ChatViewModel.prepareSession(
     this.currentLastModifiedTime = lastModifiedTime
     this.isUnreadOnEntry = isUnread
     this.initialConversationStatus = conversationStatus
+    val isDraftEntry = cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")
+    val localViewed = if (!isDraftEntry) (prefs?.getLastViewTime(cascadeId) ?: 0L) else 0L
+    this.localViewTimeOnEntry = localViewed
+    this.hasVisitedLocallyOnEntry = localViewed > 0L
+    this.initialBookmarkOnEntry = if (!isDraftEntry) ChatScrollBookmarkStore.get(cascadeId) else null
 
     fetchJob?.cancel()
     fetchJob = null
@@ -352,13 +357,17 @@ internal fun ChatViewModel.initSession(
     draftProject: ProjectItem? = null
 ) {
     val isDifferentSession = _uiState.value.cascadeId != cascadeId
+    val isDraft = cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")
     if (isDifferentSession) {
         this.isUnreadOnEntry = isUnread
         this.initialConversationStatus = conversationStatus
+        val localViewed = if (!isDraft) (prefs?.getLastViewTime(cascadeId) ?: 0L) else 0L
+        this.localViewTimeOnEntry = localViewed
+        this.hasVisitedLocallyOnEntry = localViewed > 0L
+        this.initialBookmarkOnEntry = if (!isDraft) ChatScrollBookmarkStore.get(cascadeId) else null
     } else if (isUnread) {
         this.isUnreadOnEntry = true
     }
-    val isDraft = cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")
     if (!isDraft) {
         liveActivityManager?.dismissAlert(cascadeId)
     }
@@ -648,6 +657,7 @@ internal fun ChatViewModel.initSession(
 
                     notifyConversationUpdated()
                     saveSessionToCache()
+                    _entryLoadCompletedTick.value++
                 }
             }
             .onFailure { error ->
