@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"antigravity-mobile/internal/proxy"
 )
@@ -630,10 +631,12 @@ func (h *Hub) replicateAttachmentsForRemoteNode(ctx context.Context, node NodeCo
 	}
 
 	changed := false
-	if t, ok := rawMap["text"].(string); ok {
-		if nt, mod := rewriteStrings(t); mod {
-			rawMap["text"] = nt
-			changed = true
+	for _, field := range []string{"text", "question", "message", "quote"} {
+		if t, ok := rawMap[field].(string); ok {
+			if nt, mod := rewriteStrings(t); mod {
+				rawMap[field] = nt
+				changed = true
+			}
 		}
 	}
 	if items, ok := rawMap["items"].([]any); ok {
@@ -682,9 +685,11 @@ func collectAttachmentIDsFromMessageMap(rawMap map[string]any) []string {
 			}
 		}
 	}
-	if t, ok := rawMap["text"].(string); ok {
-		for _, id := range proxy.ExtractAttachmentIDsFromText(t) {
-			add(id)
+	for _, field := range []string{"text", "question", "message", "quote"} {
+		if t, ok := rawMap[field].(string); ok {
+			for _, id := range proxy.ExtractAttachmentIDsFromText(t) {
+				add(id)
+			}
 		}
 	}
 	if items, ok := rawMap["items"].([]any); ok {
@@ -1325,4 +1330,279 @@ func (h *Hub) handleHubAIAssistPrefs(w http.ResponseWriter, r *http.Request, loc
 		return
 	}
 	writeJSONError(w, http.StatusBadGateway, "no online nodes accepted AI Assist preference update")
+}
+
+// =========================================================================
+// Slash Commands: Scoped Single-Node Routing + Multi-Node Aggregation
+// =========================================================================
+
+// handleHubSlashCommands serves GET/POST /gateway/slash-commands in Hub mode.
+// When the caller supplies a node, cascadeId, projectId, or workspaceUri hint (via query or JSON body),
+// the request is routed strictly to that conversation/workspace's owning node so the returned menu
+// contains only skills that node can actually execute (preventing cross-node 400 unknown slash command).
+// When unscoped (legacy clients or global launchpad), commands from all active nodes are merged.
+func (h *Hub) handleHubSlashCommands(w http.ResponseWriter, r *http.Request, local http.Handler) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var bodyBytes []byte
+	var rawMap map[string]any
+	if r.Method == http.MethodPost && r.Body != nil {
+		var err error
+		bodyBytes, err = io.ReadAll(io.LimitReader(r.Body, 64*1024))
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, "failed to read request body")
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+		r.ContentLength = int64(len(bodyBytes))
+		if len(bodyBytes) > 0 {
+			_ = json.Unmarshal(bodyBytes, &rawMap)
+		}
+	}
+
+	q := r.URL.Query()
+	targetNodeID := firstNonEmpty(q.Get("node"), q.Get(nodeURIQueryParam))
+	if targetNodeID == "" && rawMap != nil {
+		if explicit, _ := rawMap["nodeId"].(string); strings.TrimSpace(explicit) != "" {
+			targetNodeID = strings.TrimSpace(explicit)
+		}
+	}
+
+	// Resolve cascadeId hint from query or body
+	cascadeID := extractCascadeIDFromQuery(q)
+	if cascadeID == "" && rawMap != nil {
+		cascadeID = extractCascadeIDFromMap(rawMap)
+	}
+	if targetNodeID == "" && cascadeID != "" {
+		if nid, ok := h.lookupCascadeNode(cascadeID); ok {
+			targetNodeID = nid
+		} else if len(h.enabledRemoteNodes()) > 0 {
+			h.refreshCascadeIndexQuick(r.Context(), local)
+			if nid, ok := h.lookupCascadeNode(cascadeID); ok {
+				targetNodeID = nid
+			} else if nid, ok, _ := h.probeCascadeOwner(r.Context(), cascadeID, local); ok {
+				targetNodeID = nid
+			}
+		}
+	}
+
+	// Resolve projectId hint (query or body)
+	if targetNodeID == "" {
+		pid := strings.TrimSpace(q.Get("projectId"))
+		if pid == "" && rawMap != nil {
+			pid, _ = rawMap["projectId"].(string)
+			pid = strings.TrimSpace(pid)
+		}
+		if pid != "" {
+			if nid, _, ok := DecodeNodeProjectID(pid); ok {
+				targetNodeID = nid
+			} else if nid, ok := h.lookupProjectIDNode(pid); ok {
+				targetNodeID = nid
+			}
+		}
+	}
+
+	// Resolve workspaceUri hint (query or body)
+	if targetNodeID == "" {
+		var wsCandidates []string
+		for _, k := range []string{"workspaceUri", "workspace", "uri"} {
+			if v := strings.TrimSpace(q.Get(k)); v != "" {
+				wsCandidates = append(wsCandidates, v)
+			}
+		}
+		if rawMap != nil {
+			for _, k := range []string{"workspaceUri", "workspace", "uri", "workspacePath"} {
+				if v, _ := rawMap[k].(string); strings.TrimSpace(v) != "" {
+					wsCandidates = append(wsCandidates, strings.TrimSpace(v))
+				}
+			}
+		}
+		for _, rawWS := range wsCandidates {
+			if _, nid, ok := StripNodeHintFromURI(rawWS); ok {
+				targetNodeID = nid
+				break
+			}
+			if nid, ok := h.lookupUniqueWorkspaceNode(rawWS); ok {
+				targetNodeID = nid
+				break
+			}
+		}
+	}
+
+	// Clean query forwarded downstream: preserve only refresh=1 (strip Hub routing hints)
+	forwardQ := ""
+	if q.Get("refresh") == "1" {
+		forwardQ = "refresh=1"
+	}
+	var fwdBody []byte
+	if r.Method == http.MethodPost {
+		fwdBody = []byte("{}")
+	}
+
+	// 1. Scoped single-node routing
+	if targetNodeID != "" {
+		if strings.EqualFold(targetNodeID, LocalNodeID) {
+			if !h.opts.Headless {
+				local.ServeHTTP(w, r)
+				return
+			}
+		} else if node, ok := h.store.GetNode(targetNodeID); ok && node.Enabled {
+			h.forwardHTTPToNode(w, r, node, "/gateway/slash-commands", &forwardQ, fwdBody, nil)
+			return
+		}
+	}
+
+	// 2. Unscoped path: aggregate across all active nodes (respecting activeFilter)
+	includeLocal := h.includeLocalInAggregation()
+	remoteNodes := h.filteredRemoteNodes()
+
+	if includeLocal && len(remoteNodes) == 0 {
+		local.ServeHTTP(w, r)
+		return
+	}
+	if !includeLocal && len(remoteNodes) == 1 {
+		h.forwardHTTPToNode(w, r, remoteNodes[0], "/gateway/slash-commands", &forwardQ, fwdBody, nil)
+		return
+	}
+
+	fetchTimeout := h.listTimeout
+	if fetchTimeout < 2500*time.Millisecond {
+		fetchTimeout = 2500 * time.Millisecond
+	}
+
+	type slashResult struct {
+		commands []proxy.SlashCommandOption
+		ok       bool
+		status   int
+		errBody  []byte
+	}
+	totalSources := len(remoteNodes)
+	if includeLocal {
+		totalSources++
+	}
+	results := make([]slashResult, totalSources)
+	var wg sync.WaitGroup
+	idx := 0
+
+	if includeLocal {
+		localIdx := idx
+		idx++
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := cloneLocalRequest(r, fwdBody)
+			req.URL.RawQuery = forwardQ
+			rec := httptest.NewRecorder()
+			local.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				results[localIdx] = slashResult{status: rec.Code, errBody: rec.Body.Bytes()}
+				return
+			}
+			var parsed proxy.SlashCommandsResponse
+			if json.Unmarshal(rec.Body.Bytes(), &parsed) == nil {
+				results[localIdx] = slashResult{commands: parsed.Commands, ok: true, status: http.StatusOK}
+			}
+		}()
+	}
+
+	for _, n := range remoteNodes {
+		nodeIdx := idx
+		idx++
+		wg.Add(1)
+		go func(slot int, node NodeConfig) {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(r.Context(), fetchTimeout)
+			defer cancel()
+			targetURL, uErr := buildNodeURL(node.BaseURL, "/gateway/slash-commands", forwardQ)
+			if uErr != nil {
+				return
+			}
+			req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+			if reqErr != nil {
+				return
+			}
+			h.applyNodeHeaders(req.Header, r.Header, node)
+			resp, doErr := h.rpcClient.Do(req)
+			if doErr != nil {
+				return
+			}
+			defer resp.Body.Close()
+			respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+			if readErr != nil {
+				return
+			}
+			if resp.StatusCode != http.StatusOK {
+				results[slot] = slashResult{status: resp.StatusCode, errBody: respBody}
+				return
+			}
+			var parsed proxy.SlashCommandsResponse
+			if json.Unmarshal(respBody, &parsed) == nil {
+				results[slot] = slashResult{commands: parsed.Commands, ok: true, status: http.StatusOK}
+			}
+		}(nodeIdx, n)
+	}
+	wg.Wait()
+
+	mergedByName := make(map[string]proxy.SlashCommandOption)
+	anyOK := false
+	for _, res := range results {
+		if !res.ok {
+			continue
+		}
+		anyOK = true
+		for _, opt := range res.commands {
+			if strings.TrimSpace(opt.Name) == "" {
+				continue
+			}
+			existing, exists := mergedByName[opt.Name]
+			if !exists {
+				mergedByName[opt.Name] = opt
+				continue
+			}
+			if existing.Kind != "system" && opt.Kind == "system" {
+				existing.Kind = "system"
+			}
+			if existing.Title == "" && opt.Title != "" {
+				existing.Title = opt.Title
+			}
+			if existing.Description == "" && opt.Description != "" {
+				existing.Description = opt.Description
+			}
+			if existing.Icon == "" && opt.Icon != "" {
+				existing.Icon = opt.Icon
+			}
+			if existing.DefinitionPath == "" && opt.DefinitionPath != "" {
+				existing.DefinitionPath = opt.DefinitionPath
+			}
+			existing.UsageCount += opt.UsageCount
+			mergedByName[opt.Name] = existing
+		}
+	}
+
+	if !anyOK {
+		for _, res := range results {
+			if res.status == http.StatusServiceUnavailable {
+				writeJSONError(w, http.StatusServiceUnavailable, "no active Antigravity upstream on Hub nodes")
+				return
+			}
+		}
+		writeJSONError(w, http.StatusBadGateway, "slash commands unavailable from Hub nodes")
+		return
+	}
+
+	merged := make([]proxy.SlashCommandOption, 0, len(mergedByName))
+	for _, opt := range mergedByName {
+		merged = append(merged, opt)
+	}
+	sort.SliceStable(merged, func(i, j int) bool {
+		if merged[i].Kind != merged[j].Kind {
+			return merged[i].Kind == "system"
+		}
+		return merged[i].Name < merged[j].Name
+	})
+
+	writeJSON(w, http.StatusOK, proxy.SlashCommandsResponse{Commands: merged})
 }

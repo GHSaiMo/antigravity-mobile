@@ -184,6 +184,9 @@ import com.antigravity.mobile.ui.viewmodel.removeContextMention
 import com.antigravity.mobile.ui.viewmodel.searchContextMentions
 import com.antigravity.mobile.ui.viewmodel.sendTaskToBackground
 import com.antigravity.mobile.ui.viewmodel.trustCurrentProject
+import com.antigravity.mobile.ui.viewmodel.checkFilesReadyForBtw
+import com.antigravity.mobile.ui.viewmodel.consumeDraftForBtw
+import com.antigravity.mobile.ui.viewmodel.restoreDraftForBtw
 import com.antigravity.mobile.ui.viewmodel.startBtwAndOpen
 import com.antigravity.mobile.ui.viewmodel.insertConclusionIntoParent
 import com.antigravity.mobile.ui.viewmodel.setConversationPermissionMode
@@ -3632,24 +3635,37 @@ fun ChatScreen(
                                                     val slashCmds = uiState.selectedSlashCommands
                                                     val isSlashBtw = slashCmds.size == 1 && slashCmds[0].name.equals("btw", ignoreCase = true)
                                                     val isTypedBtw = slashCmds.isEmpty() && (trimmedSend == "/btw" || trimmedSend.startsWith("/btw "))
-                                                    if (uiState.selectedImages.isEmpty() && uiState.selectedFiles.isEmpty() && (isSlashBtw || isTypedBtw)) {
+                                                    if (isSlashBtw || isTypedBtw) {
                                                         val q = if (isSlashBtw) trimmedSend else trimmedSend.drop(4).trim()
-                                                        viewModel.onInputTextChanged("")
-                                                        viewModel.clearSlashCommands()
+                                                        val hasExtras = uiState.selectedImages.isNotEmpty() || uiState.selectedFiles.isNotEmpty() || uiState.selectedContextItems.isNotEmpty()
                                                         val cid = uiState.cascadeId
-                                                        if (q.isEmpty() || cid.isBlank() || cid.startsWith("local_draft_")) {
-                                                            btwAnchorStepIndex = null
-                                                            btwAnchorPreview = null
-                                                            showBtwSheet = true
-                                                        } else {
+                                                        val isDraftCid = cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")
+                                                        if (!viewModel.checkFilesReadyForBtw()) {
+                                                            // attachmentNotice already updated; keep draft intact
+                                                        } else if ((q.isNotEmpty() || hasExtras) && !isDraftCid) {
+                                                            val snap = viewModel.consumeDraftForBtw(effectiveText)
                                                             coroutineScope.launch {
-                                                                viewModel.startBtwAndOpen(question = q) { newId, newTitle ->
+                                                                val ok = viewModel.startBtwAndOpen(
+                                                                    question = q,
+                                                                    images = snap.images,
+                                                                    files = snap.files,
+                                                                    contextItems = snap.contextItems
+                                                                ) { newId, newTitle ->
                                                                     preserveScrollOnReturn = true
                                                                     savedScrollIndex = listState.firstVisibleItemIndex
                                                                     savedScrollOffset = listState.firstVisibleItemScrollOffset
                                                                     onOpenConversation(newId, newTitle)
                                                                 }
+                                                                if (!ok) viewModel.restoreDraftForBtw(snap)
                                                             }
+                                                        } else {
+                                                            if (!hasExtras) {
+                                                                viewModel.onInputTextChanged("")
+                                                                viewModel.clearSlashCommands()
+                                                            }
+                                                            btwAnchorStepIndex = null
+                                                            btwAnchorPreview = null
+                                                            showBtwSheet = true
                                                         }
                                                     } else {
                                                         viewModel.sendCurrentMessage()
@@ -4696,24 +4712,37 @@ fun ChatScreen(
                                             val slashCmds = uiState.selectedSlashCommands
                                             val isSlashBtw = slashCmds.size == 1 && slashCmds[0].name.equals("btw", ignoreCase = true)
                                             val isTypedBtw = slashCmds.isEmpty() && (trimmedSend == "/btw" || trimmedSend.startsWith("/btw "))
-                                            if (uiState.selectedImages.isEmpty() && uiState.selectedFiles.isEmpty() && uiState.selectedContextItems.isEmpty() && (isSlashBtw || isTypedBtw)) {
+                                            if (isSlashBtw || isTypedBtw) {
                                                 val q = if (isSlashBtw) trimmedSend else trimmedSend.drop(4).trim()
-                                                viewModel.onInputTextChanged("")
-                                                viewModel.clearSlashCommands()
+                                                val hasExtras = uiState.selectedImages.isNotEmpty() || uiState.selectedFiles.isNotEmpty() || uiState.selectedContextItems.isNotEmpty()
                                                 val cid = uiState.cascadeId
-                                                if (q.isEmpty() || cid.isBlank() || cid.startsWith("local_draft_")) {
-                                                    btwAnchorStepIndex = null
-                                                    btwAnchorPreview = null
-                                                    showBtwSheet = true
-                                                } else {
+                                                val isDraftCid = cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")
+                                                if (!viewModel.checkFilesReadyForBtw()) {
+                                                    // attachmentNotice already updated; keep draft intact
+                                                } else if ((q.isNotEmpty() || hasExtras) && !isDraftCid) {
+                                                    val snap = viewModel.consumeDraftForBtw(inputText)
                                                     coroutineScope.launch {
-                                                        viewModel.startBtwAndOpen(question = q) { newId, newTitle ->
+                                                        val ok = viewModel.startBtwAndOpen(
+                                                            question = q,
+                                                            images = snap.images,
+                                                            files = snap.files,
+                                                            contextItems = snap.contextItems
+                                                        ) { newId, newTitle ->
                                                             preserveScrollOnReturn = true
                                                             savedScrollIndex = listState.firstVisibleItemIndex
                                                             savedScrollOffset = listState.firstVisibleItemScrollOffset
                                                             onOpenConversation(newId, newTitle)
                                                         }
+                                                        if (!ok) viewModel.restoreDraftForBtw(snap)
                                                     }
+                                                } else {
+                                                    if (!hasExtras) {
+                                                        viewModel.onInputTextChanged("")
+                                                        viewModel.clearSlashCommands()
+                                                    }
+                                                    btwAnchorStepIndex = null
+                                                    btwAnchorPreview = null
+                                                    showBtwSheet = true
                                                 }
                                             } else {
                                                 viewModel.sendCurrentMessage()

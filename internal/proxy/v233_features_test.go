@@ -366,6 +366,91 @@ func TestBtwSideQuestionLifecycleAndHiddenFromMainList(t *testing.T) {
 	}
 }
 
+func TestBtwStartAndReplyContextItemsAndImageValidation(t *testing.T) {
+	var startCalls atomic.Int32
+	var lastItems []interface{}
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/StartCascade"):
+			startCalls.Add(1)
+			_, _ = w.Write([]byte(`{"cascadeId":"side-ctx-1"}`))
+		case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			lastItems, _ = body["items"].([]interface{})
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+	defer defaultBtwTracker.remove("side-ctx-1")
+
+	// 1. Corrupt inline image in /gateway/btw/start must fail fast BEFORE calling StartCascade.
+	badRec := httptest.NewRecorder()
+	p.ServeHTTP(badRec, httptest.NewRequest(http.MethodPost, "/gateway/btw/start", strings.NewReader(`{
+		"parentCascadeId":"main-1",
+		"question":"check image",
+		"media":[{"mimeType":"image/png","inlineData":"not-valid-base64!!!"}]
+	}`)))
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("corrupt media should return 400, got %d %s", badRec.Code, badRec.Body.String())
+	}
+	if startCalls.Load() != 0 {
+		t.Fatalf("StartCascade must not be called for invalid media, calls=%d", startCalls.Load())
+	}
+
+	// 2. /gateway/btw/start with contextItems (even with empty question) succeeds and normalizes TextOrScopeItem.
+	okRec := httptest.NewRecorder()
+	p.ServeHTTP(okRec, httptest.NewRequest(http.MethodPost, "/gateway/btw/start", strings.NewReader(`{
+		"parentCascadeId":"main-1",
+		"question":"",
+		"contextItems":[{"type":"file","label":"router.go","uri":"file:///tmp/router.go"}]
+	}`)))
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("btw/start with contextItems failed: %d %s", okRec.Code, okRec.Body.String())
+	}
+	if !strings.Contains(okRec.Body.String(), `"title":"@router.go"`) {
+		t.Fatalf("expected fallback title @router.go, got %s", okRec.Body.String())
+	}
+	foundFileScope := false
+	for _, it := range lastItems {
+		m, _ := it.(map[string]interface{})
+		inner, _ := m["item"].(map[string]interface{})
+		fileObj, _ := inner["file"].(map[string]interface{})
+		if fileObj != nil && fileObj["absoluteUri"] == "file:///tmp/router.go" {
+			foundFileScope = true
+		}
+	}
+	if !foundFileScope {
+		t.Fatalf("expected normalized file scope item in SendUserCascadeMessage, got %+v", lastItems)
+	}
+
+	// 3. /gateway/btw/reply also normalizes contextItems.
+	lastItems = nil
+	repRec := httptest.NewRecorder()
+	p.ServeHTTP(repRec, httptest.NewRequest(http.MethodPost, "/gateway/btw/reply", strings.NewReader(`{
+		"cascadeId":"side-ctx-1",
+		"message":"inspect dir",
+		"contextItems":[{"type":"directory","label":"hub","uri":"file:///tmp/hub"}]
+	}`)))
+	if repRec.Code != http.StatusOK {
+		t.Fatalf("btw/reply with contextItems failed: %d %s", repRec.Code, repRec.Body.String())
+	}
+	foundDirScope := false
+	for _, it := range lastItems {
+		m, _ := it.(map[string]interface{})
+		inner, _ := m["item"].(map[string]interface{})
+		dirObj, _ := inner["directory"].(map[string]interface{})
+		if dirObj != nil && dirObj["absoluteUri"] == "file:///tmp/hub" {
+			foundDirScope = true
+		}
+	}
+	if !foundDirScope {
+		t.Fatalf("expected normalized directory scope item in btw/reply, got %+v", lastItems)
+	}
+}
+
 func TestLargeMedia200MBLimitsAndAMR(t *testing.T) {
 	setupInbox(t)
 	// Without explicit MGY_MAX_UPLOAD_MB override, audio/video allows 200 MB while docs stay 50 MB.

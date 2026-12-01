@@ -724,16 +724,24 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		StepIndex       *int          `json:"stepIndex,omitempty"`
 		Attachments     []interface{} `json:"attachments"`
 		Media           []interface{} `json:"media"`
+		ContextItems    []interface{} `json:"contextItems"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&req); err != nil {
 		writeRPCError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
 	promptText := formatBtwPromptForLang(req.Question, req.Quote, resolveRequestUILang(r))
-	if strings.TrimSpace(promptText) == "" && len(req.Attachments) == 0 && len(req.Media) == 0 {
+	if strings.TrimSpace(promptText) == "" && len(req.Attachments) == 0 && len(req.Media) == 0 && len(req.ContextItems) == 0 {
 		writeRPCError(w, http.StatusBadRequest, "question or quote is required")
 		return
+	}
+	if len(req.Media) > 0 {
+		if imgErr := validateInlineMediaImages(map[string]interface{}{"media": req.Media}); imgErr != nil {
+			w.Header().Set(HeaderMgyError, ErrCodeInvalidImage)
+			writeRPCError(w, http.StatusBadRequest, imgErr.Error())
+			return
+		}
 	}
 
 	parentID := strings.TrimSpace(req.ParentCascadeID)
@@ -797,9 +805,13 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	items := []interface{}{}
+	if strings.TrimSpace(promptText) != "" || (len(req.Attachments) == 0 && len(req.ContextItems) == 0) {
+		items = append(items, map[string]interface{}{"text": promptText})
+	}
 	msgMap := map[string]interface{}{
 		"cascadeId": sideID,
-		"items":     []interface{}{map[string]interface{}{"text": promptText}},
+		"items":     items,
 	}
 	if len(req.Attachments) > 0 {
 		msgMap["attachments"] = req.Attachments
@@ -814,6 +826,10 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		} else {
 			msgMap["media"] = req.Media
 		}
+	}
+	if len(req.ContextItems) > 0 {
+		msgMap["contextItems"] = req.ContextItems
+		appendNormalizedContextItems(msgMap)
 	}
 
 	// Inherit model & cascadeConfig from parent cascade or requested model
@@ -860,6 +876,13 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 	title := strings.TrimSpace(req.Question)
 	if title == "" {
 		title = strings.TrimSpace(req.Quote)
+	}
+	if title == "" && len(req.ContextItems) > 0 {
+		if cm, ok := req.ContextItems[0].(map[string]interface{}); ok {
+			if lbl, _ := cm["label"].(string); strings.TrimSpace(lbl) != "" {
+				title = "@" + strings.TrimSpace(lbl)
+			}
+		}
 	}
 	if rTitle := []rune(title); len(rTitle) > 60 {
 		title = string(rTitle[:60]) + "..."
@@ -931,14 +954,15 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		CascadeID   string        `json:"cascadeId"`
-		Message     string        `json:"message"`
-		Question    string        `json:"question"`
-		Model       string        `json:"model"`
-		Attachments []interface{} `json:"attachments"`
-		Media       []interface{} `json:"media"`
+		CascadeID    string        `json:"cascadeId"`
+		Message      string        `json:"message"`
+		Question     string        `json:"question"`
+		Model        string        `json:"model"`
+		Attachments  []interface{} `json:"attachments"`
+		Media        []interface{} `json:"media"`
+		ContextItems []interface{} `json:"contextItems"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&req); err != nil {
 		writeRPCError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -948,15 +972,26 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text := strings.TrimSpace(firstNonEmpty(req.Message, req.Question))
-	if text == "" && len(req.Attachments) == 0 && len(req.Media) == 0 {
+	if text == "" && len(req.Attachments) == 0 && len(req.Media) == 0 && len(req.ContextItems) == 0 {
 		writeRPCError(w, http.StatusBadRequest, "message is required")
 		return
 	}
+	if len(req.Media) > 0 {
+		if imgErr := validateInlineMediaImages(map[string]interface{}{"media": req.Media}); imgErr != nil {
+			w.Header().Set(HeaderMgyError, ErrCodeInvalidImage)
+			writeRPCError(w, http.StatusBadRequest, imgErr.Error())
+			return
+		}
+	}
 
 	port, token := p.ActiveUpstream()
+	replyItems := []interface{}{}
+	if text != "" || (len(req.Attachments) == 0 && len(req.ContextItems) == 0) {
+		replyItems = append(replyItems, map[string]interface{}{"text": text})
+	}
 	msgMap := map[string]interface{}{
 		"cascadeId": sideID,
-		"items":     []interface{}{map[string]interface{}{"text": text}},
+		"items":     replyItems,
 	}
 	if len(req.Attachments) > 0 {
 		msgMap["attachments"] = req.Attachments
@@ -971,6 +1006,10 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 		} else {
 			msgMap["media"] = req.Media
 		}
+	}
+	if len(req.ContextItems) > 0 {
+		msgMap["contextItems"] = req.ContextItems
+		appendNormalizedContextItems(msgMap)
 	}
 
 	p.ensureLiveModels(r.Context())

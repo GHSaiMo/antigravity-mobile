@@ -53,11 +53,20 @@ extension APIClient {
         baseURL: URL,
         timeout: TimeInterval = 25
     ) async throws -> Resp {
+        try await p3PostEncodable(path: path, body: payload, baseURL: baseURL, timeout: timeout)
+    }
+
+    private func p3PostEncodable<Req: Encodable, Resp: Decodable>(
+        path: String,
+        body: Req,
+        baseURL: URL,
+        timeout: TimeInterval = 25
+    ) async throws -> Resp {
         let endpoint = baseURL.appendingPathComponent(path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try Self.sharedEncoder.encode(payload)
+        request.httpBody = try Self.sharedEncoder.encode(body)
         request.timeoutInterval = timeout
 
         let reqEpoch = GatewayRuntimeState.shared.epoch
@@ -614,22 +623,46 @@ extension APIClient {
 
     // MARK: - /btw Side Questions
 
+    private struct BtwStartRequest: Encodable {
+        let parentCascadeId: String
+        let question: String
+        let quote: String?
+        let stepIndex: Int?
+        let model: String?
+        let media: [MediaDataPayload]?
+        let attachments: [AttachmentRef]?
+        let contextItems: [ContextMentionItem]?
+    }
+
     public func startBtwSideQuestion(
         parentCascadeId: String,
         question: String,
         quote: String? = nil,
         stepIndex: Int? = nil,
         model: String? = nil,
+        images: [Data]? = nil,
+        attachmentIds: [String]? = nil,
+        contextItems: [ContextMentionItem]? = nil,
         baseURL: URL
     ) async throws -> BtwStartResponse {
-        var payload: [String: JSONValue] = [
-            "parentCascadeId": .string(parentCascadeId),
-            "question": .string(question)
-        ]
-        if let quote, !quote.isEmpty { payload["quote"] = .string(quote) }
-        if let stepIndex, stepIndex >= 0 { payload["stepIndex"] = .int(stepIndex) }
-        if let model, !model.isEmpty { payload["model"] = .string(model) }
-        return try await p3PostJSON(path: "gateway/btw/start", payload: payload, baseURL: baseURL, timeout: 25)
+        let mediaPayloads = (images?.isEmpty == false)
+            ? images?.map { MediaDataPayload(inlineData: $0.base64EncodedString(), mimeType: "image/jpeg") }
+            : nil
+        let attRefs = (attachmentIds?.isEmpty == false)
+            ? attachmentIds?.map { AttachmentRef(id: $0) }
+            : nil
+        let ctxPayloads = (contextItems?.isEmpty == false) ? contextItems : nil
+        let req = BtwStartRequest(
+            parentCascadeId: parentCascadeId,
+            question: question,
+            quote: (quote?.isEmpty == false) ? quote : nil,
+            stepIndex: (stepIndex ?? -1) >= 0 ? stepIndex : nil,
+            model: (model?.isEmpty == false) ? model : nil,
+            media: mediaPayloads,
+            attachments: attRefs,
+            contextItems: ctxPayloads
+        )
+        return try await p3PostEncodable(path: "gateway/btw/start", body: req, baseURL: baseURL, timeout: 30)
     }
 
     public func listBtwSideQuestions(cascadeId: String, baseURL: URL) async throws -> [BtwSideQuestionEntry] {

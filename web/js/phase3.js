@@ -763,8 +763,12 @@
 
         if (this.toolsTab === "skills") {
           const wsUri = (typeof currentTrajectories === "object" && activeCascadeId && currentTrajectories[activeCascadeId]?.workspaceUris?.[0]) || "";
+          const slashParams = [];
+          if (typeof activeCascadeId !== "undefined" && activeCascadeId) slashParams.push(`cascadeId=${encodeURIComponent(activeCascadeId)}`);
+          if (wsUri) slashParams.push(`workspaceUri=${encodeURIComponent(wsUri)}`);
+          const slashUrl = "/gateway/slash-commands" + (slashParams.length ? `?${slashParams.join("&")}` : "");
           const [scRes, memRes] = await Promise.all([
-            fetch("/gateway/slash-commands"),
+            fetch(slashUrl),
             fetch("/gateway/memories" + (wsUri ? `?workspaceUri=${encodeURIComponent(wsUri)}` : "")),
           ]);
           const scData = await scRes.json().catch(() => ({}));

@@ -511,8 +511,9 @@ public final class ChatViewModel {
     public var focusInputTrigger: Int = 0
 
     // 本会话改动 / Git 提交 / Markdown 导出
-    /// 进程内按网关地址缓存的斜杠命令列表：新建草稿首帧即可复用，避免推入后异步回包引起启动台卡片重排。
+    /// 进程内按网关与作用域缓存的斜杠命令列表：新建草稿首帧即可复用，切会话后按目标节点作用域刷新。
     static var cachedSlashCommandsByServer: [String: [SlashCommandOption]] = [:]
+    @ObservationIgnored var slashCommandsLoadedScopeKey: String = ""
     /// 斜杠命令菜单（首次键入 "/" 时懒加载）与输入框里已选中的命令标签列表（有序去重）。
     public var slashCommands: [SlashCommandOption] = []
     public var isLoadingSlashCommands: Bool = false

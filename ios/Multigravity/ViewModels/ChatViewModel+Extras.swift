@@ -302,25 +302,61 @@ extension ChatViewModel {
 
     // MARK: - 斜杠命令
 
-    /// 首次键入 "/" 时懒加载命令列表；已加载或正在加载时什么都不做。失败后下次键入 "/" 会重试。
+    private var slashCommandFetchScope: (scopeKey: String, cascadeId: String?, workspaceUri: String?, projectId: String?) {
+        if !isDraftConversation && !cascadeId.isEmpty {
+            return ("c:\(cascadeId)", cascadeId, nil, nil)
+        }
+        let proj = draftProject ?? draftSession?.project
+        if let proj, !proj.isPureChat {
+            let pid = (proj.rawId?.isEmpty == false) ? proj.rawId : nil
+            let uri = proj.uri.isEmpty ? nil : proj.uri
+            if pid != nil || uri != nil {
+                return ("d:\(pid ?? uri ?? "")", nil, uri, pid)
+            }
+        }
+        return ("global", nil, nil, nil)
+    }
+
+    /// 首次键入 "/" 时按当前会话/工作区作用域懒加载命令列表；多机 Hub 下自动命中目标节点技能。
     public func ensureSlashCommands() {
         guard let url = settings.serverURL else { return }
-        if slashCommands.isEmpty,
-           let cached = Self.cachedSlashCommandsByServer[url.absoluteString],
-           !cached.isEmpty {
-            slashCommands = cached
+        let scope = slashCommandFetchScope
+        let scopedCacheKey = "\(url.absoluteString)|\(scope.scopeKey)"
+        if slashCommandsLoadedScopeKey == scopedCacheKey && !slashCommands.isEmpty {
             return
         }
-        guard slashCommands.isEmpty, !isLoadingSlashCommands else { return }
+        if let scopedCached = Self.cachedSlashCommandsByServer[scopedCacheKey], !scopedCached.isEmpty {
+            slashCommands = scopedCached
+            slashCommandsLoadedScopeKey = scopedCacheKey
+            return
+        }
+        // 首帧先用同服务器缓存占位防抖动，同时仍继续向当前作用域节点拉取权威列表
+        if slashCommands.isEmpty,
+           let fallbackCached = Self.cachedSlashCommandsByServer[url.absoluteString],
+           !fallbackCached.isEmpty {
+            slashCommands = fallbackCached
+        }
+        guard !isLoadingSlashCommands else { return }
         isLoadingSlashCommands = true
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.isLoadingSlashCommands = false }
-            if let list = try? await self.apiClient.fetchSlashCommands(baseURL: url) {
+            if let list = try? await self.apiClient.fetchSlashCommands(
+                baseURL: url,
+                cascadeId: scope.cascadeId,
+                workspaceUri: scope.workspaceUri,
+                projectId: scope.projectId
+            ) {
                 if !list.isEmpty {
-                    Self.cachedSlashCommandsByServer[url.absoluteString] = list
+                    Self.cachedSlashCommandsByServer[scopedCacheKey] = list
+                    if Self.cachedSlashCommandsByServer[url.absoluteString] == nil || scope.scopeKey == "global" {
+                        Self.cachedSlashCommandsByServer[url.absoluteString] = list
+                    }
                 }
-                self.slashCommands = list
+                if self.slashCommandFetchScope.scopeKey == scope.scopeKey {
+                    self.slashCommands = list
+                    self.slashCommandsLoadedScopeKey = scopedCacheKey
+                }
             }
         }
     }

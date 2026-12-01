@@ -315,18 +315,58 @@ fun ChatViewModel.exportMarkdown(onReady: (title: String, markdown: String) -> U
 
 // region 斜杠命令
 
-/** 首次键入 "/" 时懒加载命令列表；已加载或正在加载时什么都不做。失败后下次键入 "/" 会重试。 */
+private data class SlashCommandFetchScope(
+    val key: String,
+    val cascadeId: String? = null,
+    val workspaceUri: String? = null,
+    val projectId: String? = null
+)
+
+private fun ChatViewModel.currentSlashCommandScope(): SlashCommandFetchScope {
+    val cid = _uiState.value.cascadeId
+    if (cid.isNotBlank() && !cid.startsWith("local_draft_") && !cid.startsWith("draft_")) {
+        return SlashCommandFetchScope(key = "c:$cid", cascadeId = cid)
+    }
+    val proj = currentDraftProject
+    if (proj != null && !proj.isPureChat) {
+        val pid = proj.rawId?.takeIf { it.isNotBlank() }
+        val uri = proj.uri.takeIf { it.isNotBlank() }
+        if (pid != null || uri != null) {
+            return SlashCommandFetchScope(key = "d:${pid ?: uri}", workspaceUri = uri, projectId = pid)
+        }
+    }
+    return SlashCommandFetchScope(key = "global")
+}
+
+/** 首次键入 "/" 或切换不同节点会话时按当前会话/工作区作用域懒加载命令列表；多机 Hub 下自动命中目标节点技能。 */
 fun ChatViewModel.ensureSlashCommands() {
     val st = _uiState.value
-    if (st.slashCommands.isNotEmpty() || st.isLoadingSlashCommands) return
+    val scope = currentSlashCommandScope()
+    if (slashCommandsLoadedScopeKey == scope.key && st.slashCommands.isNotEmpty()) return
+    if (st.isLoadingSlashCommands && slashCommandsInFlightScopeKey == scope.key) return
+    slashCommandsInFlightScopeKey = scope.key
     _uiState.value = st.copy(isLoadingSlashCommands = true)
     viewModelScope.launch {
-        apiClient.getSlashCommands()
+        apiClient.getSlashCommands(
+            cascadeId = scope.cascadeId,
+            workspaceUri = scope.workspaceUri,
+            projectId = scope.projectId
+        )
             .onSuccess { list ->
-                _uiState.value = _uiState.value.copy(slashCommands = list, isLoadingSlashCommands = false)
+                if (currentSlashCommandScope().key == scope.key) {
+                    slashCommandsLoadedScopeKey = scope.key
+                    if (slashCommandsInFlightScopeKey == scope.key) slashCommandsInFlightScopeKey = ""
+                    _uiState.value = _uiState.value.copy(slashCommands = list, isLoadingSlashCommands = false)
+                } else if (slashCommandsInFlightScopeKey == scope.key) {
+                    slashCommandsInFlightScopeKey = ""
+                    _uiState.value = _uiState.value.copy(isLoadingSlashCommands = false)
+                }
             }
             .onFailure {
-                _uiState.value = _uiState.value.copy(isLoadingSlashCommands = false)
+                if (slashCommandsInFlightScopeKey == scope.key) {
+                    slashCommandsInFlightScopeKey = ""
+                    _uiState.value = _uiState.value.copy(isLoadingSlashCommands = false)
+                }
             }
     }
 }

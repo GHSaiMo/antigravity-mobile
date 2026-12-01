@@ -241,6 +241,8 @@ internal fun ChatViewModel.prepareSession(
     val localDraftSession = if (isDraft) prefs?.getLocalDraftSession(cascadeId) else null
     val resolvedDraftProject = draftProject ?: localDraftSession?.project
     this.currentDraftProject = resolvedDraftProject
+    this.slashCommandsLoadedScopeKey = ""
+    this.slashCommandsInFlightScopeKey = ""
 
     val resolvedWs = workspaceName?.takeIf { it.isNotBlank() }
         ?: (if (resolvedDraftProject?.isPureChat == true) "Chat" else resolvedDraftProject?.name.orEmpty())

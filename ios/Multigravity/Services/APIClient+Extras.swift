@@ -103,11 +103,27 @@ extension APIClient {
         }
     }
 
-    /// 手机端 "/" 菜单（系统命令 + 技能）。
-    public func fetchSlashCommands(baseURL: URL) async throws -> [SlashCommandOption] {
+    private struct SlashCommandsRequest: Encodable {
+        let cascadeId: String?
+        let workspaceUri: String?
+        let projectId: String?
+    }
+
+    /// 手机端 "/" 菜单（系统命令 + 技能）；携带会话或工作区作用域以便多机 Hub 精准路由至对应节点。
+    public func fetchSlashCommands(
+        baseURL: URL,
+        cascadeId: String? = nil,
+        workspaceUri: String? = nil,
+        projectId: String? = nil
+    ) async throws -> [SlashCommandOption] {
+        let req = SlashCommandsRequest(
+            cascadeId: (cascadeId?.isEmpty == false) ? cascadeId : nil,
+            workspaceUri: (workspaceUri?.isEmpty == false) ? workspaceUri : nil,
+            projectId: (projectId?.isEmpty == false) ? projectId : nil
+        )
         let resp: SlashCommandsResponse = try await gatewayPost(
             path: "gateway/slash-commands",
-            body: EmptyBody(),
+            body: req,
             baseURL: baseURL,
             failurePrefix: String(localized: "获取斜杠命令失败")
         )

@@ -2,10 +2,13 @@ package com.antigravity.mobile.ui.viewmodel
 
 import com.antigravity.mobile.ui.util.loc
 import androidx.lifecycle.viewModelScope
+import com.antigravity.mobile.data.model.AttachmentFile
 import com.antigravity.mobile.data.model.ContextMentionItem
 import com.antigravity.mobile.data.model.ConversationItem
 import com.antigravity.mobile.data.model.ConversationStatus
 import com.antigravity.mobile.data.model.SideQuestionCardItem
+import com.antigravity.mobile.data.model.SlashCommandOption
+import com.antigravity.mobile.data.model.UploadState
 import com.antigravity.mobile.data.service.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -216,16 +219,29 @@ internal fun ChatViewModel.sendTaskToBackground(stepIndex: Int, onNotice: (Strin
     }
 }
 
-/** 发起旁路快问分支（可选 stepIndex 精准继承至该条消息及之前上下文），成功后立即进入完整分支会话。 */
+/** 发起旁路快问分支（可选 stepIndex 精准继承至该条消息及之前上下文），支持附带图片、文件与 @ 上下文，成功后立即进入完整分支会话。 */
 internal suspend fun ChatViewModel.startBtwAndOpen(
     question: String,
     stepIndex: Int? = null,
     quote: String? = null,
+    images: List<AttachmentImage> = emptyList(),
+    files: List<AttachmentFile> = emptyList(),
+    contextItems: List<ContextMentionItem> = emptyList(),
     onOpened: (cascadeId: String, title: String) -> Unit
 ): Boolean {
     val trimmedQ = question.trim()
     val trimmedQuote = quote?.trim().orEmpty()
-    if (trimmedQ.isEmpty() && trimmedQuote.isEmpty()) return false
+    if (files.any { it.state == UploadState.FAILED }) {
+        _uiState.value = _uiState.value.copy(attachmentNotice = "有文件上传失败，请重试或移除后再发送".loc)
+        return false
+    }
+    if (files.any { !it.isUploaded }) {
+        _uiState.value = _uiState.value.copy(attachmentNotice = "文件仍在上传，请稍候".loc)
+        return false
+    }
+    val attachmentIds = files.mapNotNull { it.attachmentId }
+    val hasExtras = images.isNotEmpty() || attachmentIds.isNotEmpty() || contextItems.isNotEmpty()
+    if (trimmedQ.isEmpty() && trimmedQuote.isEmpty() && !hasExtras) return false
     val state = _uiState.value
     val parentId = state.cascadeId
     if (parentId.isBlank() || parentId.startsWith("local_draft_") || parentId.startsWith("draft_")) {
@@ -240,7 +256,10 @@ internal suspend fun ChatViewModel.startBtwAndOpen(
             question = trimmedQ,
             quote = trimmedQuote.ifEmpty { null },
             stepIndex = stepIndex,
-            model = state.activeModel
+            model = state.activeModel,
+            images = images.map { it.byteArray to it.mimeType },
+            attachmentIds = attachmentIds,
+            contextItems = contextItems
         ).getOrElse { err ->
             _uiState.value = _uiState.value.copy(
                 isStartingBtw = false,
@@ -248,8 +267,14 @@ internal suspend fun ChatViewModel.startBtwAndOpen(
             )
             return false
         }
+        val fallbackTitle = when {
+            trimmedQ.isNotEmpty() -> trimmedQ
+            trimmedQuote.isNotEmpty() -> trimmedQuote
+            contextItems.firstOrNull()?.label?.isNotBlank() == true -> "@${contextItems.first().label}"
+            else -> "旁路快问".loc
+        }
         val resolvedTitle = res.title?.trim()?.takeIf { it.isNotEmpty() }
-            ?: ConversationItem.sanitizeTitle(trimmedQ.ifEmpty { trimmedQuote.ifEmpty { "旁路快问".loc } })
+            ?: ConversationItem.sanitizeTitle(fallbackTitle)
         val effectiveForkStep = res.forkStepIndex ?: stepIndex ?: maxOf(0, state.stepCount - 1)
         val newItem = ConversationItem(
             id = res.cascadeId,
@@ -310,6 +335,66 @@ internal suspend fun ChatViewModel.startBtwAndOpen(
         )
         false
     }
+}
+
+/** 清空当前输入栏草稿（供 /btw 附带图片/文件/@上下文发送时复用），并返回快照以便失败回滚。 */
+internal data class BtwDraftSnapshot(
+    val text: String,
+    val images: List<AttachmentImage>,
+    val files: List<AttachmentFile>,
+    val slashes: List<SlashCommandOption>,
+    val contextItems: List<ContextMentionItem>
+)
+
+internal fun ChatViewModel.checkFilesReadyForBtw(): Boolean {
+    val files = _uiState.value.selectedFiles
+    if (files.any { it.state == UploadState.FAILED }) {
+        _uiState.value = _uiState.value.copy(attachmentNotice = "有文件上传失败，请重试或移除后再发送".loc)
+        return false
+    }
+    if (files.any { !it.isUploaded }) {
+        _uiState.value = _uiState.value.copy(attachmentNotice = "文件仍在上传，请稍候".loc)
+        return false
+    }
+    return true
+}
+
+internal fun ChatViewModel.consumeDraftForBtw(effectiveText: String): BtwDraftSnapshot {
+    val st = _uiState.value
+    val snap = BtwDraftSnapshot(
+        text = effectiveText,
+        images = st.selectedImages,
+        files = st.selectedFiles,
+        slashes = st.selectedSlashCommands,
+        contextItems = st.selectedContextItems
+    )
+    val cid = st.cascadeId
+    if (cid.isNotBlank() && !cid.startsWith("local_draft_") && !cid.startsWith("draft_")) {
+        prefs?.clearDraftText(cid)
+        prefs?.clearDraftImages(cid)
+        prefs?.clearDraftFiles(cid)
+    }
+    _inputText.value = ""
+    _uiState.value = st.copy(
+        selectedImages = emptyList(),
+        selectedFiles = emptyList(),
+        selectedSlashCommands = emptyList(),
+        selectedContextItems = emptyList()
+    )
+    return snap
+}
+
+internal fun ChatViewModel.restoreDraftForBtw(snap: BtwDraftSnapshot) {
+    if (_inputText.value.isEmpty() && snap.text.isNotEmpty()) {
+        _inputText.value = snap.text
+    }
+    val st = _uiState.value
+    _uiState.value = st.copy(
+        selectedImages = if (st.selectedImages.isEmpty()) snap.images else st.selectedImages,
+        selectedFiles = if (st.selectedFiles.isEmpty()) snap.files else st.selectedFiles,
+        selectedSlashCommands = if (st.selectedSlashCommands.isEmpty()) snap.slashes else st.selectedSlashCommands,
+        selectedContextItems = if (st.selectedContextItems.isEmpty()) snap.contextItems else st.selectedContextItems
+    )
 }
 
 /** 在旁路分支内一键将回复结论插入父会话草稿，并切回父会话。 */

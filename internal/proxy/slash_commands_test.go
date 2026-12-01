@@ -417,3 +417,51 @@ func TestSlashCommandsUsageCountPropagation(t *testing.T) {
 		t.Errorf("bird-twitter usageCount = %d, want 1 (all=%v)", byName["bird-twitter"], byName)
 	}
 }
+
+func TestSyntheticSlashCommandsEnumAndExpansion(t *testing.T) {
+	// 1. Synthetic info entries must use valid SLASH_COMMAND_TYPE_SYSTEM enum (never COMMAND_TYPE_SYSTEM).
+	_, info := buildSlashCommandTables(nil)
+	for _, name := range []string{"workflow", "btw"} {
+		raw := string(info[name])
+		if strings.Contains(raw, "COMMAND_TYPE_SYSTEM") && !strings.Contains(raw, "SLASH_COMMAND_TYPE_SYSTEM") {
+			t.Fatalf("synthetic %s has wrong enum: %s", name, raw)
+		}
+		if !strings.Contains(raw, `"type":"SLASH_COMMAND_TYPE_SYSTEM"`) {
+			t.Fatalf("synthetic %s missing SLASH_COMMAND_TYPE_SYSTEM: %s", name, raw)
+		}
+	}
+
+	var calls int32
+	var sent map[string]interface{}
+	p := newSlashTestProxy(t, &calls, &sent)
+
+	// 2. Synthetic /workflow downgrades cleanly to plain text "/workflow" (even when combined with real /plan).
+	rec := doSend(p, `{"cascadeId":"c-wf","items":[{"item":{"slashCommand":{"info":{"name":"plan"}}}},{"text":" "},{"item":{"slashCommand":{"info":{"name":"workflow"}}}},{"text":" run parallel audit"}]}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("synthetic workflow send => %d %s", rec.Code, rec.Body.String())
+	}
+	items, _ := sent["items"].([]interface{})
+	if len(items) != 4 {
+		t.Fatalf("unexpected items after workflow downgrade: %v", items)
+	}
+	firstInfo := items[0].(map[string]interface{})["item"].(map[string]interface{})["slashCommand"].(map[string]interface{})["info"].(map[string]interface{})
+	if firstInfo["modelFacingText"] != "<PLAN>think first</PLAN>" {
+		t.Errorf("real /plan not expanded: %v", firstInfo)
+	}
+	if items[2].(map[string]interface{})["text"] != "/workflow" {
+		t.Errorf("synthetic /workflow must downgrade to plain text, got: %v", items[2])
+	}
+	if _, hasItem := items[2].(map[string]interface{})["item"]; hasItem {
+		t.Errorf("downgraded /workflow must not retain slashCommand item: %v", items[2])
+	}
+
+	// 3. Synthetic /btw in SendUserCascadeMessage must be rejected with 400 and never reach LS.
+	sent = map[string]interface{}{"sentinel": true}
+	rec = doSend(p, `{"cascadeId":"c-btw","items":[{"item":{"slashCommand":{"info":{"name":"btw"}}}},{"text":" side question with attachment"}]}`, nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("synthetic /btw via SendUserCascadeMessage => %d %s, want 400", rec.Code, rec.Body.String())
+	}
+	if sent["sentinel"] != true {
+		t.Errorf("rejected /btw must never reach language_server, got: %v", sent)
+	}
+}

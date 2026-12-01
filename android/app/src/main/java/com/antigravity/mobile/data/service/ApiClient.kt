@@ -2010,13 +2010,24 @@ class ApiClient(
         }
     }
 
-    /** 手机端 "/" 菜单（系统命令 + 技能）。 */
-    suspend fun getSlashCommands(refresh: Boolean = false): Result<List<SlashCommandOption>> =
-        postGatewayJson(
+    /** 手机端 "/" 菜单（系统命令 + 技能）；可携带会话或工作区作用域，便于多机 Hub 精准路由至对应节点。 */
+    suspend fun getSlashCommands(
+        refresh: Boolean = false,
+        cascadeId: String? = null,
+        workspaceUri: String? = null,
+        projectId: String? = null
+    ): Result<List<SlashCommandOption>> {
+        val body = buildJsonObject {
+            if (!cascadeId.isNullOrBlank()) put("cascadeId", cascadeId)
+            if (!workspaceUri.isNullOrBlank()) put("workspaceUri", workspaceUri)
+            if (!projectId.isNullOrBlank()) put("projectId", projectId)
+        }.toString()
+        return postGatewayJson(
             if (refresh) "/gateway/slash-commands?refresh=1" else "/gateway/slash-commands",
-            "{}",
+            body,
             "获取斜杠命令失败".loc
         ).mapCatching { json.decodeFromString<SlashCommandsResponse>(it).commands }
+    }
 
     /** 可选模型目录（网关从 language_server 实时取，失败时返回内置兜底）。 */
     suspend fun getModels(refresh: Boolean = false): Result<ModelsResponse> =

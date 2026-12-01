@@ -43,29 +43,64 @@ async function sendMessage(options = null) {
     ? opts.overrideText.trim()
     : (inputEl ? inputEl.value.trim() : "");
 
-  // Antigravity 2.33.0: /btw side-question slash command in main composer
+  if (!preserveDraft && typeof pendingAttachments !== "undefined" && pendingAttachments.some(a => a.uploading)) {
+    if (typeof showToast === "function") showToast(typeof t === "function" ? t("附件正在上传，请稍候…") : "附件正在上传，请稍候…");
+    return;
+  }
+
+  // Antigravity 2.33.0: /btw side-question slash command in main composer (forwards images, attachments & @contextItems)
   if (!preserveDraft && activeCascadeId && (text === "/btw" || /^\/btw\s+/i.test(text))) {
     const q = text.replace(/^\/btw\s*/i, "").trim();
+    const imagesToSend = [...pendingImages];
+    const attachmentsToSend = typeof pendingAttachments !== "undefined" ? [...pendingAttachments] : [];
+    const ctxItems = window.Phase3?.consumeContextItems?.() || [];
+    const hasExtras = imagesToSend.length > 0 || attachmentsToSend.length > 0 || ctxItems.length > 0;
+    if (!q && !hasExtras) {
+      window.Phase3?.closeExpandedComposer?.();
+      inputEl.value = "";
+      inputEl.style.height = "auto";
+      clearTimeout(draftDebounceTimer);
+      DraftManager.clear(activeCascadeId);
+      updateChatControls(isCascadeRunning(activeCascadeId), null, false);
+      window.V233?.openBtwModal?.({ parentCascadeId: activeCascadeId });
+      return;
+    }
+    const mediaPayload = imagesToSend.map(img => ({
+      inlineData: img.base64Data,
+      mimeType: img.mimeType || "image/jpeg"
+    }));
+    const attachmentPayload = attachmentsToSend.map(a => ({ id: a.id }));
     window.Phase3?.closeExpandedComposer?.();
+    pendingImages = [];
+    if (typeof pendingAttachments !== "undefined") pendingAttachments = [];
+    renderImagePreviews();
     inputEl.value = "";
     inputEl.style.height = "auto";
     clearTimeout(draftDebounceTimer);
     DraftManager.clear(activeCascadeId);
     updateChatControls(isCascadeRunning(activeCascadeId), null, false);
-    if (q) {
-      window.V233?.startBtwAndOpen?.({ parentCascadeId: activeCascadeId, question: q });
-    } else {
-      window.V233?.openBtwModal?.({ parentCascadeId: activeCascadeId });
+    const ok = await window.V233?.startBtwAndOpen?.({
+      parentCascadeId: activeCascadeId,
+      question: q,
+      media: mediaPayload,
+      attachments: attachmentPayload,
+      contextItems: ctxItems,
+    });
+    if (!ok) {
+      inputEl.value = text;
+      pendingImages = imagesToSend;
+      if (typeof pendingAttachments !== "undefined") pendingAttachments = attachmentsToSend;
+      renderImagePreviews();
+      if (ctxItems.length > 0 && window.Phase3?.restoreContextItems) {
+        window.Phase3.restoreContextItems(ctxItems);
+      }
+      updateChatControls(isCascadeRunning(activeCascadeId), null, false);
     }
     return;
   }
 
   const hasImages = !preserveDraft && pendingImages.length > 0;
   const hasAttachments = !preserveDraft && typeof pendingAttachments !== "undefined" && pendingAttachments.some(a => !a.uploading);
-  if (!preserveDraft && typeof pendingAttachments !== "undefined" && pendingAttachments.some(a => a.uploading)) {
-    if (typeof showToast === "function") showToast(typeof t === "function" ? t("附件正在上传，请稍候…") : "附件正在上传，请稍候…");
-    return;
-  }
   const slashSelected = Array.isArray(opts?.overrideSlashes)
     ? [...opts.overrideSlashes]
     : (typeof getSelectedSlashCommands === "function" ? [...getSelectedSlashCommands()] : []);

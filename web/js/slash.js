@@ -6,6 +6,9 @@ const slashState = {
   commands: [],
   loading: false,
   loaded: false,
+  scopeKey: "",
+  inFlightScope: "",
+  cacheByScope: new Map(),
   selected: [], // [{ name, title, kind, icon, definitionPath }]
   cascadeId: "", // 选中该命令列表时所在的会话标识
   dismissedSlashIdx: -1,
@@ -378,18 +381,52 @@ function clearSelectedSlash() {
   renderSlashChip();
 }
 
-// 首次键入 "/" 时懒加载；已加载或正在加载时什么都不做，失败后下次键入 "/" 会重试。
-async function ensureSlashCommands() {
-  if (slashState.loaded || slashState.loading) return;
+function currentSlashFetchScope() {
+  if (typeof activeCascadeId !== "undefined" && activeCascadeId) {
+    return {
+      key: "c:" + activeCascadeId,
+      query: "cascadeId=" + encodeURIComponent(activeCascadeId),
+    };
+  }
+  if (typeof activeDraftSession !== "undefined" && activeDraftSession && !activeDraftSession.isPure) {
+    const params = [];
+    if (activeDraftSession.rawId) params.push("projectId=" + encodeURIComponent(activeDraftSession.rawId));
+    if (activeDraftSession.uri) params.push("workspaceUri=" + encodeURIComponent(activeDraftSession.uri));
+    if (params.length > 0) {
+      return {
+        key: "d:" + (activeDraftSession.rawId || activeDraftSession.uri),
+        query: params.join("&"),
+      };
+    }
+  }
+  return { key: "global", query: "" };
+}
+
+// 首次键入 "/" 或切换不同节点会话时懒加载；按会话/工作区作用域缓存，避免多机 Hub 菜单错位。
+async function ensureSlashCommands(force = false) {
+  const scope = currentSlashFetchScope();
+  if (!force && slashState.cacheByScope.has(scope.key)) {
+    const cached = slashState.cacheByScope.get(scope.key);
+    if (slashState.scopeKey !== scope.key || !slashState.loaded) {
+      slashState.commands = cached;
+      slashState.scopeKey = scope.key;
+      slashState.loaded = true;
+      renderSlashPicker();
+    }
+    return;
+  }
+  if (slashState.loading && slashState.inFlightScope === scope.key) return;
   slashState.loading = true;
+  slashState.inFlightScope = scope.key;
   renderSlashPicker();
   try {
-    const resp = await fetch("/gateway/slash-commands");
+    const url = scope.query ? `/gateway/slash-commands?${scope.query}` : "/gateway/slash-commands";
+    const resp = await fetch(url);
     if (resp.ok) {
       const data = await resp.json();
-      slashState.commands = Array.isArray(data.commands) ? data.commands : [];
-      if (!slashState.commands.some((c) => String(c.name || "").toLowerCase() === "btw")) {
-        slashState.commands.unshift({
+      const commands = Array.isArray(data.commands) ? data.commands : [];
+      if (!commands.some((c) => String(c.name || "").toLowerCase() === "btw")) {
+        commands.unshift({
           name: "btw",
           title: "旁问 (/btw)",
           kind: "system",
@@ -397,13 +434,25 @@ async function ensureSlashCommands() {
           description: "不打断主线任务地独立旁问",
         });
       }
-      slashState.loaded = true;
-      window.refreshNewChatLaunchpad?.();
+      slashState.cacheByScope.set(scope.key, commands);
+      if (slashState.cacheByScope.size > 32) {
+        const oldestKey = slashState.cacheByScope.keys().next().value;
+        if (oldestKey !== undefined) slashState.cacheByScope.delete(oldestKey);
+      }
+      if (currentSlashFetchScope().key === scope.key) {
+        slashState.commands = commands;
+        slashState.scopeKey = scope.key;
+        slashState.loaded = true;
+        window.refreshNewChatLaunchpad?.();
+      }
     }
   } catch (_) {
     // 保持未加载，下次键入 "/" 重试
   } finally {
-    slashState.loading = false;
+    if (slashState.inFlightScope === scope.key) {
+      slashState.loading = false;
+      slashState.inFlightScope = "";
+    }
     renderSlashPicker();
   }
 }

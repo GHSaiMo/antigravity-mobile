@@ -273,6 +273,9 @@ class ChatViewModel(
     var currentDraftProject: ProjectItem? = null
         internal set
 
+    internal var slashCommandsLoadedScopeKey: String = ""
+    internal var slashCommandsInFlightScopeKey: String = ""
+
     internal var permissionRequestGen: Int = 0
     internal var lastConfirmedPermissionState: PermissionStateResponse? = null
     internal var postSendStopGuardJob: Job? = null

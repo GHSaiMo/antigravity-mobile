@@ -1169,10 +1169,13 @@
     } catch (_) {}
   }
 
-  async function startBtwAndOpen({ parentCascadeId, question, stepIndex = null, quote = "" } = {}) {
+  async function startBtwAndOpen({ parentCascadeId, question, stepIndex = null, quote = "", media = null, attachments = null, contextItems = null } = {}) {
     const pid = parentCascadeId || (typeof activeCascadeId !== "undefined" ? activeCascadeId : "");
     const q = String(question || "").trim();
-    if (!q || !pid) return false;
+    const hasMedia = Array.isArray(media) && media.length > 0;
+    const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
+    const hasContextItems = Array.isArray(contextItems) && contextItems.length > 0;
+    if ((!q && !hasMedia && !hasAttachments && !hasContextItems) || !pid) return false;
     const sendBtn = document.getElementById("btn-btw-send");
     const input = document.getElementById("btw-question-input");
     if (sendBtn) sendBtn.disabled = true;
@@ -1187,6 +1190,9 @@
       } else if (quote && String(quote).trim()) {
         payload.quote = String(quote).trim();
       }
+      if (hasMedia) payload.media = media;
+      if (hasAttachments) payload.attachments = attachments;
+      if (hasContextItems) payload.contextItems = contextItems;
       const res = await fetch("/gateway/btw/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

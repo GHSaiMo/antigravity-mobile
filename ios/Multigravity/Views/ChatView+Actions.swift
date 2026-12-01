@@ -37,19 +37,43 @@ extension ChatView {
         let contextItems = viewModel.selectedContextItems
         let isSlashBtw = slashes.count == 1 && slashes[0].name.lowercased() == "btw"
         let isTypedBtw = slashes.isEmpty && (text == "/btw" || text.hasPrefix("/btw "))
-        if images.isEmpty && files.isEmpty && contextItems.isEmpty && (isSlashBtw || isTypedBtw) {
+        if isSlashBtw || isTypedBtw {
+            // Wait until any attached files have finished uploading before starting /btw.
+            guard files.allSatisfy({ $0.isUploaded }) else { return }
             let question = isSlashBtw ? text : String(text.dropFirst(4)).trimmingCharacters(in: .whitespacesAndNewlines)
-            viewModel.inputText = ""
-            viewModel.selectedSlashCommands = []
+            let hasExtras = !images.isEmpty || !files.isEmpty || !contextItems.isEmpty
             isInputFocused = false
             if isInputExpanded {
                 isInputExpanded = false
             }
-            if question.isEmpty || viewModel.isDraftConversation || viewModel.cascadeId.isEmpty {
-                btwSheetPresentation = BtwSheetPresentation()
-            } else {
+            if (!question.isEmpty || hasExtras) && !viewModel.isDraftConversation && !viewModel.cascadeId.isEmpty {
+                viewModel.clearCurrentDraftForSubmission()
                 Task {
-                    _ = await viewModel.startBtwAndOpen(question: question)
+                    let ok = await viewModel.startBtwAndOpen(
+                        question: question,
+                        images: images,
+                        files: files,
+                        contextItems: contextItems
+                    )
+                    if !ok {
+                        await MainActor.run {
+                            if viewModel.inputText.isEmpty { viewModel.inputText = text }
+                            if viewModel.selectedImageData.isEmpty && !images.isEmpty { viewModel.selectedImageData = images }
+                            if viewModel.selectedFiles.isEmpty && !files.isEmpty { viewModel.selectedFiles = files }
+                            if viewModel.selectedSlashCommands.isEmpty && !slashes.isEmpty { viewModel.selectedSlashCommands = slashes }
+                            if viewModel.selectedContextItems.isEmpty && !contextItems.isEmpty { viewModel.selectedContextItems = contextItems }
+                        }
+                    }
+                }
+            } else {
+                if !hasExtras {
+                    viewModel.inputText = ""
+                    viewModel.selectedSlashCommands = []
+                }
+                if viewModel.isDraftConversation || viewModel.cascadeId.isEmpty {
+                    viewModel.errorMessage = String(localized: "请先在主会话发送至少一条消息后再发起旁路快问")
+                } else {
+                    btwSheetPresentation = BtwSheetPresentation()
                 }
             }
             return
