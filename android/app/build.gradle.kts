@@ -203,6 +203,9 @@ dependencies {
     implementation("androidx.media3:media3-effect:1.5.1")
     implementation("androidx.media3:media3-transformer:1.5.1")
 
+    // Google Play In-App Review API (strictly play flavor only; direct APK keeps zero Play Core review dependency)
+    "playImplementation"("com.google.android.play:review-ktx:2.0.2")
+
     // Testing
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")

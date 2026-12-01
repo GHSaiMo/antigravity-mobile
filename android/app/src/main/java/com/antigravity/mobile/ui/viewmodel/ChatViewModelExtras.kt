@@ -227,8 +227,17 @@ fun ChatViewModel.commitGit(message: String, paths: List<String>, push: Boolean)
             .onSuccess { res ->
                 val s = _uiState.value.gitSheet ?: return@onSuccess
                 _uiState.value = _uiState.value.copy(gitSheet = s.copy(isWorking = false, result = res))
+                if (res.pushError.isNullOrBlank()) {
+                    com.antigravity.mobile.data.service.AppReviewManager.recordHighValueDelight(
+                        com.antigravity.mobile.data.service.ReviewHighValueMoment.GIT_COMMIT_SUCCEEDED,
+                        deferUntilDismiss = true
+                    )
+                } else {
+                    com.antigravity.mobile.data.service.AppReviewManager.recordFriction()
+                }
             }
             .onFailure { err ->
+                com.antigravity.mobile.data.service.AppReviewManager.recordFriction()
                 val s = _uiState.value.gitSheet ?: return@onFailure
                 _uiState.value = _uiState.value.copy(
                     gitSheet = s.copy(isWorking = false, actionError = err.message ?: "提交失败".loc)
@@ -250,8 +259,13 @@ fun ChatViewModel.retryGitPush() {
                 _uiState.value = _uiState.value.copy(
                     gitSheet = s.copy(isWorking = false, result = s.result?.copy(pushed = true, pushError = null))
                 )
+                com.antigravity.mobile.data.service.AppReviewManager.recordHighValueDelight(
+                    com.antigravity.mobile.data.service.ReviewHighValueMoment.GIT_COMMIT_SUCCEEDED,
+                    deferUntilDismiss = true
+                )
             }
             .onFailure { err ->
+                com.antigravity.mobile.data.service.AppReviewManager.recordFriction()
                 val s = _uiState.value.gitSheet ?: return@onFailure
                 _uiState.value = _uiState.value.copy(
                     gitSheet = s.copy(isWorking = false, actionError = err.message ?: "推送失败".loc)
@@ -262,6 +276,7 @@ fun ChatViewModel.retryGitPush() {
 
 fun ChatViewModel.closeGitSheet() {
     _uiState.value = _uiState.value.copy(gitSheet = null)
+    com.antigravity.mobile.data.service.AppReviewManager.flushPendingPromptIfReady()
 }
 
 /** 回退到「让 Agent 来提交」：保留原有行为，适合需要 Agent 理解改动并写提交信息的场景。 */

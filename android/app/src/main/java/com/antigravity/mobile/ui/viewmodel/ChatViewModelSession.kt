@@ -632,6 +632,16 @@ internal fun ChatViewModel.initSession(
                         val finalStatus = LiveActivityStatusHelper.resolveFinalStatus(isError, payload.canProceed)
                         liveActivityManager?.endActivity(cascadeId = cascadeId, finalStatus = finalStatus, title = resolvedTitle)
                         stopRunningFallbackPolling()
+                        if (isError) {
+                            com.antigravity.mobile.data.service.AppReviewManager.recordFriction()
+                        } else if (wasRunning && lastMsg != null && !lastMsg.isUser) {
+                            com.antigravity.mobile.data.service.AppReviewManager.recordTurnCompleted(
+                                cascadeId = cascadeId,
+                                anchorMessageId = lastMsg.id,
+                                usedTools = payload.totalTools > 0 || lastMsg.toolCalls?.isNotEmpty() == true,
+                                isQuietCheck = { !_uiState.value.isRunning && _uiState.value.pendingInteraction == null && _inputText.value.isBlank() }
+                            )
+                        }
                     } else {
                         stopRunningFallbackPolling()
                     }
@@ -918,6 +928,16 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                         title = _uiState.value.title
                     )
                     stopRunningFallbackPolling()
+                    if (isError) {
+                        com.antigravity.mobile.data.service.AppReviewManager.recordFriction()
+                    } else if (wasRunning && lastMsg != null && !lastMsg.isUser) {
+                        com.antigravity.mobile.data.service.AppReviewManager.recordTurnCompleted(
+                            cascadeId = _uiState.value.cascadeId,
+                            anchorMessageId = lastMsg.id,
+                            usedTools = payload.totalTools > 0 || lastMsg.toolCalls?.isNotEmpty() == true,
+                            isQuietCheck = { !_uiState.value.isRunning && _uiState.value.pendingInteraction == null && _inputText.value.isBlank() }
+                        )
+                    }
                 } else {
                     stopRunningFallbackPolling()
                 }
@@ -1033,6 +1053,16 @@ internal fun ChatViewModel.refresh(onComplete: (() -> Unit)? = null) {
                             val finalStatus = LiveActivityStatusHelper.resolveFinalStatus(isError, payload.canProceed)
                             liveActivityManager?.endActivity(cascadeId = cid, finalStatus = finalStatus, title = resolvedTitle)
                             stopRunningFallbackPolling()
+                            if (isError) {
+                                com.antigravity.mobile.data.service.AppReviewManager.recordFriction()
+                            } else if (wasRunning && lastMsg != null && !lastMsg.isUser) {
+                                com.antigravity.mobile.data.service.AppReviewManager.recordTurnCompleted(
+                                    cascadeId = cid,
+                                    anchorMessageId = lastMsg.id,
+                                    usedTools = payload.totalTools > 0 || lastMsg.toolCalls?.isNotEmpty() == true,
+                                    isQuietCheck = { !_uiState.value.isRunning && _uiState.value.pendingInteraction == null && _inputText.value.isBlank() }
+                                )
+                            }
                         } else {
                             stopRunningFallbackPolling()
                         }

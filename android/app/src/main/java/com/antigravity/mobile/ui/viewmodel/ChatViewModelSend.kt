@@ -683,6 +683,7 @@ internal fun ChatViewModel.cancelExecution() {
         runningTasks = _uiState.value.runningTasks.filter { !it.blocksTurn }
     )
     liveActivityManager?.endActivity(cascadeId = cascadeId, finalStatus = "CANCELLED", title = _uiState.value.title)
+    com.antigravity.mobile.data.service.AppReviewManager.recordFriction()
     notifyConversationUpdated()
     saveSessionToCache()
     viewModelScope.launch {

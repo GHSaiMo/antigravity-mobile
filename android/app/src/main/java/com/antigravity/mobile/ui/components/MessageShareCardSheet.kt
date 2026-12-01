@@ -230,7 +230,10 @@ fun MessageShareCardSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            onDismiss()
+            com.antigravity.mobile.data.service.AppReviewManager.flushPendingPromptIfReady()
+        },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
         containerColor = AntigravityTheme.colors.surface,
@@ -253,7 +256,14 @@ fun MessageShareCardSheet(
                     onClick = {
                         scope.launch {
                             busy = true
-                            ShareImageUtils.saveBitmapToGallery(context, capture())
+                            val bmp = capture()
+                            ShareImageUtils.saveBitmapToGallery(context, bmp)
+                            if (bmp != null) {
+                                com.antigravity.mobile.data.service.AppReviewManager.recordHighValueDelight(
+                                    com.antigravity.mobile.data.service.ReviewHighValueMoment.SHARE_CARD_EXPORTED,
+                                    deferUntilDismiss = true
+                                )
+                            }
                             busy = false
                         }
                     },
@@ -272,7 +282,14 @@ fun MessageShareCardSheet(
                     onClick = {
                         scope.launch {
                             busy = true
-                            ShareImageUtils.shareBitmap(context, capture())
+                            val bmp = capture()
+                            ShareImageUtils.shareBitmap(context, bmp)
+                            if (bmp != null) {
+                                com.antigravity.mobile.data.service.AppReviewManager.recordHighValueDelight(
+                                    com.antigravity.mobile.data.service.ReviewHighValueMoment.SHARE_CARD_EXPORTED,
+                                    deferUntilDismiss = true
+                                )
+                            }
                             busy = false
                         }
                     },

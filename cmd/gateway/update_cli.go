@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"antigravity-mobile/internal/config"
@@ -20,12 +21,17 @@ import (
 const (
 	updateStarHintCooldown = 30 * 24 * time.Hour
 	updateStarRepoURL      = "https://github.com/GHSaiMo/antigravity-mobile"
+	firstPairTelegramURL   = "https://t.me/mgyapp"
+	firstPairWeChatURL     = "https://multigravity.app/wechat"
 	cliHintsStateFilename  = "cli_hints.json"
 )
+
+var cliHintsMu sync.Mutex
 
 type cliHintsState struct {
 	UpdateStarHintAt      time.Time `json:"update_star_hint_at,omitempty"`
 	UpdateStarHintVersion string    `json:"update_star_hint_version,omitempty"`
+	FirstPairHintAt       time.Time `json:"first_pair_hint_at,omitempty"`
 }
 
 func runUpdateCmd(args []string) {
@@ -273,6 +279,15 @@ func formatUpdateStarHint() string {
 	)
 }
 
+func formatFirstPairCommunityHint() string {
+	return "\n" + i18n.T4(
+		"⭐ 首次配对成功！欢迎点 Star 支持开源，或加入交流群: "+updateStarRepoURL+" · 💬 "+firstPairWeChatURL+"\n",
+		"⭐ 首次配對成功！歡迎點 Star 支持開源，或加入社群交流: "+updateStarRepoURL+" · 💬 "+firstPairTelegramURL+"\n",
+		"⭐ First device paired! Star on GitHub or join @mgyapp: "+updateStarRepoURL+" · 💬 "+firstPairTelegramURL+"\n",
+		"⭐ 初回ペアリング完了！GitHub スターや @mgyapp コミュニティもお気軽に: "+updateStarRepoURL+" · 💬 "+firstPairTelegramURL+"\n",
+	)
+}
+
 func loadCLIHintsState(path string) cliHintsState {
 	if strings.TrimSpace(path) == "" {
 		return cliHintsState{}
@@ -353,6 +368,9 @@ func maybePrintUpdateStarHint(
 		return false
 	}
 
+	cliHintsMu.Lock()
+	defer cliHintsMu.Unlock()
+
 	st := loadCLIHintsState(statePath)
 	if !st.UpdateStarHintAt.IsZero() && now.Sub(st.UpdateStarHintAt) < updateStarHintCooldown {
 		return false
@@ -364,6 +382,41 @@ func maybePrintUpdateStarHint(
 
 	st.UpdateStarHintAt = now.UTC()
 	st.UpdateStarHintVersion = updater.NormalizeVersion(res.LatestVersion)
+	_ = saveCLIHintsState(statePath, st)
+	return true
+}
+
+func maybePrintFirstPairCommunityHint(
+	out io.Writer,
+	repo string,
+	isTTY bool,
+	now time.Time,
+	statePath string,
+	getenv func(string) string,
+) bool {
+	if out == nil {
+		return false
+	}
+	if strings.TrimSpace(repo) != updater.DefaultRepo {
+		return false
+	}
+	if !isTTY || isCLIHintEnvDisabled(getenv) {
+		return false
+	}
+
+	cliHintsMu.Lock()
+	defer cliHintsMu.Unlock()
+
+	st := loadCLIHintsState(statePath)
+	if !st.FirstPairHintAt.IsZero() {
+		return false
+	}
+
+	if _, err := io.WriteString(out, formatFirstPairCommunityHint()); err != nil {
+		return false
+	}
+
+	st.FirstPairHintAt = now.UTC()
 	_ = saveCLIHintsState(statePath, st)
 	return true
 }

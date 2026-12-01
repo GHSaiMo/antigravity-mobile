@@ -242,3 +242,98 @@ func TestWinGetUpdateMessages_FourLocales(t *testing.T) {
 		}
 	}
 }
+
+func TestMaybePrintFirstPairCommunityHint_OnceAndGates(t *testing.T) {
+	origLang := i18n.GetLang()
+	t.Cleanup(func() { i18n.SetLang(origLang) })
+	i18n.SetLang(i18n.LangEn)
+
+	baseNow := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+	t.Run("skips custom repo, non-TTY, CI, and opt-out env vars", func(t *testing.T) {
+		cases := []struct {
+			name  string
+			repo  string
+			isTTY bool
+			env   map[string]string
+		}{
+			{name: "custom repo", repo: "someone/fork", isTTY: true},
+			{name: "non-TTY stdout", repo: updater.DefaultRepo, isTTY: false},
+			{name: "CI=true", repo: updater.DefaultRepo, isTTY: true, env: map[string]string{"CI": "true"}},
+			{name: "MGY_NO_TIPS=1", repo: updater.DefaultRepo, isTTY: true, env: map[string]string{"MGY_NO_TIPS": "1"}},
+			{name: "MULTIGRAVITY_NO_TIPS=1", repo: updater.DefaultRepo, isTTY: true, env: map[string]string{"MULTIGRAVITY_NO_TIPS": "1"}},
+		}
+		for _, tc := range cases {
+			var buf bytes.Buffer
+			statePath := filepath.Join(t.TempDir(), cliHintsStateFilename)
+			if printed := maybePrintFirstPairCommunityHint(&buf, tc.repo, tc.isTTY, baseNow, statePath, mapGetenv(tc.env)); printed {
+				t.Fatalf("%s: expected printed=false, got true (%q)", tc.name, buf.String())
+			}
+			if buf.Len() != 0 {
+				t.Fatalf("%s: expected empty output, got %q", tc.name, buf.String())
+			}
+		}
+	})
+
+	t.Run("prints strictly once and preserves existing update hint state", func(t *testing.T) {
+		statePath := filepath.Join(t.TempDir(), cliHintsStateFilename)
+		prevUpdateAt := baseNow.Add(-48 * time.Hour)
+		if err := saveCLIHintsState(statePath, cliHintsState{
+			UpdateStarHintAt:      prevUpdateAt,
+			UpdateStarHintVersion: "1.3.0",
+		}); err != nil {
+			t.Fatalf("seed state: %v", err)
+		}
+
+		var first bytes.Buffer
+		if printed := maybePrintFirstPairCommunityHint(&first, updater.DefaultRepo, true, baseNow, statePath, mapGetenv(nil)); !printed {
+			t.Fatalf("expected first pair to print hint")
+		}
+		if !strings.Contains(first.String(), updateStarRepoURL) || !strings.Contains(first.String(), firstPairTelegramURL) {
+			t.Fatalf("expected GitHub and Telegram URLs in output, got %q", first.String())
+		}
+
+		st := loadCLIHintsState(statePath)
+		if !st.FirstPairHintAt.Equal(baseNow) {
+			t.Fatalf("expected FirstPairHintAt=%v, got %v", baseNow, st.FirstPairHintAt)
+		}
+		if !st.UpdateStarHintAt.Equal(prevUpdateAt) || st.UpdateStarHintVersion != "1.3.0" {
+			t.Fatalf("expected UpdateStarHint fields preserved, got %+v", st)
+		}
+
+		var second bytes.Buffer
+		if printed := maybePrintFirstPairCommunityHint(&second, updater.DefaultRepo, true, baseNow.Add(365*24*time.Hour), statePath, mapGetenv(nil)); printed {
+			t.Fatalf("expected subsequent pair hint to be suppressed forever, got %q", second.String())
+		}
+		if second.Len() != 0 {
+			t.Fatalf("expected empty second output, got %q", second.String())
+		}
+	})
+}
+
+func TestFormatFirstPairCommunityHint_FourLocales(t *testing.T) {
+	origLang := i18n.GetLang()
+	t.Cleanup(func() { i18n.SetLang(origLang) })
+
+	cases := []struct {
+		lang       string
+		wantText   string
+		wantSecond string
+	}{
+		{lang: i18n.LangZh, wantText: "首次配对成功", wantSecond: firstPairWeChatURL},
+		{lang: i18n.LangZhHant, wantText: "首次配對成功", wantSecond: firstPairTelegramURL},
+		{lang: i18n.LangEn, wantText: "First device paired", wantSecond: firstPairTelegramURL},
+		{lang: i18n.LangJa, wantText: "初回ペアリング完了", wantSecond: firstPairTelegramURL},
+	}
+
+	for _, tc := range cases {
+		i18n.SetLang(tc.lang)
+		got := formatFirstPairCommunityHint()
+		if !strings.Contains(got, tc.wantText) || !strings.Contains(got, updateStarRepoURL) || !strings.Contains(got, tc.wantSecond) {
+			t.Fatalf("lang=%s: unexpected hint %q", tc.lang, got)
+		}
+		if strings.Contains(got, "utm_") {
+			t.Fatalf("lang=%s: unexpected UTM params in %q", tc.lang, got)
+		}
+	}
+}

@@ -30,6 +30,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.antigravity.mobile.data.model.PairingInfo
 import com.antigravity.mobile.data.service.ApiClient
+import com.antigravity.mobile.data.service.AppReviewManager
 import com.antigravity.mobile.data.service.CacheManager
 import com.antigravity.mobile.data.service.ConnectionManager
 import com.antigravity.mobile.data.service.GatewayProfileStore
@@ -359,6 +360,7 @@ class MainActivity : ComponentActivity() {
                             onLaunchScanner = { launchScannerOrFallback() },
                             openManualInputSignal = openUnpairedManualSignal,
                             onPairedSuccess = {
+                                AppReviewManager.recordActiveDayIfEligible(this@MainActivity, prefs)
                                 conversationListViewModel.startAutoRefresh()
                                 navController.navigate("conversations") {
                                     popUpTo("pair") { inclusive = true }
@@ -1080,6 +1082,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (::prefs.isInitialized) {
+            AppReviewManager.attachActivity(this, prefs)
+            if (prefs.isPaired()) {
+                AppReviewManager.recordActiveDayIfEligible(this, prefs)
+                val onListRoute = activeNavController?.currentBackStackEntry?.destination?.route == "conversations"
+                if (onListRoute) {
+                    AppReviewManager.flushBackgroundDelightIfReady()
+                }
+            }
+        }
         if (::liveActivityManager.isInitialized) {
             liveActivityManager.refreshActiveActivitiesNow()
             liveActivityManager.cleanUpOrphanedActivities()
@@ -1111,6 +1123,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onPause() {
+        AppReviewManager.detachActivity(this)
+        super.onPause()
     }
 
     override fun onStop() {

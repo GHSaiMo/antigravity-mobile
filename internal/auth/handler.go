@@ -72,6 +72,7 @@ type AuthHandler struct {
 	gatewayName          string
 	e2eeIdentity         *e2ee.Identity
 	onDeviceE2EEUpgraded func(allUpgraded bool)
+	onDevicePaired       func(device PairedDevice, totalDevices int)
 	policy               AuthPolicy
 	limiter              *RateLimiter // unauthenticated & admin IP rate limiter (endpoints, pair, session)
 	wsTicketLimiter      *RateLimiter // isolated limiter for authenticated /api/v1/auth/ws-ticket
@@ -212,6 +213,13 @@ func (h *AuthHandler) DualTrackRelayURL() string {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.relayCloudURL
+}
+
+// SetOnDevicePaired registers an optional callback invoked asynchronously after a device completes pairing.
+func (h *AuthHandler) SetOnDevicePaired(fn func(device PairedDevice, totalDevices int)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.onDevicePaired = fn
 }
 
 // SetOnDeviceE2EEUpgraded registers a callback fired whenever a paired device completes E2EE key negotiation.
@@ -680,6 +688,7 @@ func (h *AuthHandler) executePair(req PairRequest, envelopeClientPub string, r *
 	id := h.e2eeIdentity
 	dualRelayURL := h.relayCloudURL
 	upgradeCb := h.onDeviceE2EEUpgraded
+	pairCb := h.onDevicePaired
 	gwID := h.gatewayID
 	gwName := h.gatewayName
 	h.mu.RUnlock()
@@ -709,6 +718,10 @@ func (h *AuthHandler) executePair(req PairRequest, envelopeClientPub string, r *
 	}
 
 	resp.Endpoints = h.GetEndpointsForDevice(device.E2EEReady)
+	if pairCb != nil {
+		totalDevices := len(h.store.ListDevices())
+		go pairCb(device, totalDevices)
+	}
 	if device.E2EEReady && upgradeCb != nil {
 		allUpgraded := !h.store.HasLegacyNonE2EEDevices()
 		go upgradeCb(allUpgraded)

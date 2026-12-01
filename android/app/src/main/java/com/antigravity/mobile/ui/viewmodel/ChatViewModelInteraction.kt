@@ -3,6 +3,7 @@ package com.antigravity.mobile.ui.viewmodel
 import com.antigravity.mobile.ui.util.loc
 import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.*
+import com.antigravity.mobile.data.service.AppReviewManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
@@ -21,7 +22,7 @@ internal fun ChatViewModel.submitInteraction(
     val allow = !isDeny
 
     viewModelScope.launch {
-        apiClient.submitInteraction(
+        val submitRes = apiClient.submitInteraction(
             cascadeId = cascadeId,
             trajectoryId = interaction.trajectoryId,
             stepIndex = interaction.stepIndex,
@@ -34,6 +35,11 @@ internal fun ChatViewModel.submitInteraction(
             target = target ?: interaction.target,
             questionResponses = questionResponses
         )
+        if (submitRes.isSuccess) {
+            if (allow) AppReviewManager.recordInAppApprovalSucceeded(cascadeId)
+        } else {
+            AppReviewManager.recordFriction()
+        }
         _uiState.value = _uiState.value.copy(pendingInteraction = null)
         liveActivityManager?.dismissAlert(cascadeId)
         saveSessionToCache()
@@ -107,9 +113,11 @@ internal fun ChatViewModel.proceedArtifact() {
                 isLatestMessageError = true
             )
             liveActivityManager?.endActivity(cascadeId = cascadeId, finalStatus = "FAILED", title = _uiState.value.title)
+            AppReviewManager.recordFriction()
             saveSessionToCache()
             notifyConversationUpdated()
         } else {
+            AppReviewManager.recordInAppApprovalSucceeded(cascadeId)
             liveActivityManager?.dismissAlert(cascadeId)
             delay(250)
             refresh()

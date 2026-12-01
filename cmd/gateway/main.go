@@ -426,6 +426,16 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	authHandler := auth.NewAuthHandler(authStore, pairingMgr, qrHost, *port, false)
 	defer authHandler.Close()
 	authHandler.SetEndpoints(netAddrs.LANIPv4, *ddnsHost)
+	authHandler.SetOnDevicePaired(func(_ auth.PairedDevice, _ int) {
+		maybePrintFirstPairCommunityHint(
+			os.Stdout,
+			updater.RepoFromEnv(),
+			isStdoutInteractiveTTY(),
+			time.Now(),
+			filepath.Join(config.GetDataDir(), cliHintsStateFilename),
+			os.Getenv,
+		)
+	})
 
 	gatewayName := config.DefaultGatewayName()
 	if hubCfg.Mode == modeHub && hubCfg.HubName != "" {
