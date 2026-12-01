@@ -562,7 +562,7 @@ public enum VideoAttachmentProcessor {
     }
 }
 
-private final class CancelFlag: @unchecked Sendable {
+nonisolated private final class CancelFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
 
@@ -579,7 +579,7 @@ private final class CancelFlag: @unchecked Sendable {
     }
 }
 
-private final class OnceFlag: @unchecked Sendable {
+nonisolated private final class OnceFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var fired = false
 
@@ -592,7 +592,7 @@ private final class OnceFlag: @unchecked Sendable {
     }
 }
 
-private final class UncheckedBox<T>: @unchecked Sendable {
+nonisolated private struct UncheckedBox<T>: @unchecked Sendable {
     let value: T
     init(_ value: T) { self.value = value }
 }
