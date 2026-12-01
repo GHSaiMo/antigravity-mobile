@@ -1,10 +1,12 @@
+# Disable noisy routine version-update PRs (open-pull-requests-limit: 0)
+# while keeping security-update configuration and commit prefixes intact.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "monthly"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "chore(ci)"
 
@@ -12,7 +14,7 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "chore(deps)"
 
@@ -20,6 +22,6 @@ updates:
     directory: "/android"
     schedule:
       interval: "monthly"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "chore(android-deps)"
