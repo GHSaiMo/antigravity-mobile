@@ -89,6 +89,13 @@ func runUpdateCmd(args []string) {
 		}
 	}
 
+	resolvedExec, _ := updater.ResolveExecutablePath("")
+	homebrewManaged := updater.IsHomebrewManagedPath(resolvedExec)
+	if homebrewManaged && !*checkOnly && !*force {
+		fmt.Print(formatHomebrewManagedNotice(resolvedExec))
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 
@@ -109,7 +116,7 @@ func runUpdateCmd(args []string) {
 			fmt.Printf(i18n.T4("✅ 当前已是最新版本: v%s\n", "✅ 目前已是最新版本: v%s\n", "✅ Already up to date: v%s\n", "✅ すでに最新バージョンです: v%s\n"), res.CurrentVersion)
 		} else {
 			fmt.Printf(i18n.T4("🆕 发现新版本: v%s (当前: v%s)\n", "🆕 發現新版本: v%s (目前: v%s)\n", "🆕 New version available: v%s (current: v%s)\n", "🆕 新しいバージョンが利用可能です: v%s（現在: v%s）\n"), res.LatestVersion, res.CurrentVersion)
-			fmt.Println(i18n.T4("💡 执行 `mgy update` 即可一键升级。", "💡 執行 `mgy update` 即可一鍵升級。", "💡 Run `mgy update` to upgrade.", "💡 `mgy update` を実行してアップグレードできます。"))
+			fmt.Println(formatUpdateCheckUpgradeHint(homebrewManaged))
 		}
 		return
 	}
@@ -203,6 +210,32 @@ func isCLIHintEnvDisabled(getenv func(string) string) bool {
 	return envFlagTruthy(getenv, "CI") ||
 		envFlagTruthy(getenv, "MGY_NO_TIPS") ||
 		envFlagTruthy(getenv, "MULTIGRAVITY_NO_TIPS")
+}
+
+func formatUpdateCheckUpgradeHint(homebrewManaged bool) string {
+	if homebrewManaged {
+		return i18n.T4(
+			"🍺 检测到当前 mgy 由 Homebrew 管理，请执行 `brew upgrade mgy` 升级。",
+			"🍺 偵測到目前 mgy 由 Homebrew 管理，請執行 `brew upgrade mgy` 升級。",
+			"🍺 Detected Homebrew-managed mgy — run `brew upgrade mgy` to upgrade.",
+			"🍺 Homebrew 管理の mgy を検出しました。`brew upgrade mgy` でアップグレードしてください。",
+		)
+	}
+	return i18n.T4(
+		"💡 执行 `mgy update` 即可一键升级。",
+		"💡 執行 `mgy update` 即可一鍵升級。",
+		"💡 Run `mgy update` to upgrade.",
+		"💡 `mgy update` を実行してアップグレードできます。",
+	)
+}
+
+func formatHomebrewManagedNotice(targetPath string) string {
+	return fmt.Sprintf(i18n.T4(
+		"🍺 检测到当前 mgy 由 Homebrew 管理：\n   %s\n\n请使用 Homebrew 升级以避免破坏 Cellar 状态：\n   brew upgrade mgy\n\n提示：仅检查最新版本可执行 `mgy update -check`；如确需强行覆盖当前二进制可执行 `mgy update -force`。\n",
+		"🍺 偵測到目前 mgy 由 Homebrew 管理：\n   %s\n\n請使用 Homebrew 升級以避免破壞 Cellar 狀態：\n   brew upgrade mgy\n\n提示：僅檢查最新版本可執行 `mgy update -check`；如確需強行覆寫目前執行檔可執行 `mgy update -force`。\n",
+		"🍺 Detected Homebrew-managed mgy installation:\n   %s\n\nPlease upgrade via Homebrew to keep your Cellar consistent:\n   brew upgrade mgy\n\nTip: Run `mgy update -check` to check for updates, or `mgy update -force` to overwrite anyway.\n",
+		"🍺 Homebrew で管理されている mgy を検出しました：\n   %s\n\nCellar の整合性を保つため、Homebrew でアップグレードしてください：\n   brew upgrade mgy\n\nヒント：更新確認のみは `mgy update -check`、強制上書きは `mgy update -force` を使用してください。\n",
+	), targetPath)
 }
 
 func formatUpdateStarHint() string {

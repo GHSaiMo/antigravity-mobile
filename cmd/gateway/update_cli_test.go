@@ -175,3 +175,40 @@ func TestFormatUpdateStarHint_FourLocalesSingleCleanURL(t *testing.T) {
 		}
 	}
 }
+
+func TestHomebrewUpdateMessages_FourLocales(t *testing.T) {
+	origLang := i18n.GetLang()
+	t.Cleanup(func() { i18n.SetLang(origLang) })
+
+	const cellarPath = "/opt/homebrew/Cellar/mgy/1.3.0/bin/mgy"
+	cases := []struct {
+		lang       string
+		wantNotice string
+		wantBrew   string
+		wantSelf   string
+	}{
+		{lang: i18n.LangZh, wantNotice: "由 Homebrew 管理", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
+		{lang: i18n.LangZhHant, wantNotice: "由 Homebrew 管理", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
+		{lang: i18n.LangEn, wantNotice: "Homebrew-managed", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
+		{lang: i18n.LangJa, wantNotice: "Homebrew で管理", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
+	}
+
+	for _, tc := range cases {
+		i18n.SetLang(tc.lang)
+
+		notice := formatHomebrewManagedNotice(cellarPath)
+		if !strings.Contains(notice, tc.wantNotice) || !strings.Contains(notice, cellarPath) || !strings.Contains(notice, "brew upgrade mgy") || !strings.Contains(notice, "mgy update -force") {
+			t.Fatalf("lang=%s: unexpected homebrew notice: %q", tc.lang, notice)
+		}
+
+		hintBrew := formatUpdateCheckUpgradeHint(true)
+		if !strings.Contains(hintBrew, tc.wantBrew) {
+			t.Fatalf("lang=%s: expected %q in brew check hint, got %q", tc.lang, tc.wantBrew, hintBrew)
+		}
+
+		hintSelf := formatUpdateCheckUpgradeHint(false)
+		if !strings.Contains(hintSelf, tc.wantSelf) || strings.Contains(hintSelf, "brew upgrade") {
+			t.Fatalf("lang=%s: unexpected non-brew check hint: %q", tc.lang, hintSelf)
+		}
+	}
+}

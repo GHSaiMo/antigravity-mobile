@@ -59,6 +59,12 @@ curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scr
 irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
 ```
 
+**讓 AI Agent 幫你自動安裝（Antigravity / Claude Code / Cursor / Codex）：**
+```text
+Read https://multigravity.app/install.md and install & start Multigravity (mgy) on this machine for me.
+```
+<sub>亦可直接使用倉庫內建 Skill：[`skills/multigravity-setup/SKILL.md`](skills/multigravity-setup/SKILL.md)</sub>
+
 <details>
 <summary>🇨🇳 中國大陸環境鏡像加速安裝</summary>
 

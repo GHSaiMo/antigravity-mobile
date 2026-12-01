@@ -451,6 +451,23 @@ func checkDirWritable(dir string) error {
 	return nil
 }
 
+// IsHomebrewManagedPath reports whether a resolved executable path lives inside a
+// Homebrew Cellar or opt directory (macOS Apple Silicon/Intel or Linuxbrew).
+// Callers should resolve symlinks (e.g. via ResolveExecutablePath) first so that
+// standalone installs symlinked into /opt/homebrew/bin or /usr/local/bin by install.sh
+// are not misclassified as Homebrew-managed.
+func IsHomebrewManagedPath(execPath string) bool {
+	trimmed := strings.TrimSpace(execPath)
+	if trimmed == "" {
+		return false
+	}
+	norm := strings.ToLower(filepath.ToSlash(filepath.Clean(trimmed)))
+	return strings.Contains(norm, "/cellar/") ||
+		strings.Contains(norm, "/homebrew/opt/") ||
+		strings.Contains(norm, "/.linuxbrew/opt/") ||
+		strings.Contains(norm, "/linuxbrew/opt/")
+}
+
 // SelfUpdateCapability reports whether the running mgy binary can safely self-update in place.
 type SelfUpdateCapability struct {
 	CanUpdate  bool
@@ -506,6 +523,16 @@ func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang
 			"目前為開發版建置，請在電腦端手動更新",
 			"Running a development build. Please update manually on your computer.",
 			"開発ビルドのため、PC側で手動更新してください。",
+		)
+		return cap
+	}
+	if IsHomebrewManagedPath(targetPath) {
+		cap.CanUpdate = false
+		cap.Reason = i18n.T4For(l,
+			"当前由 Homebrew 管理安装，请在电脑端执行 `brew upgrade mgy` 升级",
+			"目前由 Homebrew 管理安裝，請在電腦端執行 `brew upgrade mgy` 升級",
+			"Managed by Homebrew. Run `brew upgrade mgy` on your computer to upgrade.",
+			"Homebrew で管理されているため、PC側で `brew upgrade mgy` を実行して更新してください。",
 		)
 		return cap
 	}

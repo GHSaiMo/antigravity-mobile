@@ -286,6 +286,75 @@ func TestInspectSelfUpdateCapabilityForLang_FourLocales(t *testing.T) {
 		if capRun.CanUpdate || !strings.Contains(capRun.Reason, tc.wantGoRun) {
 			t.Errorf("InspectSelfUpdateCapabilityForLang(go-build, %q) = %+v, want %q", tc.lang, capRun, tc.wantGoRun)
 		}
+		capBrew := InspectSelfUpdateCapabilityForLang("/opt/homebrew/Cellar/mgy/1.3.0/bin/mgy", "1.3.0", tc.lang)
+		if capBrew.CanUpdate || !strings.Contains(capBrew.Reason, "brew upgrade mgy") {
+			t.Errorf("InspectSelfUpdateCapabilityForLang(Cellar, %q) = %+v, want brew upgrade mgy", tc.lang, capBrew)
+		}
+	}
+}
+
+func TestIsHomebrewManagedPath_AndSymlinkRegression(t *testing.T) {
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "empty", path: "", want: false},
+		{name: "apple silicon cellar", path: "/opt/homebrew/Cellar/mgy/1.3.0/bin/mgy", want: true},
+		{name: "intel mac cellar", path: "/usr/local/Cellar/mgy/1.3.0/bin/mgy", want: true},
+		{name: "linuxbrew cellar", path: "/home/linuxbrew/.linuxbrew/Cellar/mgy/1.3.0/bin/mgy", want: true},
+		{name: "apple silicon opt", path: "/opt/homebrew/opt/mgy/bin/mgy", want: true},
+		{name: "linuxbrew opt", path: "/home/linuxbrew/.linuxbrew/opt/mgy/bin/mgy", want: true},
+		{name: "standalone local bin", path: "/Users/alice/.local/bin/mgy", want: false},
+		{name: "standalone usr local bin", path: "/usr/local/bin/mgy", want: false},
+		{name: "unresolved opt homebrew bin without cellar", path: "/opt/homebrew/bin/mgy", want: false},
+	}
+	for _, tc := range cases {
+		if got := IsHomebrewManagedPath(tc.path); got != tc.want {
+			t.Errorf("%s: IsHomebrewManagedPath(%q) = %v, want %v", tc.name, tc.path, got, tc.want)
+		}
+	}
+
+	// Regression: install.sh symlinks /opt/homebrew/bin/mgy -> ~/.local/bin/mgy.
+	// InspectSelfUpdateCapabilityForLang resolves symlinks first and must allow in-place updates.
+	tmp := t.TempDir()
+	localBinDir := filepath.Join(tmp, ".local", "bin")
+	fakeBrewBinDir := filepath.Join(tmp, "opt", "homebrew", "bin")
+	if err := os.MkdirAll(localBinDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(fakeBrewBinDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	realBin := filepath.Join(localBinDir, "mgy")
+	if err := os.WriteFile(realBin, []byte("bin"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	symlinkBin := filepath.Join(fakeBrewBinDir, "mgy")
+	if err := os.Symlink(realBin, symlinkBin); err != nil {
+		t.Skipf("symlink not supported: %v", err)
+	}
+	capStandalone := InspectSelfUpdateCapabilityForLang(symlinkBin, "1.3.0", "en")
+	if !capStandalone.CanUpdate {
+		t.Fatalf("standalone binary symlinked from homebrew/bin should remain self-updatable, got %+v", capStandalone)
+	}
+
+	// Real Homebrew symlink: <tmp>/opt/homebrew/bin/mgy-brew -> <tmp>/opt/homebrew/Cellar/mgy/1.3.0/bin/mgy.
+	cellarBinDir := filepath.Join(tmp, "opt", "homebrew", "Cellar", "mgy", "1.3.0", "bin")
+	if err := os.MkdirAll(cellarBinDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	cellarBin := filepath.Join(cellarBinDir, "mgy")
+	if err := os.WriteFile(cellarBin, []byte("bin"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	brewSymlink := filepath.Join(fakeBrewBinDir, "mgy-brew")
+	if err := os.Symlink(cellarBin, brewSymlink); err != nil {
+		t.Skipf("symlink not supported: %v", err)
+	}
+	capBrew := InspectSelfUpdateCapabilityForLang(brewSymlink, "1.3.0", "en")
+	if capBrew.CanUpdate || !strings.Contains(capBrew.Reason, "brew upgrade mgy") {
+		t.Fatalf("Cellar-backed symlink should be detected as Homebrew-managed, got %+v", capBrew)
 	}
 }
 

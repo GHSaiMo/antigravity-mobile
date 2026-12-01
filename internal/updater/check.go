@@ -122,7 +122,11 @@ func StartBackgroundUpdateCheck(ctx context.Context, currentVersion string) {
 			return FetchLatestTag(fctx, Options{CurrentVersion: currentVersion})
 		})
 		if hasUpdate {
-			slog.Info(fmt.Sprintf("🆕 发现新版本 %s (当前 v%s)，执行 `mgy update` 即可一键升级", latestTag, NormalizeVersion(currentVersion)))
+			upgradeCmd := "mgy update"
+			if resolved, err := ResolveExecutablePath(""); err == nil && IsHomebrewManagedPath(resolved) {
+				upgradeCmd = "brew upgrade mgy"
+			}
+			slog.Info(fmt.Sprintf("🆕 发现新版本 %s (当前 v%s)，执行 `%s` 即可一键升级", latestTag, NormalizeVersion(currentVersion), upgradeCmd))
 		}
 	}()
 }

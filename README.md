@@ -58,6 +58,12 @@ brew install GHSaiMo/tap/mgy
 irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
 ```
 
+**让 AI Agent 帮你自动安装（Antigravity / Claude Code / Cursor / Codex）：**
+```text
+Read https://multigravity.app/install.md and install & start Multigravity (mgy) on this machine for me.
+```
+<sub>也可直接使用仓库内置 Skill：[`skills/multigravity-setup/SKILL.md`](skills/multigravity-setup/SKILL.md)</sub>
+
 <details>
 <summary>🌐 海外或已配置终端代理用户（GitHub 官方源）</summary>
 
