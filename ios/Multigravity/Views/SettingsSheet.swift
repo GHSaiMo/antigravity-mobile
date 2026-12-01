@@ -368,7 +368,7 @@ public struct SettingsSheet: View {
                 // MARK: - 5. 外观与主题
                 Section(
                     header: Text("外观与主题"),
-                    footer: Text("调整外观模式、字号缩放与会话排序；点进「界面显示」可按需自定义对话详情、启动台与额度指示。")
+                    footer: Text("调整外观模式与字号缩放；点进「界面显示」可按需自定义对话详情、启动台与额度指示。")
                 ) {
                     Picker("外观模式", selection: $settings.themeMode) {
                         Text("跟随系统").tag("system")
@@ -388,17 +388,6 @@ public struct SettingsSheet: View {
                     }
                     .pickerStyle(.menu)
                     .onChange(of: settings.fontSizeScale) { _, _ in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    }
-
-                    Picker("会话排序", selection: $settings.conversationSortOrder) {
-                        ForEach(AppSettings.ConversationSortOrder.allCases) { order in
-                            Text(order.displayName).tag(order)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .onChange(of: settings.conversationSortOrder) { _, _ in
-                        DiscoveryTooltipStore.shared.markSettingsGearSortUsed()
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
 

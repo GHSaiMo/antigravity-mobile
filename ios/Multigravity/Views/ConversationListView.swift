@@ -47,11 +47,9 @@ public struct ConversationListView: View {
     @State private var showEasterEgg = false
     @State private var firstCardPeekOffset: CGFloat = 0
     @State private var firstCardWorkspaceIconRect: CGRect = .zero
-    @State private var settingsGearAnchorRect: CGRect = .zero
     @State private var homeOverlayGlobalOrigin: CGPoint = .zero
     @State private var hasMeasuredHomeOverlayOrigin: Bool = false
     @State private var showWorkspaceFilterTip: Bool = false
-    @State private var showSettingsGearSortTip: Bool = false
     @State private var homeTipTask: Task<Void, Never>? = nil
 
     @State private var gatewayPickerState = GatewaySlidePickerState()
@@ -269,32 +267,6 @@ public struct ConversationListView: View {
                 .offset(x: anchorX, y: bubbleY)
                 .transition(.asymmetric(
                     insertion: .scale(scale: 0.88, anchor: .bottomLeading).combined(with: .opacity),
-                    removal: .opacity
-                ))
-                .zIndex(550)
-            }
-
-            if showSettingsGearSortTip && navigationPath.isEmpty && hasMeasuredHomeOverlayOrigin && settingsGearAnchorRect.width > 0 {
-                let containerW = layoutGeometry.width > 0 ? layoutGeometry.width : 390
-                let maxBubbleW = min(280, max(180, containerW - 24))
-                let localGearMidX = settingsGearAnchorRect.midX - homeOverlayGlobalOrigin.x
-                let localGearBottomY = max(settingsGearAnchorRect.maxY, settingsGearAnchorRect.midY + 22) - homeOverlayGlobalOrigin.y
-                let anchorX = max(16, min(localGearMidX - 22, max(16, containerW - maxBubbleW - 12)))
-                let arrowInset = max(12, min(localGearMidX - anchorX - 3.5, maxBubbleW - 24))
-                let bubbleY = max(44, localGearBottomY + 6)
-                DiscoveryTooltipBubbleView(
-                    icon: "arrow.up.arrow.down",
-                    text: String(localized: "长按设置可切换会话排序"),
-                    arrowEdge: .top,
-                    arrowHorizontalAlignment: .leading,
-                    arrowHorizontalInset: arrowInset,
-                    maxWidth: maxBubbleW,
-                    onDismiss: dismissHomeDiscoveryTooltips
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .offset(x: anchorX, y: bubbleY)
-                .transition(.asymmetric(
-                    insertion: .scale(scale: 0.88, anchor: .topLeading).combined(with: .opacity),
                     removal: .opacity
                 ))
                 .zIndex(550)
@@ -1050,7 +1022,6 @@ public struct ConversationListView: View {
     }
 
     private func selectConversationSortOrder(_ order: AppSettings.ConversationSortOrder) {
-        DiscoveryTooltipStore.shared.markSettingsGearSortUsed()
         dismissHomeDiscoveryTooltips()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         settings.conversationSortOrder = order
@@ -1059,10 +1030,9 @@ public struct ConversationListView: View {
     private func dismissHomeDiscoveryTooltips() {
         homeTipTask?.cancel()
         homeTipTask = nil
-        guard showWorkspaceFilterTip || showSettingsGearSortTip else { return }
+        guard showWorkspaceFilterTip else { return }
         withAnimation(.easeOut(duration: 0.18)) {
             showWorkspaceFilterTip = false
-            showSettingsGearSortTip = false
         }
     }
 
@@ -1072,8 +1042,7 @@ public struct ConversationListView: View {
               navigationPath.isEmpty,
               viewModel.selectedWorkspaceFilter == nil,
               viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !showWorkspaceFilterTip,
-              !showSettingsGearSortTip else {
+              !showWorkspaceFilterTip else {
             return
         }
         let store = DiscoveryTooltipStore.shared
@@ -1086,15 +1055,8 @@ public struct ConversationListView: View {
             distinctWorkspaceCount: distinctWorkspaces,
             conversationCount: visibleCount
         ) && firstCardWorkspaceIconRect.width > 0 && firstCardWorkspaceIconRect.minY > 60
-        let canGearSortTip = store.canShowSettingsGearSortTip(
-            conversationCount: visibleCount,
-            workspaceTipCanShowNow: store.canShowWorkspaceFilterTip(
-                distinctWorkspaceCount: distinctWorkspaces,
-                conversationCount: visibleCount
-            )
-        ) && settingsGearAnchorRect.width > 0
 
-        guard canWorkspaceTip || canGearSortTip else { return }
+        guard canWorkspaceTip else { return }
 
         homeTipTask?.cancel()
         homeTipTask = Task { @MainActor in
@@ -1106,7 +1068,7 @@ public struct ConversationListView: View {
                   !store.hasShownHomeTipThisSession else {
                 return
             }
-            if canWorkspaceTip && firstCardWorkspaceIconRect.width > 0 && firstCardWorkspaceIconRect.minY > 60 {
+            if firstCardWorkspaceIconRect.width > 0 && firstCardWorkspaceIconRect.minY > 60 {
                 store.markHomeTipShownThisSession()
                 store.markWorkspaceFilterUsed()
                 withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
@@ -1116,17 +1078,6 @@ public struct ConversationListView: View {
                 guard !Task.isCancelled else { return }
                 withAnimation(.easeOut(duration: 0.18)) {
                     showWorkspaceFilterTip = false
-                }
-            } else if canGearSortTip && settingsGearAnchorRect.width > 0 {
-                store.markHomeTipShownThisSession()
-                store.markSettingsGearSortUsed()
-                withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
-                    showSettingsGearSortTip = true
-                }
-                try? await Task.sleep(nanoseconds: 5_500_000_000)
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeOut(duration: 0.18)) {
-                    showSettingsGearSortTip = false
                 }
             }
         }
@@ -1462,56 +1413,16 @@ public struct ConversationListView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Section(String(localized: "会话排序")) {
-                            Button {
-                                selectConversationSortOrder(.recent)
-                            } label: {
-                                Label(
-                                    String(localized: "最近活跃"),
-                                    systemImage: settings.conversationSortOrder == .recent ? "checkmark" : "clock"
-                                )
-                            }
-                            Button {
-                                selectConversationSortOrder(.created)
-                            } label: {
-                                Label(
-                                    String(localized: "创建时间"),
-                                    systemImage: settings.conversationSortOrder == .created ? "checkmark" : "calendar"
-                                )
-                            }
-                        }
-                        Divider()
-                        Button {
-                            dismissHomeDiscoveryTooltips()
-                            showSettings = true
-                        } label: {
-                            Label(String(localized: "打开设置"), systemImage: "gearshape")
-                        }
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .onGeometryChange(for: CGRect.self) { proxy in
-                                proxy.frame(in: .global)
-                            } action: { newRect in
-                                if newRect.width > 0 && (abs(settingsGearAnchorRect.minY - newRect.minY) > 1 || abs(settingsGearAnchorRect.minX - newRect.minX) > 1) {
-                                    settingsGearAnchorRect = newRect
-                                    scheduleHomeDiscoveryTooltipIfNeeded()
-                                }
-                            }
-                    } primaryAction: {
+                    Button {
                         dismissHomeDiscoveryTooltips()
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
                     }
-                    .background(
-                        Button("") { showSettings = true }
-                            .keyboardShortcut(",", modifiers: .command)
-                            .opacity(0)
-                            .frame(width: 0, height: 0)
-                    )
+                    .keyboardShortcut(",", modifiers: .command)
                     .accessibilityLabel(String(localized: "设置"))
-                    .accessibilityHint(String(localized: "短按打开设置，长按切换会话排序"))
-                    .help(String(localized: "设置（长按切换会话排序）"))
+                    .help(String(localized: "设置"))
                 }
                 // Always keep `.principal` mounted so switching between multi-host and single-host
                 // never sets `navigationItem.titleView = nil` on an expanded large-title navigation bar

@@ -11,7 +11,6 @@ public final class DiscoveryTooltipStore {
 
     private static let firstLaunchKey = "antigravity.app_first_launch_at"
     private static let workspaceFilterSeenKey = "has_seen_workspace_filter_tooltip"
-    private static let settingsGearSortSeenKey = "has_seen_settings_gear_sort_tooltip"
     private static let chatToolsPermissionSeenKey = "has_seen_chat_tools_permission_tooltip"
     private static let modelLongPressSeenKey = "has_seen_model_long_press_tooltip"
 
@@ -47,10 +46,6 @@ public final class DiscoveryTooltipStore {
         defaults.bool(forKey: Self.workspaceFilterSeenKey)
     }
 
-    public var hasSeenSettingsGearSortTooltip: Bool {
-        defaults.bool(forKey: Self.settingsGearSortSeenKey)
-    }
-
     public var hasSeenChatToolsPermissionTooltip: Bool {
         defaults.bool(forKey: Self.chatToolsPermissionSeenKey)
     }
@@ -65,10 +60,6 @@ public final class DiscoveryTooltipStore {
 
     public func markWorkspaceFilterUsed() {
         defaults.set(true, forKey: Self.workspaceFilterSeenKey)
-    }
-
-    public func markSettingsGearSortUsed() {
-        defaults.set(true, forKey: Self.settingsGearSortSeenKey)
     }
 
     public func markChatToolsPermissionUsed() {
@@ -87,22 +78,6 @@ public final class DiscoveryTooltipStore {
             return false
         }
         return distinctWorkspaceCount >= 2 || conversationCount >= 3
-    }
-
-    /// Eligible on Home after 24h, strictly staggered to a later session after workspace filter tip (or when Tip 1 is not applicable).
-    public func canShowSettingsGearSortTip(
-        conversationCount: Int,
-        workspaceTipCanShowNow: Bool,
-        now: Date = Date()
-    ) -> Bool {
-        guard isEligibleAfterOneDay(now: now),
-              !hasSeenSettingsGearSortTooltip,
-              !hasShownHomeTipThisSession,
-              !workspaceTipCanShowNow,
-              conversationCount >= 2 else {
-            return false
-        }
-        return true
     }
 
     /// Eligible in Chat after 24h, strictly staggered after the existing bottom model long-press tooltip.

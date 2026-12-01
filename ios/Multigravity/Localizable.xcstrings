@@ -46046,35 +46046,6 @@
         }
       }
     },
-    "短按打开设置，长按切换会话排序": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap to open Settings, long-press to change conversation order"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "タップで設定を開き、長押しで会話の並び順を切替"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "短按打开设置，长按切换会话排序"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "短按開啟設定，長按切換對話排序"
-          }
-        }
-      }
-    },
     "短按模型胶囊": {
       "localizations": {
         "en": {
@@ -46099,35 +46070,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "短按模型膠囊"
-          }
-        }
-      }
-    },
-    "短按首页左上角齿轮打开设置；长按可快捷切换列表排序（最近活跃 / 创建时间），多任务并行时切为「创建时间」可固定顺序不跳动。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap the top-left gear on Home to open Settings; long-press it to quickly switch between Recently Active and Created Time. Created Time keeps parallel conversations pinned in place without jumping."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ホーム左上の歯車をタップで設定を開き、長押しで「最近のアクティビティ / 作成日時」の並び順を素早く切り替えられます。「作成日時」にすると複数タスク並列時も順番が動かず固定されます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "短按首页左上角齿轮打开设置；长按可快捷切换列表排序（最近活跃 / 创建时间），多任务并行时切为「创建时间」可固定顺序不跳动。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "短按首頁左上角齒輪開啟設定；長按可快速切換清單排序（最近活躍 / 建立時間），多任務並行時切為「建立時間」可固定順序不跳動。"
           }
         }
       }
@@ -48621,30 +48563,30 @@
         }
       }
     },
-    "精准轻按卡片左下角的文件夹或气泡图标，一键聚合筛选该项目的所有会话；在聚合模式下，点击「新建对话」即可直接在该项目里新建对话。": {
+    "精准轻按卡片左下角的文件夹或气泡图标，一键聚合筛选该项目的所有会话；在聚合模式下，下拉菜单可切换会话排序，点击「新建对话」即可直接在该项目里新建对话。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap the folder or chat icon at the bottom-left of any card to filter by workspace. While filtered, New Chat starts directly in that workspace."
+            "value": "Tap the folder or chat icon at the bottom-left of any card to filter by workspace. While filtered, use the dropdown menu to change sort order, or tap New Chat to start directly in that workspace."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "カード左下のフォルダ／吹き出しアイコンをタップすると、そのプロジェクトの会話だけを絞り込めます。絞り込み中の新規会話は自動的にそのプロジェクトで作成されます。"
+            "value": "カード左下のフォルダ／吹き出しアイコンをタップすると、そのプロジェクトの会話だけを絞り込めます。絞り込み中はドロップダウンメニューで並び順を切り替えられ、新規会話も自動的にそのプロジェクトで作成されます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "精准轻按卡片左下角的文件夹或气泡图标，一键聚合筛选该项目的所有会话；在聚合模式下，点击「新建对话」即可直接在该项目里新建对话。"
+            "value": "精准轻按卡片左下角的文件夹或气泡图标，一键聚合筛选该项目的所有会话；在聚合模式下，下拉菜单可切换会话排序，点击「新建对话」即可直接在该项目里新建对话。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "精準輕按卡片左下角的資料夾或氣泡圖示，一鍵聚合篩選此專案的所有對話；在聚合模式下，點擊「新增對話」即可直接在此專案中新增對話。"
+            "value": "精準輕按卡片左下角的資料夾或氣泡圖示，一鍵聚合篩選此專案的所有對話；在聚合模式下，下拉選單可切換對話排序，點擊「新增對話」即可直接在此專案中新增對話。"
           }
         }
       }
@@ -52117,35 +52059,6 @@
         }
       }
     },
-    "设置（长按切换会话排序）": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Settings (long-press to change sort order)"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定（長押しで会話の並び順を切替）"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "设置（长按切换会话排序）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定（長按切換對話排序）"
-          }
-        }
-      }
-    },
     "访问最近照片": {
       "localizations": {
         "en": {
@@ -53519,31 +53432,31 @@
         }
       }
     },
-    "调整外观模式、字号缩放与会话排序；点进「界面显示」可按需自定义对话详情、启动台与额度指示。": {
+    "调整外观模式与字号缩放；点进「界面显示」可按需自定义对话详情、启动台与额度指示。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adjust appearance, font scale, and conversation sorting; tap Interface Display to customize chat details, launchpad, and quota indicators."
+            "value": "Adjust appearance and font scale; tap Interface Display to customize chat details, launchpad, and quota indicators."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "外観モード・文字サイズ・会話の並び順を設定できます。「表示項目」から会話詳細・起動パッド・クォータ表示をカスタマイズできます。"
+            "value": "外観モードと文字サイズを設定できます。「表示項目」から会話詳細・起動パッド・クォータ表示をカスタマイズできます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "调整外观模式、字号缩放与会话排序；点进「界面显示」可按需自定义对话详情、启动台与额度指示。"
+            "value": "调整外观模式与字号缩放；点进「界面显示」可按需自定义对话详情、启动台与额度指示。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "調整外觀模式、字級縮放與對話排序；點進「介面顯示」可依需求自訂對話詳情、啟動台與額度指示。"
+            "value": "調整外觀模式與字級縮放；點進「介面顯示」可依需求自訂對話詳情、啟動台與額度指示。"
           }
         }
       }
@@ -58099,64 +58012,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "長按聊天欄 Workflow 上滑直達"
-          }
-        }
-      }
-    },
-    "长按设置切换会话排序": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Long-Press Settings to Sort Chats"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定長押しで会話の並び順を切替"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "长按设置切换会话排序"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "長按設定切換對話排序"
-          }
-        }
-      }
-    },
-    "长按设置可切换会话排序": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Long-press Settings to sort chats"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "設定を長押しで並び順を切替"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "长按设置可切换会话排序"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "長按設定可切換對話排序"
           }
         }
       }

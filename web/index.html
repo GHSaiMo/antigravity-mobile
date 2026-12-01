@@ -74,7 +74,7 @@
     <header class="ios-navbar" id="ios-navbar">
       <div class="nav-left">
         <!-- In List View: Settings Button -->
-        <button id="btn-settings" class="nav-btn" aria-label="设置" title="设置（长按切换会话排序）">
+        <button id="btn-settings" class="nav-btn" aria-label="设置">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -684,13 +684,6 @@
                 <option value="comfortable">舒适 (大字号)</option>
               </select>
             </div>
-            <div class="ios-cell between">
-              <span class="cell-label">会话排序</span>
-              <select id="settings-conv-sort-order" aria-label="会话排序" style="background: transparent; color: var(--ios-label, #fff); border: none; font-size: 13px; font-weight: 500; outline: none; padding: 4px; text-align: right;">
-                <option value="recent" selected>最近活跃</option>
-                <option value="created">创建时间</option>
-              </select>
-            </div>
             <button id="btn-open-compact-settings" class="ios-cell-button between settings-nav-row" type="button">
               <span class="cell-label">界面显示</span>
               <span class="settings-nav-trailing">
@@ -699,7 +692,7 @@
               </span>
             </button>
           </div>
-          <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、字号缩放、语言与会话排序；点进「界面显示」可按需自定义对话详情、启动台与额度指示。</div>
+          <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、字号缩放与语言；点进「界面显示」可按需自定义对话详情、启动台与额度指示。</div>
 
           <!-- 语音 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;">语音</div>
@@ -1599,11 +1592,11 @@
     <div id="err-troubleshoot-body" class="v233-dialog-body err-troubleshoot-body"></div>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=22"></script>
+  <script defer src="/js/i18n.js?v=23"></script>
   <script defer src="/js/e2ee.js?v=4"></script>
   <script defer src="/js/error_diagnostics.js?v=1"></script>
   <script defer src="/js/core.js?v=48"></script>
-  <script defer src="/js/nav.js?v=63"></script>
+  <script defer src="/js/nav.js?v=64"></script>
   <script defer src="/js/wechat_archive.js?v=2"></script>
   <script defer src="/js/chat.js?v=54"></script>
   <script defer src="/js/actions.js?v=47"></script>
@@ -1625,6 +1618,6 @@
   <script defer src="/js/v233.js?v=13"></script>
   <script defer src="/js/phase4.js?v=5"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=58"></script>
+  <script defer src="/js/init.js?v=59"></script>
 </body>
 </html>

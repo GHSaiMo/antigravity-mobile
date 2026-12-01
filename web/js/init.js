@@ -171,108 +171,10 @@ function initApp() {
       openNewSheet();
     });
   }
-  const settingsBtnEl = document.getElementById("btn-settings");
-  if (settingsBtnEl) {
-    let settingsLpTimer = null;
-    let settingsLpFired = false;
-    let settingsStartX = 0;
-    let settingsStartY = 0;
-    const ensureSettingsSortMenu = () => {
-      let menu = document.getElementById("mgy-settings-sort-menu");
-      if (!menu) {
-        menu = document.createElement("div");
-        menu.id = "mgy-settings-sort-menu";
-        menu.className = "p3-popover-menu hidden";
-        document.body.appendChild(menu);
-        document.addEventListener("click", (ev) => {
-          if (!menu.classList.contains("hidden") && !ev.target.closest("#mgy-settings-sort-menu") && !ev.target.closest("#btn-settings")) {
-            menu.classList.add("hidden");
-          }
-        });
-      }
-      return menu;
-    };
-    const openSettingsSortMenu = () => {
-      window.MgyDiscoveryTips?.dismiss?.();
-      const menu = ensureSettingsSortMenu();
-      const cur = typeof getConversationSortOrder === "function" ? getConversationSortOrder() : "recent";
-      const tr = (s) => (typeof t === "function" ? t(s) : s);
-      const rect = settingsBtnEl.getBoundingClientRect();
-      menu.innerHTML = `
-        <div class="p3-pop-title">${escapeHtml(tr("会话排序"))}</div>
-        <button type="button" class="p3-pop-item ${cur === "recent" ? "active" : ""}" data-sort-order="recent">
-          <div class="p3-pop-label">${escapeHtml(tr("最近活跃"))}${cur === "recent" ? " ✓" : ""}</div>
-        </button>
-        <button type="button" class="p3-pop-item ${cur === "created" ? "active" : ""}" data-sort-order="created">
-          <div class="p3-pop-label">${escapeHtml(tr("创建时间"))}${cur === "created" ? " ✓" : ""}</div>
-        </button>
-        <div style="height:0.5px;background:var(--ios-separator,rgba(128,128,128,0.28));margin:4px 8px;"></div>
-        <button type="button" class="p3-pop-item" data-open-settings="1">
-          <div class="p3-pop-label">${escapeHtml(tr("打开设置"))}</div>
-        </button>
-      `;
-      menu.style.left = `${Math.max(12, rect.left)}px`;
-      menu.style.right = "auto";
-      menu.style.top = `${Math.min(rect.bottom + 8, window.innerHeight - 190)}px`;
-      menu.classList.remove("hidden");
-      menu.querySelectorAll("[data-sort-order]").forEach((el) => {
-        el.onclick = () => {
-          menu.classList.add("hidden");
-          triggerHaptic("light");
-          window.setConversationSortOrder?.(el.getAttribute("data-sort-order"));
-        };
-      });
-      const openBtn = menu.querySelector("[data-open-settings]");
-      if (openBtn) {
-        openBtn.onclick = () => {
-          menu.classList.add("hidden");
-          openSettingsSheet();
-        };
-      }
-    };
-    const clearSettingsLp = () => {
-      if (settingsLpTimer) {
-        clearTimeout(settingsLpTimer);
-        settingsLpTimer = null;
-      }
-    };
-    settingsBtnEl.addEventListener("pointerdown", (e) => {
-      if (e.button === 2) return;
-      settingsLpFired = false;
-      settingsStartX = e.clientX;
-      settingsStartY = e.clientY;
-      clearSettingsLp();
-      settingsLpTimer = setTimeout(() => {
-        settingsLpFired = true;
-        triggerHaptic("medium");
-        openSettingsSortMenu();
-      }, 280);
-    });
-    settingsBtnEl.addEventListener("pointermove", (e) => {
-      if (!settingsLpTimer) return;
-      if (Math.hypot(e.clientX - settingsStartX, e.clientY - settingsStartY) > 10) {
-        clearSettingsLp();
-      }
-    });
-    settingsBtnEl.addEventListener("pointerup", clearSettingsLp);
-    settingsBtnEl.addEventListener("pointercancel", clearSettingsLp);
-    settingsBtnEl.addEventListener("pointerleave", clearSettingsLp);
-    settingsBtnEl.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      clearSettingsLp();
-      openSettingsSortMenu();
-    });
-    settingsBtnEl.addEventListener("click", (e) => {
-      if (settingsLpFired) {
-        settingsLpFired = false;
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
-      window.MgyDiscoveryTips?.dismiss?.();
-      openSettingsSheet();
-    });
-  }
+  document.getElementById("btn-settings")?.addEventListener("click", () => {
+    window.MgyDiscoveryTips?.dismiss?.();
+    openSettingsSheet();
+  });
 
   // New Conversation Sheet
   document.getElementById("btn-sheet-new-close")?.addEventListener("click", () => {
@@ -422,15 +324,6 @@ function initApp() {
       document.body.classList.remove("font-compact", "font-comfortable");
       if (val === "compact") document.body.classList.add("font-compact");
       if (val === "comfortable") document.body.classList.add("font-comfortable");
-    });
-  }
-
-  // Conversation Sort Order in Settings (recent / created)
-  const sortOrderSelect = document.getElementById("settings-conv-sort-order");
-  if (sortOrderSelect) {
-    sortOrderSelect.value = typeof getConversationSortOrder === "function" ? getConversationSortOrder() : "recent";
-    sortOrderSelect.addEventListener("change", (e) => {
-      window.setConversationSortOrder?.(e.target.value);
     });
   }
 

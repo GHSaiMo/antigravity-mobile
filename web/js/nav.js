@@ -578,11 +578,8 @@ function isConversationRunning(item) {
 const CONV_SORT_STORAGE_KEY = "mgy_conversation_sort_order";
 
 function getConversationSortOrder() {
-  try {
-    return localStorage.getItem(CONV_SORT_STORAGE_KEY) === "created" ? "created" : "recent";
-  } catch (_) {
-    return "recent";
-  }
+  // Web 端不暴露会话排序入口，统一默认按最近活跃排序，避免历史本地缓存锁死在创建时间
+  return "recent";
 }
 
 function setConversationSortOrder(order) {
@@ -590,9 +587,6 @@ function setConversationSortOrder(order) {
   try {
     localStorage.setItem(CONV_SORT_STORAGE_KEY, normalized);
   } catch (_) {}
-  window.MgyDiscoveryTips?.markSettingsGearSortSeen?.();
-  const sel = document.getElementById("settings-conv-sort-order");
-  if (sel && sel.value !== normalized) sel.value = normalized;
   if (typeof currentTrajectories !== "undefined" && currentTrajectories) {
     renderConversationList(currentTrajectories, { forceReorder: true });
   }
@@ -609,10 +603,8 @@ function getConversationCreatedMs(item) {
 // One-time staggered discovery tooltips (eligible >=24h after first use, skipped if already used)
 window.MgyDiscoveryTips = (function () {
   const FIRST_LAUNCH_KEY = "mgy_app_first_launch_at";
-  const GEAR_SORT_SEEN_KEY = "mgy_tip_settings_gear_sort_seen";
   const CHAT_TOOLS_SEEN_KEY = "mgy_tip_chat_tools_perm_seen";
   const MATURITY_MS = 24 * 60 * 60 * 1000;
-  let shownHomeThisSession = false;
   let shownChatThisSession = false;
   let scheduleTimer = null;
   let autoHideTimer = null;
@@ -693,10 +685,6 @@ window.MgyDiscoveryTips = (function () {
 
   return {
     dismiss,
-    markSettingsGearSortSeen() {
-      markSeen(GEAR_SORT_SEEN_KEY);
-      dismiss();
-    },
     markChatToolsPermissionSeen() {
       markSeen(CHAT_TOOLS_SEEN_KEY);
       dismiss();
@@ -715,17 +703,6 @@ window.MgyDiscoveryTips = (function () {
             markSeen(CHAT_TOOLS_SEEN_KEY);
           }
         }, 1100);
-      } else {
-        if (shownHomeThisSession || isSeen(GEAR_SORT_SEEN_KEY)) return;
-        scheduleTimer = setTimeout(() => {
-          const btn = document.getElementById("btn-settings");
-          if (!btn || btn.classList.contains("hidden")) return;
-          const sortSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 4-4 4 4"></path><path d="M7 4v16"></path><path d="m21 16-4 4-4-4"></path><path d="M17 20V4"></path></svg>`;
-          if (showAnchored(btn, "长按设置可切换会话排序", sortSvg)) {
-            shownHomeThisSession = true;
-            markSeen(GEAR_SORT_SEEN_KEY);
-          }
-        }, 950);
       }
     },
   };

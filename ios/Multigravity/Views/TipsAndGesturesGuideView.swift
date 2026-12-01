@@ -67,7 +67,7 @@ public struct TipsAndGesturesGuideView: View {
                         dark: Color(red: 0.35, green: 0.50, blue: 0.44) // 深色模式保持沉稳鼠尾草绿
                     ),
                     title: String(localized: "点击左下角项目图标"),
-                    description: String(localized: "精准轻按卡片左下角的文件夹或气泡图标，一键聚合筛选该项目的所有会话；在聚合模式下，点击「新建对话」即可直接在该项目里新建对话。")
+                    description: String(localized: "精准轻按卡片左下角的文件夹或气泡图标，一键聚合筛选该项目的所有会话；在聚合模式下，下拉菜单可切换会话排序，点击「新建对话」即可直接在该项目里新建对话。")
                 )
                 TipRow(
                     icon: "archivebox.fill",
@@ -86,15 +86,6 @@ public struct TipsAndGesturesGuideView: View {
                     ),
                     title: String(localized: "多主机快捷切换"),
                     description: String(localized: "长按顶部「Multigravity」标题并下滑可添加或切换多台电脑网关；绑定 2 台及以上主机后，左右轻扫标题可快速轮换，列表上滑收拢后轻点居中主机名也可一键展开切换面板。")
-                )
-                TipRow(
-                    icon: "gearshape.fill",
-                    badgeColor: badgeColor(
-                        light: Color(red: 0.28, green: 0.52, blue: 0.78),
-                        dark: Color(red: 0.34, green: 0.48, blue: 0.64)
-                    ),
-                    title: String(localized: "长按设置切换会话排序"),
-                    description: String(localized: "短按首页左上角齿轮打开设置；长按可快捷切换列表排序（最近活跃 / 创建时间），多任务并行时切为「创建时间」可固定顺序不跳动。")
                 )
             }
 
