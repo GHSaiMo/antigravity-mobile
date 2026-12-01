@@ -409,6 +409,7 @@ public final class ChatViewModel {
     public var downloadBytesWritten: Int64 = 0
     public var downloadBytesTotal: Int64 = 0
     var documentDownloadTask: Task<Void, Never>? = nil
+    var activeDocumentDownloadID: UUID? = nil
     public var quickLookURL: URL? = nil
     public var quickLookTitle: String = ""
     public var htmlPreviewURL: URL? = nil

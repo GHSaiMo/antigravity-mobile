@@ -668,6 +668,8 @@ extension ChatViewModel {
     @MainActor
     public func downloadAndPreviewDocument(uri: String, fileName: String, isHTML: Bool) {
         documentDownloadTask?.cancel()
+        documentDownloadTask = nil
+        activeDocumentDownloadID = nil
         
         // 0. Fast-path: If uri is already a local file path
         let localPath: String = {
@@ -677,6 +679,7 @@ extension ChatViewModel {
             return uri
         }()
         if FileManager.default.fileExists(atPath: localPath) {
+            self.isDownloadingDocument = false
             let localURL = URL(fileURLWithPath: localPath)
             if isHTML {
                 self.htmlPreviewTitle = fileName
@@ -696,6 +699,7 @@ extension ChatViewModel {
         )
 
         guard let url = self.settings.serverURL else {
+            self.isDownloadingDocument = false
             if let cachedEntry {
                 if isHTML {
                     self.htmlPreviewTitle = cachedEntry.fileName ?? fileName
@@ -705,12 +709,13 @@ extension ChatViewModel {
                     self.quickLookURL = cachedEntry.url
                 }
             } else {
-                self.isDownloadingDocument = false
                 self.errorMessage = String(localized: "未连接到网关服务器")
             }
             return
         }
 
+        let downloadID = UUID()
+        self.activeDocumentDownloadID = downloadID
         self.downloadingDocumentName = fileName
         self.downloadProgress = 0.0
         self.downloadBytesWritten = 0
@@ -723,12 +728,19 @@ extension ChatViewModel {
             guard let self else { return }
             let revealOverlayTask: Task<Void, Never>? = cachedEntry == nil ? nil : Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 250_000_000)
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let self, self.activeDocumentDownloadID == downloadID else { return }
                 if !self.isDownloadingDocument {
                     self.isDownloadingDocument = true
                 }
             }
-            defer { revealOverlayTask?.cancel() }
+            defer {
+                revealOverlayTask?.cancel()
+                if self.activeDocumentDownloadID == downloadID {
+                    self.activeDocumentDownloadID = nil
+                    self.documentDownloadTask = nil
+                    self.isDownloadingDocument = false
+                }
+            }
 
             do {
                 let (localURL, resolvedName) = try await apiClient.downloadFile(
@@ -738,7 +750,7 @@ extension ChatViewModel {
                     revalidateCache: true
                 ) { [weak self] progress, written, total in
                     Task { @MainActor [weak self] in
-                        guard let self = self else { return }
+                        guard let self, self.activeDocumentDownloadID == downloadID else { return }
                         if !self.isDownloadingDocument && written > 0 {
                             self.isDownloadingDocument = true
                         }
@@ -751,7 +763,9 @@ extension ChatViewModel {
                     }
                 }
                 
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self.activeDocumentDownloadID == downloadID else { return }
+                self.activeDocumentDownloadID = nil
+                self.documentDownloadTask = nil
                 revealOverlayTask?.cancel()
                 
                 withAnimation(.easeInOut(duration: 0.15)) {
@@ -766,7 +780,9 @@ extension ChatViewModel {
                     self.quickLookURL = localURL
                 }
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self.activeDocumentDownloadID == downloadID else { return }
+                self.activeDocumentDownloadID = nil
+                self.documentDownloadTask = nil
                 revealOverlayTask?.cancel()
                 self.isDownloadingDocument = false
                 self.errorMessage = String(localized: "下载文档失败: \(error.localizedDescription)")
@@ -776,6 +792,7 @@ extension ChatViewModel {
     
     @MainActor
     public func cancelDocumentDownload() {
+        activeDocumentDownloadID = nil
         documentDownloadTask?.cancel()
         documentDownloadTask = nil
         withAnimation(.easeInOut(duration: 0.15)) {
