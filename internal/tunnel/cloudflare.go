@@ -97,6 +97,8 @@ func NewCloudflareTunnel(res *CFTunnelResult, cfCfg ...*config.CloudflareConfig)
 
 // PublicURL returns the HTTPS public URL.
 func (t *CloudflareTunnel) PublicURL() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.result == nil {
 		return ""
 	}
@@ -105,6 +107,8 @@ func (t *CloudflareTunnel) PublicURL() string {
 
 // Subdomain returns the allocated subdomain hostname.
 func (t *CloudflareTunnel) Subdomain() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.result == nil {
 		return ""
 	}
@@ -378,6 +382,12 @@ func (t *CloudflareTunnel) supervise(ctx context.Context, binPath string) {
 
 		t.mu.Lock()
 		t.running = false
+		if t.cmd == cmd {
+			t.cmd = nil
+		}
+		if t.cmdDone == doneCh {
+			t.cmdDone = nil
+		}
 		if t.stopping || ctx.Err() != nil {
 			t.mu.Unlock()
 			return

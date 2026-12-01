@@ -426,7 +426,7 @@ func populateEditDiffPreview(preview *ApprovalPreviewDetails, toolName, rawArgs 
 		}
 		// Clip ultra-long minified single lines to protect mobile rendering.
 		if len(line) > 220 {
-			line = line[:217] + "..."
+			line = truncateGraphemeSafe(line, 217, "...")
 		}
 		need := len(line)
 		if idx > 0 {

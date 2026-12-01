@@ -487,13 +487,11 @@ func GetSwarmSignature(cascadeID string) string {
 	brainBase := swarmBrainBaseFromSwarmDir(swarmDir)
 
 	var tDigest uint64
-	if membersData, err := os.ReadFile(membersPath); err == nil {
-		var rawMembers struct {
-			Members map[string]rawSwarmMemberEntry `json:"members"`
-		}
-		if json.Unmarshal(membersData, &rawMembers) == nil {
-			_, vMod = resolveSwarmViewPath(brainBase, swarmDir, rawMembers.Members)
-			tDigest = computeMembersTranscriptDigest(brainBase, rawMembers.Members)
+	if fiMembers, err := os.Stat(membersPath); err == nil && !fiMembers.IsDir() {
+		cacheKey := brainBase + "\x00" + coordID
+		if members, mErr := loadCachedSwarmMembers(cacheKey, membersPath, fiMembers); mErr == nil {
+			_, vMod = resolveSwarmViewPath(brainBase, swarmDir, members)
+			tDigest = computeThrottledMembersTranscriptDigest(cacheKey, brainBase, members)
 		}
 	} else if fi, err := os.Stat(filepath.Join(swarmDir, "view.json")); err == nil {
 		vMod = fi.ModTime().UnixNano()
@@ -506,13 +504,74 @@ type cachedSwarmBriefEntry struct {
 	brief SwarmBrief
 }
 
-var (
-	swarmBriefCacheMu   sync.RWMutex
-	swarmBriefCache     = make(map[string]cachedSwarmBriefEntry)
-	swarmMembersCacheMu sync.RWMutex
-	swarmMembersCache   = make(map[string]cachedSwarmMembersEntry)
-	swarmWorkerNameRe   = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$`)
+type cachedSwarmDigestEntry struct {
+	computedAt time.Time
+	digest     uint64
+}
+
+type cachedMemberTranscriptEntry struct {
+	modTime int64
+	size    int64
+	summary memberTranscriptSummary
+}
+
+type cachedSwarmBoardEntry struct {
+	modTime       int64
+	size          int64
+	offset        int64
+	totalMessages int
+	latestSeq     int
+	postCounts    map[string]int
+	lastPostSeqs  map[string]int
+	messages      []SwarmBoardMessage
+	truncatedHead bool // true when older messages beyond maxCachedBoardMessages were trimmed
+}
+
+const (
+	swarmLargeMemberThreshold     = 32
+	swarmLargeDigestThrottle      = 1500 * time.Millisecond
+	maxSwarmTranscriptCacheSize   = 1024
+	maxSwarmBoardCacheEntries     = 32
+	maxCachedBoardMessages        = 4000
+	defaultSwarmSnapshotMsgLimit  = 200
 )
+
+var (
+	swarmBriefCacheMu      sync.RWMutex
+	swarmBriefCache        = make(map[string]cachedSwarmBriefEntry)
+	swarmMembersCacheMu    sync.RWMutex
+	swarmMembersCache      = make(map[string]cachedSwarmMembersEntry)
+	swarmDigestCacheMu     sync.Mutex
+	swarmDigestCache       = make(map[string]cachedSwarmDigestEntry)
+	swarmTranscriptCacheMu sync.RWMutex
+	swarmTranscriptCache   = make(map[string]cachedMemberTranscriptEntry)
+	swarmBoardCacheMu      sync.Mutex
+	swarmBoardCache        = make(map[string]*cachedSwarmBoardEntry)
+	swarmWorkerNameRe      = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$`)
+)
+
+func computeThrottledMembersTranscriptDigest(cacheKey, brainBase string, members map[string]rawSwarmMemberEntry) uint64 {
+	if len(members) <= swarmLargeMemberThreshold {
+		return computeMembersTranscriptDigest(brainBase, members)
+	}
+	now := time.Now()
+	swarmDigestCacheMu.Lock()
+	if entry, ok := swarmDigestCache[cacheKey]; ok && now.Sub(entry.computedAt) < swarmLargeDigestThrottle {
+		d := entry.digest
+		swarmDigestCacheMu.Unlock()
+		return d
+	}
+	swarmDigestCacheMu.Unlock()
+
+	d := computeMembersTranscriptDigest(brainBase, members)
+	swarmDigestCacheMu.Lock()
+	if len(swarmDigestCache) > 128 {
+		swarmDigestCache = make(map[string]cachedSwarmDigestEntry)
+	}
+	swarmDigestCache[cacheKey] = cachedSwarmDigestEntry{computedAt: now, digest: d}
+	swarmDigestCacheMu.Unlock()
+	return d
+}
 
 type cachedSwarmMembersEntry struct {
 	modTime int64
@@ -878,8 +937,8 @@ func oneLineSwarmLabel(s string, maxLen int) string {
 	s = strings.ReplaceAll(s, "`", "")
 	s = strings.ReplaceAll(s, "**", "")
 	s = strings.Join(strings.Fields(s), " ")
-	if maxLen > 0 && len(s) > maxLen {
-		return strings.TrimSpace(s[:maxLen-1]) + "…"
+	if maxLen > 1 {
+		return truncateGraphemeSafe(s, maxLen-1, "…")
 	}
 	return s
 }
@@ -951,7 +1010,23 @@ func extractThinkingHeading(thinking string) string {
 // readMemberTranscriptSummary inspects the tail of a member's transcript.jsonl
 // to extract live runtime status ("working", "waiting", "error"), crisp tool/thinking
 // activity (matching upstream swarm_board/main.mjs), and step count.
+// Cached per (transcriptPath, mtime, size) so large 100+ member swarms only re-read active writers.
 func readMemberTranscriptSummary(transcriptPath string) memberTranscriptSummary {
+	fi, statErr := os.Stat(transcriptPath)
+	if statErr != nil || fi.IsDir() {
+		return memberTranscriptSummary{}
+	}
+	modTime := fi.ModTime().UnixNano()
+	fileSize := fi.Size()
+
+	swarmTranscriptCacheMu.RLock()
+	if cached, ok := swarmTranscriptCache[transcriptPath]; ok && cached.modTime == modTime && cached.size == fileSize {
+		sum := cached.summary
+		swarmTranscriptCacheMu.RUnlock()
+		return sum
+	}
+	swarmTranscriptCacheMu.RUnlock()
+
 	tFile, err := os.Open(transcriptPath)
 	if err != nil {
 		return memberTranscriptSummary{}
@@ -960,10 +1035,31 @@ func readMemberTranscriptSummary(transcriptPath string) memberTranscriptSummary 
 
 	const tailWindow = 256 * 1024
 	discardFirstPartialLine := false
-	if fi, sErr := tFile.Stat(); sErr == nil && fi.Size() > tailWindow {
-		if _, seekErr := tFile.Seek(fi.Size()-tailWindow, io.SeekStart); seekErr == nil {
+	if fileSize > tailWindow {
+		if _, seekErr := tFile.Seek(fileSize-tailWindow, io.SeekStart); seekErr == nil {
 			discardFirstPartialLine = true
 		}
+	}
+
+	storeSummary := func(sum memberTranscriptSummary) memberTranscriptSummary {
+		swarmTranscriptCacheMu.Lock()
+		if len(swarmTranscriptCache) >= maxSwarmTranscriptCacheSize {
+			evicted := 0
+			for k := range swarmTranscriptCache {
+				delete(swarmTranscriptCache, k)
+				evicted++
+				if evicted >= maxSwarmTranscriptCacheSize/2 {
+					break
+				}
+			}
+		}
+		swarmTranscriptCache[transcriptPath] = cachedMemberTranscriptEntry{
+			modTime: modTime,
+			size:    fileSize,
+			summary: sum,
+		}
+		swarmTranscriptCacheMu.Unlock()
+		return sum
 	}
 
 	scanner := bufio.NewScanner(tFile)
@@ -1028,10 +1124,8 @@ func readMemberTranscriptSummary(transcriptPath string) memberTranscriptSummary 
 		if msg == "" && newest.ErrorMessage != nil {
 			msg = newest.ErrorMessage.Error.ShortError
 		}
-		if len(msg) > 120 {
-			msg = msg[:120] + "..."
-		}
-		return memberTranscriptSummary{status: "error", activity: msg, steps: steps}
+		msg = truncateGraphemeSafe(msg, 120, "...")
+		return storeSummary(memberTranscriptSummary{status: "error", activity: msg, steps: steps})
 	}
 
 	// 1. Determine whether the member's turn has ended (turnEnded in main.mjs).
@@ -1130,17 +1224,168 @@ func readMemberTranscriptSummary(transcriptPath string) memberTranscriptSummary 
 	if idle {
 		status = "waiting"
 	}
-	return memberTranscriptSummary{
+	return storeSummary(memberTranscriptSummary{
 		status:       status,
 		activity:     activity,
 		activityKind: activityKind,
 		steps:        steps,
-	}
+	})
 }
 
 func readMemberTranscriptActivity(transcriptPath string) (statusOverride string, lastActivity string) {
 	sum := readMemberTranscriptSummary(transcriptPath)
 	return sum.status, sum.activity
+}
+
+func readSwarmBoardWindow(boardPath string, boardMod, boardSize int64, afterSeq, beforeSeq, limit int) (
+	messages []SwarmBoardMessage,
+	latestSeq int,
+	totalMessages int,
+	hasMoreBefore bool,
+	postCounts map[string]int,
+	lastPostSeqs map[string]int,
+) {
+	postCounts = make(map[string]int)
+	lastPostSeqs = make(map[string]int)
+	messages = make([]SwarmBoardMessage, 0)
+	if boardSize <= 0 {
+		return messages, 0, 0, false, postCounts, lastPostSeqs
+	}
+
+	swarmBoardCacheMu.Lock()
+	entry := swarmBoardCache[boardPath]
+	if entry == nil || boardSize < entry.offset || (boardSize == entry.size && boardMod != entry.modTime) {
+		entry = &cachedSwarmBoardEntry{
+			postCounts:   make(map[string]int),
+			lastPostSeqs: make(map[string]int),
+		}
+		if len(swarmBoardCache) >= maxSwarmBoardCacheEntries {
+			swarmBoardCache = make(map[string]*cachedSwarmBoardEntry)
+		}
+		swarmBoardCache[boardPath] = entry
+	}
+
+	if entry.offset < boardSize || entry.modTime != boardMod {
+		if boardFile, err := os.Open(boardPath); err == nil {
+			startOffset := entry.offset
+			if startOffset > 0 {
+				if _, sErr := boardFile.Seek(startOffset, io.SeekStart); sErr != nil {
+					startOffset = 0
+					entry.offset = 0
+					entry.totalMessages = 0
+					entry.latestSeq = 0
+					entry.postCounts = make(map[string]int)
+					entry.lastPostSeqs = make(map[string]int)
+					entry.messages = nil
+					entry.truncatedHead = false
+					_, _ = boardFile.Seek(0, io.SeekStart)
+				}
+			}
+			reader := bufio.NewReaderSize(boardFile, 64*1024)
+			consumed := startOffset
+			for {
+				lineBytes, rErr := reader.ReadBytes('\n')
+				if len(lineBytes) > 0 {
+					// Only advance offset past complete lines (or clean EOF JSON) so partial writes are retried cleanly.
+					trimmed := bytes.TrimSpace(lineBytes)
+					if len(trimmed) > 0 {
+						var msg SwarmBoardMessage
+						if uErr := json.Unmarshal(trimmed, &msg); uErr == nil {
+							consumed += int64(len(lineBytes))
+							entry.totalMessages++
+							if msg.Seq > entry.latestSeq {
+								entry.latestSeq = msg.Seq
+							}
+							if msg.Agent != "" && !strings.HasPrefix(msg.Text, "[channel]") {
+								entry.postCounts[msg.Agent]++
+								if msg.Seq > entry.lastPostSeqs[msg.Agent] {
+									entry.lastPostSeqs[msg.Agent] = msg.Seq
+								}
+							}
+							entry.messages = append(entry.messages, msg)
+						} else if rErr == nil {
+							consumed += int64(len(lineBytes))
+						}
+					} else if rErr == nil {
+						consumed += int64(len(lineBytes))
+					}
+				}
+				if rErr != nil {
+					break
+				}
+			}
+			_ = boardFile.Close()
+			if len(entry.messages) > maxCachedBoardMessages {
+				drop := len(entry.messages) - maxCachedBoardMessages
+				entry.messages = append([]SwarmBoardMessage(nil), entry.messages[drop:]...)
+				entry.truncatedHead = true
+			}
+			entry.offset = consumed
+			entry.size = boardSize
+			entry.modTime = boardMod
+		}
+	}
+
+	latestSeq = entry.latestSeq
+	totalMessages = entry.totalMessages
+	for k, v := range entry.postCounts {
+		postCounts[k] = v
+	}
+	for k, v := range entry.lastPostSeqs {
+		lastPostSeqs[k] = v
+	}
+	needDiskFallback := entry.truncatedHead && (beforeSeq > 0 || (afterSeq > 0 && len(entry.messages) > 0 && afterSeq < entry.messages[0].Seq))
+	cachedCopy := make([]SwarmBoardMessage, len(entry.messages))
+	copy(cachedCopy, entry.messages)
+	truncatedHead := entry.truncatedHead
+	swarmBoardCacheMu.Unlock()
+
+	if needDiskFallback {
+		if boardFile, err := os.Open(boardPath); err == nil {
+			defer boardFile.Close()
+			scanner := bufio.NewScanner(boardFile)
+			scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+			for scanner.Scan() {
+				line := bytes.TrimSpace(scanner.Bytes())
+				if len(line) == 0 {
+					continue
+				}
+				var msg SwarmBoardMessage
+				if json.Unmarshal(line, &msg) == nil {
+					if beforeSeq > 0 {
+						if msg.Seq < beforeSeq {
+							messages = append(messages, msg)
+						}
+					} else if msg.Seq > afterSeq {
+						messages = append(messages, msg)
+					}
+				}
+			}
+		}
+	} else {
+		for _, msg := range cachedCopy {
+			if beforeSeq > 0 {
+				if msg.Seq < beforeSeq {
+					messages = append(messages, msg)
+				}
+			} else if msg.Seq > afterSeq {
+				messages = append(messages, msg)
+			}
+		}
+		if truncatedHead && beforeSeq == 0 && afterSeq == 0 {
+			hasMoreBefore = true
+		}
+	}
+
+	if limit > 0 && len(messages) > limit {
+		if beforeSeq > 0 || afterSeq == 0 {
+			messages = messages[len(messages)-limit:]
+			hasMoreBefore = true
+		} else {
+			messages = messages[:limit]
+		}
+	}
+	return messages, latestSeq, totalMessages, hasMoreBefore, postCounts, lastPostSeqs
 }
 
 // GetSwarmSnapshot returns full details of the swarm, checking ETag.
@@ -1191,59 +1436,13 @@ func GetSwarmSnapshotPaged(cascadeID string, afterSeq, beforeSeq, limit int, cli
 	currentETag := fmt.Sprintf(`"%d-%d-%d-%d-%d-%d-%d-%x-%d-%d-%d"`,
 		fiMembers.ModTime().UnixNano(), fiMembers.Size(), boardMod, boardSize,
 		viewMod, planMod, planSize, tDigest, afterSeq, beforeSeq, limit)
-	if clientETag != "" && clientETag == currentETag {
+	if clientETag != "" && ifNoneMatchMatches(clientETag, currentETag) {
 		return nil, true, nil
 	}
 
-	// Read board.jsonl once: always aggregate member post stats & total count,
-	// while bounding retained messages by afterSeq / beforeSeq / limit.
-	messages := make([]SwarmBoardMessage, 0)
-	latestSeq := 0
-	totalMessages := 0
-	hasMoreBefore := false
-	postCounts := make(map[string]int)
-	lastPostSeqs := make(map[string]int)
-	if boardFile, err := os.Open(boardPath); err == nil {
-		defer boardFile.Close()
-		scanner := bufio.NewScanner(boardFile)
-		scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-		for scanner.Scan() {
-			line := scanner.Bytes()
-			if len(line) == 0 {
-				continue
-			}
-			var msg SwarmBoardMessage
-			if err := json.Unmarshal(line, &msg); err == nil {
-				totalMessages++
-				if msg.Seq > latestSeq {
-					latestSeq = msg.Seq
-				}
-				if msg.Agent != "" && !strings.HasPrefix(msg.Text, "[channel]") {
-					postCounts[msg.Agent]++
-					if msg.Seq > lastPostSeqs[msg.Agent] {
-						lastPostSeqs[msg.Agent] = msg.Seq
-					}
-				}
-				if beforeSeq > 0 {
-					if msg.Seq < beforeSeq {
-						messages = append(messages, msg)
-					}
-				} else if msg.Seq > afterSeq {
-					messages = append(messages, msg)
-				}
-			}
-		}
-	}
-
-	if limit > 0 && len(messages) > limit {
-		if beforeSeq > 0 || afterSeq == 0 {
-			// Keep newest `limit` messages in the window (tail window for initial load or beforeSeq page).
-			messages = messages[len(messages)-limit:]
-			hasMoreBefore = true
-		} else {
-			messages = messages[:limit]
-		}
-	}
+	// Read board.jsonl incrementally via cached byte offset so long-running swarms
+	// do not re-parse tens of megabytes of JSONL on every poll tick.
+	messages, latestSeq, totalMessages, hasMoreBefore, postCounts, lastPostSeqs := readSwarmBoardWindow(boardPath, boardMod, boardSize, afterSeq, beforeSeq, limit)
 	for i := range messages {
 		found := mentionRegex.FindAllStringSubmatch(messages[i].Text, -1)
 		mentions := make([]string, 0, len(found))
@@ -1432,6 +1631,8 @@ func (p *Proxy) HandleGetSwarm(w http.ResponseWriter, r *http.Request) {
 			}
 			limit = n
 		}
+	} else if afterSeq == 0 && beforeSeq == 0 {
+		limit = defaultSwarmSnapshotMsgLimit
 	}
 	clientETag := r.Header.Get("If-None-Match")
 

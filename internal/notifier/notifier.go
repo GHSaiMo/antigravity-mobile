@@ -231,12 +231,14 @@ func (n *Notifier) SetGatewayIdentity(gatewayID, gatewayName string) {
 		return
 	}
 	n.mu.Lock()
-	n.gatewayID = strings.TrimSpace(gatewayID)
-	n.gatewayName = strings.TrimSpace(gatewayName)
+	gid := strings.TrimSpace(gatewayID)
+	gname := strings.TrimSpace(gatewayName)
+	n.gatewayID = gid
+	n.gatewayName = gname
 	la := n.liveActivity
 	n.mu.Unlock()
 	if la != nil {
-		la.SetGatewayIdentity(n.gatewayID, n.gatewayName)
+		la.SetGatewayIdentity(gid, gname)
 	}
 }
 

@@ -527,8 +527,8 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 	}
 	if status >= 400 {
 		detail := strings.TrimSpace(string(rawBody))
-		if len(detail) > 240 {
-			detail = string([]rune(detail)[:240])
+		if rDetail := []rune(detail); len(rDetail) > 240 {
+			detail = string(rDetail[:240])
 		}
 		if detail == "" {
 			detail = fmt.Sprintf("upstream returned HTTP %d", status)
@@ -612,6 +612,74 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 			target = m
 		}
 	}
+	label, upPreset, execPolicy, filePolicy, sandbox := permissionPresetProfile(target)
+	canonical, resolvedMode, _, unlocked := classifyPermissionPreset(upPreset, execPolicy, filePolicy)
+
+	// Antigravity 2.37.0 parity: check enterprise admin controls and validate with upstream BEFORE
+	// mutating local ~/.gemini/config/config.json so org-blocked permission escalations never persist.
+	if port, _ := p.ActiveUpstream(); port > 0 {
+		admin := p.fetchAdminControls(r.Context())
+		if admin.Applicable {
+			if admin.PermissionPresetLocked {
+				writeRPCError(w, http.StatusForbidden, "permission preset is locked by organization administrator")
+				return
+			}
+			if maxRank := permissionPresetRank(admin.MaxPermissionPreset); maxRank >= 0 {
+				if reqRank := permissionPresetRank(resolvedMode); reqRank > maxRank {
+					writeRPCError(w, http.StatusForbidden, fmt.Sprintf("permission preset %q exceeds organization maximum (%s)", resolvedMode, admin.MaxPermissionPreset))
+					return
+				}
+			}
+		}
+
+		// Antigravity 2.35+ UpdatePermissionSettingsRequest uses top-level "preset".
+		ctx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+		upBody, status, rpcErr := p.callUpstreamRPC(ctx, "UpdatePermissionSettings", map[string]interface{}{
+			"preset": upPreset,
+		})
+		cancel()
+		upstreamOK := rpcErr == nil && status == http.StatusOK
+		if !upstreamOK && rpcErr == nil && (status == http.StatusForbidden || status == http.StatusUnauthorized) {
+			writeRPCError(w, status, extractConnectErrorMessage(upBody, "permission change blocked by policy"))
+			return
+		}
+		if !upstreamOK {
+			// Legacy fallback for older Antigravity versions expecting nested "settings".
+			ctx2, cancel2 := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+			upBody2, status2, rpcErr2 := p.callUpstreamRPC(ctx2, "UpdatePermissionSettings", map[string]interface{}{
+				"settings": map[string]interface{}{
+					"permissionPreset":             upPreset,
+					"autoExecutionPolicy":          execPolicy,
+					"nonWorkspaceFileAccessPolicy": filePolicy,
+					"enableTerminalSandbox":        sandbox,
+				},
+			})
+			cancel2()
+			if rpcErr2 == nil && status2 == http.StatusOK {
+				upstreamOK = true
+			} else if rpcErr2 == nil && (status2 == http.StatusForbidden || status2 == http.StatusUnauthorized || status2 == http.StatusBadRequest) {
+				writeRPCError(w, status2, extractConnectErrorMessage(upBody2, "permission change rejected by upstream"))
+				return
+			}
+		}
+
+		state, err := writeLocalPermissionPreset(target)
+		if err != nil {
+			writeRPCError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		state.GlobalMode = state.Mode
+		state.GlobalLabel = state.Label
+		if upstreamOK {
+			state.Source = "upstream+local"
+		}
+		writeJSONStatus(w, http.StatusOK, state)
+		return
+	}
+
+	_ = label
+	_ = canonical
+	_ = unlocked
 	state, err := writeLocalPermissionPreset(target)
 	if err != nil {
 		writeRPCError(w, http.StatusInternalServerError, err.Error())
@@ -619,34 +687,6 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 	}
 	state.GlobalMode = state.Mode
 	state.GlobalLabel = state.Label
-
-	if port, _ := p.ActiveUpstream(); port > 0 {
-		// Antigravity 2.35+ UpdatePermissionSettingsRequest uses top-level "preset".
-		ctx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
-		_, status, rpcErr := p.callUpstreamRPC(ctx, "UpdatePermissionSettings", map[string]interface{}{
-			"preset": state.PermissionPreset,
-		})
-		cancel()
-		if rpcErr == nil && status == http.StatusOK {
-			state.Source = "upstream+local"
-		} else {
-			// Legacy fallback for older Antigravity versions expecting nested "settings".
-			ctx2, cancel2 := context.WithTimeout(r.Context(), 1500*time.Millisecond)
-			_, status2, rpcErr2 := p.callUpstreamRPC(ctx2, "UpdatePermissionSettings", map[string]interface{}{
-				"settings": map[string]interface{}{
-					"permissionPreset":             state.PermissionPreset,
-					"autoExecutionPolicy":          state.AutoExecutionPolicy,
-					"nonWorkspaceFileAccessPolicy": state.NonWorkspaceFilePolicy,
-					"enableTerminalSandbox":        state.EnableTerminalSandbox,
-				},
-			})
-			cancel2()
-			if rpcErr2 == nil && status2 == http.StatusOK {
-				state.Source = "upstream+local"
-			}
-		}
-	}
-
 	writeJSONStatus(w, http.StatusOK, state)
 }
 

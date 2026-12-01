@@ -1627,18 +1627,9 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	}
 
-	encodedName := url.PathEscape(fileName)
-	// Force download for potentially dangerous file types to prevent stored XSS (SEC-04)
-	disposition := "inline"
-	switch ext {
-	case ".html", ".htm", ".svg", ".xml", ".xhtml", ".mhtml":
-		disposition = "attachment"
-	}
-	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q; filename*=UTF-8''%s", disposition, fileName, encodedName))
-
 	// Relay OOM guard: E2EE RPC buffers the full inner HTTP response in memory before AES-GCM encryption.
 	// Reject oversized raw file downloads early on relay transport unless the client requested a bounded
-	// byte range within the 64 MiB ceiling.
+	// byte range within the 64 MiB ceiling (before setting Content-Disposition for the file body).
 	if (e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context())) &&
 		r.Method != http.MethodHead &&
 		exceedsRelayRawDownloadLimit(fi.Size(), r.Header.Get("Range"), e2ee.MaxRelayResponseBytes) {
@@ -1651,6 +1642,15 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+
+	encodedName := url.PathEscape(fileName)
+	// Force download for potentially dangerous file types to prevent stored XSS (SEC-04)
+	disposition := "inline"
+	switch ext {
+	case ".html", ".htm", ".svg", ".xml", ".xhtml", ".mhtml":
+		disposition = "attachment"
+	}
+	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q; filename*=UTF-8''%s", disposition, fileName, encodedName))
 
 	etag := buildFileRawETag(filePath, fi, imagePreviewNone)
 	w.Header().Set("ETag", etag)

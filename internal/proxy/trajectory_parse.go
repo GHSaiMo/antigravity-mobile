@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -801,6 +802,46 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 				}
 			}
 			continue
+		} else if s.McpTool != nil && s.McpTool.AppView != nil && strings.TrimSpace(s.McpTool.AppView.ResourceURI) != "" {
+			// Antigravity 2.37.0 parity: surface interactive MCP App views inline instead of hiding
+			// them (or adjacent agent replies) inside a collapsed "Worked for" tools batch.
+			flushTools()
+			embedSrc := strings.TrimSpace(s.McpTool.AppView.ResourceURI)
+			if srv := strings.TrimSpace(s.McpTool.ServerName); srv != "" && strings.HasPrefix(strings.ToLower(embedSrc), "ui://") && !strings.Contains(embedSrc, "serverName=") {
+				sep := "?"
+				if strings.Contains(embedSrc, "?") {
+					sep = "&"
+				}
+				embedSrc = embedSrc + sep + "serverName=" + url.QueryEscape(srv)
+			}
+			embedTitle := strings.TrimSpace(s.McpTool.ToolName)
+			if embedTitle == "" && s.McpTool.ToolCall != nil {
+				embedTitle = strings.TrimSpace(s.McpTool.ToolCall.Name)
+			}
+			if embedTitle == "" {
+				embedTitle = strings.TrimSpace(s.McpTool.ServerName)
+			}
+			if embedTitle == "" {
+				embedTitle = "MCP App"
+			}
+			escAttr := func(v string) string {
+				v = strings.ReplaceAll(v, "&", "&amp;")
+				v = strings.ReplaceAll(v, `"`, "&quot;")
+				v = strings.ReplaceAll(v, "<", "&lt;")
+				v = strings.ReplaceAll(v, ">", "&gt;")
+				return v
+			}
+			embedTag := fmt.Sprintf(`<agent-embed src="%s" title="%s"></agent-embed>`, escAttr(embedSrc), escAttr(embedTitle))
+			stepIdx := idx
+			allMessages = append(allMessages, CascadeMessageItem{
+				ID:        fmt.Sprintf("mcp-app-step-%d", idx),
+				Type:      "agent",
+				Role:      "assistant",
+				Text:      embedTag,
+				Content:   embedTag,
+				StepIndex: &stepIdx,
+				Timestamp: s.Metadata.CreatedAt,
+			})
 		} else if strings.HasPrefix(stepType, "CORTEX_STEP_TYPE_") && stepType != "CORTEX_STEP_TYPE_SYSTEM_MESSAGE" && stepType != "CORTEX_STEP_TYPE_ERROR_MESSAGE" {
 			detail, visible := buildToolDetailItem(s, idx)
 			if !visible {
@@ -1681,6 +1722,7 @@ func buildPendingInteraction(rawResp *upstreamTrajectoryResp, steps []Trajectory
 				} else {
 					applyPermissionOptions(pi)
 				}
+				filterPermissionOptionsByScope(pi, req.Permission.ApprovalScopeFilter)
 			} else if req.AskQuestion != nil && len(req.AskQuestion.Questions) > 0 {
 				pi.Type = "ask_question"
 				var questions []InteractionQuestion
@@ -1941,7 +1983,7 @@ func resolveFinalStatus(status string, steps []TrajectoryStep, lastUserInputIdx 
 				}
 			}
 			break
-		} else if s.Type == "CORTEX_STEP_TYPE_PLANNER_RESPONSE" || s.RunCommand != nil || s.CodeAction != nil || s.TaskDetails != nil {
+		} else if s.Type == "CORTEX_STEP_TYPE_PLANNER_RESPONSE" || s.RunCommand != nil || s.CodeAction != nil || s.TaskDetails != nil || s.McpTool != nil {
 			// A subsequent step was executed after any earlier error; not terminated by error
 			break
 		}

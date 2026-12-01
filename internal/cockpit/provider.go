@@ -456,7 +456,8 @@ func extractStoredAccountQuota(raw any) *storedAccountQuota {
 }
 
 // normalizeSubscriptionTier maps Cockpit Tools' raw subscription_tier string
-// (e.g. "g1-ultra-tier", "g1-pro-tier", "free-tier") to "ULTRA", "PRO", "FREE", or "".
+// (e.g. "g1-ultra-tier", "g1-pro-tier", "enterprise-tier", "free-tier") to
+// "ULTRA", "ENTERPRISE", "TEAMS", "PRO", "FREE", or "".
 func normalizeSubscriptionTier(raw string) string {
 	t := strings.ToLower(strings.TrimSpace(raw))
 	if t == "" || t == "unknown" {
@@ -465,21 +466,30 @@ func normalizeSubscriptionTier(raw string) string {
 	if strings.Contains(t, "ultra") {
 		return "ULTRA"
 	}
+	if strings.Contains(t, "enterprise") {
+		return "ENTERPRISE"
+	}
+	if strings.Contains(t, "team") || strings.Contains(t, "workspace") || strings.Contains(t, "business") {
+		return "TEAMS"
+	}
 	if strings.Contains(t, "pro") {
 		return "PRO"
 	}
-	return "FREE"
+	if strings.Contains(t, "free") || strings.Contains(t, "standard") || strings.Contains(t, "hobby") {
+		return "FREE"
+	}
+	return ""
 }
 
 // accountTierSortRank orders backup accounts by subscription tier:
-// ULTRA first (0), PRO/other paid or unknown tiers in the middle (1), FREE last (2).
+// ULTRA first (0), ENTERPRISE/TEAMS/PRO/other paid or unknown tiers in the middle (1), FREE last (2).
 // Stable sorting preserves the original Cockpit index order within each tier group.
 func accountTierSortRank(a AccountQuota) int {
 	tier := strings.ToUpper(strings.TrimSpace(a.SubscriptionTier))
 	switch {
 	case strings.Contains(tier, "ULTRA"):
 		return 0
-	case strings.Contains(tier, "PRO"):
+	case strings.Contains(tier, "ENTERPRISE"), strings.Contains(tier, "TEAM"), strings.Contains(tier, "PRO"):
 		return 1
 	case strings.Contains(tier, "FREE"):
 		return 2

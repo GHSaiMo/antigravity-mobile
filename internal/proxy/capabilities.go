@@ -95,6 +95,7 @@ var Features = []Feature{
 	{ID: "artifact_snapshots", RPCs: []string{"GetArtifactSnapshots"}},
 	{ID: "environments", RPCs: []string{"ListEnvironments"}},
 	{ID: "ai_assist", RPCs: []string{"GetModelResponse"}},
+	{ID: "admin_controls", RPCs: []string{"FetchAdminControls"}},
 }
 
 // Compatibility is the result of comparing the running language_server with what the gateway needs.

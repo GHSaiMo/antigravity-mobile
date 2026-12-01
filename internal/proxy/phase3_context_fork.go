@@ -182,10 +182,10 @@ type ContextMentionItem struct {
 
 // appendNormalizedContextItems injects client-provided `contextItems` into `rawMap["items"]` using
 // LanguageServer's TextOrScopeItem contract so `@file` / `@dir` / `@conversation` attach natively.
-func appendNormalizedContextItems(rawMap map[string]interface{}) {
+func appendNormalizedContextItems(rawMap map[string]interface{}) bool {
 	rawContext, ok := rawMap["contextItems"].([]interface{})
 	if !ok || len(rawContext) == 0 {
-		return
+		return false
 	}
 	items, _ := rawMap["items"].([]interface{})
 	for _, rc := range rawContext {
@@ -224,6 +224,24 @@ func appendNormalizedContextItems(rawMap map[string]interface{}) {
 					"item": map[string]interface{}{"conversation": conv},
 				})
 			}
+		case "link", "url":
+			linkURL, _ := cm["url"].(string)
+			if linkURL == "" {
+				linkURL = uri
+			}
+			title, _ := cm["title"].(string)
+			if title == "" {
+				title, _ = cm["label"].(string)
+			}
+			if strings.TrimSpace(linkURL) != "" {
+				linkObj := map[string]interface{}{"url": strings.TrimSpace(linkURL)}
+				if strings.TrimSpace(title) != "" {
+					linkObj["title"] = strings.TrimSpace(title)
+				}
+				items = append(items, map[string]interface{}{
+					"item": map[string]interface{}{"link": linkObj},
+				})
+			}
 		default:
 			if uri != "" {
 				items = append(items, map[string]interface{}{
@@ -236,6 +254,7 @@ func appendNormalizedContextItems(rawMap map[string]interface{}) {
 	}
 	rawMap["items"] = items
 	delete(rawMap, "contextItems")
+	return true
 }
 
 // HandleContextMentions resolves `@` mentions across LanguageServer, workspace files, conversations, and rules.
@@ -351,31 +370,44 @@ func (p *Proxy) HandleContextMentions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. Local workspace files & directories scan.
+	// Reserve slots for recent conversations when query is empty so non-empty repos do not crowd them out.
 	wsPath := p.resolveMentionWorkspacePath(r.Context(), req.CascadeID, req.WorkspaceURI)
 	if wsPath != "" {
-		for _, item := range scanWorkspaceMentions(r.Context(), wsPath, queryLower, req.Limit-len(results)) {
-			addResult(item)
+		wsLimit := req.Limit - len(results)
+		if queryLower == "" && req.Limit >= 8 {
+			reserve := 5
+			if req.Limit/4 < reserve {
+				reserve = req.Limit / 4
+			}
+			if wsLimit > reserve {
+				wsLimit -= reserve
+			}
+		}
+		if wsLimit > 0 {
+			for _, item := range scanWorkspaceMentions(r.Context(), wsPath, queryLower, wsLimit) {
+				addResult(item)
+			}
 		}
 	}
 
-	// 3. Matching recent conversations so user can reference another session via `@`.
+	// 3. Matching recent conversations (ordered newest-first) so user can reference another session via `@`.
 	if len(results) < req.Limit {
 		if port, token := p.ActiveUpstream(); port > 0 {
-			if titles, err := p.fetchTrajectoriesSummaryWithTitles(port, token); err == nil {
-				for cid, title := range titles {
-					if cid == "" || cid == req.CascadeID {
+			if recents, err := p.fetchRecentConversationSummaries(port, token); err == nil {
+				for _, conv := range recents {
+					if conv.ID == "" || conv.ID == req.CascadeID {
 						continue
 					}
-					if queryLower != "" && !strings.Contains(strings.ToLower(title), queryLower) && !strings.Contains(strings.ToLower(cid), queryLower) {
+					if queryLower != "" && !strings.Contains(strings.ToLower(conv.Title), queryLower) && !strings.Contains(strings.ToLower(conv.ID), queryLower) {
 						continue
 					}
 					addResult(ContextMentionItem{
-						ID:        cid,
+						ID:        conv.ID,
 						Type:      "conversation",
-						Label:     firstNonEmpty(title, cid),
+						Label:     firstNonEmpty(conv.Title, conv.ID),
 						Detail:    "历史会话",
-						CascadeID: cid,
-						ScopeItem: map[string]interface{}{"conversation": map[string]interface{}{"id": cid, "title": title}},
+						CascadeID: conv.ID,
+						ScopeItem: map[string]interface{}{"conversation": map[string]interface{}{"id": conv.ID, "title": conv.Title}},
 					})
 					if len(results) >= req.Limit {
 						break

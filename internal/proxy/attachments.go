@@ -335,7 +335,7 @@ func inboxSizeScan(inbox string) int64 {
 			}
 			return nil
 		}
-		if strings.Contains(d.Name(), "upload-") {
+		if strings.HasPrefix(d.Name(), "upload-") && strings.HasSuffix(d.Name(), ".tmp") {
 			return nil
 		}
 		if info, err := d.Info(); err == nil {

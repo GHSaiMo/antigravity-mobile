@@ -71,9 +71,12 @@ type PluginPermissionGrant struct {
 
 // PluginListResponse is returned by GET /gateway/plugins.
 type PluginListResponse struct {
-	Plugins          []PluginItem            `json:"plugins"`
-	Providers        []PluginAuthProvider    `json:"providers,omitempty"`
-	PermissionGrants []PluginPermissionGrant `json:"permissionGrants,omitempty"`
+	Plugins                 []PluginItem            `json:"plugins"`
+	Providers               []PluginAuthProvider    `json:"providers,omitempty"`
+	PermissionGrants        []PluginPermissionGrant `json:"permissionGrants,omitempty"`
+	AdminControlsApplicable bool                    `json:"adminControlsApplicable,omitempty"`
+	MarketplaceDisabled     bool                    `json:"marketplaceDisabled,omitempty"`
+	PluginsDisabled         bool                    `json:"pluginsDisabled,omitempty"`
 }
 
 // HandleGetPlugins serves GET /gateway/plugins.
@@ -131,9 +134,10 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 	var (
 		scBody, allPluginsBody, authProvidersBody, grantsBody []byte
 		okSc, okAll, okAuth, okGrants                         bool
+		adminCtrl                                             AdminControlsSnapshot
 		wg                                                    sync.WaitGroup
 	)
-	wg.Add(4)
+	wg.Add(5)
 	go func() {
 		defer wg.Done()
 		scBody, okSc = fetchUpstreamJSON("GetSidecars")
@@ -150,7 +154,14 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 		defer wg.Done()
 		grantsBody, okGrants = fetchUpstreamJSON("ListPluginPermissionGrants")
 	}()
+	go func() {
+		defer wg.Done()
+		adminCtrl = p.fetchAdminControls(r.Context())
+	}()
 	wg.Wait()
+	resp.AdminControlsApplicable = adminCtrl.Applicable
+	resp.MarketplaceDisabled = adminCtrl.MarketplaceDisabled
+	resp.PluginsDisabled = adminCtrl.PluginsDisabled
 
 	var sidecars []sidecarState
 	if okSc {

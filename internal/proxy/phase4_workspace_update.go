@@ -451,10 +451,7 @@ func localFallbackCodeSearch(ctx context.Context, rootDir, query string, isRegex
 				}
 			}
 			if startCol >= 0 {
-				snip := line
-				if len(snip) > 240 {
-					snip = snip[:240]
-				}
+				snip := truncateGraphemeSafe(line, 240, "")
 				hits = append(hits, CodeSearchHit{
 					Path:          path,
 					RelativePath:  rel,

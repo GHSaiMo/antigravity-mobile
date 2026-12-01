@@ -412,6 +412,16 @@ func setLivePendingMessagesCache(cascadeID string, items []QueuedMessageItem) {
 				delete(pendingCache, k)
 			}
 		}
+		if len(pendingCache) >= maxPendingCacheEntries {
+			evicted := 0
+			for k := range pendingCache {
+				delete(pendingCache, k)
+				evicted++
+				if evicted >= maxPendingCacheEntries/2 {
+					break
+				}
+			}
+		}
 	}
 	pendingCache[cascadeID] = &pendingMessagesCacheEntry{
 		fetchedAt: now,

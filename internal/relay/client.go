@@ -189,9 +189,14 @@ func (c *Client) connectAndServe(ctx context.Context) error {
 		c.mu.Unlock()
 	}()
 
+	sessionDone := make(chan struct{})
+	defer close(sessionDone)
 	go func() {
-		<-ctx.Done()
-		_ = sess.Close()
+		select {
+		case <-ctx.Done():
+			_ = sess.Close()
+		case <-sessionDone:
+		}
 	}()
 
 	c.logger.Info("✅ [Relay] 专属中继隧道连接就绪", "url", c.cfg.PublicURL)

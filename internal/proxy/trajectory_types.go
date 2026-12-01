@@ -459,6 +459,21 @@ type TrajectoryUserInput struct {
 					DefinitionPath string `json:"definitionPath,omitempty"`
 				} `json:"info"`
 			} `json:"slashCommand"`
+			Conversation *struct {
+				ID    string `json:"id"`
+				Title string `json:"title,omitempty"`
+			} `json:"conversation,omitempty"`
+			Link *struct {
+				URL          string `json:"url"`
+				Title        string `json:"title,omitempty"`
+				DisplayLabel string `json:"displayLabel,omitempty"`
+			} `json:"link,omitempty"`
+			File *struct {
+				AbsoluteURI string `json:"absoluteUri,omitempty"`
+			} `json:"file,omitempty"`
+			Directory *struct {
+				AbsoluteURI string `json:"absoluteUri,omitempty"`
+			} `json:"directory,omitempty"`
 		} `json:"item,omitempty"`
 	} `json:"items"`
 	Images []struct {
@@ -533,28 +548,75 @@ func (ui *TrajectoryUserInput) ExtractTextAndSlashCommands() (string, []SlashCom
 	seen := make(map[string]bool)
 	var sb strings.Builder
 	for _, it := range ui.Items {
-		if it.Item != nil && it.Item.SlashCommand != nil && it.Item.SlashCommand.Info != nil {
-			info := it.Item.SlashCommand.Info
-			name := strings.TrimPrefix(strings.TrimSpace(info.Name), "/")
-			if name != "" {
-				kind := "system"
-				if strings.Contains(info.Type, "SKILL") {
-					kind = "skill"
+		if it.Item != nil {
+			if it.Item.SlashCommand != nil && it.Item.SlashCommand.Info != nil {
+				info := it.Item.SlashCommand.Info
+				name := strings.TrimPrefix(strings.TrimSpace(info.Name), "/")
+				if name != "" {
+					kind := "system"
+					if strings.Contains(info.Type, "SKILL") {
+						kind = "skill"
+					}
+					icon := ResolveSlashCommandIcon(name, info.Icon, kind)
+					if !seen[name] {
+						seen[name] = true
+						mentions = append(mentions, SlashCommandMention{
+							Name:           name,
+							Icon:           icon,
+							Kind:           kind,
+							DefinitionPath: strings.TrimSpace(info.DefinitionPath),
+						})
+					}
+					sb.WriteString("/")
+					sb.WriteString(name)
 				}
-				icon := ResolveSlashCommandIcon(name, info.Icon, kind)
-				if !seen[name] {
-					seen[name] = true
-					mentions = append(mentions, SlashCommandMention{
-						Name:           name,
-						Icon:           icon,
-						Kind:           kind,
-						DefinitionPath: strings.TrimSpace(info.DefinitionPath),
-					})
-				}
-				sb.WriteString("/")
-				sb.WriteString(name)
+				continue
 			}
-			continue
+			if it.Item.Link != nil && strings.TrimSpace(it.Item.Link.URL) != "" {
+				linkURL := strings.TrimSpace(it.Item.Link.URL)
+				label := strings.TrimSpace(it.Item.Link.Title)
+				if label == "" {
+					label = strings.TrimSpace(it.Item.Link.DisplayLabel)
+				}
+				if label != "" {
+					sb.WriteString("[")
+					sb.WriteString(label)
+					sb.WriteString("](")
+					sb.WriteString(linkURL)
+					sb.WriteString(")")
+				} else {
+					sb.WriteString(linkURL)
+				}
+				continue
+			}
+			if it.Item.Conversation != nil && strings.TrimSpace(it.Item.Conversation.ID) != "" {
+				label := strings.TrimSpace(it.Item.Conversation.Title)
+				if label == "" {
+					label = strings.TrimSpace(it.Item.Conversation.ID)
+				}
+				sb.WriteString("@")
+				sb.WriteString(label)
+				continue
+			}
+			if it.Item.File != nil && strings.TrimSpace(it.Item.File.AbsoluteURI) != "" {
+				uri := strings.TrimPrefix(strings.TrimSpace(it.Item.File.AbsoluteURI), "file://")
+				if slash := strings.LastIndexAny(uri, "/\\"); slash >= 0 && slash+1 < len(uri) {
+					uri = uri[slash+1:]
+				}
+				sb.WriteString("@")
+				sb.WriteString(uri)
+				continue
+			}
+			if it.Item.Directory != nil && strings.TrimSpace(it.Item.Directory.AbsoluteURI) != "" {
+				uri := strings.TrimRight(strings.TrimPrefix(strings.TrimSpace(it.Item.Directory.AbsoluteURI), "file://"), "/\\")
+				if slash := strings.LastIndexAny(uri, "/\\"); slash >= 0 && slash+1 < len(uri) {
+					uri = uri[slash+1:]
+				}
+				sb.WriteString("@")
+				sb.WriteString(uri)
+				sb.WriteString("/")
+				continue
+			}
 		}
 		if it.Text != "" {
 			sb.WriteString(it.Text)
@@ -772,7 +834,10 @@ type TrajectoryStep struct {
 				Action string `json:"action"`
 				Target string `json:"target"`
 			} `json:"resource"`
-			ActionDescription string `json:"actionDescription"`
+			ActionDescription       string   `json:"actionDescription"`
+			ApprovalScopeFilter     []string `json:"approvalScopeFilter,omitempty"`
+			PersistSuggestionType   string   `json:"persistSuggestionType,omitempty"`
+			SuggestedPersistPattern string   `json:"suggestedPersistPattern,omitempty"`
 		} `json:"permission"`
 		AskQuestion *struct {
 			Questions []struct {
@@ -810,6 +875,16 @@ type TrajectoryStep struct {
 		ServerName    string `json:"serverName,omitempty"`
 		ToolName      string `json:"toolName,omitempty"`
 		ArgumentsJson string `json:"argumentsJson,omitempty"`
+		ToolCall      *struct {
+			ID            string `json:"id,omitempty"`
+			Name          string `json:"name,omitempty"`
+			ArgumentsJson string `json:"argumentsJson,omitempty"`
+		} `json:"toolCall,omitempty"`
+		ResultString string `json:"resultString,omitempty"`
+		AppView      *struct {
+			ResourceURI        string `json:"resourceUri,omitempty"`
+			CallToolResultJSON string `json:"callToolResultJson,omitempty"`
+		} `json:"appView,omitempty"`
 	} `json:"mcpTool,omitempty"`
 	ErrorMessage *struct {
 		Error struct {

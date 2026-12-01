@@ -413,6 +413,65 @@ func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
 	return nil
 }
 
+type recentConversationSummary struct {
+	ID           string
+	Title        string
+	LastModified time.Time
+}
+
+func (p *Proxy) fetchRecentConversationSummaries(port int, token string) ([]recentConversationSummary, error) {
+	raw, err := p.fetchAllTrajectoriesRaw(context.Background(), port, token)
+	if err != nil {
+		return nil, err
+	}
+
+	var data struct {
+		TrajectorySummaries map[string]struct {
+			Summary          string `json:"summary"`
+			LastModifiedTime string `json:"lastModifiedTime"`
+			CreatedTime      string `json:"createdTime"`
+			Annotations      *struct {
+				Title string `json:"title"`
+			} `json:"annotations"`
+		} `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return nil, err
+	}
+
+	items := make([]recentConversationSummary, 0, len(data.TrajectorySummaries))
+	for id, sum := range data.TrajectorySummaries {
+		t := ""
+		if sum.Annotations != nil && sum.Annotations.Title != "" {
+			t = sum.Annotations.Title
+		} else if sum.Summary != "" {
+			t = sum.Summary
+		}
+		if t == "" {
+			continue
+		}
+		var lm time.Time
+		if sum.LastModifiedTime != "" {
+			lm, _ = parseTime(sum.LastModifiedTime)
+		}
+		if lm.IsZero() && sum.CreatedTime != "" {
+			lm, _ = parseTime(sum.CreatedTime)
+		}
+		items = append(items, recentConversationSummary{
+			ID:           id,
+			Title:        t,
+			LastModified: lm,
+		})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if !items[i].LastModified.Equal(items[j].LastModified) {
+			return items[i].LastModified.After(items[j].LastModified)
+		}
+		return items[i].ID < items[j].ID
+	})
+	return items, nil
+}
+
 func (p *Proxy) fetchTrajectoriesSummaryWithTitles(port int, token string) (map[string]string, error) {
 	raw, err := p.fetchAllTrajectoriesRaw(context.Background(), port, token)
 	if err != nil {

@@ -71,10 +71,7 @@ func stepErrorShortText(s TrajectoryStep) string {
 			return msg
 		}
 		if msg := strings.TrimSpace(s.Error.FullError); msg != "" {
-			if len(msg) > 280 {
-				return msg[:277] + "..."
-			}
-			return msg
+			return truncateGraphemeSafe(msg, 277, "...")
 		}
 	}
 	return ""

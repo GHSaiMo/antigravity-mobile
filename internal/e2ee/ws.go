@@ -4,11 +4,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
+)
+
+const (
+	maxE2EEWSFrameBytes = 32 << 20 // 32 MiB cap prevents pre-auth single-frame OOM DoS
+	e2eeWSReadTimeout   = 90 * time.Second
 )
 
 // WSOpenFrame is the encrypted Frame 0 sent by an E2EE WebSocket client after connecting to `/api/v1/e2ee/ws`.
@@ -57,6 +63,7 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer outerWS.Close()
+	outerWS.SetReadLimit(maxE2EEWSFrameBytes)
 
 	// 1. Read encrypted Frame 0 (open control frame) within 10s
 	_ = outerWS.SetReadDeadline(time.Now().Add(10 * time.Second))
@@ -65,7 +72,11 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "missing_open_frame"))
 		return
 	}
-	_ = outerWS.SetReadDeadline(time.Time{})
+	_ = outerWS.SetReadDeadline(time.Now().Add(e2eeWSReadTimeout))
+	outerWS.SetPongHandler(func(string) error {
+		_ = outerWS.SetReadDeadline(time.Now().Add(e2eeWSReadTimeout))
+		return nil
+	})
 
 	openPlain, err := Decrypt(key, frame0, FrameAAD(deviceID, "ws-open"))
 	if err != nil {
@@ -75,7 +86,13 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 
 	var openReq WSOpenFrame
 	if err := json.Unmarshal(openPlain, &openReq); err != nil ||
-		!strings.HasPrefix(openReq.Path, "/") || strings.HasPrefix(openReq.Path, "//") {
+		!strings.HasPrefix(openReq.Path, "/") || strings.HasPrefix(openReq.Path, "//") ||
+		strings.HasPrefix(openReq.Path, "/api/v1/e2ee/") {
+		_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid_open_path"))
+		return
+	}
+	parsedOpenURL, parseErr := url.Parse(openReq.Path)
+	if parseErr != nil || parsedOpenURL.Scheme != "" || parsedOpenURL.Host != "" {
 		_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid_open_path"))
 		return
 	}
@@ -105,21 +122,29 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		useSeq = true
 	}
 
-	// 2. Explicitly verify Bearer token inside decrypted Frame 0 BEFORE dialing loopback
-	// (prevents a revoked device from abusing loopback implicit trust).
-	// If the client authenticates via a short-lived one-time `?ticket=` query parameter,
-	// loopback AuthMiddleware strictly validates and consumes it because X-Forwarded-Proto: https
-	// disables loopback implicit trust.
-	hasTicket := strings.Contains(openReq.Path, "ticket=")
+	// 2. Explicitly verify Bearer / query auth_token inside decrypted Frame 0 BEFORE dialing loopback
+	// (prevents a revoked device or cross-device token from abusing loopback implicit trust).
+	// If the client authenticates purely via a short-lived one-time `?ticket=` query parameter,
+	// strip any smuggled Cookie/Authorization/auth_token and let loopback AuthMiddleware consume it.
+	openQuery := parsedOpenURL.Query()
+	ticketVal := strings.TrimSpace(openQuery.Get("ticket"))
+	queryAuthToken := strings.TrimSpace(openQuery.Get("auth_token"))
+	if queryAuthToken == "" {
+		queryAuthToken = strings.TrimSpace(openQuery.Get("token"))
+	}
+	hasTicketOnly := ticketVal != "" && queryAuthToken == ""
 	if h.ValidateToken != nil {
 		rawToken := extractBearer(openReq.Headers)
+		if rawToken == "" {
+			rawToken = queryAuthToken
+		}
 		if rawToken != "" {
 			tokDevID, valid := h.ValidateToken(rawToken)
 			if !valid || tokDevID != deviceID {
 				_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid_auth"))
 				return
 			}
-		} else if !hasTicket {
+		} else if !hasTicketOnly {
 			_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "missing_auth"))
 			return
 		}
@@ -144,7 +169,10 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if lower == "host" || lower == "upgrade" || lower == "connection" ||
-			strings.HasPrefix(lower, "sec-websocket-") {
+			strings.HasPrefix(lower, "sec-websocket-") || isRestrictedInnerHeader(lower) {
+			continue
+		}
+		if hasTicketOnly && (lower == "cookie" || lower == "authorization") {
 			continue
 		}
 		innerHeaders.Set(k, v)
@@ -206,6 +234,7 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 				errCh <- rErr
 				return
 			}
+			_ = outerWS.SetReadDeadline(time.Now().Add(e2eeWSReadTimeout))
 			if msgType != websocket.BinaryMessage {
 				continue
 			}

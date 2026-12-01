@@ -33,11 +33,21 @@ func (p *Proxy) checkAndRecordMessageDedup(key string, ttl time.Duration) bool {
 		// Lazy expiry: remove stale key immediately
 		delete(p.msgDedup, key)
 	}
-	// Periodic cleanup of stale entries if map expands
+	// Periodic cleanup of stale entries if map expands (with hard cap to prevent O(N^2) scans)
 	if len(p.msgDedup) > 128 {
 		for k, t := range p.msgDedup {
 			if now.Sub(t) > 120*time.Second {
 				delete(p.msgDedup, k)
+			}
+		}
+		if len(p.msgDedup) > 256 {
+			evicted := 0
+			for k := range p.msgDedup {
+				delete(p.msgDedup, k)
+				evicted++
+				if evicted >= 128 {
+					break
+				}
 			}
 		}
 	}
@@ -64,6 +74,16 @@ func (p *Proxy) getCascadeDedup(key string, ttl time.Duration) string {
 		for k, v := range p.cascadeDedup {
 			if now.Sub(v.createdAt) > 120*time.Second {
 				delete(p.cascadeDedup, k)
+			}
+		}
+		if len(p.cascadeDedup) > 128 {
+			evicted := 0
+			for k := range p.cascadeDedup {
+				delete(p.cascadeDedup, k)
+				evicted++
+				if evicted >= 64 {
+					break
+				}
 			}
 		}
 	}
@@ -111,6 +131,16 @@ func (p *Proxy) markClientMessageSuperseded(clientMsgID string) {
 		for k, t := range p.supersededClientMsgs {
 			if now.Sub(t) > supersededClientMsgTTL {
 				delete(p.supersededClientMsgs, k)
+			}
+		}
+		if len(p.supersededClientMsgs) > 256 {
+			evicted := 0
+			for k := range p.supersededClientMsgs {
+				delete(p.supersededClientMsgs, k)
+				evicted++
+				if evicted >= 128 {
+					break
+				}
 			}
 		}
 	}
@@ -282,8 +312,9 @@ func (p *Proxy) cleanupSupersededQueuedMessage(cascadeID, supersedesMsgID, super
 
 	// Not in upstream yet (e.g. concurrent WHEN_IDLE upload was already mid-flight to upstream):
 	// run bounded background follow-up probes to catch and remove it as soon as it lands.
-	go func() {
-		for _, wait := range supersedeProbeDelays {
+	delays := append([]time.Duration(nil), supersedeProbeDelays...)
+	go func(probeDelays []time.Duration) {
+		for _, wait := range probeDelays {
 			time.Sleep(wait)
 			curPort, curToken := p.ActiveUpstream()
 			if curPort <= 0 {
@@ -293,7 +324,7 @@ func (p *Proxy) cleanupSupersededQueuedMessage(cascadeID, supersedesMsgID, super
 				return
 			}
 		}
-	}()
+	}(delays)
 }
 
 func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Request, rp http.Handler, reqPath string, port int, token string) {
@@ -424,7 +455,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		}
 
 		// Normalize `@` contextItems into native TextOrScopeItem items[]
-		appendNormalizedContextItems(rawMap)
+		contextItemsApplied := appendNormalizedContextItems(rawMap)
 
 		// Short-window idempotency check: prevent duplicate triggers within 15 seconds
 		// PERF: use streaming hasher to avoid full string copy for sha256
@@ -437,11 +468,14 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 						contentHasher.Write([]byte(t))
 						contentLen += len(t)
 					}
-				}
-				if itemMap, ok := it.(map[string]interface{}); ok {
 					if name, _, isSlash := slashCommandName(itemMap); isSlash && name != "" {
 						contentHasher.Write([]byte("/" + name))
 						contentLen += len(name) + 1
+					} else if scopeObj, ok := itemMap["item"].(map[string]interface{}); ok && len(scopeObj) > 0 {
+						if sb, err := json.Marshal(scopeObj); err == nil {
+							contentHasher.Write(sb)
+							contentLen += len(sb)
+						}
 					}
 				}
 			}
@@ -522,8 +556,9 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		// unmarshal→modify→remarshal which is expensive for large payloads.
 		_, hasModel := rawMap["model"]
 		_, hasCfgRaw := rawMap["cascadeConfigRaw"]
+		_, hasCascadeCfg := rawMap["cascadeConfig"]
 		_, hasText := rawMap["text"]
-		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasText || attachmentsApplied || slashApplied || clientIDApplied || tagApplied || imagesDropped
+		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasCascadeCfg || hasText || attachmentsApplied || slashApplied || clientIDApplied || tagApplied || imagesDropped || contextItemsApplied
 
 		if !needsModification {
 			// No changes required — forward original bytes as-is.

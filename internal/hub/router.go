@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/auth"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/notifier"
 	"antigravity-mobile/internal/proxy"
@@ -64,6 +65,7 @@ type Hub struct {
 
 	verifyMu       sync.Mutex
 	verifyCooldown map[string]time.Time
+	registerRL     *auth.RateLimiter
 
 	indexMu        sync.RWMutex
 	cascadeIndex   map[string]string            // cascadeID -> nodeID ("local" or remote node ID)
@@ -130,6 +132,7 @@ func NewHub(opts Options) (*Hub, error) {
 		discovered:     make(map[string]DiscoveredNode),
 		probeTrigger:   make(chan struct{}, 1),
 		verifyCooldown: make(map[string]time.Time),
+		registerRL:     auth.NewRateLimiter(),
 		cascadeIndex:   make(map[string]string),
 		workspaceIndex: make(map[string]map[string]bool),
 		projectIDIndex: make(map[string]string),
@@ -221,6 +224,9 @@ func (h *Hub) Start(ctx context.Context) {
 // Stop shuts down background discovery, health probes, event watchers, and open bridged WebSockets.
 func (h *Hub) Stop() {
 	h.rootCancel()
+	if h.registerRL != nil {
+		h.registerRL.Close()
+	}
 
 	h.watchMu.Lock()
 	for id, entry := range h.nodeWatchers {
@@ -860,7 +866,7 @@ func (h *Hub) handleHubStatus(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("probe") == "1" {
 		h.ProbeAllNodes(r.Context())
 	}
-	writeJSON(w, http.StatusOK, h.BuildStatusResponse(true))
+	writeJSON(w, http.StatusOK, h.BuildStatusResponse(isLocalAdminCaller(r)))
 }
 
 func (h *Hub) handleHubNodes(w http.ResponseWriter, r *http.Request) {
@@ -872,10 +878,14 @@ func (h *Hub) handleHubNodes(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("probe") == "1" {
 			h.ProbeAllNodes(r.Context())
 		}
-		writeJSON(w, http.StatusOK, h.BuildStatusResponse(true))
+		writeJSON(w, http.StatusOK, h.BuildStatusResponse(isLocalAdminCaller(r)))
 		return
 
 	case http.MethodPost:
+		if !isLocalAdminCaller(r) {
+			writeJSONError(w, http.StatusForbidden, "forbidden: local admin required")
+			return
+		}
 		var req struct {
 			ID      string `json:"id"`
 			Name    string `json:"name"`
@@ -903,6 +913,10 @@ func (h *Hub) handleHubNodes(w http.ResponseWriter, r *http.Request) {
 			}
 			h.discMu.RUnlock()
 		}
+		if err := validateLANTargetURL(NormalizeBaseURL(baseURL)); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		enabled := true
 		if req.Enabled != nil {
 			enabled = *req.Enabled
@@ -920,13 +934,19 @@ func (h *Hub) handleHubNodes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.probeNodeAndRefresh(cfg)
+		respNode := cfg
+		respNode.Token = ""
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status": "ok",
-			"node":   cfg,
+			"node":   respNode,
 		})
 		return
 
 	case http.MethodDelete:
+		if !isLocalAdminCaller(r) {
+			writeJSONError(w, http.StatusForbidden, "forbidden: local admin required")
+			return
+		}
 		id := strings.TrimPrefix(r.URL.Path, "/gateway/hub/nodes/")
 		id = strings.TrimSpace(id)
 		if id == "" {
@@ -1003,6 +1023,14 @@ func (h *Hub) handleNodeRegister(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	if !isDirectLANOrLoopback(r) {
+		writeJSONError(w, http.StatusForbidden, "forbidden: hub node registration is restricted to direct LAN callers")
+		return
+	}
+	if h.registerRL != nil && !h.registerRL.Allow("hub_reg:"+auth.ExtractClientIP(r), 20, time.Minute) {
+		writeJSONError(w, http.StatusTooManyRequests, "too many registration attempts")
+		return
+	}
 	var req RegisterNodeRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid json")
@@ -1028,6 +1056,10 @@ func (h *Hub) handleNodeRegister(w http.ResponseWriter, r *http.Request) {
 			host = "127.0.0.1"
 		}
 		baseURL = fmt.Sprintf("http://%s:%d", host, req.Port)
+	}
+	if err := validateLANTargetURL(baseURL); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 
 	nodeID := SanitizeNodeID(req.NodeID)

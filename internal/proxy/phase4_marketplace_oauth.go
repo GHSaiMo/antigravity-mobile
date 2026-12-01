@@ -37,6 +37,15 @@ type MarketplaceItem struct {
 	Installed    bool   `json:"installed"`
 }
 
+func isAuthURLOptionalMode(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "silent", "completed", "local", "device_code", "device", "api_key":
+		return true
+	default:
+		return false
+	}
+}
+
 func isLoopbackOAuthURL(rawAuthURL string) bool {
 	u, err := url.Parse(strings.TrimSpace(rawAuthURL))
 	if err != nil {
@@ -293,6 +302,21 @@ func (p *Proxy) HandleMarketplace(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
+	// Antigravity 2.37.0 parity: surface org-disabled Marketplace clearly instead of falling back or hiding.
+	if admin := p.fetchAdminControls(ctx); admin.Applicable && admin.MarketplaceDisabled {
+		writeJSONStatus(w, http.StatusForbidden, map[string]interface{}{
+			"ok":                  false,
+			"code":                "MARKETPLACE_DISABLED_BY_ADMIN",
+			"marketplaceDisabled": true,
+			"error": i18n.T4For(uiLang,
+				"当前组织管理员已禁用插件市场",
+				"目前組織管理員已停用外掛市集",
+				"Marketplace is disabled by your organization administrator",
+				"マーケットプレイスは組織の管理者によって無効化されています"),
+		})
+		return
+	}
+
 	switch r.URL.Path {
 	case "/gateway/marketplace/search", "/gateway/marketplace/featured":
 		var query, groupID, sortBy, pageToken string
@@ -332,7 +356,7 @@ func (p *Proxy) HandleMarketplace(w http.ResponseWriter, r *http.Request) {
 			defer wg.Done()
 			if r.URL.Path == "/gateway/marketplace/featured" || (query == "" && groupID == "" && pageToken == "") {
 				body, status, rpcErr = p.callUpstreamRPC(ctx, "GetMarketplaceFeatured", map[string]interface{}{})
-				if rpcErr == nil && status == http.StatusOK {
+				if (rpcErr == nil && status == http.StatusOK) || status == http.StatusForbidden {
 					return
 				}
 			}
@@ -491,13 +515,30 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			AccountID string `json:"accountId"`
 			Mode      string `json:"mode"`
 		}
-		_ = json.Unmarshal(body, &up)
+		if uErr := json.Unmarshal(body, &up); uErr != nil {
+			slog.Warn("[PluginsAuth] failed to decode StartPluginAuthSignIn response", "err", uErr)
+		}
+		authURL := strings.TrimSpace(up.AuthURL)
+		mode := strings.TrimSpace(up.Mode)
+		if authURL == "" && !isAuthURLOptionalMode(mode) {
+			writeJSONStatus(w, http.StatusBadGateway, map[string]interface{}{
+				"ok":        false,
+				"code":      "MISSING_AUTH_URL",
+				"retryable": true,
+				"error": i18n.T4For(uiLang,
+					"未获取到插件授权链接，请点击重试",
+					"未取得外掛授權連結，請點擊重試",
+					"Authorization link is unavailable. Please try again.",
+					"プラグインの認証リンクを取得できませんでした。再試行してください。"),
+			})
+			return
+		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":                 true,
-			"authUrl":            strings.TrimSpace(up.AuthURL),
+			"authUrl":            authURL,
 			"accountId":          strings.TrimSpace(up.AccountID),
-			"mode":               strings.TrimSpace(up.Mode),
-			"isLoopbackCallback": isLoopbackOAuthURL(up.AuthURL),
+			"mode":               mode,
+			"isLoopbackCallback": isLoopbackOAuthURL(authURL),
 		})
 
 	case "/gateway/plugins/auth/signout":
@@ -631,30 +672,49 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			AuthURL string `json:"authUrl"`
 			Mode    string `json:"mode"`
 		}
-		_ = json.Unmarshal(body, &up)
+		if uErr := json.Unmarshal(body, &up); uErr != nil {
+			slog.Warn("[McpOAuth] failed to decode StartMcpOAuthSignIn response", "err", uErr)
+		}
+		authURL := strings.TrimSpace(up.AuthURL)
+		mode := strings.TrimSpace(up.Mode)
+		if authURL == "" && !isAuthURLOptionalMode(mode) {
+			writeJSONStatus(w, http.StatusBadGateway, map[string]interface{}{
+				"ok":        false,
+				"code":      "MISSING_AUTH_URL",
+				"retryable": true,
+				"error": i18n.T4For(uiLang,
+					"未获取到 MCP 授权链接，请点击重试",
+					"未取得 MCP 授權連結，請點擊重試",
+					"Authorization link is unavailable. Please try again.",
+					"MCP の認証リンクを取得できませんでした。再試行してください。"),
+			})
+			return
+		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":                 true,
-			"authUrl":            strings.TrimSpace(up.AuthURL),
-			"mode":               strings.TrimSpace(up.Mode),
-			"isLoopbackCallback": isLoopbackOAuthURL(up.AuthURL),
+			"authUrl":            authURL,
+			"mode":               mode,
+			"isLoopbackCallback": isLoopbackOAuthURL(authURL),
 		})
 
 	case "/gateway/mcp/oauth/complete":
 		var req struct {
 			ServerName        string `json:"serverName"`
 			AuthorizationCode string `json:"authorizationCode"`
+			Code              string `json:"code"` // legacy fallback for older mobile builds
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
 			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
 			return
 		}
-		if strings.TrimSpace(req.ServerName) == "" || strings.TrimSpace(req.AuthorizationCode) == "" {
+		authCode := firstNonEmpty(strings.TrimSpace(req.AuthorizationCode), strings.TrimSpace(req.Code))
+		if strings.TrimSpace(req.ServerName) == "" || authCode == "" {
 			writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "缺少 serverName 或 authorizationCode", "缺少 serverName 或 authorizationCode", "Missing serverName or authorizationCode", "serverName または authorizationCode が不足しています"))
 			return
 		}
 		body, status, err := p.callUpstreamRPC(ctx, "CompleteMcpOAuth", map[string]interface{}{
 			"serverName":        strings.TrimSpace(req.ServerName),
-			"authorizationCode": strings.TrimSpace(req.AuthorizationCode),
+			"authorizationCode": authCode,
 		})
 		if err != nil {
 			writeRPCError(w, status, err.Error())

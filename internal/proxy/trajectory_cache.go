@@ -359,7 +359,10 @@ var defaultTrajCache = NewTrajectoryCache()
 
 // readMetadataRequestFeedback reads the requestFeedback field from a .metadata.json file,
 // caching results for metadataCacheTTL to avoid repeated os.ReadFile calls during stream polling.
-const metadataCacheTTL = 10 * time.Second
+const (
+	metadataCacheTTL             = 20 * time.Second
+	maxArtifactMetadataCacheSize = 2048
+)
 
 func readCachedArtifactMetadata(filePath string) (ArtifactMetadata, bool) {
 	defaultTrajCache.metadataCacheMu.RLock()
@@ -380,15 +383,27 @@ func readCachedArtifactMetadata(filePath string) (ArtifactMetadata, bool) {
 		}
 	}
 
+	now := time.Now()
 	defaultTrajCache.metadataCacheMu.Lock()
 	if defaultTrajCache.metadataCache == nil {
 		defaultTrajCache.metadataCache = make(map[string]*metadataCacheEntry)
 	}
-	if len(defaultTrajCache.metadataCache) > maxMetadataMapSize {
-		now := time.Now()
+	if len(defaultTrajCache.metadataCache) >= maxArtifactMetadataCacheSize {
 		for k, v := range defaultTrajCache.metadataCache {
 			if now.Sub(v.fetchedAt) > metadataCacheTTL {
 				delete(defaultTrajCache.metadataCache, k)
+			}
+		}
+		// Hard-cap eviction prevents O(N^2) write-lock scans when >2048 artifacts are active within TTL.
+		if len(defaultTrajCache.metadataCache) >= maxArtifactMetadataCacheSize {
+			evictTarget := len(defaultTrajCache.metadataCache) / 2
+			evicted := 0
+			for k := range defaultTrajCache.metadataCache {
+				delete(defaultTrajCache.metadataCache, k)
+				evicted++
+				if evicted >= evictTarget {
+					break
+				}
 			}
 		}
 	}
@@ -396,7 +411,7 @@ func readCachedArtifactMetadata(filePath string) (ArtifactMetadata, bool) {
 		hasMeta:         hasMeta,
 		meta:            parsed,
 		requestFeedback: parsed.RequestFeedback,
-		fetchedAt:       time.Now(),
+		fetchedAt:       now,
 	}
 	defaultTrajCache.metadataCacheMu.Unlock()
 	return parsed, hasMeta
@@ -540,11 +555,21 @@ func readAnnotationTitle(cascadeID string) string {
 	if defaultTrajCache.annotationTitleCache == nil {
 		defaultTrajCache.annotationTitleCache = make(map[string]*annotationTitleCacheEntry)
 	}
-	if len(defaultTrajCache.annotationTitleCache) > maxMetadataMapSize {
+	if len(defaultTrajCache.annotationTitleCache) >= maxMetadataMapSize {
 		cutoff := time.Now().Add(-annotationCacheTTL)
 		for k, v := range defaultTrajCache.annotationTitleCache {
 			if v.fetchedAt.Before(cutoff) {
 				delete(defaultTrajCache.annotationTitleCache, k)
+			}
+		}
+		if len(defaultTrajCache.annotationTitleCache) >= maxMetadataMapSize {
+			evicted := 0
+			for k := range defaultTrajCache.annotationTitleCache {
+				delete(defaultTrajCache.annotationTitleCache, k)
+				evicted++
+				if evicted >= maxMetadataMapSize/2 {
+					break
+				}
 			}
 		}
 	}

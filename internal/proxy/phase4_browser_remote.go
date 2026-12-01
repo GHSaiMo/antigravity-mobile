@@ -109,10 +109,7 @@ func extractConnectErrorMessage(body []byte, fallback string) string {
 			return ce.Code
 		}
 	}
-	if len(trimmed) > 300 {
-		return trimmed[:300]
-	}
-	return trimmed
+	return truncateGraphemeSafe(trimmed, 300, "")
 }
 
 // ===========================================================================

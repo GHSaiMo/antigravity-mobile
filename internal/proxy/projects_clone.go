@@ -1182,8 +1182,5 @@ func formatFriendlyCloneError(gitErr error, stderr, rpcDetail string) string {
 
 func truncateCloneErr(s string) string {
 	s = strings.TrimSpace(s)
-	if len(s) > 220 {
-		return s[:220] + "…"
-	}
-	return s
+	return truncateGraphemeSafe(s, 220, "…")
 }

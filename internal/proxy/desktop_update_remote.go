@@ -314,8 +314,14 @@ func (s *desktopRemoteUpdateState) getHTTPClient() *http.Client {
 			return nil
 		},
 	}
+	oldClient := s.httpClient
 	s.httpClient = client
 	s.clientProxyKey = proxyKey
+	if oldClient != nil {
+		if oldTr, ok := oldClient.Transport.(*http.Transport); ok {
+			oldTr.CloseIdleConnections()
+		}
+	}
 	return client
 }
 

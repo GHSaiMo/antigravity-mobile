@@ -502,6 +502,7 @@ func SetCascadeModel(cascadeID, modelName string, cfg json.RawMessage) {
 		defaultTrajCache.cascadeModelsMu.Unlock()
 	}
 	if len(cfg) > 0 && string(cfg) != "null" && string(cfg) != "{}" {
+		cleanedCfg := stripPermissionFieldsFromCascadeConfigBytes(cfg)
 		defaultTrajCache.cascadeConfigsMu.Lock()
 		if defaultTrajCache.cascadeConfigs == nil {
 			defaultTrajCache.cascadeConfigs = make(map[string]json.RawMessage)
@@ -516,9 +517,9 @@ func SetCascadeModel(cascadeID, modelName string, cfg json.RawMessage) {
 				}
 			}
 		}
-		defaultTrajCache.cascadeConfigs[cascadeID] = cfg
+		defaultTrajCache.cascadeConfigs[cascadeID] = cleanedCfg
 		defaultTrajCache.cascadeConfigsMu.Unlock()
-		SetLastKnownCascadeConfig(cfg)
+		SetLastKnownCascadeConfig(cleanedCfg)
 	}
 }
 
@@ -601,8 +602,9 @@ func (p *Proxy) GetCascadeConfig(cascadeID string, port int, token string) json.
 			for i := len(metas) - 1; i >= 0; i-- {
 				cfg := metas[i].CascadeConfig
 				if len(cfg) > 0 && string(cfg) != "null" && string(cfg) != "{}" {
-					SetLastKnownCascadeConfig(cfg)
-					return cfg
+					cleaned := stripPermissionFieldsFromCascadeConfigBytes(cfg)
+					SetLastKnownCascadeConfig(cleaned)
+					return cleaned
 				}
 			}
 		}

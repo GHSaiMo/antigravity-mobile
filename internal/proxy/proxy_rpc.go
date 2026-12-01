@@ -79,10 +79,6 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 		p.handleStartCascadeProxy(w, r, rp, reqPath)
 		return
 	}
-	if strings.HasSuffix(reqPath, "/GetAllCascadeTrajectories") && r.Method == http.MethodPost {
-		p.handleGetAllCascadeTrajectories(w, r, port, token)
-		return
-	}
 	if strings.HasSuffix(reqPath, "/GetCascadeNuxes") && r.Method == http.MethodPost {
 		p.handleGetCascadeNuxes(w, r, rp, reqPath)
 		return

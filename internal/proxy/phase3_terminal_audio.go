@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"math"
 	"net/http"
 	"os"
@@ -561,7 +562,7 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 							body = norm
 						}
 						isFinal, _ := tr["isFinal"].(bool)
-						log.Printf("[Dictate] 📝 听写识别: %q (isFinal=%v)", txt, isFinal)
+						slog.Debug("[Dictate] transcription chunk", "runes", len([]rune(txt)), "isFinal", isFinal)
 					}
 				}
 			}
@@ -582,6 +583,11 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 			select {
 			case sid := <-sessionCh:
 				sessionID = sid
+			case <-doneCh:
+				_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": "上游听写流已提前关闭"})
+				return
+			case <-ctx.Done():
+				return
 			case <-time.After(3 * time.Second):
 				log.Printf("[Dictate] ⚠️ 上游听写会话建立超时")
 				_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": "上游听写会话建立超时"})
@@ -591,11 +597,13 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 
 		if msgType == websocket.BinaryMessage {
 			seq++
-			_, _, _ = p.callUpstreamRPC(ctx, "SendAudioChunk", map[string]interface{}{
+			if _, st, err := p.callUpstreamRPC(ctx, "SendAudioChunk", map[string]interface{}{
 				"sessionId":      sessionID,
 				"data":           base64.StdEncoding.EncodeToString(raw),
 				"sequenceNumber": seq,
-			})
+			}); err != nil || (st >= 400 && st != 0) {
+				slog.Warn("[Dictate] SendAudioChunk failed", "seq", seq, "status", st, "err", err)
+			}
 			continue
 		}
 
@@ -607,23 +615,26 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 			switch ctrl.Type {
 			case "chunk":
 				seq++
-				_, _, _ = p.callUpstreamRPC(ctx, "SendAudioChunk", map[string]interface{}{
+				if _, st, err := p.callUpstreamRPC(ctx, "SendAudioChunk", map[string]interface{}{
 					"sessionId":      sessionID,
 					"data":           ctrl.Data,
 					"sequenceNumber": seq,
-				})
+				}); err != nil || (st >= 400 && st != 0) {
+					slog.Warn("[Dictate] SendAudioChunk(json) failed", "seq", seq, "status", st, "err", err)
+				}
 			case "end":
-				log.Printf("[Dictate] 🛑 客户端结束听写 (sessionId=%s, chunks=%d)", sessionID, seq)
+				slog.Debug("[Dictate] client ended dictation", "sessionId", sessionID, "chunks", seq)
 				endCtx, endCancel := context.WithTimeout(context.Background(), 3*time.Second)
 				_, _, _ = p.callUpstreamRPC(endCtx, "EndAudioSession", map[string]interface{}{
 					"sessionId":          sessionID,
 					"lastSequenceNumber": seq,
 				})
 				endCancel()
-				// 等待上游响应流接收完毕（获取最终识别结果与完成标志），最长等待 2 秒
+				// Antigravity 2.37.0 parity: wait up to 5s for upstream finalization words before closing
+				// (returns immediately as soon as doneCh signals complete).
 				select {
 				case <-doneCh:
-				case <-time.After(2 * time.Second):
+				case <-time.After(5 * time.Second):
 				}
 				return
 			}
