@@ -785,7 +785,7 @@ public struct SettingsSheet: View {
         probeTask = Task {
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard !Task.isCancelled else { return }
-            await connectionManager.probeEndpoints()
+            await connectionManager.probeEndpoints(forceLanProbe: true)
         }
     }
 

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Network
 import Observation
@@ -36,7 +37,9 @@ public final nonisolated class NetworkStatus: Sendable {
     public static let shared = NetworkStatus()
     private let _isCellular = OSAllocatedUnfairLock(initialState: false)
     private let _isWifi = OSAllocatedUnfairLock(initialState: true)
+    private let _isVpnActive = OSAllocatedUnfairLock(initialState: false)
     private let _isConnected = OSAllocatedUnfairLock(initialState: true)
+    private let _verifiedLanEndpointKey = OSAllocatedUnfairLock<String?>(initialState: nil)
     
     public var isCellular: Bool {
         get { _isCellular.withLock { $0 } }
@@ -47,10 +50,58 @@ public final nonisolated class NetworkStatus: Sendable {
         get { _isWifi.withLock { $0 } }
         set { _isWifi.withLock { $0 = newValue } }
     }
+
+    public var isVpnActive: Bool {
+        get { _isVpnActive.withLock { $0 } }
+        set { _isVpnActive.withLock { $0 = newValue } }
+    }
     
     public var isConnected: Bool {
         get { _isConnected.withLock { $0 } }
         set { _isConnected.withLock { $0 = newValue } }
+    }
+
+    /// True when connected over direct Wi-Fi / wired Ethernet (optimistic LAN probing allowed).
+    public var isDirectWifi: Bool {
+        isWifi && !isCellular
+    }
+
+    /// True when LAN-only endpoints may be probed (direct Wi-Fi or active VPN tunnel such as Tailscale Subnet Router).
+    public var canProbeLan: Bool {
+        isDirectWifi || isVpnActive
+    }
+
+    /// True on plain cellular without an active VPN tunnel, where RFC1918 LAN addresses must be skipped.
+    public var strictlyAvoidLan: Bool {
+        !isDirectWifi && !isVpnActive
+    }
+
+    public var verifiedLanEndpointKey: String? {
+        get { _verifiedLanEndpointKey.withLock { $0 } }
+        set { _verifiedLanEndpointKey.withLock { $0 = newValue } }
+    }
+
+    public static func normalizedEndpointKey(_ raw: String?) -> String? {
+        guard let trimmed = raw?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            .lowercased(),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
+    public func isVerifiedLanEndpoint(_ raw: String?) -> Bool {
+        guard let target = Self.normalizedEndpointKey(raw),
+              let verified = verifiedLanEndpointKey else {
+            return false
+        }
+        return target == verified
+    }
+
+    public func clearVerifiedLanEndpoint() {
+        verifiedLanEndpointKey = nil
     }
 }
 
@@ -64,7 +115,16 @@ public final class ConnectionManager {
     public var endpointStatuses: [String: EndpointHealthStatus] = [:]
     public var isCellular: Bool = false
     public var isWifi: Bool = true
+    public var isVpnActive: Bool = false
     public var isConnectedToNetwork: Bool = true
+
+    public var isDirectWifi: Bool {
+        isWifi && !isCellular
+    }
+
+    public var strictlyAvoidLan: Bool {
+        !isDirectWifi && !isVpnActive
+    }
     
     private let pathMonitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "antigravity.connection_monitor", qos: .utility)
@@ -73,10 +133,13 @@ public final class ConnectionManager {
     private var inFlightLanProbeTask: Task<Bool, Never>?
     private var lastFailedLanProbeDate: Date? = nil
     private var lastGatewaySignature: String? = nil
+    private var lastVpnSignature: String = ""
     private var hasReceivedInitialPath: Bool = false
 
     private static let lanFastProbeFailureCooldown: TimeInterval = 30.0
+    private static let vpnLanFailureCooldown: TimeInterval = 60.0
     private static let lanProbeTimeout: TimeInterval = 1.2
+    private static let vpnLanProbeTimeout: TimeInterval = 1.0
     private static let publicProbeTimeout: TimeInterval = 5.0
     
     private init() {
@@ -89,9 +152,10 @@ public final class ConnectionManager {
     }
 
     /// Clears recent LAN probe failure cooldown when returning to foreground so walking back onto
-    /// home Wi-Fi while suspended immediately re-evaluates LAN reachability.
+    /// home Wi-Fi or toggling a VPN while suspended immediately re-evaluates LAN reachability.
     public func noteForegroundResume() {
         lastFailedLanProbeDate = nil
+        refreshVpnStateIfChanged()
     }
 
     /// Cancels in-flight probes and clears cached endpoint health when switching between decoupled gateways.
@@ -102,35 +166,149 @@ public final class ConnectionManager {
         inFlightLanProbeTask = nil
         endpointStatuses.removeAll()
         lastFailedLanProbeDate = nil
+        NetworkStatus.shared.clearVerifiedLanEndpoint()
         isProbing = false
     }
 
     private static func normalizedEndpointKey(_ raw: String?) -> String? {
-        guard let trimmed = raw?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            .lowercased(),
-              !trimmed.isEmpty else {
-            return nil
+        NetworkStatus.normalizedEndpointKey(raw)
+    }
+
+    /// Detects active VPN tunnel interfaces (Tailscale, WireGuard, ZeroTier, OpenVPN, Clash/Surge TUN, etc.)
+    /// via POSIX `getifaddrs`. Requires an UP+RUNNING non-loopback tunnel interface carrying a valid unicast
+    /// IPv4 address (excluding 0.0.0.0, 127/8, 169.254/16) or Tailscale IPv6 (`fd7a:115c:a1e0::/48`), which
+    /// filters out idle iOS system `utun` interfaces that only hold `fe80::` link-local addresses.
+    nonisolated public static func detectActiveVPNState() -> (active: Bool, signature: String) {
+        var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddrPtr) == 0, let firstAddr = ifaddrPtr else {
+            return (false, "")
         }
-        return trimmed
+        defer { freeifaddrs(ifaddrPtr) }
+
+        let tunnelPrefixes = ["utun", "ipsec", "ppp", "tun", "tap", "wg"]
+        var entries: [String] = []
+        var cursor: UnsafeMutablePointer<ifaddrs>? = firstAddr
+
+        while let ptr = cursor {
+            let ifa = ptr.pointee
+            cursor = ifa.ifa_next
+
+            let flags = Int32(ifa.ifa_flags)
+            let isUp = (flags & IFF_UP) != 0
+            let isRunning = (flags & IFF_RUNNING) != 0
+            let isLoopback = (flags & IFF_LOOPBACK) != 0
+            guard isUp, isRunning, !isLoopback,
+                  let namePtr = ifa.ifa_name,
+                  let addrPtr = ifa.ifa_addr else {
+                continue
+            }
+
+            let name = String(cString: namePtr).lowercased()
+            guard tunnelPrefixes.contains(where: { name.hasPrefix($0) }) else {
+                continue
+            }
+
+            let family = Int32(addrPtr.pointee.sa_family)
+            if family == AF_INET {
+                var sin = sockaddr_in()
+                memcpy(&sin, addrPtr, MemoryLayout<sockaddr_in>.size)
+                var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                var addr = sin.sin_addr
+                if inet_ntop(AF_INET, &addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil {
+                    let ip = String(cString: buf)
+                    if !ip.isEmpty && ip != "0.0.0.0" && !ip.hasPrefix("127.") && !ip.hasPrefix("169.254.") {
+                        entries.append("\(name)=\(ip)")
+                    }
+                }
+            } else if family == AF_INET6 {
+                var sin6 = sockaddr_in6()
+                memcpy(&sin6, addrPtr, MemoryLayout<sockaddr_in6>.size)
+                var buf = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+                var addr6 = sin6.sin6_addr
+                if inet_ntop(AF_INET6, &addr6, &buf, socklen_t(INET6_ADDRSTRLEN)) != nil {
+                    let ip = String(cString: buf).lowercased()
+                    if ip.hasPrefix("fd7a:115c:a1e0:") {
+                        entries.append("\(name)=\(ip)")
+                    }
+                }
+            }
+        }
+
+        if entries.isEmpty {
+            return (false, "")
+        }
+        entries.sort()
+        return (true, entries.joined(separator: ","))
+    }
+
+    private func failoverActiveLanRouteIfNeeded() {
+        let settings = AppSettings.shared
+        guard settings.isPaired, !settings.isDemoMode else { return }
+        guard let active = settings.activeServerURL,
+              NetworkTransport.isLanOnlyHost(active) else {
+            return
+        }
+        let nonLanCustom = settings.customServerURL?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let custom = nonLanCustom, !custom.isEmpty, !NetworkTransport.isLanOnlyHost(custom) {
+            settings.activeServerURL = custom
+        } else if let lan = settings.lanServerURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !lan.isEmpty, !NetworkTransport.isLanOnlyHost(lan) {
+            settings.activeServerURL = lan
+        } else if let cloud = settings.primaryCloudURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !cloud.isEmpty, !NetworkTransport.isLanOnlyHost(cloud) {
+            settings.activeServerURL = cloud
+        }
+    }
+
+    /// Re-scans active VPN tunnel interfaces (useful when returning from a VPN app like Tailscale
+    /// whose split-tunnel subnet route change may not trigger a fresh default-gateway NWPath update).
+    @discardableResult
+    public func refreshVpnStateIfChanged() -> Bool {
+        let vpnState = Self.detectActiveVPNState()
+        let changed = (vpnState.active != self.isVpnActive) || (vpnState.signature != self.lastVpnSignature)
+        NetworkStatus.shared.isVpnActive = vpnState.active
+        self.isVpnActive = vpnState.active
+        self.lastVpnSignature = vpnState.signature
+        if changed {
+            self.lastFailedLanProbeDate = nil
+            if !self.isDirectWifi {
+                NetworkStatus.shared.clearVerifiedLanEndpoint()
+                if !vpnState.active {
+                    failoverActiveLanRouteIfNeeded()
+                }
+            }
+        }
+        return changed
+    }
+
+    public func endpointStatus(for urlString: String?) -> EndpointHealthStatus? {
+        guard let targetKey = Self.normalizedEndpointKey(urlString) else { return nil }
+        if let raw = urlString, let direct = endpointStatuses[raw] {
+            return direct
+        }
+        return endpointStatuses.first(where: { Self.normalizedEndpointKey($0.key) == targetKey })?.value
     }
 
     private func startMonitoring() {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let isSatisfied = (path.status == .satisfied)
-            let currentCellular = path.isExpensive || path.usesInterfaceType(.cellular)
-            let currentWifi = path.usesInterfaceType(.wifi)
+            let currentWifi = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
+            let currentCellular = path.usesInterfaceType(.cellular) || (path.isExpensive && !path.usesInterfaceType(.wiredEthernet))
+            let vpnState = Self.detectActiveVPNState()
             let gatewaySig = path.gateways.map(\.debugDescription).sorted().joined(separator: ",")
             
             NetworkStatus.shared.isConnected = isSatisfied
             NetworkStatus.shared.isCellular = currentCellular
             NetworkStatus.shared.isWifi = currentWifi
+            NetworkStatus.shared.isVpnActive = vpnState.active
             
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 let wasCellular = self.isCellular
                 let wasWifi = self.isWifi
+                let wasDirectWifi = self.isDirectWifi
+                let wasVpn = self.isVpnActive
+                let wasVpnSig = self.lastVpnSignature
                 let wasConnected = self.isConnectedToNetwork
                 let wasInitial = !self.hasReceivedInitialPath
                 let gatewayChanged = (self.lastGatewaySignature != nil && self.lastGatewaySignature != gatewaySig)
@@ -139,12 +317,15 @@ public final class ConnectionManager {
                 self.isConnectedToNetwork = isSatisfied
                 self.isCellular = currentCellular
                 self.isWifi = currentWifi
+                self.isVpnActive = vpnState.active
+                self.lastVpnSignature = vpnState.signature
                 if isSatisfied {
                     self.lastGatewaySignature = gatewaySig
                 }
                 
                 if !isSatisfied {
                     self.lastFailedLanProbeDate = nil
+                    NetworkStatus.shared.clearVerifiedLanEndpoint()
                     // Interface switching in progress (e.g. Wi-Fi severed, cellular acquiring)
                     self.networkLostTask?.cancel()
                     self.networkLostTask = Task { [weak self] in
@@ -157,23 +338,23 @@ public final class ConnectionManager {
                     self.networkLostTask?.cancel()
                     self.networkLostTask = nil
                     
-                    let routeChanged = wasInitial || !wasConnected || wasCellular != currentCellular || wasWifi != currentWifi || gatewayChanged
+                    let vpnChanged = (wasVpn != vpnState.active) || (wasVpnSig != vpnState.signature)
+                    let routeChanged = wasInitial || !wasConnected || wasCellular != currentCellular || wasWifi != currentWifi || vpnChanged || gatewayChanged
                     if routeChanged {
                         self.lastFailedLanProbeDate = nil
+                        let nowDirectWifi = currentWifi && !currentCellular
+                        if !nowDirectWifi && (wasDirectWifi || vpnChanged || !vpnState.active) {
+                            // Require fresh /healthz confirmation under the new non-Wi-Fi/VPN path
+                            // so stale Wi-Fi LAN reachability never stalls cellular proxy/Clash users.
+                            NetworkStatus.shared.clearVerifiedLanEndpoint()
+                        }
                         let settings = AppSettings.shared
                         guard settings.isPaired, !settings.isDemoMode else { return }
-                        // When leaving Wi-Fi for cellular while pinned to a LAN-only host, immediately
-                        // fail over activeServerURL to a non-LAN route so live streams don't wait on probe.
-                        if (currentCellular || !currentWifi),
-                           let active = settings.activeServerURL,
-                           NetworkTransport.isLanOnlyHost(active) {
-                            let nonLanCustom = settings.customServerURL?.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if let custom = nonLanCustom, !custom.isEmpty, !NetworkTransport.isLanOnlyHost(custom) {
-                                settings.activeServerURL = custom
-                            } else if let cloud = settings.primaryCloudURL?.trimmingCharacters(in: .whitespacesAndNewlines),
-                                      !cloud.isEmpty, !NetworkTransport.isLanOnlyHost(cloud) {
-                                settings.activeServerURL = cloud
-                            }
+                        // Immediately fail over activeServerURL away from a LAN-only host when leaving direct
+                        // Wi-Fi or tearing down a VPN; if a VPN subnet route (e.g. Tailscale) still reaches
+                        // the LAN, the concurrent probe below will hot-promote LAN back within ~100ms.
+                        if !nowDirectWifi && (!vpnState.active || wasDirectWifi || vpnChanged) {
+                            self.failoverActiveLanRouteIfNeeded()
                         }
                         Task {
                             await self.probeEndpoints()
@@ -185,9 +366,13 @@ public final class ConnectionManager {
         pathMonitor.start(queue: monitorQueue)
         
         let initialPath = pathMonitor.currentPath
+        let initialVpn = Self.detectActiveVPNState()
+        NetworkStatus.shared.isVpnActive = initialVpn.active
+        self.isVpnActive = initialVpn.active
+        self.lastVpnSignature = initialVpn.signature
         if initialPath.status == .satisfied {
-            let currentCellular = initialPath.isExpensive || initialPath.usesInterfaceType(.cellular)
-            let currentWifi = initialPath.usesInterfaceType(.wifi)
+            let currentWifi = initialPath.usesInterfaceType(.wifi) || initialPath.usesInterfaceType(.wiredEthernet)
+            let currentCellular = initialPath.usesInterfaceType(.cellular) || (initialPath.isExpensive && !initialPath.usesInterfaceType(.wiredEthernet))
             NetworkStatus.shared.isConnected = true
             NetworkStatus.shared.isCellular = currentCellular
             NetworkStatus.shared.isWifi = currentWifi
@@ -197,14 +382,15 @@ public final class ConnectionManager {
         }
     }
 
-    /// Ultra-fast LAN-only pre-probe on Wi-Fi when `activeServerURL` is not yet the LAN endpoint.
+    /// Ultra-fast LAN-only pre-probe on direct Wi-Fi when `activeServerURL` is not yet the LAN endpoint.
+    /// Intentionally skipped on cellular+VPN so ordinary proxy VPNs (Clash/Shadowrocket) never stall foreground resume;
+    /// cellular+VPN LAN promotion happens asynchronously via `probeEndpoints()`.
     /// Returns `true` if LAN answered HTTP 200 and `activeServerURL` was switched to LAN.
     @discardableResult
     public func probeLanFastIfNeeded(force: Bool = false, timeout: TimeInterval = 0.65) async -> Bool {
         let settings = AppSettings.shared
         guard settings.isPaired, !settings.isDemoMode else { return false }
-        let isCellularNow = self.isCellular || !self.isWifi
-        guard !isCellularNow else { return false }
+        guard self.isDirectWifi else { return false }
         guard let lan = settings.lanServerURL?.trimmingCharacters(in: .whitespacesAndNewlines),
               !lan.isEmpty,
               let cleanLan = Self.normalizedEndpointKey(lan) else {
@@ -232,6 +418,9 @@ public final class ConnectionManager {
             if status.isReachable {
                 self.lastFailedLanProbeDate = nil
                 self.lastProbeDate = Date()
+                if NetworkTransport.isLanOnlyHost(lan) {
+                    NetworkStatus.shared.verifiedLanEndpointKey = cleanLan
+                }
                 if let plat = status.platform, !plat.isEmpty {
                     settings.gatewayPlatform = plat
                 }
@@ -245,6 +434,9 @@ public final class ConnectionManager {
                 return changed
             } else {
                 self.lastFailedLanProbeDate = Date()
+                if NetworkStatus.shared.isVerifiedLanEndpoint(lan) {
+                    NetworkStatus.shared.clearVerifiedLanEndpoint()
+                }
                 return false
             }
         }
@@ -257,19 +449,26 @@ public final class ConnectionManager {
     }
     
     /// Concurrently probes candidate endpoints (single-flight) and switches activeServerURL to the optimal one.
-    /// Routing Order: LAN (skip if cellular; short-circuits immediately on HTTP 200) -> Custom -> Primary Cloud Domain.
+    /// 3-state routing:
+    /// - Direct Wi-Fi: optimistic LAN probing (short-circuits on HTTP 200) -> Custom -> Primary Cloud.
+    /// - Cellular + VPN: probe-verified LAN (tight 1.0s timeout + 60s failure cooldown; never blocks UI) -> Custom -> Primary Cloud.
+    /// - Plain Cellular (no VPN): skips RFC1918 LAN-only hosts, but still allows Tailscale/public endpoints in any slot.
     @discardableResult
-    public func probeEndpoints() async -> String? {
+    public func probeEndpoints(forceLanProbe: Bool = false) async -> String? {
         let settings = AppSettings.shared
         if settings.isDemoMode {
             return DemoGateway.baseURL.absoluteString
         }
-        if let existing = inFlightProbeTask {
+        if forceLanProbe {
+            lastFailedLanProbeDate = nil
+            inFlightProbeTask?.cancel()
+            inFlightProbeTask = nil
+        } else if let existing = inFlightProbeTask {
             return await existing.value
         }
         let task = Task<String?, Never> { @MainActor [weak self] in
             guard let self else { return AppSettings.shared.activeServerURL }
-            return await self.performProbeEndpoints()
+            return await self.performProbeEndpoints(forceLanProbe: forceLanProbe)
         }
         inFlightProbeTask = task
         let result = await task.value
@@ -279,41 +478,57 @@ public final class ConnectionManager {
         return result
     }
 
-    private func performProbeEndpoints() async -> String? {
+    private func performProbeEndpoints(forceLanProbe: Bool) async -> String? {
         let startEpoch = GatewayRuntimeState.shared.epoch
         let expectedGwId = GatewayRuntimeState.shared.activeGatewayId
         let settings = AppSettings.shared
-        let isCellularNow = self.isCellular || !self.isWifi
+
+        // Refresh VPN tunnel state synchronously before building candidate set so newly toggled
+        // Tailscale/WireGuard tunnels are recognized immediately on manual probe or foreground resume.
+        _ = refreshVpnStateIfChanged()
+
+        let isDirectWifiNow = self.isDirectWifi
+        let isVpnCellularNow = !isDirectWifiNow && self.isVpnActive
+        let lanInVpnCooldown: Bool = {
+            guard isVpnCellularNow, !forceLanProbe, let lastFail = lastFailedLanProbeDate else {
+                return false
+            }
+            return Date().timeIntervalSince(lastFail) < Self.vpnLanFailureCooldown
+        }()
+        let canProbeLanOnlyHost = isDirectWifiNow || (isVpnCellularNow && !lanInVpnCooldown)
         
         var endpointsToTest: [String] = []
+        var seenEndpointKeys = Set<String>()
+        func appendCandidateIfAllowed(_ raw: String?) {
+            guard let ep = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !ep.isEmpty,
+                  let key = Self.normalizedEndpointKey(ep) else {
+                return
+            }
+            let isLanOnly = NetworkTransport.isLanOnlyHost(ep)
+            if isLanOnly && !canProbeLanOnlyHost {
+                return
+            }
+            if seenEndpointKeys.insert(key).inserted {
+                endpointsToTest.append(ep)
+            }
+        }
         
         let lan = settings.lanServerURL?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanLan = (!isCellularNow ? Self.normalizedEndpointKey(lan) : nil)
-        if !isCellularNow, let lan = lan, !lan.isEmpty {
-            endpointsToTest.append(lan)
-        }
+        appendCandidateIfAllowed(lan)
+        let cleanLan: String? = {
+            guard let lan, !lan.isEmpty, let key = Self.normalizedEndpointKey(lan) else { return nil }
+            return seenEndpointKeys.contains(key) ? key : nil
+        }()
         
         let custom = settings.customServerURL?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let custom = custom, !custom.isEmpty {
-            let isLan = NetworkTransport.isLanOnlyHost(custom)
-            if !isCellularNow || !isLan {
-                endpointsToTest.append(custom)
-            }
-        }
+        appendCandidateIfAllowed(custom)
         
         let cloud = settings.primaryCloudURL?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let cloud = cloud, !cloud.isEmpty {
-            let isLan = NetworkTransport.isLanOnlyHost(cloud)
-            if !isCellularNow || !isLan {
-                endpointsToTest.append(cloud)
-            }
-        }
+        appendCandidateIfAllowed(cloud)
 
         if endpointsToTest.isEmpty, !settings.rawServerURL.isEmpty {
-            let isLan = NetworkTransport.isLanOnlyHost(settings.rawServerURL)
-            if !isCellularNow || !isLan {
-                endpointsToTest.append(settings.rawServerURL)
-            }
+            appendCandidateIfAllowed(settings.rawServerURL)
         }
         
         guard !endpointsToTest.isEmpty else { return nil }
@@ -324,18 +539,21 @@ public final class ConnectionManager {
             lastProbeDate = Date()
         }
         
+        let lanTimeoutOverride: TimeInterval? = isVpnCellularNow ? Self.vpnLanProbeTimeout : nil
         var results: [EndpointHealthStatus] = []
         await withTaskGroup(of: EndpointHealthStatus.self) { group in
             for ep in endpointsToTest {
+                let isLanEp = NetworkTransport.isLanOnlyHost(ep)
+                let epTimeout: TimeInterval? = isLanEp ? lanTimeoutOverride : nil
                 group.addTask {
-                    await Self.testSingleEndpoint(urlString: ep, expectedGatewayId: expectedGwId)
+                    await Self.testSingleEndpoint(urlString: ep, timeout: epTimeout, expectedGatewayId: expectedGwId)
                 }
             }
             
             for await status in group {
                 results.append(status)
-                // LAN short-circuit: LAN always wins on Wi-Fi, so elect immediately instead of
-                // blocking up to 5s waiting for a slow or dead cloud endpoint to finish.
+                // LAN short-circuit: preferred `lan` slot wins on Wi-Fi or verified VPN subnet route,
+                // so elect immediately instead of blocking up to 5s waiting for a slow cloud endpoint.
                 if let cleanLan,
                    status.isReachable,
                    Self.normalizedEndpointKey(status.urlString) == cleanLan {
@@ -353,9 +571,16 @@ public final class ConnectionManager {
             return settings.activeServerURL
         }
 
-        if let cleanLan,
-           let lanResult = results.first(where: { Self.normalizedEndpointKey($0.urlString) == cleanLan }) {
-            lastFailedLanProbeDate = lanResult.isReachable ? nil : Date()
+        let lanOnlyResults = results.filter { NetworkTransport.isLanOnlyHost($0.urlString) }
+        if !lanOnlyResults.isEmpty {
+            if let reachableLan = lanOnlyResults.first(where: { $0.isReachable }),
+               let verifiedKey = Self.normalizedEndpointKey(reachableLan.urlString) {
+                lastFailedLanProbeDate = nil
+                NetworkStatus.shared.verifiedLanEndpointKey = verifiedKey
+            } else {
+                lastFailedLanProbeDate = Date()
+                NetworkStatus.shared.clearVerifiedLanEndpoint()
+            }
         }
         
         let reachable = results.filter { $0.isReachable }
@@ -436,25 +661,24 @@ public final class ConnectionManager {
         
         var selected: String? = nil
         
-        // 1. LAN (only if NOT cellular and reachable)
-        if !isCellularNow, let lan = lan, !lan.isEmpty, let cleanLan {
+        // 1. LAN slot (reachable on Wi-Fi, verified over VPN subnet route, or non-LAN host like Tailscale 100.x)
+        if let lan = lan, !lan.isEmpty, let cleanLan {
             if reachable.contains(where: { Self.normalizedEndpointKey($0.urlString) == cleanLan }) {
                 selected = lan
             }
         }
         
-        // 2. Custom (if configured and reachable; LAN-only hosts skipped on cellular, Tailscale allowed)
+        // 2. Custom (if configured and reachable; LAN-only hosts allowed on Wi-Fi or verified VPN)
         if selected == nil, let custom = custom, !custom.isEmpty, let cleanCustom = Self.normalizedEndpointKey(custom) {
-            let isLan = NetworkTransport.isLanOnlyHost(custom)
-            if (!isCellularNow || !isLan) && reachable.contains(where: { Self.normalizedEndpointKey($0.urlString) == cleanCustom }) {
+            if reachable.contains(where: { Self.normalizedEndpointKey($0.urlString) == cleanCustom }) {
                 selected = custom
             }
         }
         
-        // 3. Primary Cloud (Cloudflare tunnel HTTPS - ultimate fallback)
+        // 3. Primary Cloud (Cloudflare / E2EE relay HTTPS - ultimate fallback)
         if selected == nil, let cloud = settings.primaryCloudURL?.trimmingCharacters(in: .whitespacesAndNewlines), !cloud.isEmpty {
             let isLan = NetworkTransport.isLanOnlyHost(cloud)
-            if !isCellularNow || !isLan, let cleanCloud = Self.normalizedEndpointKey(cloud) {
+            if (!isLan || canProbeLanOnlyHost), let cleanCloud = Self.normalizedEndpointKey(cloud) {
                 selected = reachable.first(where: { Self.normalizedEndpointKey($0.urlString) == cleanCloud })?.urlString ?? cloud
             }
         }

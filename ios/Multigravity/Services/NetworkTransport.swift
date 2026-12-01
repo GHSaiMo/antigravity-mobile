@@ -30,6 +30,10 @@ public final class NetworkTransport: Sendable {
     public var isWifi: Bool {
         NetworkStatus.shared.isWifi
     }
+
+    public var isVpnActive: Bool {
+        NetworkStatus.shared.isVpnActive
+    }
     
     public init() {
         let config = URLSessionConfiguration.default
@@ -1243,19 +1247,27 @@ public final class NetworkTransport: Sendable {
         }
     }
     
-    /// ATS blocks cleartext HTTP to Tailscale private hosts (NSAllowsLocalNetworking only exempts RFC1918/loopback/.local).
-    /// Only Tailscale WireGuard private hosts (100.64.0.0/10, *.ts.net) may use NWConnection cleartext transport; public cleartext is rejected above.
+    /// ATS blocks cleartext HTTP to Tailscale private hosts (NSAllowsLocalNetworking only exempts RFC1918/loopback/.local),
+    /// and may also block RFC1918 cleartext over URLSession when routed through a cellular PacketTunnel VPN (e.g. Tailscale Subnet Router).
+    /// Only Tailscale virtual hosts and cellular-VPN RFC1918 hosts use NWConnection cleartext transport; public cleartext is rejected above.
     nonisolated public static func requiresCleartextATSBypass(_ url: URL?) -> Bool {
         guard let url, url.scheme?.lowercased() == "http" else { return false }
         let host = (url.host ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        return isTailscaleHost(host)
+        if isTailscaleHost(host) {
+            return true
+        }
+        return !NetworkStatus.shared.isWifi && NetworkStatus.shared.isVpnActive && isLanOnlyHost(host)
     }
 
-    /// ATS also blocks cleartext `ws://` WebSocket connections over `URLSession` to Tailscale private hosts.
+    /// ATS also blocks cleartext `ws://` WebSocket connections over `URLSession` to Tailscale private hosts
+    /// and potentially RFC1918 subnet-routed hosts on cellular VPN.
     nonisolated public static func requiresCleartextWebSocketATSBypass(_ url: URL?) -> Bool {
         guard let url, let scheme = url.scheme?.lowercased(), scheme == "ws" || scheme == "http" else { return false }
         let host = (url.host ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        return isTailscaleHost(host)
+        if isTailscaleHost(host) {
+            return true
+        }
+        return !NetworkStatus.shared.isWifi && NetworkStatus.shared.isVpnActive && isLanOnlyHost(host)
     }
 
     /// Fetches data with `URLCache.shared` support while routing Tailscale cleartext HTTP and

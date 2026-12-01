@@ -841,7 +841,7 @@ private fun MainSettingsContent(
         keyboardController?.hide()
         focusManager.clearFocus()
         coroutineScope.launch {
-            connectionManager.probeEndpoints(prefs)
+            connectionManager.probeEndpoints(prefs, forceLanProbe = true)
         }
     }
 
@@ -860,7 +860,7 @@ private fun MainSettingsContent(
         keyboardController?.hide()
         focusManager.clearFocus()
         coroutineScope.launch {
-            connectionManager.probeEndpoints(prefs)
+            connectionManager.probeEndpoints(prefs, forceLanProbe = true)
         }
     }
 

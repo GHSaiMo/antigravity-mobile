@@ -694,8 +694,9 @@ public final class PushNotificationManager: NSObject {
     @discardableResult
     private func sendPushTokenRequest(context: GatewayRequestContext, body: [String: Any]) async -> Bool {
         guard let data = try? JSONSerialization.data(withJSONObject: body) else { return false }
-        let isCell = NetworkStatus.shared.isCellular || !NetworkStatus.shared.isWifi
-        for baseURL in context.candidateURLs(isCellular: isCell) {
+        let isCell = !NetworkStatus.shared.isDirectWifi
+        let allowVpnLan = NetworkStatus.shared.isVpnActive
+        for baseURL in context.candidateURLs(isCellular: isCell, allowVpnLan: allowVpnLan) {
             let endpoint = baseURL.appendingPathComponent("api/v1/device/push-token")
             var request = URLRequest(url: endpoint)
             request.httpMethod = "POST"
@@ -723,8 +724,9 @@ public final class PushNotificationManager: NSObject {
         tokenType: String?,
         cascadeId: String?
     ) async {
-        let isCell = NetworkStatus.shared.isCellular || !NetworkStatus.shared.isWifi
-        for baseURL in context.candidateURLs(isCellular: isCell) {
+        let isCell = !NetworkStatus.shared.isDirectWifi
+        let allowVpnLan = NetworkStatus.shared.isVpnActive
+        for baseURL in context.candidateURLs(isCellular: isCell, allowVpnLan: allowVpnLan) {
             var comps = URLComponents(url: baseURL.appendingPathComponent("api/v1/device/push-token"), resolvingAgainstBaseURL: false)
             var queryItems: [URLQueryItem] = []
             if let tokenType, !tokenType.isEmpty {

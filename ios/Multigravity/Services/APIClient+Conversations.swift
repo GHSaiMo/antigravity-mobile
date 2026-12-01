@@ -190,8 +190,10 @@ extension APIClient {
             }
         }
         if targetURLs.isEmpty, let context {
-            let isCell = NetworkStatus.shared.isCellular || !NetworkStatus.shared.isWifi
-            targetURLs = context.candidateURLs(isCellular: isCell)
+            targetURLs = context.candidateURLs(
+                isCellular: !NetworkStatus.shared.isDirectWifi,
+                allowVpnLan: NetworkStatus.shared.isVpnActive
+            )
         }
         if targetURLs.isEmpty && context == nil {
             targetURLs = AppSettings.shared.candidateEndpoints.compactMap { URL(string: $0.urlString) }

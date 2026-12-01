@@ -745,10 +745,17 @@ public enum LinkDiagnosticRunner {
         let netDesc: String
         let hasNet: Bool
         if transport.isWifi {
-            netDesc = String(localized: "当前通过 Wi-Fi 联网")
+            netDesc = transport.isVpnActive
+                ? String(localized: "当前通过 Wi-Fi (VPN) 联网")
+                : String(localized: "当前通过 Wi-Fi 联网")
             hasNet = true
         } else if transport.isCellular {
-            netDesc = String(localized: "当前通过蜂窝移动网络联网")
+            netDesc = transport.isVpnActive
+                ? String(localized: "当前通过蜂窝移动网络 (VPN) 联网")
+                : String(localized: "当前通过蜂窝移动网络联网")
+            hasNet = true
+        } else if transport.isVpnActive {
+            netDesc = String(localized: "当前通过 VPN 联网")
             hasNet = true
         } else {
             netDesc = String(localized: "网络状态未知或可能离线，请检查手机网络")

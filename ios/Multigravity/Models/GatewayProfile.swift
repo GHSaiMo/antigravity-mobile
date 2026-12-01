@@ -246,29 +246,31 @@ public struct GatewayProfile: Codable, Identifiable, Equatable, Sendable {
         return defaultPlatformLabel
     }
 
-    public func candidateURLs(isCellular: Bool) -> [URL] {
-        var rawList: [String?] = []
-        if isCellular {
-            rawList = [activeServerURL, customServerURL, primaryCloudURL, relayServerURL, rawServerURL]
-        } else {
-            rawList = [lanServerURL, activeServerURL, customServerURL, primaryCloudURL, relayServerURL, rawServerURL]
-        }
-        var out: [URL] = []
+    public func candidateURLs(isCellular: Bool, allowVpnLan: Bool = false) -> [URL] {
+        let rawList: [String?] = isCellular
+            ? [activeServerURL, customServerURL, lanServerURL, primaryCloudURL, relayServerURL, rawServerURL]
+            : [lanServerURL, activeServerURL, customServerURL, primaryCloudURL, relayServerURL, rawServerURL]
+        var primaryOut: [URL] = []
+        var deferredLanOut: [URL] = []
         var seen = Set<String>()
         for raw in rawList {
             guard let r = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !r.isEmpty,
                   let url = AppSettings.normalize(raw: r) else {
                 continue
             }
-            if isCellular && NetworkTransport.isLanOnlyHost(url.host ?? "") {
+            let isLanOnly = NetworkTransport.isLanOnlyHost(url.host ?? "")
+            if isCellular && isLanOnly && !allowVpnLan {
                 continue
             }
             let key = url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
-            if seen.insert(key).inserted {
-                out.append(url)
+            guard seen.insert(key).inserted else { continue }
+            if isCellular && isLanOnly && !NetworkStatus.shared.isVerifiedLanEndpoint(r) {
+                deferredLanOut.append(url)
+            } else {
+                primaryOut.append(url)
             }
         }
-        return out
+        return primaryOut + deferredLanOut
     }
 }
 
@@ -314,23 +316,28 @@ public struct GatewayRequestContext: Sendable {
         return clean.hasPrefix("r-") || e2eeRequiredHosts.contains(clean)
     }
 
-    public func candidateURLs(isCellular: Bool) -> [URL] {
+    public func candidateURLs(isCellular: Bool, allowVpnLan: Bool = false) -> [URL] {
         let ordered: [URL?] = isCellular
-            ? [activeURL, customURL, cloudURL]
+            ? [activeURL, customURL, lanURL, cloudURL]
             : [lanURL, activeURL, customURL, cloudURL]
-        var out: [URL] = []
+        var primaryOut: [URL] = []
+        var deferredLanOut: [URL] = []
         var seen = Set<String>()
         for u in ordered {
             guard let url = u else { continue }
-            if isCellular && NetworkTransport.isLanOnlyHost(url.host ?? "") {
+            let isLanOnly = NetworkTransport.isLanOnlyHost(url.host ?? "")
+            if isCellular && isLanOnly && !allowVpnLan {
                 continue
             }
             let key = url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
-            if seen.insert(key).inserted {
-                out.append(url)
+            guard seen.insert(key).inserted else { continue }
+            if isCellular && isLanOnly && !NetworkStatus.shared.isVerifiedLanEndpoint(url.absoluteString) {
+                deferredLanOut.append(url)
+            } else {
+                primaryOut.append(url)
             }
         }
-        return out
+        return primaryOut + deferredLanOut
     }
 }
 
@@ -834,7 +841,10 @@ public final class GatewayProfileStore {
         summaries.removeValue(forKey: removed.id)
 
         if let ctx {
-            let candidates = ctx.candidateURLs(isCellular: NetworkStatus.shared.isCellular || !NetworkStatus.shared.isWifi)
+            let candidates = ctx.candidateURLs(
+                isCellular: !NetworkStatus.shared.isDirectWifi,
+                allowVpnLan: NetworkStatus.shared.isVpnActive
+            )
             let primaryURL = candidates.first
             let token = ctx.deviceToken
             let devId = ctx.deviceID
@@ -945,12 +955,13 @@ public final class GatewayProfileStore {
             }
         }
 
-        let isCell = NetworkStatus.shared.isCellular || !NetworkStatus.shared.isWifi
+        let isCell = !NetworkStatus.shared.isDirectWifi
+        let allowVpnLan = NetworkStatus.shared.isVpnActive
         inFlightSummaryTask = Task { [weak self] in
             await withTaskGroup(of: (String, GatewaySummarySnapshot, String?, String?, String?).self) { group in
                 for ctx in contexts {
                     group.addTask {
-                        await Self.fetchSingleSummary(context: ctx, isCellular: isCell)
+                        await Self.fetchSingleSummary(context: ctx, isCellular: isCell, allowVpnLan: allowVpnLan)
                     }
                 }
                 for await (pid, snap, gwId, gwName, platform) in group {
@@ -986,9 +997,10 @@ public final class GatewayProfileStore {
 
     private nonisolated static func fetchSingleSummary(
         context: GatewayRequestContext,
-        isCellular: Bool
+        isCellular: Bool,
+        allowVpnLan: Bool = false
     ) async -> (String, GatewaySummarySnapshot, String?, String?, String?) {
-        let candidates = context.candidateURLs(isCellular: isCellular)
+        let candidates = context.candidateURLs(isCellular: isCellular, allowVpnLan: allowVpnLan)
         guard !candidates.isEmpty else {
             return (context.profileId, GatewaySummarySnapshot(profileId: context.profileId, isReachable: false, isRefreshing: false, gatewayName: context.displayName), nil, nil, nil)
         }

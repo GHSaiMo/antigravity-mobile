@@ -171,7 +171,7 @@ class ApiClient(
 
     val currentBaseUrl: String?
         get() {
-            val avoidLan = (connectionManager?.isCellular ?: false) || !(connectionManager?.isWifi ?: true)
+            val avoidLan = connectionManager?.let { !it.isDirectWifi } ?: false
             return prefs.getEffectiveGatewayUrl(avoidLan, connectionManager) ?: prefs.gatewayBaseUrl
         }
 
@@ -966,9 +966,11 @@ class ApiClient(
         val hops = mutableListOf<DiagnosticHopResult>()
         val isWifi = connectionManager?.isWifi == true
         val isCellular = connectionManager?.isCellular == true
+        val isVpn = connectionManager?.isVpnActive == true
         val netDesc = when {
-            isWifi -> "当前通过 Wi-Fi 联网".loc
-            isCellular -> "当前通过蜂窝移动网络联网".loc
+            isWifi -> if (isVpn) "当前通过 Wi-Fi (VPN) 联网".loc else "当前通过 Wi-Fi 联网".loc
+            isCellular -> if (isVpn) "当前通过蜂窝移动网络 (VPN) 联网".loc else "当前通过蜂窝移动网络联网".loc
+            isVpn -> "当前通过 VPN 联网".loc
             else -> "网络状态未知或可能离线，请检查手机网络".loc
         }
         val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
@@ -994,7 +996,7 @@ class ApiClient(
             DiagnosticHopResult(
                 id = "net",
                 title = "1. 手机网络与路由".loc,
-                status = if (isWifi || isCellular) DiagnosticHopStatus.OK else DiagnosticHopStatus.WARNING,
+                status = if (isWifi || isCellular || isVpn) DiagnosticHopStatus.OK else DiagnosticHopStatus.WARNING,
                 detail = "$netDesc · $routeLabel"
             )
         )
@@ -2285,7 +2287,14 @@ class ApiClient(
     }
 
     private fun isAvoidLanNow(): Boolean =
-        (connectionManager?.isCellular ?: false) || !(connectionManager?.isWifi ?: true)
+        connectionManager?.let { !it.isDirectWifi } ?: false
+
+    private fun candidateUrlsFor(context: GatewayRequestContext): List<String> =
+        context.candidateUrls(
+            isCellular = isAvoidLanNow(),
+            allowVpnLan = connectionManager?.isVpnActive == true,
+            verifiedLanCheck = { url -> connectionManager?.isVerifiedLanEndpoint(url) == true }
+        )
 
     /**
      * Registers the device push token (FCM / remote push) with the active gateway (or fans out across all paired gateways).
@@ -2348,7 +2357,7 @@ class ApiClient(
         gatewayLabel: String,
         platform: String = "android"
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val candidates = context.candidateUrls(isAvoidLanNow())
+        val candidates = candidateUrlsFor(context)
         if (candidates.isEmpty()) return@withContext Result.failure(IllegalStateException("No gateway URL"))
         val payload = buildJsonObject {
             put("platform", platform)
@@ -2385,7 +2394,7 @@ class ApiClient(
     }
 
     suspend fun unregisterPushTokenForContext(context: GatewayRequestContext): Result<Unit> = withContext(Dispatchers.IO) {
-        val candidates = context.candidateUrls(isAvoidLanNow())
+        val candidates = candidateUrlsFor(context)
         if (candidates.isEmpty()) return@withContext Result.success(Unit)
         val payload = buildJsonObject {
             put("platform", "android")
@@ -2405,7 +2414,7 @@ class ApiClient(
     }
 
     suspend fun unpairContext(context: GatewayRequestContext): Result<Unit> = withContext(Dispatchers.IO) {
-        val candidates = context.candidateUrls(isAvoidLanNow())
+        val candidates = candidateUrlsFor(context)
         for (base in candidates) {
             try {
                 val req = buildContextRequest("$base/api/v1/auth/unpair", context)
@@ -2422,7 +2431,7 @@ class ApiClient(
     suspend fun fetchGatewaySummary(
         context: GatewayRequestContext
     ): Pair<GatewaySummarySnapshot, GatewayStatusMeta?> = withContext(Dispatchers.IO) {
-        val candidates = context.candidateUrls(isAvoidLanNow())
+        val candidates = candidateUrlsFor(context)
         for (base in candidates) {
             val isLan = ConnectionManager.isLanHost(ConnectionManager.extractHost(base))
             val timeoutMs = if (isLan) 1500L else 3500L
@@ -2533,7 +2542,7 @@ class ApiClient(
         if (!CacheManager.isValidCascadeId(cascadeId)) {
             return@withContext Result.failure(IllegalArgumentException("无效的会话 ID".loc))
         }
-        val candidates = context.candidateUrls(isAvoidLanNow())
+        val candidates = candidateUrlsFor(context)
         if (candidates.isEmpty()) return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val encodedCid = URLEncoder.encode(cascadeId, "UTF-8")
         var lastErr: Exception? = null
@@ -2570,7 +2579,7 @@ class ApiClient(
         questionResponses: List<QuestionResponse>? = null,
         context: GatewayRequestContext
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val candidates = context.candidateUrls(isAvoidLanNow())
+        val candidates = candidateUrlsFor(context)
         if (candidates.isEmpty()) return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val bodyStr = json.encodeToString(
             InteractionSubmitRequest(
@@ -2610,7 +2619,7 @@ class ApiClient(
         model: String? = null,
         context: GatewayRequestContext
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val candidates = context.candidateUrls(isAvoidLanNow())
+        val candidates = candidateUrlsFor(context)
         if (candidates.isEmpty()) return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val comment = buildJsonObject {
             put("artifactUri", artifactUri)
@@ -2670,7 +2679,7 @@ class ApiClient(
         totalSteps: Int = 0,
         context: GatewayRequestContext
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val candidates = context.candidateUrls(isAvoidLanNow())
+        val candidates = candidateUrlsFor(context)
         if (candidates.isEmpty()) return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val payload = buildJsonObject {
             put("cascadeId", cascadeId)
@@ -2698,7 +2707,7 @@ class ApiClient(
         killBackgroundTasks: Boolean? = null,
         context: GatewayRequestContext
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val candidates = context.candidateUrls(isAvoidLanNow())
+        val candidates = candidateUrlsFor(context)
         if (candidates.isEmpty()) return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val payload = buildJsonObject {
             put("cascadeId", cascadeId)

@@ -5,8 +5,10 @@ import Foundation
 /// (even an inactive one) without disturbing the foreground active gateway.
 extension APIClient {
     private func resolveReachableBaseURL(for context: GatewayRequestContext) -> URL? {
-        let isCell = NetworkStatus.shared.isCellular || !NetworkStatus.shared.isWifi
-        return context.candidateURLs(isCellular: isCell).first
+        return context.candidateURLs(
+            isCellular: !NetworkStatus.shared.isDirectWifi,
+            allowVpnLan: NetworkStatus.shared.isVpnActive
+        ).first
     }
 
     public func fetchMessages(
@@ -14,8 +16,10 @@ extension APIClient {
         limit: Int = 5,
         context: GatewayRequestContext
     ) async throws -> FetchMessagesResult {
-        let isCell = NetworkStatus.shared.isCellular || !NetworkStatus.shared.isWifi
-        let candidates = context.candidateURLs(isCellular: isCell)
+        let candidates = context.candidateURLs(
+            isCellular: !NetworkStatus.shared.isDirectWifi,
+            allowVpnLan: NetworkStatus.shared.isVpnActive
+        )
         guard !candidates.isEmpty else {
             throw APIError.networkError("No gateway endpoint available")
         }
@@ -62,8 +66,10 @@ extension APIClient {
         questionResponses: [QuestionResponse]?,
         context: GatewayRequestContext
     ) async throws {
-        let isCell = NetworkStatus.shared.isCellular || !NetworkStatus.shared.isWifi
-        let candidates = context.candidateURLs(isCellular: isCell)
+        let candidates = context.candidateURLs(
+            isCellular: !NetworkStatus.shared.isDirectWifi,
+            allowVpnLan: NetworkStatus.shared.isVpnActive
+        )
         guard !candidates.isEmpty else {
             throw APIError.networkError("No gateway endpoint available")
         }
@@ -125,8 +131,10 @@ extension APIClient {
         cascadeConfigRaw: String? = nil,
         context: GatewayRequestContext
     ) async throws {
-        let isCell = NetworkStatus.shared.isCellular || !NetworkStatus.shared.isWifi
-        let candidates = context.candidateURLs(isCellular: isCell)
+        let candidates = context.candidateURLs(
+            isCellular: !NetworkStatus.shared.isDirectWifi,
+            allowVpnLan: NetworkStatus.shared.isVpnActive
+        )
         guard !candidates.isEmpty else {
             throw APIError.networkError("No gateway endpoint available")
         }
@@ -173,8 +181,10 @@ extension APIClient {
         totalSteps: Int? = nil,
         context: GatewayRequestContext
     ) async {
-        let isCell = NetworkStatus.shared.isCellular || !NetworkStatus.shared.isWifi
-        let candidates = context.candidateURLs(isCellular: isCell)
+        let candidates = context.candidateURLs(
+            isCellular: !NetworkStatus.shared.isDirectWifi,
+            allowVpnLan: NetworkStatus.shared.isVpnActive
+        )
         guard !candidates.isEmpty else { return }
 
         var payload: [String: Any] = ["cascadeId": cascadeId]
@@ -202,8 +212,10 @@ extension APIClient {
         killBackgroundTasks: Bool = true,
         context: GatewayRequestContext
     ) async throws {
-        let isCell = NetworkStatus.shared.isCellular || !NetworkStatus.shared.isWifi
-        let candidates = context.candidateURLs(isCellular: isCell)
+        let candidates = context.candidateURLs(
+            isCellular: !NetworkStatus.shared.isDirectWifi,
+            allowVpnLan: NetworkStatus.shared.isVpnActive
+        )
         guard !candidates.isEmpty else { return }
 
         let bodyData = try JSONSerialization.data(withJSONObject: [

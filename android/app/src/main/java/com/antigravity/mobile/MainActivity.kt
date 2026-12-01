@@ -1103,21 +1103,21 @@ class MainActivity : ComponentActivity() {
             }
             val lastProbe = connectionManager.lastProbeTime.value ?: 0L
             val probeStale = System.currentTimeMillis() - lastProbe > 15_000L
-            val needsLanCheck = connectionManager.isWifi &&
-                !connectionManager.isCellular &&
-                !prefs.lanServerUrl.isNullOrBlank() &&
+            val hasUnselectedLan = !prefs.lanServerUrl.isNullOrBlank() &&
                 !ConnectionManager.isSameEndpoint(prefs.gatewayBaseUrl, prefs.lanServerUrl)
+            val needsLanCheck = connectionManager.isDirectWifi && hasUnselectedLan
+            val needsVpnLanCheck = connectionManager.isVpnActive && !connectionManager.isDirectWifi && hasUnselectedLan
             val needsRecovery = ::conversationListViewModel.isInitialized && (
                 conversationListViewModel.quotaData.value == null ||
                     !conversationListViewModel.linkSnapshot.value.connected
                 )
-            if (needsLanCheck || probeStale || needsRecovery) {
+            if (needsLanCheck || needsVpnLanCheck || probeStale || needsRecovery) {
                 lifecycleScope.launch(Dispatchers.IO) {
                     if (needsLanCheck) {
                         val switched = connectionManager.probeLanFastIfNeeded(prefs, force = true)
                         if (switched) return@launch
                     }
-                    if (probeStale || needsRecovery) {
+                    if (needsVpnLanCheck || probeStale || needsRecovery) {
                         connectionManager.probeEndpoints(prefs)
                     }
                 }

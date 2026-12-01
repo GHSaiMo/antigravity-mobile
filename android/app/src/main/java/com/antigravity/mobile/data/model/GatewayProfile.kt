@@ -84,24 +84,33 @@ data class GatewayProfile(
     val resolvedDisplayName: String
         get() = displayName.trim().ifEmpty { defaultPlatformLabel }
 
-    fun candidateUrls(isCellular: Boolean): List<String> {
+    fun candidateUrls(
+        isCellular: Boolean,
+        allowVpnLan: Boolean = false,
+        verifiedLanCheck: ((String) -> Boolean)? = null
+    ): List<String> {
         val ordered = if (isCellular) {
-            listOf(gatewayBaseUrl, customServerUrl, primaryCloudUrl, relayServerUrl)
+            listOf(gatewayBaseUrl, customServerUrl, lanServerUrl, primaryCloudUrl, relayServerUrl)
         } else {
             listOf(lanServerUrl, gatewayBaseUrl, customServerUrl, primaryCloudUrl, relayServerUrl)
         }
-        val out = mutableListOf<String>()
+        val primaryOut = mutableListOf<String>()
+        val deferredLanOut = mutableListOf<String>()
         val seen = HashSet<String>()
         for (raw in ordered) {
             val clean = raw?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: continue
             val host = ConnectionManager.extractHost(clean)
-            if (isCellular && ConnectionManager.isLanHost(host)) continue
+            val isLanOnly = ConnectionManager.isLanHost(host)
+            if (isCellular && isLanOnly && !allowVpnLan) continue
             val key = clean.lowercase()
-            if (seen.add(key)) {
-                out.add(clean)
+            if (!seen.add(key)) continue
+            if (isCellular && isLanOnly && verifiedLanCheck?.invoke(clean) != true) {
+                deferredLanOut.add(clean)
+            } else {
+                primaryOut.add(clean)
             }
         }
-        return out
+        return primaryOut + deferredLanOut
     }
 }
 
@@ -140,24 +149,33 @@ data class GatewayRequestContext(
         return clean.startsWith("r-") || e2eeRequiredHosts.contains(clean)
     }
 
-    fun candidateUrls(isCellular: Boolean): List<String> {
+    fun candidateUrls(
+        isCellular: Boolean,
+        allowVpnLan: Boolean = false,
+        verifiedLanCheck: ((String) -> Boolean)? = null
+    ): List<String> {
         val ordered = if (isCellular) {
-            listOf(activeUrl, customUrl, cloudUrl)
+            listOf(activeUrl, customUrl, lanUrl, cloudUrl)
         } else {
             listOf(lanUrl, activeUrl, customUrl, cloudUrl)
         }
-        val out = mutableListOf<String>()
+        val primaryOut = mutableListOf<String>()
+        val deferredLanOut = mutableListOf<String>()
         val seen = HashSet<String>()
         for (raw in ordered) {
             val clean = raw?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: continue
             val host = ConnectionManager.extractHost(clean)
-            if (isCellular && ConnectionManager.isLanHost(host)) continue
+            val isLanOnly = ConnectionManager.isLanHost(host)
+            if (isCellular && isLanOnly && !allowVpnLan) continue
             val key = clean.lowercase()
-            if (seen.add(key)) {
-                out.add(clean)
+            if (!seen.add(key)) continue
+            if (isCellular && isLanOnly && verifiedLanCheck?.invoke(clean) != true) {
+                deferredLanOut.add(clean)
+            } else {
+                primaryOut.add(clean)
             }
         }
-        return out
+        return primaryOut + deferredLanOut
     }
 }
 

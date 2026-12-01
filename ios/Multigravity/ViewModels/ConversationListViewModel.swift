@@ -691,7 +691,16 @@ public final class ConversationListViewModel {
                 // Don't trust an old green dot after the app was suspended: reconnect when the heartbeat went stale.
                 eventsClient.reconnectIfStale()
                 let probeStale = ConnectionManager.shared.lastProbeDate.map { Date().timeIntervalSince($0) > 15 } ?? true
-                if probeStale || !eventsClient.isConnected || quotaResponse == nil {
+                let needsVpnLanCheck: Bool = {
+                    guard ConnectionManager.shared.isVpnActive, !ConnectionManager.shared.isDirectWifi else {
+                        return false
+                    }
+                    guard let lanKey = NetworkStatus.normalizedEndpointKey(settings.lanServerURL) else {
+                        return false
+                    }
+                    return NetworkStatus.normalizedEndpointKey(settings.activeServerURL) != lanKey
+                }()
+                if probeStale || needsVpnLanCheck || !eventsClient.isConnected || quotaResponse == nil {
                     Task {
                         await ConnectionManager.shared.probeEndpoints()
                     }

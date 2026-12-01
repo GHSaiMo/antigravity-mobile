@@ -664,7 +664,9 @@ public final class AppSettings {
         let isTailscale = NetworkTransport.isTailscaleHost(clean)
         
         if isLAN {
-            return String(localized: "Wi-Fi 局域网直连")
+            return isCellular
+                ? String(localized: "蜂窝网络 (VPN 局域网)")
+                : String(localized: "Wi-Fi 局域网直连")
         } else if isTailscale {
             return isCellular ? String(localized: "蜂窝网络 (Tailscale)") : String(localized: "Wi-Fi (Tailscale)")
         } else if url.scheme == "https" {
@@ -705,37 +707,46 @@ public final class AppSettings {
     
     public var serverURL: URL? {
         if isDemoMode { return DemoGateway.baseURL }
-        let isCell = NetworkStatus.shared.isCellular || !NetworkStatus.shared.isWifi
+        let isDirectWifi = NetworkStatus.shared.isDirectWifi
+        let isVpnActive = NetworkStatus.shared.isVpnActive
         
-        if isCell {
-            // Cellular mode: Strictly avoid LAN-only addresses (192.168.x.x, 10.x.x.x, etc.) to prevent timeouts.
-            // Tailscale virtual IPs (100.64/10, *.ts.net) are allowed: the WireGuard tunnel works on cellular.
-            // Priority 1: Dynamic activeServerURL (if established and not LAN-only)
-            if let active = activeServerURL, let url = Self.normalize(raw: active) {
+        if !isDirectWifi {
+            // Cellular / non-direct-Wi-Fi mode:
+            // - Plain cellular (no VPN): strictly avoid LAN-only addresses (RFC1918 / .local) to prevent timeouts.
+            // - Cellular + active VPN (e.g. Tailscale Subnet Router / WireGuard): allow LAN-only addresses ONLY
+            //   after `/healthz` has verified reachability under the current VPN path, so ordinary proxy VPNs
+            //   (Clash/Shadowrocket) never stall on unreachable LAN IPs.
+            // - Tailscale virtual IPs (100.64/10, *.ts.net) and public hosts are always allowed in any slot.
+            func canUseOnCellular(_ raw: String, url: URL) -> Bool {
                 if !NetworkTransport.isLanOnlyHost(url.host ?? "") {
-                    return url
+                    return true
                 }
+                return isVpnActive && NetworkStatus.shared.isVerifiedLanEndpoint(raw)
+            }
+
+            // Priority 1: Dynamic activeServerURL (if non-LAN or VPN-verified LAN)
+            if let active = activeServerURL, let url = Self.normalize(raw: active), canUseOnCellular(active, url: url) {
+                return url
             }
             
-            // Priority 2: Custom (if configured and not LAN-only)
-            if let custom = customServerURL, let url = Self.normalize(raw: custom) {
-                if !NetworkTransport.isLanOnlyHost(url.host ?? "") {
-                    return url
-                }
+            // Priority 2: Custom (if non-LAN or VPN-verified LAN)
+            if let custom = customServerURL, let url = Self.normalize(raw: custom), canUseOnCellular(custom, url: url) {
+                return url
+            }
+
+            // Priority 3: LAN slot if it holds a non-LAN address (e.g. Tailscale 100.x) or VPN-verified LAN
+            if let lan = lanServerURL, let url = Self.normalize(raw: lan), canUseOnCellular(lan, url: url) {
+                return url
             }
             
-            // Priority 3: Primary Cloudflare HTTPS Domain (default fallback on cellular)
-            if let cloud = primaryCloudURL, let url = Self.normalize(raw: cloud) {
-                if !NetworkTransport.isLanOnlyHost(url.host ?? "") {
-                    return url
-                }
+            // Priority 4: Primary Cloudflare / E2EE Relay HTTPS Domain (default fallback on cellular)
+            if let cloud = primaryCloudURL, let url = Self.normalize(raw: cloud), canUseOnCellular(cloud, url: url) {
+                return url
             }
             
-            // Priority 4: rawServerURL only if not LAN-only
-            if let raw = Self.normalize(raw: rawServerURL) {
-                if !NetworkTransport.isLanOnlyHost(raw.host ?? "") {
-                    return raw
-                }
+            // Priority 5: rawServerURL only if permitted
+            if let raw = Self.normalize(raw: rawServerURL), canUseOnCellular(rawServerURL, url: raw) {
+                return raw
             }
             
             return nil
