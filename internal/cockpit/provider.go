@@ -1549,11 +1549,20 @@ func DetectAntigravityAppPath() string {
 	return ""
 }
 
-// EnsureCockpitAntigravityConfig checks and aligns ~/.antigravity_cockpit/config.json:
+// detectAntigravityAppPathFn is a test seam for DetectAntigravityAppPath.
+var detectAntigravityAppPathFn = DetectAntigravityAppPath
+
+// EnsureCockpitAntigravityConfig checks and aligns ~/.cockpit_tools/config.json
+// (or legacy ~/.antigravity_cockpit/config.json):
 // 1. Sets antigravity_launch_on_switch to false so that Cockpit does not abort switch requests
 //    with APP_PATH_NOT_FOUND when Antigravity is not currently running (gateway manages graceful quit & relaunch).
 // 2. Sets antigravity_app_path to the detected local Antigravity installation if missing or invalid.
-// 3. On macOS, creates an Electron symlink inside Contents/MacOS if needed for legacy compatibility.
+// 3. Ensures state.vscdb SQLite databases and Antigravity IDE paths exist.
+//
+// Note: Intentionally never writes inside third-party macOS .app bundles (e.g. legacy
+// Contents/MacOS/Electron symlinks). Mutating Antigravity.app triggers repeated macOS
+// App Management TCC prompts, invalidates the bundle's code signature, and is unnecessary
+// because gateway manages relaunch via `open -a Antigravity` with antigravity_launch_on_switch=false.
 func EnsureCockpitAntigravityConfig() error {
 	dataDir, err := GetCockpitDataDir()
 	if err != nil {
@@ -1582,7 +1591,7 @@ func EnsureCockpitAntigravityConfig() error {
 	}
 
 	// 2. Detect and ensure antigravity_app_path
-	detected := DetectAntigravityAppPath()
+	detected := detectAntigravityAppPathFn()
 	if detected != "" {
 		currPath, _ := rawMap["antigravity_app_path"].(string)
 		currPath = strings.TrimSpace(currPath)
@@ -1596,20 +1605,9 @@ func EnsureCockpitAntigravityConfig() error {
 			rawMap["antigravity_app_path"] = detected
 			changed = true
 		}
-
-		// 3. On macOS, ensure Electron -> Antigravity symlink exists inside the app bundle
-		if runtime.GOOS == "darwin" {
-			agBin := filepath.Join(detected, "Contents", "MacOS", "Antigravity")
-			elBin := filepath.Join(detected, "Contents", "MacOS", "Electron")
-			if _, statErr := os.Stat(agBin); statErr == nil {
-				if _, elErr := os.Lstat(elBin); os.IsNotExist(elErr) {
-					_ = os.Symlink("Antigravity", elBin)
-				}
-			}
-		}
 	}
 
-	// 4. Ensure state.vscdb SQLite databases and Antigravity IDE paths exist
+	// 3. Ensure state.vscdb SQLite databases and Antigravity IDE paths exist
 	ensureAntigravityStateDBs()
 
 	if !changed {
@@ -1630,7 +1628,7 @@ func EnsureCockpitAntigravityConfig() error {
 
 	slog.Info("[Cockpit] Auto-aligned config.json: antigravity_launch_on_switch=false", "antigravity_app_path", rawMap["antigravity_app_path"])
 
-	// 5. If Cockpit Tools process is running, restart it so the in-memory config is reloaded
+	// 4. If Cockpit Tools process is running, restart it so the in-memory config is reloaded
 	if cockpitProcessChecker() {
 		slog.Info("[Cockpit] Restarting Cockpit Tools to reload updated configuration into memory...")
 		if rErr := RestartCockpitApp(); rErr != nil {

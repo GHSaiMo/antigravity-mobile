@@ -191,9 +191,6 @@ func SwitchAccount(accountID string) (err error) {
 	defer switchMu.Unlock()
 	defer clearStoppedLinuxServices()
 
-	// Auto-align Cockpit config to prevent APP_PATH_NOT_FOUND during switch
-	_ = EnsureCockpitAntigravityConfig()
-
 	// If accountID is an email or alias, resolve it to canonical UUID in accounts.json
 	if resolved, rErr := ResolveAccountID(accountID); rErr == nil && resolved != "" {
 		accountID = resolved
@@ -215,7 +212,10 @@ func SwitchAccount(accountID string) (err error) {
 		return nil
 	}
 
-	// Fallback path: WebSocket switch via running Cockpit Tools desktop process
+	// Fallback path: WebSocket switch via running Cockpit Tools desktop process.
+	// Auto-align Cockpit config only on the legacy WS fallback path to prevent APP_PATH_NOT_FOUND.
+	_ = EnsureCockpitAntigravityConfig()
+
 	if err = quitAntigravityBeforeSwitch(); err != nil {
 		return fmt.Errorf("quit Antigravity before switch: %w", err)
 	}

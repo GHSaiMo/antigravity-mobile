@@ -229,10 +229,32 @@ func TestEnsureCockpitAntigravityConfig_AlignsConfig(t *testing.T) {
 	cockpitProcessChecker = func() bool { return false }
 	t.Cleanup(func() { cockpitProcessChecker = origChecker })
 
-	tmpDir := t.TempDir()
-	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
+	tmpRoot := t.TempDir()
+	cockpitDir := filepath.Join(tmpRoot, "cockpit")
+	if err := os.MkdirAll(cockpitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", tmpRoot)
+	t.Setenv("USERPROFILE", tmpRoot)
+	t.Setenv("APPDATA", filepath.Join(tmpRoot, "AppData", "Roaming"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpRoot, ".config"))
+	t.Setenv("COCKPIT_DATA_DIR", cockpitDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
 
-	configFile := filepath.Join(tmpDir, "config.json")
+	fakeApp := filepath.Join(tmpRoot, "Applications", "Antigravity.app")
+	macOSDir := filepath.Join(fakeApp, "Contents", "MacOS")
+	if err := os.MkdirAll(macOSDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(macOSDir, "Antigravity"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	origDetect := detectAntigravityAppPathFn
+	detectAntigravityAppPathFn = func() string { return fakeApp }
+	t.Cleanup(func() { detectAntigravityAppPathFn = origDetect })
+
+	configFile := filepath.Join(cockpitDir, "config.json")
 	initialConfig := map[string]any{
 		"antigravity_launch_on_switch": true,
 		"antigravity_app_path":        "",
@@ -262,8 +284,24 @@ func TestEnsureCockpitAntigravityConfig_AlignsConfig(t *testing.T) {
 	if val, ok := updated["antigravity_launch_on_switch"].(bool); !ok || val {
 		t.Errorf("expected antigravity_launch_on_switch to be false, got %v", updated["antigravity_launch_on_switch"])
 	}
+	if updated["antigravity_app_path"] != fakeApp {
+		t.Errorf("expected antigravity_app_path %q, got %v", fakeApp, updated["antigravity_app_path"])
+	}
 	if updated["other_field"] != "keep_me" {
 		t.Errorf("expected other_field to be preserved, got %v", updated["other_field"])
+	}
+
+	// Verify .app bundle was never mutated (no legacy Electron symlink created inside Contents/MacOS)
+	elBin := filepath.Join(macOSDir, "Electron")
+	if _, lErr := os.Lstat(elBin); !os.IsNotExist(lErr) {
+		t.Errorf("expected no Electron symlink inside app bundle %s, got err=%v", elBin, lErr)
+	}
+	entries, err := os.ReadDir(macOSDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "Antigravity" {
+		t.Errorf("expected Contents/MacOS to remain untouched with only Antigravity, got %d entries", len(entries))
 	}
 
 	// Verify .bak file created and 0600 permissions enforced on POSIX
@@ -276,11 +314,26 @@ func TestEnsureCockpitAntigravityConfig_AlignsConfig(t *testing.T) {
 	if cfgInfo, sErr := os.Stat(configFile); sErr == nil && runtime.GOOS != "windows" && cfgInfo.Mode().Perm() != 0o600 {
 		t.Errorf("expected 0600 on config.json after EnsureCockpitAntigravityConfig, got %o", cfgInfo.Mode().Perm())
 	}
+
+	// Second call when config is already aligned must not restart Cockpit Tools or mutate the app bundle.
+	cockpitProcessChecker = func() bool {
+		t.Error("expected cockpitProcessChecker not to be called when config is already aligned")
+		return false
+	}
+	if err := EnsureCockpitAntigravityConfig(); err != nil {
+		t.Fatalf("unexpected error on idempotent call: %v", err)
+	}
+	if _, lErr := os.Lstat(elBin); !os.IsNotExist(lErr) {
+		t.Errorf("expected no Electron symlink after second call, got err=%v", lErr)
+	}
 }
 
 func TestEnsureCockpitAntigravityConfig_NoConfig(t *testing.T) {
 	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	t.Setenv("USERPROFILE", tmpDir)
 	t.Setenv("COCKPIT_DATA_DIR", tmpDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmpDir)
 
 	if err := EnsureCockpitAntigravityConfig(); err != nil {
 		t.Fatalf("expected nil when config.json is absent, got: %v", err)

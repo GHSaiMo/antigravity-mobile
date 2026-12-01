@@ -102,6 +102,21 @@ func TestSwitchAccountMockWS(t *testing.T) {
 	cockpitDir := filepath.Join(tmpDir, ".antigravity_cockpit")
 	_ = os.MkdirAll(cockpitDir, 0755)
 
+	origChecker := cockpitProcessChecker
+	cockpitProcessChecker = func() bool { return false }
+	t.Cleanup(func() { cockpitProcessChecker = origChecker })
+
+	fakeApp := filepath.Join(tmpDir, "Applications", "Antigravity.app")
+	macOSDir := filepath.Join(fakeApp, "Contents", "MacOS")
+	_ = os.MkdirAll(macOSDir, 0o755)
+	_ = os.WriteFile(filepath.Join(macOSDir, "Antigravity"), []byte("#!/bin/sh\n"), 0o755)
+	origDetect := detectAntigravityAppPathFn
+	detectAntigravityAppPathFn = func() string { return fakeApp }
+	t.Cleanup(func() { detectAntigravityAppPathFn = origDetect })
+
+	configPath := filepath.Join(cockpitDir, "config.json")
+	_ = os.WriteFile(configPath, []byte(`{"antigravity_launch_on_switch":true,"antigravity_app_path":""}`), 0644)
+
 	serverInfo := CockpitServerInfo{
 		WsPort:    port,
 		Version:   "1.3.47",
@@ -114,7 +129,10 @@ func TestSwitchAccountMockWS(t *testing.T) {
 	// Override HOME, USERPROFILE, and COCKPIT_DATA_DIR for cross-platform isolation
 	t.Setenv("HOME", tmpDir)
 	t.Setenv("USERPROFILE", tmpDir)
+	t.Setenv("APPDATA", filepath.Join(tmpDir, "AppData", "Roaming"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpDir, ".config"))
 	t.Setenv("COCKPIT_DATA_DIR", cockpitDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
 
 	// Test success
 	err := SwitchAccount("valid-id")
@@ -123,6 +141,25 @@ func TestSwitchAccountMockWS(t *testing.T) {
 	}
 	if quitCalled == 0 {
 		t.Fatal("expected Antigravity to be quit before switch")
+	}
+
+	// Verify WS fallback aligned config.json without mutating the .app bundle
+	cfgRaw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("read config.json: %v", err)
+	}
+	var alignedCfg map[string]any
+	if err := json.Unmarshal(cfgRaw, &alignedCfg); err != nil {
+		t.Fatalf("unmarshal config.json: %v", err)
+	}
+	if val, ok := alignedCfg["antigravity_launch_on_switch"].(bool); !ok || val {
+		t.Fatalf("expected WS fallback to set antigravity_launch_on_switch=false, got %v", alignedCfg["antigravity_launch_on_switch"])
+	}
+	if alignedCfg["antigravity_app_path"] != fakeApp {
+		t.Fatalf("expected WS fallback to set antigravity_app_path=%q, got %v", fakeApp, alignedCfg["antigravity_app_path"])
+	}
+	if _, lErr := os.Lstat(filepath.Join(macOSDir, "Electron")); !os.IsNotExist(lErr) {
+		t.Fatalf("expected WS fallback not to create Electron symlink inside app bundle, got err=%v", lErr)
 	}
 
 	// Test failure with rollback verification
@@ -170,7 +207,30 @@ func TestSwitchAccount_DirectNativeSwitch(t *testing.T) {
 
 	t.Setenv("HOME", tmpDir)
 	t.Setenv("USERPROFILE", tmpDir)
+	t.Setenv("APPDATA", filepath.Join(tmpDir, "AppData", "Roaming"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpDir, ".config"))
 	t.Setenv("COCKPIT_DATA_DIR", cockpitDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
+
+	// Seed config.json with antigravity_launch_on_switch=true and guard config-alignment seams:
+	// direct native switch must not rewrite Cockpit Tools config or inspect/restart Cockpit Tools.
+	configPath := filepath.Join(cockpitDir, "config.json")
+	if err := os.WriteFile(configPath, []byte(`{"antigravity_launch_on_switch":true}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	origDetect := detectAntigravityAppPathFn
+	detectAntigravityAppPathFn = func() string {
+		t.Fatal("direct native switch must not invoke EnsureCockpitAntigravityConfig / DetectAntigravityAppPath")
+		return ""
+	}
+	t.Cleanup(func() { detectAntigravityAppPathFn = origDetect })
+
+	origChecker := cockpitProcessChecker
+	cockpitProcessChecker = func() bool {
+		t.Fatal("direct native switch must not inspect or restart Cockpit Tools")
+		return false
+	}
+	t.Cleanup(func() { cockpitProcessChecker = origChecker })
 
 	// Setup AES key
 	rawKey := make([]byte, 32)
@@ -245,6 +305,22 @@ func TestSwitchAccount_DirectNativeSwitch(t *testing.T) {
 	// Verify legacy bind account was updated
 	if got := getLegacyBindAccount(); got != "acc-native-1" {
 		t.Fatalf("legacy bind account mismatch: got %q", got)
+	}
+
+	// Verify Cockpit config.json was left untouched by direct native switch
+	cfgBytes, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("read config.json: %v", err)
+	}
+	var cfgDoc map[string]any
+	if err := json.Unmarshal(cfgBytes, &cfgDoc); err != nil {
+		t.Fatalf("unmarshal config.json: %v", err)
+	}
+	if val, ok := cfgDoc["antigravity_launch_on_switch"].(bool); !ok || !val {
+		t.Fatalf("expected direct native switch not to rewrite config.json, got %v", cfgDoc["antigravity_launch_on_switch"])
+	}
+	if _, err := os.Stat(configPath + ".bak"); !os.IsNotExist(err) {
+		t.Fatalf("expected no config.json.bak on direct native switch, got err=%v", err)
 	}
 }
 
