@@ -366,10 +366,10 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 PKG_FILE="${TMP_DIR}/multigravity.${PKG_EXT}"
 
-# 自动探测本机常用代理端口 (Clash / V2Ray / Surge 等)
+# 自动探测本机常用代理端口 (Clash / Clash Verge Rev / v2rayN / NekoBox / Surge 等)
 PROXY_PORT=""
-if [ -z "${https_proxy:-}" ] && [ -z "${http_proxy:-}" ] && [ -z "${all_proxy:-}" ]; then
-    for test_port in 7890 10808 1080 6152; do
+if [ -z "${https_proxy:-}" ] && [ -z "${HTTPS_PROXY:-}" ] && [ -z "${http_proxy:-}" ] && [ -z "${HTTP_PROXY:-}" ] && [ -z "${all_proxy:-}" ] && [ -z "${ALL_PROXY:-}" ]; then
+    for test_port in 7890 7897 10809 10808 2081 6152 1080; do
         if nc -z -w 1 127.0.0.1 "${test_port}" 2>/dev/null; then
             if [ "${PREFER_MIRROR}" = "true" ]; then
                 msg \
@@ -836,8 +836,8 @@ else
 
             # 重新探测本地代理端口
             CURR_PROXY_PORT="${PROXY_PORT:-}"
-            if [ -z "${https_proxy:-}" ] && [ -z "${http_proxy:-}" ] && [ -z "${all_proxy:-}" ]; then
-                for test_port in 7890 10808 1080 6152; do
+            if [ -z "${https_proxy:-}" ] && [ -z "${HTTPS_PROXY:-}" ] && [ -z "${http_proxy:-}" ] && [ -z "${HTTP_PROXY:-}" ] && [ -z "${all_proxy:-}" ] && [ -z "${ALL_PROXY:-}" ]; then
+                for test_port in 7890 7897 10809 10808 2081 6152 1080; do
                     if nc -z -w 1 127.0.0.1 "${test_port}" 2>/dev/null; then
                         CURR_PROXY_PORT="${test_port}"
                         break

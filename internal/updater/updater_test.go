@@ -8,13 +8,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -558,5 +561,234 @@ func TestIsBackgroundCheckDisabled(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_NO_UPDATE_CHECK", "1")
 	if !IsBackgroundCheckDisabled() {
 		t.Errorf("expected disabled when MULTIGRAVITY_NO_UPDATE_CHECK=1")
+	}
+}
+
+func TestFetchChecksums_FallbackToOfficialReleaseAPIDigest(t *testing.T) {
+	origBackoff := checksumsRetryBackoff
+	checksumsRetryBackoff = time.Millisecond
+	t.Cleanup(func() { checksumsRetryBackoff = origBackoff })
+
+	winZip := makeZip(t, "mgy.exe", []byte("new-windows-exe-via-api-digest"))
+	winHash := sha256Hex(winZip)
+
+	var mu sync.Mutex
+	checksumHits := 0
+	apiHits := 0
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/org/repo/releases/download/v1.3.0/checksums.txt":
+			mu.Lock()
+			checksumHits++
+			mu.Unlock()
+			http.Error(w, "cdn timeout simulation", http.StatusGatewayTimeout)
+		case "/repos/org/repo/releases/tags/v1.3.0":
+			mu.Lock()
+			apiHits++
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{
+				"tag_name": "v1.3.0",
+				"assets": [
+					{"name": "multigravity-windows-amd64.zip", "digest": "sha256:%s"},
+					{"name": "ignored-no-digest.zip", "digest": ""},
+					{"name": "ignored-bad-algo.zip", "digest": "md5:123456"}
+				]
+			}`, strings.ToUpper(winHash))
+		case "/org/repo/releases/download/v1.3.0/multigravity-windows-amd64.zip":
+			_, _ = w.Write(winZip)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	tmpDir := t.TempDir()
+	targetBin := filepath.Join(tmpDir, "mgy.exe")
+	if err := os.WriteFile(targetBin, []byte("old-exe"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Run(context.Background(), Options{
+		CurrentVersion:    "1.2.7",
+		TargetVersion:     "v1.3.0",
+		Repo:              "org/repo",
+		GOOS:              "windows",
+		GOARCH:            "amd64",
+		TargetPath:        targetBin,
+		Out:               &bytes.Buffer{},
+		GitHubBaseURL:     srv.URL,
+		APIBaseURL:        srv.URL,
+		MirrorPrefixes:    []string{},
+		HTTPClientFactory: func(_ string, _ time.Duration) *http.Client { return srv.Client() },
+		SkipVerifyExec:    true,
+		SkipDarwinSign:    true,
+	})
+	if err != nil {
+		t.Fatalf("Run with official API digest fallback failed: %v", err)
+	}
+	if !res.Updated || !res.ChecksumVerified || res.LatestVersion != "1.3.0" {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	if checksumHits != 1 || apiHits != 1 {
+		t.Fatalf("expected 1 checksums.txt attempt + 1 API fallback, got checksumHits=%d apiHits=%d", checksumHits, apiHits)
+	}
+	got, err := os.ReadFile(targetBin)
+	if err != nil || string(got) != "new-windows-exe-via-api-digest" {
+		t.Fatalf("updated binary = %q, err=%v", string(got), err)
+	}
+}
+
+func TestFetchChecksums_RetryChecksumsWhenAPIRateLimited(t *testing.T) {
+	origBackoff := checksumsRetryBackoff
+	checksumsRetryBackoff = time.Millisecond
+	t.Cleanup(func() { checksumsRetryBackoff = origBackoff })
+
+	wantHash := strings.Repeat("c", 64)
+	var mu sync.Mutex
+	checksumHits := 0
+	apiHits := 0
+	var seenTimeouts []time.Duration
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/org/repo/releases/download/v1.3.0/checksums.txt":
+			mu.Lock()
+			checksumHits++
+			hit := checksumHits
+			mu.Unlock()
+			if hit == 1 {
+				http.Error(w, "temporary error", http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = fmt.Fprintf(w, "%s  multigravity-windows-amd64.zip\n", wantHash)
+		case "/repos/org/repo/releases/tags/v1.3.0":
+			mu.Lock()
+			apiHits++
+			mu.Unlock()
+			http.Error(w, "rate limited", http.StatusForbidden)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	sums, ok, err := FetchChecksums(context.Background(), "v1.3.0", Options{
+		Repo:          "org/repo",
+		GitHubBaseURL: srv.URL,
+		APIBaseURL:    srv.URL,
+		HTTPClientFactory: func(_ string, timeout time.Duration) *http.Client {
+			mu.Lock()
+			seenTimeouts = append(seenTimeouts, timeout)
+			mu.Unlock()
+			return srv.Client()
+		},
+	})
+	if err != nil || !ok || sums["multigravity-windows-amd64.zip"] != wantHash {
+		t.Fatalf("FetchChecksums retry = (%v, %v, %v), want hash %s", sums, ok, err, wantHash)
+	}
+	if checksumHits != 2 || apiHits != 1 {
+		t.Fatalf("expected 2 checksum attempts and 1 API fallback, got checksumHits=%d apiHits=%d", checksumHits, apiHits)
+	}
+	if len(seenTimeouts) != 3 || seenTimeouts[0] != checksumsPrimaryTimeout || seenTimeouts[1] != checksumsAPITimeout || seenTimeouts[2] != checksumsRetryTimeout {
+		t.Fatalf("unexpected timeouts: %v", seenTimeouts)
+	}
+}
+
+func TestFetchChecksums_RejectsReleaseAPITagMismatch(t *testing.T) {
+	origBackoff := checksumsRetryBackoff
+	checksumsRetryBackoff = time.Millisecond
+	t.Cleanup(func() { checksumsRetryBackoff = origBackoff })
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/org/repo/releases/tags/v1.3.0" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"tag_name":"v1.2.9","assets":[{"name":"multigravity-windows-amd64.zip","digest":"sha256:%s"}]}`, strings.Repeat("a", 64))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	if _, ok, err := FetchChecksums(context.Background(), "v1.3.0", Options{
+		Repo:              "org/repo",
+		GitHubBaseURL:     srv.URL,
+		APIBaseURL:        srv.URL,
+		HTTPClientFactory: func(_ string, _ time.Duration) *http.Client { return srv.Client() },
+	}); err == nil || ok {
+		t.Fatalf("expected tag mismatch to fail closed, got ok=%v err=%v", ok, err)
+	}
+}
+
+func TestEnforceHTTPSRedirectAndSanitizeHTTPError(t *testing.T) {
+	httpsReq, _ := http.NewRequest(http.MethodGet, "https://release-assets.githubusercontent.com/asset/1", nil)
+	if err := enforceHTTPSRedirect(httpsReq, nil); err != nil {
+		t.Fatalf("expected https redirect allowed, got %v", err)
+	}
+	httpReq, _ := http.NewRequest(http.MethodGet, "http://downgrade.example/checksums.txt", nil)
+	if err := enforceHTTPSRedirect(httpReq, nil); err == nil {
+		t.Fatalf("expected plaintext http redirect to be rejected")
+	}
+
+	rawErr := &url.Error{
+		Op:  "Get",
+		URL: "https://release-assets.githubusercontent.com/github-production-release-asset/123/abc?sp=r&jwt=very-secret-token",
+		Err: context.DeadlineExceeded,
+	}
+	sanitized := sanitizeHTTPError(rawErr)
+	if !errors.Is(sanitized, context.DeadlineExceeded) {
+		t.Fatalf("sanitized error must unwrap to DeadlineExceeded, got %v", sanitized)
+	}
+	if strings.Contains(sanitized.Error(), "jwt=") || strings.Contains(sanitized.Error(), "very-secret-token") {
+		t.Fatalf("sanitized error leaked query string: %v", sanitized)
+	}
+	if !strings.Contains(sanitized.Error(), "https://release-assets.githubusercontent.com/github-production-release-asset/123/abc") {
+		t.Fatalf("sanitized error dropped host/path: %v", sanitized)
+	}
+}
+
+func TestIsNetworkError(t *testing.T) {
+	if IsNetworkError(nil) {
+		t.Fatal("nil must not be classified as network error")
+	}
+	if IsNetworkError(errors.New("permission denied")) {
+		t.Fatal("plain local error must not be classified as network error")
+	}
+	if !IsNetworkError(context.DeadlineExceeded) {
+		t.Fatal("DeadlineExceeded must be classified as network error")
+	}
+	if !IsNetworkError(wrapNetworkError(errors.New("fetch failed"))) {
+		t.Fatal("wrapped networkError must be classified as network error")
+	}
+
+	// Verify Run classifies invalid version format as non-network, while checksum fetch failure is network.
+	if _, err := Run(context.Background(), Options{TargetVersion: "../bad", Out: &bytes.Buffer{}}); err == nil || IsNetworkError(err) {
+		t.Fatalf("invalid version format should be non-network error, got %v", err)
+	}
+
+	origBackoff := checksumsRetryBackoff
+	checksumsRetryBackoff = time.Millisecond
+	t.Cleanup(func() { checksumsRetryBackoff = origBackoff })
+
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	tmpBin := filepath.Join(t.TempDir(), "mgy")
+	if err := os.WriteFile(tmpBin, []byte("old"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(context.Background(), Options{
+		CurrentVersion:    "1.2.7",
+		TargetVersion:     "v1.3.0",
+		Repo:              "org/repo",
+		GOOS:              "linux",
+		GOARCH:            "amd64",
+		TargetPath:        tmpBin,
+		Out:               &bytes.Buffer{},
+		GitHubBaseURL:     srv.URL,
+		APIBaseURL:        srv.URL,
+		HTTPClientFactory: func(_ string, _ time.Duration) *http.Client { return srv.Client() },
+	}); err == nil || !IsNetworkError(err) {
+		t.Fatalf("checksum fetch failure should be classified as network error, got %v", err)
 	}
 }

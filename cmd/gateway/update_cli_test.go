@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -335,5 +338,49 @@ func TestFormatFirstPairCommunityHint_FourLocales(t *testing.T) {
 		if strings.Contains(got, "utm_") {
 			t.Fatalf("lang=%s: unexpected UTM params in %q", tc.lang, got)
 		}
+	}
+}
+
+func TestFormatUpdateNetworkHint_FourLocalesAndProxyRedaction(t *testing.T) {
+	origLang := i18n.GetLang()
+	t.Cleanup(func() { i18n.SetLang(origLang) })
+
+	// Non-network error must not print proxy/TUN hint.
+	i18n.SetLang(i18n.LangZh)
+	if got := formatUpdateNetworkHint(errors.New("local permission error"), "windows", nil); got != "" {
+		t.Fatalf("expected empty hint for non-network error, got %q", got)
+	}
+
+	// Detected proxy with embedded credentials must redact user/password and mention TUN/Global mode across all 4 locales.
+	proxyWithCreds, _ := url.Parse("http://alice:topsecret@127.0.0.1:7890")
+	withProxyCases := []struct {
+		lang       string
+		wantSubstr string
+	}{
+		{lang: i18n.LangZh, wantSubstr: "全局模式"},
+		{lang: i18n.LangZhHant, wantSubstr: "全域模式"},
+		{lang: i18n.LangEn, wantSubstr: "Global mode"},
+		{lang: i18n.LangJa, wantSubstr: "グローバルモード"},
+	}
+	for _, tc := range withProxyCases {
+		i18n.SetLang(tc.lang)
+		got := formatUpdateNetworkHint(context.DeadlineExceeded, "windows", proxyWithCreds)
+		if !strings.Contains(got, "http://127.0.0.1:7890") || !strings.Contains(got, "TUN") || !strings.Contains(got, tc.wantSubstr) {
+			t.Fatalf("lang=%s: unexpected proxy hint %q", tc.lang, got)
+		}
+		if strings.Contains(got, "topsecret") || strings.Contains(got, "alice") {
+			t.Fatalf("lang=%s: proxy credentials leaked in %q", tc.lang, got)
+		}
+	}
+
+	// Without detected proxy: Windows uses PowerShell syntax; Unix uses POSIX env prefix.
+	i18n.SetLang(i18n.LangZh)
+	winHint := formatUpdateNetworkHint(context.DeadlineExceeded, "windows", nil)
+	if !strings.Contains(winHint, `$env:HTTPS_PROXY="http://127.0.0.1:7890"`) || !strings.Contains(winHint, "TUN") {
+		t.Fatalf("unexpected Windows no-proxy hint: %q", winHint)
+	}
+	unixHint := formatUpdateNetworkHint(context.DeadlineExceeded, "darwin", nil)
+	if !strings.Contains(unixHint, `HTTPS_PROXY=http://127.0.0.1:7890 mgy update`) || !strings.Contains(unixHint, "TUN") {
+		t.Fatalf("unexpected Unix no-proxy hint: %q", unixHint)
 	}
 }

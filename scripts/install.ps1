@@ -201,31 +201,112 @@ MULTIGRAVITY_TRUST_LAN=0
 $repo = if ($env:MULTIGRAVITY_REPO) { $env:MULTIGRAVITY_REPO } else { "GHSaiMo/antigravity-mobile" }
 $zipName = "multigravity-windows-$pkgArch.zip"
 
-# 自动探测本机常用代理端口 (Clash / V2Ray / Surge 等)
-$proxyPort = $null
-if (-not $env:https_proxy -and -not $env:http_proxy -and -not $env:all_proxy) {
-    foreach ($p in @(7890, 10808, 1080, 6152)) {
+# 自动探测本机系统代理 (Windows Internet Settings) 及常用代理端口 (Clash / Clash Verge Rev / v2rayN / NekoBox / Surge 等)
+function Resolve-LocalProxyUrl {
+    if ($env:HTTPS_PROXY -or $env:HTTP_PROXY -or $env:ALL_PROXY) {
+        return $null
+    }
+
+    # 1. 优先读取 Windows 系统代理注册表 (HKCU\...\Internet Settings)
+    try {
+        $inet = Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings" -ErrorAction SilentlyContinue
+        if ($inet -and $inet.ProxyEnable -eq 1 -and -not [string]::IsNullOrWhiteSpace($inet.ProxyServer)) {
+            $raw = $inet.ProxyServer.Trim()
+            $candidate = $null
+            if ($raw -notlike "*=*") {
+                $cleaned = $raw.Trim(";").Trim()
+                if ($cleaned -match "^socks://(.+)$") {
+                    $candidate = "socks5://$($Matches[1])"
+                } elseif ($cleaned -match "^(https?|socks5h?)://") {
+                    $candidate = $cleaned
+                } else {
+                    $candidate = "http://$cleaned"
+                }
+            } else {
+                $httpsVal = $null; $httpVal = $null; $socksVal = $null
+                foreach ($part in $raw.Split(";")) {
+                    $eqIdx = $part.IndexOf("=")
+                    if ($eqIdx -le 0) { continue }
+                    $k = $part.Substring(0, $eqIdx).Trim().ToLowerInvariant()
+                    $v = $part.Substring($eqIdx + 1).Trim()
+                    if ([string]::IsNullOrWhiteSpace($v)) { continue }
+                    if ($k -eq "https" -and -not $httpsVal) {
+                        $httpsVal = if ($v -match "^(https?|socks5h?)://") { $v } else { "http://$v" }
+                    } elseif ($k -eq "http" -and -not $httpVal) {
+                        $httpVal = if ($v -match "^(https?|socks5h?)://") { $v } else { "http://$v" }
+                    } elseif (($k -eq "socks" -or $k -eq "socks5" -or $k -eq "socks5h") -and -not $socksVal) {
+                        if ($v -match "^socks://(.+)$") {
+                            $socksVal = "socks5://$($Matches[1])"
+                        } elseif ($v -match "^socks5h?://") {
+                            $socksVal = $v
+                        } elseif ($k -eq "socks5h") {
+                            $socksVal = "socks5h://$v"
+                        } else {
+                            $socksVal = "socks5://$v"
+                        }
+                    }
+                }
+                if ($httpsVal) { $candidate = $httpsVal }
+                elseif ($httpVal) { $candidate = $httpVal }
+                elseif ($socksVal) { $candidate = $socksVal }
+            }
+
+            if ($candidate) {
+                $parsedUri = $null
+                if ([System.Uri]::TryCreate($candidate, [System.UriKind]::Absolute, [ref]$parsedUri) -and -not [string]::IsNullOrWhiteSpace($parsedUri.Host)) {
+                    $dialHost = $parsedUri.DnsSafeHost
+                    $h = $dialHost.ToLowerInvariant()
+                    $isLoopback = ($h -eq "127.0.0.1" -or $h -eq "localhost" -or $h -eq "::1")
+                    if (-not $isLoopback) {
+                        return $candidate
+                    }
+                    $probePort = $parsedUri.Port
+                    if ($probePort -le 0) {
+                        if ($parsedUri.Scheme -like "socks*") { $probePort = 1080 }
+                        elseif ($parsedUri.Scheme -eq "https") { $probePort = 443 }
+                        else { $probePort = 80 }
+                    }
+                    try {
+                        $tcp = New-Object System.Net.Sockets.TcpClient
+                        $async = $tcp.BeginConnect($dialHost, $probePort, $null, $null)
+                        if ($async.AsyncWaitHandle.WaitOne(150, $false) -and $tcp.Connected) {
+                            $tcp.Close()
+                            return $candidate
+                        }
+                        $tcp.Close()
+                    } catch {}
+                }
+            }
+        }
+    } catch {}
+
+    # 2. 回退探测常见本地代理端口（HTTP/Mixed 端口优先于可能仅 SOCKS5 的端口）
+    foreach ($p in @(7890, 7897, 10809, 10808, 2081, 6152, 1080)) {
         try {
             $tcp = New-Object System.Net.Sockets.TcpClient
             $async = $tcp.BeginConnect("127.0.0.1", $p, $null, $null)
             if ($async.AsyncWaitHandle.WaitOne(150, $false) -and $tcp.Connected) {
-                $proxyPort = $p
                 $tcp.Close()
-                if ($preferMirror) {
-                    Write-Host (Get-Msg `
-                        "⚡ 检测到本机代理环境 (127.0.0.1:${p})，将优先从加速镜像站直连下载（官方源备用加速）" `
-                        "⚡ Detected local proxy (127.0.0.1:${p}); trying mirrors first (official source via proxy as fallback)" `
-                        "⚡ ローカルプロキシ (127.0.0.1:${p}) を検出しました。加速ミラー優先でダウンロードします（公式ソースはプロキシ経由で予備利用）") -ForegroundColor Cyan
-                } else {
-                    Write-Host (Get-Msg `
-                        "⚡ 检测到本机代理环境 (127.0.0.1:${p})，将通过本机代理加速访问 GitHub 官方源" `
-                        "⚡ Detected local proxy (127.0.0.1:${p}); GitHub official downloads will use it" `
-                        "⚡ ローカルプロキシ (127.0.0.1:${p}) を検出しました。GitHub 公式ソースのダウンロードに使用します") -ForegroundColor Cyan
-                }
-                break
+                return "http://127.0.0.1:$p"
             }
             $tcp.Close()
         } catch {}
+    }
+    return $null
+}
+
+$proxyUrl = Resolve-LocalProxyUrl
+if ($proxyUrl) {
+    if ($preferMirror) {
+        Write-Host (Get-Msg `
+            "⚡ 检测到本机代理环境 ($proxyUrl)，将优先从加速镜像站直连下载（官方源备用加速）" `
+            "⚡ Detected local proxy ($proxyUrl); trying mirrors first (official source via proxy as fallback)" `
+            "⚡ ローカルプロキシ ($proxyUrl) を検出しました。加速ミラー優先でダウンロードします（公式ソースはプロキシ経由で予備利用）") -ForegroundColor Cyan
+    } else {
+        Write-Host (Get-Msg `
+            "⚡ 检测到本机代理环境 ($proxyUrl)，将通过本机代理加速访问 GitHub 官方源" `
+            "⚡ Detected local proxy ($proxyUrl); GitHub official downloads will use it" `
+            "⚡ ローカルプロキシ ($proxyUrl) を検出しました。GitHub 公式ソースのダウンロードに使用します") -ForegroundColor Cyan
     }
 }
 
@@ -247,55 +328,91 @@ $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("mgy-" + [System.Guid]::
 New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
 $zipFile = Join-Path $tempDir $zipName
 $checksumsFile = Join-Path $tempDir "checksums.txt"
+$releaseApiFile = Join-Path $tempDir "release-latest.json"
 $officialChecksumsUrl = "https://github.com/$repo/releases/latest/download/checksums.txt"
+$officialReleaseApiUrl = "https://api.github.com/repos/$repo/releases/latest"
 
-# HIGH-02: 仅从 GitHub 官方 HTTPS 源获取 checksums.txt 并执行 Fail-Closed 校验
+# HIGH-02: 仅从 GitHub 官方 HTTPS 源获取 SHA-256（优先 checksums.txt，失败回退官方 api.github.com 资产 digest）并执行 Fail-Closed 校验
 Write-Host (Get-Msg `
     "🔒 正在从 GitHub 官方源获取 SHA-256 校验清单..." `
     "🔒 Fetching official SHA-256 checksums from GitHub..." `
     "🔒 GitHub 公式ソースから SHA-256 チェックサムを取得しています...") -ForegroundColor Cyan
+$expectedZipSha = $null
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
         $csArgs = @("-fsSL", "--connect-timeout", "10", "--max-time", "25", "-o", $checksumsFile, $officialChecksumsUrl)
-        if ($proxyPort) {
-            $csArgs = @("--proxy", "http://127.0.0.1:$proxyPort") + $csArgs
+        if ($proxyUrl) {
+            $csArgs = @("--proxy", $proxyUrl) + $csArgs
         }
         & curl.exe @csArgs
         if ($LASTEXITCODE -ne 0) { throw "curl checksums failed" }
     } else {
         $wcCs = New-Object System.Net.WebClient
-        if ($proxyPort) {
-            $wcCs.Proxy = New-Object System.Net.WebProxy("http://127.0.0.1:$proxyPort")
+        if ($proxyUrl -and $proxyUrl -match "^https?://") {
+            $wcCs.Proxy = New-Object System.Net.WebProxy($proxyUrl)
         }
         $wcCs.DownloadFile($officialChecksumsUrl, $checksumsFile)
     }
-} catch {
-    Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
-    Write-Host (Get-Msg `
-        "❌ 安全校验失败: 无法从 GitHub 官方 HTTPS 源获取 checksums.txt ($officialChecksumsUrl)。" `
-        "❌ Security check failed: unable to fetch checksums.txt from GitHub ($officialChecksumsUrl)." `
-        "❌ セキュリティ検証に失敗しました: GitHub 公式 HTTPS から checksums.txt を取得できませんでした ($officialChecksumsUrl)。") -ForegroundColor Red
-    exit 1
-}
-
-$expectedZipSha = $null
-foreach ($csLine in (Get-Content $checksumsFile -ErrorAction SilentlyContinue)) {
-    $trimmed = $csLine.Trim()
-    if ($trimmed -match "^([0-9a-fA-F]{64})\s+\*?(\./)?(.+)$") {
-        $fname = [System.IO.Path]::GetFileName($Matches[3].Trim())
-        if ($fname -ieq $zipName) {
-            $expectedZipSha = $Matches[1].ToLowerInvariant()
-            break
+    foreach ($csLine in (Get-Content $checksumsFile -ErrorAction SilentlyContinue)) {
+        $trimmed = $csLine.Trim()
+        if ($trimmed -match "^([0-9a-fA-F]{64})\s+\*?(\./)?(.+)$") {
+            $fname = [System.IO.Path]::GetFileName($Matches[3].Trim())
+            if ($fname -ieq $zipName) {
+                $expectedZipSha = $Matches[1].ToLowerInvariant()
+                break
+            }
         }
     }
+} catch {}
+
+if (-not $expectedZipSha) {
+    # 官方二备：GitHub Releases API 原生返回的 assets[].digest (sha256:...)，无需经过 release-assets.githubusercontent.com
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+            $apiArgs = @("-fsSL", "--connect-timeout", "10", "--max-time", "20", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: Multigravity-Installer/1.0", "-o", $releaseApiFile, $officialReleaseApiUrl)
+            if ($proxyUrl) {
+                $apiArgs = @("--proxy", $proxyUrl) + $apiArgs
+            }
+            & curl.exe @apiArgs
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $releaseApiFile)) {
+                $relJson = Get-Content -Path $releaseApiFile -Raw | ConvertFrom-Json
+                foreach ($asset in $relJson.assets) {
+                    if ($asset.name -ieq $zipName -and $asset.digest -match "^sha256:([0-9a-fA-F]{64})$") {
+                        $expectedZipSha = $Matches[1].ToLowerInvariant()
+                        break
+                    }
+                }
+            }
+        } else {
+            $wcApi = New-Object System.Net.WebClient
+            $wcApi.Headers.Add("Accept", "application/vnd.github+json")
+            $wcApi.Headers.Add("User-Agent", "Multigravity-Installer/1.0")
+            if ($proxyUrl -and $proxyUrl -match "^https?://") {
+                $wcApi.Proxy = New-Object System.Net.WebProxy($proxyUrl)
+            }
+            $relJson = $wcApi.DownloadString($officialReleaseApiUrl) | ConvertFrom-Json
+            foreach ($asset in $relJson.assets) {
+                if ($asset.name -ieq $zipName -and $asset.digest -match "^sha256:([0-9a-fA-F]{64})$") {
+                    $expectedZipSha = $Matches[1].ToLowerInvariant()
+                    break
+                }
+            }
+        }
+    } catch {}
 }
+
 if (-not $expectedZipSha) {
     Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host (Get-Msg `
-        "❌ 安全校验失败: 官方 checksums.txt 中未找到 $zipName 的 SHA-256 记录。" `
-        "❌ Security check failed: SHA-256 entry for $zipName not found in official checksums.txt." `
-        "❌ セキュリティ検証に失敗しました: 公式 checksums.txt に $zipName の SHA-256 が見つかりません。") -ForegroundColor Red
+        "❌ 安全校验失败: 无法从 GitHub 官方 HTTPS 源获取 $zipName 的 SHA-256 校验值 ($officialChecksumsUrl)。" `
+        "❌ Security check failed: unable to fetch official SHA-256 for $zipName from GitHub ($officialChecksumsUrl)." `
+        "❌ セキュリティ検証に失敗しました: GitHub 公式 HTTPS から $zipName の SHA-256 を取得できませんでした ($officialChecksumsUrl)。") -ForegroundColor Red
+    Write-Host (Get-Msg `
+        "💡 排查建议: 请检查网络与代理设置，确认 github.com / githubusercontent.com 走代理，或尝试开启 TUN / 切换全局模式 / 更换节点后重试。" `
+        "💡 Tip: Check your network and proxy settings (ensure github.com and githubusercontent.com are proxied), or try enabling TUN / Global mode or switching nodes before retrying." `
+        "💡 ヒント: ネットワークとプロキシ設定（github.com / githubusercontent.com のプロキシ対象化）を確認するか、TUN・グローバルモード切替やノード変更をお試しください。") -ForegroundColor Yellow
     exit 1
 }
 
@@ -308,7 +425,7 @@ Write-Host (Get-Msg `
 foreach ($url in $urls) {
     $isOfficial = ($url -like "https://github.com/*")
     if ($isOfficial) {
-        if ($proxyPort) {
+        if ($proxyUrl) {
             Write-Host (Get-Msg `
                 "🔗 尝试从 GitHub 官方源（走本机代理加速）下载: $url" `
                 "🔗 Downloading from GitHub official source (via local proxy): $url" `
@@ -329,8 +446,8 @@ foreach ($url in $urls) {
     try {
         if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
             $curlArgs = @("-fL", "--connect-timeout", "8", "--speed-limit", "10240", "--speed-time", "10", "-#", "-o", $zipFile, $url)
-            if ($isOfficial -and $proxyPort) {
-                $curlArgs = @("--proxy", "http://127.0.0.1:$proxyPort") + $curlArgs
+            if ($isOfficial -and $proxyUrl) {
+                $curlArgs = @("--proxy", $proxyUrl) + $curlArgs
             } elseif (-not $isOfficial) {
                 $curlArgs = @("--noproxy", "*") + $curlArgs
             }
@@ -339,8 +456,8 @@ foreach ($url in $urls) {
         } else {
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             $wc = New-Object System.Net.WebClient
-            if ($isOfficial -and $proxyPort) {
-                $wc.Proxy = New-Object System.Net.WebProxy("http://127.0.0.1:$proxyPort")
+            if ($isOfficial -and $proxyUrl -and $proxyUrl -match "^https?://") {
+                $wc.Proxy = New-Object System.Net.WebProxy($proxyUrl)
             }
             $wc.DownloadFile($url, $zipFile)
         }
@@ -505,31 +622,18 @@ if ($cfExisting) {
             "⏬ Pre-downloading Cloudflare tunnel engine (cloudflared.exe, ~65MB)..." `
             "⏬ Cloudflare トンネルエンジン (cloudflared.exe, 約 65MB) を事前ダウンロードしています...") -ForegroundColor Cyan
 
-        # 动态重新探测本机代理端口（支持用户切换节点后重试）
-        $cfProxyPort = $proxyPort
-        if (-not $env:https_proxy -and -not $env:http_proxy -and -not $env:all_proxy) {
-            foreach ($p in @(7890, 10808, 1080, 6152)) {
-                try {
-                    $tcp = New-Object System.Net.Sockets.TcpClient
-                    $async = $tcp.BeginConnect("127.0.0.1", $p, $null, $null)
-                    if ($async.AsyncWaitHandle.WaitOne(150, $false) -and $tcp.Connected) {
-                        $cfProxyPort = $p
-                        $tcp.Close()
-                        break
-                    }
-                    $tcp.Close()
-                } catch {}
-            }
-        }
+        # 动态重新探测本机系统代理及常用代理端口（支持用户切换节点后重试）
+        $cfProxyUrl = Resolve-LocalProxyUrl
+        if (-not $cfProxyUrl) { $cfProxyUrl = $proxyUrl }
 
         foreach ($url in $cfUrls) {
             $isOfficial = ($url -like "https://github.com/*")
             if ($isOfficial) {
-                if ($cfProxyPort) {
+                if ($cfProxyUrl) {
                     Write-Host (Get-Msg `
-                        "🔗 尝试从 Cloudflare 官方源（走本机代理 127.0.0.1:${cfProxyPort}）下载..." `
-                        "🔗 Downloading from Cloudflare official source (via local proxy 127.0.0.1:${cfProxyPort})..." `
-                        "🔗 Cloudflare 公式ソース（ローカルプロキシ 127.0.0.1:${cfProxyPort} 経由）からダウンロード中...") -ForegroundColor Gray
+                        "🔗 尝试从 Cloudflare 官方源（走本机代理 ${cfProxyUrl}）下载..." `
+                        "🔗 Downloading from Cloudflare official source (via local proxy ${cfProxyUrl})..." `
+                        "🔗 Cloudflare 公式ソース（ローカルプロキシ ${cfProxyUrl} 経由）からダウンロード中...") -ForegroundColor Gray
                 } else {
                     Write-Host (Get-Msg `
                         "🔗 尝试从 Cloudflare 官方源下载: $url" `
@@ -550,8 +654,8 @@ if ($cfExisting) {
                 if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
                     # 超时放宽至 300 秒 (5分钟)，连接超时 15 秒，显示进度条
                     $curlArgs = @("-fL", "--connect-timeout", "15", "--max-time", "300", "-#", "-o", $tmpFile, $url)
-                    if ($isOfficial -and $cfProxyPort) {
-                        $curlArgs = @("--proxy", "http://127.0.0.1:$cfProxyPort") + $curlArgs
+                    if ($isOfficial -and $cfProxyUrl) {
+                        $curlArgs = @("--proxy", $cfProxyUrl) + $curlArgs
                     } elseif (-not $isOfficial) {
                         $curlArgs = @("--noproxy", "*") + $curlArgs
                     }
@@ -559,8 +663,8 @@ if ($cfExisting) {
                 } else {
                     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
                     $wc = New-Object System.Net.WebClient
-                    if ($isOfficial -and $cfProxyPort) {
-                        $wc.Proxy = New-Object System.Net.WebProxy("http://127.0.0.1:$cfProxyPort")
+                    if ($isOfficial -and $cfProxyUrl -and $cfProxyUrl -match "^https?://") {
+                        $wc.Proxy = New-Object System.Net.WebProxy($cfProxyUrl)
                     }
                     $wc.DownloadFile($url, $tmpFile)
                 }

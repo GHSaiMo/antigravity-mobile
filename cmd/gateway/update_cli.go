@@ -6,8 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -119,6 +121,9 @@ func runUpdateCmd(args []string) {
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, i18n.T4("❌ 更新失败: %v\n", "❌ 更新失敗: %v\n", "❌ Update failed: %v\n", "❌ 更新に失敗しました: %v\n"), err)
+		if hint := formatUpdateNetworkHint(err, runtime.GOOS, config.DetectLocalProxy()); hint != "" {
+			fmt.Fprintln(os.Stderr, hint)
+		}
 		os.Exit(1)
 	}
 
@@ -268,6 +273,37 @@ func formatWinGetManagedNotice(targetPath string) string {
 		"📦 Detected WinGet-managed mgy installation:\n   %s\n\nPlease upgrade via WinGet to keep package state consistent:\n   winget upgrade GHSaiMo.Multigravity\n\nTip: Run `mgy update -check` to check for updates, or `mgy update -force` to overwrite anyway.\n",
 		"📦 WinGet で管理されている mgy を検出しました：\n   %s\n\nパッケージ管理の整合性を保つため、WinGet でアップグレードしてください：\n   winget upgrade GHSaiMo.Multigravity\n\nヒント：更新確認のみは `mgy update -check`、強制上書きは `mgy update -force` を使用してください。\n",
 	), targetPath)
+}
+
+func formatUpdateNetworkHint(err error, goos string, proxyURL *url.URL) string {
+	if !updater.IsNetworkError(err) {
+		return ""
+	}
+	if proxyURL != nil && strings.TrimSpace(proxyURL.Host) != "" {
+		scheme := strings.TrimSpace(proxyURL.Scheme)
+		if scheme == "" {
+			scheme = "http"
+		}
+		// Omit any embedded credentials before printing to stderr.
+		proxyDisplay := scheme + "://" + proxyURL.Host
+		return fmt.Sprintf(i18n.T4(
+			"💡 排查建议: 请检查网络与代理设置（当前已检测到代理 %s）；若处于规则模式，请确认 github.com / githubusercontent.com 走代理，或尝试开启 TUN、切换全局模式 / 更换节点后重试。",
+			"💡 排查建議: 請檢查網路與代理設定（目前已偵測到代理 %s）；若處於規則模式，請確認 github.com / githubusercontent.com 走代理，或嘗試開啟 TUN、切換全域模式 / 更換節點後重試。",
+			"💡 Tip: Check your network and proxy settings (detected %s). If using rule mode, ensure github.com and githubusercontent.com are proxied, or try enabling TUN / Global mode or switching nodes before retrying.",
+			"💡 ヒント: ネットワークとプロキシ設定を確認してください（検出済み: %s）。ルールモードの場合は github.com / githubusercontent.com をプロキシ対象にするか、TUN・グローバルモードへの切替またはノード変更をお試しください。",
+		), proxyDisplay)
+	}
+
+	envExample := "HTTPS_PROXY=http://127.0.0.1:7890 mgy update"
+	if strings.EqualFold(strings.TrimSpace(goos), "windows") {
+		envExample = `$env:HTTPS_PROXY="http://127.0.0.1:7890"; mgy update`
+	}
+	return fmt.Sprintf(i18n.T4(
+		"💡 排查建议: 请检查网络连接与代理设置（未检测到本地代理），可开启代理 / TUN 或全局模式，也可手动指定 HTTPS_PROXY（如 %s）后重试。",
+		"💡 排查建議: 請檢查網路連線與代理設定（未偵測到本機代理），可開啟代理 / TUN 或全域模式，也可手動指定 HTTPS_PROXY（如 %s）後重試。",
+		"💡 Tip: Check your network connection and proxy settings (no local proxy detected). Try enabling a proxy, TUN, or Global mode, or set HTTPS_PROXY (e.g. %s) and retry.",
+		"💡 ヒント: ネットワーク接続とプロキシ設定を確認してください（ローカルプロキシ未検出）。プロキシ・TUN・グローバルモードを有効にするか、HTTPS_PROXY（例: %s）を指定して再試行してください。",
+	), envExample)
 }
 
 func formatUpdateStarHint() string {

@@ -37,6 +37,11 @@ const (
 	maxBinarySizeBytes  = 256 * 1024 * 1024 // 256 MiB safety cap
 	maxArchiveSizeBytes = 256 * 1024 * 1024 // 256 MiB safety cap
 	userAgent           = "Multigravity-Updater/1.0"
+
+	latestTagFetchTimeout   = 15 * time.Second
+	checksumsPrimaryTimeout = 15 * time.Second
+	checksumsAPITimeout     = 15 * time.Second
+	checksumsRetryTimeout   = 25 * time.Second
 )
 
 // DefaultMirrorPrefixes mirrors the download strategy used by scripts/install.sh and internal/tunnel/cloudflare.go.
@@ -46,10 +51,11 @@ var DefaultMirrorPrefixes = []string{
 }
 
 var (
-	repoPattern   = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	sha256HexRe   = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
-	releaseTagRe  = regexp.MustCompile(`/releases/tag/([^/?#]+)`)
-	errNotFound   = errors.New("not found")
+	repoPattern           = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	sha256HexRe           = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
+	releaseTagRe          = regexp.MustCompile(`/releases/tag/([^/?#]+)`)
+	errNotFound           = errors.New("not found")
+	checksumsRetryBackoff = 500 * time.Millisecond
 )
 
 // Options configures an update check or self-update run.
@@ -241,27 +247,27 @@ func FetchLatestTag(ctx context.Context, opts Options) (string, error) {
 
 	// 1. Official GitHub /releases/latest redirect (zero API quota cost)
 	latestURL := fmt.Sprintf("%s/%s/releases/latest", o.GitHubBaseURL, o.Repo)
-	if tag, err := fetchTagViaRedirect(ctx, o, latestURL, 10*time.Second); err == nil {
+	if tag, err := fetchTagViaRedirect(ctx, o, latestURL, latestTagFetchTimeout); err == nil {
 		return tag, nil
 	} else {
-		errs = append(errs, fmt.Sprintf("github redirect: %v", err))
+		errs = append(errs, fmt.Sprintf("github redirect: %v", sanitizeHTTPError(err)))
 	}
 
 	// 2. Official GitHub Releases API fallback (strictly official GitHub; never trust third-party mirrors for tag resolution)
 	apiURL := fmt.Sprintf("%s/repos/%s/releases/latest", o.APIBaseURL, o.Repo)
-	if tag, err := fetchTagViaAPI(ctx, o, apiURL, 10*time.Second); err == nil {
+	if tag, err := fetchTagViaAPI(ctx, o, apiURL, latestTagFetchTimeout); err == nil {
 		return tag, nil
 	} else {
-		errs = append(errs, fmt.Sprintf("github api: %v", err))
+		errs = append(errs, fmt.Sprintf("github api: %v", sanitizeHTTPError(err)))
 	}
 
 	l := i18n.ResolveLang(o.Lang)
-	return "", fmt.Errorf(i18n.T4For(l,
+	return "", wrapNetworkError(fmt.Errorf(i18n.T4For(l,
 		"无法获取最新版本信息 (%s)",
 		"無法取得最新版本資訊 (%s)",
 		"failed to fetch latest release info (%s)",
 		"最新バージョン情報を取得できませんでした (%s)",
-	), strings.Join(errs, "; "))
+	), strings.Join(errs, "; ")))
 }
 
 func extractTagFromURL(rawURL string) (string, error) {
@@ -364,31 +370,67 @@ func ParseChecksums(r io.Reader) map[string]string {
 	return result
 }
 
-// FetchChecksums fetches checksums.txt exclusively from the official GitHub HTTPS endpoint (HIGH-02).
+// FetchChecksums fetches SHA-256 verification digests exclusively from official GitHub HTTPS
+// endpoints (HIGH-02):
+//  1. Official `checksums.txt` on github.com (zero API quota cost, 15s timeout),
+//  2. Official GitHub Releases API `assets[].digest` on api.github.com (avoids the
+//     release-assets.githubusercontent.com CDN redirect hop while remaining strictly official HTTPS),
+//  3. One retry of official `checksums.txt` with a wider 25s timeout on transient errors
+//     (e.g. shared NAT/VPN IP hitting API rate limits while the CDN was temporarily slow).
+//
 // Third-party mirrors are intentionally never queried for checksums so a compromised mirror cannot
-// serve both a tampered archive and a matching checksums.txt.
+// serve both a tampered archive and matching checksums.
 func FetchChecksums(ctx context.Context, tag string, opts Options) (map[string]string, bool, error) {
 	o := opts.withDefaults()
-	ghURL := fmt.Sprintf("%s/%s/releases/download/%s/checksums.txt", o.GitHubBaseURL, o.Repo, tag)
+	ghURL := fmt.Sprintf("%s/%s/releases/download/%s/checksums.txt", o.GitHubBaseURL, o.Repo, url.PathEscape(tag))
 	if o.HTTPClientFactory == nil && !strings.HasPrefix(strings.ToLower(ghURL), "https://") {
 		return nil, false, fmt.Errorf("refusing non-HTTPS checksum URL: %s", ghURL)
 	}
 
-	sums, err := fetchChecksumsFromURL(ctx, o, ghURL)
-	if err == nil && len(sums) > 0 {
+	// 1. Primary: official checksums.txt
+	sums, firstErr := fetchChecksumsFromURL(ctx, o, ghURL, checksumsPrimaryTimeout)
+	if firstErr == nil && len(sums) > 0 {
 		return sums, true, nil
 	}
-	if errors.Is(err, errNotFound) {
+	if ctx.Err() != nil {
+		return nil, false, fmt.Errorf("official checksums.txt fetch failed: %w", sanitizeHTTPError(firstErr))
+	}
+
+	// 2. Official fallback: GitHub Releases API native server-computed SHA-256 digests (`assets[].digest`).
+	apiSums, apiErr := fetchChecksumsFromReleaseAPI(ctx, o, tag, checksumsAPITimeout)
+	if apiErr == nil && len(apiSums) > 0 {
+		return apiSums, true, nil
+	}
+	if ctx.Err() != nil {
+		return nil, false, fmt.Errorf("official checksums.txt fetch failed: %w", sanitizeHTTPError(firstErr))
+	}
+
+	// 3. Retry official checksums.txt once with a wider timeout on transient errors.
+	lastErr := firstErr
+	if !errors.Is(firstErr, errNotFound) && waitWithContext(ctx, checksumsRetryBackoff) {
+		retrySums, retryErr := fetchChecksumsFromURL(ctx, o, ghURL, checksumsRetryTimeout)
+		if retryErr == nil && len(retrySums) > 0 {
+			return retrySums, true, nil
+		}
+		if retryErr != nil {
+			lastErr = retryErr
+		}
+	}
+
+	if errors.Is(lastErr, errNotFound) && (apiErr == nil || errors.Is(apiErr, errNotFound)) {
 		return nil, false, fmt.Errorf("official release %s is missing checksums.txt", tag)
 	}
-	if err != nil {
-		return nil, false, fmt.Errorf("official checksums.txt fetch failed: %w", err)
+	if lastErr != nil && apiErr != nil {
+		return nil, false, fmt.Errorf("official checksums.txt fetch failed: %w (github api fallback: %v)", sanitizeHTTPError(lastErr), sanitizeHTTPError(apiErr))
+	}
+	if lastErr != nil {
+		return nil, false, fmt.Errorf("official checksums.txt fetch failed: %w", sanitizeHTTPError(lastErr))
 	}
 	return nil, false, fmt.Errorf("checksums.txt unavailable")
 }
 
-func fetchChecksumsFromURL(ctx context.Context, o Options, rawURL string) (map[string]string, error) {
-	client := o.newHTTPClient(rawURL, 8*time.Second)
+func fetchChecksumsFromURL(ctx context.Context, o Options, rawURL string, timeout time.Duration) (map[string]string, error) {
+	client := withHTTPSRedirectGuard(o.newHTTPClient(rawURL, timeout), o.HTTPClientFactory == nil)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
@@ -412,6 +454,160 @@ func fetchChecksumsFromURL(ctx context.Context, o Options, rawURL string) (map[s
 		return nil, fmt.Errorf("no valid checksum entries")
 	}
 	return sums, nil
+}
+
+func fetchChecksumsFromReleaseAPI(ctx context.Context, o Options, tag string, timeout time.Duration) (map[string]string, error) {
+	apiURL := fmt.Sprintf("%s/repos/%s/releases/tags/%s", o.APIBaseURL, o.Repo, url.PathEscape(tag))
+	if o.HTTPClientFactory == nil && !strings.HasPrefix(strings.ToLower(apiURL), "https://") {
+		return nil, fmt.Errorf("refusing non-HTTPS release API URL: %s", apiURL)
+	}
+	client := withHTTPSRedirectGuard(o.newHTTPClient(apiURL, timeout), o.HTTPClientFactory == nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, errNotFound
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+
+	var payload struct {
+		TagName string `json:"tag_name"`
+		Assets  []struct {
+			Name   string `json:"name"`
+			Digest string `json:"digest"`
+		} `json:"assets"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&payload); err != nil {
+		return nil, err
+	}
+	if gotTag := strings.TrimSpace(payload.TagName); gotTag != "" && !strings.EqualFold(NormalizeVersion(gotTag), NormalizeVersion(tag)) {
+		return nil, fmt.Errorf("release API tag mismatch: got %q, want %q", gotTag, tag)
+	}
+
+	sums := make(map[string]string, len(payload.Assets))
+	for _, asset := range payload.Assets {
+		name := filepath.Base(strings.ReplaceAll(strings.TrimSpace(asset.Name), "\\", "/"))
+		if name == "" || name == "." || name == "/" {
+			continue
+		}
+		hash, ok := parseSHA256Digest(asset.Digest)
+		if !ok {
+			continue
+		}
+		sums[name] = hash
+	}
+	if len(sums) == 0 {
+		return nil, fmt.Errorf("no valid sha256 asset digests in release API")
+	}
+	return sums, nil
+}
+
+func parseSHA256Digest(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) < 7 || !strings.EqualFold(trimmed[:7], "sha256:") {
+		return "", false
+	}
+	hash := strings.ToLower(strings.TrimSpace(trimmed[7:]))
+	if !sha256HexRe.MatchString(hash) {
+		return "", false
+	}
+	return hash, true
+}
+
+func enforceHTTPSRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if !strings.EqualFold(req.URL.Scheme, "https") {
+		return fmt.Errorf("refusing redirect to non-HTTPS URL: %s", req.URL.String())
+	}
+	return nil
+}
+
+func withHTTPSRedirectGuard(base *http.Client, enforce bool) *http.Client {
+	if !enforce || base == nil {
+		return base
+	}
+	cp := *base
+	cp.CheckRedirect = enforceHTTPSRedirect
+	return &cp
+}
+
+func sanitizeHTTPError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		if u, parseErr := url.Parse(urlErr.URL); parseErr == nil && u.RawQuery != "" {
+			u.RawQuery = ""
+			return fmt.Errorf("%s %q: %w", urlErr.Op, u.String(), urlErr.Err)
+		}
+	}
+	return err
+}
+
+type networkError struct {
+	err error
+}
+
+func (e *networkError) Error() string { return e.err.Error() }
+func (e *networkError) Unwrap() error { return e.err }
+
+func wrapNetworkError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &networkError{err: err}
+}
+
+// IsNetworkError reports whether an updater error was caused by network connectivity,
+// proxy routing, or reaching remote GitHub/mirror sources (as opposed to local
+// permissions, invalid version syntax, or binary replacement errors).
+func IsNetworkError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var netWrap *networkError
+	if errors.As(err, &netWrap) {
+		return true
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr)
+}
+
+func waitWithContext(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 // ResolveExecutablePath resolves the real on-disk executable path (following symlinks).
@@ -703,12 +899,12 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 
 	checksums, hasChecksums, checksumErr := FetchChecksums(ctx, tag, o)
 	if checksumErr != nil || !hasChecksums || len(checksums) == 0 {
-		return nil, fmt.Errorf(i18n.T4For(l,
+		return nil, wrapNetworkError(fmt.Errorf(i18n.T4For(l,
 			"安全校验失败: 无法从 GitHub 官方 HTTPS 源获取版本 %s 的 checksums.txt (%v)，已中止未校验更新",
 			"安全驗證失敗: 無法從 GitHub 官方 HTTPS 來源取得版本 %s 的 checksums.txt (%v)，已中止未驗證更新",
 			"security verification failed: unable to fetch official checksums.txt for %s (%v); unverified update aborted",
 			"セキュリティ検証に失敗: GitHub 公式 HTTPS から %s の checksums.txt を取得できませんでした (%v)。更新を中止しました",
-		), tag, checksumErr)
+		), tag, checksumErr))
 	}
 
 	tmpDir, err := os.MkdirTemp("", "mgy-update-*")
@@ -886,12 +1082,12 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		}
 	}
 
-	return nil, fmt.Errorf(i18n.T4For(l,
+	return nil, wrapNetworkError(fmt.Errorf(i18n.T4For(l,
 		"所有下载源均失败 (%v)\n请检查网络连接或手动前往下载: %s/%s/releases/tag/%s",
 		"所有下載來源均失敗 (%v)\n請檢查網路連線或手動前往下載: %s/%s/releases/tag/%s",
 		"all download sources failed (%v)\nCheck network connectivity or download manually: %s/%s/releases/tag/%s",
 		"すべてのダウンロード元が失敗しました (%v)\nネットワークを確認するか手動でダウンロードしてください: %s/%s/releases/tag/%s",
-	), lastErr, o.GitHubBaseURL, o.Repo, tag)
+	), lastErr, o.GitHubBaseURL, o.Repo, tag))
 }
 
 func assetOrSourceFirst(lang, sourceDesc, item string) string {
