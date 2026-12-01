@@ -171,10 +171,157 @@ function initApp() {
       openNewSheet();
     });
   }
-  document.getElementById("btn-settings")?.addEventListener("click", () => {
-    window.MgyDiscoveryTips?.dismiss?.();
-    openSettingsSheet();
-  });
+  // Lightweight in-memory Web diagnostic ring buffer + long-press Settings one-tap field log copy
+  if (!window.MgyDiagLogs) {
+    const MAX_WEB_DIAG_LOGS = 150;
+    const webLogRing = [];
+    const sanitizeDiag = (raw) => String(raw || "")
+      .replace(/\b(?:agy|multigravity):\/\/pair\?[^\s"']+/gi, "<redacted-pair-uri>")
+      .replace(/(authorization\s*[:=]\s*bearer\s+|bearer\s+)([A-Za-z0-9._\-+/=]{8,})/gi, "$1<redacted>")
+      .replace(/([?&](?:token|code|pk|secret|key|auth|csrf)=)([^&\s"']+)/gi, "$1<redacted>")
+      .replace(/(\b(?:token|access_token|refresh_token|auth_token|admin_token|csrf_token|csrf|pair_code|pairing_code|secret|password|passwd|api_key|apikey|device_key|private_key|x-auth-token|x-admin-token|x-codeium-csrf-token|pk)\s*[:=]\s*"?)([^\s"&,;'\]]+)/gi, "$1<redacted>");
+    const pushWebLog = (level, tag, msg) => {
+      const d = new Date();
+      const ts = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}.${String(d.getMilliseconds()).padStart(3, "0")}`;
+      const line = `${ts} [${level}][${tag}] ${sanitizeDiag(msg).replace(/\s+/g, " ").slice(0, 400)}`;
+      if (webLogRing.length >= MAX_WEB_DIAG_LOGS) webLogRing.shift();
+      webLogRing.push(line);
+    };
+    window.addEventListener("error", (ev) => {
+      pushWebLog("ERROR", "WindowError", `${ev.message || "error"} @ ${ev.filename || ""}:${ev.lineno || 0}`);
+    });
+    window.addEventListener("unhandledrejection", (ev) => {
+      const reason = ev.reason?.stack || ev.reason?.message || String(ev.reason || "rejection");
+      pushWebLog("ERROR", "UnhandledRejection", reason);
+    });
+    const origConsoleError = console.error;
+    console.error = function (...args) {
+      try {
+        pushWebLog("ERROR", "Console", args.map((a) => (a instanceof Error ? (a.stack || a.message) : (typeof a === "object" ? JSON.stringify(a) : String(a)))).join(" "));
+      } catch (_) {}
+      return origConsoleError.apply(this, args);
+    };
+    pushWebLog("INFO", "Lifecycle", `web init ua=${navigator.userAgent}`);
+    window.MgyDiagLogs = {
+      record: pushWebLog,
+      recent: (n = 100) => webLogRing.slice(-n),
+      async copyFieldLogs() {
+        const tr = (s) => (typeof t === "function" ? t(s) : s);
+        let gwData = null;
+        let gwErr = "";
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 3000);
+          const resp = await fetch("/gateway/diagnostics/logs?lines=120", { cache: "no-store", signal: ctrl.signal });
+          clearTimeout(timer);
+          if (resp.ok) {
+            gwData = await resp.json();
+          } else {
+            gwErr = resp.status === 404 ? "HTTP 404 (upgrade mgy gateway)" : `HTTP ${resp.status}`;
+          }
+        } catch (err) {
+          gwErr = err?.message || String(err || "unreachable");
+        }
+        const clientLines = webLogRing.slice(-100);
+        const out = [
+          "=== Multigravity Field Diagnostic Logs ===",
+          `Time: ${new Date().toISOString()}`,
+          `Platform: Web (${navigator.platform || "unknown"})`,
+          `UserAgent: ${navigator.userAgent}`,
+          `URL: ${location.origin}${location.pathname}`,
+          gwData
+            ? `Gateway: v${gwData.gateway_version || "?"} (${gwData.os || "?"}/${gwData.arch || "?"}) | uptime=${gwData.uptime_sec || 0}s | upstream=${gwData.upstream_connected ? "connected" : "disconnected"}${gwData.upstream_reason ? ` (${gwData.upstream_reason})` : ""}`
+            : `Gateway: unavailable (${gwErr || "unknown"})`,
+          "",
+          `[Client Recent Logs (${clientLines.length})]`,
+          ...(clientLines.length ? clientLines : ["(empty)"]),
+          "",
+          `[Gateway Recent Logs (${gwData?.lines?.length || 0}/${gwData?.total_buffered || 0})]`,
+          ...(gwData ? (gwData.lines?.length ? gwData.lines : ["(empty)"]) : [`(unavailable: ${gwErr || "unreachable"})`])
+        ].join("\n");
+
+        let copied = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(out);
+            copied = true;
+          }
+        } catch (_) {}
+        if (!copied) {
+          try {
+            const ta = document.createElement("textarea");
+            ta.value = out;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            copied = document.execCommand("copy");
+            document.body.removeChild(ta);
+          } catch (_) {}
+        }
+        if (copied) {
+          const msg = gwData?.lines?.length ? tr("已复制现场日志（含网关日志）") : tr("已复制现场日志");
+          if (typeof showToast === "function") showToast(msg, 2200);
+        } else if (typeof showToast === "function") {
+          showToast(tr("复制现场日志失败"), 2200);
+        }
+      }
+    };
+  }
+
+  const settingsBtnEl = document.getElementById("btn-settings");
+  if (settingsBtnEl) {
+    let settingsLpTimer = null;
+    let settingsLpFired = false;
+    let settingsStartX = 0;
+    let settingsStartY = 0;
+    const clearSettingsLp = () => {
+      if (settingsLpTimer) {
+        clearTimeout(settingsLpTimer);
+        settingsLpTimer = null;
+      }
+    };
+    const triggerCopyLogs = () => {
+      window.MgyDiscoveryTips?.dismiss?.();
+      triggerHaptic("medium");
+      window.MgyDiagLogs?.copyFieldLogs?.();
+    };
+    settingsBtnEl.addEventListener("pointerdown", (e) => {
+      if (e.button === 2) return;
+      settingsLpFired = false;
+      settingsStartX = e.clientX;
+      settingsStartY = e.clientY;
+      clearSettingsLp();
+      settingsLpTimer = setTimeout(() => {
+        settingsLpFired = true;
+        triggerCopyLogs();
+      }, 350);
+    });
+    settingsBtnEl.addEventListener("pointermove", (e) => {
+      if (!settingsLpTimer) return;
+      if (Math.hypot(e.clientX - settingsStartX, e.clientY - settingsStartY) > 10) {
+        clearSettingsLp();
+      }
+    });
+    settingsBtnEl.addEventListener("pointerup", clearSettingsLp);
+    settingsBtnEl.addEventListener("pointercancel", clearSettingsLp);
+    settingsBtnEl.addEventListener("pointerleave", clearSettingsLp);
+    settingsBtnEl.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      clearSettingsLp();
+      triggerCopyLogs();
+    });
+    settingsBtnEl.addEventListener("click", (e) => {
+      if (settingsLpFired) {
+        settingsLpFired = false;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      window.MgyDiscoveryTips?.dismiss?.();
+      openSettingsSheet();
+    });
+  }
 
   // New Conversation Sheet
   document.getElementById("btn-sheet-new-close")?.addEventListener("click", () => {

@@ -929,4 +929,27 @@ public enum LinkDiagnosticRunner {
         }
         return lines.joined(separator: "\n")
     }
+
+    public static func formatProbeReport(routeSummary: String, hops: [DiagnosticHopResult]) -> String {
+        var lines: [String] = []
+        lines.append("[Multigravity Network Diagnostic]")
+        if !routeSummary.isEmpty {
+            lines.append("Route: \(routeSummary)")
+        }
+        if !hops.isEmpty {
+            lines.append("Link Probe:")
+            for hop in hops {
+                let mark: String
+                switch hop.status {
+                case .ok: mark = "OK"
+                case .warning: mark = "WARN"
+                case .failed: mark = "FAIL"
+                case .running, .pending: mark = "SKIP"
+                }
+                let lat = hop.latencyMs.map { " (\($0)ms)" } ?? ""
+                lines.append("- [\(mark)] \(hop.title)\(lat): \(hop.detail)")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
 }

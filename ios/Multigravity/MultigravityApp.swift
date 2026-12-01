@@ -7,6 +7,7 @@ struct MultigravityApp: App {
     @State private var settings: AppSettings
 
     init() {
+        DiagnosticLogStore.shared.installCrashHandler()
         // Bootstrap multi-gateway profile store FIRST so KeychainHelper.activeProfileId and
         // isolated cache namespaces are aligned BEFORE AppSettings.shared initializes.
         let store = GatewayProfileStore.shared

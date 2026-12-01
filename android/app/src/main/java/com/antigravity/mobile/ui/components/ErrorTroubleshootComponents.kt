@@ -754,7 +754,7 @@ private fun TroubleshootingChecklistCard(checks: List<String>) {
 }
 
 @Composable
-private fun DiagnosticProbeCard(
+internal fun DiagnosticProbeCard(
     hops: List<DiagnosticHopResult>,
     isProbing: Boolean
 ) {

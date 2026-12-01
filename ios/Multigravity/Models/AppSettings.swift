@@ -3,6 +3,61 @@ import Observation
 import SwiftUI
 import UIKit
 
+public enum GatewayRouteKind: Equatable, Sendable {
+    case lan
+    case tailscale
+    case custom
+    case e2eeRelay
+    case cloudflareTunnel
+    case publicDirect
+}
+
+public struct GatewayRouteDescriptor: Equatable, Sendable {
+    public let kind: GatewayRouteKind
+    public let relayNodeId: String?
+    public let hostDisplay: String
+    public let isHTTPS: Bool
+    public let isE2EEActive: Bool
+
+    public var shortLabel: String {
+        switch kind {
+        case .lan:
+            return String(localized: "局域网直连")
+        case .tailscale:
+            return String(localized: "Tailscale 专网")
+        case .custom:
+            return String(localized: "自定义节点")
+        case .e2eeRelay:
+            if let node = relayNodeId {
+                return isE2EEActive
+                    ? String(localized: "E2EE 中继 (\(node))")
+                    : String(localized: "云中继 (\(node))")
+            }
+            return isE2EEActive
+                ? String(localized: "E2EE 中继")
+                : String(localized: "云中继")
+        case .cloudflareTunnel:
+            return String(localized: "Cloudflare 隧道")
+        case .publicDirect:
+            return isHTTPS ? String(localized: "公网 HTTPS") : String(localized: "公网直连")
+        }
+    }
+
+    public var securityLabel: String {
+        if isE2EEActive {
+            return String(localized: "E2EE 端到端加密")
+        }
+        switch kind {
+        case .lan:
+            return isHTTPS ? String(localized: "局域网 TLS") : String(localized: "局域网直连")
+        case .tailscale:
+            return String(localized: "WireGuard 专网加密")
+        case .custom, .e2eeRelay, .cloudflareTunnel, .publicDirect:
+            return isHTTPS ? String(localized: "TLS 传输加密") : String(localized: "明文直连")
+        }
+    }
+}
+
 public struct ServerEndpointItem: Identifiable, Equatable, Sendable {
     public let id: String
     public let type: String // "lan", "ddns", "primary", "custom"
@@ -653,27 +708,107 @@ public final class AppSettings {
         return items
     }
     
+    /// Extracts the VPS relay node ID (e.g. `tw2`, `hk1`, `jp1`, `la2`) from `r-<sid>.<node>.<domain>`.
+    public static func extractRelayNodeId(from host: String) -> String? {
+        let clean = NetworkTransport.extractHost(from: host)
+        guard !clean.isEmpty else { return nil }
+        let parts = clean.split(separator: ".").map(String.init)
+        guard parts.count >= 4, parts[0].hasPrefix("r-") else { return nil }
+        let candidate = parts[1].lowercased()
+        let reserved: Set<String> = ["mgy", "relay", "ctl", "dispatcher", "www", "api"]
+        guard !reserved.contains(candidate),
+              candidate.count >= 2, candidate.count <= 8,
+              candidate.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else {
+            return nil
+        }
+        return candidate
+    }
+
+    private static func normalizedEndpointComparisonKey(_ raw: String?) -> String? {
+        guard let trimmed = raw?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            .lowercased(),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
+    /// Unified classifier for active and candidate gateway routes across settings, diagnostics, and status UI.
+    public static func classifyRoute(
+        url: URL,
+        lanURL: String? = nil,
+        customURL: String? = nil,
+        isE2EEReady: Bool = E2EECrypto.shared.isReady
+    ) -> GatewayRouteDescriptor {
+        let rawHost = url.host ?? ""
+        let cleanHost = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        let hostDisplay: String = {
+            if let port = url.port {
+                return cleanHost.contains(":") ? "[\(cleanHost)]:\(port)" : "\(cleanHost):\(port)"
+            }
+            return cleanHost.isEmpty ? url.absoluteString : cleanHost
+        }()
+        let isHTTPS = (url.scheme?.lowercased() == "https" || url.scheme?.lowercased() == "wss")
+        let targetKey = normalizedEndpointComparisonKey(url.absoluteString)
+        let matchesLan = targetKey != nil && targetKey == normalizedEndpointComparisonKey(lanURL)
+        let matchesCustom = targetKey != nil && targetKey == normalizedEndpointComparisonKey(customURL)
+        let isRelay = E2EECrypto.shared.isRelayHost(cleanHost)
+        let isE2EEActive = isHTTPS && isE2EEReady && isRelay
+
+        let kind: GatewayRouteKind
+        let relayNodeId: String?
+        if matchesLan || NetworkTransport.isLanOnlyHost(cleanHost) {
+            kind = .lan
+            relayNodeId = nil
+        } else if NetworkTransport.isTailscaleHost(cleanHost) {
+            kind = .tailscale
+            relayNodeId = nil
+        } else if matchesCustom {
+            kind = .custom
+            relayNodeId = nil
+        } else if isRelay {
+            kind = .e2eeRelay
+            relayNodeId = extractRelayNodeId(from: cleanHost)
+        } else if CloudflareAnycastAccelerator.isCloudflareTunnelHost(cleanHost)
+                    || cleanHost.hasSuffix(".trycloudflare.com")
+                    || cleanHost.hasSuffix(".multigravity.app")
+                    || cleanHost.hasSuffix(".jiuge.space") {
+            kind = .cloudflareTunnel
+            relayNodeId = nil
+        } else {
+            kind = .publicDirect
+            relayNodeId = nil
+        }
+
+        return GatewayRouteDescriptor(
+            kind: kind,
+            relayNodeId: relayNodeId,
+            hostDisplay: hostDisplay,
+            isHTTPS: isHTTPS,
+            isE2EEActive: isE2EEActive
+        )
+    }
+
     /// Accurately describes the connection channel based on target endpoint and active interface
     public static func describeEndpoint(url: URL, isCellular: Bool) -> String {
-        guard let host = url.host else {
+        guard let host = url.host, !host.isEmpty else {
             return isCellular ? String(localized: "蜂窝网络") : String(localized: "Wi-Fi")
         }
-        let clean = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
-        
-        let isLAN = NetworkTransport.isLanOnlyHost(clean)
-        let isTailscale = NetworkTransport.isTailscaleHost(clean)
-        
-        if isLAN {
+        let route = classifyRoute(
+            url: url,
+            lanURL: AppSettings.shared.lanServerURL,
+            customURL: AppSettings.shared.customServerURL
+        )
+        if route.kind == .lan {
             return isCellular
                 ? String(localized: "蜂窝网络 (VPN 局域网)")
                 : String(localized: "Wi-Fi 局域网直连")
-        } else if isTailscale {
-            return isCellular ? String(localized: "蜂窝网络 (Tailscale)") : String(localized: "Wi-Fi (Tailscale)")
-        } else if url.scheme == "https" {
-            return isCellular ? String(localized: "蜂窝网络 (专属公网 HTTPS)") : String(localized: "Wi-Fi (专属公网 HTTPS)")
-        } else {
-            return isCellular ? String(localized: "蜂窝网络 (公网直连)") : String(localized: "Wi-Fi (公网直连)")
         }
+        return isCellular
+            ? String(localized: "蜂窝网络 (\(route.shortLabel))")
+            : String(localized: "Wi-Fi (\(route.shortLabel))")
     }
     
     /// HTTP is allowed only for loopback, RFC1918, Tailscale CGNAT (100.x), and .local.

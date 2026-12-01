@@ -1,0 +1,162 @@
+package logx
+
+import (
+	"regexp"
+	"strings"
+	"sync"
+)
+
+const (
+	// DefaultRingCapacity is the default number of recent log lines retained in memory.
+	DefaultRingCapacity = 600
+	// MaxRingLineBytes caps individual stored lines to keep memory bounded (~512 KiB worst case).
+	MaxRingLineBytes = 1024
+)
+
+// RingBuffer is a thread-safe in-memory circular line buffer implementing io.Writer.
+// It captures recent gateway log lines even when running in foreground mode without -log-file.
+type RingBuffer struct {
+	mu      sync.Mutex
+	lines   []string
+	cap     int
+	next    int
+	count   int
+	partial strings.Builder
+}
+
+// NewRingBuffer creates an in-memory log ring buffer holding up to capacity lines.
+func NewRingBuffer(capacity int) *RingBuffer {
+	if capacity <= 0 {
+		capacity = DefaultRingCapacity
+	}
+	return &RingBuffer{
+		lines: make([]string, capacity),
+		cap:   capacity,
+	}
+}
+
+var defaultRing = NewRingBuffer(DefaultRingCapacity)
+
+// DefaultRingBuffer returns the process-wide in-memory log buffer automatically fed by Init.
+func DefaultRingBuffer() *RingBuffer {
+	return defaultRing
+}
+
+// Write implements io.Writer, splitting incoming bytes into newline-delimited entries.
+func (rb *RingBuffer) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	rb.mu.Lock()
+	defer rb.mu.Unlock()
+
+	s := string(p)
+	for len(s) > 0 {
+		idx := strings.IndexByte(s, '\n')
+		if idx < 0 {
+			if rb.partial.Len() < MaxRingLineBytes {
+				rem := MaxRingLineBytes - rb.partial.Len()
+				if len(s) > rem {
+					rb.partial.WriteString(s[:rem])
+				} else {
+					rb.partial.WriteString(s)
+				}
+			}
+			break
+		}
+		chunk := s[:idx]
+		s = s[idx+1:]
+		if rb.partial.Len() > 0 {
+			rem := MaxRingLineBytes - rb.partial.Len()
+			if rem > 0 {
+				if len(chunk) > rem {
+					rb.partial.WriteString(chunk[:rem])
+				} else {
+					rb.partial.WriteString(chunk)
+				}
+			}
+			rb.appendLocked(rb.partial.String())
+			rb.partial.Reset()
+		} else {
+			rb.appendLocked(chunk)
+		}
+	}
+	return len(p), nil
+}
+
+func (rb *RingBuffer) appendLocked(raw string) {
+	line := strings.TrimRight(raw, "\r")
+	if strings.TrimSpace(line) == "" {
+		return
+	}
+	if len(line) > MaxRingLineBytes {
+		line = line[:MaxRingLineBytes] + "…"
+	}
+	rb.lines[rb.next] = line
+	rb.next = (rb.next + 1) % rb.cap
+	if rb.count < rb.cap {
+		rb.count++
+	}
+}
+
+// Reset clears all buffered entries (primarily for tests).
+func (rb *RingBuffer) Reset() {
+	rb.mu.Lock()
+	defer rb.mu.Unlock()
+	for i := range rb.lines {
+		rb.lines[i] = ""
+	}
+	rb.next = 0
+	rb.count = 0
+	rb.partial.Reset()
+}
+
+// RecentLines returns up to limit most recent raw lines in chronological order,
+// along with the total number of lines currently buffered.
+func (rb *RingBuffer) RecentLines(limit int) ([]string, int) {
+	rb.mu.Lock()
+	defer rb.mu.Unlock()
+
+	total := rb.count
+	if total == 0 {
+		return []string{}, 0
+	}
+	if limit <= 0 || limit > total {
+		limit = total
+	}
+	out := make([]string, limit)
+	start := (rb.next - limit + rb.cap) % rb.cap
+	for i := 0; i < limit; i++ {
+		out[i] = rb.lines[(start+i)%rb.cap]
+	}
+	return out, total
+}
+
+// RecentSanitizedLines returns up to limit most recent log lines redacted for safe sharing.
+func (rb *RingBuffer) RecentSanitizedLines(limit int) ([]string, int) {
+	raw, total := rb.RecentLines(limit)
+	if len(raw) == 0 {
+		return raw, total
+	}
+	sanitized := make([]string, len(raw))
+	for i, line := range raw {
+		sanitized[i] = SanitizeDiagnosticLine(line)
+	}
+	return sanitized, total
+}
+
+var (
+	reBearerToken = regexp.MustCompile(`(?i)(authorization\s*[:=]\s*bearer\s+|bearer\s+)([A-Za-z0-9._\-+/=]{8,})`)
+	reSensitiveKV = regexp.MustCompile(`(?i)(\b(?:token|access_token|refresh_token|auth_token|admin_token|csrf_token|csrf|pair_code|pairing_code|secret|password|passwd|api_key|apikey|device_key|private_key|x-auth-token|x-admin-token|x-codeium-csrf-token|pk)\s*[:=]\s*"?)([^\s"&,;'\]]+)`)
+	rePairURI     = regexp.MustCompile(`(?i)\b(?:agy|multigravity)://pair\?[^\s"']+`)
+	reQuerySecret = regexp.MustCompile(`(?i)([?&](?:token|code|pk|secret|key|auth|csrf)=)([^&\s"']+)`)
+)
+
+// SanitizeDiagnosticLine redacts tokens, pairing links, keys, and credentials from a log line.
+func SanitizeDiagnosticLine(line string) string {
+	s := rePairURI.ReplaceAllString(line, "<redacted-pair-uri>")
+	s = reBearerToken.ReplaceAllString(s, "${1}<redacted>")
+	s = reQuerySecret.ReplaceAllString(s, "${1}<redacted>")
+	s = reSensitiveKV.ReplaceAllString(s, "${1}<redacted>")
+	return s
+}

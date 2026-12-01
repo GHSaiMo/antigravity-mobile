@@ -26,8 +26,11 @@ public struct SettingsSheet: View {
     @State private var showAutoPermissionConfirm: Bool = false
     @State private var permissionErrorMessage: String? = nil
     @State private var probeTask: Task<Void, Never>? = nil
+    public let linkMonitor: ConversationEventsClient?
     
-    public init() {}
+    public init(linkMonitor: ConversationEventsClient? = nil) {
+        self.linkMonitor = linkMonitor
+    }
     
     public var body: some View {
         NavigationStack {
@@ -86,11 +89,21 @@ public struct SettingsSheet: View {
                     }
                 }
                 
-                // MARK: - 2. 网络 (局域网与自定义平铺，主域名后台智能路由)
+                // MARK: - 2. 网络 (实时连接状态 + 局域网与自定义平铺，主域名后台智能路由)
                 Section(
                     header: Text("网络"),
                     footer: Text("配置局域网或自定义节点直连地址（如 Tailscale/VPN/DDNS）。点击「保存」即可保存并立即测速探活。")
                 ) {
+                    NavigationLink {
+                        NetworkDiagnosticsSettingsView(linkMonitor: linkMonitor)
+                    } label: {
+                        NetworkStatusEntryRow(
+                            settings: settings,
+                            connectionManager: connectionManager,
+                            linkMonitor: linkMonitor
+                        )
+                    }
+
                     // 局域网 (扫码配对默认填写)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
@@ -853,6 +866,555 @@ public struct SettingsSheet: View {
 
     private var appShareMessage: String {
         String(localized: "推荐 Multigravity —— Google Antigravity 原生移动客户端，支持实时审批、任务进度与额度监控")
+    }
+}
+
+// MARK: - 网络连接与诊断二级页
+
+private struct NetworkStatusEntryRow: View {
+    let settings: AppSettings
+    let connectionManager: ConnectionManager
+    let linkMonitor: ConversationEventsClient?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let summary = resolvedSummary(at: context.date)
+            HStack(spacing: 8) {
+                Text("连接状态")
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(summary.dotColor)
+                        .frame(width: 8, height: 8)
+                    Text(summary.text)
+                        .font(.subheadline)
+                        .foregroundColor(summary.textColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+            }
+        }
+    }
+
+    private func resolvedSummary(at now: Date) -> (dotColor: Color, text: String, textColor: Color) {
+        if settings.isDemoMode {
+            return (.green, String(localized: "演示模式"), .secondary)
+        }
+        guard settings.isPaired else {
+            return (.gray, String(localized: "未配对"), .secondary)
+        }
+
+        let activeURL = settings.serverURL
+        let route = activeURL.map {
+            AppSettings.classifyRoute(
+                url: $0,
+                lanURL: settings.lanServerURL,
+                customURL: settings.customServerURL
+            )
+        }
+        let activeStatus = connectionManager.endpointStatus(for: activeURL?.absoluteString)
+        let latencySuffix: String = {
+            guard let st = activeStatus, st.isReachable, st.latencyMs > 0 else { return "" }
+            return " · \(max(1, Int(st.latencyMs.rounded())))ms"
+        }()
+
+        if let monitor = linkMonitor {
+            let state = monitor.linkState(at: now)
+            switch state {
+            case .connected:
+                let base = route?.shortLabel ?? String(localized: "已连接电脑")
+                return (.green, "\(base)\(latencySuffix)", .secondary)
+            case .attention:
+                if monitor.desktopState == "down" {
+                    return (.orange, String(localized: "电脑端未就绪"), .orange)
+                }
+                if !monitor.isConnected {
+                    return (.orange, String(localized: "重连中"), .orange)
+                }
+                return (.orange, String(localized: "连接不稳"), .orange)
+            case .disconnected:
+                return (.red, String(localized: "未连接"), .red)
+            case .unknown:
+                if connectionManager.isProbing {
+                    return (.gray, String(localized: "测速中..."), .secondary)
+                }
+                if let st = activeStatus, st.isReachable, let route {
+                    return (.green, "\(route.shortLabel)\(latencySuffix)", .secondary)
+                }
+                return (.gray, String(localized: "连接中"), .secondary)
+            }
+        }
+
+        if connectionManager.isProbing {
+            return (.gray, String(localized: "测速中..."), .secondary)
+        }
+        if let st = activeStatus {
+            if st.isReachable {
+                let base = route?.shortLabel ?? String(localized: "已连接电脑")
+                return (.green, "\(base)\(latencySuffix)", .secondary)
+            }
+            return (.red, String(localized: "未连接"), .red)
+        }
+        return (.gray, route?.shortLabel ?? String(localized: "连接中"), .secondary)
+    }
+}
+
+private struct NetworkCandidateRowModel: Identifiable {
+    let id: String
+    let title: String
+    let urlString: String
+    let hostDisplay: String
+    let isActive: Bool
+    let isLanOnly: Bool
+}
+
+private struct NetworkDiagnosticsSettingsView: View {
+    @State private var settings = AppSettings.shared
+    @State private var connectionManager = ConnectionManager.shared
+    let linkMonitor: ConversationEventsClient?
+
+    @State private var isReconnecting = false
+    @State private var isRunningDiagnostic = false
+    @State private var diagnosticHops: [DiagnosticHopResult] = []
+    @State private var copiedDiagnostic = false
+    @State private var nowDate = Date()
+
+    private static func normalizedKey(_ raw: String?) -> String? {
+        guard let trimmed = raw?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            .lowercased(),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
+    private func beatAgeText(_ date: Date?, now: Date) -> String {
+        guard let date else { return "—" }
+        let seconds = max(0, Int(now.timeIntervalSince(date)))
+        return seconds < 2 ? String(localized: "刚刚") : String(localized: "\(seconds) 秒前")
+    }
+
+    private var deviceNetworkText: String {
+        if !connectionManager.isConnectedToNetwork {
+            return String(localized: "无网络连接")
+        }
+        if connectionManager.isWifi {
+            return connectionManager.isVpnActive ? "Wi-Fi (VPN)" : "Wi-Fi"
+        }
+        if connectionManager.isCellular {
+            return connectionManager.isVpnActive
+                ? String(localized: "蜂窝网络 (VPN)")
+                : String(localized: "蜂窝网络")
+        }
+        if connectionManager.isVpnActive {
+            return "VPN"
+        }
+        return String(localized: "已联网")
+    }
+
+    private func desktopStatusPresentation(desktopState: String?) -> (text: String, color: Color) {
+        switch desktopState {
+        case "ok":
+            return (String(localized: "已就绪"), .green)
+        case "down":
+            return (String(localized: "未就绪（请确认桌面端已打开）"), .orange)
+        default:
+            return (String(localized: "未知"), .secondary)
+        }
+    }
+
+    private func candidateRoutes(activeURL: URL?) -> [NetworkCandidateRowModel] {
+        let activeKey = Self.normalizedKey(activeURL?.absoluteString)
+        var seen = Set<String>()
+        var items: [NetworkCandidateRowModel] = []
+
+        func appendCandidate(idPrefix: String, title: String, raw: String?) {
+            guard let rawTrimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !rawTrimmed.isEmpty,
+                  let normalizedURL = AppSettings.normalize(raw: rawTrimmed) else {
+                return
+            }
+            let normalizedStr = normalizedURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard let key = Self.normalizedKey(normalizedStr), seen.insert(key).inserted else {
+                return
+            }
+            let desc = AppSettings.classifyRoute(
+                url: normalizedURL,
+                lanURL: settings.lanServerURL,
+                customURL: settings.customServerURL
+            )
+            items.append(
+                NetworkCandidateRowModel(
+                    id: "\(idPrefix):\(key)",
+                    title: title,
+                    urlString: normalizedStr,
+                    hostDisplay: desc.hostDisplay,
+                    isActive: activeKey != nil && activeKey == key,
+                    isLanOnly: NetworkTransport.isLanOnlyHost(normalizedStr)
+                )
+            )
+        }
+
+        appendCandidate(idPrefix: "lan", title: String(localized: "局域网"), raw: settings.lanServerURL)
+        appendCandidate(idPrefix: "custom", title: String(localized: "自定义"), raw: settings.customServerURL)
+        let cloudRaw = settings.primaryCloudURL ?? settings.relayServerURL
+        appendCandidate(idPrefix: "cloud", title: String(localized: "云端中继"), raw: cloudRaw)
+        if let activeURL {
+            appendCandidate(idPrefix: "active", title: String(localized: "当前网关"), raw: activeURL.absoluteString)
+        } else if items.isEmpty {
+            appendCandidate(idPrefix: "raw", title: String(localized: "默认网关"), raw: settings.rawServerURL)
+        }
+        return items
+    }
+
+    private func candidateStatusBadge(
+        for item: NetworkCandidateRowModel,
+        strictlyAvoidLan: Bool,
+        activeIsReachableLan: Bool
+    ) -> (text: String, color: Color) {
+        if strictlyAvoidLan && item.isLanOnly {
+            return (String(localized: "蜂窝已跳过"), .secondary)
+        }
+        if let status = connectionManager.endpointStatus(for: item.urlString) {
+            if status.isReachable {
+                let ms = max(1, Int(status.latencyMs.rounded()))
+                if item.isActive {
+                    return ("\(ms) ms", .green)
+                }
+                return (String(localized: "备用 · \(ms) ms"), .secondary)
+            }
+            let detail: String
+            if let err = status.errorMessage, err.hasPrefix("HTTP ") {
+                detail = err
+            } else {
+                detail = String(localized: "不可达")
+            }
+            return (detail, item.isActive ? .red : .orange)
+        }
+        if connectionManager.isProbing {
+            return (String(localized: "测速中..."), .secondary)
+        }
+        if !item.isActive && activeIsReachableLan {
+            return (String(localized: "待命"), .secondary)
+        }
+        return (item.isActive ? String(localized: "待测速") : String(localized: "备用"), .secondary)
+    }
+
+    var body: some View {
+        Form {
+            if settings.isDemoMode {
+                Section(
+                    header: Text("当前连接"),
+                    footer: Text("当前为演示模式，所有会话与心跳状态均为本地模拟，未连接真实电脑网关。")
+                ) {
+                    HStack(spacing: 8) {
+                        Circle().fill(Color.green).frame(width: 9, height: 9)
+                        Text("演示模式")
+                            .font(.system(size: 15, weight: .semibold))
+                        Spacer()
+                        Text("本地模拟")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            } else if !settings.isPaired {
+                Section(
+                    header: Text("当前连接"),
+                    footer: Text("请先完成与电脑端网关的扫码或手动配对。")
+                ) {
+                    HStack(spacing: 8) {
+                        Circle().fill(Color.gray).frame(width: 9, height: 9)
+                        Text("未配对")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                }
+            } else {
+                let activeURL = settings.serverURL
+                let route = activeURL.map {
+                    AppSettings.classifyRoute(
+                        url: $0,
+                        lanURL: settings.lanServerURL,
+                        customURL: settings.customServerURL
+                    )
+                }
+                let activeStatus = connectionManager.endpointStatus(for: activeURL?.absoluteString)
+                let strictlyAvoidLanNow = connectionManager.strictlyAvoidLan
+                let activeIsReachableLan = (route?.kind == .lan) && (activeStatus?.isReachable == true)
+                let linkState: LinkHealthState = {
+                    if let monitor = linkMonitor {
+                        return monitor.linkState(at: nowDate)
+                    }
+                    if let st = activeStatus {
+                        return st.isReachable ? .connected : .disconnected
+                    }
+                    return .unknown
+                }()
+                let desktop = desktopStatusPresentation(desktopState: linkMonitor?.desktopState)
+
+                Section(
+                    header: Text("当前连接"),
+                    footer: Text("每 5 秒同步一次网关心跳；切换 Wi-Fi 与蜂窝网络时会自动重新选举最优链路。")
+                ) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(linkState.dotColor)
+                            .frame(width: 9, height: 9)
+                        Text(linkState.title)
+                            .font(.system(size: 15, weight: .semibold))
+                        Spacer()
+                        if isReconnecting || connectionManager.isProbing {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+
+                    if let route {
+                        HStack(spacing: 8) {
+                            Text("当前链路")
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Text(route.shortLabel)
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+
+                        HStack(spacing: 8) {
+                            Text("目标地址")
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Text(route.hostDisplay)
+                                .font(.system(size: 13, design: .monospaced))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+
+                        HStack(spacing: 8) {
+                            Text("传输安全")
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Text(route.securityLabel)
+                                .font(.subheadline)
+                                .foregroundColor(route.isE2EEActive ? .green : .secondary)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        Text("本机网络")
+                            .layoutPriority(1)
+                        Spacer(minLength: 8)
+                        Text(deviceNetworkText)
+                            .font(.subheadline)
+                            .foregroundColor(connectionManager.isConnectedToNetwork ? .secondary : .red)
+                    }
+
+                    if let monitor = linkMonitor {
+                        HStack(spacing: 8) {
+                            Text("最近心跳")
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Text(beatAgeText(monitor.lastBeatAt, now: nowDate))
+                                .font(.subheadline)
+                                .monospacedDigit()
+                                .foregroundColor(.secondary)
+                        }
+
+                        HStack(spacing: 8) {
+                            Text("电脑端状态")
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Text(desktop.text)
+                                .font(.subheadline)
+                                .foregroundColor(desktop.color)
+                                .multilineTextAlignment(.trailing)
+                        }
+                    }
+
+                    if let st = activeStatus, st.isReachable, st.latencyMs > 0 {
+                        HStack(spacing: 8) {
+                            Text("探活延迟")
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Text("\(max(1, Int(st.latencyMs.rounded()))) ms")
+                                .font(.system(size: 13, design: .monospaced))
+                                .monospacedDigit()
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
+                    Button {
+                        triggerReconnectAndProbe()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Spacer()
+                            if isReconnecting {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("测速重连中...")
+                                    .foregroundColor(.secondary)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                Text("重新测速并重连")
+                                    .fontWeight(.medium)
+                            }
+                            Spacer()
+                        }
+                        .foregroundColor(.indigo)
+                    }
+                    .disabled(isReconnecting)
+                }
+
+                let candidates = candidateRoutes(activeURL: activeURL)
+                if !candidates.isEmpty {
+                    Section(
+                        header: Text("候选路由"),
+                        footer: Text("优先级顺序：局域网（Wi-Fi / VPN）→ 自定义 → 云端中继。命中局域网时会跳过公网测速以节省耗时。")
+                    ) {
+                        ForEach(candidates) { item in
+                            let badge = candidateStatusBadge(
+                                for: item,
+                                strictlyAvoidLan: strictlyAvoidLanNow,
+                                activeIsReachableLan: activeIsReachableLan
+                            )
+                            HStack(alignment: .center, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text(item.title)
+                                            .font(.system(size: 15))
+                                        if item.isActive {
+                                            Text("当前生效")
+                                                .font(.system(size: 10.5, weight: .semibold))
+                                                .foregroundColor(.indigo)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(Color.indigo.opacity(0.12))
+                                                .clipShape(Capsule())
+                                        }
+                                    }
+                                    Text(item.hostDisplay)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                Spacer(minLength: 8)
+                                Text(badge.text)
+                                    .font(.system(size: 12.5, weight: item.isActive ? .semibold : .regular, design: .monospaced))
+                                    .foregroundColor(badge.color)
+                                    .lineLimit(1)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                }
+
+                Section(
+                    header: Text("四步链路自检"),
+                    footer: Text("依次检测本机网络、网关连通性、加密凭证与电脑端 Antigravity 上游服务状态。")
+                ) {
+                    Button {
+                        runFullDiagnostic()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "stethoscope")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text(
+                                isRunningDiagnostic
+                                    ? String(localized: "检测中...")
+                                    : (diagnosticHops.isEmpty
+                                       ? String(localized: "开始链路自检")
+                                       : String(localized: "重新自检"))
+                            )
+                            .fontWeight(.medium)
+                            Spacer()
+                            if isRunningDiagnostic {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                        }
+                        .foregroundColor(.indigo)
+                    }
+                    .disabled(isRunningDiagnostic)
+
+                    if !diagnosticHops.isEmpty || isRunningDiagnostic {
+                        DiagnosticProbeCard(hops: diagnosticHops, isProbing: isRunningDiagnostic)
+                            .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                    }
+
+                    if !diagnosticHops.isEmpty && !isRunningDiagnostic {
+                        Button {
+                            copyDiagnosticReport(route: route)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: copiedDiagnostic ? "checkmark" : "doc.on.doc")
+                                    .font(.system(size: 13.5, weight: .medium))
+                                Text(copiedDiagnostic ? String(localized: "已复制诊断报告") : String(localized: "复制诊断报告"))
+                                Spacer()
+                            }
+                            .foregroundColor(copiedDiagnostic ? .green : .indigo)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("网络连接与诊断")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { break }
+                nowDate = Date()
+            }
+        }
+        .task {
+            guard settings.isPaired, !settings.isDemoMode else { return }
+            let stale = connectionManager.lastProbeDate.map { Date().timeIntervalSince($0) > 15 } ?? true
+            if stale {
+                _ = await connectionManager.probeEndpoints()
+            }
+        }
+    }
+
+    private func triggerReconnectAndProbe() {
+        guard !isReconnecting else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        isReconnecting = true
+        Task {
+            _ = await connectionManager.probeEndpoints(forceLanProbe: true)
+            linkMonitor?.reconnect()
+            isReconnecting = false
+        }
+    }
+
+    private func runFullDiagnostic() {
+        guard !isRunningDiagnostic else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        isRunningDiagnostic = true
+        Task {
+            diagnosticHops = await LinkDiagnosticRunner.runFullProbe()
+            isRunningDiagnostic = false
+        }
+    }
+
+    private func copyDiagnosticReport(route: GatewayRouteDescriptor?) {
+        let routeSummary = route.map { "\($0.shortLabel) (\($0.hostDisplay)) · \($0.securityLabel)" } ?? ""
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        copiedDiagnostic = true
+        Task { @MainActor in
+            _ = await DiagnosticLogStore.shared.copyFieldLogsToClipboard(
+                routeSummaryOverride: routeSummary,
+                probeHops: diagnosticHops
+            )
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            copiedDiagnostic = false
+        }
     }
 }
 

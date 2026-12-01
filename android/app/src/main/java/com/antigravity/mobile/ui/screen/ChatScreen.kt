@@ -342,12 +342,16 @@ fun ChatScreen(
     BackHandler(enabled = isInputExpanded) {
         isInputExpanded = false
     }
+    LaunchedEffect(cascadeId) {
+        com.antigravity.mobile.data.service.DiagnosticLogStore.setCurrentScreen("Chat")
+    }
     LaunchedEffect(inputText) {
-        if (inputFieldValue.text != inputText) {
-            val targetCursor = (pendingSlashCursor ?: inputText.length).coerceIn(0, inputText.length)
+        val latestModelText = viewModel.inputText.value
+        if (inputFieldValue.text != latestModelText) {
+            val targetCursor = (pendingSlashCursor ?: latestModelText.length).coerceIn(0, latestModelText.length)
             pendingSlashCursor = null
             inputFieldValue = TextFieldValue(
-                text = inputText,
+                text = latestModelText,
                 selection = TextRange(targetCursor)
             )
         }

@@ -434,14 +434,10 @@ fun MessageBubble(
                             if (onImageGroupClick != null) {
                                 onImageGroupClick(allUserImages, index)
                             } else {
-                                val fallbackBmp = item.bitmap ?: item.bytes?.let { b ->
-                                    try {
-                                        val opts = BitmapFactory.Options().apply {
-                                            if (b.size > 2 * 1024 * 1024) inSampleSize = 2
-                                        }
-                                        BitmapFactory.decodeByteArray(b, 0, b.size, opts)
-                                    } catch (_: Exception) { null }
-                                }
+                                val fallbackBmp = item.bitmap ?: com.antigravity.mobile.ui.util.ImageDecodeSafety.safeDecodeBitmapBytes(
+                                    bytes = item.bytes,
+                                    maxDimension = com.antigravity.mobile.ui.util.ImageDecodeSafety.DEFAULT_PREVIEW_MAX_DIM
+                                )
                                 onImageClick?.invoke(item.url, fallbackBmp)
                             }
                         }

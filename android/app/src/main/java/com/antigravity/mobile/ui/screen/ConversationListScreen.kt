@@ -151,6 +151,7 @@ fun ConversationListScreen(
             appUpdateState is AppUpdateState.NeedsInstallPermission
         )
     LaunchedEffect(Unit) {
+        com.antigravity.mobile.data.service.DiagnosticLogStore.setCurrentScreen("ConversationList")
         textToolbar.hide()
         com.antigravity.mobile.data.service.DiscoveryTooltipManager.ensureFirstLaunchRecorded(screenContext)
         if (AppUpdateInstaller.isSupported) {
@@ -800,19 +801,37 @@ fun ConversationListScreen(
                 .statusBarsPadding()
                 .height(52.dp)
         ) {
-            // Settings Button (Left)
+            // Settings Button (Left — tap opens Settings, long-press copies field diagnostic logs)
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .padding(start = 12.dp)
                     .size(44.dp)
-                    .clickable(
+                    .combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {
                             dismissHomeDiscoveryTooltips()
                             swipedConversationId = null
                             showSettingsSheet = true
+                        },
+                        onLongClick = {
+                            dismissHomeDiscoveryTooltips()
+                            swipedConversationId = null
+                            haptic.medium()
+                            p3Scope.launch {
+                                val res = viewModel.copyFieldDiagnosticLogs(screenContext)
+                                val msg = when {
+                                    res.hasCrashReport -> "已复制现场日志（含闪退堆栈）".loc
+                                    res.hasGatewayLogs -> "已复制现场日志（含网关日志）".loc
+                                    else -> "已复制现场日志".loc
+                                }
+                                android.widget.Toast.makeText(
+                                    screenContext,
+                                    msg,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     ),
                 contentAlignment = Alignment.Center
@@ -1290,6 +1309,10 @@ fun ConversationListScreen(
     if (showSettingsSheet) {
         SettingsSheet(
             prefs = viewModel.prefs,
+            connectionManager = viewModel.connectionManager,
+            linkSnapshot = linkSnapshot,
+            onReconnectEvents = { viewModel.reconnectEvents() },
+            onRunLinkProbe = { viewModel.runLinkProbe() },
             onThemeModeChange = { viewModel.prefs.themeMode = it },
             onCreateAutomationWithPrompt = {
                 showSettingsSheet = false

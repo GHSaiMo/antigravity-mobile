@@ -98,7 +98,7 @@ class ConversationListViewModel(
     val prefs: PreferencesManager,
     val cacheManager: CacheManager? = null,
     private val liveActivityManager: com.antigravity.mobile.data.service.LiveActivityNotificationManager? = null,
-    private val connectionManager: ConnectionManager? = null
+    val connectionManager: ConnectionManager? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<ConversationListUiState>(ConversationListUiState.Loading)
@@ -1657,6 +1657,15 @@ class ConversationListViewModel(
 
     suspend fun runLinkProbe(): List<com.antigravity.mobile.data.service.DiagnosticHopResult> {
         return apiClient.runLinkDiagnosticProbe()
+    }
+
+    suspend fun copyFieldDiagnosticLogs(context: android.content.Context): com.antigravity.mobile.data.service.FieldLogCopyResult {
+        return com.antigravity.mobile.data.service.DiagnosticLogStore.copyFieldLogsToClipboard(
+            context = context,
+            prefs = prefs,
+            connectionManager = connectionManager,
+            apiClient = apiClient
+        )
     }
 
     override fun onCleared() {

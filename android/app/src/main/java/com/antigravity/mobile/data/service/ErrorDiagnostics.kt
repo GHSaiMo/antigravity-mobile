@@ -745,6 +745,28 @@ object ErrorDiagnostics {
         return sb.toString().trim()
     }
 
+    fun formatProbeReport(routeSummary: String, hops: List<DiagnosticHopResult>): String {
+        val sb = StringBuilder()
+        sb.appendLine("[Multigravity Network Diagnostic]")
+        if (routeSummary.isNotBlank()) {
+            sb.appendLine("Route: $routeSummary")
+        }
+        if (hops.isNotEmpty()) {
+            sb.appendLine("Link Probe:")
+            hops.forEach { hop ->
+                val mark = when (hop.status) {
+                    DiagnosticHopStatus.OK -> "OK"
+                    DiagnosticHopStatus.WARNING -> "WARN"
+                    DiagnosticHopStatus.FAILED -> "FAIL"
+                    DiagnosticHopStatus.RUNNING, DiagnosticHopStatus.PENDING -> "SKIP"
+                }
+                val lat = hop.latencyMs?.let { " (${it}ms)" }.orEmpty()
+                sb.appendLine("- [$mark] ${hop.title}$lat: ${hop.detail}")
+            }
+        }
+        return sb.toString().trim()
+    }
+
     private fun extractHttpStatusCode(text: String): Int? {
         for (regex in httpCodeRegexes) {
             val match = regex.find(text) ?: continue

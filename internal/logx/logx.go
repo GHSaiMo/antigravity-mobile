@@ -20,9 +20,15 @@ import (
 	"sync"
 )
 
-// Init installs the default slog logger writing to w and bridges the standard
-// library logger into it. It returns the configured logger.
+// Init installs the default slog logger writing to w (and the in-memory diagnostic ring buffer)
+// and bridges the standard library logger into it. It returns the configured logger.
 func Init(w io.Writer) *slog.Logger {
+	if w == nil {
+		w = os.Stderr
+	}
+	if w != defaultRing {
+		w = io.MultiWriter(w, defaultRing)
+	}
 	level := levelFromEnv()
 	var h slog.Handler
 	if strings.EqualFold(os.Getenv("MULTIGRAVITY_LOG_FORMAT"), "json") {

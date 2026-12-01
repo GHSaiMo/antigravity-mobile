@@ -79,6 +79,13 @@ import com.antigravity.mobile.data.service.AppUpdateInstaller
 import com.antigravity.mobile.data.service.AppUpdateParser
 import com.antigravity.mobile.data.service.AppUpdateState
 import com.antigravity.mobile.data.service.ConnectionManager
+import com.antigravity.mobile.data.service.DiagnosticHopResult
+import com.antigravity.mobile.data.service.E2eeCrypto
+import com.antigravity.mobile.data.service.ErrorDiagnostics
+import com.antigravity.mobile.data.service.GatewayRouteKind
+import com.antigravity.mobile.data.service.LinkHealth
+import com.antigravity.mobile.data.service.LinkHealthState
+import com.antigravity.mobile.data.service.LinkSnapshot
 import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.fetchDesktopUpdateStatus
 import com.antigravity.mobile.data.service.fetchGatewaySelfUpdateStatus
@@ -90,12 +97,14 @@ import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 private enum class SettingsSubpage {
     MAIN,
+    NETWORK_DIAGNOSTICS,
     COMPACT,
     AGENT_PERMISSIONS,
     NOTIFICATION_ALERTS,
@@ -107,6 +116,7 @@ private enum class SettingsSubpage {
     val title: String
         get() = when (this) {
             MAIN -> "设置".loc
+            NETWORK_DIAGNOSTICS -> "网络连接与诊断".loc
             COMPACT -> "界面显示".loc
             AGENT_PERMISSIONS -> "Agent 权限模式".loc
             NOTIFICATION_ALERTS -> when (L10n.currentLang) {
@@ -187,6 +197,10 @@ fun SettingsSheet(
     onUnpair: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    connectionManager: ConnectionManager? = null,
+    linkSnapshot: LinkSnapshot? = null,
+    onReconnectEvents: (() -> Unit)? = null,
+    onRunLinkProbe: (suspend () -> List<DiagnosticHopResult>)? = null,
     onCreateAutomationWithPrompt: (() -> Unit)? = null,
     onLoadModels: suspend () -> Result<ModelsResponse> = { Result.failure(IllegalStateException("未提供模型目录".loc)) },
     onSaveFavoriteModels: ((String, String) -> Unit)? = null
@@ -279,7 +293,7 @@ fun SettingsSheet(
     }
     val colors = AntigravityTheme.colors
     val focusManager = LocalFocusManager.current
-    val connectionManager = remember { ConnectionManager(context) }
+    val resolvedConnectionManager = connectionManager ?: remember { ConnectionManager(context) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val currentThemeMode by prefs.themeModeFlow.collectAsState()
     val openSubpage: (SettingsSubpage) -> Unit = { target ->
@@ -364,7 +378,8 @@ fun SettingsSheet(
                         ) {
                             MainSettingsContent(
                                 prefs = prefs,
-                                connectionManager = connectionManager,
+                                connectionManager = resolvedConnectionManager,
+                                linkSnapshot = linkSnapshot,
                                 currentThemeMode = currentThemeMode,
                                 alertPrefs = alertPrefs,
                                 aiAssistStatus = aiAssistStatus,
@@ -372,6 +387,7 @@ fun SettingsSheet(
                                 desktopUpdateStatus = desktopUpdateStatus,
                                 gatewayUpdateStatus = gatewayUpdateStatus,
                                 onThemeModeChange = onThemeModeChange,
+                                onOpenNetworkDiagnostics = { openSubpage(SettingsSubpage.NETWORK_DIAGNOSTICS) },
                                 onOpenCompactSettings = { openSubpage(SettingsSubpage.COMPACT) },
                                 onOpenAgentPermissions = {
                                     permSyncError = null
@@ -520,6 +536,13 @@ fun SettingsSheet(
                                     .weight(1f)
                             ) {
                                 when (currentSubpage) {
+                                    SettingsSubpage.NETWORK_DIAGNOSTICS -> NetworkDiagnosticsSubpageContent(
+                                        prefs = prefs,
+                                        connectionManager = resolvedConnectionManager,
+                                        linkSnapshot = linkSnapshot,
+                                        onReconnectEvents = onReconnectEvents,
+                                        onRunLinkProbe = onRunLinkProbe
+                                    )
                                     SettingsSubpage.COMPACT -> CompactModeSubpageContent(prefs = prefs)
                                     SettingsSubpage.NOTIFICATION_ALERTS -> NotificationAlertsSubpageContent(
                                         alertPrefs = alertPrefs,
@@ -787,6 +810,7 @@ private fun SettingsPageHeader(
 private fun MainSettingsContent(
     prefs: PreferencesManager,
     connectionManager: ConnectionManager,
+    linkSnapshot: LinkSnapshot?,
     currentThemeMode: String,
     alertPrefs: ApiClient.AlertPreferencesPayload,
     aiAssistStatus: com.antigravity.mobile.data.service.AIAssistStatusPayload,
@@ -794,6 +818,7 @@ private fun MainSettingsContent(
     desktopUpdateStatus: com.antigravity.mobile.data.model.DesktopUpdateStatus?,
     gatewayUpdateStatus: com.antigravity.mobile.data.model.GatewaySelfUpdateStatus?,
     onThemeModeChange: (String) -> Unit,
+    onOpenNetworkDiagnostics: () -> Unit,
     onOpenCompactSettings: () -> Unit,
     onOpenAgentPermissions: () -> Unit,
     onOpenAIAssist: () -> Unit,
@@ -1000,7 +1025,70 @@ private fun MainSettingsContent(
             }
         }
 
-        // MARK: - 2. 网络 (局域网与自定义平铺，主域名后台智能路由，1:1 对齐 iOS)
+        // MARK: - 2. 网络 (实时连接状态 + 局域网与自定义平铺，主域名后台智能路由，1:1 对齐 iOS)
+        val endpointStatuses by connectionManager.endpointStatuses.collectAsState()
+        val isProbingEndpoints by connectionManager.isProbing.collectAsState()
+        val activeGatewayBaseUrl by prefs.gatewayBaseUrlFlow.collectAsState()
+        val nowMs by produceState(System.currentTimeMillis()) {
+            while (true) {
+                delay(1_000L)
+                value = System.currentTimeMillis()
+            }
+        }
+        val activeEndpointUrl = activeGatewayBaseUrl?.takeIf { it.isNotBlank() }
+            ?: prefs.primaryCloudUrl?.takeIf { it.isNotBlank() }
+            ?: prefs.lanServerUrl?.takeIf { it.isNotBlank() }
+        val activeRoute = activeEndpointUrl?.let {
+            ConnectionManager.classifyRoute(
+                urlString = it,
+                lanUrl = prefs.lanServerUrl,
+                customUrl = prefs.customServerUrl,
+                isE2eeReady = E2eeCrypto.isReady(prefs)
+            )
+        }
+        val activeEndpointKey = ConnectionManager.normalizedEndpointKey(activeEndpointUrl)
+        val activeEndpointStatus = activeEndpointKey?.let { key ->
+            endpointStatuses.entries.firstOrNull { ConnectionManager.normalizedEndpointKey(it.key) == key }?.value
+        }
+        val latencySuffix = if (activeEndpointStatus?.isReachable == true && activeEndpointStatus.latencyMs > 0L) {
+            " · ${activeEndpointStatus.latencyMs.coerceAtLeast(1L)}ms"
+        } else {
+            ""
+        }
+        val (statusDotColor, statusSummaryText, statusTextColor) = when {
+            !isPaired -> Triple(colors.textMuted, "未配对".loc, colors.textSecondary)
+            linkSnapshot != null -> {
+                when (LinkHealth.evaluate(linkSnapshot, nowMs)) {
+                    LinkHealthState.CONNECTED -> {
+                        val label = activeRoute?.shortLabel ?: "已连接电脑".loc
+                        Triple(colors.accentGreen, "$label$latencySuffix", colors.textSecondary)
+                    }
+                    LinkHealthState.ATTENTION -> {
+                        val label = when {
+                            linkSnapshot.desktop == "down" -> "电脑端未就绪".loc
+                            !linkSnapshot.connected -> "重连中".loc
+                            else -> "连接不稳".loc
+                        }
+                        Triple(colors.accentOrange, label, colors.accentOrange)
+                    }
+                    LinkHealthState.DISCONNECTED -> Triple(colors.accentRed, "未连接".loc, colors.accentRed)
+                    LinkHealthState.UNKNOWN -> when {
+                        isProbingEndpoints -> Triple(colors.textMuted, "测速中...".loc, colors.textSecondary)
+                        activeEndpointStatus?.isReachable == true && activeRoute != null ->
+                            Triple(colors.accentGreen, "${activeRoute.shortLabel}$latencySuffix", colors.textSecondary)
+                        else -> Triple(colors.textMuted, "连接中".loc, colors.textSecondary)
+                    }
+                }
+            }
+            isProbingEndpoints -> Triple(colors.textMuted, "测速中...".loc, colors.textSecondary)
+            activeEndpointStatus?.isReachable == true -> {
+                val label = activeRoute?.shortLabel ?: "已连接电脑".loc
+                Triple(colors.accentGreen, "$label$latencySuffix", colors.textSecondary)
+            }
+            activeEndpointStatus != null -> Triple(colors.accentRed, "未连接".loc, colors.accentRed)
+            else -> Triple(colors.textMuted, activeRoute?.shortLabel ?: "连接中".loc, colors.textSecondary)
+        }
+
         SettingsSection(
             title = "网络".loc,
             footer = "配置局域网或自定义节点直连地址（如 Tailscale/VPN/DDNS）。点击「保存」即可保存并立即测速探活。".loc
@@ -1012,6 +1100,51 @@ private fun MainSettingsContent(
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
+                // 顶部入口：连接状态（点进二级页查看链路明细与四步链路自检）
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenNetworkDiagnostics() }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "连接状态".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(statusDotColor)
+                        )
+                        Text(
+                            text = statusSummaryText,
+                            color = statusTextColor,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+
                 // 第一行：局域网 (扫码配对默认填写)
                 Column(
                     modifier = Modifier
@@ -4761,6 +4894,614 @@ private fun AgentPermissionsSubpageContent(
                     Text("取消".loc, color = colors.textSecondary)
                 }
             }
+        )
+    }
+}
+
+private data class NetworkCandidateRowItem(
+    val id: String,
+    val title: String,
+    val urlString: String,
+    val hostDisplay: String,
+    val isActive: Boolean,
+    val isLanOnly: Boolean
+)
+
+@Composable
+private fun NetworkDiagnosticsSubpageContent(
+    prefs: PreferencesManager,
+    connectionManager: ConnectionManager,
+    linkSnapshot: LinkSnapshot?,
+    onReconnectEvents: (() -> Unit)?,
+    onRunLinkProbe: (suspend () -> List<DiagnosticHopResult>)?
+) {
+    val colors = AntigravityTheme.colors
+    val context = LocalContext.current
+    val haptic = rememberHaptic()
+    val scope = rememberCoroutineScope()
+
+    val isPaired = prefs.isPaired()
+    val endpointStatuses by connectionManager.endpointStatuses.collectAsState()
+    val isProbing by connectionManager.isProbing.collectAsState()
+    val lastProbeTime by connectionManager.lastProbeTime.collectAsState()
+    val activeGatewayBaseUrl by prefs.gatewayBaseUrlFlow.collectAsState()
+
+    var isReconnecting by remember { mutableStateOf(false) }
+    var isRunningDiagnostic by remember { mutableStateOf(false) }
+    var diagnosticHops by remember { mutableStateOf<List<DiagnosticHopResult>>(emptyList()) }
+    var copiedDiagnostic by remember { mutableStateOf(false) }
+
+    val nowMs by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(1_000L)
+            value = System.currentTimeMillis()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (isPaired) {
+            val stale = lastProbeTime == null || (System.currentTimeMillis() - (lastProbeTime ?: 0L)) > 15_000L
+            if (stale) {
+                connectionManager.probeEndpoints(prefs)
+            }
+        }
+    }
+
+    val activeUrl = activeGatewayBaseUrl?.takeIf { it.isNotBlank() }
+        ?: prefs.primaryCloudUrl?.takeIf { it.isNotBlank() }
+        ?: prefs.lanServerUrl?.takeIf { it.isNotBlank() }
+    val e2eeReady = E2eeCrypto.isReady(prefs)
+    val route = activeUrl?.let {
+        ConnectionManager.classifyRoute(
+            urlString = it,
+            lanUrl = prefs.lanServerUrl,
+            customUrl = prefs.customServerUrl,
+            isE2eeReady = e2eeReady
+        )
+    }
+    val activeKey = ConnectionManager.normalizedEndpointKey(activeUrl)
+    val activeStatus = activeKey?.let { key ->
+        endpointStatuses.entries.firstOrNull { ConnectionManager.normalizedEndpointKey(it.key) == key }?.value
+    }
+
+    val isConnectedToNet = connectionManager.isConnectedToNetwork
+    val isWifiNow = connectionManager.isWifi
+    val isVpnNow = connectionManager.isVpnActive
+    val strictlyAvoidLanNow = connectionManager.strictlyAvoidLan
+    val deviceNetworkText = when {
+        !isConnectedToNet -> "无网络连接".loc
+        isWifiNow -> if (isVpnNow) "Wi-Fi (VPN)" else "Wi-Fi"
+        connectionManager.isCellular -> if (isVpnNow) "蜂窝网络 (VPN)".loc else "蜂窝网络".loc
+        isVpnNow -> "VPN"
+        else -> "已联网".loc
+    }
+
+    val linkState = when {
+        linkSnapshot != null -> LinkHealth.evaluate(linkSnapshot, nowMs)
+        activeStatus?.isReachable == true -> LinkHealthState.CONNECTED
+        activeStatus != null -> LinkHealthState.DISCONNECTED
+        else -> LinkHealthState.UNKNOWN
+    }
+    val linkColor = when (linkState) {
+        LinkHealthState.CONNECTED -> colors.accentGreen
+        LinkHealthState.ATTENTION -> colors.accentOrange
+        LinkHealthState.DISCONNECTED -> colors.accentRed
+        LinkHealthState.UNKNOWN -> colors.textMuted
+    }
+    val linkTitle = when (linkState) {
+        LinkHealthState.UNKNOWN -> "连接中".loc
+        LinkHealthState.CONNECTED -> "已连接电脑".loc
+        LinkHealthState.ATTENTION -> "连接不稳或电脑端未就绪".loc
+        LinkHealthState.DISCONNECTED -> "未连接".loc
+    }
+    val beatAgeSec = linkSnapshot?.lastBeatAtMs?.let { ((nowMs - it) / 1000L).coerceAtLeast(0L) }
+    val beatText = when {
+        beatAgeSec == null -> "—"
+        beatAgeSec < 2L -> "刚刚".loc
+        else -> "${beatAgeSec} 秒前".loc
+    }
+    val (desktopText, desktopColor) = when (linkSnapshot?.desktop) {
+        "ok" -> "已就绪".loc to colors.accentGreen
+        "down" -> "未就绪（请确认桌面端已打开）".loc to colors.accentOrange
+        else -> "未知".loc to colors.textSecondary
+    }
+
+    val candidates = remember(
+        activeUrl,
+        prefs.lanServerUrl,
+        prefs.customServerUrl,
+        prefs.primaryCloudUrl,
+        prefs.relayServerUrl,
+        e2eeReady,
+        lastProbeTime
+    ) {
+        val seen = mutableSetOf<String>()
+        val list = mutableListOf<NetworkCandidateRowItem>()
+        fun addCand(idPrefix: String, title: String, raw: String?) {
+            val clean = raw?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return
+            val normalized = PreferencesManager.normalizeUrl(clean) ?: clean
+            val key = ConnectionManager.normalizedEndpointKey(normalized) ?: return
+            if (!seen.add(key)) return
+            val desc = ConnectionManager.classifyRoute(
+                urlString = normalized,
+                lanUrl = prefs.lanServerUrl,
+                customUrl = prefs.customServerUrl,
+                isE2eeReady = e2eeReady
+            )
+            list.add(
+                NetworkCandidateRowItem(
+                    id = "$idPrefix:$key",
+                    title = title,
+                    urlString = normalized,
+                    hostDisplay = desc.hostDisplay,
+                    isActive = activeKey != null && activeKey == key,
+                    isLanOnly = ConnectionManager.isLanHost(ConnectionManager.extractHost(normalized))
+                )
+            )
+        }
+        addCand("lan", "局域网".loc, prefs.lanServerUrl)
+        addCand("custom", "自定义".loc, prefs.customServerUrl)
+        addCand("cloud", "云端中继".loc, prefs.primaryCloudUrl ?: prefs.relayServerUrl)
+        if (!activeUrl.isNullOrBlank()) {
+            addCand("active", "当前网关".loc, activeUrl)
+        }
+        list
+    }
+    val activeIsReachableLan = route?.kind == GatewayRouteKind.LAN && activeStatus?.isReachable == true
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        if (!isPaired) {
+            SettingsSection(
+                title = "当前连接".loc,
+                footer = "请先完成与电脑端网关的扫码或手动配对。".loc
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(colors.textMuted)
+                        )
+                        Text(
+                            text = "未配对".loc,
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            return
+        }
+
+        // Section 1: 当前连接（实时心跳与生效链路）
+        SettingsSection(
+            title = "当前连接".loc,
+            footer = "每 5 秒同步一次网关心跳；切换 Wi-Fi 与蜂窝网络时会自动重新选举最优链路。".loc
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                // Header status
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(linkColor)
+                        )
+                        Text(
+                            text = linkTitle,
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (isReconnecting || isProbing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.accentIndigo
+                        )
+                    }
+                }
+
+                if (route != null) {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    NetworkDiagKeyValueRow(
+                        label = "当前链路".loc,
+                        value = route.shortLabel
+                    )
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    NetworkDiagKeyValueRow(
+                        label = "目标地址".loc,
+                        value = route.hostDisplay,
+                        monospaced = true
+                    )
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    NetworkDiagKeyValueRow(
+                        label = "传输安全".loc,
+                        value = route.securityLabel,
+                        valueColor = if (route.isE2eeActive) colors.accentGreen else colors.textSecondary
+                    )
+                }
+
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                NetworkDiagKeyValueRow(
+                    label = "本机网络".loc,
+                    value = deviceNetworkText,
+                    valueColor = if (isConnectedToNet) colors.textSecondary else colors.accentRed
+                )
+
+                if (linkSnapshot != null) {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    NetworkDiagKeyValueRow(
+                        label = "最近心跳".loc,
+                        value = beatText
+                    )
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    NetworkDiagKeyValueRow(
+                        label = "电脑端状态".loc,
+                        value = desktopText,
+                        valueColor = desktopColor,
+                        maxValueLines = 2
+                    )
+                }
+
+                if (activeStatus?.isReachable == true && activeStatus.latencyMs > 0L) {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    NetworkDiagKeyValueRow(
+                        label = "探活延迟".loc,
+                        value = "${activeStatus.latencyMs.coerceAtLeast(1L)} ms",
+                        monospaced = true
+                    )
+                }
+
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isReconnecting) {
+                            haptic.light()
+                            isReconnecting = true
+                            scope.launch {
+                                try {
+                                    connectionManager.probeEndpoints(prefs, forceLanProbe = true)
+                                    onReconnectEvents?.invoke()
+                                } finally {
+                                    isReconnecting = false
+                                }
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (isReconnecting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(15.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.accentIndigo
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "测速重连中...".loc,
+                            color = colors.textSecondary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            tint = colors.accentIndigo,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "重新测速并重连".loc,
+                            color = colors.accentIndigo,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
+        // Section 2: 候选路由
+        if (candidates.isNotEmpty()) {
+            SettingsSection(
+                title = "候选路由".loc,
+                footer = "优先级顺序：局域网（Wi-Fi / VPN）→ 自定义 → 云端中继。命中局域网时会跳过公网测速以节省耗时。".loc
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                ) {
+                    candidates.forEachIndexed { idx, item ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                        }
+                        val itemKey = ConnectionManager.normalizedEndpointKey(item.urlString)
+                        val itemStatus = itemKey?.let { key ->
+                            endpointStatuses.entries.firstOrNull { ConnectionManager.normalizedEndpointKey(it.key) == key }?.value
+                        }
+                        val (badgeText, badgeColor) = when {
+                            strictlyAvoidLanNow && item.isLanOnly -> "蜂窝已跳过".loc to colors.textSecondary
+                            itemStatus != null -> {
+                                if (itemStatus.isReachable) {
+                                    val ms = itemStatus.latencyMs.coerceAtLeast(1L)
+                                    if (item.isActive) {
+                                        "$ms ms" to colors.accentGreen
+                                    } else {
+                                        "备用 · %d ms".loc(ms) to colors.textSecondary
+                                    }
+                                } else {
+                                    val detail = itemStatus.errorMessage?.takeIf { it.startsWith("HTTP ") } ?: "不可达".loc
+                                    detail to (if (item.isActive) colors.accentRed else colors.accentOrange)
+                                }
+                            }
+                            isProbing -> "测速中...".loc to colors.textSecondary
+                            !item.isActive && activeIsReachableLan -> "待命".loc to colors.textSecondary
+                            item.isActive -> "待测速".loc to colors.textSecondary
+                            else -> "备用".loc to colors.textSecondary
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = item.title,
+                                        color = colors.textPrimary,
+                                        fontSize = 15.sp
+                                    )
+                                    if (item.isActive) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(colors.accentIndigo.copy(alpha = 0.12f))
+                                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "当前生效".loc,
+                                                color = colors.accentIndigo,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = item.hostDisplay,
+                                    color = colors.textSecondary,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = badgeText,
+                                color = badgeColor,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (item.isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section 3: 四步链路自检
+        SettingsSection(
+            title = "四步链路自检".loc,
+            footer = "依次检测本机网络、网关连通性、加密凭证与电脑端 Antigravity 上游服务状态。".loc
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isRunningDiagnostic) {
+                            haptic.light()
+                            isRunningDiagnostic = true
+                            scope.launch {
+                                try {
+                                    diagnosticHops = onRunLinkProbe?.invoke()
+                                        ?: ApiClient.defaultInstance?.runLinkDiagnosticProbe()
+                                        ?: emptyList()
+                                } finally {
+                                    isRunningDiagnostic = false
+                                }
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NetworkCheck,
+                            contentDescription = null,
+                            tint = colors.accentIndigo,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = when {
+                                isRunningDiagnostic -> "检测中...".loc
+                                diagnosticHops.isEmpty() -> "开始链路自检".loc
+                                else -> "重新自检".loc
+                            },
+                            color = colors.accentIndigo,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    if (isRunningDiagnostic) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.accentIndigo
+                        )
+                    }
+                }
+
+                if (diagnosticHops.isNotEmpty() || isRunningDiagnostic) {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    Box(modifier = Modifier.padding(12.dp)) {
+                        DiagnosticProbeCard(
+                            hops = diagnosticHops,
+                            isProbing = isRunningDiagnostic
+                        )
+                    }
+                }
+
+                if (diagnosticHops.isNotEmpty() && !isRunningDiagnostic) {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptic.light()
+                                val routeSummary = route?.let { "${it.shortLabel} (${it.hostDisplay}) · ${it.securityLabel}" }.orEmpty()
+                                val probeReport = ErrorDiagnostics.formatProbeReport(routeSummary, diagnosticHops)
+                                copiedDiagnostic = true
+                                scope.launch {
+                                    val fieldRes = com.antigravity.mobile.data.service.DiagnosticLogStore.buildFieldDiagnosticReport(
+                                        context = context,
+                                        prefs = prefs,
+                                        connectionManager = connectionManager,
+                                        apiClient = com.antigravity.mobile.data.service.ApiClient.defaultInstance
+                                    )
+                                    val combined = "$probeReport\n\n${fieldRes.report}"
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Multigravity Diagnostic", combined))
+                                    delay(1800L)
+                                    copiedDiagnostic = false
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (copiedDiagnostic) Icons.Default.Check else Icons.Default.ContentCopy,
+                            contentDescription = null,
+                            tint = if (copiedDiagnostic) colors.accentGreen else colors.accentIndigo,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (copiedDiagnostic) "已复制诊断报告".loc else "复制诊断报告".loc,
+                            color = if (copiedDiagnostic) colors.accentGreen else colors.accentIndigo,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun NetworkDiagKeyValueRow(
+    label: String,
+    value: String,
+    valueColor: Color = AntigravityTheme.colors.textSecondary,
+    monospaced: Boolean = false,
+    maxValueLines: Int = 1
+) {
+    val colors = AntigravityTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            color = colors.textPrimary,
+            fontSize = 15.sp,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = value,
+            color = valueColor,
+            fontSize = if (monospaced) 13.sp else 14.sp,
+            fontFamily = if (monospaced) FontFamily.Monospace else FontFamily.Default,
+            textAlign = TextAlign.End,
+            maxLines = maxValueLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
     }
 }

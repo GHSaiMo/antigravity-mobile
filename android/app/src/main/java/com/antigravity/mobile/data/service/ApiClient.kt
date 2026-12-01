@@ -986,18 +986,18 @@ class ApiClient(
             return@withContext hops
         }
 
-        val host = ConnectionManager.extractHost(baseUrl)
-        val routeLabel = when {
-            ConnectionManager.isLanHost(host) -> "局域网直连".loc
-            ConnectionManager.isTailscaleHost(host) -> "Tailscale 专网".loc
-            else -> "远程加密中继".loc
-        }
+        val route = ConnectionManager.classifyRoute(
+            urlString = baseUrl,
+            lanUrl = prefs.lanServerUrl,
+            customUrl = prefs.customServerUrl,
+            isE2eeReady = E2eeCrypto.isReady(prefs)
+        )
         hops.add(
             DiagnosticHopResult(
                 id = "net",
                 title = "1. 手机网络与路由".loc,
                 status = if (isWifi || isCellular || isVpn) DiagnosticHopStatus.OK else DiagnosticHopStatus.WARNING,
-                detail = "$netDesc · $routeLabel"
+                detail = "$netDesc · ${route.shortLabel}"
             )
         )
 
@@ -1109,6 +1109,53 @@ class ApiClient(
     /**
      * Fetch paginated messages for a cascade session
      */
+    /**
+     * Fetches recent sanitized gateway logs from GET /gateway/diagnostics/logs for one-tap field diagnostics.
+     */
+    suspend fun fetchGatewayDiagnosticLogs(lines: Int = 120): GatewayDiagnosticLogsResult = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
+        if (baseUrl.isNullOrBlank()) {
+            return@withContext GatewayDiagnosticLogsResult(ok = false, error = "unpaired")
+        }
+        val clamped = lines.coerceIn(1, 300)
+        val diagClient = client.newBuilder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .build()
+        try {
+            val req = buildAuthorizedRequest("$baseUrl/gateway/diagnostics/logs?lines=$clamped").get().build()
+            diagClient.newCall(req).await().use { resp ->
+                if (!resp.isSuccessful) {
+                    val hint = if (resp.code == 404) "HTTP 404 (upgrade mgy gateway)" else "HTTP ${resp.code}"
+                    return@withContext GatewayDiagnosticLogsResult(ok = false, error = hint)
+                }
+                val bodyStr = resp.body?.string().orEmpty()
+                val obj = org.json.JSONObject(bodyStr)
+                val arr = obj.optJSONArray("lines")
+                val logLines = buildList {
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            add(arr.optString(i, ""))
+                        }
+                    }
+                }
+                GatewayDiagnosticLogsResult(
+                    ok = true,
+                    gatewayVersion = obj.optString("gateway_version", ""),
+                    gatewayOs = obj.optString("os", ""),
+                    gatewayArch = obj.optString("arch", ""),
+                    uptimeSec = obj.optLong("uptime_sec", 0L),
+                    upstreamConnected = obj.optBoolean("upstream_connected", false),
+                    upstreamReason = obj.optString("upstream_reason", ""),
+                    totalBuffered = obj.optInt("total_buffered", logLines.size),
+                    lines = logLines
+                )
+            }
+        } catch (t: Throwable) {
+            GatewayDiagnosticLogsResult(ok = false, error = t.message ?: t.javaClass.simpleName)
+        }
+    }
+
     suspend fun fetchMessages(
         cascadeId: String,
         limit: Int = 15,

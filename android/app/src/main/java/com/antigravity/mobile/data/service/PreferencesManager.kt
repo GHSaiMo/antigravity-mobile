@@ -87,6 +87,7 @@ class PreferencesManager(context: Context) {
         memDraftImages.evictAll()
         _modelCatalogFlow.value = cachedModelCatalog
         _gatewayPlatformFlow.value = gatewayPlatform
+        _gatewayBaseUrlFlow.value = gatewayBaseUrl
     }
 
     // MARK: - Per-Profile Secure Credentials & Profile Registry
@@ -199,6 +200,7 @@ class PreferencesManager(context: Context) {
                 .remove(KEY_GATEWAY_PLATFORM)
                 .apply()
             _gatewayPlatformFlow.value = null
+            _gatewayBaseUrlFlow.value = null
             _modelCatalogFlow.value = null
         } finally {
             isApplyingGatewayProfile = false
@@ -274,6 +276,9 @@ class PreferencesManager(context: Context) {
 
     private val _gatewayPlatformFlow = MutableStateFlow(gatewayPlatform)
     val gatewayPlatformFlow: StateFlow<String?> = _gatewayPlatformFlow.asStateFlow()
+
+    private val _gatewayBaseUrlFlow = MutableStateFlow(gatewayBaseUrl)
+    val gatewayBaseUrlFlow: StateFlow<String?> = _gatewayBaseUrlFlow.asStateFlow()
 
     private val _enableVoiceModeFlow = MutableStateFlow(prefs.getBoolean(KEY_ENABLE_VOICE_MODE, false))
     val enableVoiceModeFlow: StateFlow<Boolean> = _enableVoiceModeFlow.asStateFlow()
@@ -402,6 +407,7 @@ class PreferencesManager(context: Context) {
             }
         }
         _gatewayPlatformFlow.value = gatewayPlatform
+        _gatewayBaseUrlFlow.value = gatewayBaseUrl
         val savedLang = normalizeAppLanguage(prefs.getString(KEY_APP_LANGUAGE, "system"))
         _appLanguageFlow.value = savedLang
         com.antigravity.mobile.ui.util.L10n.setLanguagePreference(savedLang)
@@ -452,7 +458,9 @@ class PreferencesManager(context: Context) {
     var gatewayBaseUrl: String?
         get() = prefs.getString(KEY_GATEWAY_URL, null)
         set(value) {
-            prefs.edit().putString(KEY_GATEWAY_URL, value?.trimEnd('/')).apply()
+            val clean = value?.trimEnd('/')
+            prefs.edit().putString(KEY_GATEWAY_URL, clean).apply()
+            _gatewayBaseUrlFlow.value = clean
             notifyActiveProfileMutatedIfNeeded()
         }
 
@@ -1367,6 +1375,7 @@ class PreferencesManager(context: Context) {
         _themeModeFlow.value = "system"
         _conversationSortOrderFlow.value = SORT_ORDER_RECENT
         _gatewayPlatformFlow.value = null
+        _gatewayBaseUrlFlow.value = null
         _modelCatalogFlow.value = null
         _favoriteModel1Flow.value = ModelDefaults.FALLBACK_GEMINI
         _favoriteModel2Flow.value = ModelDefaults.FALLBACK_CLAUDE

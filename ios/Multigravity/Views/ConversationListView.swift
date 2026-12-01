@@ -71,23 +71,45 @@ public struct ConversationListView: View {
         ShareInbox.shared.cleanupStale()
     }
 
-    private func copyConversationId(_ id: String) {
-        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        UIPasteboard.general.string = trimmed
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    private func showCopyToast(_ message: String, durationNs: UInt64 = 1_800_000_000) {
         copyToastTask?.cancel()
         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-            copyToastMessage = String(localized: "已复制会话 ID")
+            copyToastMessage = message
         }
         copyToastTask = Task {
-            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            try? await Task.sleep(nanoseconds: durationNs)
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
                     copyToastMessage = nil
                 }
             }
+        }
+    }
+
+    private func copyConversationId(_ id: String) {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        UIPasteboard.general.string = trimmed
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        showCopyToast(String(localized: "已复制会话 ID"), durationNs: 1_600_000_000)
+    }
+
+    private func handleCopyFieldDiagnosticLogs() {
+        dismissHomeDiscoveryTooltips()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        Task { @MainActor in
+            let res = await DiagnosticLogStore.shared.copyFieldLogsToClipboard()
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            let msg: String
+            if res.hasCrashReport {
+                msg = String(localized: "已复制现场日志（含闪退堆栈）")
+            } else if res.hasGatewayLogs {
+                msg = String(localized: "已复制现场日志（含网关日志）")
+            } else {
+                msg = String(localized: "已复制现场日志")
+            }
+            showCopyToast(msg, durationNs: 2_200_000_000)
         }
     }
     
@@ -301,7 +323,7 @@ public struct ConversationListView: View {
             }
         }
         .sheet(isPresented: $showSettings) {
-            SettingsSheet()
+            SettingsSheet(linkMonitor: viewModel.linkMonitor)
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showNewConversation, onDismiss: {
@@ -338,7 +360,6 @@ public struct ConversationListView: View {
                     await viewModel.fetchQuotas(force: true)
                 },
                 enableSwitchButton: true,
-                linkMonitor: viewModel.linkMonitor,
                 initialTab: accountQuotaInitialTab
             )
             .presentationDragIndicator(.visible)
@@ -1413,16 +1434,26 @@ public struct ConversationListView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        dismissHomeDiscoveryTooltips()
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .keyboardShortcut(",", modifiers: .command)
-                    .accessibilityLabel(String(localized: "设置"))
-                    .help(String(localized: "设置"))
+                    ToolbarSettingsControl(
+                        accessibilityLabel: String(localized: "设置"),
+                        onTap: {
+                            dismissHomeDiscoveryTooltips()
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            showSettings = true
+                        },
+                        onLongPress: handleCopyFieldDiagnosticLogs
+                    )
+                    .frame(width: 32, height: 32)
+                    .background(
+                        Button("") {
+                            dismissHomeDiscoveryTooltips()
+                            showSettings = true
+                        }
+                        .keyboardShortcut(",", modifiers: .command)
+                        .opacity(0)
+                        .frame(width: 0, height: 0)
+                    )
+                    .help(String(localized: "设置（长按一键复制现场日志）"))
                 }
                 // Always keep `.principal` mounted so switching between multi-host and single-host
                 // never sets `navigationItem.titleView = nil` on an expanded large-title navigation bar
@@ -4651,6 +4682,79 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
             offsetX = 0
         }
         onSwipeStateChanged(false)
+    }
+}
+
+/// 首页左上角「⚙」原生导航栏按钮：
+/// - 轻点：打开设置页
+/// - 长按（0.35s）：震动反馈，一键复制脱敏的现场诊断日志（含闪退堆栈、客户端与网关日志）。
+private struct ToolbarSettingsControl: UIViewRepresentable {
+    let accessibilityLabel: String
+    let onTap: () -> Void
+    let onLongPress: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onTap: onTap, onLongPress: onLongPress)
+    }
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .system)
+        let config = UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)
+        button.setImage(UIImage(systemName: "gearshape", withConfiguration: config), for: .normal)
+        button.tintColor = .systemIndigo
+        button.accessibilityLabel = accessibilityLabel
+        button.accessibilityHint = String(localized: "轻点打开设置，长按一键复制现场日志")
+        button.addTarget(context.coordinator, action: #selector(Coordinator.handleTap), for: .touchUpInside)
+
+        let lp = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
+        lp.minimumPressDuration = 0.35
+        lp.cancelsTouchesInView = true
+        button.addGestureRecognizer(lp)
+        return button
+    }
+
+    func updateUIView(_ uiView: UIButton, context: Context) {
+        context.coordinator.onTap = onTap
+        context.coordinator.onLongPress = onLongPress
+        uiView.tintColor = .systemIndigo
+        uiView.accessibilityLabel = accessibilityLabel
+    }
+
+    final class Coordinator: NSObject {
+        var onTap: () -> Void
+        var onLongPress: () -> Void
+        private var suppressNextTap = false
+
+        init(onTap: @escaping () -> Void, onLongPress: @escaping () -> Void) {
+            self.onTap = onTap
+            self.onLongPress = onLongPress
+        }
+
+        @objc func handleTap() {
+            if suppressNextTap {
+                suppressNextTap = false
+                return
+            }
+            onTap()
+        }
+
+        @objc func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
+            switch gesture.state {
+            case .began:
+                suppressNextTap = true
+                if let btn = gesture.view as? UIButton {
+                    btn.isHighlighted = false
+                    btn.cancelTracking(with: nil)
+                }
+                onLongPress()
+            case .ended, .cancelled, .failed:
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                    self?.suppressNextTap = false
+                }
+            default:
+                break
+            }
+        }
     }
 }
 

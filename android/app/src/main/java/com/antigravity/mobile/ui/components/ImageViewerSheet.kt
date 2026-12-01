@@ -113,6 +113,11 @@ fun ImageViewerSheet(
     val haptic = rememberHaptic()
     var showSaveSheet by remember { mutableStateOf(false) }
 
+    DisposableEffect(Unit) {
+        com.antigravity.mobile.data.service.DiagnosticLogStore.setCurrentScreen("ImageViewer")
+        onDispose { }
+    }
+
     val effectiveItems = remember(data) {
         if (data.items.isNotEmpty()) data.items
         else listOf(ImageViewerItem(bitmap = data.bitmap, url = data.url, title = data.title, bytes = data.bytes))
@@ -256,9 +261,18 @@ fun ImageViewerSheet(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (item?.bitmap != null) {
+                    val safeDirectBitmap = remember(item?.bitmap, item?.bytes) {
+                        if (item?.bitmap != null) {
+                            com.antigravity.mobile.ui.util.ImageDecodeSafety.ensureSafeDisplayBitmap(
+                                bitmap = item.bitmap,
+                                fallbackBytes = item.bytes,
+                                maxDimension = com.antigravity.mobile.ui.util.ImageDecodeSafety.DEFAULT_PREVIEW_MAX_DIM
+                            )
+                        } else null
+                    }
+                    if (com.antigravity.mobile.ui.util.ImageDecodeSafety.isBitmapSafeToDraw(safeDirectBitmap)) {
                         Image(
-                            bitmap = item.bitmap.asImageBitmap(),
+                            bitmap = safeDirectBitmap!!.asImageBitmap(),
                             contentDescription = "Full image preview",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
@@ -273,15 +287,19 @@ fun ImageViewerSheet(
                             ApiClient.mediaCacheKey(ApiClient.withImagePreview(imgUrl, ApiClient.IMAGE_PREVIEW_THUMB))
                         }
                         val fallbackThumb = remember(item.bytes) {
-                            item.bytes?.let { b ->
-                                try {
-                                    BitmapFactory.decodeByteArray(b, 0, b.size)
-                                } catch (_: Exception) { null }
-                            }
+                            com.antigravity.mobile.ui.util.ImageDecodeSafety.safeDecodeBitmapBytes(
+                                bytes = item.bytes,
+                                maxDimension = com.antigravity.mobile.ui.util.ImageDecodeSafety.FALLBACK_THUMB_MAX_DIM
+                            )
                         }
                         SubcomposeAsyncImage(
                             model = ImageRequest.Builder(context)
                                 .data(fullUrl)
+                                .size(
+                                    com.antigravity.mobile.ui.util.ImageDecodeSafety.DEFAULT_PREVIEW_MAX_DIM,
+                                    com.antigravity.mobile.ui.util.ImageDecodeSafety.DEFAULT_PREVIEW_MAX_DIM
+                                )
+                                .precision(coil.size.Precision.INEXACT)
                                 .diskCacheKey(fullKey)
                                 .memoryCacheKey(fullKey)
                                 .placeholderMemoryCacheKey(bubbleKey)
@@ -295,9 +313,9 @@ fun ImageViewerSheet(
                             if (state is AsyncImagePainter.State.Loading) {
                                 if (state.painter != null) {
                                     SubcomposeAsyncImageContent()
-                                } else if (fallbackThumb != null) {
+                                } else if (com.antigravity.mobile.ui.util.ImageDecodeSafety.isBitmapSafeToDraw(fallbackThumb)) {
                                     Image(
-                                        bitmap = fallbackThumb.asImageBitmap(),
+                                        bitmap = fallbackThumb!!.asImageBitmap(),
                                         contentDescription = "Full image preview",
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize()
@@ -308,9 +326,16 @@ fun ImageViewerSheet(
                                     }
                                 }
                             } else if (state is AsyncImagePainter.State.Error) {
-                                if (fallbackThumb != null) {
+                                LaunchedEffect(state) {
+                                    com.antigravity.mobile.data.service.DiagnosticLogStore.recordError(
+                                        "ImageViewer",
+                                        "Failed loading full image",
+                                        state.result.throwable
+                                    )
+                                }
+                                if (com.antigravity.mobile.ui.util.ImageDecodeSafety.isBitmapSafeToDraw(fallbackThumb)) {
                                     Image(
-                                        bitmap = fallbackThumb.asImageBitmap(),
+                                        bitmap = fallbackThumb!!.asImageBitmap(),
                                         contentDescription = "Full image preview",
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize()
@@ -328,6 +353,11 @@ fun ImageViewerSheet(
                         SubcomposeAsyncImage(
                             model = ImageRequest.Builder(context)
                                 .data(item.bytes)
+                                .size(
+                                    com.antigravity.mobile.ui.util.ImageDecodeSafety.DEFAULT_PREVIEW_MAX_DIM,
+                                    com.antigravity.mobile.ui.util.ImageDecodeSafety.DEFAULT_PREVIEW_MAX_DIM
+                                )
+                                .precision(coil.size.Precision.INEXACT)
                                 .crossfade(true)
                                 .build(),
                             contentDescription = "Full image preview",
@@ -340,12 +370,23 @@ fun ImageViewerSheet(
                                     CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)
                                 }
                             } else if (state is AsyncImagePainter.State.Error) {
+                                LaunchedEffect(state) {
+                                    com.antigravity.mobile.data.service.DiagnosticLogStore.recordError(
+                                        "ImageViewer",
+                                        "Failed decoding raw image bytes",
+                                        state.result.throwable
+                                    )
+                                }
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text("图片加载失败".loc, color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
                                 }
                             } else {
                                 SubcomposeAsyncImageContent()
                             }
+                        }
+                    } else {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("图片加载失败".loc, color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
                         }
                     }
                 }

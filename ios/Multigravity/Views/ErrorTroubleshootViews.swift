@@ -526,7 +526,7 @@ public struct GuidedBubbleErrorCard: View {
     }
 }
 
-private struct DiagnosticProbeCard: View {
+struct DiagnosticProbeCard: View {
     let hops: [DiagnosticHopResult]
     let isProbing: Bool
 

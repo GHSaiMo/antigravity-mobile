@@ -36,6 +36,48 @@ data class EndpointHealthStatus(
     val platform: String? = null
 )
 
+enum class GatewayRouteKind {
+    LAN,
+    TAILSCALE,
+    CUSTOM,
+    E2EE_RELAY,
+    CLOUDFLARE_TUNNEL,
+    PUBLIC_DIRECT
+}
+
+data class GatewayRouteDescriptor(
+    val kind: GatewayRouteKind,
+    val relayNodeId: String?,
+    val hostDisplay: String,
+    val isHttps: Boolean,
+    val isE2eeActive: Boolean
+) {
+    val shortLabel: String
+        get() = when (kind) {
+            GatewayRouteKind.LAN -> "局域网直连".loc
+            GatewayRouteKind.TAILSCALE -> "Tailscale 专网".loc
+            GatewayRouteKind.CUSTOM -> "自定义节点".loc
+            GatewayRouteKind.E2EE_RELAY -> {
+                if (!relayNodeId.isNullOrBlank()) {
+                    if (isE2eeActive) "E2EE 中继 (%s)".loc(relayNodeId) else "云中继 (%s)".loc(relayNodeId)
+                } else {
+                    if (isE2eeActive) "E2EE 中继".loc else "云中继".loc
+                }
+            }
+            GatewayRouteKind.CLOUDFLARE_TUNNEL -> "Cloudflare 隧道".loc
+            GatewayRouteKind.PUBLIC_DIRECT -> if (isHttps) "公网 HTTPS".loc else "公网直连".loc
+        }
+
+    val securityLabel: String
+        get() = when {
+            isE2eeActive -> "E2EE 端到端加密".loc
+            kind == GatewayRouteKind.LAN -> if (isHttps) "局域网 TLS".loc else "局域网直连".loc
+            kind == GatewayRouteKind.TAILSCALE -> "WireGuard 专网加密".loc
+            isHttps -> "TLS 传输加密".loc
+            else -> "明文直连".loc
+        }
+}
+
 /**
  * Typed IOException thrown when cleartext HTTP traffic targets a public host.
  */
@@ -133,13 +175,16 @@ class ConnectionManager(private val context: Context) {
         routeChangeListeners.remove(listener)
     }
 
+    fun endpointStatus(urlString: String?): EndpointHealthStatus? {
+        val target = normalizedEndpointKey(urlString) ?: return null
+        val statuses = _endpointStatuses.value
+        val direct = urlString?.let { statuses[it] } ?: statuses[target]
+        if (direct != null) return direct
+        return statuses.entries.firstOrNull { normalizedEndpointKey(it.key) == target }?.value
+    }
+
     fun isEndpointHealthy(urlString: String?): Boolean? {
-        if (urlString.isNullOrBlank()) return null
-        val clean = urlString.trim().trimEnd('/')
-        val status = _endpointStatuses.value[clean] ?: _endpointStatuses.value.entries.firstOrNull {
-            it.key.trimEnd('/') == clean
-        }?.value
-        return status?.isReachable
+        return endpointStatus(urlString)?.isReachable
     }
 
     fun notifyRouteChanged(newUrl: String) {
@@ -346,18 +391,25 @@ class ConnectionManager(private val context: Context) {
             return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         }
 
-    fun describeEndpoint(urlString: String, cellular: Boolean = isCellular): String {
+    fun describeEndpoint(
+        urlString: String,
+        cellular: Boolean = isCellular,
+        prefs: PreferencesManager? = null
+    ): String {
         if (urlString.isBlank()) return if (cellular) "蜂窝网络".loc else "Wi-Fi"
-        val host = extractHost(urlString)
-
-        val isLan = isLanHost(host)
-        val isTailscale = isTailscaleHost(host)
-
-        return when {
-            isLan -> if (cellular) "蜂窝网络 (VPN 局域网)".loc else "Wi-Fi 局域网直连".loc
-            isTailscale -> if (cellular) "蜂窝网络 (Tailscale)".loc else "Wi-Fi (Tailscale)".loc
-            urlString.startsWith("https://") -> if (cellular) "蜂窝网络 (专属公网 HTTPS)".loc else "Wi-Fi (专属公网 HTTPS)".loc
-            else -> if (cellular) "蜂窝网络 (公网直连)".loc else "Wi-Fi (公网直连)".loc
+        val route = classifyRoute(
+            urlString = urlString,
+            lanUrl = prefs?.lanServerUrl,
+            customUrl = prefs?.customServerUrl,
+            isE2eeReady = prefs?.let { E2eeCrypto.isReady(it) } ?: false
+        )
+        if (route.kind == GatewayRouteKind.LAN) {
+            return if (cellular) "蜂窝网络 (VPN 局域网)".loc else "Wi-Fi 局域网直连".loc
+        }
+        return if (cellular) {
+            "蜂窝网络 (%s)".loc(route.shortLabel)
+        } else {
+            "Wi-Fi (%s)".loc(route.shortLabel)
         }
     }
 
@@ -981,6 +1033,85 @@ class ConnectionManager(private val context: Context) {
         fun normalizedEndpointKey(raw: String?): String? {
             val trimmed = raw?.trim()?.trimEnd('/')?.lowercase() ?: return null
             return trimmed.takeIf { it.isNotEmpty() }
+        }
+
+        fun extractRelayNodeId(host: String): String? {
+            val clean = extractHost(host)
+            if (clean.isEmpty()) return null
+            val parts = clean.split('.')
+            if (parts.size < 4 || !parts[0].startsWith("r-")) return null
+            val candidate = parts[1].lowercase()
+            val reserved = setOf("mgy", "relay", "ctl", "dispatcher", "www", "api")
+            if (candidate in reserved || candidate.length !in 2..8) return null
+            if (!candidate.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }) return null
+            return candidate
+        }
+
+        fun classifyRoute(
+            urlString: String,
+            lanUrl: String? = null,
+            customUrl: String? = null,
+            isE2eeReady: Boolean = false
+        ): GatewayRouteDescriptor {
+            val trimmed = urlString.trim().trimEnd('/')
+            val uri = try {
+                URI(if (!trimmed.contains("://")) "http://$trimmed" else trimmed)
+            } catch (_: Exception) {
+                null
+            }
+            val cleanHost = (uri?.host ?: extractHost(trimmed)).trim().trim('[', ']').lowercase()
+            val port = uri?.port ?: -1
+            val hostDisplay = when {
+                cleanHost.isEmpty() -> trimmed
+                port > 0 -> if (cleanHost.contains(':')) "[$cleanHost]:$port" else "$cleanHost:$port"
+                else -> cleanHost
+            }
+            val scheme = uri?.scheme?.lowercase().orEmpty()
+            val isHttps = scheme == "https" || scheme == "wss"
+            val targetKey = normalizedEndpointKey(trimmed)
+            val matchesLan = targetKey != null && targetKey == normalizedEndpointKey(lanUrl)
+            val matchesCustom = targetKey != null && targetKey == normalizedEndpointKey(customUrl)
+            val isRelay = E2eeCrypto.isRelayHost(cleanHost)
+            val isE2eeActive = isHttps && isE2eeReady && isRelay
+
+            val kind: GatewayRouteKind
+            val relayNodeId: String?
+            when {
+                matchesLan || isLanHost(cleanHost) -> {
+                    kind = GatewayRouteKind.LAN
+                    relayNodeId = null
+                }
+                isTailscaleHost(cleanHost) -> {
+                    kind = GatewayRouteKind.TAILSCALE
+                    relayNodeId = null
+                }
+                matchesCustom -> {
+                    kind = GatewayRouteKind.CUSTOM
+                    relayNodeId = null
+                }
+                isRelay -> {
+                    kind = GatewayRouteKind.E2EE_RELAY
+                    relayNodeId = extractRelayNodeId(cleanHost)
+                }
+                cleanHost.endsWith(".trycloudflare.com") ||
+                    cleanHost.endsWith(".multigravity.app") ||
+                    cleanHost.endsWith(".jiuge.space") -> {
+                    kind = GatewayRouteKind.CLOUDFLARE_TUNNEL
+                    relayNodeId = null
+                }
+                else -> {
+                    kind = GatewayRouteKind.PUBLIC_DIRECT
+                    relayNodeId = null
+                }
+            }
+
+            return GatewayRouteDescriptor(
+                kind = kind,
+                relayNodeId = relayNodeId,
+                hostDisplay = hostDisplay,
+                isHttps = isHttps,
+                isE2eeActive = isE2eeActive
+            )
         }
 
         fun extractHost(urlString: String): String {

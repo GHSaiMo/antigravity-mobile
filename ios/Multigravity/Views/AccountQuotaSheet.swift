@@ -39,8 +39,6 @@ public struct AccountQuotaSheet: View {
     
     /// 是否显示账号切换按钮。网关会先退出电脑上的 Antigravity 再注入新账号。
     public let enableSwitchButton: Bool
-    /// Live gateway link monitor; when set the sheet shows a connection detail card with a reconnect button.
-    public let linkMonitor: ConversationEventsClient?
     
     public init(
         quotaResponse: Binding<CockpitQuotaResponse?>,
@@ -52,10 +50,8 @@ public struct AccountQuotaSheet: View {
         onLazyRefresh: (() async -> Void)? = nil,
         onAppearFetch: (() async -> Void)? = nil,
         enableSwitchButton: Bool = true,
-        linkMonitor: ConversationEventsClient? = nil,
         initialTab: Int = 0
     ) {
-        self.linkMonitor = linkMonitor
         self._quotaResponse = quotaResponse
         self.tokenHistory = tokenHistory
         self.isLoadingTokenHistory = isLoadingTokenHistory
