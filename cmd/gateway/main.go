@@ -763,8 +763,10 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		}
 	}
 
-	// Multi-bucket quota guardian: 5 buckets low-quota, official early bonus-reset, and rapid/idle anomaly alerts.
-	// Works with or without Cockpit Tools by polling FetchLiveQuota every 5 minutes (plus 30s Cockpit cache checks).
+	var quotaAlerter *cockpit.QuotaAlerterHandle
+	// Multi-bucket quota guardian: 5 buckets low-quota, Gemini Weekly official early bonus-reset, and rapid/idle anomaly alerts.
+	// Uses the exact same live quota-panel pipeline (FetchLiveQuota + BuildQuotaResponse) every 30s,
+	// skipping non-live Cockpit fallback snapshots so stale disk cache never overwrites live baselines.
 	if !hubCfg.Headless && notif != nil && !envDisabled("QUOTA_ALERT_ENABLED") {
 		alertCfg := cockpit.QuotaAlertConfigFromEnv()
 		alertCfg.StatePath = filepath.Join(config.GetDataDir(), "quota_alert_state.json")
@@ -772,32 +774,12 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			email, _, _ := p.GetActiveUserStatus()
 			return email
 		}
-		const liveAlertPollEvery = 5 * time.Minute
-		var lastLiveFetch time.Time
 		alertCfg.FetchQuota = func() (*cockpit.CockpitQuotaResponse, string, error) {
-			now := time.Now()
-			if lastLiveFetch.IsZero() || now.Sub(lastLiveFetch) >= liveAlertPollEvery {
-				lastLiveFetch = now
-				var live *cockpit.AccountQuota
-				var liveEmail string
-				if port, token := p.ActiveUpstream(); port > 0 {
-					if acc, err := cockpit.FetchLiveQuota(cockpit.LiveQuotaClient(), fmt.Sprintf("https://127.0.0.1:%d", port), token); err == nil && acc != nil {
-						live = acc
-						liveEmail = acc.Email
-					}
-				}
-				if liveEmail == "" {
-					liveEmail, _, _ = p.GetActiveUserStatus()
-				}
-				resp, err := cockpit.BuildQuotaResponse(live, liveEmail)
-				return resp, liveEmail, err
+			resp, liveEmail, hasLive, err := fetchQuotaPanelSnapshot(p, false)
+			if err != nil || !hasLive {
+				return nil, "", err
 			}
-			if !cockpit.IsCockpitInstalled() {
-				return nil, "", nil
-			}
-			liveEmail, _, _ := p.GetActiveUserStatus()
-			resp, err := cockpit.GetQuotas(liveEmail)
-			return resp, liveEmail, err
+			return resp, liveEmail, nil
 		}
 		if watcher != nil {
 			alertCfg.HostIdleSince = watcher.IdleSince
@@ -830,7 +812,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				Notify: alertCfg.Notify,
 			})
 		}
-		cockpit.StartQuotaAlerter(watcherCtx, alertCfg)
+		quotaAlerter = cockpit.StartQuotaAlerter(watcherCtx, alertCfg)
 	}
 
 	// P1-5 Guardrail: Always preset TunnelEnabled from cfCfg.Enabled / customRelayCfg.Enabled (never from async cfTunnel != nil)
@@ -881,6 +863,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		NodeAgent:       nodeAgent,
 		RelayDisableWeb: relayDisableWeb,
 		StrictReplay:    strictReplay,
+		QuotaAlerter:    quotaAlerter,
 	})
 
 	mainHandler := router
@@ -2225,6 +2208,38 @@ type routerOptions struct {
 	NodeAgent       *hub.NodeAgent
 	RelayDisableWeb bool
 	StrictReplay    bool
+	QuotaAlerter    *cockpit.QuotaAlerterHandle
+}
+
+// fetchLiveQuota reads the active account and its quota buckets directly from the local
+// Antigravity language server. Shared by both the quota panel APIs and the background alerter.
+func fetchLiveQuota(p *proxy.Proxy, logWarn bool) (*cockpit.AccountQuota, string, bool) {
+	if p == nil {
+		return nil, "", false
+	}
+	port, token := p.ActiveUpstream()
+	if port == 0 {
+		return nil, "", false
+	}
+	acc, err := cockpit.FetchLiveQuota(cockpit.LiveQuotaClient(), fmt.Sprintf("https://127.0.0.1:%d", port), token)
+	if err != nil {
+		if logWarn {
+			slog.Warn("[Cockpit] live quota unavailable", "err", err)
+		}
+		return nil, "", true
+	}
+	return acc, acc.Email, true
+}
+
+// fetchQuotaPanelSnapshot builds the single-source-of-truth quota response used by
+// /api/v1/cockpit/quotas, the quota guardian, and the threshold auto-switch engine.
+func fetchQuotaPanelSnapshot(p *proxy.Proxy, logWarn bool) (*cockpit.CockpitQuotaResponse, string, bool, error) {
+	live, liveEmail, upstreamProbed := fetchLiveQuota(p, logWarn)
+	if liveEmail == "" && !upstreamProbed && p != nil {
+		liveEmail, _, _ = p.GetActiveUserStatus()
+	}
+	resp, err := cockpit.BuildQuotaResponse(live, liveEmail)
+	return resp, liveEmail, live != nil, err
 }
 
 func resolveCustomRelayResult(cfg config.CustomRelayConfig) (*tunnel.CFTunnelResult, error) {
@@ -2325,6 +2340,7 @@ func buildRouterWithOptions(
 	localWSAddr := opts.LocalWSAddr
 	hubMgr := opts.HubMgr
 	relayDisableWeb := opts.RelayDisableWeb
+	quotaAlerter := opts.QuotaAlerter
 
 	rootMux := http.NewServeMux()
 
@@ -2620,33 +2636,18 @@ func buildRouterWithOptions(
 		})
 	})
 
-	// Cockpit endpoints
-	// liveQuota reads the current account + 4 quota buckets from the running
-	// Antigravity language server (works without Cockpit).
-	liveQuota := func() (*cockpit.AccountQuota, string, bool) {
-		port, token := p.ActiveUpstream()
-		if port == 0 {
-			return nil, "", false
-		}
-		acc, err := cockpit.FetchLiveQuota(cockpit.LiveQuotaClient(), fmt.Sprintf("https://127.0.0.1:%d", port), token)
-		if err != nil {
-			slog.Warn("[Cockpit] live quota unavailable", "err", err)
-			return nil, "", true
-		}
-		return acc, acc.Email, true
-	}
+	// Cockpit endpoints (using the same live quota snapshot helpers as the quota guardian)
 	rootMux.HandleFunc("GET /api/v1/cockpit/quotas", func(w http.ResponseWriter, r *http.Request) {
-		live, liveEmail, upstreamProbed := liveQuota()
-		if liveEmail == "" && !upstreamProbed {
-			liveEmail, _, _ = p.GetActiveUserStatus()
-		}
-		quotas, err := cockpit.BuildQuotaResponse(live, liveEmail)
+		quotas, liveEmail, hasLive, err := fetchQuotaPanelSnapshot(p, true)
 		if err != nil {
 			slog.Warn("[Cockpit] GetQuotas failed", "err", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load quotas"})
 			return
 		}
 		writeJSON(w, http.StatusOK, quotas)
+		if hasLive && quotaAlerter != nil {
+			go quotaAlerter.ObserveSnapshot(quotas, liveEmail)
+		}
 	})
 	rootMux.HandleFunc("GET /api/v1/cockpit/tokens/history", func(w http.ResponseWriter, r *http.Request) {
 		force := r.URL.Query().Get("force") == "true"
@@ -2661,7 +2662,7 @@ func buildRouterWithOptions(
 	rootMux.HandleFunc("POST /api/v1/cockpit/refresh", func(w http.ResponseWriter, r *http.Request) {
 		setJSONDeadline(w)
 		mode := cockpit.ParseRefreshMode(r.URL.Query().Get("mode"))
-		live, liveEmail, upstreamProbed := liveQuota()
+		live, liveEmail, upstreamProbed := fetchLiveQuota(p, true)
 		if liveEmail == "" && !upstreamProbed {
 			liveEmail, _, _ = p.GetActiveUserStatus()
 		}
@@ -2686,6 +2687,9 @@ func buildRouterWithOptions(
 		quotas.CooldownRemainingSec = outcome.CooldownRemainingSec
 		slog.Info("[Cockpit] Quota refresh handled", "mode", mode, "status", outcome.Status, "cooldown_remaining_sec", outcome.CooldownRemainingSec)
 		writeJSON(w, http.StatusOK, quotas)
+		if live != nil && quotaAlerter != nil {
+			go quotaAlerter.ObserveSnapshot(quotas, liveEmail)
+		}
 	})
 	rootMux.HandleFunc("POST /api/v1/cockpit/switch", func(w http.ResponseWriter, r *http.Request) {
 		setJSONDeadline(w)

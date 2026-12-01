@@ -283,8 +283,19 @@ func parseQuotaResetTime(raw string) (time.Time, bool) {
 }
 
 // ApplyQuotaTokenEstimates computes estimated cycle-used and remaining tokens for the current account's
-// quota buckets using observed pool token consumption and calibrated total pool capacity.
+// quota buckets using observed pool token consumption and calibrated total pool capacity, updating
+// persisted calibration state on disk.
 func ApplyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time) {
+	applyQuotaTokenEstimates(resp, now, true)
+}
+
+// ApplyQuotaTokenEstimatesReadOnly computes display token estimates from existing calibration state
+// without mutating or persisting quota_calibration.json (used for non-live Cockpit fallback snapshots).
+func ApplyQuotaTokenEstimatesReadOnly(resp *CockpitQuotaResponse, now time.Time) {
+	applyQuotaTokenEstimates(resp, now, false)
+}
+
+func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPersist bool) {
 	if resp == nil || resp.CurrentAccount == nil {
 		return
 	}
@@ -292,7 +303,7 @@ func ApplyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time) {
 		now = time.Now()
 	}
 	acc := resp.CurrentAccount
-	if acc.SubscriptionTier != "" {
+	if allowPersist && acc.SubscriptionTier != "" {
 		SetLastKnownSubscriptionTier(acc.SubscriptionTier)
 	}
 	acctKey := strings.ToLower(strings.TrimSpace(acc.Email))
@@ -397,7 +408,7 @@ func ApplyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time) {
 		}
 
 		usedFrac := 1.0 - frac
-		if hasFullCoverage && usedFrac >= quotaMinUsedFracForCal && cycleUsed > 0 {
+		if allowPersist && hasFullCoverage && usedFrac >= quotaMinUsedFracForCal && cycleUsed > 0 {
 			estTotal := int64(math.Round(float64(cycleUsed) / usedFrac))
 			if estTotal > 0 {
 				// Blend gently with prior calibration if available to dampen single-step jitter.
@@ -421,14 +432,14 @@ func ApplyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time) {
 			cp.EstReliable = true
 		}
 
-		if nextEntry != prev || !hasPrev {
+		if allowPersist && (nextEntry != prev || !hasPrev) {
 			quotaCalEntries[calKey] = nextEntry
 			calDirty = true
 		}
 		*sp.metric = &cp
 	}
 
-	if calDirty {
+	if allowPersist && calDirty {
 		saveQuotaCalLocked()
 	}
 	quotaCalMu.Unlock()

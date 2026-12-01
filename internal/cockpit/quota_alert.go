@@ -21,8 +21,8 @@ import (
 //   - 低水位预警：两档阈值（默认 ≤20% 提醒、≤5% 紧急，可由 QUOTA_ALERT_*_PERCENT 覆盖）；
 //     每个「账号 × 额度池 × 重置周期」每档仅推一次并落盘；5h/Argon 池附带近 60 分钟耗尽 ETA（仅早于重置时显示），
 //     周池仅显示剩余与重置时间；同轮多池同时跌破时合并为一条通知；
-//   - 官方临时重置喜报（Bonus Reset）：同账号下明显早于原定重置时间（5h/Argon 提前 ≥20m、周池提前 ≥2h）
-//     且大幅跃升并接近回满（≥95%）时推送；同轮多池回满合并为一条；
+//   - 官方临时重置喜报（Bonus Reset）：仅按当前账号的 Gemini 周额度口径判断；明显早于原定重置时间（提前 ≥2h）
+//     且大幅跃升（≥25%）并接近回满（≥95%）时推送；最近一次周额度前值随当前账号落盘防重启丢失，切换账号时自动清零重锚绝不误报；
 //   - 异常骤降与空闲静默掉额（Anomaly）：本机确认空闲 ≥20m 且前后采样均在空闲后却明显掉额（5h/Argon ≥15%、周池 ≥5%），
 //     或活跃期 15m 内剧烈突降（周池 ≥15%、5h/Argon ≥45%）时推送，同池同类 4h 冷却；若同轮已触发低水位告警则不重复推；
 //   - 文案按网关原生语言（zh / en / ja）输出。
@@ -59,6 +59,11 @@ const (
 	// 采样保留时长与默认轮询节奏。
 	sampleRetention = 3 * time.Hour
 	alertPollEvery  = 30 * time.Second
+
+	// 当前账号 Gemini 周额度前值基准落盘键（防网关重启丢失前值，切号立即替换清零）。
+	activeWeeklyBaselineStateKey   = "__baseline__|gemini_weekly"
+	baselinePersistMinFractionDiff = 0.005
+	baselinePersistRefreshInterval = 5 * time.Minute
 )
 
 // QuotaAlert is one notification to deliver.
@@ -231,9 +236,22 @@ type bucketTracker struct {
 }
 
 type alertState struct {
-	Level     string `json:"level"`                // "warn" | "critical" | "bonus_reset" | "anomaly"
-	ResetTime string `json:"reset_time,omitempty"` // RFC3339 for pruning
-	FiredAt   int64  `json:"fired_at,omitempty"`   // unix seconds for cooldown & pruning
+	Level     string  `json:"level"`                // "warn" | "critical" | "bonus_reset" | "anomaly" | "baseline"
+	ResetTime string  `json:"reset_time,omitempty"` // RFC3339 for pruning & persisted baseline prevReset
+	FiredAt   int64   `json:"fired_at,omitempty"`   // unix seconds for cooldown, pruning & baseline prevAt
+	Account   string  `json:"account,omitempty"`    // normalized account identity for baseline ownership
+	Fraction  float64 `json:"fraction,omitempty"`   // last observed remaining fraction (0..1) for baseline
+	UpdatedMs int64   `json:"updated_ms,omitempty"` // exact capture timestamp (unix ms) for baseline monotonic guard
+}
+
+func clampUnitFraction(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
 }
 
 type quotaAlerter struct {
@@ -241,7 +259,7 @@ type quotaAlerter struct {
 
 	mu          sync.Mutex
 	buckets     map[string]*bucketTracker
-	lastSeenAt  int64  // last metric UpdatedAt processed
+	lastSeenAt  int64  // last metric UpdatedAt processed (unix ms)
 	lastAccount string // normalized account identity (email or ID)
 	state       map[string]alertState
 }
@@ -277,6 +295,31 @@ func (a *quotaAlerter) loadState() {
 	if json.Unmarshal(data, &st) == nil && st != nil {
 		a.state = st
 	}
+	if base, ok := a.state[activeWeeklyBaselineStateKey]; ok && base.Level == "baseline" {
+		acct := strings.TrimSpace(base.Account)
+		var prevAt time.Time
+		if base.UpdatedMs > 0 {
+			prevAt = time.UnixMilli(base.UpdatedMs)
+		} else if base.FiredAt > 0 {
+			prevAt = time.Unix(base.FiredAt, 0)
+		}
+		if acct != "" && !prevAt.IsZero() {
+			tr := &bucketTracker{
+				hasPrev:  true,
+				prevFrac: clampUnitFraction(base.Fraction),
+				prevRaw:  base.ResetTime,
+				prevAt:   prevAt,
+			}
+			if t, err := time.Parse(time.RFC3339, base.ResetTime); err == nil {
+				tr.prevReset = t
+			}
+			a.lastAccount = acct
+			if base.UpdatedMs > 0 {
+				a.lastSeenAt = base.UpdatedMs
+			}
+			a.buckets["gemini_weekly"] = tr
+		}
+	}
 }
 
 func (a *quotaAlerter) saveState() {
@@ -284,8 +327,16 @@ func (a *quotaAlerter) saveState() {
 		return
 	}
 	// 清理早已过期的周期与冷却记录，文件不会无限增长
-	cutoff := a.cfg.Now().Add(-48 * time.Hour)
+	now := a.cfg.Now()
+	cutoff := now.Add(-48 * time.Hour)
+	baselineCutoff := now.Add(-bonusMaxPrevAgeWeekly)
 	for k, v := range a.state {
+		if k == activeWeeklyBaselineStateKey || v.Level == "baseline" {
+			if v.FiredAt > 0 && time.Unix(v.FiredAt, 0).Before(baselineCutoff) {
+				delete(a.state, k)
+			}
+			continue
+		}
 		if t, err := time.Parse(time.RFC3339, v.ResetTime); err == nil {
 			if t.Before(cutoff) {
 				delete(a.state, k)
@@ -304,7 +355,8 @@ func (a *quotaAlerter) saveState() {
 }
 
 // pickMonitoredAccount returns the account to watch: the one the running language_server uses when known,
-// otherwise Cockpit's current account.
+// otherwise Cockpit's current account. When liveEmail is known but absent from the snapshot, returns nil
+// instead of falling back to a mismatched account.
 func pickMonitoredAccount(q *CockpitQuotaResponse, liveEmail string) *AccountQuota {
 	if q == nil {
 		return nil
@@ -318,6 +370,7 @@ func pickMonitoredAccount(q *CockpitQuotaResponse, liveEmail string) *AccountQuo
 		if q.CurrentAccount != nil && strings.ToLower(q.CurrentAccount.Email) == live {
 			return q.CurrentAccount
 		}
+		return nil
 	}
 	return q.CurrentAccount
 }
@@ -378,8 +431,10 @@ func (a *quotaAlerter) Observe(q *CockpitQuotaResponse, liveEmail string) {
 	}
 	now := a.cfg.Now()
 	capturedAt := now
+	capturedMs := int64(0)
 	if acc.UpdatedAt > 0 {
-		capturedAt = time.UnixMilli(acc.UpdatedAt)
+		capturedAt = parseCacheUpdatedAt(acc.UpdatedAt)
+		capturedMs = capturedAt.UnixMilli()
 	}
 	accIdent := accountIdentity(acc)
 	if accIdent == "" {
@@ -398,22 +453,30 @@ func (a *quotaAlerter) Observe(q *CockpitQuotaResponse, liveEmail string) {
 
 	a.mu.Lock()
 
-	// 同一账号且快照未更新时跳过，避免重复入样或重复评估
-	if accIdent == a.lastAccount && acc.UpdatedAt > 0 && acc.UpdatedAt == a.lastSeenAt {
+	// 同一账号且快照未更新或时间戳倒退（如过期缓存 / 并发乱序到达）时跳过，避免重复入样或覆写前值
+	if accIdent == a.lastAccount && capturedMs > 0 && a.lastSeenAt > 0 && capturedMs <= a.lastSeenAt {
 		a.mu.Unlock()
 		return
 	}
-	// 切换账号时重置内存态采样与前值，避免跨账号误判为跳升/骤降
+	stateDirty := false
+	// 切换账号时重置内存态采样、前值与已落盘的周额度前值基准，彻底杜绝跨账号误报
 	if a.lastAccount != "" && accIdent != a.lastAccount {
 		a.buckets = make(map[string]*bucketTracker)
+		a.lastSeenAt = 0
+		if _, hasBase := a.state[activeWeeklyBaselineStateKey]; hasBase {
+			delete(a.state, activeWeeklyBaselineStateKey)
+			stateDirty = true
+		}
 	}
-	a.lastAccount, a.lastSeenAt = accIdent, acc.UpdatedAt
+	a.lastAccount = accIdent
+	if capturedMs > 0 {
+		a.lastSeenAt = capturedMs
+	}
 
 	var lowHits []lowQuotaHit
 	var bonusHits []bonusResetHit
 	var idleHits []anomalyHit
 	var rapidHits []anomalyHit
-	stateDirty := false
 
 	for _, spec := range monitoredBuckets {
 		m := spec.get(acc)
@@ -441,9 +504,9 @@ func (a *quotaAlerter) Observe(q *CockpitQuotaResponse, liveEmail string) {
 			a.buckets[spec.id] = tr
 		}
 
-		// 1. 官方提前回满（Bonus Reset）检测：必须在更新 prev 之前比对
+		// 1. 官方提前回满（Bonus Reset）检测：仅按当前账号 Gemini 周额度口径判断，必须在更新 prev 之前比对
 		bonusTriggeredThisTick := false
-		if !a.cfg.DisableBonusReset && tr.hasPrev {
+		if !a.cfg.DisableBonusReset && spec.id == "gemini_weekly" && tr.hasPrev {
 			jump := frac - tr.prevFrac
 			prevAge := capturedAt.Sub(tr.prevAt)
 			if jump >= spec.bonusJumpMin &&
@@ -558,6 +621,28 @@ func (a *quotaAlerter) Observe(q *CockpitQuotaResponse, liveEmail string) {
 		tr.prevReset = reset
 		tr.prevRaw = m.ResetTime
 		tr.prevAt = capturedAt
+
+		// 持久化当前账号的 Gemini 周额度前值基准：防网关重启丢失前值，且切号/周期变化/显著消耗时立刻落盘
+		if spec.id == "gemini_weekly" {
+			prevBase, hasBase := a.state[activeWeeklyBaselineStateKey]
+			needSave := !hasBase ||
+				prevBase.Level != "baseline" ||
+				prevBase.Account != accIdent ||
+				prevBase.ResetTime != m.ResetTime ||
+				math.Abs(prevBase.Fraction-frac) >= baselinePersistMinFractionDiff ||
+				(capturedAt.Unix()-prevBase.FiredAt) >= int64(baselinePersistRefreshInterval.Seconds())
+			if needSave {
+				a.state[activeWeeklyBaselineStateKey] = alertState{
+					Level:     "baseline",
+					Account:   accIdent,
+					Fraction:  frac,
+					ResetTime: m.ResetTime,
+					FiredAt:   capturedAt.Unix(),
+					UpdatedMs: capturedMs,
+				}
+				stateDirty = true
+			}
+		}
 	}
 
 	var toSend []QuotaAlert
@@ -1111,25 +1196,44 @@ func predictExhaustion(samples []quotaSample, now time.Time, reset time.Time) (t
 	return eta, true
 }
 
-// StartQuotaAlerter polls quota snapshots (via cfg.FetchQuota when provided, otherwise Cockpit snapshots)
-// and pushes low-quota, early bonus-reset, and abnormal-drop alerts.
-func StartQuotaAlerter(ctx context.Context, cfg QuotaAlertConfig) {
-	if cfg.Notify == nil {
+// QuotaAlerterHandle allows callers (such as the quota panel HTTP endpoints) to feed fresh live
+// quota snapshots directly into the running alerter and OnSnapshot hooks without waiting for the next poll tick.
+type QuotaAlerterHandle struct {
+	alerter    *quotaAlerter
+	onSnapshot func(q *CockpitQuotaResponse, liveEmail string)
+}
+
+// ObserveSnapshot evaluates a freshly fetched live quota snapshot immediately.
+func (h *QuotaAlerterHandle) ObserveSnapshot(q *CockpitQuotaResponse, liveEmail string) {
+	if h == nil || h.alerter == nil || q == nil {
 		return
+	}
+	h.alerter.Observe(q, liveEmail)
+	if h.onSnapshot != nil {
+		h.onSnapshot(q, liveEmail)
+	}
+}
+
+// StartQuotaAlerter polls quota snapshots (via cfg.FetchQuota when provided, otherwise Cockpit snapshots)
+// and pushes low-quota, Gemini Weekly early bonus-reset, and abnormal-drop alerts.
+func StartQuotaAlerter(ctx context.Context, cfg QuotaAlertConfig) *QuotaAlerterHandle {
+	if cfg.Notify == nil {
+		return nil
 	}
 	pollEvery := cfg.PollInterval
 	if pollEvery <= 0 {
 		pollEvery = alertPollEvery
 	}
 	a := newQuotaAlerter(cfg)
+	handle := &QuotaAlerterHandle{
+		alerter:    a,
+		onSnapshot: cfg.OnSnapshot,
+	}
 	go func() {
 		observe := func() {
 			if a.cfg.FetchQuota != nil {
 				if q, email, err := a.cfg.FetchQuota(); err == nil && q != nil {
-					a.Observe(q, email)
-					if a.cfg.OnSnapshot != nil {
-						a.cfg.OnSnapshot(q, email)
-					}
+					handle.ObserveSnapshot(q, email)
 				}
 				return
 			}
@@ -1138,10 +1242,7 @@ func StartQuotaAlerter(ctx context.Context, cfg QuotaAlertConfig) {
 				email = a.cfg.LiveEmail()
 			}
 			if q, err := GetQuotas(email); err == nil {
-				a.Observe(q, email)
-				if a.cfg.OnSnapshot != nil {
-					a.cfg.OnSnapshot(q, email)
-				}
+				handle.ObserveSnapshot(q, email)
 			}
 		}
 		observe()
@@ -1157,7 +1258,8 @@ func StartQuotaAlerter(ctx context.Context, cfg QuotaAlertConfig) {
 		}
 	}()
 	slog.Info(fmt.Sprintf(
-		"[QuotaAlert] 全池额度守护已启用 (5 池)：低水位 ≤%.0f%%/≤%.0f%%，提前回满=%v，异常骤降=%v",
+		"[QuotaAlert] 全池额度守护已启用 (5 池)：低水位 ≤%.0f%%/≤%.0f%%，提前回满(Gemini 周)=%v，异常骤降=%v",
 		a.cfg.WarnFraction*100, a.cfg.CriticalFraction*100, !a.cfg.DisableBonusReset, !a.cfg.DisableAnomaly,
 	))
+	return handle
 }

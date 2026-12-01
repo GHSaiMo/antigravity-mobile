@@ -3,8 +3,12 @@ package cockpit
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const fakeUserStatus = `{"userStatus":{"name":"Seven","email":"a@b.com",
@@ -197,5 +201,84 @@ func TestFetchLiveQuotaParsesBankedResetsReadOnly(t *testing.T) {
 	if second.ResetID != "rst-claude-1" || second.Claimable || second.IneligibleReason != "USAGE_BELOW_THRESHOLD" ||
 		second.RemainingCount != 1 || len(second.BucketIDs) != 1 || second.BucketIDs[0] != "3p-5h" {
 		t.Fatalf("unexpected second banked reset: %+v", second)
+	}
+}
+
+func TestBuildQuotaResponseNonLiveFallbackSkipsCalibrationWriteAndPromotesUnlistedLive(t *testing.T) {
+	homeDir := t.TempDir()
+	cockpitDir := t.TempDir()
+	t.Setenv("HOME", homeDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
+	ResetQuotaEstimateCaches()
+	t.Cleanup(ResetQuotaEstimateCaches)
+
+	// Seed a Cockpit index + stale disk cache for old@example.com.
+	if err := os.WriteFile(filepath.Join(cockpitDir, legacyAccountsIndexName), []byte(`{
+		"current_account_id": "acc-old",
+		"accounts": [{"id": "acc-old", "email": "old@example.com", "name": "Old"}]
+	}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cacheDir := filepath.Join(cockpitDir, "cache", "quota_api_v1_desktop", "authorized")
+	if err := os.MkdirAll(cacheDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	staleAt := time.Now().Add(-28 * time.Hour).UnixMilli()
+	if err := os.WriteFile(filepath.Join(cacheDir, quotaCacheFileName("old@example.com")), []byte(`{
+		"updatedAt": `+strconv.FormatInt(staleAt, 10)+`,
+		"payload": {
+			"quota_summary": {
+				"groups": [{
+					"buckets": [
+						{"bucketId": "gemini-weekly", "remainingFraction": 0.33, "resetTime": "2030-01-07T00:00:00Z"}
+					]
+				}]
+			}
+		}
+	}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	calPath := filepath.Join(homeDir, ".multigravity", quotaCalFilename)
+
+	// 1. Non-live fallback (live == nil) must NOT create or mutate quota_calibration.json.
+	respFallback, err := BuildQuotaResponse(nil, "old@example.com")
+	if err != nil {
+		t.Fatalf("BuildQuotaResponse(nil): %v", err)
+	}
+	if respFallback.CurrentAccount == nil || respFallback.CurrentAccount.Email != "old@example.com" {
+		t.Fatalf("unexpected fallback account: %+v", respFallback.CurrentAccount)
+	}
+	if _, statErr := os.Stat(calPath); !os.IsNotExist(statErr) {
+		t.Fatalf("non-live Cockpit fallback must not write %s (statErr=%v)", calPath, statErr)
+	}
+
+	// 2. Live account not present in Cockpit index must become CurrentAccount and persist calibration.
+	liveNew := &AccountQuota{
+		ID:               "live:fresh@example.com",
+		Email:            "fresh@example.com",
+		SubscriptionTier: "ULTRA",
+		IsCurrent:        true,
+		UpdatedAt:        time.Now().UnixMilli(),
+		GeminiWeekly: &QuotaMetric{
+			RemainingFraction: 0.88,
+			RemainingPercent:  88,
+			ResetTime:         time.Now().Add(6 * 24 * time.Hour).Format(time.RFC3339),
+		},
+	}
+	respLive, err := BuildQuotaResponse(liveNew, "fresh@example.com")
+	if err != nil {
+		t.Fatalf("BuildQuotaResponse(liveNew): %v", err)
+	}
+	if respLive.CurrentAccount == nil || respLive.CurrentAccount.Email != "fresh@example.com" {
+		t.Fatalf("unlisted live account must become CurrentAccount, got %+v", respLive.CurrentAccount)
+	}
+	for _, acc := range respLive.Accounts {
+		if acc.IsCurrent {
+			t.Fatalf("stale Cockpit account must not stay IsCurrent when unlisted live account is active: %+v", acc)
+		}
+	}
+	if _, statErr := os.Stat(calPath); statErr != nil {
+		t.Fatalf("live quota merge should persist %s, got statErr=%v", calPath, statErr)
 	}
 }

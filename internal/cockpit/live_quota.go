@@ -237,6 +237,7 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 		out.Accounts = append([]AccountQuota(nil), resp.Accounts...) // don't mutate the shared cache
 		out.Source = "cockpit"
 		out.CockpitInstalled = true
+		liveMerged := false
 		if live != nil && out.CurrentAccount != nil &&
 			strings.EqualFold(out.CurrentAccount.Email, live.Email) {
 			merged := *out.CurrentAccount
@@ -286,8 +287,23 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 					out.Accounts[i] = merged
 				}
 			}
+			liveMerged = true
+		} else if live != nil && strings.TrimSpace(live.Email) != "" {
+			// Active account in Antigravity Language Server is not yet present in Cockpit's index:
+			// keep the live account authoritative for CurrentAccount so panel & alerts follow switches cleanly.
+			liveCopy := *live
+			liveCopy.IsCurrent = true
+			for i := range out.Accounts {
+				out.Accounts[i].IsCurrent = false
+			}
+			out.CurrentAccount = &liveCopy
+			liveMerged = true
 		}
-		ApplyQuotaTokenEstimates(&out, time.Now())
+		if liveMerged {
+			ApplyQuotaTokenEstimates(&out, time.Now())
+		} else {
+			ApplyQuotaTokenEstimatesReadOnly(&out, time.Now())
+		}
 		return &out, nil
 	}
 	res := &CockpitQuotaResponse{
@@ -298,6 +314,8 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 		CockpitInstalled: false,
 		CockpitHint:      CockpitInstallHint,
 	}
-	ApplyQuotaTokenEstimates(res, time.Now())
+	if live != nil {
+		ApplyQuotaTokenEstimates(res, time.Now())
+	}
 	return res, nil
 }
