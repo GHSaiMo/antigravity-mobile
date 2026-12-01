@@ -155,6 +155,7 @@ internal fun LaunchpadSvgIcon(
 
 private sealed class LaunchCardAction {
     data class FillPrompt(val prompt: String) : LaunchCardAction()
+    data class ApplyWorkflow(val prompt: String) : LaunchCardAction()
     data class SelectSlash(val option: SlashCommandOption) : LaunchCardAction()
 }
 
@@ -329,6 +330,7 @@ fun NewChatLaunchpadView(
     isInputFocused: Boolean,
     isAwaitingInitialAutoFocus: Boolean,
     onFillPrompt: (String) -> Unit,
+    onSelectWorkflowTemplate: ((String) -> Unit)? = null,
     onSelectSlashCommand: (SlashCommandOption) -> Unit,
     onSwitchWorkspace: () -> Unit,
     onTapDirtyFiles: () -> Unit,
@@ -477,7 +479,7 @@ fun NewChatLaunchpadView(
                                 tint = launchpadSafeTemplateTint(tpl.color),
                                 title = tpl.title,
                                 subtitle = tpl.subtitle.ifBlank { t4(currentLang, "自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット") },
-                                action = LaunchCardAction.FillPrompt(tpl.templatePrompt),
+                                action = LaunchCardAction.ApplyWorkflow(tpl.templatePrompt),
                                 shortcutItem = item
                             )
                         )
@@ -580,6 +582,7 @@ fun NewChatLaunchpadView(
         haptic.light()
         when (val act = card.action) {
             is LaunchCardAction.FillPrompt -> onFillPrompt(act.prompt)
+            is LaunchCardAction.ApplyWorkflow -> (onSelectWorkflowTemplate ?: onFillPrompt)(act.prompt)
             is LaunchCardAction.SelectSlash -> {
                 SlashUsageLocalStore.record(context, act.option.name)
                 onSelectSlashCommand(act.option)

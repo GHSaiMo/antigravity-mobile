@@ -486,6 +486,7 @@ public struct NewChatLaunchpadView: View {
     public let isKeyboardFocused: Bool
     public let isAwaitingInitialAutoFocus: Bool
     public let onFillPrompt: (String) -> Void
+    public let onSelectWorkflowTemplate: ((String) -> Void)?
     public let onSelectSlashCommand: (SlashCommandOption) -> Void
     public let onSwitchWorkspace: () -> Void
     public let onTapDirtyFiles: () -> Void
@@ -505,6 +506,7 @@ public struct NewChatLaunchpadView: View {
 
     private enum CardAction {
         case fillPrompt(String)
+        case applyWorkflow(String)
         case selectSlash(SlashCommandOption)
     }
 
@@ -523,6 +525,7 @@ public struct NewChatLaunchpadView: View {
         isKeyboardFocused: Bool,
         isAwaitingInitialAutoFocus: Bool = false,
         onFillPrompt: @escaping (String) -> Void,
+        onSelectWorkflowTemplate: ((String) -> Void)? = nil,
         onSelectSlashCommand: @escaping (SlashCommandOption) -> Void,
         onSwitchWorkspace: @escaping () -> Void,
         onTapDirtyFiles: @escaping () -> Void,
@@ -533,6 +536,7 @@ public struct NewChatLaunchpadView: View {
         self.isKeyboardFocused = isKeyboardFocused
         self.isAwaitingInitialAutoFocus = isAwaitingInitialAutoFocus
         self.onFillPrompt = onFillPrompt
+        self.onSelectWorkflowTemplate = onSelectWorkflowTemplate
         self.onSelectSlashCommand = onSelectSlashCommand
         self.onSwitchWorkspace = onSwitchWorkspace
         self.onTapDirtyFiles = onTapDirtyFiles
@@ -704,7 +708,7 @@ public struct NewChatLaunchpadView: View {
                 tint: LaunchpadCatalog.workflowTint(tpl.color),
                 title: tpl.title,
                 subtitle: tpl.subtitle.isEmpty ? t4("自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット") : tpl.subtitle,
-                action: .fillPrompt(tpl.templatePrompt),
+                action: .applyWorkflow(tpl.templatePrompt),
                 shortcutItem: item
             )
         case "slash", "skill":
@@ -920,6 +924,12 @@ public struct NewChatLaunchpadView: View {
         switch card.action {
         case .fillPrompt(let prompt):
             onFillPrompt(prompt)
+        case .applyWorkflow(let prompt):
+            if let onSelectWorkflowTemplate {
+                onSelectWorkflowTemplate(prompt)
+            } else {
+                onFillPrompt(prompt)
+            }
         case .selectSlash(let opt):
             SlashUsageLocalStore.record(opt.name)
             onSelectSlashCommand(opt)

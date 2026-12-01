@@ -7,16 +7,23 @@ import Observation
 @Observable
 public final class AudioDictationManager {
     public private(set) var isDictating = false
+    public private(set) var isFinalizing = false
 
     private var audioEngine: AVAudioEngine?
     private var webSocketTask: GatewayWebSocketTask?
     private var isReceiving = false
+    private var sessionGeneration: UInt64 = 0
+    private var finalizeWaiters: [CheckedContinuation<String, Never>] = []
     private var onTranscriptUpdate: ((String) -> Void)?
     private var onError: ((String) -> Void)?
 
     // 句段多句累加状态机（防止停顿后新一句话冲掉前面已定稿的句子）
     private var committedText: String = ""
     private var currentInterim: String = ""
+
+    public var currentMergedText: String {
+        Self.joinText(committedText, currentInterim)
+    }
 
     public init() {}
 
@@ -28,6 +35,11 @@ public final class AudioDictationManager {
         onError: @escaping (String) -> Void
     ) {
         if isDictating { return }
+        if isReceiving || isFinalizing || webSocketTask != nil {
+            cleanupWebSocket(expectedGeneration: sessionGeneration)
+        }
+        sessionGeneration &+= 1
+        let activeGen = sessionGeneration
 
         self.committedText = initialText.trimmingCharacters(in: .whitespacesAndNewlines)
         self.currentInterim = ""
@@ -80,10 +92,11 @@ public final class AudioDictationManager {
         self.webSocketTask = ws
         self.audioEngine = engine
         self.isDictating = true
+        self.isFinalizing = false
         self.isReceiving = true
 
         ws.resume()
-        receiveNextMessage()
+        receiveNextMessage(generation: activeGen)
 
         let wsRef = ws
         inputNode.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { buffer, _ in
@@ -118,17 +131,39 @@ public final class AudioDictationManager {
 
     public func stop() {
         guard isDictating || isReceiving || audioEngine != nil || webSocketTask != nil else { return }
+        let gen = sessionGeneration
         stopAudioCapture()
 
         if let ws = webSocketTask, isReceiving {
+            isFinalizing = true
             ws.send(.string("{\"type\":\"end\"}")) { [weak self] _ in
-                // 保留接收窗口，等待上游返回最终识别结果及 complete 标志
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                    self?.cleanupWebSocket()
+                // 保留接收窗口（绑定代际号），等待上游返回最终识别结果及 complete 标志
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                    self?.cleanupWebSocket(expectedGeneration: gen)
                 }
             }
         } else {
-            cleanupWebSocket()
+            cleanupWebSocket(expectedGeneration: gen)
+        }
+    }
+
+    /// 停止听写并等待最终识别片段定稿后再返回，防止点击发送时丢失末尾 1-2 个词或事后倒灌输入框。
+    public func stopAndFlush(timeoutSeconds: Double = 1.6) async -> String {
+        if !isDictating && !isReceiving && !isFinalizing && audioEngine == nil && webSocketTask == nil {
+            return currentMergedText
+        }
+        let gen = sessionGeneration
+        if isDictating || audioEngine != nil {
+            stop()
+        }
+        if !isReceiving && !isFinalizing {
+            return currentMergedText
+        }
+        return await withCheckedContinuation { continuation in
+            finalizeWaiters.append(continuation)
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds) { [weak self] in
+                self?.cleanupWebSocket(expectedGeneration: gen)
+            }
         }
     }
 
@@ -142,56 +177,69 @@ public final class AudioDictationManager {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    private func cleanupWebSocket() {
+    private func cleanupWebSocket(expectedGeneration: UInt64? = nil) {
+        if let expected = expectedGeneration, expected != sessionGeneration {
+            return
+        }
         if isDictating || audioEngine != nil {
             stopAudioCapture()
         }
-        guard isReceiving || webSocketTask != nil else { return }
+        let hadActive = isReceiving || isFinalizing || webSocketTask != nil
         isReceiving = false
+        isFinalizing = false
         webSocketTask?.cancel()
         webSocketTask = nil
 
         // 若连接关闭时仍有尚未定稿的临时文本，自动提交定稿
-        if !currentInterim.isEmpty {
+        if hadActive && !currentInterim.isEmpty {
             committedText = Self.joinText(committedText, currentInterim)
             currentInterim = ""
             onTranscriptUpdate?(committedText)
         }
+        if !finalizeWaiters.isEmpty {
+            let waiters = finalizeWaiters
+            finalizeWaiters.removeAll()
+            let finalOutput = committedText
+            for waiter in waiters {
+                waiter.resume(returning: finalOutput)
+            }
+        }
     }
 
-    private func receiveNextMessage() {
-        guard isReceiving, let ws = webSocketTask else { return }
+    private func receiveNextMessage(generation gen: UInt64) {
+        guard isReceiving, gen == sessionGeneration, let ws = webSocketTask else { return }
         ws.receive { [weak self] result in
             Task { @MainActor [weak self] in
-                guard let s = self, s.isReceiving else { return }
+                guard let s = self, s.isReceiving, gen == s.sessionGeneration else { return }
                 switch result {
                 case .success(let message):
                     if case .string(let text) = message {
-                        s.handleServerJSON(text)
+                        s.handleServerJSON(text, generation: gen)
                     } else if case .data(let data) = message, let text = String(data: data, encoding: .utf8) {
-                        s.handleServerJSON(text)
+                        s.handleServerJSON(text, generation: gen)
                     }
-                    s.receiveNextMessage()
+                    s.receiveNextMessage(generation: gen)
                 case .failure(let error):
                     if s.isDictating {
                         s.onError?(String(localized: "语音识别连接中断: \(error.localizedDescription)"))
                     }
-                    s.cleanupWebSocket()
+                    s.cleanupWebSocket(expectedGeneration: gen)
                 }
             }
         }
     }
 
-    private func handleServerJSON(_ raw: String) {
-        guard let data = raw.data(using: .utf8),
+    private func handleServerJSON(_ raw: String, generation gen: UInt64) {
+        guard gen == sessionGeneration,
+              let data = raw.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         if let err = obj["error"] as? String, !err.isEmpty {
             onError?(err)
-            cleanupWebSocket()
+            cleanupWebSocket(expectedGeneration: gen)
             return
         }
         if let type = obj["type"] as? String, type == "complete" {
-            cleanupWebSocket()
+            cleanupWebSocket(expectedGeneration: gen)
             return
         }
         let direct = (obj["text"] as? String) ?? (obj["transcript"] as? String) ?? ""
@@ -241,6 +289,8 @@ public final class AudioDictationManager {
         return (v >= 0x4E00 && v <= 0x9FFF) ||
                (v >= 0x3400 && v <= 0x4DBF) ||
                (v >= 0x3000 && v <= 0x303F) ||
+               (v >= 0x3040 && v <= 0x309F) || // Hiragana
+               (v >= 0x30A0 && v <= 0x30FF) || // Katakana
                (v >= 0xFF00 && v <= 0xFFEF)
     }
 }

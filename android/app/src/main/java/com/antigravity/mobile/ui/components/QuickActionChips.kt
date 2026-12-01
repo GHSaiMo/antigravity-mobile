@@ -79,6 +79,7 @@ import com.antigravity.mobile.data.model.ModelEffortRank
 import com.antigravity.mobile.data.model.ModelsResponse
 import com.antigravity.mobile.data.model.SlashCommandOption
 import com.antigravity.mobile.data.model.WorkflowTemplateRecord
+import com.antigravity.mobile.data.service.ModelPickerQuotaCache
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.theme.modelProviderAccent
 
@@ -336,6 +337,19 @@ fun QuickActionChips(
             35f
         }
         val chipShape = RoundedCornerShape(10.dp)
+        val quotaAccount by ModelPickerQuotaCache.account.collectAsState()
+        val quotaEnabled by ModelPickerQuotaCache.enabled.collectAsState()
+        val quotaWeekly by ModelPickerQuotaCache.weekly.collectAsState()
+        val activeQuotaPct = remember(quotaAccount, quotaEnabled, quotaWeekly, activeModel, modelCatalog) {
+            if (!quotaEnabled) null
+            else ModelPickerQuotaCache.remainingPercentForActiveModel(
+                account = quotaAccount,
+                activeModel = activeModel,
+                models = modelCatalog?.models.orEmpty(),
+                weekly = quotaWeekly
+            )
+        }
+        val showLowQuotaDot = activeQuotaPct != null && activeQuotaPct <= 20.0
         Box(contentAlignment = Alignment.TopStart) {
             Box(
                 modifier = Modifier
@@ -451,6 +465,18 @@ fun QuickActionChips(
                     color = chipTextColor,
                     fontSize = 13.sp,
                     fontWeight = if (isXHighActive) FontWeight.SemiBold else FontWeight.Medium
+                )
+            }
+
+            if (showLowQuotaDot) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 2.dp, y = (-2).dp)
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFE5484D))
+                        .border(1.dp, colors.background, CircleShape)
                 )
             }
 

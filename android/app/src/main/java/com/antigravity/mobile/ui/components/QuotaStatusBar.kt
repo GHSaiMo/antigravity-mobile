@@ -61,7 +61,7 @@ fun QuotaStatusBar(
 
     val progressColor = when {
         percent >= 50 -> colors.accentGreen
-        percent >= 20 -> colors.accentOrange
+        percent > 20 -> colors.accentOrange
         else -> colors.accentRed
     }
 

@@ -122,6 +122,7 @@ import com.antigravity.mobile.ui.viewmodel.cancelExecution
 import com.antigravity.mobile.ui.viewmodel.clearSlashCommands
 import com.antigravity.mobile.ui.viewmodel.removeSlashCommand
 import com.antigravity.mobile.ui.viewmodel.stripTrailingSlashQuery
+import com.antigravity.mobile.ui.viewmodel.appendWorkflowTemplate
 import com.antigravity.mobile.ui.viewmodel.ensureSlashCommands
 import com.antigravity.mobile.ui.viewmodel.selectSlashCommand
 import com.antigravity.mobile.ui.viewmodel.closeChangesSheet
@@ -274,6 +275,7 @@ fun ChatScreen(
     var showWorkflowTemplateSheet by remember { mutableStateOf(false) }
     var workflowSheetStartEditing by remember { mutableStateOf(false) }
     var pendingSelectFirstPlaceholder by remember { mutableStateOf(false) }
+    var pendingPlaceholderSearchStart by remember { mutableIntStateOf(0) }
     val modelSlidePickerState = remember { com.antigravity.mobile.ui.components.ModelSlidePickerState() }
     val permissionSlidePickerState = remember { com.antigravity.mobile.ui.components.PermissionSlidePickerState() }
     val workflowSlidePickerState = remember { com.antigravity.mobile.ui.components.WorkflowSlidePickerState() }
@@ -344,7 +346,9 @@ fun ChatScreen(
     LaunchedEffect(pendingSelectFirstPlaceholder, inputText) {
         if (pendingSelectFirstPlaceholder) {
             pendingSelectFirstPlaceholder = false
-            val firstMatch = BracketPlaceholderRegex.find(inputText)
+            val searchStart = pendingPlaceholderSearchStart.coerceIn(0, inputText.length)
+            pendingPlaceholderSearchStart = 0
+            val firstMatch = BracketPlaceholderRegex.find(inputText, startIndex = searchStart)
             if (firstMatch != null) {
                 kotlinx.coroutines.delay(80)
                 inputFieldValue = TextFieldValue(
@@ -354,10 +358,20 @@ fun ChatScreen(
                 focusRequester.requestFocus()
                 keyboardController?.show()
             } else {
+                inputFieldValue = TextFieldValue(
+                    text = inputText,
+                    selection = TextRange(inputText.length)
+                )
                 focusRequester.requestFocus()
                 keyboardController?.show()
             }
         }
+    }
+    val applyWorkflowTemplate: (String) -> Unit = { prompt ->
+        val insertedStart = viewModel.appendWorkflowTemplate(prompt)
+        pendingSlashCursor = null
+        pendingPlaceholderSearchStart = insertedStart
+        pendingSelectFirstPlaceholder = true
     }
     var selectedWorkflowSubagent by remember { mutableStateOf<com.antigravity.mobile.data.model.SubagentItem?>(null) }
     var lockedTurnIndex by remember { mutableStateOf<Int?>(null) }
@@ -1008,6 +1022,7 @@ fun ChatScreen(
         com.antigravity.mobile.ui.util.AudioDictationManager(client)
     }
     val isDictating by dictationManager.isDictating.collectAsState()
+    val isDictationFinalizing by dictationManager.isFinalizing.collectAsState()
     val isNarrating by narrationPlayer.isPlaying.collectAsState()
     val narrationLabel by narrationPlayer.statusLabel.collectAsState()
     var showPermissionMenu by remember { mutableStateOf(false) }
@@ -2026,12 +2041,18 @@ fun ChatScreen(
                                     initialKeyboardLatch = false
                                     viewModel.onInputTextChanged(prompt)
                                     if (prompt.contains("[") && prompt.contains("]")) {
+                                        pendingPlaceholderSearchStart = 0
                                         pendingSelectFirstPlaceholder = true
                                     }
                                     try {
                                         focusRequester.requestFocus()
                                         keyboardController?.show()
                                     } catch (_: Exception) {}
+                                },
+                                onSelectWorkflowTemplate = { prompt ->
+                                    hasAutoFocusedForSession = true
+                                    initialKeyboardLatch = false
+                                    applyWorkflowTemplate(prompt)
                                 },
                                 onSelectSlashCommand = { cmd ->
                                     hasAutoFocusedForSession = true
@@ -2967,8 +2988,7 @@ fun ChatScreen(
                             workflowSlidePickerState = workflowSlidePickerState,
                             workflowTemplates = workflowTemplates,
                             onSelectWorkflowPrompt = { prompt ->
-                                viewModel.onInputTextChanged(prompt)
-                                pendingSelectFirstPlaceholder = true
+                                applyWorkflowTemplate(prompt)
                             },
                             onOpenWorkflowSetup = {
                                 dismissKeyboard()
@@ -3330,6 +3350,34 @@ fun ChatScreen(
                                         )
                                     }
                                 }
+                                isDictating -> {
+                                    // Dictation active: red stop button always accessible even after partial transcript populates the input box
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .shadow(
+                                                elevation = 3.dp,
+                                                shape = CircleShape,
+                                                ambientColor = Color.Black.copy(alpha = 0.08f),
+                                                spotColor = colors.accentRed.copy(alpha = 0.35f)
+                                            )
+                                            .clip(CircleShape)
+                                            .background(colors.accentRed)
+                                            .clickable {
+                                                haptic.medium()
+                                                dismissKeyboard()
+                                                dictationManager.stop()
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(Color.White)
+                                        )
+                                    }
+                                }
                                 hasSendableDraft || (!isActivelyRunning && !enableVoiceMode) -> {
                                     // Send button: 44.dp circle, Apple Indigo with white up arrow
                                     val isEnabled = hasSendableDraft && !hasUnuploadedFiles
@@ -3350,31 +3398,45 @@ fun ChatScreen(
                                             )
                                             .clickable(enabled = isEnabled) {
                                                 dismissKeyboard()
-                                                val trimmedSend = inputText.trim()
-                                                val slashCmds = uiState.selectedSlashCommands
-                                                val isSlashBtw = slashCmds.size == 1 && slashCmds[0].name.equals("btw", ignoreCase = true)
-                                                val isTypedBtw = slashCmds.isEmpty() && (trimmedSend == "/btw" || trimmedSend.startsWith("/btw "))
-                                                if (uiState.selectedImages.isEmpty() && uiState.selectedFiles.isEmpty() && (isSlashBtw || isTypedBtw)) {
-                                                    val q = if (isSlashBtw) trimmedSend else trimmedSend.drop(4).trim()
-                                                    viewModel.onInputTextChanged("")
-                                                    viewModel.clearSlashCommands()
-                                                    val cid = uiState.cascadeId
-                                                    if (q.isEmpty() || cid.isBlank() || cid.startsWith("local_draft_")) {
-                                                        btwAnchorStepIndex = null
-                                                        btwAnchorPreview = null
-                                                        showBtwSheet = true
-                                                    } else {
-                                                        coroutineScope.launch {
-                                                            viewModel.startBtwAndOpen(question = q) { newId, newTitle ->
-                                                                preserveScrollOnReturn = true
-                                                                savedScrollIndex = listState.firstVisibleItemIndex
-                                                                savedScrollOffset = listState.firstVisibleItemScrollOffset
-                                                                onOpenConversation(newId, newTitle)
+                                                val performSend: (String) -> Unit = { effectiveText ->
+                                                    val trimmedSend = effectiveText.trim()
+                                                    val slashCmds = uiState.selectedSlashCommands
+                                                    val isSlashBtw = slashCmds.size == 1 && slashCmds[0].name.equals("btw", ignoreCase = true)
+                                                    val isTypedBtw = slashCmds.isEmpty() && (trimmedSend == "/btw" || trimmedSend.startsWith("/btw "))
+                                                    if (uiState.selectedImages.isEmpty() && uiState.selectedFiles.isEmpty() && (isSlashBtw || isTypedBtw)) {
+                                                        val q = if (isSlashBtw) trimmedSend else trimmedSend.drop(4).trim()
+                                                        viewModel.onInputTextChanged("")
+                                                        viewModel.clearSlashCommands()
+                                                        val cid = uiState.cascadeId
+                                                        if (q.isEmpty() || cid.isBlank() || cid.startsWith("local_draft_")) {
+                                                            btwAnchorStepIndex = null
+                                                            btwAnchorPreview = null
+                                                            showBtwSheet = true
+                                                        } else {
+                                                            coroutineScope.launch {
+                                                                viewModel.startBtwAndOpen(question = q) { newId, newTitle ->
+                                                                    preserveScrollOnReturn = true
+                                                                    savedScrollIndex = listState.firstVisibleItemIndex
+                                                                    savedScrollOffset = listState.firstVisibleItemScrollOffset
+                                                                    onOpenConversation(newId, newTitle)
+                                                                }
                                                             }
                                                         }
+                                                    } else {
+                                                        viewModel.sendCurrentMessage()
+                                                    }
+                                                }
+                                                if (isDictating || isDictationFinalizing) {
+                                                    coroutineScope.launch {
+                                                        val flushed = dictationManager.stopAndFlush()
+                                                        val finalDraft = flushed.ifBlank { inputText }
+                                                        if (finalDraft != inputText) {
+                                                            viewModel.onInputTextChanged(finalDraft)
+                                                        }
+                                                        performSend(finalDraft)
                                                     }
                                                 } else {
-                                                    viewModel.sendCurrentMessage()
+                                                    performSend(inputText)
                                                 }
                                             },
                                         contentAlignment = Alignment.Center
@@ -3893,8 +3955,7 @@ fun ChatScreen(
             onSelectTemplate = { prompt ->
                 showWorkflowTemplateSheet = false
                 workflowSheetStartEditing = false
-                viewModel.onInputTextChanged(prompt)
-                pendingSelectFirstPlaceholder = true
+                applyWorkflowTemplate(prompt)
             },
             initialEditing = workflowSheetStartEditing,
             onTemplatesChanged = { workflowTemplates = it }
@@ -3978,8 +4039,7 @@ fun ChatScreen(
     com.antigravity.mobile.ui.components.WorkflowSlidePickerOverlay(
         state = workflowSlidePickerState,
         onSelectTemplate = { prompt ->
-            viewModel.onInputTextChanged(prompt)
-            pendingSelectFirstPlaceholder = true
+            applyWorkflowTemplate(prompt)
         },
         onOpenSetup = {
             dismissKeyboard()

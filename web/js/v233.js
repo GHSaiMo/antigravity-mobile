@@ -1276,7 +1276,7 @@
     if (!dlg || !bodyEl) return false;
 
     const ext = fileExt(uri || title);
-    const rawUrl = typeof window.resolveMediaRawUrl === "function" ? window.resolveMediaRawUrl(uri) : `/gateway/files/raw?uri=${encodeURIComponent(uri)}`;
+    const rawUrl = typeof window.resolveMediaRawUrl === "function" ? window.resolveMediaRawUrl(uri) : `/api/v1/files/raw?uri=${encodeURIComponent(uri)}`;
 
     if (titleEl) titleEl.textContent = title || (uri.split("/").pop() || "文件预览");
     if (extLink) extLink.href = rawUrl;

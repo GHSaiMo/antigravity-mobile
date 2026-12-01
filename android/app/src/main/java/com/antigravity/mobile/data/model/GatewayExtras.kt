@@ -1025,8 +1025,19 @@ object SlashCommandFilter {
      * 为避免误触 URL（https://...）、文件路径（/Users/foo 或光标在 /|Users/foo）或英文斜杠词组（Go/Rust），
      * "/" 前紧邻 ASCII 字母数字或路径符号、或紧随光标后的连续非空白词内仍包含 "/" 时不触发。
      */
+    private fun alignCursorToCharBoundary(input: String, offset: Int): Int {
+        var idx = offset.coerceIn(0, input.length)
+        if (idx > 0 && idx < input.length &&
+            Character.isHighSurrogate(input[idx - 1]) &&
+            Character.isLowSurrogate(input[idx])
+        ) {
+            idx++
+        }
+        return idx
+    }
+
     fun match(input: String, cursorOffset: Int = input.length): SlashQueryMatch? {
-        val cursor = cursorOffset.coerceIn(0, input.length)
+        val cursor = alignCursorToCharBoundary(input, cursorOffset)
         val prefix = input.substring(0, cursor)
         val slashIdx = prefix.lastIndexOf('/')
         if (slashIdx < 0) return null
@@ -1046,7 +1057,7 @@ object SlashCommandFilter {
      * 返回 (清理后的正文, 新的光标位置)。
      */
     fun stripQuery(input: String, cursorOffset: Int = input.length): Pair<String, Int> {
-        val cursor = cursorOffset.coerceIn(0, input.length)
+        val cursor = alignCursorToCharBoundary(input, cursorOffset)
         val m = match(input, cursor) ?: return input to cursor
         val before = input.substring(0, m.slashIndex)
         val after = input.substring(m.endIndex)
@@ -1076,7 +1087,7 @@ object SlashCommandFilter {
      * 检测光标紧邻前方是否正在键入 "@xxx" 上下文引用（自动避开 user@domain.com 邮箱误触）。
      */
     fun atMentionQuery(input: String, cursorOffset: Int = input.length): String? {
-        val cursor = cursorOffset.coerceIn(0, input.length)
+        val cursor = alignCursorToCharBoundary(input, cursorOffset)
         val prefix = input.substring(0, cursor)
         val atIdx = trailingAtIndex(prefix) ?: return null
         return prefix.substring(atIdx + 1)
@@ -1086,7 +1097,7 @@ object SlashCommandFilter {
      * 选中 @ 引用条目后，仅剥离光标前的 "@xxx" 片段，保留光标前后全部正文并返回新的光标位置。
      */
     fun stripActiveAtMention(input: String, cursorOffset: Int = input.length): Pair<String, Int> {
-        val cursor = cursorOffset.coerceIn(0, input.length)
+        val cursor = alignCursorToCharBoundary(input, cursorOffset)
         val prefix = input.substring(0, cursor)
         val suffix = input.substring(cursor)
         val atIdx = trailingAtIndex(prefix) ?: return input to cursor
@@ -1529,7 +1540,11 @@ data class SwarmSnapshot(
         val bySeq = LinkedHashMap<Int, SwarmBoardMessage>()
         messages.forEach { bySeq[it.seq] = it }
         incoming.messages.forEach { bySeq[it.seq] = it }
-        val merged = bySeq.values.sortedBy { it.seq }
+        val sorted = bySeq.values.sortedBy { it.seq }
+        val maxWindow = 600
+        val trimmed = sorted.size > maxWindow
+        val merged = if (trimmed) sorted.takeLast(maxWindow) else sorted
+        val mergedHasMore = trimmed || (if (isOlderPage) incoming.hasMoreBefore else hasMoreBefore)
         return SwarmSnapshot(
             cascadeId = incoming.cascadeId.ifBlank { cascadeId },
             coordinatorId = incoming.coordinatorId.ifBlank { coordinatorId },
@@ -1538,8 +1553,8 @@ data class SwarmSnapshot(
             brief = incoming.brief,
             members = incoming.members.ifEmpty { members },
             messages = merged,
-            totalMessages = maxOf(incoming.totalMessages, merged.size),
-            hasMoreBefore = if (isOlderPage) incoming.hasMoreBefore else hasMoreBefore,
+            totalMessages = maxOf(incoming.totalMessages, sorted.size),
+            hasMoreBefore = mergedHasMore,
             oldestSeq = merged.firstOrNull()?.seq ?: if (isOlderPage) incoming.oldestSeq else oldestSeq,
             view = incoming.view ?: view,
             plan = incoming.plan ?: plan
@@ -1640,7 +1655,10 @@ data class RevokePluginPermissionGrantRequest(
 data class CascadePluginsResponse(
     val plugins: List<CascadePluginItem> = emptyList(),
     val providers: List<PluginAuthProviderItem> = emptyList(),
-    val permissionGrants: List<PluginPermissionGrantItem> = emptyList()
+    val permissionGrants: List<PluginPermissionGrantItem> = emptyList(),
+    val adminControlsApplicable: Boolean = false,
+    val marketplaceDisabled: Boolean = false,
+    val pluginsDisabled: Boolean = false
 )
 
 @Serializable
@@ -1763,6 +1781,20 @@ object WorkflowTemplateDefaults {
         val quick = list.filter { it.inQuickMenu }
         val more = list.filter { !it.inQuickMenu }
         return quick + more
+    }
+
+    /**
+     * 将 Workflow 模板追加到已有输入文本末尾：
+     * - 已有内容为空或仅空白/换行时直接填入模板；
+     * - 已有非空正文时，去除末尾水平空格/制表符，如末尾尚无换行符则先补 `\n`，再追加模板；
+     * - 返回拼接后的文本以及本次追加模板的起始字符偏移（用于仅在新追加片段中定位首个 `[占位符]`）。
+     */
+    fun appendToInput(existing: String, templatePrompt: String): Pair<String, Int> {
+        if (templatePrompt.isEmpty()) return existing to existing.length
+        if (existing.isBlank()) return templatePrompt to 0
+        val trimmedRight = existing.trimEnd(' ', '\t')
+        val prefix = if (trimmedRight.endsWith('\n')) trimmedRight else "$trimmedRight\n"
+        return (prefix + templatePrompt) to prefix.length
     }
     val all: List<WorkflowTemplateRecord> = listOf(
         WorkflowTemplateRecord(

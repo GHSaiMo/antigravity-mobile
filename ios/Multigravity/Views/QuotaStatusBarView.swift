@@ -45,7 +45,7 @@ public struct QuotaStatusBarView: View {
     private var progressColor: Color {
         if percent >= 50 {
             return .green
-        } else if percent >= 20 {
+        } else if percent > 20 {
             return .orange
         } else {
             return .red

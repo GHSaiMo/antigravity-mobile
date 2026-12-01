@@ -3446,13 +3446,13 @@ async function renderAllMermaidDiagrams(root = document) {
         }
       }
 
-      if (!target.isConnected) return;
+      if (!target.isConnected) continue;
       target.innerHTML = sanitizeSVG(result.svg);
       if (typeof result.bindFunctions === "function") {
         result.bindFunctions(target);
       }
     } catch (err) {
-      if (!target.isConnected) return;
+      if (!target.isConnected) continue;
       console.warn("Mermaid render error:", err);
       const tempErr = document.getElementById("d" + uniqueId);
       if (tempErr) tempErr.remove();
@@ -3832,13 +3832,15 @@ const ImageViewerManager = {
       img.style.transform = "";
       img.src = "";
 
+      const expectedUrl = this.currentUrl;
       const tempImg = new Image();
       tempImg.onload = () => {
+        if (this.currentUrl !== expectedUrl) return;
         this.naturalWidth = tempImg.naturalWidth;
         this.naturalHeight = tempImg.naturalHeight;
         this.isLongScreenshot = (this.naturalHeight / this.naturalWidth) >= 1.8;
 
-        img.src = this.currentUrl;
+        img.src = expectedUrl;
         if (this.isLongScreenshot) {
           img.classList.add("is-long-screenshot");
         }
@@ -3849,10 +3851,11 @@ const ImageViewerManager = {
         this.zoomFit();
       };
       tempImg.onerror = () => {
+        if (this.currentUrl !== expectedUrl) return;
         if (loadingEl) loadingEl.classList.add("hidden");
-        const backup = (fallbackUrl && fallbackUrl !== this.currentUrl)
+        const backup = (fallbackUrl && fallbackUrl !== expectedUrl)
           ? fallbackUrl
-          : ((thumbUrl && thumbUrl !== this.currentUrl) ? thumbUrl : "");
+          : ((thumbUrl && thumbUrl !== expectedUrl) ? thumbUrl : "");
         if (backup) {
           img.src = backup;
           if (metaEl) metaEl.textContent = "已回退显示缩略图";
@@ -3860,7 +3863,7 @@ const ImageViewerManager = {
           metaEl.textContent = "图片加载失败";
         }
       };
-      tempImg.src = this.currentUrl;
+      tempImg.src = expectedUrl;
     }
 
     modal.classList.remove("hidden");

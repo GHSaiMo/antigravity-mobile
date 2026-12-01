@@ -1265,12 +1265,12 @@ private fun QuotaMetricCell(
     } else {
         listOf(Color(0xFF2563EB), Color(0xFF4F46E5), Color(0xFF0D9488))
     }
-    val isDanger = percent < 20.0
+    val isDanger = percent <= 20.0
     val color = when {
         isCarbon -> if (isDanger) colors.accentRed else carbonAccent
         isArgon -> if (isDanger) colors.accentRed else argonAccent
         percent >= 50 -> colors.accentGreen
-        percent >= 20 -> colors.accentOrange
+        percent > 20 -> colors.accentOrange
         else -> colors.accentRed
     }
     val isSpecial = isArgon || isCarbon

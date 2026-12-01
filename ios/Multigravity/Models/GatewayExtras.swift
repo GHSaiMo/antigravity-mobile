@@ -474,7 +474,8 @@ public enum SlashCommandFilter {
     public static func match(in input: String, cursorUTF16Offset: Int? = nil) -> SlashQueryMatch? {
         let ns = input as NSString
         let totalLen = ns.length
-        let cursor = max(0, min(cursorUTF16Offset ?? totalLen, totalLen))
+        let alignedIndex = resolvedCursorIndex(in: input, utf16Offset: cursorUTF16Offset)
+        let cursor = input.utf16.distance(from: input.startIndex, to: alignedIndex)
         guard cursor > 0 else { return nil }
 
         let before = ns.substring(to: cursor)
@@ -490,7 +491,8 @@ public enum SlashCommandFilter {
             return nil
         }
         if slashIdx > 0 {
-            let prevSub = ns.substring(with: NSRange(location: slashIdx - 1, length: 1))
+            let prevRange = ns.rangeOfComposedCharacterSequence(at: slashIdx - 1)
+            let prevSub = ns.substring(with: prevRange)
             if let prevChar = prevSub.first, isDisallowedBeforeSlash(prevChar) {
                 return nil
             }
@@ -1186,6 +1188,26 @@ public enum WorkflowTemplateDefaults {
                 templatePrompt: String(localized: "/workflow 请使用 run_workflow 编写 Python 动态工作流脚本，分阶段执行以下任务：[描述具体任务]，要求使用 parallel 并发加速并给出 finish 契约结果。")
             )
         ]
+    }
+
+    /// 将 Workflow 模板追加到已有输入文本末尾：
+    /// - 已有内容为空或仅空白/换行时，直接填入模板；
+    /// - 已有非空正文时，去除末尾水平空格/制表符，如末尾尚无换行符则先补 `\n`，再追加模板；
+    /// - 返回拼接后的文本以及本次追加模板的起始 UTF-16 偏移（用于仅在新追加片段中定位首个 `[占位符]`）。
+    public static func appendToInput(existing: String, templatePrompt: String) -> (text: String, insertedUTF16Offset: Int) {
+        guard !templatePrompt.isEmpty else {
+            return (existing, (existing as NSString).length)
+        }
+        if existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return (templatePrompt, 0)
+        }
+        var trimmedScalars = existing.unicodeScalars
+        while let last = trimmedScalars.last, last == " " || last == "\t" {
+            trimmedScalars.removeLast()
+        }
+        let trimmed = String(trimmedScalars)
+        let prefix = trimmed.unicodeScalars.last == "\n" ? trimmed : trimmed + "\n"
+        return (prefix + templatePrompt, (prefix as NSString).length)
     }
 }
 

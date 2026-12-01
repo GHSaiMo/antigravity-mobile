@@ -185,6 +185,9 @@ async function sendMessage(options = null) {
         slashState.cascadeId = "__draft__";
         if (typeof renderSlashChip === "function") renderSlashChip();
       }
+      if (ctxItems.length > 0 && window.Phase3?.restoreContextItems) {
+        window.Phase3.restoreContextItems(ctxItems);
+      }
       alert(typeof t === "function" ? t("创建会话失败: " + err.message) : "创建会话失败: " + err.message);
       if (streamEl) {
         streamEl.innerHTML = `
@@ -324,6 +327,9 @@ async function sendMessage(options = null) {
           slashState.cascadeId = targetCascadeId;
           if (typeof renderSlashChip === "function") renderSlashChip();
         }
+        if (!preserveDraft && ctxItems.length > 0 && activeCascadeId === targetCascadeId && window.Phase3?.restoreContextItems) {
+          window.Phase3.restoreContextItems(ctxItems);
+        }
         if (typeof showToast === "function") {
           const tr = (typeof t === "function") ? t : (s) => s;
           showToast(tr("排队消息发送失败，已恢复到输入框"));
@@ -406,6 +412,9 @@ async function sendMessage(options = null) {
         slashState.selected = [...sentSlashes];
         slashState.cascadeId = activeCascadeId;
         renderSlashChip();
+      }
+      if (ctxItems.length > 0 && window.Phase3?.restoreContextItems) {
+        window.Phase3.restoreContextItems(ctxItems);
       }
       if (inputEl) inputEl.value = text;
       pendingImages = imagesToSend;

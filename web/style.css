@@ -30,14 +30,14 @@
   --code-bg: rgba(229, 192, 123, 0.12);
   --code-border: rgba(229, 192, 123, 0.22);
 
-  /* Code Syntax Highlighting Palette - Dark (Xcode/OneDark inspired) */
-  --tok-kw: #ff7ab2;
+  /* Code Syntax Highlighting Palette - Dark (Indigo/Sky/Teal, zero magenta) */
+  --tok-kw: #818cf8;
   --tok-str: #fc6a5d;
   --tok-cmt: #7f8c98;
   --tok-num: #d0bf69;
   --tok-type: #6bdfff;
   --tok-fn: #67b7a4;
-  --tok-attr: #a167e6;
+  --tok-attr: #60a5fa;
   --tok-meta: #fd8f3f;
   --tok-diff-add: #30d158;
   --tok-diff-del: #ff453a;
@@ -84,15 +84,15 @@
     --code-bg: rgba(217, 119, 6, 0.08);
     --code-border: rgba(217, 119, 6, 0.18);
 
-    /* Code Syntax Highlighting Palette - Light (Xcode Light inspired) */
-    --tok-kw: #ad3da4;
+    /* Code Syntax Highlighting Palette - Light (Indigo/Sky/Teal, zero magenta) */
+    --tok-kw: #4338ca;
     --tok-str: #c41a16;
     --tok-cmt: #6c7986;
     --tok-num: #1c00cf;
     --tok-type: #0b4f79;
     --tok-fn: #326d74;
-    --tok-attr: #6f42c1;
-    --tok-meta: #8250df;
+    --tok-attr: #2563eb;
+    --tok-meta: #0369a1;
     --tok-diff-add: #1a7f37;
     --tok-diff-del: #cf222e;
 
@@ -1841,6 +1841,19 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
   color: var(--ios-teal);
   --chip-xhigh-glow: rgba(45, 212, 191, 0.42);
   --chip-xhigh-rim: linear-gradient(120deg, #5eead4, #14b8a6, #0f766e, #5eead4);
+}
+.chip-model-switch.is-low-quota::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e5484d;
+  border: 1.5px solid var(--ios-bg);
+  pointer-events: none;
+  z-index: 2;
 }
 .chip-model-switch.chip-xhigh {
   font-weight: 600;
@@ -10173,14 +10186,14 @@ body.font-comfortable pre, body.font-comfortable code {
   --code-bg: rgba(251, 191, 36, 0.12);
   --code-border: rgba(251, 191, 36, 0.25);
 
-  --tok-kw: #ff7ab2;
+  --tok-kw: #818cf8;
   --tok-str: #fc6a5d;
   --tok-cmt: #7f8c98;
   --tok-num: #d0bf69;
   --tok-type: #9ef1dd;
   --tok-fn: #67b7a4;
   --tok-attr: #bf8555;
-  --tok-meta: #a167e6;
+  --tok-meta: #60a5fa;
   --tok-diff-add: #4ade80;
   --tok-diff-del: #f87171;
 
@@ -10240,14 +10253,14 @@ body.font-comfortable pre, body.font-comfortable code {
   --code-bg: rgba(217, 119, 6, 0.08);
   --code-border: rgba(217, 119, 6, 0.18);
 
-  --tok-kw: #ad3da4;
+  --tok-kw: #4338ca;
   --tok-str: #c41a16;
   --tok-cmt: #6c7986;
   --tok-num: #1c00cf;
   --tok-type: #0b4f79;
   --tok-fn: #326d74;
-  --tok-attr: #6f42c1;
-  --tok-meta: #8250df;
+  --tok-attr: #2563eb;
+  --tok-meta: #0369a1;
   --tok-diff-add: #1a7f37;
   --tok-diff-del: #cf222e;
 

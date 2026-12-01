@@ -326,6 +326,19 @@ fun ChatViewModel.stripTrailingSlashQuery(cursorOffset: Int? = null): Int {
 }
 
 /**
+ * 追加 Workflow 模板到当前输入文本（已有正文时自动先加入换行符再追加），并持久化草稿；
+ * 返回本次追加模板的起始字符偏移，便于仅在新追加片段中定位首个 `[占位符]`。
+ */
+fun ChatViewModel.appendWorkflowTemplate(templatePrompt: String): Int {
+    val (merged, insertedStart) = com.antigravity.mobile.data.model.WorkflowTemplateDefaults.appendToInput(
+        existing = _inputText.value,
+        templatePrompt = templatePrompt
+    )
+    onInputTextChanged(merged)
+    return insertedStart
+}
+
+/**
  * 选中/反选命令：仅剥离光标处正在输入的 "/xx"，完整保留前后正文；支持叠加多个有序命令。
  * `/btw` 与主会话命令互斥，选中时独立占位，选中其他命令时自动清掉 `/btw`。
  * 返回剥离后的新光标位置，便于输入栏就地还原光标。

@@ -137,6 +137,8 @@ fun McpSkillsSheet(
     // Phase 4: Marketplace, Plugin Uninstall, Plugin & MCP OAuth Hybrid Closure
     var marketplaceItems by remember { mutableStateOf<List<MarketplaceItem>>(emptyList()) }
     var isLoadingMarketplace by remember { mutableStateOf(false) }
+    var marketplaceDisabledReason by remember { mutableStateOf<String?>(null) }
+    var marketplaceError by remember { mutableStateOf<String?>(null) }
     var pendingUninstallPlugin by remember { mutableStateOf<CascadePluginItem?>(null) }
     var oauthDialogTitle by remember { mutableStateOf("") }
     var oauthDialogResponse by remember { mutableStateOf<OAuthStartResponse?>(null) }
@@ -226,6 +228,12 @@ fun McpSkillsSheet(
                     plugins = it.plugins
                     pluginProviders = it.providers
                     pluginPermissionGrants = it.permissionGrants
+                    if (it.marketplaceDisabled) {
+                        marketplaceDisabledReason = "该组织管理员已禁用插件市场".loc
+                        marketplaceItems = emptyList()
+                    } else if (marketplaceDisabledReason != null) {
+                        marketplaceDisabledReason = null
+                    }
                 }
                 automationsDeferred.await().onSuccess {
                     automations = it.automations
@@ -303,25 +311,57 @@ fun McpSkillsSheet(
         }
     }
 
+    fun handleMarketplaceFailure(err: Throwable) {
+        val msg = err.message.orEmpty()
+        if (msg.contains("MARKETPLACE_DISABLED_BY_ADMIN", ignoreCase = true) ||
+            msg.contains("403") ||
+            msg.contains("组织管理员已禁用")
+        ) {
+            marketplaceDisabledReason = "该组织管理员已禁用插件市场".loc
+            marketplaceItems = emptyList()
+            marketplaceError = null
+        } else {
+            marketplaceError = msg.ifBlank { "加载插件市场失败".loc }
+        }
+    }
+
     LaunchedEffect(Unit) {
         loadData()
-        isLoadingMarketplace = true
-        apiClient.fetchMarketplaceFeatured().onSuccess { resp ->
-            marketplaceItems = resp.items
+        if (marketplaceDisabledReason == null) {
+            isLoadingMarketplace = true
+            apiClient.fetchMarketplaceFeatured()
+                .onSuccess { resp ->
+                    if (resp.marketplaceDisabled || resp.code == "MARKETPLACE_DISABLED_BY_ADMIN") {
+                        marketplaceDisabledReason = resp.error?.takeIf { it.isNotBlank() } ?: "该组织管理员已禁用插件市场".loc
+                        marketplaceItems = emptyList()
+                        marketplaceError = null
+                    } else {
+                        marketplaceItems = resp.items
+                        marketplaceError = null
+                    }
+                }
+                .onFailure { handleMarketplaceFailure(it) }
+            isLoadingMarketplace = false
         }
-        isLoadingMarketplace = false
     }
 
     LaunchedEffect(selectedTab, searchText) {
         if (selectedTab != McpSkillsTab.PLUGINS) return@LaunchedEffect
+        if (marketplaceDisabledReason != null) return@LaunchedEffect
         val q = searchText.trim()
         delay(280)
         isLoadingMarketplace = true
-        if (q.isEmpty()) {
-            apiClient.fetchMarketplaceFeatured().onSuccess { marketplaceItems = it.items }
-        } else {
-            apiClient.searchMarketplace(q).onSuccess { marketplaceItems = it.items }
-        }
+        val res = if (q.isEmpty()) apiClient.fetchMarketplaceFeatured() else apiClient.searchMarketplace(q)
+        res.onSuccess { resp ->
+            if (resp.marketplaceDisabled || resp.code == "MARKETPLACE_DISABLED_BY_ADMIN") {
+                marketplaceDisabledReason = resp.error?.takeIf { it.isNotBlank() } ?: "该组织管理员已禁用插件市场".loc
+                marketplaceItems = emptyList()
+                marketplaceError = null
+            } else {
+                marketplaceItems = resp.items
+                marketplaceError = null
+            }
+        }.onFailure { handleMarketplaceFailure(it) }
         isLoadingMarketplace = false
     }
 
@@ -556,12 +596,12 @@ fun McpSkillsSheet(
                                     scope.launch {
                                         apiClient.startMcpOAuthSignIn(server.spec.serverName)
                                             .onSuccess { resp ->
-                                                if (resp.ok || !resp.authUrl.isNullOrBlank()) {
+                                                if (!resp.authUrl.isNullOrBlank()) {
                                                     oauthDialogTitle = "MCP OAuth · ${server.spec.serverName}"
                                                     oauthDialogMcpServer = server.spec.serverName
                                                     oauthDialogResponse = resp
                                                 } else {
-                                                    Toast.makeText(context, resp.error ?: "发起 OAuth 失败".loc, Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, resp.error ?: "服务器未返回授权链接，请稍后重试".loc, Toast.LENGTH_SHORT).show()
                                                 }
                                             }
                                             .onFailure {
@@ -724,7 +764,7 @@ fun McpSkillsSheet(
                     }
                 }
 
-                if (filteredPlugins.isEmpty() && pluginProviders.isEmpty() && pluginPermissionGrants.isEmpty() && marketplaceItems.isEmpty()) {
+                if (filteredPlugins.isEmpty() && pluginProviders.isEmpty() && pluginPermissionGrants.isEmpty() && marketplaceItems.isEmpty() && marketplaceDisabledReason == null && marketplaceError == null) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -813,12 +853,12 @@ fun McpSkillsSheet(
                                                         scope.launch {
                                                             apiClient.startPluginAuthSignIn(prov.effectivePlugin, prov.effectiveProvider)
                                                                 .onSuccess { resp ->
-                                                                    if (resp.ok || !resp.authUrl.isNullOrBlank()) {
+                                                                    if (!resp.authUrl.isNullOrBlank()) {
                                                                         oauthDialogTitle = "%s 登录".loc(prov.name.ifBlank { prov.effectiveProvider })
                                                                         oauthDialogMcpServer = null
                                                                         oauthDialogResponse = resp
                                                                     } else {
-                                                                        Toast.makeText(context, resp.error ?: "发起登录失败".loc, Toast.LENGTH_SHORT).show()
+                                                                        Toast.makeText(context, resp.error ?: "服务器未返回授权链接，请稍后重试".loc, Toast.LENGTH_SHORT).show()
                                                                     }
                                                                 }
                                                                 .onFailure {
@@ -971,6 +1011,9 @@ fun McpSkillsSheet(
                                         scope.launch {
                                             installingPluginIds.add(pid)
                                             apiClient.installPlugin(pid, currentConversationId, autoResume = true)
+                                                .onFailure {
+                                                    Toast.makeText(context, it.message ?: "安装插件失败".loc, Toast.LENGTH_SHORT).show()
+                                                }
                                             apiClient.fetchPluginsCatalog().onSuccess {
                                                 plugins = it.plugins
                                                 pluginProviders = it.providers
@@ -989,6 +1032,30 @@ fun McpSkillsSheet(
                                         { pendingUninstallPlugin = plugin }
                                     } else null
                                 )
+                            }
+                        }
+
+                        if (marketplaceDisabledReason != null || marketplaceError != null) {
+                            item(key = "marketplace_status_banner") {
+                                val noticeText = marketplaceDisabledReason ?: marketplaceError.orEmpty()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.accentOrange.copy(alpha = 0.10f))
+                                        .border(0.5.dp, colors.accentOrange.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = noticeText,
+                                        color = colors.accentOrange,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                }
                             }
                         }
 
@@ -1059,6 +1126,9 @@ fun McpSkillsSheet(
                                                 scope.launch {
                                                     installingPluginIds.add(item.id)
                                                     apiClient.installPlugin(item.id, currentConversationId, autoResume = false)
+                                                        .onFailure {
+                                                            Toast.makeText(context, it.message ?: "安装插件失败".loc, Toast.LENGTH_SHORT).show()
+                                                        }
                                                     apiClient.fetchPluginsCatalog().onSuccess {
                                                         plugins = it.plugins
                                                         pluginProviders = it.providers

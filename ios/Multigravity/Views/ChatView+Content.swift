@@ -148,8 +148,7 @@ extension ChatView {
             workflowSheetStartInEditMode = false
         }) {
             WorkflowTemplateSheet(initialEditing: workflowSheetStartInEditMode) { templatePrompt in
-                viewModel.inputText = templatePrompt
-                viewModel.pendingSelectFirstPlaceholder = true
+                viewModel.applyWorkflowTemplate(templatePrompt)
                 isInputFocused = true
             }
         }
@@ -1170,8 +1169,14 @@ extension ChatView {
                 onFillPrompt: { prompt in
                     viewModel.inputText = prompt
                     if prompt.contains("[") && prompt.contains("]") {
+                        viewModel.pendingPlaceholderSearchStartUTF16 = 0
                         viewModel.pendingSelectFirstPlaceholder = true
                     }
+                    hasAutoFocused = true
+                    isInputFocused = true
+                },
+                onSelectWorkflowTemplate: { templatePrompt in
+                    viewModel.applyWorkflowTemplate(templatePrompt)
                     hasAutoFocused = true
                     isInputFocused = true
                 },

@@ -405,6 +405,35 @@ public final class ModelPickerQuotaCache {
         guard let pct = bucket?.remainingPercent, pct.isFinite else { return nil }
         return min(100, max(0, pct))
     }
+
+    /// 返回当前已选模型 ID 对应额度池的剩余百分比（用于输入栏折叠态模型胶囊 ≤20% 低配额微点）。
+    public func remainingPercent(forModelID modelID: String, providerKind: ModelProviderKind, weekly: Bool) -> Double? {
+        guard let acc = account else { return nil }
+        let lower = modelID.lowercased()
+        let bucket: CockpitQuotaBucket?
+        switch providerKind {
+        case .claude:
+            bucket = weekly ? acc.claudeWeekly : (acc.claude5h ?? acc.claudeWeekly)
+        case .gemini:
+            if lower.contains("argon"), let argon = acc.gemini4Argon {
+                bucket = argon
+            } else {
+                bucket = weekly ? acc.geminiWeekly : (acc.gemini5h ?? acc.geminiWeekly)
+            }
+        case .orchestrator:
+            if Self.claudeOrchestratorTokens.contains(where: { lower.contains($0) }) {
+                bucket = weekly ? acc.claudeWeekly : (acc.claude5h ?? acc.claudeWeekly)
+            } else if lower.contains("argon"), let argon = acc.gemini4Argon {
+                bucket = argon
+            } else {
+                bucket = weekly ? acc.geminiWeekly : (acc.gemini5h ?? acc.geminiWeekly)
+            }
+        case .other:
+            bucket = nil
+        }
+        guard let pct = bucket?.remainingPercent, pct.isFinite else { return nil }
+        return min(100, max(0, pct))
+    }
 }
 
 public extension ModelProviderKind {
@@ -541,7 +570,7 @@ public struct ModelSlidePickerOverlay: View {
                             .minimumScaleFactor(0.8)
                         Spacer(minLength: 4)
                         if let pct = quotaPercent(for: row) {
-                            let pctColor = pct < 20 ? Color.red : rowColor
+                            let pctColor = pct <= 20 ? Color.red : rowColor
                             Text("\(Int(pct.rounded()))%")
                                 .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                                 .foregroundColor(pctColor.opacity(isHovered || isCurrentActive ? 1.0 : 0.85))
@@ -777,10 +806,22 @@ public struct ModelSwitchChipButton: View {
         ModelDefaultsLogic.effortRank(forID: activeModelID) == .extra
     }
 
+    private var isActiveQuotaLow: Bool {
+        let settings = AppSettings.shared
+        guard settings.shouldShowModelPickerQuota else { return false }
+        guard let pct = ModelPickerQuotaCache.shared.remainingPercent(
+            forModelID: activeModelID,
+            providerKind: providerKind,
+            weekly: settings.modelPickerQuotaWeekly
+        ) else { return false }
+        return pct <= 20.0
+    }
+
     public var body: some View {
         let isDark = colorScheme == .dark
         let xhighStyle = XHighChipBorderStyle.forProvider(providerKind)
         let isXHigh = isXHighActive
+        let isQuotaLow = isActiveQuotaLow
 
         Text(displayName)
             .font(.system(size: 13, weight: isXHigh ? .semibold : .medium))
@@ -801,6 +842,19 @@ public struct ModelSwitchChipButton: View {
                 } else {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .stroke(borderColor, lineWidth: 1)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if isQuotaLow {
+                    Circle()
+                        .fill(Color(red: 229.0 / 255.0, green: 72.0 / 255.0, blue: 77.0 / 255.0))
+                        .frame(width: 5.5, height: 5.5)
+                        .overlay(
+                            Circle()
+                                .stroke(Color(uiColor: .systemBackground), lineWidth: 1)
+                        )
+                        .offset(x: -3, y: 3)
+                        .allowsHitTesting(false)
                 }
             }
             .scaleEffect(isPressing ? 0.96 : 1.0)

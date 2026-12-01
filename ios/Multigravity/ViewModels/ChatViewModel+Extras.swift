@@ -333,6 +333,18 @@ extension ChatViewModel {
         inputSelectionUTF16 = NSRange(location: stripped.newCursorUTF16Offset, length: 0)
     }
 
+    /// 追加 Workflow 模板到当前输入文本（已有正文时自动先加入换行符再追加），并仅在本次追加的模板范围内高亮首个 `[占位符]`；
+    /// 若追加的模板不含 `[占位符]`，光标自动落在文本末尾。
+    public func applyWorkflowTemplate(_ templatePrompt: String) {
+        let merged = WorkflowTemplateDefaults.appendToInput(existing: inputText, templatePrompt: templatePrompt)
+        inputText = merged.text
+        let endUTF16 = (merged.text as NSString).length
+        pendingCursorUTF16Offset = endUTF16
+        inputSelectionUTF16 = NSRange(location: endUTF16, length: 0)
+        pendingPlaceholderSearchStartUTF16 = merged.insertedUTF16Offset
+        pendingSelectFirstPlaceholder = true
+    }
+
     /// 选中/反选命令：精准剥离光标处触发菜单的 "/xx"，保留前后已输入的正文；支持叠加多个有序命令。
     /// `/btw` 与主会话命令互斥，选中时独立占位，选中其他命令时自动清掉 `/btw`。
     public func selectSlashCommand(_ command: SlashCommandOption, cursorUTF16Offset: Int? = nil) {

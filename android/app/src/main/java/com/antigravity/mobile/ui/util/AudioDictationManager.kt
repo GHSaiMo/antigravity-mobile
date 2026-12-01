@@ -11,15 +11,18 @@ import android.speech.tts.TextToSpeech
 import android.util.Log
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.synthesizeNarrationAudio
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -31,15 +34,26 @@ import java.util.Locale
 
 class AudioDictationManager(private val apiClient: ApiClient) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val stateLock = Any()
     private var audioRecord: AudioRecord? = null
     private var captureJob: Job? = null
+    private var finalizeJob: Job? = null
     private var webSocket: WebSocket? = null
+    private var finalizationDeferred: CompletableDeferred<String>? = null
+    private var onTranscriptCallback: ((String) -> Unit)? = null
+    @Volatile private var sessionGeneration: Long = 0L
 
     private val _isDictating = MutableStateFlow(false)
     val isDictating: StateFlow<Boolean> = _isDictating.asStateFlow()
 
+    private val _isFinalizing = MutableStateFlow(false)
+    val isFinalizing: StateFlow<Boolean> = _isFinalizing.asStateFlow()
+
     private var committedText: String = ""
     private var currentInterim: String = ""
+
+    val currentMergedText: String
+        get() = synchronized(stateLock) { joinText(committedText, currentInterim) }
 
     @SuppressLint("MissingPermission")
     fun start(
@@ -49,8 +63,17 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         onError: (String) -> Unit
     ) {
         if (_isDictating.value) return
-        committedText = initialText.trim()
-        currentInterim = ""
+        if (_isFinalizing.value) {
+            forceCleanup(flushInterim = true)
+        }
+        val gen = synchronized(stateLock) {
+            sessionGeneration += 1L
+            committedText = initialText.trim()
+            currentInterim = ""
+            onTranscriptCallback = onTranscriptUpdate
+            finalizationDeferred = null
+            sessionGeneration
+        }
         val base = apiClient.currentBaseUrl ?: run {
             onError("未配置网关地址".loc)
             return
@@ -85,44 +108,60 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         }
 
         _isDictating.value = true
+        _isFinalizing.value = false
         audioRecord = record
 
         val req = apiClient.buildAuthorizedRequest(wsUrl).build()
         webSocket = apiClient.openWebSocket(req, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (gen != sessionGeneration) return
                 try {
                     val obj = JSONObject(text)
                     val err = obj.optString("error")
                     if (err.isNotBlank()) {
                         onError(err)
-                        stop()
+                        forceCleanup(flushInterim = true, expectedGen = gen)
                         return
                     }
+                    val msgType = obj.optString("type")
                     val t = obj.optString("text")
                         .ifBlank { obj.optString("transcript") }
                         .ifBlank { obj.optJSONObject("transcription")?.optString("text").orEmpty() }
                         .ifBlank { obj.optJSONObject("update")?.optString("text").orEmpty() }
                     val isFinal = obj.optBoolean("isFinal", false) ||
-                        obj.optJSONObject("transcription")?.optBoolean("isFinal", false) ?: false
+                        (obj.optJSONObject("transcription")?.optBoolean("isFinal", false) ?: false)
                     if (t.isNotBlank()) {
-                        if (isFinal) {
-                            committedText = joinText(committedText, t)
-                            currentInterim = ""
-                            onTranscriptUpdate(committedText)
-                        } else {
-                            currentInterim = t
-                            val merged = joinText(committedText, currentInterim)
-                            onTranscriptUpdate(merged)
+                        val merged = synchronized(stateLock) {
+                            if (gen != sessionGeneration) return
+                            if (isFinal) {
+                                committedText = joinText(committedText, t)
+                                currentInterim = ""
+                                committedText
+                            } else {
+                                currentInterim = t
+                                joinText(committedText, currentInterim)
+                            }
                         }
+                        onTranscriptUpdate(merged)
+                    }
+                    if (msgType.equals("complete", ignoreCase = true)) {
+                        forceCleanup(flushInterim = true, expectedGen = gen)
                     }
                 } catch (_: Exception) {}
             }
 
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (gen != sessionGeneration) return
+                forceCleanup(flushInterim = true, expectedGen = gen)
+            }
+
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (gen != sessionGeneration) return
                 Log.w("Dictation", "WS failed: ${t.message}")
-                if (_isDictating.value) {
+                val wasDictating = _isDictating.value
+                forceCleanup(flushInterim = true, expectedGen = gen)
+                if (wasDictating) {
                     onError("语音识别连接中断".loc)
-                    stop()
                 }
             }
         })
@@ -131,13 +170,13 @@ class AudioDictationManager(private val apiClient: ApiClient) {
             record.startRecording()
         } catch (e: Exception) {
             onError("启动录音失败: %s".loc(e.message.orEmpty()))
-            stop()
+            forceCleanup(flushInterim = false, expectedGen = gen)
             return
         }
 
         captureJob = scope.launch {
             val buf = ByteArray(3200)
-            while (isActive && _isDictating.value) {
+            while (isActive && _isDictating.value && gen == sessionGeneration) {
                 val read = record.read(buf, 0, buf.size)
                 if (read > 0) {
                     webSocket?.send(buf.toByteString(0, read))
@@ -146,8 +185,7 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         }
     }
 
-    fun stop() {
-        if (!_isDictating.value && audioRecord == null) return
+    private fun stopAudioCaptureOnly() {
         _isDictating.value = false
         captureJob?.cancel()
         captureJob = null
@@ -158,11 +196,84 @@ class AudioDictationManager(private val apiClient: ApiClient) {
             audioRecord?.release()
         } catch (_: Exception) {}
         audioRecord = null
+    }
+
+    private fun forceCleanup(flushInterim: Boolean, expectedGen: Long? = null): String {
+        val wsToClose: WebSocket?
+        val deferredToComplete: CompletableDeferred<String>?
+        val callback: ((String) -> Unit)?
+        val finalText: String
+        synchronized(stateLock) {
+            if (expectedGen != null && expectedGen != sessionGeneration) {
+                return joinText(committedText, currentInterim)
+            }
+            if (flushInterim && currentInterim.isNotBlank()) {
+                committedText = joinText(committedText, currentInterim)
+                currentInterim = ""
+            }
+            finalText = joinText(committedText, currentInterim)
+            callback = if (flushInterim) onTranscriptCallback else null
+            wsToClose = webSocket
+            webSocket = null
+            deferredToComplete = finalizationDeferred
+            finalizationDeferred = null
+        }
+        stopAudioCaptureOnly()
+        finalizeJob?.cancel()
+        finalizeJob = null
+        _isFinalizing.value = false
         try {
-            webSocket?.send("""{"type":"end"}""")
-            webSocket?.close(1000, "done")
+            wsToClose?.close(1000, "done")
         } catch (_: Exception) {}
-        webSocket = null
+        if (flushInterim && finalText.isNotBlank()) {
+            callback?.invoke(finalText)
+        }
+        deferredToComplete?.complete(finalText)
+        return finalText
+    }
+
+    fun stop() {
+        if (!_isDictating.value && !_isFinalizing.value && audioRecord == null && webSocket == null) return
+        val gen = sessionGeneration
+        stopAudioCaptureOnly()
+        val ws = synchronized(stateLock) { webSocket }
+        if (ws == null) {
+            forceCleanup(flushInterim = true, expectedGen = gen)
+            return
+        }
+        _isFinalizing.value = true
+        synchronized(stateLock) {
+            if (finalizationDeferred == null || finalizationDeferred?.isCompleted == true) {
+                finalizationDeferred = CompletableDeferred()
+            }
+        }
+        try {
+            ws.send("""{"type":"end"}""")
+        } catch (_: Exception) {
+            forceCleanup(flushInterim = true, expectedGen = gen)
+            return
+        }
+        finalizeJob?.cancel()
+        finalizeJob = scope.launch {
+            delay(1600L)
+            forceCleanup(flushInterim = true, expectedGen = gen)
+        }
+    }
+
+    suspend fun stopAndFlush(timeoutMs: Long = 1600L): String {
+        if (!_isDictating.value && !_isFinalizing.value && webSocket == null) {
+            return currentMergedText
+        }
+        val gen = sessionGeneration
+        if (_isDictating.value) {
+            stop()
+        }
+        val deferred = synchronized(stateLock) { finalizationDeferred }
+        if (deferred != null) {
+            val res = withTimeoutOrNull(timeoutMs) { deferred.await() }
+            if (res != null) return res
+        }
+        return forceCleanup(flushInterim = true, expectedGen = gen)
     }
 
     private fun joinText(base: String, append: String): String {
@@ -178,7 +289,12 @@ class AudioDictationManager(private val apiClient: ApiClient) {
 
     private fun isCJK(c: Char): Boolean {
         val code = c.code
-        return (code in 0x4E00..0x9FFF) || (code in 0x3400..0x4DBF) || (code in 0x3000..0x303F) || (code in 0xFF00..0xFFEF)
+        return (code in 0x4E00..0x9FFF) ||
+            (code in 0x3400..0x4DBF) ||
+            (code in 0x3000..0x303F) ||
+            (code in 0x3040..0x309F) ||
+            (code in 0x30A0..0x30FF) ||
+            (code in 0xFF00..0xFFEF)
     }
 }
 

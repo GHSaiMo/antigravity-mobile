@@ -1560,7 +1560,7 @@ func compactRelativeTimeText(from date: Date, now: Date = Date()) -> String {
 func quotaTintColor(percent: Double) -> Color {
     if percent >= 50 {
         return Color(red: 0.20, green: 0.78, blue: 0.35)
-    } else if percent >= 20 {
+    } else if percent > 20 {
         return .orange
     } else {
         return .red

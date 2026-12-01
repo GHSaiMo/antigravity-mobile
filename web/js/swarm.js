@@ -5,10 +5,13 @@ const SwarmManager = (() => {
   let swarmBrief = null;
   let swarmSnapshot = null;
   let activeTab = "overview";
-  let pollInterval = null;
+  let pollTimer = null;
+  let fetchingSnapshot = false;
+  let consecutiveFailures = 0;
   let lastETag = "";
   let loadingEarlier = false;
   const SWARM_PAGE_SIZE = 80;
+  const SWARM_MAX_MESSAGES = 600;
 
   function init() {
     createSwarmUI();
@@ -16,6 +19,12 @@ const SwarmManager = (() => {
       const modal = document.getElementById("swarm-modal");
       if (modal && !modal.classList.contains("hidden")) {
         toggleSwarmModal(false);
+      }
+    });
+    document.addEventListener("visibilitychange", () => {
+      const modal = document.getElementById("swarm-modal");
+      if (document.visibilityState === "visible" && modal && !modal.classList.contains("hidden")) {
+        fetchSnapshot(true);
       }
     });
   }
@@ -163,21 +172,36 @@ const SwarmManager = (() => {
     }
   }
 
+  function scheduleNextPoll() {
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+    const modal = document.getElementById("swarm-modal");
+    if (!modal || modal.classList.contains("hidden")) return;
+    const delayMs = consecutiveFailures > 0
+      ? Math.min(20000, 2500 * Math.pow(2, Math.min(consecutiveFailures, 3)))
+      : 2500;
+    pollTimer = setTimeout(async () => {
+      pollTimer = null;
+      await fetchSnapshot(true);
+      scheduleNextPoll();
+    }, delayMs);
+  }
+
   function toggleSwarmModal(open) {
     const modal = document.getElementById("swarm-modal");
     if (!modal) return;
     if (open) {
       modal.classList.remove("hidden");
-      fetchSnapshot(false);
-      if (!pollInterval) {
-        pollInterval = setInterval(() => fetchSnapshot(true), 2500);
-      }
+      consecutiveFailures = 0;
+      fetchSnapshot(false).finally(() => scheduleNextPoll());
     } else {
       modal.classList.add("hidden");
       document.getElementById("swarm-board-scroll-bottom-btn")?.classList.add("hidden");
-      if (pollInterval) {
-        clearInterval(pollInterval);
-        pollInterval = null;
+      if (pollTimer) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
       }
     }
   }
@@ -186,44 +210,62 @@ const SwarmManager = (() => {
     const bySeq = new Map();
     for (const m of (existing || [])) bySeq.set(m.seq, m);
     for (const m of (incoming || [])) bySeq.set(m.seq, m);
-    return Array.from(bySeq.values()).sort((a, b) => a.seq - b.seq);
+    const sorted = Array.from(bySeq.values()).sort((a, b) => a.seq - b.seq);
+    const trimmed = sorted.length > SWARM_MAX_MESSAGES;
+    const messages = trimmed ? sorted.slice(sorted.length - SWARM_MAX_MESSAGES) : sorted;
+    return { messages, trimmed, totalMerged: sorted.length };
   }
 
   async function fetchSnapshot(incremental = false) {
     if (!activeCascadeId || document.visibilityState !== "visible") return;
+    if (fetchingSnapshot) return;
+    fetchingSnapshot = true;
     try {
       const params = new URLSearchParams({ cascadeId: activeCascadeId });
-      const hasExisting = Boolean(incremental && swarmSnapshot && Array.isArray(swarmSnapshot.messages) && swarmSnapshot.messages.length > 0);
-      if (hasExisting) {
-        const latestSeq = swarmSnapshot.messages[swarmSnapshot.messages.length - 1]?.seq || 0;
-        if (latestSeq > 0) params.set("afterSeq", String(latestSeq));
+      const hasSnapshot = Boolean(incremental && swarmSnapshot);
+      const existingMsgs = hasSnapshot && Array.isArray(swarmSnapshot.messages) ? swarmSnapshot.messages : [];
+      const latestSeq = existingMsgs.length > 0 ? (existingMsgs[existingMsgs.length - 1]?.seq || 0) : 0;
+      if (hasSnapshot && latestSeq > 0) {
+        params.set("afterSeq", String(latestSeq));
       } else {
         params.set("limit", String(SWARM_PAGE_SIZE));
       }
       const headers = {};
-      if (hasExisting && lastETag) headers["If-None-Match"] = lastETag;
+      if (hasSnapshot && lastETag) headers["If-None-Match"] = lastETag;
       const res = await fetch(`/gateway/swarm?${params.toString()}`, { headers });
-      if (res.status === 304) return;
+      if (res.status === 304) {
+        consecutiveFailures = 0;
+        updateModalHeader();
+        return;
+      }
       if (res.ok) {
+        consecutiveFailures = 0;
         const incoming = await res.json();
         lastETag = res.headers.get("ETag") || incoming.etag || lastETag;
-        if (hasExisting) {
-          const mergedMsgs = mergeSwarmMessages(swarmSnapshot.messages, incoming.messages);
+        if (hasSnapshot && latestSeq > 0) {
+          const { messages: mergedMsgs, trimmed, totalMerged } = mergeSwarmMessages(existingMsgs, incoming.messages);
           swarmSnapshot = {
             ...incoming,
             messages: mergedMsgs,
-            hasMoreBefore: swarmSnapshot.hasMoreBefore,
+            hasMoreBefore: Boolean(trimmed || swarmSnapshot.hasMoreBefore),
             oldestSeq: mergedMsgs[0]?.seq || swarmSnapshot.oldestSeq || 0,
-            totalMessages: Math.max(incoming.totalMessages || 0, mergedMsgs.length),
+            totalMessages: Math.max(incoming.totalMessages || 0, totalMerged),
           };
         } else {
           swarmSnapshot = incoming;
         }
         updateModalHeader();
         renderCurrentTab();
+      } else {
+        consecutiveFailures++;
+        updateModalHeader();
       }
     } catch (err) {
+      consecutiveFailures++;
+      updateModalHeader();
       console.warn("[Swarm] Failed to fetch snapshot:", err);
+    } finally {
+      fetchingSnapshot = false;
     }
   }
 
@@ -242,13 +284,13 @@ const SwarmManager = (() => {
       const res = await fetch(`/gateway/swarm?${params.toString()}`);
       if (res.ok) {
         const older = await res.json();
-        const mergedMsgs = mergeSwarmMessages(older.messages, swarmSnapshot.messages);
+        const { messages: mergedMsgs, trimmed, totalMerged } = mergeSwarmMessages(older.messages, swarmSnapshot.messages);
         swarmSnapshot = {
           ...swarmSnapshot,
           messages: mergedMsgs,
-          hasMoreBefore: Boolean(older.hasMoreBefore),
+          hasMoreBefore: Boolean(trimmed || older.hasMoreBefore),
           oldestSeq: mergedMsgs[0]?.seq || older.oldestSeq || 0,
-          totalMessages: Math.max(older.totalMessages || 0, mergedMsgs.length),
+          totalMessages: Math.max(older.totalMessages || 0, totalMerged),
         };
       }
     } catch (err) {
@@ -267,7 +309,13 @@ const SwarmManager = (() => {
 
     if (titleEl) titleEl.textContent = swarmSnapshot.title || "蜂群协作";
     if (phaseEl) {
-      phaseEl.textContent = swarmSnapshot.brief?.phase || "执行中";
+      if (consecutiveFailures >= 2) {
+        phaseEl.textContent = typeof t === "function" ? t("重连中") : "重连中";
+        phaseEl.style.color = "var(--ios-orange, #ff9f0a)";
+      } else {
+        phaseEl.textContent = swarmSnapshot.brief?.phase || "执行中";
+        phaseEl.style.color = "";
+      }
     }
     if (memberCountEl) {
       memberCountEl.textContent = swarmSnapshot.members?.length || 0;
@@ -348,6 +396,12 @@ const SwarmManager = (() => {
       `;
     }
 
+    const prevInput = document.getElementById("swarm-feedback-input");
+    const savedDraft = prevInput ? prevInput.value : "";
+    const wasFocused = prevInput && document.activeElement === prevInput;
+    const selStart = wasFocused && typeof prevInput.selectionStart === "number" ? prevInput.selectionStart : null;
+    const selEnd = wasFocused && typeof prevInput.selectionEnd === "number" ? prevInput.selectionEnd : null;
+
     container.innerHTML = `
       <div class="swarm-overview-container">
         ${headlineHtml}
@@ -365,6 +419,15 @@ const SwarmManager = (() => {
 
     const sendBtn = document.getElementById("swarm-feedback-submit-btn");
     const inputEl = document.getElementById("swarm-feedback-input");
+    if (inputEl && savedDraft) {
+      inputEl.value = savedDraft;
+    }
+    if (inputEl && wasFocused) {
+      inputEl.focus();
+      if (selStart !== null && selEnd !== null) {
+        try { inputEl.setSelectionRange(selStart, selEnd); } catch (_) {}
+      }
+    }
     if (sendBtn && inputEl) {
       sendBtn.onclick = async () => {
         const text = inputEl.value.trim();
@@ -601,9 +664,10 @@ const SwarmManager = (() => {
   function formatTime(isoStr) {
     try {
       const d = new Date(isoStr);
+      if (isNaN(d.getTime())) return escapeHtml(String(isoStr || ""));
       return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     } catch {
-      return isoStr;
+      return escapeHtml(String(isoStr || ""));
     }
   }
 

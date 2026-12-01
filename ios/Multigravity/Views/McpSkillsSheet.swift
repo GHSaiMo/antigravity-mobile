@@ -65,6 +65,7 @@ public struct McpSkillsSheet: View {
     @State private var marketplaceItems: [MarketplaceItem] = []
     @State private var isLoadingMarketplace: Bool = false
     @State private var hasLoadedMarketplace: Bool = false
+    @State private var marketplaceDisabledReason: String? = nil
     @State private var pendingDeletePlugin: CascadePluginItem? = nil
     @State private var deletingPluginIds: Set<String> = []
     @State private var oauthSheetContext: OAuthSheetContext? = nil
@@ -115,6 +116,11 @@ public struct McpSkillsSheet: View {
                     Text("任务").tag(Tab.tasks)
                 }
                 .pickerStyle(.segmented)
+                .onChange(of: selectedTab) { _, newTab in
+                    if newTab == .plugins && !hasLoadedMarketplace && !isLoadingMarketplace {
+                        Task { await loadMarketplace(query: searchText) }
+                    }
+                }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
                 .padding(.bottom, 8)
@@ -1064,7 +1070,17 @@ public struct McpSkillsSheet: View {
             .font(.system(size: 11.5, weight: .medium))
             .disabled(isLoadingMarketplace)
         }) {
-            if isLoadingMarketplace && marketplaceItems.isEmpty {
+            if let disabledMsg = marketplaceDisabledReason {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "lock.shield")
+                        .font(.system(size: 14))
+                        .foregroundColor(.orange)
+                    Text(disabledMsg)
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                }
+                .padding(.vertical, 4)
+            } else if isLoadingMarketplace && marketplaceItems.isEmpty {
                 HStack {
                     ProgressView().scaleEffect(0.8)
                     Text("正在查询官方插件市场...")
@@ -1142,9 +1158,17 @@ public struct McpSkillsSheet: View {
         isLoadingMarketplace = true
         defer { isLoadingMarketplace = false; hasLoadedMarketplace = true }
         do {
+            marketplaceDisabledReason = nil
             marketplaceItems = try await APIClient.shared.searchMarketplace(query: query, baseURL: url)
         } catch {
-            actionErrorMessage = error.localizedDescription
+            let desc = error.localizedDescription
+            let lower = desc.lowercased()
+            if lower.contains("marketplace_disabled") || lower.contains("403") || lower.contains("administrator") || lower.contains("禁用插件市场") || lower.contains("policy") {
+                marketplaceDisabledReason = desc
+                marketplaceItems = []
+            } else {
+                actionErrorMessage = desc
+            }
         }
     }
 
@@ -1186,8 +1210,7 @@ public struct McpSkillsSheet: View {
                         mcpServerName: nil
                     )
                 } else {
-                    await loadData()
-                    showNoticeToast(String(localized: "已触发授权流程"))
+                    actionErrorMessage = String(localized: "未获取到插件授权链接，请点击重试。")
                 }
             } catch {
                 actionErrorMessage = error.localizedDescription
@@ -1242,8 +1265,7 @@ public struct McpSkillsSheet: View {
                         mcpServerName: serverName
                     )
                 } else {
-                    await loadData()
-                    showNoticeToast(String(localized: "已触发 MCP 授权"))
+                    actionErrorMessage = String(localized: "未获取到 MCP 授权链接，请点击重试。")
                 }
             } catch {
                 actionErrorMessage = error.localizedDescription

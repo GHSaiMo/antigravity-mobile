@@ -337,8 +337,10 @@ function updateModelSwitchUI() {
   const label = typeof compactModelDisplayName === "function" ? compactModelDisplayName(activeModel) : modelProviderLabel(activeModel);
   const name = modelDisplayName(activeModel);
   const isXHigh = typeof modelEffortRank === "function" && modelEffortRank(activeModel) === 3;
+  const activeQuotaPct = typeof activeModelQuotaPercent === "function" ? activeModelQuotaPercent(activeModel) : null;
+  const isLowQuota = activeQuotaPct !== null && activeQuotaPct <= 20;
   const chipClass = kind === "claude" ? "chip-claude" : (kind === "orchestrator" ? "chip-orchestrator" : (kind === "other" ? "chip-other" : "chip-gemini"));
-  btn.className = `chip-pill chip-model-switch ${chipClass}${isXHigh ? " chip-xhigh" : ""}`;
+  btn.className = `chip-pill chip-model-switch ${chipClass}${isXHigh ? " chip-xhigh" : ""}${isLowQuota ? " is-low-quota" : ""}`;
   text.textContent = label;
   const rawTitle = `当前模型: ${name} · 短按快切首选/次选 · 长按/右键手选模型`;
   btn.title = typeof t === "function" ? t(rawTitle) : rawTitle;

@@ -973,7 +973,15 @@ fun MessageBubble(
             }
         } else {
             val hasArtifacts = !message.artifacts.isNullOrEmpty()
-            if (displayText.isNotBlank() || hasArtifacts) {
+            val standaloneAgentImages = remember(message.imageUrls, displayText, urlResolver) {
+                val raw = message.imageUrls?.filter { it.isNotBlank() && FileIconResolver.isImage(it) }.orEmpty()
+                if (raw.isEmpty()) emptyList()
+                else raw.filter { u ->
+                    val fname = u.substringAfterLast('/').substringBefore('?')
+                    !displayText.contains(u) && (fname.isBlank() || !displayText.contains(fname))
+                }.map { u -> ImageViewerItem(url = urlResolver?.invoke(u) ?: u) }
+            }
+            if (displayText.isNotBlank() || hasArtifacts || standaloneAgentImages.isNotEmpty()) {
                 // Agent Bubble: Card background, textPrimary, 18.dp radius with subtle soft shadow
                 // 非流式状态下：长按文字直接原位选字；长按气泡边缘或文字行尾空白处弹出菜单（菜单内仍保留「选择文本」兜底）
                 var showAgentMenu by remember { mutableStateOf(false) }
@@ -1023,6 +1031,48 @@ fun MessageBubble(
                             content = displayText,
                             onOpenPR = { prUrl -> onPlanClick?.invoke(prUrl, "Pull Request") }
                         )
+                    }
+
+                    if (standaloneAgentImages.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            standaloneAgentImages.forEachIndexed { idx, imgItem ->
+                                val rawUrl = imgItem.url.orEmpty()
+                                val previewUrl = remember(rawUrl) {
+                                    ApiClient.withImagePreview(rawUrl, ApiClient.IMAGE_PREVIEW_THUMB)
+                                }
+                                val cacheKey = remember(previewUrl) { ApiClient.mediaCacheKey(previewUrl) }
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 148.dp, height = 112.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            if (onImageGroupClick != null) {
+                                                onImageGroupClick(standaloneAgentImages, idx)
+                                            } else {
+                                                onImageClick?.invoke(imgItem.url, null)
+                                            }
+                                        }
+                                ) {
+                                    SubcomposeAsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(previewUrl)
+                                            .diskCacheKey(cacheKey)
+                                            .memoryCacheKey(cacheKey)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = "Agent image",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     DropdownMenu(

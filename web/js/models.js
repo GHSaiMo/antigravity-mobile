@@ -727,10 +727,27 @@ function modelPickerQuotaPercent(row) {
   return Math.round(Math.min(100, Math.max(0, bucket.remaining_percent)));
 }
 
+function activeModelQuotaPercent(modelId) {
+  const id = String(modelId || "").trim();
+  if (!id) return null;
+  const list = Array.isArray(modelCatalog?.models) ? modelCatalog.models : [];
+  const lower = id.toLowerCase();
+  const matched = list.find((m) => String(m.id || "").toLowerCase() === lower || String(m.enum || "").toLowerCase() === lower);
+  const provider = matched?.provider && matched.provider !== "other"
+    ? matched.provider
+    : modelProviderKind(id);
+  const row = {
+    provider,
+    title: matched?.name || id,
+    variants: [{ id: matched?.id || id, rawName: matched?.name || id, quotaPool: matched?.quotaPool || "" }],
+  };
+  return modelPickerQuotaPercent(row);
+}
+
 function modelPickerQuotaPillHtml(row) {
   const pct = modelPickerQuotaPercent(row);
   if (pct === null) return "";
-  return `<span class="mp-quota${pct < 20 ? " is-low" : ""}">${pct}%</span>`;
+  return `<span class="mp-quota${pct <= 20 ? " is-low" : ""}">${pct}%</span>`;
 }
 
 function openWebModelPicker(anchorEl) {

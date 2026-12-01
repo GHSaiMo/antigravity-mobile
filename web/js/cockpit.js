@@ -175,6 +175,7 @@ async function fetchCockpitQuotas(isManual = false) {
     observeCockpitAccountChange(data);
     renderQuotaStatusBar(data);
     renderQuotaSheet(data);
+    if (typeof updateModelSwitchUI === "function") updateModelSwitchUI();
   } catch (err) {
     console.warn("[CockpitQuota] Failed to fetch quotas:", err);
     const statusDesc = document.getElementById("quota-status-desc");
@@ -190,7 +191,7 @@ async function fetchCockpitQuotas(isManual = false) {
 
 function getQuotaStatusClass(percent) {
   if (percent >= 50) return "good";
-  if (percent >= 20) return "warning";
+  if (percent > 20) return "warning";
   return "danger";
 }
 

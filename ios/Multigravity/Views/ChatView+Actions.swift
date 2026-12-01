@@ -15,6 +15,21 @@ extension ChatView {
     
     func handleSend() {
         guard !viewModel.isSending else { return }
+        if dictationManager.isDictating || dictationManager.isFinalizing {
+            Task { @MainActor in
+                let flushed = await dictationManager.stopAndFlush()
+                if !flushed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    viewModel.inputText = flushed
+                }
+                performSendNow()
+            }
+            return
+        }
+        performSendNow()
+    }
+
+    private func performSendNow() {
+        guard !viewModel.isSending else { return }
         let text = viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         let images = viewModel.selectedImageData
         let files = viewModel.selectedFiles

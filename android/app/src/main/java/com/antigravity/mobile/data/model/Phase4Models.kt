@@ -197,7 +197,9 @@ data class MarketplaceSearchResponse(
     val ok: Boolean = false,
     val items: List<MarketplaceItem> = emptyList(),
     val nextPageToken: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val code: String? = null,
+    val marketplaceDisabled: Boolean = false
 )
 
 @Serializable
@@ -224,7 +226,9 @@ data class OAuthStartResponse(
     val accountId: String? = null,
     val mode: String? = null,
     val isLoopbackCallback: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val code: String? = null,
+    val retryable: Boolean = false
 )
 
 @Serializable

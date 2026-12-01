@@ -596,10 +596,58 @@ object MarkdownParser {
 
     private data class FoundEmbed(val src: String, val range: IntRange)
 
+    private fun inlineCodeSpanRanges(text: String): List<IntRange> {
+        if (!text.contains('`')) return emptyList()
+        val spans = mutableListOf<IntRange>()
+        var i = 0
+        val n = text.length
+        while (i < n) {
+            if (text[i] == '`') {
+                val start = i
+                var ticks = 0
+                while (i < n && text[i] == '`') {
+                    ticks++
+                    i++
+                }
+                var j = i
+                var foundEnd = -1
+                while (j < n) {
+                    if (text[j] == '`') {
+                        val closeStart = j
+                        var closeTicks = 0
+                        while (j < n && text[j] == '`') {
+                            closeTicks++
+                            j++
+                        }
+                        if (closeTicks == ticks) {
+                            foundEnd = j - 1
+                            break
+                        }
+                    } else {
+                        j++
+                    }
+                }
+                if (foundEnd >= 0) {
+                    spans.add(start..foundEnd)
+                    i = foundEnd + 1
+                }
+            } else {
+                i++
+            }
+        }
+        return spans
+    }
+
+    private fun isInsideCodeSpan(index: Int, spans: List<IntRange>): Boolean {
+        return spans.any { index in it }
+    }
+
     private fun findAgentEmbeds(text: String): List<FoundEmbed> {
-        if (text.isEmpty()) return emptyList()
+        if (text.isEmpty() || !text.contains("agent-embed", ignoreCase = true)) return emptyList()
+        val codeSpans = inlineCodeSpanRanges(text)
         val results = mutableListOf<FoundEmbed>()
         agentEmbedRegex.findAll(text).forEach { match ->
+            if (isInsideCodeSpan(match.range.first, codeSpans)) return@forEach
             val rawSrc = match.groups[1]?.value.orEmpty()
             val cleaned = cleanImageURL(rawSrc)
             if (cleaned.isNotBlank()) {
@@ -627,8 +675,10 @@ object MarkdownParser {
 
     private fun findPluginCards(text: String): List<FoundPluginCard> {
         if (!text.contains("plugin-card", ignoreCase = true)) return emptyList()
+        val codeSpans = inlineCodeSpanRanges(text)
         val results = mutableListOf<FoundPluginCard>()
         pluginCardRegex.findAll(text).forEach { match ->
+            if (isInsideCodeSpan(match.range.first, codeSpans)) return@forEach
             val pid = match.groups[1]?.value?.trim().orEmpty()
             if (pid.isNotEmpty()) {
                 results.add(FoundPluginCard(pid, match.range))

@@ -574,7 +574,9 @@ fun OAuthHybridDialog(
                     )
                 }
 
-                if (authUrl.isNotBlank()) {
+                val hasValidHttpAuthUrl = authUrl.startsWith("https://", ignoreCase = true) ||
+                    authUrl.startsWith("http://", ignoreCase = true)
+                if (hasValidHttpAuthUrl) {
                     if (startResponse.isLoopbackCallback) {
                         Button(
                             onClick = { showHostBrowser = true },
@@ -591,6 +593,14 @@ fun OAuthHybridDialog(
                     ) {
                         Text("在手机系统浏览器打开".loc, fontSize = 13.sp)
                     }
+                } else {
+                    Text(
+                        text = startResponse.error?.takeIf { it.isNotBlank() }
+                            ?: "未获取到有效的授权链接，请关闭对话框后重试。".loc,
+                        fontSize = 12.5.sp,
+                        color = colors.accentOrange,
+                        lineHeight = 17.sp
+                    )
                 }
 
                 if (startResponse.isLoopbackCallback) {

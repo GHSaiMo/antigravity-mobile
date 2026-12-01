@@ -278,9 +278,18 @@ class ConversationEventsClient(
         return try {
             done.await()
         } finally {
-            _connected.value = false
-            _snapshot.update { it.copy(connected = false) }
-            synchronized(this) { if (webSocket === ws) webSocket = null }
+            val wasCurrent = synchronized(this) {
+                if (webSocket === ws) {
+                    webSocket = null
+                    true
+                } else {
+                    false
+                }
+            }
+            if (wasCurrent) {
+                _connected.value = false
+                _snapshot.update { it.copy(connected = false) }
+            }
         }
     }
 }

@@ -140,7 +140,11 @@ data class GatewayMessageItem(
         get() = effectiveRole.equals("user", ignoreCase = true)
 
     val isTools: Boolean
-        get() = type.equals("tools", ignoreCase = true) || !toolNames.isNullOrEmpty() || (toolCount != null && toolCount > 0)
+        get() = type.equals("tools", ignoreCase = true) ||
+            (!type.equals("agent", ignoreCase = true) &&
+                effectiveText.isBlank() &&
+                artifacts.isNullOrEmpty() &&
+                (!toolNames.isNullOrEmpty() || (toolCount != null && toolCount > 0)))
 
     val isError: Boolean
         get() = status.equals("error", ignoreCase = true) || type.equals("error", ignoreCase = true)

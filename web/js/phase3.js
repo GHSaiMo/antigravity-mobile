@@ -728,7 +728,8 @@
                 body: JSON.stringify({ serverName }),
               });
               const d = await r.json().catch(() => ({}));
-              if (d.ok || d.authUrl) {
+              const hasValidUrl = typeof d.authUrl === "string" && /^https?:\/\//i.test(d.authUrl.trim());
+              if (r.ok && hasValidUrl) {
                 window.Phase4?.openOAuthHybrid?.({
                   title: `MCP OAuth · ${serverName}`,
                   startResponse: d,
@@ -736,7 +737,7 @@
                   onCompleted: () => this.renderToolsTab(true),
                 });
               } else {
-                showToast?.(d.error || "该 MCP 服务无需或不支持 OAuth", 2600);
+                showToast?.(d.error || "服务器未返回授权链接，请稍后重试", 2800);
               }
             });
           });
@@ -950,14 +951,15 @@
                 body: JSON.stringify({ plugin, provider }),
               });
               const d = await r.json().catch(() => ({}));
-              if (d.ok || d.authUrl) {
+              const hasValidUrl = typeof d.authUrl === "string" && /^https?:\/\//i.test(d.authUrl.trim());
+              if (r.ok && hasValidUrl) {
                 window.Phase4?.openOAuthHybrid?.({
                   title: typeof t === "function" ? t(`${pv.name || provider} 登录`) : `${pv.name || provider} 登录`,
                   startResponse: d,
                   onCompleted: () => this.renderToolsTab(false),
                 });
               } else {
-                showToast?.(d.error || (typeof t === "function" ? t("发起登录失败") : "发起登录失败"), 2600);
+                showToast?.(d.error || (typeof t === "function" ? t("服务器未返回授权链接，请稍后重试") : "服务器未返回授权链接，请稍后重试"), 2800);
               }
             });
           });
@@ -967,11 +969,16 @@
               if (!pv) return;
               const plugin = pv.plugin || (pv.id || "").split(":")[0] || "";
               const provider = pv.provider || ((pv.id || "").includes(":") ? pv.id.split(":").slice(1).join(":") : pv.id || pv.name);
-              await fetch("/gateway/plugins/auth/signout", {
+              const r = await fetch("/gateway/plugins/auth/signout", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ plugin, provider }),
               });
+              if (!r.ok) {
+                const d = await r.json().catch(() => ({}));
+                showToast?.(d.error || (typeof t === "function" ? t("退出登录失败") : "退出登录失败"), 2600);
+                return;
+              }
               showToast?.(typeof t === "function" ? t("已退出登录") : "已退出登录");
               this.renderToolsTab(false);
             });
@@ -983,11 +990,16 @@
               if (!pv || !accountId) return;
               const plugin = pv.plugin || (pv.id || "").split(":")[0] || "";
               const provider = pv.provider || ((pv.id || "").includes(":") ? pv.id.split(":").slice(1).join(":") : pv.id || pv.name);
-              await fetch("/gateway/plugins/auth/default", {
+              const r = await fetch("/gateway/plugins/auth/default", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ plugin, provider, accountId }),
               });
+              if (!r.ok) {
+                const d = await r.json().catch(() => ({}));
+                showToast?.(d.error || (typeof t === "function" ? t("切换默认账号失败") : "切换默认账号失败"), 2600);
+                return;
+              }
               this.renderToolsTab(false);
             });
           });
@@ -1030,7 +1042,12 @@
             });
           });
           const installedIds = new Set(list.filter((pl) => pl.installed !== false).map((pl) => pl.id || pl.name));
-          window.Phase4?.renderMarketplaceSection?.(document.getElementById("p4-marketplace-mount"), installedIds, () => this.renderToolsTab(false));
+          window.Phase4?.renderMarketplaceSection?.(
+            document.getElementById("p4-marketplace-mount"),
+            installedIds,
+            () => this.renderToolsTab(false),
+            { marketplaceDisabled: Boolean(data.marketplaceDisabled) }
+          );
           return;
         }
 
@@ -2447,6 +2464,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ query: query || "", cascadeId: activeCascadeId || "", workspaceUri: wsUri, limit: 25 }),
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (reqSeq !== this._mentionReqSeq || !this.mentionOpen) return;
         const items = Array.isArray(data.items) ? data.items : [];
@@ -2467,7 +2485,11 @@
             if (item) this.selectMention(item);
           });
         });
-      } catch (_) {}
+      } catch (err) {
+        if (reqSeq !== this._mentionReqSeq || !this.mentionOpen) return;
+        const list = picker.querySelector(".p3-mention-list");
+        if (list) list.innerHTML = `<div class="p3-empty">${escapeHtml(err?.message ? `加载失败: ${err.message}` : "加载上下文失败，请重试")}</div>`;
+      }
     },
 
     selectMention(item) {
@@ -2549,6 +2571,19 @@
       this.contextItems = [];
       this.renderContextChips();
       return items;
+    },
+
+    restoreContextItems(items) {
+      if (!Array.isArray(items) || items.length === 0) return;
+      const existingKeys = new Set(this.contextItems.map((it) => `${it.type}:${it.value || it.uri || it.label}`));
+      for (const it of items) {
+        const key = `${it.type}:${it.value || it.uri || it.label}`;
+        if (!existingKeys.has(key)) {
+          existingKeys.add(key);
+          this.contextItems.push(it);
+        }
+      }
+      this.renderContextChips();
     },
 
     // --- 5. Suggested Responses (hides when input focused, drafting, or dismissed) ---
@@ -2772,6 +2807,8 @@
       if (!btn) return;
       let timer = 0;
       let holding = false;
+      let startX = 0;
+      let startY = 0;
 
       const canDictate = () => {
         const inputEl = document.getElementById("chat-input");
@@ -2780,16 +2817,29 @@
         return !hasText && !isRunning;
       };
 
-      btn.addEventListener("touchstart", () => {
+      btn.addEventListener("touchstart", (e) => {
         if (!canDictate()) return;
         holding = false;
+        const touch = e.touches && e.touches[0];
+        startX = touch ? touch.clientX : 0;
+        startY = touch ? touch.clientY : 0;
         timer = setTimeout(() => {
           holding = true;
           this.startDictation();
         }, 450);
       }, { passive: true });
+      btn.addEventListener("touchmove", (e) => {
+        if (!timer || holding) return;
+        const touch = e.touches && e.touches[0];
+        if (!touch) return;
+        if (Math.hypot(touch.clientX - startX, touch.clientY - startY) > 12) {
+          clearTimeout(timer);
+          timer = 0;
+        }
+      }, { passive: true });
       btn.addEventListener("touchend", () => {
         clearTimeout(timer);
+        timer = 0;
         if (holding) {
           holding = false;
           this.stopDictation();
@@ -2797,6 +2847,7 @@
       });
       btn.addEventListener("touchcancel", () => {
         clearTimeout(timer);
+        timer = 0;
         if (holding) {
           holding = false;
           this.stopDictation();
@@ -2804,9 +2855,52 @@
       });
     },
 
+    _joinDictationText(base, append) {
+      const b = String(base || "").trim();
+      const a = String(append || "").trim();
+      if (!b) return a;
+      if (!a) return b;
+      if (/[\s\n]$/.test(base) || /^\s/.test(append)) return String(base) + String(append);
+      const isCjkChar = (ch) => /[\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]/.test(ch);
+      return (isCjkChar(b[b.length - 1]) || isCjkChar(a[0])) ? (b + a) : (b + " " + a);
+    },
+
+    _resampleTo16kInt16(f32, srcRate) {
+      const targetRate = 16000;
+      if (!srcRate || Math.abs(srcRate - targetRate) < 100) {
+        const i16 = new Int16Array(f32.length);
+        for (let i = 0; i < f32.length; i++) {
+          const s = Math.max(-1, Math.min(1, f32[i]));
+          i16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+        return i16;
+      }
+      const ratio = srcRate / targetRate;
+      const outLen = Math.max(1, Math.floor(f32.length / ratio));
+      const i16 = new Int16Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const pos = i * ratio;
+        const idx = Math.floor(pos);
+        const frac = pos - idx;
+        const a = f32[idx] || 0;
+        const b = f32[Math.min(idx + 1, f32.length - 1)] || a;
+        const s = Math.max(-1, Math.min(1, a + (b - a) * frac));
+        i16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+      return i16;
+    },
+
     async startDictation() {
       if (this.isDictating) return;
+      if (this._dictateCloseTimer) {
+        clearTimeout(this._dictateCloseTimer);
+        this._dictateCloseTimer = 0;
+      }
+      try { this.dictateWs?.close(); } catch (_) {}
+      this.dictateWs = null;
+
       this.isDictating = true;
+      const gen = (this._dictateGen = (this._dictateGen || 0) + 1);
       triggerHaptic?.("medium");
       showToast?.("🎙️ 正在聆听实时听写（松开结束）…", 10000);
       const btn = document.getElementById("btn-send");
@@ -2814,13 +2908,13 @@
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: 16000 } });
-        if (!this.isDictating) {
+        if (!this.isDictating || gen !== this._dictateGen) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
         this.dictateStream = stream;
         const ticketParam = await this.acquireWsTicketQueryParam("&");
-        if (!this.isDictating) {
+        if (!this.isDictating || gen !== this._dictateGen) {
           stream.getTracks().forEach((t) => t.stop());
           this.dictateStream = null;
           return;
@@ -2830,58 +2924,117 @@
         this.dictateWs = ws;
 
         const inputEl = document.getElementById("chat-input");
-        const baseText = inputEl ? inputEl.value : "";
+        this._dictateCommitted = inputEl ? inputEl.value.trim() : "";
+        this._dictateInterim = "";
+        const applyTranscript = (full) => {
+          if (!inputEl) return;
+          inputEl.value = full;
+          inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+        };
 
         ws.onmessage = (ev) => {
+          if (gen !== this._dictateGen) return;
           try {
             const msg = JSON.parse(ev.data);
+            if (msg.error) {
+              showToast?.("听写错误: " + msg.error, 2600);
+              this.stopDictation({ immediate: true });
+              return;
+            }
             const txt = msg.text || msg.transcript || msg.transcription?.text || msg.update?.text || msg.update?.transcript || "";
-            if (txt && inputEl) {
-              inputEl.value = baseText ? (baseText.trimEnd() + " " + txt) : txt;
-              inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+            const isFinal = Boolean(msg.isFinal || msg.transcription?.isFinal || msg.update?.isFinal);
+            if (txt) {
+              if (isFinal) {
+                this._dictateCommitted = this._joinDictationText(this._dictateCommitted, txt);
+                this._dictateInterim = "";
+                applyTranscript(this._dictateCommitted);
+              } else {
+                this._dictateInterim = txt;
+                applyTranscript(this._joinDictationText(this._dictateCommitted, this._dictateInterim));
+              }
+            }
+            if (msg.type === "complete") {
+              if (this._dictateInterim) {
+                this._dictateCommitted = this._joinDictationText(this._dictateCommitted, this._dictateInterim);
+                this._dictateInterim = "";
+                applyTranscript(this._dictateCommitted);
+              }
+              if (this._dictateCloseTimer) {
+                clearTimeout(this._dictateCloseTimer);
+                this._dictateCloseTimer = 0;
+              }
+              try { ws.close(); } catch (_) {}
+              if (this.dictateWs === ws) this.dictateWs = null;
             }
           } catch (_) {}
         };
+        ws.onclose = () => {
+          if (gen !== this._dictateGen) return;
+          if (this._dictateInterim) {
+            this._dictateCommitted = this._joinDictationText(this._dictateCommitted, this._dictateInterim);
+            this._dictateInterim = "";
+            applyTranscript(this._dictateCommitted);
+          }
+          if (this.dictateWs === ws) this.dictateWs = null;
+        };
 
         const AC = window.AudioContext || window.webkitAudioContext;
-        const ac = new AC({ sampleRate: 16000 });
+        let ac;
+        try {
+          ac = new AC({ sampleRate: 16000 });
+        } catch (_) {
+          ac = new AC();
+        }
         this.dictateCtx = ac;
         const src = ac.createMediaStreamSource(stream);
         const proc = ac.createScriptProcessor(4096, 1, 1);
         proc.onaudioprocess = (e) => {
-          if (!this.isDictating || ws.readyState !== 1) return;
+          if (!this.isDictating || gen !== this._dictateGen || ws.readyState !== 1) return;
           const f32 = e.inputBuffer.getChannelData(0);
-          const i16 = new Int16Array(f32.length);
-          for (let i = 0; i < f32.length; i++) {
-            const s = Math.max(-1, Math.min(1, f32[i]));
-            i16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-          }
+          const i16 = this._resampleTo16kInt16(f32, ac.sampleRate);
           ws.send(i16.buffer);
         };
         src.connect(proc);
         proc.connect(ac.destination);
       } catch (err) {
         showToast?.("麦克风或听写初始化失败: " + err.message, 2500);
-        this.stopDictation();
+        this.stopDictation({ immediate: true });
       }
     },
 
-    stopDictation() {
-      if (!this.isDictating) return;
+    stopDictation({ immediate = false } = {}) {
+      if (!this.isDictating && !this.dictateWs && !this.dictateStream) return;
+      const wasDictating = this.isDictating;
       this.isDictating = false;
       document.getElementById("btn-send")?.classList.remove("dictating");
-      showToast?.("听写结束，可编辑后发送", 1200);
-      if (this.dictateWs && this.dictateWs.readyState === 1) {
-        try { this.dictateWs.send(JSON.stringify({ type: "end" })); } catch (_) {}
+      if (wasDictating && !immediate) {
+        showToast?.("听写结束，可编辑后发送", 1200);
       }
-      setTimeout(() => {
-        try { this.dictateWs?.close(); } catch (_) {}
-        this.dictateWs = null;
-      }, 400);
       try { this.dictateCtx?.close(); } catch (_) {}
       this.dictateCtx = null;
       this.dictateStream?.getTracks()?.forEach((t) => t.stop());
       this.dictateStream = null;
+
+      const closingWs = this.dictateWs;
+      if (!closingWs) return;
+      if (immediate) {
+        if (this._dictateCloseTimer) {
+          clearTimeout(this._dictateCloseTimer);
+          this._dictateCloseTimer = 0;
+        }
+        try { closingWs.close(); } catch (_) {}
+        if (this.dictateWs === closingWs) this.dictateWs = null;
+        return;
+      }
+      if (closingWs.readyState === 1) {
+        try { closingWs.send(JSON.stringify({ type: "end" })); } catch (_) {}
+      }
+      if (this._dictateCloseTimer) clearTimeout(this._dictateCloseTimer);
+      this._dictateCloseTimer = setTimeout(() => {
+        this._dictateCloseTimer = 0;
+        try { closingWs.close(); } catch (_) {}
+        if (this.dictateWs === closingWs) this.dictateWs = null;
+      }, 1800);
     },
 
     // --- 7. Fork & Narration ---

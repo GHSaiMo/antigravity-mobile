@@ -89,7 +89,7 @@ struct SwarmGraphTabView: View {
     }
 
     private var memberByName: [String: SwarmMemberInfo] {
-        Dictionary(uniqueKeysWithValues: snapshot.members.map { ($0.name, $0) })
+        Dictionary(snapshot.members.map { ($0.name, $0) }, uniquingKeysWith: { _, latest in latest })
     }
 
     private var taskMembers: [SwarmMemberInfo] {

@@ -359,13 +359,14 @@
         overlay.className = "ios-sheet-overlay hidden";
         document.body.appendChild(overlay);
       }
-      const authUrl = startResponse.authUrl || "";
+      const rawAuthUrl = typeof startResponse.authUrl === "string" ? startResponse.authUrl.trim() : "";
+      const authUrl = /^https?:\/\//i.test(rawAuthUrl) ? rawAuthUrl : "";
       const isLoopback = !!startResponse.isLoopbackCallback;
       overlay.innerHTML = `
         <div class="ios-sheet-card" style="max-height:82vh;">
           <div class="sheet-grabber"></div>
           <div class="sheet-header">
-            <div style="width:48px;"></div>
+            <button type="button" class="sheet-header-btn" id="p4-oauth-cancel">${_esc(_t("取消"))}</button>
             <h2 class="sheet-title">${_esc(title)}</h2>
             <button type="button" class="sheet-header-btn primary" id="p4-oauth-done">${_esc(_t("完成"))}</button>
           </div>
@@ -373,6 +374,7 @@
             <p class="settings-note" style="margin:0;">${_esc(isLoopback
               ? _t("该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。推荐直接在宿主浏览器接管完成登录，或登录后将回调链接粘贴回此处转发给电脑端。")
               : _t("请打开下方授权链接完成登录，完成后点击「完成」。"))}</p>
+            ${!authUrl ? `<div class="p4-warn-box">${_esc(startResponse.error || _t("未获取到有效的授权链接，请关闭后重试。"))}</div>` : ""}
             ${authUrl && isLoopback ? `<button type="button" class="git-btn primary" id="p4-oauth-host-browser">${_esc(_t("在宿主浏览器直接接管登录"))}</button>` : ""}
             ${authUrl ? `<a class="git-btn" style="text-align:center;text-decoration:none;" href="${_esc(authUrl)}" target="_blank" rel="noopener noreferrer">${_esc(_t("在手机系统浏览器打开"))} ↗</a>` : ""}
             ${isLoopback ? `
@@ -390,13 +392,18 @@
         </div>`;
       overlay.classList.remove("hidden");
 
-      const close = () => {
+      const dismiss = () => {
+        overlay.classList.add("hidden");
+      };
+      const done = () => {
         overlay.classList.add("hidden");
         onCompleted?.();
       };
-      overlay.onclick = (e) => { if (e.target === overlay) close(); };
-      document.getElementById("p4-oauth-done")?.addEventListener("click", close);
+      overlay.onclick = (e) => { if (e.target === overlay) dismiss(); };
+      document.getElementById("p4-oauth-cancel")?.addEventListener("click", dismiss);
+      document.getElementById("p4-oauth-done")?.addEventListener("click", done);
       document.getElementById("p4-oauth-host-browser")?.addEventListener("click", () => {
+        if (!authUrl) return;
         overlay.classList.add("hidden");
         this.openBrowserViewer({ initialUrl: authUrl });
       });
@@ -410,8 +417,8 @@
           body: JSON.stringify({ callbackUrl: cb }),
         });
         const d = await r.json().catch(() => ({}));
-        if (stEl) stEl.textContent = d.ok ? (d.message || _t("回调已成功转发至电脑端")) : (d.error || _t("转发失败"));
-        if (d.ok) onCompleted?.();
+        if (stEl) stEl.textContent = r.ok && d.ok ? (d.message || _t("回调已成功转发至电脑端")) : (d.error || _t("转发失败"));
+        if (r.ok && d.ok) onCompleted?.();
       });
       document.getElementById("p4-oauth-mcp-submit")?.addEventListener("click", async () => {
         const code = document.getElementById("p4-oauth-mcp-code")?.value.trim();
@@ -420,7 +427,7 @@
         const r = await fetch("/gateway/mcp/oauth/complete", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ serverName: mcpServerName, code }),
+          body: JSON.stringify({ serverName: mcpServerName, authorizationCode: code }),
         });
         const d = await r.json().catch(() => ({}));
         if (stEl) stEl.textContent = r.ok && d.ok !== false ? _t("MCP 授权已提交") : (d.error || _t("提交失败"));
@@ -1092,8 +1099,14 @@
     },
 
     // --- 8. Marketplace Search / Featured (Embedded in Tools -> Plugins Tab) ---
-    async renderMarketplaceSection(container, installedIds, onInstalled) {
+    async renderMarketplaceSection(container, installedIds, onInstalled, options = {}) {
       if (!container) return;
+      if (options?.marketplaceDisabled) {
+        container.innerHTML = `
+          <div class="p3-section-header" style="margin-top:14px;"><span>${_esc(_t("插件市场"))}</span></div>
+          <div class="p4-warn-box">${_esc(_t("该组织管理员已禁用插件市场"))}</div>`;
+        return;
+      }
       container.innerHTML = `
         <div class="p3-section-header" style="margin-top:14px;"><span>${_esc(_t("插件市场"))}</span></div>
         <div class="p4-search-bar" style="margin-bottom:8px;">
@@ -1109,6 +1122,14 @@
         try {
           const r = await fetch(url);
           const d = await r.json().catch(() => ({}));
+          if (r.status === 403 || d.code === "MARKETPLACE_DISABLED_BY_ADMIN" || d.marketplaceDisabled) {
+            listEl.innerHTML = `<div class="p4-warn-box">${_esc(d.error || _t("该组织管理员已禁用插件市场"))}</div>`;
+            return;
+          }
+          if (!r.ok) {
+            listEl.innerHTML = `<div class="p3-empty">${_esc(d.error || _t("加载插件市场失败"))}</div>`;
+            return;
+          }
           const items = Array.isArray(d.items) ? d.items : [];
           if (!items.length) {
             listEl.innerHTML = `<div class="p3-empty">${_esc(_t("未找到市场插件"))}</div>`;

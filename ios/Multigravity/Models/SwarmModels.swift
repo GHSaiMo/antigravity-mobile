@@ -384,8 +384,14 @@ public struct SwarmSnapshot: Codable, Sendable, Equatable {
         var bySeq: [Int: SwarmBoardMessage] = [:]
         for m in self.messages { bySeq[m.seq] = m }
         for m in incoming.messages { bySeq[m.seq] = m }
-        let merged = bySeq.values.sorted { $0.seq < $1.seq }
-        let nextHasMore = isOlderPage ? incoming.hasMoreBefore : self.hasMoreBefore
+        var merged = bySeq.values.sorted { $0.seq < $1.seq }
+        var trimmedHead = false
+        let maxRetainedMessages = 600
+        if merged.count > maxRetainedMessages {
+            merged = Array(merged.suffix(maxRetainedMessages))
+            trimmedHead = true
+        }
+        let nextHasMore = trimmedHead || (isOlderPage ? incoming.hasMoreBefore : self.hasMoreBefore)
         let nextOldest = merged.first?.seq ?? (isOlderPage ? incoming.oldestSeq : self.oldestSeq)
         return SwarmSnapshot(
             cascadeId: incoming.cascadeId.isEmpty ? self.cascadeId : incoming.cascadeId,

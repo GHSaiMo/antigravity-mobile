@@ -28,7 +28,12 @@ extension APIClient {
                 case "subagent": return .subagent
                 case "workflow": return .workflow
                 case "step_plan": return .stepPlan
-                default: return .toolBatch(count: item.toolCount ?? 1, tools: item.toolNames ?? [])
+                default:
+                    // Antigravity 2.37.0 parity: never swallow unknown/MCP App items that carry visible content or artifacts into a collapsed tool batch.
+                    if !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(item.artifacts ?? []).isEmpty {
+                        return .agent
+                    }
+                    return .toolBatch(count: item.toolCount ?? 1, tools: item.toolNames ?? [])
                 }
             }()
 

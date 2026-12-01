@@ -205,7 +205,7 @@ suspend fun ApiClient.startMcpOAuthSignIn(serverName: String): Result<OAuthStart
 suspend fun ApiClient.completeMcpOAuth(serverName: String, code: String, state: String? = null): Result<Unit> =
     p3PostJson("/gateway/mcp/oauth/complete", buildJsonObject {
         put("serverName", serverName)
-        put("code", code)
+        put("authorizationCode", code)
         if (!state.isNullOrBlank()) put("state", state)
     }).map { }
 

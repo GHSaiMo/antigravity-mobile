@@ -761,16 +761,17 @@ public struct AccountQuotaSheet: View {
     }
     
     private func carbonAuroraGradientColors(isDark: Bool) -> [Color] {
+        // Aligned with Android AccountQuotaSheet & AGENTS.md §9 (Sky / Indigo / Teal, no magenta)
         isDark
             ? [
-                Color(red: 66.0 / 255.0, green: 133.0 / 255.0, blue: 244.0 / 255.0),
-                Color(red: 155.0 / 255.0, green: 114.0 / 255.0, blue: 207.0 / 255.0),
-                Color(red: 1.0, green: 117.0 / 255.0, blue: 151.0 / 255.0)
+                Color(red: 56.0 / 255.0, green: 189.0 / 255.0, blue: 248.0 / 255.0),
+                Color(red: 99.0 / 255.0, green: 102.0 / 255.0, blue: 241.0 / 255.0),
+                Color(red: 45.0 / 255.0, green: 212.0 / 255.0, blue: 191.0 / 255.0)
             ]
             : [
-                Color(red: 66.0 / 255.0, green: 133.0 / 255.0, blue: 244.0 / 255.0),
-                Color(red: 155.0 / 255.0, green: 114.0 / 255.0, blue: 207.0 / 255.0),
-                Color(red: 240.0 / 255.0, green: 98.0 / 255.0, blue: 146.0 / 255.0)
+                Color(red: 37.0 / 255.0, green: 99.0 / 255.0, blue: 235.0 / 255.0),
+                Color(red: 79.0 / 255.0, green: 70.0 / 255.0, blue: 229.0 / 255.0),
+                Color(red: 13.0 / 255.0, green: 148.0 / 255.0, blue: 136.0 / 255.0)
             ]
     }
     
@@ -848,26 +849,26 @@ public struct AccountQuotaSheet: View {
             ? Color(red: 1.0, green: 159.0 / 255.0, blue: 10.0 / 255.0)
             : Color(red: 217.0 / 255.0, green: 119.0 / 255.0, blue: 6.0 / 255.0)
         let carbonAccent = isDark
-            ? Color(red: 197.0 / 255.0, green: 138.0 / 255.0, blue: 249.0 / 255.0)
-            : Color(red: 124.0 / 255.0, green: 58.0 / 255.0, blue: 237.0 / 255.0)
+            ? Color(red: 129.0 / 255.0, green: 140.0 / 255.0, blue: 248.0 / 255.0)
+            : Color(red: 79.0 / 255.0, green: 70.0 / 255.0, blue: 229.0 / 255.0)
         let carbonAuroraColors = carbonAuroraGradientColors(isDark: isDark)
         let carbonTitleColors: [Color] = isDark
             ? [
-                Color(red: 138.0 / 255.0, green: 180.0 / 255.0, blue: 248.0 / 255.0),
-                Color(red: 197.0 / 255.0, green: 138.0 / 255.0, blue: 249.0 / 255.0),
-                Color(red: 1.0, green: 139.0 / 255.0, blue: 203.0 / 255.0)
+                Color(red: 56.0 / 255.0, green: 189.0 / 255.0, blue: 248.0 / 255.0),
+                Color(red: 129.0 / 255.0, green: 140.0 / 255.0, blue: 248.0 / 255.0),
+                Color(red: 45.0 / 255.0, green: 212.0 / 255.0, blue: 191.0 / 255.0)
             ]
             : [
                 Color(red: 37.0 / 255.0, green: 99.0 / 255.0, blue: 235.0 / 255.0),
-                Color(red: 124.0 / 255.0, green: 58.0 / 255.0, blue: 237.0 / 255.0),
-                Color(red: 219.0 / 255.0, green: 39.0 / 255.0, blue: 119.0 / 255.0)
+                Color(red: 79.0 / 255.0, green: 70.0 / 255.0, blue: 229.0 / 255.0),
+                Color(red: 13.0 / 255.0, green: 148.0 / 255.0, blue: 136.0 / 255.0)
             ]
         let isSpecial = isArgon || isCarbon
         let color: Color = {
             if isCarbon {
-                return percent < 20.0 ? Color.red : carbonAccent
+                return percent <= 20.0 ? Color.red : carbonAccent
             } else if isArgon {
-                return percent < 20.0 ? Color.red : argonAccent
+                return percent <= 20.0 ? Color.red : argonAccent
             } else {
                 return colorForPercent(percent)
             }
@@ -915,12 +916,12 @@ public struct AccountQuotaSheet: View {
                     Capsule()
                         .fill(
                             isCarbon
-                                ? Color(red: 155.0 / 255.0, green: 114.0 / 255.0, blue: 207.0 / 255.0).opacity(isDark ? 0.18 : 0.14)
+                                ? Color(red: 99.0 / 255.0, green: 102.0 / 255.0, blue: 241.0 / 255.0).opacity(isDark ? 0.18 : 0.14)
                                 : (isArgon
                                     ? Color(red: 1.0, green: 159.0 / 255.0, blue: 10.0 / 255.0).opacity(isDark ? 0.16 : 0.18)
                                     : Color.primary.opacity(0.08))
                         )
-                    if isCarbon && percent >= 20.0 {
+                    if isCarbon && percent > 20.0 {
                         Capsule()
                             .fill(
                                 LinearGradient(
@@ -930,8 +931,8 @@ public struct AccountQuotaSheet: View {
                                 )
                             )
                             .frame(width: max(0, min(geo.size.width, geo.size.width * CGFloat(percent / 100.0))))
-                            .shadow(color: Color(red: 155.0 / 255.0, green: 114.0 / 255.0, blue: 207.0 / 255.0).opacity(isDark ? 0.42 : 0.30), radius: 3, x: 0, y: 0)
-                    } else if isArgon && percent >= 20.0 {
+                            .shadow(color: Color(red: 99.0 / 255.0, green: 102.0 / 255.0, blue: 241.0 / 255.0).opacity(isDark ? 0.42 : 0.30), radius: 3, x: 0, y: 0)
+                    } else if isArgon && percent > 20.0 {
                         Capsule()
                             .fill(
                                 LinearGradient(
@@ -984,9 +985,9 @@ public struct AccountQuotaSheet: View {
                         .fill(
                             LinearGradient(
                                 colors: [
-                                    Color(red: 66.0 / 255.0, green: 133.0 / 255.0, blue: 244.0 / 255.0).opacity(isDark ? 0.12 : 0.08),
-                                    Color(red: 155.0 / 255.0, green: 114.0 / 255.0, blue: 207.0 / 255.0).opacity(isDark ? 0.10 : 0.07),
-                                    Color(red: 240.0 / 255.0, green: 98.0 / 255.0, blue: 146.0 / 255.0).opacity(isDark ? 0.08 : 0.06)
+                                    Color(red: 56.0 / 255.0, green: 189.0 / 255.0, blue: 248.0 / 255.0).opacity(isDark ? 0.12 : 0.08),
+                                    Color(red: 99.0 / 255.0, green: 102.0 / 255.0, blue: 241.0 / 255.0).opacity(isDark ? 0.10 : 0.07),
+                                    Color(red: 45.0 / 255.0, green: 212.0 / 255.0, blue: 191.0 / 255.0).opacity(isDark ? 0.08 : 0.06)
                                 ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
@@ -1017,9 +1018,9 @@ public struct AccountQuotaSheet: View {
                         .stroke(
                             LinearGradient(
                                 colors: [
-                                    Color(red: 66.0 / 255.0, green: 133.0 / 255.0, blue: 244.0 / 255.0).opacity(isDark ? 0.45 : 0.42),
-                                    Color(red: 155.0 / 255.0, green: 114.0 / 255.0, blue: 207.0 / 255.0).opacity(isDark ? 0.42 : 0.38),
-                                    Color(red: 240.0 / 255.0, green: 98.0 / 255.0, blue: 146.0 / 255.0).opacity(isDark ? 0.38 : 0.36)
+                                    Color(red: 56.0 / 255.0, green: 189.0 / 255.0, blue: 248.0 / 255.0).opacity(isDark ? 0.45 : 0.42),
+                                    Color(red: 99.0 / 255.0, green: 102.0 / 255.0, blue: 241.0 / 255.0).opacity(isDark ? 0.42 : 0.38),
+                                    Color(red: 45.0 / 255.0, green: 212.0 / 255.0, blue: 191.0 / 255.0).opacity(isDark ? 0.38 : 0.36)
                                 ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
@@ -1153,7 +1154,7 @@ public struct AccountQuotaSheet: View {
     private func colorForPercent(_ p: Double) -> Color {
         if p >= 50 {
             return .green
-        } else if p >= 20 {
+        } else if p > 20 {
             return .orange
         } else {
             return .red

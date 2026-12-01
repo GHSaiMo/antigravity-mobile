@@ -68,7 +68,7 @@ public struct CascadeChangesSheet: View {
             notice(err, icon: "exclamationmark.triangle.fill", tint: .orange)
         } else if let data = state.data, data.hasChanges {
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
                         Text("\(data.files.count) 个文件")
                             .font(.system(size: 13))

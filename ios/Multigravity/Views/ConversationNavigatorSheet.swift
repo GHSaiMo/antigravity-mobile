@@ -72,7 +72,7 @@ public struct ConversationNavigatorSheet: View {
                 
                 ScrollView(.vertical, showsIndicators: true) {
                     ScrollViewReader { verticalScrollProxy in
-                        VStack(alignment: .leading, spacing: 18) {
+                        LazyVStack(alignment: .leading, spacing: 18) {
                             if chapters.count > 1 {
                                 // 多章节呈现
                                 ForEach(chapters) { chapter in

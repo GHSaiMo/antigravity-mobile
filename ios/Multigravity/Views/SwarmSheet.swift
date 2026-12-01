@@ -15,6 +15,7 @@ public struct SwarmSheet: View {
     @State private var isLoadingEarlier: Bool = false
     @State private var lastETag: String? = nil
     @State private var errorMessage: String? = nil
+    @State private var consecutivePollFailures: Int = 0
     private let swarmPageSize = 80
 
     // Overview feedback & interactive state
@@ -140,12 +141,13 @@ public struct SwarmSheet: View {
                 Task { await loadSnapshot(silent: false) }
             }) {
                 HStack(spacing: 5) {
+                    let isReconnecting = consecutivePollFailures >= 2
                     Circle()
-                        .fill(isLoading ? SwarmTheme.warnAmber : SwarmTheme.liveGreen)
+                        .fill((isLoading || isReconnecting) ? SwarmTheme.warnAmber : SwarmTheme.liveGreen)
                         .frame(width: 7, height: 7)
-                    Text("Live")
+                    Text(isReconnecting ? String(localized: "重连中") : "Live")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(SwarmTheme.muted)
+                        .foregroundColor(isReconnecting ? SwarmTheme.warnAmber : SwarmTheme.muted)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -1198,12 +1200,22 @@ public struct SwarmSheet: View {
             let st = $0.status.lowercased()
             return st == "working" || st == "error" || st == "stuck"
         }
+        let lastSeqByAgent: [String: Int] = {
+            var map: [String: Int] = [:]
+            map.reserveCapacity(liveWorkers.count)
+            for msg in snap.messages {
+                if msg.seq > (map[msg.agent] ?? 0) {
+                    map[msg.agent] = msg.seq
+                }
+            }
+            return map
+        }()
         let standbyWorkers = liveWorkers.filter {
             let st = $0.status.lowercased()
             return st != "working" && st != "error" && st != "stuck"
         }.sorted { a, b in
-            let seqA = snap.messages.last(where: { $0.agent == a.name })?.seq ?? 0
-            let seqB = snap.messages.last(where: { $0.agent == b.name })?.seq ?? 0
+            let seqA = lastSeqByAgent[a.name] ?? 0
+            let seqB = lastSeqByAgent[b.name] ?? 0
             if seqA != seqB { return seqA > seqB }
             return a.name < b.name
         }
@@ -1256,7 +1268,7 @@ public struct SwarmSheet: View {
 
                         // ACTIVE group
                         if !activeWorkers.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
+                            LazyVStack(alignment: .leading, spacing: 8) {
                                 memberSectionHeader(title: String(localized: "ACTIVE"), count: activeWorkers.count)
                                 ForEach(activeWorkers) { m in
                                     memberRow(m, snap: snap, highlightedCard: true)
@@ -1267,7 +1279,7 @@ public struct SwarmSheet: View {
 
                         // STANDING BY group
                         if !standbyWorkers.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
+                            LazyVStack(alignment: .leading, spacing: 6) {
                                 memberSectionHeader(title: String(localized: "STANDING BY"), count: standbyWorkers.count)
                                 ForEach(standbyWorkers) { m in
                                     memberRow(m, snap: snap, highlightedCard: false)
@@ -1630,7 +1642,9 @@ public struct SwarmSheet: View {
                 self.snapshot = snap
             }
             self.errorMessage = nil
+            self.consecutivePollFailures = 0
         } catch {
+            self.consecutivePollFailures += 1
             if !silent || self.snapshot == nil {
                 self.errorMessage = error.localizedDescription
             }

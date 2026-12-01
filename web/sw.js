@@ -1,33 +1,33 @@
-const CACHE_NAME = "antigravity-mobile-v105";
+const CACHE_NAME = "antigravity-mobile-v106";
 const ASSETS = [
   "/",
   "/index.html",
   "/js/vendor/katex/katex.min.css?v=1",
   "/js/vendor/katex/katex.min.js?v=1",
   "/js/vendor/katex/mhchem.min.js?v=1",
-  "/style.css?v=84",
+  "/style.css?v=85",
   "/js/i18n.js?v=21",
-  "/js/e2ee.js?v=3",
-  "/js/core.js?v=46",
-  "/js/nav.js?v=61",
-  "/js/wechat_archive.js?v=1",
+  "/js/e2ee.js?v=4",
+  "/js/core.js?v=47",
+  "/js/nav.js?v=62",
+  "/js/wechat_archive.js?v=2",
   "/js/chat.js?v=53",
-  "/js/actions.js?v=45",
-  "/js/media.js?v=43",
-  "/js/cockpit.js?v=44",
+  "/js/actions.js?v=46",
+  "/js/media.js?v=44",
+  "/js/cockpit.js?v=45",
   "/js/scan.js?v=2",
   "/js/msgmenu.js?v=7",
   "/js/slash.js?v=6",
-  "/js/workflows.js?v=3",
+  "/js/workflows.js?v=4",
   "/js/changes.js?v=3",
   "/js/git.js?v=8",
-  "/js/models.js?v=4",
+  "/js/models.js?v=5",
   "/js/subagents.js?v=6",
-  "/js/swarm.js?v=8",
+  "/js/swarm.js?v=9",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=16",
-  "/js/v233.js?v=12",
-  "/js/phase4.js?v=4",
+  "/js/phase3.js?v=17",
+  "/js/v233.js?v=13",
+  "/js/phase4.js?v=5",
   "/js/init.js?v=58",
   "/manifest.json",
   "/manifest-zh-hant.json",
@@ -41,7 +41,7 @@ const ASSETS = [
   "/icons/icon-512.png"
 ];
 
-const SW_IS_RELAY = self.location.protocol === "https:" && self.location.hostname.toLowerCase().startsWith("r-");
+const SW_IS_RELAY_HOST = self.location.protocol === "https:" && self.location.hostname.toLowerCase().startsWith("r-");
 const SW_IDB_NAME = "mgy-e2ee-sw";
 const SW_IDB_STORE = "kv";
 const SW_ENC = new TextEncoder();
@@ -140,13 +140,14 @@ async function swInflateRaw(u8) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-function shouldBridgeRelayE2EE(pathname, method) {
-  if (!SW_IS_RELAY || method !== "GET") return false;
+function shouldBridgeRelayE2EEPath(pathname, method) {
+  if (method !== "GET") return false;
   return (
     pathname.startsWith("/static/artifacts/") ||
     pathname.startsWith("/api/v1/files/raw") ||
     pathname.startsWith("/api/v1/files/zip-entry") ||
-    pathname.startsWith("/gateway/sidecar-ui/")
+    pathname.startsWith("/gateway/sidecar-ui/") ||
+    pathname.startsWith("/gateway/artifact-raw")
   );
 }
 
@@ -197,10 +198,17 @@ async function fetchViaRelayE2EE(request, url) {
   });
   if (outerResp.status !== 200) {
     if (outerResp.status === 401) {
-      swCredsCache = null;
-      swAesKey = null;
-      swAesKeyB64 = null;
-      await idbSetCreds(null);
+      let isClockSkew = false;
+      try {
+        const errJson = await outerResp.clone().json();
+        if (errJson && errJson.error === "e2ee_replay_clock_skew") isClockSkew = true;
+      } catch (_) {}
+      if (!isClockSkew) {
+        swCredsCache = null;
+        swAesKey = null;
+        swAesKeyB64 = null;
+        await idbSetCreds(null);
+      }
     }
     return outerResp;
   }
@@ -280,13 +288,15 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
-  if (url.origin === self.location.origin && shouldBridgeRelayE2EE(url.pathname, event.request.method)) {
-    event.respondWith(fetchViaRelayE2EE(event.request, url));
-    return;
+  if (url.origin === self.location.origin && shouldBridgeRelayE2EEPath(url.pathname, event.request.method)) {
+    if (SW_IS_RELAY_HOST || swCredsCache || !swCredsLoaded) {
+      event.respondWith(fetchViaRelayE2EE(event.request, url));
+      return;
+    }
   }
 
-  // On relay origins (https://r-*), never serve cached HTML for navigations so Desktop shell & 503 auto-heal always hit network.
-  if (SW_IS_RELAY && (event.request.mode === "navigate" || url.pathname === "/" || url.pathname === "/desktop" || url.pathname === "/pwa")) {
+  // On relay origins (https://r-* or active E2EE), never serve cached HTML for navigations so Desktop shell & 503 auto-heal always hit network.
+  if ((SW_IS_RELAY_HOST || Boolean(swCredsCache)) && (event.request.mode === "navigate" || url.pathname === "/" || url.pathname === "/desktop" || url.pathname === "/pwa")) {
     return;
   }
 

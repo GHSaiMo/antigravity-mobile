@@ -623,7 +623,7 @@
 
     const bodyBytes = reqNorm.bodyBytes instanceof Uint8Array ? reqNorm.bodyBytes : new Uint8Array(0);
     let plainReqBytes;
-    if (serverCaps.has(CAP_REQ_BIN2)) {
+    if (serverCaps.has(CAP_REQ_BIN2) || bodyBytes.length > 1024 * 1024) {
       const metaBytes = enc.encode(
         JSON.stringify({
           m: method,
@@ -728,7 +728,14 @@
         } catch (_) {}
       }
     }
-    if (status === 401) clearStoredCreds();
+    if (status === 401) {
+      const innerPath = parsedUrl?.pathname || "";
+      const isUpstreamSubroute = /^\/gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self)\//.test(innerPath) ||
+        /^\/api\/v1\/cockpit\//.test(innerPath);
+      if (!isUpstreamSubroute) {
+        clearStoredCreds();
+      }
+    }
     return new Response(status === 204 || status === 304 ? null : respBody, {
       status,
       headers: respHeaders,

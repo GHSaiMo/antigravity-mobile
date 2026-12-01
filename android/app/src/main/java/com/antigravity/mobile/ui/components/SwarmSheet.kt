@@ -75,6 +75,8 @@ fun SwarmSheet(
 
     var snapshot by remember { mutableStateOf<SwarmSnapshot?>(null) }
     var isLoading by remember { mutableStateOf(true) }
+    var isPollingInFlight by remember { mutableStateOf(false) }
+    var consecutivePollFailures by remember { mutableIntStateOf(0) }
     var isLoadingEarlier by remember { mutableStateOf(false) }
     var lastETag by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -95,12 +97,14 @@ fun SwarmSheet(
     var showRetiredMembers by remember { mutableStateOf(false) }
     var selectedMemberForActions by remember { mutableStateOf<String?>(null) }
 
-    fun loadData(silent: Boolean = false) {
-        scope.launch {
-            if (!silent) {
-                isLoading = true
-                errorMessage = null
-            }
+    suspend fun fetchDataNow(silent: Boolean = false) {
+        if (silent && isPollingInFlight) return
+        isPollingInFlight = true
+        if (!silent) {
+            isLoading = true
+            errorMessage = null
+        }
+        try {
             val existing = snapshot
             val latestSeq = existing?.messages?.lastOrNull()?.seq ?: 0
             if (silent && existing != null && latestSeq > 0) {
@@ -110,11 +114,13 @@ fun SwarmSheet(
                     etag = lastETag
                 )
                 res.onSuccess { delta ->
+                    consecutivePollFailures = 0
                     if (delta != null) {
                         if (delta.etag.isNotBlank()) lastETag = delta.etag
                         snapshot = existing.mergingMessages(delta, isOlderPage = false)
                     }
                 }.onFailure {
+                    consecutivePollFailures++
                     if (snapshot == null) {
                         errorMessage = it.message ?: "加载快照失败".loc
                     }
@@ -125,17 +131,25 @@ fun SwarmSheet(
                     limit = swarmPageSize
                 )
                 res.onSuccess {
+                    consecutivePollFailures = 0
                     if (it.etag.isNotBlank()) lastETag = it.etag
                     snapshot = it
                     if (!silent) errorMessage = null
                 }.onFailure {
+                    consecutivePollFailures++
                     if (!silent || snapshot == null) {
                         errorMessage = it.message ?: "加载快照失败".loc
                     }
                 }
             }
+        } finally {
+            isPollingInFlight = false
             if (!silent) isLoading = false
         }
+    }
+
+    fun loadData(silent: Boolean = false) {
+        scope.launch { fetchDataNow(silent = silent) }
     }
 
     fun loadEarlierMessages() {
@@ -159,13 +173,19 @@ fun SwarmSheet(
 
     LaunchedEffect(cascadeId) {
         lastETag = null
-        loadData(silent = false)
+        consecutivePollFailures = 0
+        fetchDataNow(silent = false)
         while (true) {
-            delay(3000)
+            val pollDelayMs = if (consecutivePollFailures > 0) {
+                (3000L * (1L shl consecutivePollFailures.coerceAtMost(3))).coerceAtMost(24_000L)
+            } else {
+                3000L
+            }
+            delay(pollDelayMs)
             if (!lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 continue
             }
-            loadData(silent = true)
+            fetchDataNow(silent = true)
         }
     }
 
@@ -219,15 +239,16 @@ fun SwarmSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val isReconnecting = consecutivePollFailures >= 2
                         Box(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(if (isLoading) SwarmColors.warnAmber(isDark) else SwarmColors.liveGreen(isDark))
+                                .background(if (isLoading || isReconnecting) SwarmColors.warnAmber(isDark) else SwarmColors.liveGreen(isDark))
                         )
                         Text(
-                            text = "Live",
-                            color = SwarmColors.muted(isDark),
+                            text = if (isReconnecting) "重连中".loc else "Live",
+                            color = if (isReconnecting) SwarmColors.warnAmber(isDark) else SwarmColors.muted(isDark),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )

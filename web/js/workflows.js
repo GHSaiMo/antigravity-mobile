@@ -334,23 +334,54 @@ function closeWorkflowSheet() {
   workflowState.confirmReset = false;
 }
 
-function applyWorkflowTemplate(promptText) {
-  const chatInput = document.getElementById("chat-input");
-  if (chatInput) {
-    chatInput.value = promptText;
-    chatInput.dispatchEvent(new Event("input", { bubbles: true }));
-    chatInput.focus();
-    const match = /\[[^\[\]\n]+\]/.exec(promptText);
-    if (match && typeof chatInput.setSelectionRange === "function") {
-      try {
-        chatInput.setSelectionRange(match.index, match.index + match[0].length);
-      } catch (_) {}
-    }
+function appendWorkflowTemplateText(existingText, promptText) {
+  const existing = String(existingText || "");
+  const template = String(promptText || "");
+  if (!template) {
+    return { text: existing, insertedOffset: existing.length };
   }
-  triggerHaptic("light");
+  if (!existing.trim()) {
+    return { text: template, insertedOffset: 0 };
+  }
+  const trimmedRight = existing.replace(/[ \t]+$/, "");
+  const prefix = trimmedRight.endsWith("\n") ? trimmedRight : `${trimmedRight}\n`;
+  return { text: prefix + template, insertedOffset: prefix.length };
+}
+
+function applyWorkflowTemplate(promptText) {
   if (isWorkflowSheetOpen()) {
     closeWorkflowSheet();
   }
+  const mainInput = document.getElementById("chat-input");
+  const activeInput =
+    window.Phase3?.isComposerExpanded
+      ? document.getElementById("composer-expand-textarea") || mainInput
+      : mainInput;
+  if (activeInput) {
+    const template = String(promptText || "");
+    const merged = appendWorkflowTemplateText(activeInput.value, template);
+    activeInput.value = merged.text;
+    if (mainInput && mainInput !== activeInput) {
+      mainInput.value = merged.text;
+      mainInput.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    activeInput.dispatchEvent(new Event("input", { bubbles: true }));
+    activeInput.focus();
+    const match = /\[[^\[\]\n]+\]/.exec(template);
+    if (typeof activeInput.setSelectionRange === "function") {
+      try {
+        if (match) {
+          const selStart = merged.insertedOffset + match.index;
+          activeInput.setSelectionRange(selStart, selStart + match[0].length);
+        } else {
+          const endPos = merged.text.length;
+          activeInput.setSelectionRange(endPos, endPos);
+        }
+      } catch (_) {}
+    }
+    activeInput.scrollTop = activeInput.scrollHeight;
+  }
+  triggerHaptic("light");
 }
 
 function openWorkflowForm(mode, item) {

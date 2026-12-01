@@ -202,8 +202,7 @@ extension ChatView {
                             showWorkflowTemplateSheet = true
                         },
                         onSelectTemplate: { templatePrompt in
-                            viewModel.inputText = templatePrompt
-                            viewModel.pendingSelectFirstPlaceholder = true
+                            viewModel.applyWorkflowTemplate(templatePrompt)
                             isInputFocused = true
                         },
                         onOpenSetup: {
@@ -737,6 +736,7 @@ private struct ChatInputTextAndSendRow: View {
                     placeholder: placeholderText,
                     isFocused: $isInputFocused,
                     pendingSelectFirstPlaceholder: $viewModel.pendingSelectFirstPlaceholder,
+                    pendingPlaceholderSearchStartUTF16: $viewModel.pendingPlaceholderSearchStartUTF16,
                     selectionUTF16: $viewModel.inputSelectionUTF16,
                     isMarkedTextActive: $viewModel.isInputMarkedTextActive,
                     pendingCursorUTF16Offset: $viewModel.pendingCursorUTF16Offset,
@@ -815,6 +815,7 @@ private struct ChatInputTextAndSendRow: View {
             detectAtMentionTyping(oldText: oldText, newText: newText, cursorUTF16Offset: cursor)
         }
         .onChange(of: viewModel.inputSelectionUTF16) { _, newSelection in
+            guard !viewModel.isInputMarkedTextActive else { return }
             guard newSelection.length == 0 else {
                 isSlashPickerDismissed = false
                 if viewModel.showMentionPicker && !viewModel.isMentionPickerManual {
@@ -1066,6 +1067,7 @@ private struct ChatExpandedComposerOverlay: View {
                         placeholder: expandedPlaceholderText,
                         isFocused: $isInputFocused,
                         pendingSelectFirstPlaceholder: $viewModel.pendingSelectFirstPlaceholder,
+                        pendingPlaceholderSearchStartUTF16: $viewModel.pendingPlaceholderSearchStartUTF16,
                         selectionUTF16: $viewModel.inputSelectionUTF16,
                         isMarkedTextActive: $viewModel.isInputMarkedTextActive,
                         pendingCursorUTF16Offset: $viewModel.pendingCursorUTF16Offset,
@@ -1822,7 +1824,7 @@ private struct MentionPickerView: View {
                 .frame(height: min(200, max(maxListHeight, 72)))
             } else {
                 ScrollView(.vertical, showsIndicators: true) {
-                    VStack(spacing: 0) {
+                    LazyVStack(spacing: 0) {
                         ForEach(Array(viewModel.mentionCandidates.enumerated()), id: \.element.id) { index, item in
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -2144,6 +2146,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
     let placeholder: String
     @Binding var isFocused: Bool
     @Binding var pendingSelectFirstPlaceholder: Bool
+    @Binding var pendingPlaceholderSearchStartUTF16: Int
     @Binding var selectionUTF16: NSRange
     @Binding var isMarkedTextActive: Bool
     @Binding var pendingCursorUTF16Offset: Int?
@@ -2311,9 +2314,11 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
 
         if pendingSelectFirstPlaceholder {
             let currentText = uiView.text ?? text
-            let firstRange = Self.bracketPlaceholderRanges(in: currentText).first
+            let searchStart = max(0, min(pendingPlaceholderSearchStartUTF16, (currentText as NSString).length))
+            let firstRange = Self.bracketPlaceholderRanges(in: currentText).first { $0.location >= searchStart }
             DispatchQueue.main.async {
                 self.pendingSelectFirstPlaceholder = false
+                self.pendingPlaceholderSearchStartUTF16 = 0
             }
             if let firstRange {
                 uiView.pendingInitialBottomScroll = false

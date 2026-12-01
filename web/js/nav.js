@@ -3392,6 +3392,10 @@ window.renderNewChatLaunchpad = function (streamEl, draft) {
       }
       return;
     }
+    if (card.shortcutItem?.kind === "workflow" && typeof applyWorkflowTemplate === "function") {
+      applyWorkflowTemplate(card.prompt || "");
+      return;
+    }
     const inputEl = document.getElementById("chat-input");
     if (inputEl) {
       inputEl.value = card.prompt || "";

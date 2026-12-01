@@ -44,7 +44,9 @@ class StreamWebSocketClient(
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var reconnectJob: Job? = null
+    private var connectWatchdogJob: Job? = null
     private var reconnectAttempt = 0
+    @Volatile private var connectionGeneration: Long = 0L
     @Volatile private var openedAtMs: Long = 0L
     @Volatile private var lastFrameAtMs: Long = 0L
     @Volatile private var lastStreamRev: Long = 0L
@@ -95,8 +97,11 @@ class StreamWebSocketClient(
     fun disconnect(intentional: Boolean = true) {
         isIntentionallyClosed = intentional
         reconnectAttempt = 0
+        connectionGeneration++
         reconnectJob?.cancel()
         reconnectJob = null
+        connectWatchdogJob?.cancel()
+        connectWatchdogJob = null
         try {
             webSocket?.close(1000, "Normal Closure")
         } catch (_: Exception) {}
@@ -114,6 +119,10 @@ class StreamWebSocketClient(
         }
         val cascadeId = activeCascadeId ?: return
 
+        val gen = ++connectionGeneration
+        connectWatchdogJob?.cancel()
+        connectWatchdogJob = null
+
         val wsUrl = buildWebSocketUrl(baseUrl, cascadeId)
         _connectionStatus.value = ConnectionStatus.CONNECTING
 
@@ -128,8 +137,14 @@ class StreamWebSocketClient(
 
         val request = requestBuilder.build()
 
-        webSocket = E2eeWebSocketHelper.openWebSocket(client, request, prefs, object : WebSocketListener() {
+        val ws = E2eeWebSocketHelper.openWebSocket(client, request, prefs, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (gen != connectionGeneration) {
+                    try { webSocket.close(1000, "stale") } catch (_: Exception) {}
+                    return
+                }
+                connectWatchdogJob?.cancel()
+                connectWatchdogJob = null
                 Log.d("StreamWS", "Connected to cascade stream: $cascadeId")
                 openedAtMs = System.currentTimeMillis()
                 lastFrameAtMs = openedAtMs
@@ -140,6 +155,7 @@ class StreamWebSocketClient(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (gen != connectionGeneration) return
                 try {
                     val raw = json.decodeFromString<StreamUpdatePayload>(text)
                     lastFrameAtMs = System.currentTimeMillis()
@@ -173,6 +189,9 @@ class StreamWebSocketClient(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (gen != connectionGeneration) return
+                connectWatchdogJob?.cancel()
+                connectWatchdogJob = null
                 val httpCode = response?.code ?: 0
                 Log.w("StreamWS", "WebSocket failure (http=$httpCode): ${t.message}")
                 if (httpCode == 401 || httpCode == 403) {
@@ -189,6 +208,9 @@ class StreamWebSocketClient(
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (gen != connectionGeneration) return
+                connectWatchdogJob?.cancel()
+                connectWatchdogJob = null
                 Log.d("StreamWS", "WebSocket closed: $code - $reason")
                 if (code == 4001 || code == 4003) {
                     isIntentionallyClosed = true
@@ -205,6 +227,16 @@ class StreamWebSocketClient(
                 }
             }
         })
+        webSocket = ws
+        connectWatchdogJob = scope.launch {
+            delay(10_000L)
+            if (gen == connectionGeneration && _connectionStatus.value == ConnectionStatus.CONNECTING && !isIntentionallyClosed) {
+                Log.w("StreamWS", "Handshake watchdog timeout (10s), reconnecting...")
+                try { ws.cancel() } catch (_: Exception) {}
+                _connectionStatus.value = ConnectionStatus.FAILED
+                scheduleReconnect()
+            }
+        }
     }
 
     private fun scheduleReconnect() {

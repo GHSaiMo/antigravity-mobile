@@ -8,7 +8,7 @@ const WECHAT_AVATAR_PALETTE = [
   "#6467F0",
   "#F4606C",
   "#19B5FE",
-  "#A06CD5",
+  "#0EA5E9",
   "#2AC993"
 ];
 

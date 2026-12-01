@@ -594,7 +594,7 @@ fun ModelSlidePickerOverlay(
                                     quotaPools = row.variantsTopToBottom.map { it.quotaPool }
                                 ).takeIf { quotaEnabled }
                                 if (pct != null) {
-                                    val pctColor = if (pct < 20.0) Color(0xFFE5484D) else rowColor
+                                    val pctColor = if (pct <= 20.0) Color(0xFFE5484D) else rowColor
                                     Text(
                                         text = "${pct.roundToInt()}%",
                                         fontSize = 10.5.sp,

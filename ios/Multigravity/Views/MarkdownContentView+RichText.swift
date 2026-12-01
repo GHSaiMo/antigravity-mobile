@@ -1094,9 +1094,13 @@ extension MarkdownContentView {
                 let innerText = nsText.substring(with: match.range(at: 2))
                 let closeDelim = nsText.substring(with: match.range(at: 3))
                 
-                let prevChar: Character? = fullRange.location > 0 ? (nsText.substring(with: NSRange(location: fullRange.location - 1, length: 1)).first) : nil
+                let prevChar: Character? = fullRange.location > 0
+                    ? nsText.substring(with: nsText.rangeOfComposedCharacterSequence(at: fullRange.location - 1)).first
+                    : nil
                 let nextCharIndex = fullRange.location + fullRange.length
-                let nextChar: Character? = nextCharIndex < nsText.length ? (nsText.substring(with: NSRange(location: nextCharIndex, length: 1)).first) : nil
+                let nextChar: Character? = nextCharIndex < nsText.length
+                    ? nsText.substring(with: nsText.rangeOfComposedCharacterSequence(at: nextCharIndex)).first
+                    : nil
                 
                 let firstInner = innerText.first
                 let lastInner = innerText.last

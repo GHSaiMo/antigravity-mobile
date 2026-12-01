@@ -68,7 +68,7 @@ public struct WeChatChatArchiveSheet: View {
         Color(hex: 0x6467F0),
         Color(hex: 0xF4606C),
         Color(hex: 0x19B5FE),
-        Color(hex: 0xA06CD5),
+        Color(hex: 0x0D9488),
         Color(hex: 0x2AC993)
     ]
 

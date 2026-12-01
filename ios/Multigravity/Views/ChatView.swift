@@ -345,8 +345,7 @@ public struct ChatView: View {
                 WorkflowSlidePickerOverlay(
                     state: workflowPickerState,
                     onSelectTemplate: { templatePrompt in
-                        viewModel.inputText = templatePrompt
-                        viewModel.pendingSelectFirstPlaceholder = true
+                        viewModel.applyWorkflowTemplate(templatePrompt)
                         isInputFocused = true
                     },
                     onOpenSetup: {

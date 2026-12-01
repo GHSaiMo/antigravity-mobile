@@ -8,10 +8,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -56,7 +58,6 @@ fun ConversationNavigatorSheet(
     val coroutineScope = rememberCoroutineScope()
     var collapsedChapterIds by remember { mutableStateOf(setOf<String>()) }
     val allCollapsed = chapters.isNotEmpty() && chapters.all { it.id in collapsedChapterIds }
-    val chapterOffsets = remember { mutableStateMapOf<String, Int>() }
     var selectedChapterId by remember {
         mutableStateOf(
             chapters.firstOrNull { ch -> ch.turns.any { it.turnIndex == currentTurnIndex } }?.id
@@ -218,18 +219,50 @@ fun ConversationNavigatorSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            val scrollState = rememberScrollState()
-            var scrollViewportHeight by remember { mutableIntStateOf(0) }
-            var contentRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-            var currentTurnOffsetY by remember { mutableStateOf<Int?>(null) }
+            val listState = rememberLazyListState()
+            val navItems = remember(chapters, turns, collapsedChapterIds) {
+                buildList<NavigatorRowItem> {
+                    if (chapters.size > 1) {
+                        chapters.forEach { chapter ->
+                            add(NavigatorRowItem.ChapterHeader(chapter))
+                            if (chapter.id !in collapsedChapterIds) {
+                                chapter.turns.forEachIndexed { idx, turn ->
+                                    add(
+                                        NavigatorRowItem.TurnEntry(
+                                            key = "${chapter.id}_t_${turn.turnIndex}_$idx",
+                                            turn = turn,
+                                            isFirst = idx == 0,
+                                            isLast = idx == chapter.turns.lastIndex
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        turns.forEachIndexed { idx, turn ->
+                            add(
+                                NavigatorRowItem.TurnEntry(
+                                    key = "t_${turn.turnIndex}_$idx",
+                                    turn = turn,
+                                    isFirst = idx == 0,
+                                    isLast = idx == turns.lastIndex
+                                )
+                            )
+                        }
+                    }
+                }
+            }
             var hasAutoScrolledToCurrent by remember { mutableStateOf(false) }
 
-            LaunchedEffect(currentTurnOffsetY, scrollViewportHeight) {
-                val targetY = currentTurnOffsetY
-                if (!hasAutoScrolledToCurrent && targetY != null && scrollViewportHeight > 0) {
-                    hasAutoScrolledToCurrent = true
-                    val desired = (targetY - scrollViewportHeight / 3).coerceAtLeast(0)
-                    scrollState.scrollTo(desired)
+            LaunchedEffect(navItems, currentTurnIndex) {
+                if (!hasAutoScrolledToCurrent && currentTurnIndex != null) {
+                    val targetIdx = navItems.indexOfFirst {
+                        it is NavigatorRowItem.TurnEntry && it.turn.turnIndex == currentTurnIndex
+                    }
+                    if (targetIdx >= 0) {
+                        hasAutoScrolledToCurrent = true
+                        listState.scrollToItem((targetIdx - 1).coerceAtLeast(0))
+                    }
                 }
             }
 
@@ -262,18 +295,17 @@ fun ConversationNavigatorSheet(
                         Surface(
                             onClick = {
                                 selectedChapterId = chapter.id
-                                val wasCollapsed = chapter.id in collapsedChapterIds
-                                collapsedChapterIds = collapsedChapterIds - chapter.id
+                                val nextCollapsed = collapsedChapterIds - chapter.id
+                                collapsedChapterIds = nextCollapsed
                                 coroutineScope.launch {
-                                    chapterOffsets[chapter.id]?.let { targetY ->
-                                        scrollState.animateScrollTo(targetY.coerceAtLeast(0))
+                                    // Compute target header index directly against nextCollapsed so jump is exact immediately
+                                    var headerIdx = 0
+                                    for (ch in chapters) {
+                                        if (ch.id == chapter.id) break
+                                        headerIdx += 1
+                                        if (ch.id !in nextCollapsed) headerIdx += ch.turns.size
                                     }
-                                    if (wasCollapsed) {
-                                        kotlinx.coroutines.delay(60)
-                                        chapterOffsets[chapter.id]?.let { targetY ->
-                                            scrollState.animateScrollTo(targetY.coerceAtLeast(0))
-                                        }
-                                    }
+                                    listState.animateScrollToItem(headerIdx)
                                 }
                             },
                             shape = RoundedCornerShape(16.dp),
@@ -344,198 +376,192 @@ fun ConversationNavigatorSheet(
                 }
             }
 
-            // Scrollable Timeline
-            Column(
+            // Scrollable Lazy Timeline
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .onGloballyPositioned { scrollViewportHeight = it.size.height }
-                    .verticalScroll(scrollState)
-                    .onGloballyPositioned { contentRootCoords = it }
-                    .padding(bottom = 32.dp)
+                    .weight(1f),
+                contentPadding = PaddingValues(bottom = 32.dp)
             ) {
-                if (chapters.size > 1) {
-                    chapters.forEach { chapter ->
-                        val isCollapsed = chapter.id in collapsedChapterIds
-                        val containsCurrent = chapter.turns.any { it.turnIndex == currentTurnIndex }
-                        val isSelectedChapter = (chapter.id == activeChapterId)
-                        val containsError = chapter.turns.any { it.hasError }
-                        val containsActive = chapter.turns.any { it.isActive }
-                        val chevronRotation by animateFloatAsState(targetValue = if (isCollapsed) -90f else 0f)
+                items(
+                    items = navItems,
+                    key = { row ->
+                        when (row) {
+                            is NavigatorRowItem.ChapterHeader -> "ch_${row.chapter.id}"
+                            is NavigatorRowItem.TurnEntry -> row.key
+                        }
+                    }
+                ) { row ->
+                    when (row) {
+                        is NavigatorRowItem.ChapterHeader -> {
+                            val chapter = row.chapter
+                            val isCollapsed = chapter.id in collapsedChapterIds
+                            val containsCurrent = chapter.turns.any { it.turnIndex == currentTurnIndex }
+                            val isSelectedChapter = (chapter.id == activeChapterId)
+                            val containsError = chapter.turns.any { it.hasError }
+                            val containsActive = chapter.turns.any { it.isActive }
+                            val chevronRotation by animateFloatAsState(targetValue = if (isCollapsed) -90f else 0f)
 
-                        // 可折叠章节卡片头部
-                        Surface(
-                            onClick = {
-                                if (isCollapsed) {
-                                    selectedChapterId = chapter.id
-                                    collapsedChapterIds = collapsedChapterIds - chapter.id
-                                } else {
-                                    collapsedChapterIds = collapsedChapterIds + chapter.id
-                                }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isCollapsed) colors.surfaceVariant.copy(alpha = 0.7f) else colors.surfaceVariant.copy(alpha = 0.4f),
-                            border = androidx.compose.foundation.BorderStroke(0.6.dp, colors.border.copy(alpha = 0.4f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onGloballyPositioned { coords ->
-                                    val root = contentRootCoords
-                                    if (root != null && root.isAttached && coords.isAttached) {
-                                        val relativeY = root.localPositionOf(coords, Offset.Zero).y.toInt()
-                                        chapterOffsets[chapter.id] = relativeY + scrollState.value
+                            // 可折叠章节卡片头部
+                            Surface(
+                                onClick = {
+                                    if (isCollapsed) {
+                                        selectedChapterId = chapter.id
+                                        collapsedChapterIds = collapsedChapterIds - chapter.id
+                                    } else {
+                                        collapsedChapterIds = collapsedChapterIds + chapter.id
                                     }
-                                }
-                                .padding(top = 10.dp, bottom = 6.dp)
-                        ) {
-                            Row(
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isCollapsed) colors.surfaceVariant.copy(alpha = 0.7f) else colors.surfaceVariant.copy(alpha = 0.4f),
+                                border = androidx.compose.foundation.BorderStroke(0.6.dp, colors.border.copy(alpha = 0.4f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(top = 10.dp, bottom = 6.dp)
                             ) {
-                                Icon(
-                                    imageVector = when {
-                                        chapter.isAiTitled -> Icons.Default.AutoAwesome
-                                        chapter.dateText != null -> Icons.Default.CalendarToday
-                                        else -> Icons.Default.Bookmark
-                                    },
-                                    contentDescription = null,
-                                    tint = if (chapter.isAiTitled || containsCurrent || isSelectedChapter) colors.accentIndigo else colors.textSecondary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = chapter.title,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (containsCurrent || isSelectedChapter) colors.textPrimary else colors.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = when {
+                                            chapter.isAiTitled -> Icons.Default.AutoAwesome
+                                            chapter.dateText != null -> Icons.Default.CalendarToday
+                                            else -> Icons.Default.Bookmark
+                                        },
+                                        contentDescription = null,
+                                        tint = if (chapter.isAiTitled || containsCurrent || isSelectedChapter) colors.accentIndigo else colors.textSecondary,
+                                        modifier = Modifier.size(14.dp)
                                     )
-                                    if (!chapter.subtitle.isNullOrBlank()) {
+
+                                    Spacer(modifier = Modifier.width(8.dp))
+
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = chapter.subtitle,
-                                            fontSize = 10.5.sp,
-                                            color = colors.textMuted,
+                                            text = chapter.title,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (containsCurrent || isSelectedChapter) colors.textPrimary else colors.textSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        if (!chapter.subtitle.isNullOrBlank()) {
+                                            Text(
+                                                text = chapter.subtitle,
+                                                fontSize = 10.5.sp,
+                                                color = colors.textMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
-                                }
 
-                                if (containsCurrent) {
+                                    if (containsCurrent) {
+                                        Text(
+                                            text = "当前".loc,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(colors.accentIndigo)
+                                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                    }
+
+                                    if (containsActive) {
+                                        Text(
+                                            text = "进行中".loc,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.accentBlue,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(colors.accentBlue.copy(alpha = 0.12f))
+                                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                    }
+
+                                    if (containsError) {
+                                        Text(
+                                            text = "异常".loc,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.accentOrange,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(colors.accentOrange.copy(alpha = 0.12f))
+                                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                    }
+
                                     Text(
-                                        text = "当前".loc,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White,
+                                        text = "${chapter.turns.size} 轮".loc,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.textSecondary,
                                         maxLines = 1,
                                         softWrap = false,
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(colors.accentIndigo)
-                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(colors.surface)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                }
 
-                                if (containsActive) {
-                                    Text(
-                                        text = "进行中".loc,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.accentBlue,
-                                        maxLines = 1,
-                                        softWrap = false,
+                                    Spacer(modifier = Modifier.width(4.dp))
+
+                                    Icon(
+                                        imageVector = Icons.Default.ExpandMore,
+                                        contentDescription = if (isCollapsed) "展开".loc else "折叠".loc,
+                                        tint = colors.textSecondary,
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(colors.accentBlue.copy(alpha = 0.12f))
-                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                            .size(18.dp)
+                                            .rotate(chevronRotation)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
                                 }
-
-                                if (containsError) {
-                                    Text(
-                                        text = "异常".loc,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.accentOrange,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(colors.accentOrange.copy(alpha = 0.12f))
-                                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                }
-
-                                Text(
-                                    text = "${chapter.turns.size} 轮".loc,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.textSecondary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(colors.surface)
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-
-                                Spacer(modifier = Modifier.width(4.dp))
-
-                                Icon(
-                                    imageVector = Icons.Default.ExpandMore,
-                                    contentDescription = if (isCollapsed) "展开".loc else "折叠".loc,
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .rotate(chevronRotation)
-                                )
                             }
                         }
 
-                        AnimatedVisibility(
-                            visible = !isCollapsed,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            TurnsTimelineList(
-                                turns = chapter.turns,
-                                currentTurnIndex = currentTurnIndex,
-                                onCurrentTurnPositioned = { coords ->
-                                    val root = contentRootCoords
-                                    if (root != null && root.isAttached && coords.isAttached) {
-                                        currentTurnOffsetY = root.localPositionOf(coords, Offset.Zero).y.toInt()
+                        is NavigatorRowItem.TurnEntry -> {
+                            val isCurrent = (row.turn.turnIndex == currentTurnIndex)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                TimelineTrackNode(
+                                    turn = row.turn,
+                                    isCurrent = isCurrent,
+                                    isFirst = row.isFirst,
+                                    isLast = row.isLast
+                                )
+
+                                Spacer(modifier = Modifier.width(10.dp))
+
+                                TurnCardItem(
+                                    turn = row.turn,
+                                    isCurrent = isCurrent,
+                                    onClick = {
+                                        onDismiss()
+                                        onSelectTurn(row.turn)
                                     }
-                                },
-                                onSelectTurn = {
-                                    onDismiss()
-                                    onSelectTurn(it)
-                                }
-                            )
+                                )
+                            }
                         }
                     }
-                } else {
-                    TurnsTimelineList(
-                        turns = turns,
-                        currentTurnIndex = currentTurnIndex,
-                        onCurrentTurnPositioned = { coords ->
-                            val root = contentRootCoords
-                            if (root != null && root.isAttached && coords.isAttached) {
-                                currentTurnOffsetY = root.localPositionOf(coords, Offset.Zero).y.toInt()
-                            }
-                        },
-                        onSelectTurn = {
-                            onDismiss()
-                            onSelectTurn(it)
-                        }
-                    )
                 }
             }
         }
@@ -544,48 +570,14 @@ fun ConversationNavigatorSheet(
 }
 }
 
-@Composable
-private fun TurnsTimelineList(
-    turns: List<ConversationTurn>,
-    currentTurnIndex: Int?,
-    onCurrentTurnPositioned: (LayoutCoordinates) -> Unit = {},
-    onSelectTurn: (ConversationTurn) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        turns.forEachIndexed { index, turn ->
-            val isCurrent = (turn.turnIndex == currentTurnIndex)
-            val isFirst = (index == 0)
-            val isLast = (index == turns.lastIndex)
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 2.dp)
-                    .then(
-                        if (isCurrent) Modifier.onGloballyPositioned { onCurrentTurnPositioned(it) }
-                        else Modifier
-                    ),
-                verticalAlignment = Alignment.Top
-            ) {
-                // Timeline Node and Track
-                TimelineTrackNode(
-                    turn = turn,
-                    isCurrent = isCurrent,
-                    isFirst = isFirst,
-                    isLast = isLast
-                )
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                // Turn Card
-                TurnCardItem(
-                    turn = turn,
-                    isCurrent = isCurrent,
-                    onClick = { onSelectTurn(turn) }
-                )
-            }
-        }
-    }
+private sealed interface NavigatorRowItem {
+    data class ChapterHeader(val chapter: ConversationChapter) : NavigatorRowItem
+    data class TurnEntry(
+        val key: String,
+        val turn: ConversationTurn,
+        val isFirst: Boolean,
+        val isLast: Boolean
+    ) : NavigatorRowItem
 }
 
 @Composable

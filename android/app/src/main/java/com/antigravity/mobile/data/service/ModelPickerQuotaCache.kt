@@ -3,6 +3,7 @@ package com.antigravity.mobile.data.service
 import com.antigravity.mobile.data.model.CockpitAccountQuota
 import com.antigravity.mobile.data.model.CockpitQuotaBucket
 import com.antigravity.mobile.data.model.ModelDefaults
+import com.antigravity.mobile.data.model.ModelOption
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -84,5 +85,38 @@ object ModelPickerQuotaCache {
         val pct = bucket?.remainingPercent ?: return null
         if (pct.isNaN() || pct.isInfinite()) return null
         return pct.coerceIn(0.0, 100.0)
+    }
+
+    /**
+     * 折叠态模型胶囊专用：按当前活跃模型 ID 查找对应额度池的剩余百分比（0..100）。
+     */
+    fun remainingPercentForActiveModel(
+        account: CockpitAccountQuota?,
+        activeModel: String,
+        models: List<ModelOption>,
+        weekly: Boolean
+    ): Double? {
+        val acc = account ?: return null
+        val trimmed = activeModel.trim()
+        if (trimmed.isEmpty()) return null
+        val matched = models.firstOrNull {
+            it.id.equals(trimmed, ignoreCase = true) ||
+                (!it.enum.isNullOrBlank() && it.enum.equals(trimmed, ignoreCase = true))
+        }
+        val providerKind = matched?.provider?.takeIf { it.isNotBlank() && !it.equals("other", ignoreCase = true) }
+            ?: ModelDefaults.providerKind(trimmed)
+        val title = matched?.name?.takeIf { it.isNotBlank() } ?: trimmed
+        val variantIds = listOfNotNull(matched?.id?.takeIf { it.isNotBlank() }, trimmed).distinct()
+        val variantRawNames = listOfNotNull(matched?.name?.takeIf { it.isNotBlank() })
+        val quotaPools = listOfNotNull(matched?.quotaPool)
+        return remainingPercent(
+            account = acc,
+            providerKind = providerKind,
+            title = title,
+            variantIds = variantIds,
+            weekly = weekly,
+            variantRawNames = variantRawNames,
+            quotaPools = quotaPools
+        )
     }
 }

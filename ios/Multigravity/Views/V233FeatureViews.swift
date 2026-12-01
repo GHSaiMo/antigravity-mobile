@@ -113,7 +113,7 @@ public struct GitHubPRPillBadge: View {
     private var stateStyle: (label: String, icon: String, color: Color) {
         switch item.state.uppercased() {
         case "MERGED":
-            return ("MERGED", "arrow.triangle.merge", Color(red: 0.54, green: 0.34, blue: 0.90))
+            return ("MERGED", "arrow.triangle.merge", Color(red: 0.39, green: 0.40, blue: 0.95))
         case "DRAFT":
             return ("DRAFT", "pencil.circle.fill", Color.gray)
         case "CLOSED":

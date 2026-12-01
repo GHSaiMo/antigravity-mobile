@@ -184,7 +184,8 @@ public final class StreamWebSocketClient {
         var request = URLRequest(url: wsURL)
         request.timeoutInterval = 15
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("Multigravity/1.2.5 (iOS)", forHTTPHeaderField: "User-Agent")
+        let appVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.3.0"
+        request.setValue("Multigravity/\(appVer) (iOS)", forHTTPHeaderField: "User-Agent")
         request.setValue(DeviceTitleTargetLanguage.current().bcp47Tag, forHTTPHeaderField: "Accept-Language")
         if CloudflareAnycastAccelerator.isCloudflareTunnelHost(hostStr) {
             request.setValue(hostStr, forHTTPHeaderField: "Host")
@@ -261,9 +262,13 @@ public final class StreamWebSocketClient {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 25_000_000_000) // 25s (< Cloudflare 100s WS idle limit)
                 guard let self, !Task.isCancelled, self.connectionGeneration == gen, let task = self.wsTask else { break }
-                task.sendPing { error in
+                task.sendPing { [weak self] error in
                     if let error {
                         print("[StreamWS] Keep-alive ping error: \(error.localizedDescription)")
+                        Task { @MainActor [weak self] in
+                            guard let self, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }
+                            self.handleConnectionLoss()
+                        }
                     }
                 }
             }
