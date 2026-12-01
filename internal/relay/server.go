@@ -749,6 +749,13 @@ func extractClientIP(r *http.Request) string {
 func writeRelayJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	if status >= 400 {
+		if m, ok := payload.(map[string]string); ok {
+			if code := strings.TrimSpace(m["error"]); code != "" {
+				w.Header().Set("X-Mgy-Error", code)
+			}
+		}
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
 }

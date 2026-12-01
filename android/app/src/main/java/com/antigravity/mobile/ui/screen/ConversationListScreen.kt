@@ -560,51 +560,28 @@ fun ConversationListScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(top = topBarHeight)
-                                .padding(32.dp),
+                                .padding(top = topBarHeight),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             if (compat.isIncompatible) {
-                                CompatBanner(text = compat.bannerText)
-                                Spacer(modifier = Modifier.height(20.dp))
+                                Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                                    CompatBanner(text = compat.bannerText)
+                                }
                             }
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = "Error",
-                                tint = colors.accentOrange,
-                                modifier = Modifier.size(48.dp)
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = if (hasMultipleGateways && activeGateway != null) {
+                            ErrorDiagnosticStateView(
+                                rawError = state.message,
+                                headerOverride = if (hasMultipleGateways && activeGateway != null) {
                                     "无法连接「%s」".loc(activeGateway.resolvedDisplayName)
                                 } else {
-                                    "无法连接网关".loc
+                                    null
                                 },
-                                color = colors.textPrimary,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = state.message,
-                                color = colors.textSecondary,
-                                fontSize = 13.sp,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Button(
-                                onClick = { viewModel.loadConversations() },
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo)
-                            ) {
-                                Text("重试连接".loc)
-                            }
-                            if (hasMultipleGateways) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                TextButton(
-                                    onClick = {
+                                actionContext = "fetchConversations",
+                                onRetry = { viewModel.loadConversations() },
+                                onSmartProbe = { viewModel.smartProbeAndReload() },
+                                onOpenSettings = { showSettingsSheet = true },
+                                onSwitchGateway = if (hasMultipleGateways) {
+                                    {
                                         haptic.light()
                                         handleHeroLongPressOpened()
                                         val cx = gatewayPickerState.containerSize.width / 2f
@@ -612,15 +589,10 @@ fun ConversationListScreen(
                                         val anchor = Rect(cx - 120f, topPx - 36f, cx + 120f, topPx)
                                         gatewayPickerState.openInteractive(anchor, centered = true)
                                     }
-                                ) {
-                                    Text(
-                                        text = "切换其他主机".loc,
-                                        color = colors.accentIndigo,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
+                                } else null,
+                                onRunLinkProbe = { viewModel.runLinkProbe() },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }

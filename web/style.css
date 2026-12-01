@@ -13878,3 +13878,441 @@ dialog::backdrop {
   color: var(--ios-secondary-label);
   padding: 18px 0;
 }
+
+/* ===== Unified Friendly Error Diagnostics (Phase 1+2+3) ===== */
+.err-diag-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 28px 18px 24px;
+  max-width: 460px;
+  margin: 0 auto;
+  gap: 10px;
+}
+
+.err-diag-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(245, 158, 11, 0.14);
+  color: #f59e0b;
+}
+
+.err-diag-state.critical .err-diag-icon {
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--ios-red, #ef4444);
+}
+
+.err-diag-title {
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--ios-label);
+}
+
+.err-diag-summary {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ios-secondary-label);
+  max-width: 360px;
+}
+
+.err-diag-checklist {
+  width: 100%;
+  text-align: left;
+  background: var(--ios-secondary-bg, rgba(128, 128, 128, 0.08));
+  border: 1px solid var(--ios-separator, rgba(128, 128, 128, 0.16));
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.err-diag-checklist-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ios-secondary-label);
+}
+
+.err-diag-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ios-label);
+}
+
+.err-diag-check-num {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(94, 92, 230, 0.14);
+  color: var(--ios-indigo, #5e5ce6);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.err-diag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.err-diag-btn {
+  border: none;
+  border-radius: 9px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.err-diag-btn.compact {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.err-diag-btn.primary {
+  background: var(--ios-indigo, #5e5ce6);
+  color: #fff;
+}
+
+.err-diag-btn.secondary {
+  background: var(--ios-secondary-bg, rgba(128, 128, 128, 0.14));
+  color: var(--ios-label);
+}
+
+.err-diag-btn.ghost {
+  background: transparent;
+  color: var(--ios-indigo, #5e5ce6);
+}
+
+.err-diag-probe {
+  width: 100%;
+  text-align: left;
+  background: var(--ios-secondary-bg, rgba(128, 128, 128, 0.08));
+  border: 1px solid var(--ios-separator, rgba(128, 128, 128, 0.16));
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.err-hop-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.err-hop-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-top: 5px;
+  background: var(--ios-secondary-label);
+}
+
+.err-hop-dot.ok { background: #22c55e; }
+.err-hop-dot.warning { background: #f59e0b; }
+.err-hop-dot.failed { background: #ef4444; }
+.err-hop-dot.pending { background: rgba(148, 163, 184, 0.5); }
+
+.err-hop-body { flex: 1; min-width: 0; }
+
+.err-hop-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ios-label);
+}
+
+.err-hop-ms {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 400;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ios-secondary-label);
+}
+
+.err-hop-detail {
+  font-size: 12px;
+  color: var(--ios-secondary-label);
+  line-height: 1.4;
+}
+
+.err-diag-tech-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 2px;
+}
+
+.err-diag-link {
+  background: none;
+  border: none;
+  padding: 4px 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ios-secondary-label);
+  cursor: pointer;
+}
+
+.err-diag-link.primary {
+  color: var(--ios-indigo, #5e5ce6);
+}
+
+.err-diag-link.copied {
+  color: #22c55e;
+}
+
+.err-diag-tech {
+  width: 100%;
+  margin: 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--ios-secondary-bg, rgba(128, 128, 128, 0.1));
+  color: var(--ios-secondary-label);
+  font-size: 11.5px;
+  line-height: 1.45;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Compact inline chat error banner */
+.chat-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 12px 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--ios-secondary-bg, rgba(28, 28, 30, 0.92));
+  border: 1px solid rgba(245, 158, 11, 0.32);
+}
+
+.chat-error-banner.critical {
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.chat-error-banner.hidden {
+  display: none;
+}
+
+.ceb-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.ceb-icon {
+  color: #f59e0b;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.chat-error-banner.critical .ceb-icon {
+  color: #ef4444;
+}
+
+.ceb-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ceb-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ios-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ceb-sub {
+  font-size: 11.5px;
+  color: var(--ios-secondary-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ceb-action {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ios-indigo, #5e5ce6);
+  flex-shrink: 0;
+}
+
+.ceb-close {
+  background: none;
+  border: none;
+  color: var(--ios-secondary-label);
+  font-size: 13px;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.err-troubleshoot-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.err-dlg-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.err-dlg-title {
+  font-size: 15.5px;
+  font-weight: 600;
+  color: #f59e0b;
+}
+
+.err-dlg-head.critical .err-dlg-title {
+  color: #ef4444;
+}
+
+.err-dlg-summary {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ios-secondary-label);
+}
+
+/* Guided in-chat error bubble card */
+.guided-error-card {
+  width: 100%;
+  padding: 12px 13px;
+  border-radius: 14px;
+  margin-top: 4px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guided-error-card.critical {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.28);
+}
+
+.guided-err-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.guided-err-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(245, 158, 11, 0.18);
+  color: #f59e0b;
+}
+
+.guided-error-card.critical .guided-err-icon {
+  background: rgba(239, 68, 68, 0.18);
+  color: #ef4444;
+}
+
+.guided-err-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.guided-err-badge {
+  align-self: flex-start;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #f59e0b;
+}
+
+.guided-error-card.critical .guided-err-badge {
+  background: rgba(239, 68, 68, 0.18);
+  color: #ef4444;
+}
+
+.guided-err-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #d97706;
+}
+
+[data-theme="dark"] .guided-err-title {
+  color: #fbbf24;
+}
+
+.guided-error-card.critical .guided-err-title {
+  color: #ef4444;
+}
+
+.guided-err-summary {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ios-secondary-label);
+}
+
+.guided-err-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.guided-err-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ios-label);
+}
+
+.guided-err-num {
+  font-weight: 600;
+  color: #f59e0b;
+}
+
+.guided-error-card.critical .guided-err-num {
+  color: #ef4444;
+}
+
+.guided-err-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+

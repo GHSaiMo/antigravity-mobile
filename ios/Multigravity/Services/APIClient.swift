@@ -91,8 +91,18 @@ public final class APIClient: Sendable {
             ) {
                 throw upstreamErr
             }
-            let errorMsg = String(data: data, encoding: .utf8) ?? httpResp.description
-            throw APIError.serverError(statusCode: httpResp.statusCode, message: errorMsg)
+            let parsed = ErrorDiagnostics.extractBodySummary(
+                from: data,
+                headers: httpResp.allHeaderFields,
+                statusCode: httpResp.statusCode
+            )
+            let combinedMsg: String
+            if let mgy = parsed.mgyError, !mgy.isEmpty, !parsed.detail.lowercased().contains(mgy) {
+                combinedMsg = "[\(mgy)] \(parsed.detail)"
+            } else {
+                combinedMsg = parsed.detail
+            }
+            throw APIError.serverError(statusCode: httpResp.statusCode, message: combinedMsg)
         }
         
         // Handle void/empty responses safely (ConnectRPC void methods like SendUserCascadeMessage)

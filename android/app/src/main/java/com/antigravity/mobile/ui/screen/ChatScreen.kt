@@ -279,6 +279,7 @@ fun ChatScreen(
     var mcpSkillsInitialTabOverride by remember { mutableStateOf<McpSkillsTab?>(null) }
     var showSwarmSheet by remember { mutableStateOf(false) }
     var showContextAuditSheet by remember { mutableStateOf(false) }
+    var showErrorTroubleshootSheet by remember { mutableStateOf(false) }
     var showSendQueuedNowConfirmDialog by remember { mutableStateOf(false) }
     var queuedItemToSendNow by remember { mutableStateOf<com.antigravity.mobile.data.model.QueuedMessageItem?>(null) }
     var showWorkflowTemplateSheet by remember { mutableStateOf(false) }
@@ -2258,7 +2259,9 @@ fun ChatScreen(
                     uiState.errorMessage != null && uiState.messages.isEmpty() && !uiState.isNewConversation -> {
                         ChatErrorStateView(
                             errorMessage = uiState.errorMessage ?: "同步会话历史失败".loc,
-                            onRetry = { viewModel.retryLoadMessages() }
+                            onRetry = { viewModel.retryLoadMessages() },
+                            onStartNewSession = onStartNewSession,
+                            onRunLinkProbe = { viewModel.runLinkProbe() }
                         )
                     }
                     uiState.messages.isEmpty() && !shouldShowThinkingBubble -> {
@@ -2977,6 +2980,16 @@ fun ChatScreen(
                         .padding(bottom = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val inlineErr = uiState.errorMessage
+                    if (inlineErr != null && (uiState.messages.isNotEmpty() || uiState.isNewConversation)) {
+                        ChatErrorBanner(
+                            rawError = inlineErr,
+                            onTapTroubleshoot = { showErrorTroubleshootSheet = true },
+                            onDismiss = { viewModel.clearError() },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
                     if (showVoiceTroubleshootBubble && !isInVoiceCall) {
                         VoiceTroubleshootBubble(
                             onRetry = { showVoiceTroubleshootBubble = false },
@@ -4077,6 +4090,22 @@ fun ChatScreen(
         )
     }
 
+    if (showErrorTroubleshootSheet && uiState.errorMessage != null) {
+        ErrorTroubleshootSheet(
+            rawError = uiState.errorMessage.orEmpty(),
+            onDismiss = { showErrorTroubleshootSheet = false },
+            onRetry = {
+                viewModel.clearError()
+                viewModel.retryLoadMessages()
+            },
+            onStartNewSession = {
+                viewModel.clearError()
+                onStartNewSession()
+            },
+            onRunLinkProbe = { viewModel.runLinkProbe() }
+        )
+    }
+
     // Confirm Undo Bottom Sheet
     if (uiState.showConfirmUndoSheet) {
         ConfirmUndoBottomSheet(
@@ -4807,44 +4836,17 @@ private fun ChatLoadingStateView() {
 @Composable
 private fun ChatErrorStateView(
     errorMessage: String,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onStartNewSession: (() -> Unit)? = null,
+    onRunLinkProbe: (suspend () -> List<com.antigravity.mobile.data.service.DiagnosticHopResult>)? = null
 ) {
-    val colors = AntigravityTheme.colors
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = Icons.Default.Warning,
-            contentDescription = "Error",
-            tint = colors.accentOrange,
-            modifier = Modifier.size(36.dp)
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = errorMessage,
-            color = colors.textSecondary,
-            fontSize = 13.5.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 24.dp)
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Button(
-            onClick = onRetry,
-            colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
-            shape = RoundedCornerShape(10.dp)
-        ) {
-            Text("点击重试".loc)
-        }
-    }
+    ErrorDiagnosticStateView(
+        rawError = errorMessage,
+        actionContext = "loadMessages",
+        onRetry = onRetry,
+        onStartNewSession = onStartNewSession,
+        onRunLinkProbe = onRunLinkProbe
+    )
 }
 
 @Composable

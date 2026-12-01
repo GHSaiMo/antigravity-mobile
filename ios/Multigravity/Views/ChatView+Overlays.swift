@@ -190,15 +190,41 @@ extension ChatView {
     @ViewBuilder
     var errorBanner: some View {
         if let err = viewModel.errorMessage, (!viewModel.messages.isEmpty || viewModel.isNewConversation) {
+            let guide = ErrorDiagnostics.diagnose(message: err)
+            let isActionable = guide.category != .generic || err.contains("HTTP") || err.contains("失败")
             HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange)
-                    .font(.system(size: 14))
-                Text(err)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundColor(.primary)
-                    .lineLimit(3)
-                Spacer()
+                Button {
+                    showErrorTroubleshootSheet = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(guide.severity == .critical ? .red : .orange)
+                            .font(.system(size: 14))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(guide.category == .generic ? err : guide.title)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(.primary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            if guide.category != .generic, let firstCheck = guide.checks.first {
+                                Text(firstCheck)
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 4)
+                        if isActionable {
+                            Text("排查 ›")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(.indigo)
+                                .fixedSize()
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
                 Button(action: {
                     viewModel.errorMessage = nil
                 }) {
@@ -208,9 +234,13 @@ extension ChatView {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(Color(uiColor: .secondarySystemBackground))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke((guide.severity == .critical ? Color.red : Color.orange).opacity(0.25), lineWidth: 1)
+            )
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .padding(.horizontal, 16)
             .padding(.bottom, 6)

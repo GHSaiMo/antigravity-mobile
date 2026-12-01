@@ -98,6 +98,7 @@ func isArtifactApproval(status interface{}) bool {
 func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 	cascadeID := r.URL.Query().Get("cascadeId")
 	if cascadeID == "" {
+		w.Header().Set(HeaderMgyError, ErrCodeInvalidCascadeID)
 		http.Error(w, `{"error":"missing cascadeId"}`, http.StatusBadRequest)
 		return
 	}
@@ -138,6 +139,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 
 	if IsDeletedCascade(cascadeID) {
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set(HeaderMgyError, ErrCodeUpstreamNotFound)
 		w.WriteHeader(http.StatusNotFound)
 		w.Write([]byte(`{"error":"cascade trajectory has been deleted"}`))
 		return
@@ -148,6 +150,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		errBytes, _ := json.Marshal(map[string]string{"error": err.Error()})
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		annotateUpstreamErrorHeader(w.Header(), http.StatusBadGateway, errBytes)
 		w.Header().Set("Content-Length", strconv.Itoa(len(errBytes)))
 		w.WriteHeader(http.StatusBadGateway)
 		_, _ = w.Write(errBytes)

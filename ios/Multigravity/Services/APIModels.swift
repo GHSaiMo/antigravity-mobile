@@ -71,7 +71,7 @@ public enum APIError: LocalizedError, Sendable {
             if Self.isCloudflareTunnelOffline(statusCode: code, message: msg) {
                 return String(localized: "电脑端隧道未连接（Cloudflare 1033），请确认电脑上 mgy 正在运行并已联网，或升级 mgy 至最新版本后重试")
             }
-            return String(localized: "服务器错误 (\(code)): \(msg)")
+            return ErrorDiagnostics.conciseServerErrorDescription(statusCode: code, rawMessage: msg)
         case .networkError(let msg):
             return String(localized: "网络连接失败: \(msg)")
         case .decodingError(let msg):
@@ -111,6 +111,7 @@ public struct GatewayStatusResponse: Codable, Sendable {
     public let os: String?
     public let platform: String?
     public let upstream: UpstreamInfo?
+    public let upstreamReason: String?
     public var usedInterface: String?
     public var connectionDescription: String?
     public var unifiedCursor: UnifiedCursorInfo?
@@ -120,6 +121,7 @@ public struct GatewayStatusResponse: Codable, Sendable {
         case os
         case platform
         case upstream
+        case upstreamReason = "upstream_reason"
         case usedInterface
         case connectionDescription
         case unifiedCursor = "unified_cursor"

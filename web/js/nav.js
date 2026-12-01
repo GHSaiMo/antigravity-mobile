@@ -133,6 +133,7 @@ function renderRoute() {
     }
 
     if (changed) {
+      window.ErrorDiagnostics?.hideChatErrorBanner?.();
       document.getElementById("btn-commit-push")?.classList.add("hidden");
       document.getElementById("btn-changes")?.classList.add("hidden");
       if (typeof refreshActionAvailability === "function") refreshActionAvailability();
@@ -235,6 +236,7 @@ function renderRoute() {
       Phase3.renderSuggestedResponses?.();
       Phase3.onConversationChanged?.(null, true);
     }
+    window.ErrorDiagnostics?.hideChatErrorBanner?.();
     window.V233?.checkWorkspaceTrust?.("", activeDraftSession?.isPure ? "" : (activeDraftSession?.uri || ""));
 
     if (titleText) titleText.textContent = activeDraftSession.isPure ? "新对话" : activeDraftSession.name;
@@ -838,12 +840,19 @@ async function loadConversations(quiet = false) {
       console.warn("[ListEvents] refresh failed:", err);
       return;
     }
-    listEl.innerHTML = `
-      <div class="loading-state">
-        <p style="color: var(--ios-red);">加载失败: ${escapeHtml(err.message)}</p>
-        <button class="btn-ios-secondary" onclick="loadConversations()" style="margin-top:10px;">点击重试</button>
-      </div>
-    `;
+    if (window.ErrorDiagnostics?.renderErrorStateHtml) {
+      listEl.innerHTML = window.ErrorDiagnostics.renderErrorStateHtml(err, {
+        action: "fetchConversations",
+        retryFn: "loadConversations()"
+      });
+    } else {
+      listEl.innerHTML = `
+        <div class="loading-state">
+          <p style="color: var(--ios-red);">加载失败: ${escapeHtml(err.message)}</p>
+          <button class="btn-ios-secondary" onclick="loadConversations()" style="margin-top:10px;">点击重试</button>
+        </div>
+      `;
+    }
   }
 }
 

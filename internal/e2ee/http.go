@@ -498,6 +498,7 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		respHeaders = map[string]string{
 			"Content-Type":  "application/json; charset=utf-8",
 			"Cache-Control": "no-store",
+			"X-Mgy-Error":   "relay_response_too_large",
 		}
 		respBody = []byte(`{"error":"relay_response_too_large","message":"文件超过中继 64MB 传输上限，请切换局域网直连后预览或下载"}`)
 	} else {
@@ -625,6 +626,9 @@ func (h *Handler) HandleEncryptedPair(w http.ResponseWriter, r *http.Request) {
 func writeE2EEError(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	if strings.TrimSpace(code) != "" {
+		w.Header().Set("X-Mgy-Error", code)
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 }
@@ -632,6 +636,9 @@ func writeE2EEError(w http.ResponseWriter, status int, code string) {
 func writeE2EEErrorWithMessage(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	if strings.TrimSpace(code) != "" {
+		w.Header().Set("X-Mgy-Error", code)
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": code, "message": message})
 }

@@ -659,6 +659,14 @@ class ChatViewModel(
         ensureWebSocketObserving()
     }
 
+    fun clearError() {
+        _uiState.value = _uiState.value.copy(errorMessage = null)
+    }
+
+    suspend fun runLinkProbe(): List<com.antigravity.mobile.data.service.DiagnosticHopResult> {
+        return apiClient.runLinkDiagnosticProbe()
+    }
+
     override fun onCleared() {
         super.onCleared()
         liveActivityManager?.cancelActivity()

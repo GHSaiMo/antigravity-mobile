@@ -722,6 +722,7 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 			return
 		}
 		slog.Warn(fmt.Sprintf("[Proxy] Upstream proxy error for %s %s", req.Method, req.URL.Path), "err", err)
+		rw.Header().Set(HeaderMgyError, ErrCodeUpstreamProxyError)
 		rw.WriteHeader(http.StatusBadGateway)
 	}
 
@@ -778,6 +779,9 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 					resp.Header.Set("Content-Length", strconv.Itoa(len(norm)))
 				}
 			}
+		}
+		if resp.StatusCode >= 400 {
+			peekAndAnnotateUpstreamError(resp)
 		}
 		return nil
 	}

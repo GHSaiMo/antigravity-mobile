@@ -213,6 +213,19 @@ fun MessageBubble(
             attemptInfo != null -> "ERROR · 尝试 %1\$d/%2\$d".loc(attemptInfo.first, attemptInfo.second)
             else -> "ERROR"
         }
+        val guidedBubble = remember(message.errorKind, errText) {
+            com.antigravity.mobile.data.service.ErrorDiagnostics.diagnoseChatBubbleError(message.errorKind, errText)
+        }
+        if (guidedBubble != null) {
+            GuidedBubbleErrorCard(
+                guide = guidedBubble,
+                badgeText = badgeText,
+                rawContent = errText,
+                onStartNewSessionClick = onStartNewSessionClick,
+                modifier = modifier
+            )
+            return
+        }
         val titleText = when {
             attemptInfo != null && attemptInfo.first > 1 -> "执行遇到错误 (已重试 %d 次)".loc(attemptInfo.first)
             else -> "执行遇到错误".loc

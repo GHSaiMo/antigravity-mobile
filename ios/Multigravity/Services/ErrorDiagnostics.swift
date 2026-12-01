@@ -1,0 +1,925 @@
+import Foundation
+
+/// Actionable, user-friendly diagnostic model translated from raw HTTP / gateway / upstream errors.
+public struct FriendlyErrorGuide: Identifiable, Sendable, Equatable {
+    public enum Category: String, Sendable, Equatable {
+        case gatewayOffline = "gateway_offline"
+        case upstreamNotConnected = "upstream_not_connected"
+        case tunnelOffline = "tunnel_offline"
+        case contextOverflow = "context_overflow"
+        case requestRejected = "request_rejected"
+        case attachmentInvalid = "attachment_invalid"
+        case protocolMismatch = "protocol_mismatch"
+        case authExpired = "auth_expired"
+        case notFound = "not_found"
+        case payloadTooLarge = "payload_too_large"
+        case rateLimited = "rate_limited"
+        case gatewayTimeout = "gateway_timeout"
+        case networkUnavailable = "network_unavailable"
+        case upstreamOverloaded = "upstream_overloaded"
+        case generic = "generic"
+    }
+
+    public enum Severity: Sendable, Equatable {
+        case warning
+        case critical
+    }
+
+    public enum SuggestedAction: String, Sendable, Equatable {
+        case retry
+        case newSession
+        case openSettings
+        case dismiss
+    }
+
+    public let id: String
+    public let category: Category
+    public let severity: Severity
+    public let title: String
+    public let summary: String
+    public let checks: [String]
+    public let primaryAction: SuggestedAction
+    public let secondaryAction: SuggestedAction?
+    public let technicalDetail: String
+    public let showsLinkDiagnostics: Bool
+
+    public init(
+        category: Category,
+        severity: Severity,
+        title: String,
+        summary: String,
+        checks: [String],
+        primaryAction: SuggestedAction,
+        secondaryAction: SuggestedAction? = nil,
+        technicalDetail: String,
+        showsLinkDiagnostics: Bool
+    ) {
+        self.id = "\(category.rawValue)|\(technicalDetail.prefix(96))"
+        self.category = category
+        self.severity = severity
+        self.title = title
+        self.summary = summary
+        self.checks = checks
+        self.primaryAction = primaryAction
+        self.secondaryAction = secondaryAction
+        self.technicalDetail = technicalDetail
+        self.showsLinkDiagnostics = showsLinkDiagnostics
+    }
+
+    /// Compact single-line summary suited for narrow banners or inline notices.
+    public var conciseBannerText: String {
+        if let first = checks.first, !first.isEmpty {
+            return "\(title)：\(first)"
+        }
+        return "\(title)：\(summary)"
+    }
+}
+
+public struct DiagnosticHopResult: Identifiable, Sendable, Equatable {
+    public enum Status: Sendable, Equatable {
+        case pending
+        case running
+        case ok
+        case warning
+        case failed
+    }
+
+    public let id: String
+    public let title: String
+    public let status: Status
+    public let detail: String
+    public let latencyMs: Int?
+
+    public init(id: String, title: String, status: Status, detail: String, latencyMs: Int? = nil) {
+        self.id = id
+        self.title = title
+        self.status = status
+        self.detail = detail
+        self.latencyMs = latencyMs
+    }
+}
+
+public enum ErrorDiagnostics {
+    /// Extracts a human-readable message snippet from a JSON or plain-text HTTP error body.
+    public static func extractBodySummary(from data: Data, headers: [AnyHashable: Any]? = nil, statusCode: Int) -> (mgyError: String?, detail: String) {
+        let headerCode = headers?.first { key, _ in
+            String(describing: key).caseInsensitiveCompare("X-Mgy-Error") == .orderedSame
+        }.map { String(describing: $0.value).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+
+        let raw = String(data: data.prefix(2048), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var codeFromJSON: String? = nil
+        var msgFromJSON: String? = nil
+
+        if raw.hasPrefix("{"),
+           let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] {
+            let code = (obj["code"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let err = (obj["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let msg = (obj["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let code, !code.isEmpty { codeFromJSON = code.lowercased() }
+            if let msg, !msg.isEmpty {
+                msgFromJSON = msg
+            } else if let err, !err.isEmpty {
+                msgFromJSON = err
+            }
+            if codeFromJSON == nil, let err, !err.isEmpty, err.count <= 48, !err.contains(" ") {
+                codeFromJSON = err.lowercased()
+            }
+        }
+
+        let resolvedMgy = (headerCode?.isEmpty == false ? headerCode : nil) ?? codeFromJSON
+        let rawDetail = msgFromJSON ?? (raw.isEmpty ? "HTTP \(statusCode)" : raw)
+        let compactDetail = sanitizeSnippet(rawDetail)
+        return (resolvedMgy, compactDetail)
+    }
+
+    /// Concise localized description for `APIError.serverError(statusCode:message:)`.
+    public static func conciseServerErrorDescription(statusCode: Int, rawMessage: String, mgyError: String? = nil) -> String {
+        let guide = diagnose(statusCode: statusCode, mgyError: mgyError, rawMessage: rawMessage)
+        if guide.category == .generic {
+            let clean = sanitizeSnippet(rawMessage)
+            if clean.isEmpty || clean.lowercased() == "http \(statusCode)" {
+                return String(localized: "请求异常（HTTP \(statusCode)），请稍后重试或点击查看排查")
+            }
+            return String(localized: "请求异常（HTTP \(statusCode)）：\(clean)")
+        }
+        return "\(guide.title)（HTTP \(statusCode)）"
+    }
+
+    /// Diagnoses a pre-formatted error message string (such as `viewModel.errorMessage`).
+    public static func diagnose(message: String, action: String? = nil) -> FriendlyErrorGuide {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let statusCode = extractHTTPStatusCode(from: trimmed)
+        let mgyCode = extractKnownCode(from: trimmed)
+        return diagnose(statusCode: statusCode, mgyError: mgyCode, rawMessage: trimmed, action: action)
+    }
+
+    /// Core classifier mapping `(statusCode, mgyError, rawMessage)` to a structured user guide.
+    public static func diagnose(
+        statusCode: Int?,
+        mgyError: String?,
+        rawMessage: String,
+        action: String? = nil
+    ) -> FriendlyErrorGuide {
+        let code = (mgyError ?? extractKnownCode(from: rawMessage) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let lower = rawMessage.lowercased()
+        let cleanRaw = sanitizeSnippet(rawMessage)
+        let techDetail = buildTechnicalDetail(statusCode: statusCode, code: code, action: action, raw: cleanRaw)
+
+        // 1. Cloudflare legacy tunnel offline (HTTP 530 / 1033)
+        if statusCode == 530 || lower.contains("cloudflare 1033") || lower.contains("error code: 1033") || lower.contains("argo tunnel") {
+            return FriendlyErrorGuide(
+                category: .tunnelOffline,
+                severity: .critical,
+                title: String(localized: "电脑端隧道未连接"),
+                summary: String(localized: "当前使用的旧版远程隧道已断开，手机暂时无法抵达电脑端网关。"),
+                checks: [
+                    String(localized: "确认电脑处于开机联网状态，且 mgy 网关进程仍在运行"),
+                    String(localized: "在电脑终端执行 mgy update 升级至最新版并重启，自动切换到多节点加密中继"),
+                    String(localized: "若与电脑在同一 Wi-Fi，可点击重试自动切回局域网直连")
+                ],
+                primaryAction: .retry,
+                secondaryAction: .openSettings,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: true
+            )
+        }
+
+        // 2. Upstream Antigravity IDE not connected / permission isolated / warming up
+        if code == "upstream_not_connected" ||
+            lower.contains("antigravity 未打开") ||
+            lower.contains("权限隔离") ||
+            lower.contains("等待服务就绪") ||
+            lower.contains("antigravity upstream not connected") ||
+            lower.contains("language_server is not connected") ||
+            lower.contains("language_server not connected") {
+            let checks: [String]
+            if lower.contains("ls_access_denied") || lower.contains("权限隔离") {
+                checks = [
+                    String(localized: "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）"),
+                    String(localized: "请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关"),
+                    String(localized: "重启完成后点击下方「重试」即可恢复")
+                ]
+            } else if lower.contains("ls_not_ready") || lower.contains("等待服务就绪") {
+                checks = [
+                    String(localized: "已检测到电脑端 Antigravity 进程，服务仍在初始化中"),
+                    String(localized: "请确认电脑端 Antigravity 已登录账号并进入主工作区"),
+                    String(localized: "等待几秒后点击「重试」")
+                ]
+            } else {
+                checks = [
+                    String(localized: "电脑端 mgy 网关在线，但尚未检测到运行中的 Antigravity"),
+                    String(localized: "请先在电脑上打开 Antigravity 并确认已登录进入主界面"),
+                    String(localized: "如使用无头模式，请确认电脑端 agy 守护进程正在运行")
+                ]
+            }
+            return FriendlyErrorGuide(
+                category: .upstreamNotConnected,
+                severity: .warning,
+                title: String(localized: "电脑端 Antigravity 未就绪"),
+                summary: String(localized: "手机已连上电脑网关，但网关暂未连上电脑上的 Antigravity 服务。"),
+                checks: checks,
+                primaryAction: .retry,
+                secondaryAction: .openSettings,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: true
+            )
+        }
+
+        // 3. Relay gateway_offline / relay_capacity_full / generic 503
+        if code == "gateway_offline" || code == "relay_capacity_full" || statusCode == 503 {
+            let isCapacity = code == "relay_capacity_full"
+            return FriendlyErrorGuide(
+                category: .gatewayOffline,
+                severity: .critical,
+                title: isCapacity ? String(localized: "中继节点当前繁忙") : String(localized: "电脑端 mgy 网关当前离线"),
+                summary: isCapacity
+                    ? String(localized: "当前远程中继节点连接数已满，请稍候重试或切换连接节点。")
+                    : String(localized: "中继服务器未能联系到你电脑上运行的 mgy 网关进程。"),
+                checks: isCapacity ? [
+                    String(localized: "稍等 10 秒后点击重试，客户端会自动尝试切换到空闲节点"),
+                    String(localized: "如果和电脑在同一 Wi-Fi，点击「智能重测端点」优先走局域网直连")
+                ] : [
+                    String(localized: "检查电脑是否已休眠、关机或断网"),
+                    String(localized: "检查电脑上运行 mgy 的终端窗口是否被关掉了，重新执行 mgy 即可"),
+                    String(localized: "建议在电脑上配置 mgy service 后台常驻，避免误关终端断连")
+                ],
+                primaryAction: .retry,
+                secondaryAction: .openSettings,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: true
+            )
+        }
+
+        // 4. Context overflow (may also arrive with HTTP 400)
+        if code == "upstream_context_overflow" ||
+            code == "context_overflow" ||
+            lower.contains("context length") ||
+            lower.contains("maximum context") ||
+            lower.contains("context window") ||
+            lower.contains("prompt is too long") ||
+            lower.contains("token limit exceeded") {
+            return FriendlyErrorGuide(
+                category: .contextOverflow,
+                severity: .warning,
+                title: String(localized: "当前对话上下文已超出上限"),
+                summary: String(localized: "历史消息和工具输出累积过长，模型无法继续接收新内容。"),
+                checks: [
+                    String(localized: "在当前对话发送 /compact 压缩历史上下文后继续"),
+                    String(localized: "或者直接开启一个新会话继续任务，响应会更快更稳定")
+                ],
+                primaryAction: .newSession,
+                secondaryAction: .dismiss,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: false
+            )
+        }
+
+        // 5. Attachment / image / slash command validation rejected (HTTP 400)
+        if code == "invalid_attachments" || code == "invalid_image" || code == "invalid_slash_command" ||
+            lower.contains("图片") && (lower.contains("损坏") || lower.contains("截断")) ||
+            lower.contains("invalid_attachments") {
+            let reasonLine = !cleanRaw.isEmpty && !cleanRaw.lowercased().hasPrefix("http ")
+                ? cleanRaw
+                : String(localized: "本条消息附带的图片、文件或斜杠命令未通过网关校验。")
+            return FriendlyErrorGuide(
+                category: .attachmentInvalid,
+                severity: .warning,
+                title: String(localized: "消息附件或格式未通过校验"),
+                summary: reasonLine,
+                checks: [
+                    String(localized: "移除刚添加的图片或文件后，先发一句纯文本验证"),
+                    String(localized: "如图片来自相册压缩或云端未下载完成，请重新选择原图再发"),
+                    String(localized: "若使用了 /斜杠命令，请确认命令名称拼写正确")
+                ],
+                primaryAction: .dismiss,
+                secondaryAction: .retry,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: false
+            )
+        }
+
+        // 6. E2EE protocol / replay mismatch (HTTP 400 / 426)
+        if code == "invalid_inner_request" ||
+            code == "e2ee_replay_required" ||
+            code == "e2ee_replay_invalid_id" ||
+            code == "e2ee_required" ||
+            statusCode == 426 {
+            return FriendlyErrorGuide(
+                category: .protocolMismatch,
+                severity: .warning,
+                title: String(localized: "客户端与网关版本不匹配"),
+                summary: String(localized: "两端加密传输协议或字段版本存在差异，导致请求被网关拒绝。"),
+                checks: [
+                    String(localized: "在电脑终端运行 mgy update 将网关升级至最新版本并重启"),
+                    String(localized: "确认手机端 Multigravity App 也已更新到最新版本"),
+                    String(localized: "如升级后仍报错，可尝试在设置中重新扫码配对")
+                ],
+                primaryAction: .retry,
+                secondaryAction: .openSettings,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: true
+            )
+        }
+
+        // 7. Generic HTTP 400 / ConnectRPC invalid_argument / failed_precondition
+        if statusCode == 400 ||
+            code == "upstream_invalid_argument" ||
+            code == "upstream_failed_precondition" ||
+            code == "invalid_cascade_id" ||
+            lower.contains("invalid_argument") ||
+            lower.contains("failed_precondition") ||
+            lower.contains("bad request") {
+            return FriendlyErrorGuide(
+                category: .requestRejected,
+                severity: .warning,
+                title: String(localized: "当前请求被 Antigravity 拒绝"),
+                summary: String(localized: "手机已连上电脑网关，但本次请求参数或当前对话状态未通过上游校验。"),
+                checks: [
+                    String(localized: "先「新建对话」发送一句纯文字测试（原对话上下文可能异常或超限）"),
+                    String(localized: "检查是否切换了当前账号暂不支持的模型，可切回默认模型重试"),
+                    String(localized: "若新建会话即报错，请检查对应工作区目录是否被移动/删除，或运行 mgy update 升级网关")
+                ],
+                primaryAction: .newSession,
+                secondaryAction: .retry,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: false
+            )
+        }
+
+        // 8. Auth / permission expired (HTTP 401 / 403)
+        if statusCode == 401 || statusCode == 403 ||
+            code == "upstream_auth_expired" ||
+            code == "e2ee_decrypt_failed" ||
+            code == "unknown_e2ee_device" ||
+            code == "invalid_auth" ||
+            lower.contains("unauthorized") ||
+            lower.contains("unauthenticated") ||
+            lower.contains("invalid_grant") {
+            let isUpstreamAuth = code == "upstream_auth_expired" || lower.contains("invalid_grant") || lower.contains("unauthenticated")
+            return FriendlyErrorGuide(
+                category: .authExpired,
+                severity: .critical,
+                title: isUpstreamAuth ? String(localized: "电脑端 Antigravity 登录状态已失效") : String(localized: "设备连接凭证已失效"),
+                summary: isUpstreamAuth
+                    ? String(localized: "电脑端 Antigravity 账号授权已过期，上游模型接口拒绝访问。")
+                    : String(localized: "当前手机的配对凭证已被撤销，或与电脑端加密密钥不一致。"),
+                checks: isUpstreamAuth ? [
+                    String(localized: "请在电脑上打开 Antigravity 重新登录或刷新账号授权"),
+                    String(localized: "确认电脑系统时间准确，随后返回手机点击重试")
+                ] : [
+                    String(localized: "检查是否在电脑端移除了当前设备，或重置过网关配置"),
+                    String(localized: "在电脑终端运行 mgy pair 生成新二维码，并在设置中重新扫码配对"),
+                    String(localized: "确认手机与电脑的系统时间误差不超过 5 分钟")
+                ],
+                primaryAction: isUpstreamAuth ? .retry : .openSettings,
+                secondaryAction: isUpstreamAuth ? .openSettings : .retry,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: true
+            )
+        }
+
+        // 9. Not found (HTTP 404)
+        if statusCode == 404 || code == "upstream_not_found" || code == "unknown_host" || lower.contains("trajectory has been deleted") {
+            return FriendlyErrorGuide(
+                category: .notFound,
+                severity: .warning,
+                title: String(localized: "未找到目标会话或接口"),
+                summary: String(localized: "该对话可能已在电脑端被删除，或电脑端网关版本较旧暂不支持此接口。"),
+                checks: [
+                    String(localized: "返回会话列表下拉刷新，确认该对话是否仍存在"),
+                    String(localized: "若使用新功能时报错，请在电脑运行 mgy update 升级网关")
+                ],
+                primaryAction: .retry,
+                secondaryAction: .newSession,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: false
+            )
+        }
+
+        // 10. Payload too large (HTTP 413)
+        if statusCode == 413 || code == "payload_too_large" || code == "relay_response_too_large" || lower.contains("too large") {
+            return FriendlyErrorGuide(
+                category: .payloadTooLarge,
+                severity: .warning,
+                title: String(localized: "文件或请求体积超出上限"),
+                summary: String(localized: "远程加密中继单次传输上限 64MB，局域网直连最高支持 200MB。"),
+                checks: [
+                    String(localized: "请压缩文件、分批发送，或减少单条消息携带的图片数量"),
+                    String(localized: "如在电脑同一 Wi-Fi 下，切换为局域网直连后再传输大文件")
+                ],
+                primaryAction: .dismiss,
+                secondaryAction: nil,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: false
+            )
+        }
+
+        // 11. Rate limited / quota exhausted (HTTP 429)
+        if statusCode == 429 ||
+            code == "upstream_rate_limited" ||
+            code == "tunnel_busy" ||
+            lower.contains("resource has been exhausted") ||
+            lower.contains("rate limit") ||
+            lower.contains("quota exceeded") {
+            let isTunnelBusy = code == "tunnel_busy"
+            return FriendlyErrorGuide(
+                category: .rateLimited,
+                severity: .warning,
+                title: isTunnelBusy ? String(localized: "中继通道并发已满") : String(localized: "请求过于频繁或模型额度受限"),
+                summary: isTunnelBusy
+                    ? String(localized: "当前中继链路瞬时并发请求过多，请稍后再试。")
+                    : String(localized: "当前模型的调用频率或配额已触及限制。"),
+                checks: isTunnelBusy ? [
+                    String(localized: "等待 3~5 秒后点击重试即可恢复")
+                ] : [
+                    String(localized: "稍等片刻后重新发送"),
+                    String(localized: "在聊天页切换其他可用模型，或前往额度面板检查当前账号余量")
+                ],
+                primaryAction: .retry,
+                secondaryAction: .dismiss,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: false
+            )
+        }
+
+        // 12. Gateway / Upstream timeout or bad gateway (HTTP 500 / 502 / 504 / 52x)
+        if let sc = statusCode, (sc == 500 || sc == 502 || sc == 504 || (520...524).contains(sc)) ||
+            code == "gateway_unreachable" || code == "upstream_proxy_error" {
+            return FriendlyErrorGuide(
+                category: .gatewayTimeout,
+                severity: .warning,
+                title: String(localized: "网关响应超时或链路波动"),
+                summary: String(localized: "请求已发出，但电脑端网关或 Antigravity 未能在限定时间内返回正常响应。"),
+                checks: [
+                    String(localized: "先点击「重试」，网络瞬断或节点切换通常可立即恢复"),
+                    String(localized: "检查电脑上 Antigravity 是否处于卡死、更新重启或高负载状态"),
+                    String(localized: "可使用下方「一键链路自检」快速定位具体中断环节")
+                ],
+                primaryAction: .retry,
+                secondaryAction: .openSettings,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: true
+            )
+        }
+
+        // 13. Local network / SSL / DNS / timeout errors
+        if lower.contains("ssl") || lower.contains("tls") || lower.contains("certificate") || lower.contains("握手失败") {
+            return FriendlyErrorGuide(
+                category: .networkUnavailable,
+                severity: .critical,
+                title: String(localized: "安全连接（TLS/SSL）握手失败"),
+                summary: String(localized: "客户端与目标服务器未能建立安全连接，可能是协议填错或代理证书干扰。"),
+                checks: [
+                    String(localized: "局域网直连默认使用 http://，请检查手动填写的地址是否误填了 https://"),
+                    String(localized: "若使用自建反向代理，请检查 TLS 证书是否有效且未过期"),
+                    String(localized: "检查手机端代理/VPN 是否对局域网地址进行了错误劫持")
+                ],
+                primaryAction: .openSettings,
+                secondaryAction: .retry,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: true
+            )
+        }
+
+        if lower.contains("timed out") ||
+            lower.contains("timeout") ||
+            lower.contains("offline") ||
+            lower.contains("could not connect") ||
+            lower.contains("cannot find host") ||
+            lower.contains("network") ||
+            lower.contains("connection refused") ||
+            lower.contains("connection reset") ||
+            lower.contains("网络连接失败") ||
+            lower.contains("无法连接") ||
+            lower.contains("超时") {
+            return FriendlyErrorGuide(
+                category: .networkUnavailable,
+                severity: .critical,
+                title: String(localized: "网络连接中断或超时"),
+                summary: String(localized: "手机当前未能连通目标网关，可能是本地网络切换、代理规则或电脑端不可达。"),
+                checks: [
+                    String(localized: "确认手机网络正常；如使用局域网 IP 连接，需确保与电脑在同一 Wi-Fi"),
+                    String(localized: "检查手机或电脑的 VPN / 代理是否拦截了局域网或中继域名"),
+                    String(localized: "点击下方「一键链路自检」查看断在哪一跳")
+                ],
+                primaryAction: .retry,
+                secondaryAction: .openSettings,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: true
+            )
+        }
+
+        // Fallback generic
+        return FriendlyErrorGuide(
+            category: .generic,
+            severity: .warning,
+            title: String(localized: "操作未能完成"),
+            summary: cleanRaw.isEmpty ? String(localized: "发生了未知异常，请稍后重试。") : cleanRaw,
+            checks: [
+                String(localized: "先点击重试确认是否为偶发波动"),
+                String(localized: "如问题持续出现，可展开下方技术详情并复制反馈")
+            ],
+            primaryAction: .retry,
+            secondaryAction: .openSettings,
+            technicalDetail: techDetail,
+            showsLinkDiagnostics: statusCode != nil
+        )
+    }
+
+    /// Diagnoses an in-chat Agent execution error bubble (non-overflow). Returns `nil` if unknown
+    /// so unknown errors keep the standard compact monospace card.
+    public static func diagnoseChatBubbleError(errorKind: String?, content: String) -> FriendlyErrorGuide? {
+        let kind = (errorKind ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let lower = content.lowercased()
+        let tech = sanitizeSnippet(content)
+
+        if kind == "rate_limited" ||
+            lower.contains("429") ||
+            lower.contains("resource has been exhausted") ||
+            lower.contains("resource_exhausted") ||
+            lower.contains("rate limit") ||
+            lower.contains("quota exceeded") {
+            return FriendlyErrorGuide(
+                category: .rateLimited,
+                severity: .warning,
+                title: String(localized: "模型触发限流或配额不足"),
+                summary: String(localized: "当前模型调用频率受限或额度已耗尽。"),
+                checks: [
+                    String(localized: "稍等片刻后重试，或切换其他可用模型继续"),
+                    String(localized: "可在配额面板查看当前账号剩余额度与重置时间")
+                ],
+                primaryAction: .dismiss,
+                secondaryAction: nil,
+                technicalDetail: tech,
+                showsLinkDiagnostics: false
+            )
+        }
+
+        if kind == "auth_expired" ||
+            lower.contains("unauthenticated") ||
+            lower.contains("invalid_grant") ||
+            lower.contains("token expired") ||
+            lower.contains("401 unauthorized") ||
+            lower.contains("http 401") {
+            return FriendlyErrorGuide(
+                category: .authExpired,
+                severity: .critical,
+                title: String(localized: "电脑端模型账号授权已失效"),
+                summary: String(localized: "上游模型返回未认证错误，需要在电脑端刷新登录状态。"),
+                checks: [
+                    String(localized: "在电脑上打开 Antigravity 检查账号登录状态或重新登录"),
+                    String(localized: "确认电脑网络代理可正常访问上游服务后重试")
+                ],
+                primaryAction: .dismiss,
+                secondaryAction: nil,
+                technicalDetail: tech,
+                showsLinkDiagnostics: false
+            )
+        }
+
+        if kind == "invalid_request" ||
+            lower.contains("http 400") ||
+            lower.contains("status 400") ||
+            lower.contains("400 bad request") ||
+            lower.contains("invalid_argument") ||
+            lower.contains("failed_precondition") ||
+            lower.contains("thought_signature") ||
+            lower.contains("unsupported model") {
+            return FriendlyErrorGuide(
+                category: .requestRejected,
+                severity: .warning,
+                title: String(localized: "上游模型拒绝了本次请求（HTTP 400）"),
+                summary: String(localized: "常见于中途切换了不兼容模型、对话历史包含异常工具块/图片或上下文损坏。"),
+                checks: [
+                    String(localized: "建议「开启新会话」继续，或撤销上一条消息后重试"),
+                    String(localized: "若刚切换过模型，请切回原模型或默认模型再试"),
+                    String(localized: "若刚发送过图片/附件，请去掉后发纯文字测试")
+                ],
+                primaryAction: .newSession,
+                secondaryAction: nil,
+                technicalDetail: tech,
+                showsLinkDiagnostics: false
+            )
+        }
+
+        if kind == "upstream_overloaded" ||
+            lower.contains("529") ||
+            lower.contains("overloaded") ||
+            lower.contains("service unavailable") ||
+            lower.contains("http 503") ||
+            lower.contains("http 502") ||
+            lower.contains("http 500") {
+            return FriendlyErrorGuide(
+                category: .upstreamOverloaded,
+                severity: .warning,
+                title: String(localized: "上游模型服务暂时拥堵或异常"),
+                summary: String(localized: "云端模型接口当前繁忙，并非手机端配置问题。"),
+                checks: [
+                    String(localized: "稍等 10~30 秒后重新发送即可"),
+                    String(localized: "如果持续报错，可临时切换到其他模型继续工作")
+                ],
+                primaryAction: .dismiss,
+                secondaryAction: nil,
+                technicalDetail: tech,
+                showsLinkDiagnostics: false
+            )
+        }
+
+        if kind == "network_error" ||
+            lower.contains("connection refused") ||
+            lower.contains("dial tcp") ||
+            lower.contains("context deadline exceeded") ||
+            lower.contains("tls handshake timeout") {
+            return FriendlyErrorGuide(
+                category: .networkUnavailable,
+                severity: .warning,
+                title: String(localized: "电脑端访问模型网络异常"),
+                summary: String(localized: "电脑上的 Antigravity 连接云端模型接口超时或被中断。"),
+                checks: [
+                    String(localized: "检查电脑端网络与代理节点是否可用（如切换节点后重试）"),
+                    String(localized: "确认电脑未进入休眠或网络切换状态")
+                ],
+                primaryAction: .dismiss,
+                secondaryAction: nil,
+                technicalDetail: tech,
+                showsLinkDiagnostics: false
+            )
+        }
+
+        return nil
+    }
+
+    // MARK: - Helpers
+
+    private static func extractHTTPStatusCode(from text: String) -> Int? {
+        let patterns = [
+            #"(?i)\bHTTP\s+(\d{3})\b"#,
+            #"\((\d{3})\)"#,
+            #"(?i)status(?:Code)?[=:\s]+(\d{3})"#
+        ]
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern),
+               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+               match.numberOfRanges > 1,
+               let range = Range(match.range(at: 1), in: text),
+               let code = Int(text[range]),
+               (400...599).contains(code) {
+                return code
+            }
+        }
+        return nil
+    }
+
+    private static func extractKnownCode(from text: String) -> String? {
+        let lower = text.lowercased()
+        let known = [
+            "upstream_not_connected",
+            "gateway_offline",
+            "relay_capacity_full",
+            "gateway_unreachable",
+            "tunnel_busy",
+            "upstream_context_overflow",
+            "upstream_rate_limited",
+            "upstream_auth_expired",
+            "upstream_invalid_argument",
+            "upstream_failed_precondition",
+            "upstream_not_found",
+            "upstream_proxy_error",
+            "invalid_attachments",
+            "invalid_image",
+            "invalid_slash_command",
+            "invalid_cascade_id",
+            "invalid_inner_request",
+            "e2ee_replay_required",
+            "e2ee_replay_invalid_id",
+            "e2ee_decrypt_failed",
+            "unknown_e2ee_device",
+            "e2ee_required",
+            "payload_too_large",
+            "relay_response_too_large",
+            "unknown_host"
+        ]
+        for k in known where lower.contains(k) {
+            return k
+        }
+        return nil
+    }
+
+    private static func sanitizeSnippet(_ raw: String) -> String {
+        var s = raw
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        while s.contains("  ") {
+            s = s.replacingOccurrences(of: "  ", with: " ")
+        }
+        if s.count > 260 {
+            s = String(s.prefix(260)) + "…"
+        }
+        return s
+    }
+
+    private static func buildTechnicalDetail(statusCode: Int?, code: String, action: String?, raw: String) -> String {
+        var parts: [String] = []
+        if let sc = statusCode { parts.append("HTTP \(sc)") }
+        if !code.isEmpty { parts.append(code) }
+        if let action, !action.isEmpty { parts.append(action) }
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        if !version.isEmpty { parts.append("iOS \(version)") }
+        let header = parts.joined(separator: " · ")
+        if raw.isEmpty { return header }
+        if header.isEmpty { return raw }
+        return "\(header)\n\(raw)"
+    }
+}
+
+/// Runs a fast 4-hop live diagnostic probe: Device Network -> Endpoint /healthz -> Auth /gateway/status -> Antigravity Upstream.
+public enum LinkDiagnosticRunner {
+    @MainActor
+    public static func runFullProbe() async -> [DiagnosticHopResult] {
+        var hops: [DiagnosticHopResult] = []
+        let settings = AppSettings.shared
+        let transport = NetworkTransport.shared
+
+        // Hop 1: Local device network & configured route
+        let netDesc: String
+        let hasNet: Bool
+        if transport.isWifi {
+            netDesc = String(localized: "当前通过 Wi-Fi 联网")
+            hasNet = true
+        } else if transport.isCellular {
+            netDesc = String(localized: "当前通过蜂窝移动网络联网")
+            hasNet = true
+        } else {
+            netDesc = String(localized: "网络状态未知或可能离线，请检查手机网络")
+            hasNet = false
+        }
+
+        guard let activeURL = settings.serverURL else {
+            hops.append(DiagnosticHopResult(
+                id: "net",
+                title: String(localized: "1. 手机网络与地址"),
+                status: .failed,
+                detail: String(localized: "尚未配置有效的网关地址，请先扫码配对或在设置中填写")
+            ))
+            return hops
+        }
+
+        let routeLabel = AppSettings.describeEndpoint(url: activeURL, isCellular: transport.isCellular && !transport.isWifi)
+        hops.append(DiagnosticHopResult(
+            id: "net",
+            title: String(localized: "1. 手机网络与路由"),
+            status: hasNet ? .ok : .warning,
+            detail: "\(netDesc) · \(routeLabel)"
+        ))
+
+        // Hop 2: Reachability (/healthz)
+        let healthStart = CFAbsoluteTimeGetCurrent()
+        let healthURL = activeURL.appendingPathComponent("healthz")
+        var healthReq = URLRequest(url: healthURL)
+        healthReq.httpMethod = "GET"
+        healthReq.timeoutInterval = 5.0
+        do {
+            let (data, resp) = try await transport.send(request: healthReq)
+            let ms = max(1, Int((CFAbsoluteTimeGetCurrent() - healthStart) * 1000))
+            if let http = resp as? HTTPURLResponse {
+                if http.statusCode == 200 {
+                    hops.append(DiagnosticHopResult(
+                        id: "gateway",
+                        title: String(localized: "2. 电脑端 mgy 网关连通性"),
+                        status: .ok,
+                        detail: String(localized: "网关在线并正常响应"),
+                        latencyMs: ms
+                    ))
+                } else {
+                    let parsed = ErrorDiagnostics.extractBodySummary(from: data, headers: http.allHeaderFields, statusCode: http.statusCode)
+                    let guide = ErrorDiagnostics.diagnose(statusCode: http.statusCode, mgyError: parsed.mgyError, rawMessage: parsed.detail)
+                    hops.append(DiagnosticHopResult(
+                        id: "gateway",
+                        title: String(localized: "2. 电脑端 mgy 网关连通性"),
+                        status: .failed,
+                        detail: "\(guide.title) (HTTP \(http.statusCode))",
+                        latencyMs: ms
+                    ))
+                    hops.append(DiagnosticHopResult(
+                        id: "auth",
+                        title: String(localized: "3. 身份凭证与加密通道"),
+                        status: .pending,
+                        detail: String(localized: "前置网关未连通，跳过检测")
+                    ))
+                    hops.append(DiagnosticHopResult(
+                        id: "upstream",
+                        title: String(localized: "4. 电脑端 Antigravity 服务"),
+                        status: .pending,
+                        detail: String(localized: "前置网关未连通，跳过检测")
+                    ))
+                    return hops
+                }
+            }
+        } catch {
+            let ms = max(1, Int((CFAbsoluteTimeGetCurrent() - healthStart) * 1000))
+            hops.append(DiagnosticHopResult(
+                id: "gateway",
+                title: String(localized: "2. 电脑端 mgy 网关连通性"),
+                status: .failed,
+                detail: ErrorDiagnostics.diagnose(message: error.localizedDescription).title,
+                latencyMs: ms
+            ))
+            hops.append(DiagnosticHopResult(
+                id: "auth",
+                title: String(localized: "3. 身份凭证与加密通道"),
+                status: .pending,
+                detail: String(localized: "前置网关未连通，跳过检测")
+            ))
+            hops.append(DiagnosticHopResult(
+                id: "upstream",
+                title: String(localized: "4. 电脑端 Antigravity 服务"),
+                status: .pending,
+                detail: String(localized: "前置网关未连通，跳过检测")
+            ))
+            return hops
+        }
+
+        // Hop 3 & 4: Authenticated /gateway/status & Upstream Antigravity health
+        let statusStart = CFAbsoluteTimeGetCurrent()
+        do {
+            let status = try await APIClient.shared.testConnection(baseURL: activeURL)
+            let ms = max(1, Int((CFAbsoluteTimeGetCurrent() - statusStart) * 1000))
+            hops.append(DiagnosticHopResult(
+                id: "auth",
+                title: String(localized: "3. 身份凭证与加密通道"),
+                status: .ok,
+                detail: String(localized: "配对凭证有效，状态接口正常"),
+                latencyMs: ms
+            ))
+            if status.upstream?.is_healthy == true {
+                let portText = status.upstream?.port.map { ":\($0)" } ?? ""
+                hops.append(DiagnosticHopResult(
+                    id: "upstream",
+                    title: String(localized: "4. 电脑端 Antigravity 服务"),
+                    status: .ok,
+                    detail: String(localized: "已连接本地 Antigravity 服务\(portText)")
+                ))
+            } else {
+                let reason = (status.upstreamReason ?? "").lowercased()
+                let upstreamMsg: String
+                switch reason {
+                case "ls_access_denied":
+                    upstreamMsg = String(localized: "权限隔离：Antigravity 与 mgy 权限不一致，请统一用普通权限运行")
+                case "ls_not_ready":
+                    upstreamMsg = String(localized: "已检测到 Antigravity，正在等待登录与主界面就绪")
+                default:
+                    upstreamMsg = String(localized: "未检测到运行中的 Antigravity，请先在电脑上打开并登录")
+                }
+                hops.append(DiagnosticHopResult(
+                    id: "upstream",
+                    title: String(localized: "4. 电脑端 Antigravity 服务"),
+                    status: .failed,
+                    detail: upstreamMsg
+                ))
+            }
+        } catch {
+            let ms = max(1, Int((CFAbsoluteTimeGetCurrent() - statusStart) * 1000))
+            let guide = ErrorDiagnostics.diagnose(message: error.localizedDescription)
+            hops.append(DiagnosticHopResult(
+                id: "auth",
+                title: String(localized: "3. 身份凭证与加密通道"),
+                status: .failed,
+                detail: guide.title,
+                latencyMs: ms
+            ))
+            hops.append(DiagnosticHopResult(
+                id: "upstream",
+                title: String(localized: "4. 电脑端 Antigravity 服务"),
+                status: .pending,
+                detail: String(localized: "状态鉴权未通过，无法获取上游状态")
+            ))
+        }
+        return hops
+    }
+
+    public static func formatReport(guide: FriendlyErrorGuide, hops: [DiagnosticHopResult]) -> String {
+        var lines: [String] = []
+        lines.append("[Multigravity Diagnostic]")
+        lines.append("Category: \(guide.category.rawValue)")
+        lines.append("Summary: \(guide.title)")
+        if !guide.technicalDetail.isEmpty {
+            lines.append("Detail: \(guide.technicalDetail)")
+        }
+        if !hops.isEmpty {
+            lines.append("Link Probe:")
+            for hop in hops {
+                let mark: String
+                switch hop.status {
+                case .ok: mark = "OK"
+                case .warning: mark = "WARN"
+                case .failed: mark = "FAIL"
+                case .running, .pending: mark = "SKIP"
+                }
+                let lat = hop.latencyMs.map { " (\($0)ms)" } ?? ""
+                lines.append("- [\(mark)] \(hop.title)\(lat): \(hop.detail)")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+}

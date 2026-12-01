@@ -39,6 +39,7 @@ public struct ChatView: View {
     @State var mcpSkillsInitialTabOverride: McpSkillsSheet.Tab? = nil
     @State var showSwarmSheet = false
     @State var showContextAuditSheet = false
+    @State var showErrorTroubleshootSheet = false
     @State var showWorkflowTemplateSheet = false
     @State var showDraftWorkspaceSwitcher = false
     @State var showAutoPermissionConfirm = false

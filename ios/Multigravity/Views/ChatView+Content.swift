@@ -105,6 +105,26 @@ extension ChatView {
             }
             await viewModel.refreshActionAvailability()
         }
+        .sheet(isPresented: $showErrorTroubleshootSheet) {
+            if let err = viewModel.errorMessage {
+                ErrorTroubleshootSheet(
+                    rawError: err,
+                    onRetry: {
+                        viewModel.errorMessage = nil
+                        Task { await viewModel.loadMessages() }
+                    },
+                    onStartNewSession: {
+                        viewModel.errorMessage = nil
+                        NotificationCenter.default.post(
+                            name: .startNewSessionForWorkspace,
+                            object: viewModel.workspaceName
+                        )
+                    }
+                )
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
+        }
         .sheet(isPresented: $viewModel.showConfirmUndoSheet, onDismiss: {
             viewModel.cancelUndoSheet()
         }) {
@@ -175,21 +195,19 @@ extension ChatView {
     
     @ViewBuilder
     func errorStateView(err: String) -> some View {
-        VStack(spacing: 14) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 36))
-                .foregroundColor(.orange)
-            Text(err)
-                .font(.system(size: 13.5))
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-            Button("点击重试") {
+        ErrorDiagnosticStateView(
+            rawError: err,
+            actionContext: "loadMessages",
+            onRetry: {
                 Task { await viewModel.loadMessages() }
+            },
+            onStartNewSession: {
+                NotificationCenter.default.post(
+                    name: .startNewSessionForWorkspace,
+                    object: viewModel.workspaceName
+                )
             }
-            .buttonStyle(.borderedProminent)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        )
     }
     
     func messagesScrollView(proxy: ScrollViewProxy, viewportWidth: CGFloat, viewportHeight: CGFloat) -> some View {

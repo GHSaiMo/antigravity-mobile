@@ -1,0 +1,1015 @@
+// Unified client-side error diagnostics, troubleshooting UI, and 4-hop link probe.
+// Parity with iOS (ErrorDiagnostics.swift) and Android (ErrorDiagnostics.kt).
+(function () {
+  "use strict";
+
+  const KNOWN_CODES = [
+    "upstream_not_connected",
+    "gateway_offline",
+    "relay_capacity_full",
+    "gateway_unreachable",
+    "tunnel_busy",
+    "upstream_context_overflow",
+    "upstream_rate_limited",
+    "upstream_auth_expired",
+    "upstream_invalid_argument",
+    "upstream_failed_precondition",
+    "upstream_not_found",
+    "upstream_proxy_error",
+    "invalid_attachments",
+    "invalid_image",
+    "invalid_slash_command",
+    "invalid_cascade_id",
+    "invalid_inner_request",
+    "e2ee_replay_required",
+    "e2ee_replay_invalid_id",
+    "e2ee_decrypt_failed",
+    "unknown_e2ee_device",
+    "e2ee_required",
+    "payload_too_large",
+    "relay_response_too_large",
+    "unknown_host"
+  ];
+
+  function tr(key) {
+    return typeof window.t === "function" ? window.t(key) : key;
+  }
+
+  function esc(str) {
+    if (typeof window.escapeHtml === "function") return window.escapeHtml(String(str ?? ""));
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function sanitizeSnippet(raw) {
+    const clean = String(raw || "")
+      .replace(/\r?\n/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return clean.length > 260 ? clean.slice(0, 260) + "…" : clean;
+  }
+
+  function extractHttpStatus(text) {
+    const s = String(text || "");
+    const patterns = [/\bHTTP\s+(\d{3})\b/i, /\((\d{3})\)/, /status(?:Code)?[=:\s]+(\d{3})/i];
+    for (const re of patterns) {
+      const m = re.exec(s);
+      if (m && m[1]) {
+        const n = parseInt(m[1], 10);
+        if (n >= 400 && n <= 599) return n;
+      }
+    }
+    return null;
+  }
+
+  function extractKnownCode(text) {
+    const lower = String(text || "").toLowerCase();
+    for (const c of KNOWN_CODES) {
+      if (lower.includes(c)) return c;
+    }
+    return "";
+  }
+
+  function buildTechnicalDetail(statusCode, code, action, raw) {
+    const parts = [];
+    if (statusCode) parts.push(`HTTP ${statusCode}`);
+    if (code) parts.push(code);
+    if (action) parts.push(action);
+    parts.push("Web");
+    const head = parts.join(" · ");
+    if (!raw) return head;
+    return head ? `${head}\n${raw}` : raw;
+  }
+
+  function diagnose({ statusCode = null, mgyError = "", rawMessage = "", action = "" } = {}) {
+    const rawStr = String(rawMessage || "");
+    const sc = statusCode || extractHttpStatus(rawStr);
+    const code = String(mgyError || extractKnownCode(rawStr) || "").trim().toLowerCase();
+    const lower = rawStr.toLowerCase();
+    const cleanRaw = sanitizeSnippet(rawStr);
+    const techDetail = buildTechnicalDetail(sc, code, action, cleanRaw);
+
+    if (sc === 530 || lower.includes("cloudflare 1033") || lower.includes("error code: 1033") || lower.includes("argo tunnel")) {
+      return {
+        category: "tunnel_offline",
+        severity: "critical",
+        title: tr("电脑端隧道未连接"),
+        summary: tr("当前使用的旧版远程隧道已断开，手机暂时无法抵达电脑端网关。"),
+        checks: [
+          tr("确认电脑处于开机联网状态，且 mgy 网关进程仍在运行"),
+          tr("在电脑终端执行 mgy update 升级至最新版并重启，自动切换到多节点加密中继"),
+          tr("若与电脑在同一 Wi-Fi，可点击重试自动切回局域网直连")
+        ],
+        primaryAction: "retry",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: true
+      };
+    }
+
+    if (
+      code === "upstream_not_connected" ||
+      lower.includes("antigravity 未打开") ||
+      lower.includes("权限隔离") ||
+      lower.includes("等待服务就绪") ||
+      lower.includes("antigravity upstream not connected") ||
+      lower.includes("language_server is not connected") ||
+      lower.includes("language_server not connected")
+    ) {
+      let checks;
+      if (lower.includes("ls_access_denied") || lower.includes("权限隔离")) {
+        checks = [
+          tr("检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）"),
+          tr("请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关"),
+          tr("重启完成后点击下方「重试」即可恢复")
+        ];
+      } else if (lower.includes("ls_not_ready") || lower.includes("等待服务就绪")) {
+        checks = [
+          tr("已检测到电脑端 Antigravity 进程，服务仍在初始化中"),
+          tr("请确认电脑端 Antigravity 已登录账号并进入主工作区"),
+          tr("等待几秒后点击「重试」")
+        ];
+      } else {
+        checks = [
+          tr("电脑端 mgy 网关在线，但尚未检测到运行中的 Antigravity"),
+          tr("请先在电脑上打开 Antigravity 并确认已登录进入主界面"),
+          tr("如使用无头模式，请确认电脑端 agy 守护进程正在运行")
+        ];
+      }
+      return {
+        category: "upstream_not_connected",
+        severity: "warning",
+        title: tr("电脑端 Antigravity 未就绪"),
+        summary: tr("手机已连上电脑网关，但网关暂未连上电脑上的 Antigravity 服务。"),
+        checks,
+        primaryAction: "retry",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: true
+      };
+    }
+
+    if (code === "gateway_offline" || code === "relay_capacity_full" || sc === 503) {
+      const isCap = code === "relay_capacity_full";
+      return {
+        category: "gateway_offline",
+        severity: "critical",
+        title: isCap ? tr("中继节点当前繁忙") : tr("电脑端 mgy 网关当前离线"),
+        summary: isCap
+          ? tr("当前远程中继节点连接数已满，请稍候重试或切换连接节点。")
+          : tr("中继服务器未能联系到你电脑上运行的 mgy 网关进程。"),
+        checks: isCap
+          ? [
+              tr("稍等 10 秒后点击重试，客户端会自动尝试切换到空闲节点"),
+              tr("如在同一 Wi-Fi 下，可直接访问电脑局域网地址")
+            ]
+          : [
+              tr("检查电脑是否已休眠、关机或断网"),
+              tr("检查电脑上运行 mgy 的终端窗口是否被关掉了，重新执行 mgy 即可"),
+              tr("建议在电脑上配置 mgy service 后台常驻，避免误关终端断连")
+            ],
+        primaryAction: "retry",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: true
+      };
+    }
+
+    if (
+      code === "upstream_context_overflow" ||
+      code === "context_overflow" ||
+      lower.includes("context length") ||
+      lower.includes("maximum context") ||
+      lower.includes("context window") ||
+      lower.includes("prompt is too long") ||
+      lower.includes("token limit exceeded")
+    ) {
+      return {
+        category: "context_overflow",
+        severity: "warning",
+        title: tr("当前对话上下文已超出上限"),
+        summary: tr("历史消息和工具输出累积过长，模型无法继续接收新内容。"),
+        checks: [
+          tr("在当前对话发送 /compact 压缩历史上下文后继续"),
+          tr("或者直接开启一个新会话继续任务，响应会更快更稳定")
+        ],
+        primaryAction: "new_session",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: false
+      };
+    }
+
+    if (
+      code === "invalid_attachments" ||
+      code === "invalid_image" ||
+      code === "invalid_slash_command" ||
+      (lower.includes("图片") && (lower.includes("损坏") || lower.includes("截断")))
+    ) {
+      return {
+        category: "attachment_invalid",
+        severity: "warning",
+        title: tr("消息附件或格式未通过校验"),
+        summary: cleanRaw && !/^http\s+\d+/i.test(cleanRaw)
+          ? cleanRaw
+          : tr("本条消息附带的图片、文件或斜杠命令未通过网关校验。"),
+        checks: [
+          tr("移除刚添加的图片或文件后，先发一句纯文本验证"),
+          tr("如图片来自相册压缩或云端未下载完成，请重新选择原图再发"),
+          tr("若使用了 /斜杠命令，请确认命令名称拼写正确")
+        ],
+        primaryAction: "dismiss",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: false
+      };
+    }
+
+    if (
+      code === "invalid_inner_request" ||
+      code === "e2ee_replay_required" ||
+      code === "e2ee_replay_invalid_id" ||
+      code === "e2ee_required" ||
+      sc === 426
+    ) {
+      return {
+        category: "protocol_mismatch",
+        severity: "warning",
+        title: tr("客户端与网关版本不匹配"),
+        summary: tr("两端加密传输协议或字段版本存在差异，导致请求被网关拒绝。"),
+        checks: [
+          tr("在电脑终端运行 mgy update 将网关升级至最新版本并重启"),
+          tr("刷新当前网页（清除旧版缓存）后重试"),
+          tr("如升级后仍报错，可尝试重新扫码配对")
+        ],
+        primaryAction: "retry",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: true
+      };
+    }
+
+    if (
+      sc === 400 ||
+      code === "upstream_invalid_argument" ||
+      code === "upstream_failed_precondition" ||
+      code === "invalid_cascade_id" ||
+      lower.includes("invalid_argument") ||
+      lower.includes("failed_precondition") ||
+      lower.includes("bad request")
+    ) {
+      return {
+        category: "request_rejected",
+        severity: "warning",
+        title: tr("当前请求被 Antigravity 拒绝"),
+        summary: tr("已连上电脑网关，但本次请求参数或当前对话状态未通过上游校验。"),
+        checks: [
+          tr("先「新建对话」发送一句纯文字测试（原对话上下文可能异常或超限）"),
+          tr("检查是否切换了当前账号暂不支持的模型，可切回默认模型重试"),
+          tr("若新建会话即报错，请检查对应工作区目录是否被移动/删除，或运行 mgy update 升级网关")
+        ],
+        primaryAction: "new_session",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: false
+      };
+    }
+
+    if (
+      sc === 401 ||
+      sc === 403 ||
+      code === "upstream_auth_expired" ||
+      code === "e2ee_decrypt_failed" ||
+      code === "unknown_e2ee_device" ||
+      code === "invalid_auth" ||
+      lower.includes("unauthorized") ||
+      lower.includes("unauthenticated") ||
+      lower.includes("invalid_grant")
+    ) {
+      const isUpstream = code === "upstream_auth_expired" || lower.includes("invalid_grant") || lower.includes("unauthenticated");
+      return {
+        category: "auth_expired",
+        severity: "critical",
+        title: isUpstream ? tr("电脑端 Antigravity 登录状态已失效") : tr("设备连接凭证已失效"),
+        summary: isUpstream
+          ? tr("电脑端 Antigravity 账号授权已过期，上游模型接口拒绝访问。")
+          : tr("当前浏览器的配对凭证已被撤销，或与电脑端加密密钥不一致。"),
+        checks: isUpstream
+          ? [
+              tr("请在电脑上打开 Antigravity 重新登录或刷新账号授权"),
+              tr("确认电脑系统时间准确，随后刷新重试")
+            ]
+          : [
+              tr("检查是否在电脑端移除了当前设备，或重置过网关配置"),
+              tr("在电脑终端运行 mgy pair 生成新二维码并重新扫码配对"),
+              tr("确认手机/浏览器与电脑的系统时间误差不超过 5 分钟")
+            ],
+        primaryAction: "retry",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: true
+      };
+    }
+
+    if (sc === 404 || code === "upstream_not_found" || code === "unknown_host" || lower.includes("trajectory has been deleted")) {
+      return {
+        category: "not_found",
+        severity: "warning",
+        title: tr("未找到目标会话或接口"),
+        summary: tr("该对话可能已在电脑端被删除，或电脑端网关版本较旧暂不支持此接口。"),
+        checks: [
+          tr("返回会话列表刷新，确认该对话是否仍存在"),
+          tr("若使用新功能时报错，请在电脑运行 mgy update 升级网关")
+        ],
+        primaryAction: "retry",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: false
+      };
+    }
+
+    if (sc === 413 || code === "payload_too_large" || code === "relay_response_too_large" || lower.includes("too large")) {
+      return {
+        category: "payload_too_large",
+        severity: "warning",
+        title: tr("文件或请求体积超出上限"),
+        summary: tr("远程加密中继单次传输上限 64MB，局域网直连最高支持 200MB。"),
+        checks: [
+          tr("请压缩文件、分批发送，或减少单条消息携带的图片数量"),
+          tr("如在电脑同一 Wi-Fi 下，切换为局域网直连后再传输大文件")
+        ],
+        primaryAction: "dismiss",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: false
+      };
+    }
+
+    if (
+      sc === 429 ||
+      code === "upstream_rate_limited" ||
+      code === "tunnel_busy" ||
+      lower.includes("resource has been exhausted") ||
+      lower.includes("rate limit") ||
+      lower.includes("quota exceeded")
+    ) {
+      const isBusy = code === "tunnel_busy";
+      return {
+        category: "rate_limited",
+        severity: "warning",
+        title: isBusy ? tr("中继通道并发已满") : tr("请求过于频繁或模型额度受限"),
+        summary: isBusy
+          ? tr("当前中继链路瞬时并发请求过多，请稍后再试。")
+          : tr("当前模型的调用频率或配额已触及限制。"),
+        checks: isBusy
+          ? [tr("等待 3~5 秒后点击重试即可恢复")]
+          : [
+              tr("稍等片刻后重新发送"),
+              tr("切换其他可用模型，或前往额度面板检查当前账号余量")
+            ],
+        primaryAction: "retry",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: false
+      };
+    }
+
+    if (
+      sc === 500 ||
+      sc === 502 ||
+      sc === 504 ||
+      (sc >= 520 && sc <= 524) ||
+      code === "gateway_unreachable" ||
+      code === "upstream_proxy_error"
+    ) {
+      return {
+        category: "gateway_timeout",
+        severity: "warning",
+        title: tr("网关响应超时或链路波动"),
+        summary: tr("请求已发出，但电脑端网关或 Antigravity 未能在限定时间内返回正常响应。"),
+        checks: [
+          tr("先点击「重试」，网络瞬断或节点切换通常可立即恢复"),
+          tr("检查电脑上 Antigravity 是否处于卡死、更新重启或高负载状态"),
+          tr("可使用下方「一键链路自检」快速定位具体中断环节")
+        ],
+        primaryAction: "retry",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: true
+      };
+    }
+
+    if (
+      lower.includes("failed to fetch") ||
+      lower.includes("networkerror") ||
+      lower.includes("load failed") ||
+      lower.includes("timeout") ||
+      lower.includes("offline") ||
+      lower.includes("网络连接失败") ||
+      lower.includes("无法连接")
+    ) {
+      return {
+        category: "network_unavailable",
+        severity: "critical",
+        title: tr("网络连接中断或超时"),
+        summary: tr("当前未能连通目标网关，可能是本地网络切换、代理规则或电脑端不可达。"),
+        checks: [
+          tr("确认设备网络正常；如访问局域网 IP，需确保与电脑在同一 Wi-Fi"),
+          tr("检查浏览器/系统代理或 VPN 是否拦截了局域网或中继域名"),
+          tr("点击下方「一键链路自检」查看断在哪一跳")
+        ],
+        primaryAction: "retry",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: true
+      };
+    }
+
+    return {
+      category: "generic",
+      severity: "warning",
+      title: tr("操作未能完成"),
+      summary: cleanRaw || tr("发生了未知异常，请稍后重试。"),
+      checks: [
+        tr("先点击重试确认是否为偶发波动"),
+        tr("如问题持续出现，可展开下方技术详情并复制反馈")
+      ],
+      primaryAction: "retry",
+      technicalDetail: techDetail,
+      showsLinkDiagnostics: Boolean(sc)
+    };
+  }
+
+  function diagnoseError(errOrMsg, action = "") {
+    if (errOrMsg && typeof errOrMsg === "object" && errOrMsg.guide) {
+      return errOrMsg.guide;
+    }
+    if (errOrMsg instanceof Error || (errOrMsg && typeof errOrMsg === "object")) {
+      return diagnose({
+        statusCode: errOrMsg.statusCode || null,
+        mgyError: errOrMsg.mgyError || "",
+        rawMessage: errOrMsg.rawMessage || errOrMsg.message || String(errOrMsg),
+        action: action || errOrMsg.action || ""
+      });
+    }
+    return diagnose({ rawMessage: String(errOrMsg || ""), action });
+  }
+
+  function buildHttpError(resp, errBody, action = "") {
+    const statusCode = resp?.status || 0;
+    const headerCode = (resp?.headers?.get?.("X-Mgy-Error") || "").trim().toLowerCase();
+    const jsonCode = String(errBody?.code || "").trim().toLowerCase();
+    const jsonErr = String(errBody?.error || "").trim();
+    const jsonMsg = String(errBody?.message || "").trim();
+    const jsonReason = String(errBody?.reason || "").trim().toLowerCase();
+    let mgyError = headerCode || jsonCode;
+    if (!mgyError && jsonErr && jsonErr.length <= 48 && !jsonErr.includes(" ")) {
+      mgyError = jsonErr.toLowerCase();
+    }
+    let rawMsg = jsonMsg || jsonErr || resp?.statusText || `HTTP ${statusCode}`;
+    if (jsonReason && !rawMsg.toLowerCase().includes(jsonReason)) {
+      rawMsg = `${rawMsg} (${jsonReason})`;
+    }
+    const guide = diagnose({ statusCode, mgyError, rawMessage: rawMsg, action });
+    const display = guide.category === "generic"
+      ? `${sanitizeSnippet(rawMsg)} (HTTP ${statusCode})`
+      : `${guide.title} (HTTP ${statusCode})`;
+    const err = new Error(display);
+    err.statusCode = statusCode;
+    err.mgyError = mgyError;
+    err.rawMessage = rawMsg;
+    err.action = action;
+    err.guide = guide;
+    return err;
+  }
+
+  function diagnoseChatBubbleError(errorKind, content) {
+    const kind = String(errorKind || "").trim().toLowerCase();
+    const lower = String(content || "").toLowerCase();
+    const tech = sanitizeSnippet(content);
+
+    if (
+      kind === "rate_limited" ||
+      lower.includes("429") ||
+      lower.includes("resource has been exhausted") ||
+      lower.includes("resource_exhausted") ||
+      lower.includes("rate limit") ||
+      lower.includes("quota exceeded")
+    ) {
+      return {
+        category: "rate_limited",
+        severity: "warning",
+        title: tr("模型触发限流或配额不足"),
+        summary: tr("当前模型调用频率受限或额度已耗尽。"),
+        checks: [
+          tr("稍等片刻后重试，或切换其他可用模型继续"),
+          tr("可在配额面板查看当前账号剩余额度与重置时间")
+        ],
+        primaryAction: "dismiss",
+        technicalDetail: tech
+      };
+    }
+
+    if (
+      kind === "auth_expired" ||
+      lower.includes("unauthenticated") ||
+      lower.includes("invalid_grant") ||
+      lower.includes("token expired") ||
+      lower.includes("401 unauthorized") ||
+      lower.includes("http 401")
+    ) {
+      return {
+        category: "auth_expired",
+        severity: "critical",
+        title: tr("电脑端模型账号授权已失效"),
+        summary: tr("上游模型返回未认证错误，需要在电脑端刷新登录状态。"),
+        checks: [
+          tr("在电脑上打开 Antigravity 检查账号登录状态或重新登录"),
+          tr("确认电脑网络代理可正常访问上游服务后重试")
+        ],
+        primaryAction: "dismiss",
+        technicalDetail: tech
+      };
+    }
+
+    if (
+      kind === "invalid_request" ||
+      lower.includes("http 400") ||
+      lower.includes("status 400") ||
+      lower.includes("400 bad request") ||
+      lower.includes("invalid_argument") ||
+      lower.includes("failed_precondition") ||
+      lower.includes("thought_signature") ||
+      lower.includes("unsupported model")
+    ) {
+      return {
+        category: "request_rejected",
+        severity: "warning",
+        title: tr("上游模型拒绝了本次请求（HTTP 400）"),
+        summary: tr("常见于中途切换了不兼容模型、对话历史包含异常工具块/图片或上下文损坏。"),
+        checks: [
+          tr("建议「开启新会话」继续，或撤销上一条消息后重试"),
+          tr("若刚切换过模型，请切回原模型或默认模型再试"),
+          tr("若刚发送过图片/附件，请去掉后发纯文字测试")
+        ],
+        primaryAction: "new_session",
+        technicalDetail: tech
+      };
+    }
+
+    if (
+      kind === "upstream_overloaded" ||
+      lower.includes("529") ||
+      lower.includes("overloaded") ||
+      lower.includes("service unavailable") ||
+      lower.includes("http 503") ||
+      lower.includes("http 502") ||
+      lower.includes("http 500")
+    ) {
+      return {
+        category: "upstream_overloaded",
+        severity: "warning",
+        title: tr("上游模型服务暂时拥堵或异常"),
+        summary: tr("云端模型接口当前繁忙，并非手机端配置问题。"),
+        checks: [
+          tr("稍等 10~30 秒后重新发送即可"),
+          tr("如果持续报错，可临时切换到其他模型继续工作")
+        ],
+        primaryAction: "dismiss",
+        technicalDetail: tech
+      };
+    }
+
+    if (
+      kind === "network_error" ||
+      lower.includes("connection refused") ||
+      lower.includes("dial tcp") ||
+      lower.includes("context deadline exceeded") ||
+      lower.includes("tls handshake timeout")
+    ) {
+      return {
+        category: "network_unavailable",
+        severity: "warning",
+        title: tr("电脑端访问模型网络异常"),
+        summary: tr("电脑上的 Antigravity 连接云端模型接口超时或被中断。"),
+        checks: [
+          tr("检查电脑端网络与代理节点是否可用（如切换节点后重试）"),
+          tr("确认电脑未进入休眠或网络切换状态")
+        ],
+        primaryAction: "dismiss",
+        technicalDetail: tech
+      };
+    }
+
+    return null;
+  }
+
+  async function runLinkDiagnosticProbe() {
+    const hops = [];
+    const online = navigator.onLine !== false;
+    hops.push({
+      id: "net",
+      title: tr("1. 浏览器网络状态"),
+      status: online ? "ok" : "failed",
+      detail: online ? `${tr("网络已连接")} · ${window.location.host}` : tr("当前浏览器处于离线状态，请检查网络连接")
+    });
+    if (!online) return hops;
+
+    // Hop 2: /healthz
+    const hStart = performance.now();
+    try {
+      const resp = await fetch("/healthz", { cache: "no-store" });
+      const ms = Math.max(1, Math.round(performance.now() - hStart));
+      if (resp.ok) {
+        hops.push({
+          id: "gateway",
+          title: tr("2. 电脑端 mgy 网关连通性"),
+          status: "ok",
+          detail: tr("网关在线并正常响应"),
+          latencyMs: ms
+        });
+      } else {
+        const body = await resp.json().catch(() => ({}));
+        const g = buildHttpError(resp, body, "healthz").guide;
+        hops.push({
+          id: "gateway",
+          title: tr("2. 电脑端 mgy 网关连通性"),
+          status: "failed",
+          detail: `${g.title} (HTTP ${resp.status})`,
+          latencyMs: ms
+        });
+        hops.push({ id: "auth", title: tr("3. 身份凭证与加密通道"), status: "pending", detail: tr("前置网关未连通，跳过检测") });
+        hops.push({ id: "upstream", title: tr("4. 电脑端 Antigravity 服务"), status: "pending", detail: tr("前置网关未连通，跳过检测") });
+        return hops;
+      }
+    } catch (e) {
+      const ms = Math.max(1, Math.round(performance.now() - hStart));
+      hops.push({
+        id: "gateway",
+        title: tr("2. 电脑端 mgy 网关连通性"),
+        status: "failed",
+        detail: diagnoseError(e, "healthz").title,
+        latencyMs: ms
+      });
+      hops.push({ id: "auth", title: tr("3. 身份凭证与加密通道"), status: "pending", detail: tr("前置网关未连通，跳过检测") });
+      hops.push({ id: "upstream", title: tr("4. 电脑端 Antigravity 服务"), status: "pending", detail: tr("前置网关未连通，跳过检测") });
+      return hops;
+    }
+
+    // Hop 3 & 4: /gateway/status
+    const sStart = performance.now();
+    try {
+      const resp = await fetch("/gateway/status", { cache: "no-store" });
+      const ms = Math.max(1, Math.round(performance.now() - sStart));
+      if (resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        hops.push({
+          id: "auth",
+          title: tr("3. 身份凭证与加密通道"),
+          status: "ok",
+          detail: tr("配对凭证有效，状态接口正常"),
+          latencyMs: ms
+        });
+        if (data?.upstream?.is_healthy) {
+          const portSuffix = data.upstream.port ? `:${data.upstream.port}` : "";
+          hops.push({
+            id: "upstream",
+            title: tr("4. 电脑端 Antigravity 服务"),
+            status: "ok",
+            detail: `${tr("已连接本地 Antigravity 服务")}${portSuffix}`
+          });
+        } else {
+          const reason = String(data?.upstream_reason || "").toLowerCase();
+          let detail = tr("未检测到运行中的 Antigravity，请先在电脑上打开并登录");
+          if (reason === "ls_access_denied") {
+            detail = tr("权限隔离：Antigravity 与 mgy 权限不一致，请统一用普通权限运行");
+          } else if (reason === "ls_not_ready") {
+            detail = tr("已检测到 Antigravity，正在等待登录与主界面就绪");
+          }
+          hops.push({
+            id: "upstream",
+            title: tr("4. 电脑端 Antigravity 服务"),
+            status: "failed",
+            detail
+          });
+        }
+      } else {
+        const body = await resp.json().catch(() => ({}));
+        const g = buildHttpError(resp, body, "status").guide;
+        hops.push({
+          id: "auth",
+          title: tr("3. 身份凭证与加密通道"),
+          status: "failed",
+          detail: `${g.title} (HTTP ${resp.status})`,
+          latencyMs: ms
+        });
+        hops.push({ id: "upstream", title: tr("4. 电脑端 Antigravity 服务"), status: "pending", detail: tr("状态鉴权未通过，无法获取上游状态") });
+      }
+    } catch (e) {
+      const ms = Math.max(1, Math.round(performance.now() - sStart));
+      hops.push({
+        id: "auth",
+        title: tr("3. 身份凭证与加密通道"),
+        status: "failed",
+        detail: diagnoseError(e, "status").title,
+        latencyMs: ms
+      });
+      hops.push({ id: "upstream", title: tr("4. 电脑端 Antigravity 服务"), status: "pending", detail: tr("状态鉴权未通过，无法获取上游状态") });
+    }
+    return hops;
+  }
+
+  function formatReport(guide, hops = []) {
+    const lines = [
+      "[Multigravity Diagnostic]",
+      `Category: ${guide.category}`,
+      `Summary: ${guide.title}`
+    ];
+    if (guide.technicalDetail) lines.push(`Detail: ${guide.technicalDetail}`);
+    if (hops && hops.length) {
+      lines.push("Link Probe:");
+      for (const h of hops) {
+        const mark = h.status === "ok" ? "OK" : h.status === "failed" ? "FAIL" : h.status === "warning" ? "WARN" : "SKIP";
+        const lat = h.latencyMs ? ` (${h.latencyMs}ms)` : "";
+        lines.push(`- [${mark}] ${h.title}${lat}: ${h.detail}`);
+      }
+    }
+    return lines.join("\n");
+  }
+
+  function renderProbeHopsHtml(hops) {
+    return hops.map((h) => {
+      const cls = `err-hop-dot ${h.status}`;
+      const lat = h.latencyMs ? `<span class="err-hop-ms">${h.latencyMs}ms</span>` : "";
+      return `
+        <div class="err-hop-row">
+          <span class="${cls}" aria-hidden="true"></span>
+          <div class="err-hop-body">
+            <div class="err-hop-title">${esc(h.title)}${lat}</div>
+            <div class="err-hop-detail">${esc(h.detail)}</div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  async function copyText(text, btnEl) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (_) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch (_) {}
+      ta.remove();
+    }
+    if (btnEl) {
+      const prev = btnEl.textContent;
+      btnEl.textContent = tr("已复制");
+      btnEl.classList.add("copied");
+      setTimeout(() => {
+        btnEl.textContent = prev;
+        btnEl.classList.remove("copied");
+      }, 1600);
+    }
+  }
+
+  let _stateCounter = 0;
+  const _stateStore = new Map();
+
+  function renderErrorStateHtml(errOrMsg, opts = {}) {
+    const guide = diagnoseError(errOrMsg, opts.action || "");
+    const uid = `errdiag-${++_stateCounter}`;
+    _stateStore.set(uid, { guide, hops: [], opts });
+    if (_stateStore.size > 24) {
+      const firstKey = _stateStore.keys().next().value;
+      _stateStore.delete(firstKey);
+    }
+
+    const sevClass = guide.severity === "critical" ? "critical" : "warning";
+    const checksHtml = (guide.checks || []).map((step, i) => `
+      <div class="err-diag-check-item">
+        <span class="err-diag-check-num">${i + 1}</span>
+        <span>${esc(step)}</span>
+      </div>
+    `).join("");
+
+    const buttons = [];
+    if (guide.primaryAction === "new_session" && opts.showNewSession) {
+      buttons.push(`<button type="button" class="err-diag-btn primary" onclick="document.getElementById('btn-new')?.click()">${esc(tr("新建对话测试"))}</button>`);
+      if (opts.retryFn) {
+        buttons.push(`<button type="button" class="err-diag-btn secondary" onclick="${esc(opts.retryFn)}">${esc(tr("重试"))}</button>`);
+      }
+    } else if (opts.retryFn) {
+      buttons.push(`<button type="button" class="err-diag-btn primary" onclick="${esc(opts.retryFn)}">${esc(tr("重试"))}</button>`);
+      if (opts.showNewSession && (guide.category === "request_rejected" || guide.category === "context_overflow" || guide.category === "not_found")) {
+        buttons.push(`<button type="button" class="err-diag-btn secondary" onclick="document.getElementById('btn-new')?.click()">${esc(tr("新建对话"))}</button>`);
+      }
+    }
+    if (guide.showsLinkDiagnostics) {
+      buttons.push(`<button type="button" class="err-diag-btn ghost" onclick="window.ErrorDiagnostics.runStateProbe('${uid}', this)">${esc(tr("一键链路自检"))}</button>`);
+    }
+
+    return `
+      <div class="err-diag-state ${sevClass}" id="${uid}">
+        <div class="err-diag-icon">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </div>
+        <div class="err-diag-title">${esc(guide.title)}</div>
+        <div class="err-diag-summary">${esc(guide.summary)}</div>
+        ${checksHtml ? `<div class="err-diag-checklist"><div class="err-diag-checklist-label">${esc(tr("建议排查步骤"))}</div>${checksHtml}</div>` : ""}
+        <div class="err-diag-probe hidden" id="${uid}-probe"></div>
+        <div class="err-diag-actions">${buttons.join("")}</div>
+        <div class="err-diag-tech-bar">
+          <button type="button" class="err-diag-link" onclick="window.ErrorDiagnostics.toggleTech('${uid}', this)">${esc(tr("查看技术详情"))}</button>
+          <button type="button" class="err-diag-link primary" onclick="window.ErrorDiagnostics.copyStateReport('${uid}', this)">${esc(tr("复制诊断信息"))}</button>
+        </div>
+        <pre class="err-diag-tech hidden" id="${uid}-tech">${esc(guide.technicalDetail)}</pre>
+      </div>
+    `;
+  }
+
+  async function runStateProbe(uid, btnEl) {
+    const entry = _stateStore.get(uid);
+    const box = document.getElementById(`${uid}-probe`);
+    if (!entry || !box) return;
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = tr("检测中...");
+    }
+    box.classList.remove("hidden");
+    box.innerHTML = `<div class="err-diag-checklist-label">${esc(tr("链路自检结果"))}</div><div class="err-hop-detail">${esc(tr("正在探测网关与上游链路..."))}</div>`;
+    const hops = await runLinkDiagnosticProbe();
+    entry.hops = hops;
+    box.innerHTML = `<div class="err-diag-checklist-label">${esc(tr("链路自检结果"))}</div>${renderProbeHopsHtml(hops)}`;
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = tr("一键链路自检");
+    }
+  }
+
+  function toggleTech(uid, btnEl) {
+    const el = document.getElementById(`${uid}-tech`);
+    if (!el) return;
+    const isHidden = el.classList.toggle("hidden");
+    if (btnEl) btnEl.textContent = isHidden ? tr("查看技术详情") : tr("收起技术详情");
+  }
+
+  function copyStateReport(uid, btnEl) {
+    const entry = _stateStore.get(uid);
+    if (!entry) return;
+    copyText(formatReport(entry.guide, entry.hops), btnEl);
+  }
+
+  function renderGuidedBubbleCardHtml(guide, badgeText, rawText) {
+    const uid = `bubbleerr-${++_stateCounter}`;
+    _stateStore.set(uid, { guide, rawText });
+    if (_stateStore.size > 48) {
+      const firstKey = _stateStore.keys().next().value;
+      _stateStore.delete(firstKey);
+    }
+    const sevClass = guide.severity === "critical" ? "critical" : "warning";
+    const checksHtml = (guide.checks || []).map((c, idx) => `
+      <div class="guided-err-check"><span class="guided-err-num">${idx + 1}.</span><span>${esc(c)}</span></div>
+    `).join("");
+    const newBtn = guide.primaryAction === "new_session"
+      ? `<button type="button" class="err-diag-btn primary compact" onclick="document.getElementById('btn-new')?.click()">${esc(tr("开启新会话"))}</button>`
+      : "";
+    return `
+      <div class="guided-error-card ${sevClass}" id="${uid}">
+        <div class="guided-err-head">
+          <div class="guided-err-icon">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+          </div>
+          <div class="guided-err-titles">
+            <span class="guided-err-badge">${esc(badgeText)}</span>
+            <div class="guided-err-title">${esc(guide.title)}</div>
+            <div class="guided-err-summary">${esc(guide.summary)}</div>
+          </div>
+        </div>
+        ${checksHtml ? `<div class="guided-err-checks">${checksHtml}</div>` : ""}
+        <div class="guided-err-foot">
+          ${newBtn}
+          <button type="button" class="err-diag-link" onclick="window.ErrorDiagnostics.toggleTech('${uid}', this)">${esc(tr("查看原始报错"))}</button>
+          <button type="button" class="err-diag-link" onclick="window.ErrorDiagnostics.copyRaw('${uid}', this)">${esc(tr("复制"))}</button>
+        </div>
+        <pre class="err-diag-tech hidden" id="${uid}-tech">${esc(rawText)}</pre>
+      </div>
+    `;
+  }
+
+  function copyRaw(uid, btnEl) {
+    const entry = _stateStore.get(uid);
+    if (!entry) return;
+    copyText(entry.rawText || entry.guide?.technicalDetail || "", btnEl);
+  }
+
+  let _activeBannerState = null;
+
+  function hideChatErrorBanner() {
+    const el = document.getElementById("chat-error-banner");
+    if (el) {
+      el.classList.add("hidden");
+      el.innerHTML = "";
+    }
+    _activeBannerState = null;
+  }
+
+  function showChatErrorBanner(errOrMsg, opts = {}) {
+    const guide = diagnoseError(errOrMsg, opts.action || "");
+    const el = document.getElementById("chat-error-banner");
+    _activeBannerState = { guide, opts, hops: [] };
+    if (!el) {
+      if (typeof window.showToast === "function") {
+        window.showToast(`${guide.title}${guide.checks?.[0] ? "：" + guide.checks[0] : ""}`, 4500);
+      }
+      return;
+    }
+    const sevClass = guide.severity === "critical" ? "critical" : "warning";
+    const subHint = guide.checks?.[0] || guide.summary;
+    el.className = `chat-error-banner ${sevClass}`;
+    el.innerHTML = `
+      <div class="ceb-main" role="button" tabindex="0" onclick="window.ErrorDiagnostics.openTroubleshootDialog()">
+        <span class="ceb-icon" aria-hidden="true">⚠</span>
+        <div class="ceb-text">
+          <div class="ceb-title">${esc(guide.title)}</div>
+          <div class="ceb-sub">${esc(subHint)}</div>
+        </div>
+        <span class="ceb-action">${esc(tr("排查 ›"))}</span>
+      </div>
+      <button type="button" class="ceb-close" aria-label="${esc(tr("关闭"))}" onclick="window.ErrorDiagnostics.hideChatErrorBanner()">✕</button>
+    `;
+  }
+
+  function openTroubleshootDialog() {
+    const state = _activeBannerState;
+    const dlg = document.getElementById("dialog-error-troubleshoot");
+    const bodyEl = document.getElementById("err-troubleshoot-body");
+    if (!state || !dlg || !bodyEl) return;
+
+    const { guide, opts } = state;
+    const checksHtml = (guide.checks || []).map((step, i) => `
+      <div class="err-diag-check-item">
+        <span class="err-diag-check-num">${i + 1}</span>
+        <span>${esc(step)}</span>
+      </div>
+    `).join("");
+
+    const uid = `dlgerr-${++_stateCounter}`;
+    _stateStore.set(uid, state);
+
+    const actions = [];
+    if (guide.primaryAction === "new_session") {
+      actions.push(`<button type="button" class="err-diag-btn primary" onclick="document.getElementById('dialog-error-troubleshoot')?.close(); window.ErrorDiagnostics.hideChatErrorBanner(); document.getElementById('btn-new')?.click()">${esc(tr("新建对话测试"))}</button>`);
+    } else if (opts.onRetryCode) {
+      actions.push(`<button type="button" class="err-diag-btn primary" onclick="document.getElementById('dialog-error-troubleshoot')?.close(); window.ErrorDiagnostics.hideChatErrorBanner(); ${esc(opts.onRetryCode)}">${esc(tr("重试"))}</button>`);
+    }
+    if (guide.showsLinkDiagnostics) {
+      actions.push(`<button type="button" class="err-diag-btn secondary" onclick="window.ErrorDiagnostics.runStateProbe('${uid}', this)">${esc(tr("一键链路自检"))}</button>`);
+    }
+
+    bodyEl.innerHTML = `
+      <div class="err-dlg-head ${guide.severity === "critical" ? "critical" : "warning"}">
+        <div class="err-dlg-title">${esc(guide.title)}</div>
+        <div class="err-dlg-summary">${esc(guide.summary)}</div>
+      </div>
+      ${checksHtml ? `<div class="err-diag-checklist"><div class="err-diag-checklist-label">${esc(tr("建议排查步骤"))}</div>${checksHtml}</div>` : ""}
+      <div class="err-diag-probe hidden" id="${uid}-probe"></div>
+      ${actions.length ? `<div class="err-diag-actions">${actions.join("")}</div>` : ""}
+      <div class="err-diag-tech-bar">
+        <button type="button" class="err-diag-link" onclick="window.ErrorDiagnostics.toggleTech('${uid}', this)">${esc(tr("查看技术详情"))}</button>
+        <button type="button" class="err-diag-link primary" onclick="window.ErrorDiagnostics.copyStateReport('${uid}', this)">${esc(tr("复制诊断信息"))}</button>
+      </div>
+      <pre class="err-diag-tech hidden" id="${uid}-tech">${esc(guide.technicalDetail)}</pre>
+    `;
+
+    const closeBtn = document.getElementById("btn-err-troubleshoot-close");
+    if (closeBtn && !closeBtn.__bound) {
+      closeBtn.__bound = true;
+      closeBtn.addEventListener("click", () => dlg.close());
+    }
+    if (!dlg.open) {
+      try { dlg.showModal(); } catch (_) { dlg.setAttribute("open", ""); }
+    }
+  }
+
+  window.ErrorDiagnostics = {
+    diagnose,
+    diagnoseError,
+    buildHttpError,
+    diagnoseChatBubbleError,
+    runLinkDiagnosticProbe,
+    formatReport,
+    renderErrorStateHtml,
+    renderGuidedBubbleCardHtml,
+    showChatErrorBanner,
+    hideChatErrorBanner,
+    openTroubleshootDialog,
+    runStateProbe,
+    toggleTech,
+    copyStateReport,
+    copyRaw
+  };
+})();

@@ -1765,72 +1765,41 @@ public struct ConversationListView: View {
     private func errorView(_ err: String) -> some View {
         let hasMultiple = !settings.isDemoMode && gatewayStore.hasMultipleGateways
         let activeHostName = gatewayStore.activeProfile?.resolvedDisplayName ?? ""
-        return VStack(spacing: 14) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 44))
-                .foregroundColor(.orange)
-            Text(hasMultiple && !activeHostName.isEmpty
-                 ? String(localized: "无法连接「\(activeHostName)」")
-                 : String(localized: "无法连接网关"))
-                .font(.system(size: 17, weight: .semibold))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-            Text(err)
-                .font(.system(size: 13))
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            
-            VStack(spacing: 10) {
-                HStack(spacing: 12) {
-                    Button("智能重测端点") {
-                        Task {
-                            await ConnectionManager.shared.probeEndpoints()
-                            await viewModel.fetchConversations()
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    
-                    Button("重试") {
-                        Task {
-                            await viewModel.fetchConversations()
-                        }
-                    }
-                    .buttonStyle(.bordered)
+        let headerText: String? = (hasMultiple && !activeHostName.isEmpty)
+            ? String(localized: "无法连接「\(activeHostName)」")
+            : nil
+        return ErrorDiagnosticStateView(
+            rawError: err,
+            headerOverride: headerText,
+            actionContext: "fetchConversations",
+            onRetry: {
+                Task { await viewModel.fetchConversations() }
+            },
+            onSmartProbe: {
+                Task {
+                    await ConnectionManager.shared.probeEndpoints()
+                    await viewModel.fetchConversations()
                 }
-                
-                HStack(spacing: 20) {
-                    if hasMultiple {
-                        Button("切换其他主机") {
-                            let containerW = layoutGeometry.width > 0 ? layoutGeometry.width : 390
-                            let containerH = layoutGeometry.height > 0 ? layoutGeometry.height : 844
-                            let columnRect: CGRect? = usesSplitLayout
-                                ? CGRect(x: 0, y: 0, width: splitColumnMetrics.sidebarWidth, height: containerH)
-                                : nil
-                            let anchorCenterX = usesSplitLayout ? (splitColumnMetrics.sidebarWidth / 2) : (containerW / 2)
-                            let anchor = CGRect(x: anchorCenterX - 80, y: 104, width: 160, height: 32)
-                            gatewayPickerState.openInteractive(
-                                anchorRect: anchor,
-                                containerSize: CGSize(width: containerW, height: containerH),
-                                centered: true,
-                                columnRect: columnRect
-                            )
-                        }
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.indigo)
-                    }
-
-                    Button("打开设置") {
-                        showSettings = true
-                    }
-                    .font(.system(size: 14))
-                    .foregroundColor(.secondary)
-                }
-                .padding(.top, 4)
-            }
-            .padding(.top, 6)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+            },
+            onOpenSettings: {
+                showSettings = true
+            },
+            onSwitchGateway: hasMultiple ? {
+                let containerW = layoutGeometry.width > 0 ? layoutGeometry.width : 390
+                let containerH = layoutGeometry.height > 0 ? layoutGeometry.height : 844
+                let columnRect: CGRect? = usesSplitLayout
+                    ? CGRect(x: 0, y: 0, width: splitColumnMetrics.sidebarWidth, height: containerH)
+                    : nil
+                let anchorCenterX = usesSplitLayout ? (splitColumnMetrics.sidebarWidth / 2) : (containerW / 2)
+                let anchor = CGRect(x: anchorCenterX - 80, y: 104, width: 160, height: 32)
+                gatewayPickerState.openInteractive(
+                    anchorRect: anchor,
+                    containerSize: CGSize(width: containerW, height: containerH),
+                    centered: true,
+                    columnRect: columnRect
+                )
+            } : nil
+        )
     }
     
     private var emptyView: some View {

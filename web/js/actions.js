@@ -195,21 +195,32 @@ async function sendMessage(options = null) {
       if (ctxItems.length > 0 && window.Phase3?.restoreContextItems) {
         window.Phase3.restoreContextItems(ctxItems);
       }
-      alert(typeof t === "function" ? t("创建会话失败: " + err.message) : "创建会话失败: " + err.message);
+      if (window.ErrorDiagnostics?.showChatErrorBanner) {
+        window.ErrorDiagnostics.showChatErrorBanner(err, { action: "createCascade" });
+      } else {
+        alert(typeof t === "function" ? t("创建会话失败: " + err.message) : "创建会话失败: " + err.message);
+      }
       if (streamEl) {
-        streamEl.innerHTML = `
-          <div class="chat-empty-state">
-            <div class="chat-empty-icon" style="background: rgba(255, 59, 48, 0.12); color: var(--ios-red);">
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="12" y1="8" x2="12" y2="12"></line>
-                <line x1="12" y1="16" x2="12.01" y2="16"></line>
-              </svg>
+        if (window.ErrorDiagnostics?.renderErrorStateHtml) {
+          streamEl.innerHTML = window.ErrorDiagnostics.renderErrorStateHtml(err, {
+            action: "createCascade",
+            showNewSession: true
+          });
+        } else {
+          streamEl.innerHTML = `
+            <div class="chat-empty-state">
+              <div class="chat-empty-icon" style="background: rgba(255, 59, 48, 0.12); color: var(--ios-red);">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="12" y1="8" x2="12" y2="12"></line>
+                  <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                </svg>
+              </div>
+              <div class="chat-empty-title">创建会话失败</div>
+              <div class="chat-empty-desc">${escapeHtml(err.message)}</div>
             </div>
-            <div class="chat-empty-title">创建会话失败</div>
-            <div class="chat-empty-desc">${escapeHtml(err.message)}</div>
-          </div>
-        `;
+          `;
+        }
       }
     } finally {
       isSendingMessage = false;
@@ -415,7 +426,11 @@ async function sendMessage(options = null) {
     }
   } catch (err) {
     clearPostSendStopGuard();
-    alert(typeof t === "function" ? t("发送失败: " + err.message) : "发送失败: " + err.message);
+    if (window.ErrorDiagnostics?.showChatErrorBanner) {
+      window.ErrorDiagnostics.showChatErrorBanner(err, { action: "sendMessage" });
+    } else {
+      alert(typeof t === "function" ? t("发送失败: " + err.message) : "发送失败: " + err.message);
+    }
     const tempEl = document.getElementById(tempId);
     if (tempEl) tempEl.remove();
     if (!preserveDraft) {

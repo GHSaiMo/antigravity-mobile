@@ -1,0 +1,818 @@
+package com.antigravity.mobile.data.service
+
+import com.antigravity.mobile.BuildConfig
+import com.antigravity.mobile.ui.util.loc
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Response
+
+enum class ErrorCategory(val code: String) {
+    GATEWAY_OFFLINE("gateway_offline"),
+    UPSTREAM_NOT_CONNECTED("upstream_not_connected"),
+    TUNNEL_OFFLINE("tunnel_offline"),
+    CONTEXT_OVERFLOW("context_overflow"),
+    REQUEST_REJECTED("request_rejected"),
+    ATTACHMENT_INVALID("attachment_invalid"),
+    PROTOCOL_MISMATCH("protocol_mismatch"),
+    AUTH_EXPIRED("auth_expired"),
+    NOT_FOUND("not_found"),
+    PAYLOAD_TOO_LARGE("payload_too_large"),
+    RATE_LIMITED("rate_limited"),
+    GATEWAY_TIMEOUT("gateway_timeout"),
+    NETWORK_UNAVAILABLE("network_unavailable"),
+    UPSTREAM_OVERLOADED("upstream_overloaded"),
+    GENERIC("generic")
+}
+
+enum class ErrorSeverity {
+    WARNING,
+    CRITICAL
+}
+
+enum class ErrorSuggestedAction {
+    RETRY,
+    NEW_SESSION,
+    OPEN_SETTINGS,
+    DISMISS
+}
+
+data class FriendlyErrorGuide(
+    val category: ErrorCategory,
+    val severity: ErrorSeverity,
+    val title: String,
+    val summary: String,
+    val checks: List<String>,
+    val primaryAction: ErrorSuggestedAction,
+    val secondaryAction: ErrorSuggestedAction? = null,
+    val technicalDetail: String,
+    val showsLinkDiagnostics: Boolean
+)
+
+enum class DiagnosticHopStatus {
+    PENDING,
+    RUNNING,
+    OK,
+    WARNING,
+    FAILED
+}
+
+data class DiagnosticHopResult(
+    val id: String,
+    val title: String,
+    val status: DiagnosticHopStatus,
+    val detail: String,
+    val latencyMs: Int? = null
+)
+
+object ErrorDiagnostics {
+    private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private val httpCodeRegexes = listOf(
+        Regex("""(?i)\bHTTP\s+(\d{3})\b"""),
+        Regex("""\((\d{3})\)"""),
+        Regex("""(?i)status(?:Code)?[=:\s]+(\d{3})""")
+    )
+
+    private val knownErrorCodes = listOf(
+        "upstream_not_connected",
+        "gateway_offline",
+        "relay_capacity_full",
+        "gateway_unreachable",
+        "tunnel_busy",
+        "upstream_context_overflow",
+        "upstream_rate_limited",
+        "upstream_auth_expired",
+        "upstream_invalid_argument",
+        "upstream_failed_precondition",
+        "upstream_not_found",
+        "upstream_proxy_error",
+        "invalid_attachments",
+        "invalid_image",
+        "invalid_slash_command",
+        "invalid_cascade_id",
+        "invalid_inner_request",
+        "e2ee_replay_required",
+        "e2ee_replay_invalid_id",
+        "e2ee_decrypt_failed",
+        "unknown_e2ee_device",
+        "e2ee_required",
+        "payload_too_large",
+        "relay_response_too_large",
+        "unknown_host"
+    )
+
+    /**
+     * Reads `X-Mgy-Error` header and peeks up to 2 KiB of the response body without consuming it.
+     */
+    fun extractResponseSummary(response: Response): Pair<String?, String> {
+        val headerCode = response.header("X-Mgy-Error")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val rawBody = try {
+            response.peekBody(2048L).string().trim()
+        } catch (_: Exception) {
+            ""
+        }
+        var codeFromJson: String? = null
+        var msgFromJson: String? = null
+        if (rawBody.startsWith("{")) {
+            try {
+                val obj = lenientJson.parseToJsonElement(rawBody).jsonObject
+                val codeVal = obj["code"]?.jsonPrimitive?.contentOrNull?.trim()
+                val errVal = obj["error"]?.jsonPrimitive?.contentOrNull?.trim()
+                val msgVal = obj["message"]?.jsonPrimitive?.contentOrNull?.trim()
+                val reasonVal = obj["reason"]?.jsonPrimitive?.contentOrNull?.trim()
+                if (!codeVal.isNullOrEmpty()) codeFromJson = codeVal.lowercase()
+                if (!msgVal.isNullOrEmpty()) {
+                    msgFromJson = msgVal
+                } else if (!errVal.isNullOrEmpty()) {
+                    msgFromJson = errVal
+                }
+                if (codeFromJson == null && !errVal.isNullOrEmpty() && errVal.length <= 48 && !errVal.contains(' ')) {
+                    codeFromJson = errVal.lowercase()
+                }
+                if (!reasonVal.isNullOrEmpty() && msgFromJson != null && !msgFromJson.contains(reasonVal, ignoreCase = true)) {
+                    msgFromJson = "$msgFromJson ($reasonVal)"
+                }
+            } catch (_: Exception) {
+            }
+        }
+        val resolvedCode = headerCode ?: codeFromJson
+        val rawDetail = msgFromJson ?: rawBody.ifBlank { "HTTP ${response.code}" }
+        return resolvedCode to sanitizeSnippet(rawDetail)
+    }
+
+    /**
+     * Unified HTTP non-2xx error formatter for [ApiClient] that preserves structured codes and body snippets
+     * instead of dropping them into bare `"xxx失败: HTTP 400"`.
+     */
+    fun formatHttpResponseError(response: Response, actionPrefix: String? = null): String {
+        val (mgyCode, detail) = extractResponseSummary(response)
+        val guide = diagnose(
+            statusCode = response.code,
+            mgyError = mgyCode,
+            rawMessage = detail,
+            action = actionPrefix
+        )
+        val codeTag = if (!mgyCode.isNullOrEmpty()) " [$mgyCode]" else ""
+        return when {
+            guide.category == ErrorCategory.UPSTREAM_NOT_CONNECTED ||
+                guide.category == ErrorCategory.TUNNEL_OFFLINE -> {
+                if (detail.isNotBlank() && (detail.contains("权限隔离") || detail.contains("等待服务就绪"))) {
+                    detail
+                } else {
+                    "${guide.title}（HTTP ${response.code}$codeTag）"
+                }
+            }
+            guide.category != ErrorCategory.GENERIC -> {
+                val base = "${guide.title}（HTTP ${response.code}$codeTag）"
+                if (guide.category == ErrorCategory.ATTACHMENT_INVALID &&
+                    detail.isNotBlank() &&
+                    !detail.startsWith("HTTP ", ignoreCase = true)
+                ) {
+                    "$base：$detail"
+                } else {
+                    base
+                }
+            }
+            !actionPrefix.isNullOrBlank() -> {
+                if (detail.isNotBlank() && !detail.equals("HTTP ${response.code}", ignoreCase = true)) {
+                    "$actionPrefix: $detail (HTTP ${response.code})"
+                } else {
+                    "$actionPrefix: HTTP ${response.code}"
+                }
+            }
+            else -> {
+                if (detail.isNotBlank() && !detail.equals("HTTP ${response.code}", ignoreCase = true)) {
+                    "$detail (HTTP ${response.code})"
+                } else {
+                    "HTTP ${response.code}"
+                }
+            }
+        }
+    }
+
+    fun diagnose(message: String, action: String? = null): FriendlyErrorGuide {
+        val trimmed = message.trim()
+        val statusCode = extractHttpStatusCode(trimmed)
+        val mgyCode = extractKnownCode(trimmed)
+        return diagnose(statusCode = statusCode, mgyError = mgyCode, rawMessage = trimmed, action = action)
+    }
+
+    fun diagnose(
+        statusCode: Int?,
+        mgyError: String?,
+        rawMessage: String,
+        action: String? = null
+    ): FriendlyErrorGuide {
+        val code = (mgyError ?: extractKnownCode(rawMessage)).orEmpty().trim().lowercase()
+        val lower = rawMessage.lowercase()
+        val cleanRaw = sanitizeSnippet(rawMessage)
+        val techDetail = buildTechnicalDetail(statusCode, code, action, cleanRaw)
+
+        // 1. Cloudflare legacy tunnel offline (530 / 1033)
+        if (statusCode == 530 || lower.contains("cloudflare 1033") || lower.contains("error code: 1033") || lower.contains("argo tunnel")) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.TUNNEL_OFFLINE,
+                severity = ErrorSeverity.CRITICAL,
+                title = "电脑端隧道未连接".loc,
+                summary = "当前使用的旧版远程隧道已断开，手机暂时无法抵达电脑端网关。".loc,
+                checks = listOf(
+                    "确认电脑处于开机联网状态，且 mgy 网关进程仍在运行".loc,
+                    "在电脑终端执行 mgy update 升级至最新版并重启，自动切换到多节点加密中继".loc,
+                    "若与电脑在同一 Wi-Fi，可点击重试自动切回局域网直连".loc
+                ),
+                primaryAction = ErrorSuggestedAction.RETRY,
+                secondaryAction = ErrorSuggestedAction.OPEN_SETTINGS,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = true
+            )
+        }
+
+        // 2. Upstream Antigravity IDE not connected / permission isolated / warming up
+        if (code == "upstream_not_connected" ||
+            lower.contains("antigravity 未打开") ||
+            lower.contains("权限隔离") ||
+            lower.contains("等待服务就绪") ||
+            lower.contains("antigravity upstream not connected") ||
+            lower.contains("language_server is not connected") ||
+            lower.contains("language_server not connected")
+        ) {
+            val checks = when {
+                lower.contains("ls_access_denied") || lower.contains("权限隔离") -> listOf(
+                    "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）".loc,
+                    "请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关".loc,
+                    "重启完成后点击下方「重试」即可恢复".loc
+                )
+                lower.contains("ls_not_ready") || lower.contains("等待服务就绪") -> listOf(
+                    "已检测到电脑端 Antigravity 进程，服务仍在初始化中".loc,
+                    "请确认电脑端 Antigravity 已登录账号并进入主工作区".loc,
+                    "等待几秒后点击「重试」".loc
+                )
+                else -> listOf(
+                    "电脑端 mgy 网关在线，但尚未检测到运行中的 Antigravity".loc,
+                    "请先在电脑上打开 Antigravity 并确认已登录进入主界面".loc,
+                    "如使用无头模式，请确认电脑端 agy 守护进程正在运行".loc
+                )
+            }
+            return FriendlyErrorGuide(
+                category = ErrorCategory.UPSTREAM_NOT_CONNECTED,
+                severity = ErrorSeverity.WARNING,
+                title = "电脑端 Antigravity 未就绪".loc,
+                summary = "手机已连上电脑网关，但网关暂未连上电脑上的 Antigravity 服务。".loc,
+                checks = checks,
+                primaryAction = ErrorSuggestedAction.RETRY,
+                secondaryAction = ErrorSuggestedAction.OPEN_SETTINGS,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = true
+            )
+        }
+
+        // 3. Relay gateway_offline / relay_capacity_full / generic 503
+        if (code == "gateway_offline" || code == "relay_capacity_full" || statusCode == 503) {
+            val isCapacity = code == "relay_capacity_full"
+            return FriendlyErrorGuide(
+                category = ErrorCategory.GATEWAY_OFFLINE,
+                severity = ErrorSeverity.CRITICAL,
+                title = if (isCapacity) "中继节点当前繁忙".loc else "电脑端 mgy 网关当前离线".loc,
+                summary = if (isCapacity) {
+                    "当前远程中继节点连接数已满，请稍候重试或切换连接节点。".loc
+                } else {
+                    "中继服务器未能联系到你电脑上运行的 mgy 网关进程。".loc
+                },
+                checks = if (isCapacity) {
+                    listOf(
+                        "稍等 10 秒后点击重试，客户端会自动尝试切换到空闲节点".loc,
+                        "如果和电脑在同一 Wi-Fi，点击「智能重测端点」优先走局域网直连".loc
+                    )
+                } else {
+                    listOf(
+                        "检查电脑是否已休眠、关机或断网".loc,
+                        "检查电脑上运行 mgy 的终端窗口是否被关掉了，重新执行 mgy 即可".loc,
+                        "建议在电脑上配置 mgy service 后台常驻，避免误关终端断连".loc
+                    )
+                },
+                primaryAction = ErrorSuggestedAction.RETRY,
+                secondaryAction = ErrorSuggestedAction.OPEN_SETTINGS,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = true
+            )
+        }
+
+        // 4. Context overflow
+        if (code == "upstream_context_overflow" ||
+            code == "context_overflow" ||
+            lower.contains("context length") ||
+            lower.contains("maximum context") ||
+            lower.contains("context window") ||
+            lower.contains("prompt is too long") ||
+            lower.contains("token limit exceeded")
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.CONTEXT_OVERFLOW,
+                severity = ErrorSeverity.WARNING,
+                title = "当前对话上下文已超出上限".loc,
+                summary = "历史消息和工具输出累积过长，模型无法继续接收新内容。".loc,
+                checks = listOf(
+                    "在当前对话发送 /compact 压缩历史上下文后继续".loc,
+                    "或者直接开启一个新会话继续任务，响应会更快更稳定".loc
+                ),
+                primaryAction = ErrorSuggestedAction.NEW_SESSION,
+                secondaryAction = ErrorSuggestedAction.DISMISS,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = false
+            )
+        }
+
+        // 5. Attachment / image / slash command rejected (HTTP 400)
+        if (code == "invalid_attachments" || code == "invalid_image" || code == "invalid_slash_command" ||
+            (lower.contains("图片") && (lower.contains("损坏") || lower.contains("截断"))) ||
+            lower.contains("invalid_attachments")
+        ) {
+            val summaryText = if (cleanRaw.isNotEmpty() && !cleanRaw.startsWith("HTTP ", ignoreCase = true)) {
+                cleanRaw
+            } else {
+                "本条消息附带的图片、文件或斜杠命令未通过网关校验。".loc
+            }
+            return FriendlyErrorGuide(
+                category = ErrorCategory.ATTACHMENT_INVALID,
+                severity = ErrorSeverity.WARNING,
+                title = "消息附件或格式未通过校验".loc,
+                summary = summaryText,
+                checks = listOf(
+                    "移除刚添加的图片或文件后，先发一句纯文本验证".loc,
+                    "如图片来自相册压缩或云端未下载完成，请重新选择原图再发".loc,
+                    "若使用了 /斜杠命令，请确认命令名称拼写正确".loc
+                ),
+                primaryAction = ErrorSuggestedAction.DISMISS,
+                secondaryAction = ErrorSuggestedAction.RETRY,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = false
+            )
+        }
+
+        // 6. E2EE protocol / version mismatch (HTTP 400 / 426)
+        if (code == "invalid_inner_request" ||
+            code == "e2ee_replay_required" ||
+            code == "e2ee_replay_invalid_id" ||
+            code == "e2ee_required" ||
+            statusCode == 426
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.PROTOCOL_MISMATCH,
+                severity = ErrorSeverity.WARNING,
+                title = "客户端与网关版本不匹配".loc,
+                summary = "两端加密传输协议或字段版本存在差异，导致请求被网关拒绝。".loc,
+                checks = listOf(
+                    "在电脑终端运行 mgy update 将网关升级至最新版本并重启".loc,
+                    "确认手机端 Multigravity App 也已更新到最新版本".loc,
+                    "如升级后仍报错，可尝试在设置中重新扫码配对".loc
+                ),
+                primaryAction = ErrorSuggestedAction.RETRY,
+                secondaryAction = ErrorSuggestedAction.OPEN_SETTINGS,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = true
+            )
+        }
+
+        // 7. Generic HTTP 400 / upstream invalid_argument / failed_precondition
+        if (statusCode == 400 ||
+            code == "upstream_invalid_argument" ||
+            code == "upstream_failed_precondition" ||
+            code == "invalid_cascade_id" ||
+            lower.contains("invalid_argument") ||
+            lower.contains("failed_precondition") ||
+            lower.contains("bad request")
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.REQUEST_REJECTED,
+                severity = ErrorSeverity.WARNING,
+                title = "当前请求被 Antigravity 拒绝".loc,
+                summary = "手机已连上电脑网关，但本次请求参数或当前对话状态未通过上游校验。".loc,
+                checks = listOf(
+                    "先「新建对话」发送一句纯文字测试（原对话上下文可能异常或超限）".loc,
+                    "检查是否切换了当前账号暂不支持的模型，可切回默认模型重试".loc,
+                    "若新建会话即报错，请检查对应工作区目录是否被移动/删除，或运行 mgy update 升级网关".loc
+                ),
+                primaryAction = ErrorSuggestedAction.NEW_SESSION,
+                secondaryAction = ErrorSuggestedAction.RETRY,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = false
+            )
+        }
+
+        // 8. Auth / permission expired (401 / 403)
+        if (statusCode == 401 || statusCode == 403 ||
+            code == "upstream_auth_expired" ||
+            code == "e2ee_decrypt_failed" ||
+            code == "unknown_e2ee_device" ||
+            code == "invalid_auth" ||
+            lower.contains("unauthorized") ||
+            lower.contains("unauthenticated") ||
+            lower.contains("invalid_grant")
+        ) {
+            val isUpstreamAuth = code == "upstream_auth_expired" || lower.contains("invalid_grant") || lower.contains("unauthenticated")
+            return FriendlyErrorGuide(
+                category = ErrorCategory.AUTH_EXPIRED,
+                severity = ErrorSeverity.CRITICAL,
+                title = if (isUpstreamAuth) "电脑端 Antigravity 登录状态已失效".loc else "设备连接凭证已失效".loc,
+                summary = if (isUpstreamAuth) {
+                    "电脑端 Antigravity 账号授权已过期，上游模型接口拒绝访问。".loc
+                } else {
+                    "当前手机的配对凭证已被撤销，或与电脑端加密密钥不一致。".loc
+                },
+                checks = if (isUpstreamAuth) {
+                    listOf(
+                        "请在电脑上打开 Antigravity 重新登录或刷新账号授权".loc,
+                        "确认电脑系统时间准确，随后返回手机点击重试".loc
+                    )
+                } else {
+                    listOf(
+                        "检查是否在电脑端移除了当前设备，或重置过网关配置".loc,
+                        "在电脑终端运行 mgy pair 生成新二维码，并在设置中重新扫码配对".loc,
+                        "确认手机与电脑的系统时间误差不超过 5 分钟".loc
+                    )
+                },
+                primaryAction = if (isUpstreamAuth) ErrorSuggestedAction.RETRY else ErrorSuggestedAction.OPEN_SETTINGS,
+                secondaryAction = if (isUpstreamAuth) ErrorSuggestedAction.OPEN_SETTINGS else ErrorSuggestedAction.RETRY,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = true
+            )
+        }
+
+        // 9. Not found (404)
+        if (statusCode == 404 || code == "upstream_not_found" || code == "unknown_host" || lower.contains("trajectory has been deleted")) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.NOT_FOUND,
+                severity = ErrorSeverity.WARNING,
+                title = "未找到目标会话或接口".loc,
+                summary = "该对话可能已在电脑端被删除，或电脑端网关版本较旧暂不支持此接口。".loc,
+                checks = listOf(
+                    "返回会话列表下拉刷新，确认该对话是否仍存在".loc,
+                    "若使用新功能时报错，请在电脑运行 mgy update 升级网关".loc
+                ),
+                primaryAction = ErrorSuggestedAction.RETRY,
+                secondaryAction = ErrorSuggestedAction.NEW_SESSION,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = false
+            )
+        }
+
+        // 10. Payload too large (413)
+        if (statusCode == 413 || code == "payload_too_large" || code == "relay_response_too_large" || lower.contains("too large")) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.PAYLOAD_TOO_LARGE,
+                severity = ErrorSeverity.WARNING,
+                title = "文件或请求体积超出上限".loc,
+                summary = "远程加密中继单次传输上限 64MB，局域网直连最高支持 200MB。".loc,
+                checks = listOf(
+                    "请压缩文件、分批发送，或减少单条消息携带的图片数量".loc,
+                    "如在电脑同一 Wi-Fi 下，切换为局域网直连后再传输大文件".loc
+                ),
+                primaryAction = ErrorSuggestedAction.DISMISS,
+                secondaryAction = null,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = false
+            )
+        }
+
+        // 11. Rate limited / tunnel busy (429)
+        if (statusCode == 429 ||
+            code == "upstream_rate_limited" ||
+            code == "tunnel_busy" ||
+            lower.contains("resource has been exhausted") ||
+            lower.contains("rate limit") ||
+            lower.contains("quota exceeded")
+        ) {
+            val isTunnelBusy = code == "tunnel_busy"
+            return FriendlyErrorGuide(
+                category = ErrorCategory.RATE_LIMITED,
+                severity = ErrorSeverity.WARNING,
+                title = if (isTunnelBusy) "中继通道并发已满".loc else "请求过于频繁或模型额度受限".loc,
+                summary = if (isTunnelBusy) {
+                    "当前中继链路瞬时并发请求过多，请稍后再试。".loc
+                } else {
+                    "当前模型的调用频率或配额已触及限制。".loc
+                },
+                checks = if (isTunnelBusy) {
+                    listOf("等待 3~5 秒后点击重试即可恢复".loc)
+                } else {
+                    listOf(
+                        "稍等片刻后重新发送".loc,
+                        "在聊天页切换其他可用模型，或前往额度面板检查当前账号余量".loc
+                    )
+                },
+                primaryAction = ErrorSuggestedAction.RETRY,
+                secondaryAction = ErrorSuggestedAction.DISMISS,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = false
+            )
+        }
+
+        // 12. Gateway timeout / bad gateway (500 / 502 / 504 / 52x)
+        if ((statusCode != null && (statusCode == 500 || statusCode == 502 || statusCode == 504 || statusCode in 520..524)) ||
+            code == "gateway_unreachable" || code == "upstream_proxy_error"
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.GATEWAY_TIMEOUT,
+                severity = ErrorSeverity.WARNING,
+                title = "网关响应超时或链路波动".loc,
+                summary = "请求已发出，但电脑端网关或 Antigravity 未能在限定时间内返回正常响应。".loc,
+                checks = listOf(
+                    "先点击「重试」，网络瞬断或节点切换通常可立即恢复".loc,
+                    "检查电脑上 Antigravity 是否处于卡死、更新重启或高负载状态".loc,
+                    "可使用下方「一键链路自检」快速定位具体中断环节".loc
+                ),
+                primaryAction = ErrorSuggestedAction.RETRY,
+                secondaryAction = ErrorSuggestedAction.OPEN_SETTINGS,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = true
+            )
+        }
+
+        // 13. TLS/SSL & local network errors
+        if (lower.contains("ssl") || lower.contains("tls") || lower.contains("certificate") || lower.contains("握手失败")) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.NETWORK_UNAVAILABLE,
+                severity = ErrorSeverity.CRITICAL,
+                title = "安全连接（TLS/SSL）握手失败".loc,
+                summary = "客户端与目标服务器未能建立安全连接，可能是协议填错或代理证书干扰。".loc,
+                checks = listOf(
+                    "局域网直连默认使用 http://，请检查手动填写的地址是否误填了 https://".loc,
+                    "若使用自建反向代理，请检查 TLS 证书是否有效且未过期".loc,
+                    "检查手机端代理/VPN 是否对局域网地址进行了错误劫持".loc
+                ),
+                primaryAction = ErrorSuggestedAction.OPEN_SETTINGS,
+                secondaryAction = ErrorSuggestedAction.RETRY,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = true
+            )
+        }
+
+        if (lower.contains("timeout") ||
+            lower.contains("timed out") ||
+            lower.contains("failed to connect") ||
+            lower.contains("unable to resolve host") ||
+            lower.contains("unknownhostexception") ||
+            lower.contains("connectexception") ||
+            lower.contains("socketexception") ||
+            lower.contains("eofexception") ||
+            lower.contains("connection refused") ||
+            lower.contains("connection reset") ||
+            lower.contains("网络连接失败") ||
+            lower.contains("无法连接") ||
+            lower.contains("超时")
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.NETWORK_UNAVAILABLE,
+                severity = ErrorSeverity.CRITICAL,
+                title = "网络连接中断或超时".loc,
+                summary = "手机当前未能连通目标网关，可能是本地网络切换、代理规则或电脑端不可达。".loc,
+                checks = listOf(
+                    "确认手机网络正常；如使用局域网 IP 连接，需确保与电脑在同一 Wi-Fi".loc,
+                    "检查手机或电脑的 VPN / 代理是否拦截了局域网或中继域名".loc,
+                    "点击下方「一键链路自检」查看断在哪一跳".loc
+                ),
+                primaryAction = ErrorSuggestedAction.RETRY,
+                secondaryAction = ErrorSuggestedAction.OPEN_SETTINGS,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = true
+            )
+        }
+
+        return FriendlyErrorGuide(
+            category = ErrorCategory.GENERIC,
+            severity = ErrorSeverity.WARNING,
+            title = "操作未能完成".loc,
+            summary = cleanRaw.ifBlank { "发生了未知异常，请稍后重试。".loc },
+            checks = listOf(
+                "先点击重试确认是否为偶发波动".loc,
+                "如问题持续出现，可展开下方技术详情并复制反馈".loc
+            ),
+            primaryAction = ErrorSuggestedAction.RETRY,
+            secondaryAction = ErrorSuggestedAction.OPEN_SETTINGS,
+            technicalDetail = techDetail,
+            showsLinkDiagnostics = statusCode != null
+        )
+    }
+
+    fun diagnoseChatBubbleError(errorKind: String?, content: String): FriendlyErrorGuide? {
+        val kind = errorKind.orEmpty().trim().lowercase()
+        val lower = content.lowercase()
+        val tech = sanitizeSnippet(content)
+
+        if (kind == "rate_limited" ||
+            lower.contains("429") ||
+            lower.contains("resource has been exhausted") ||
+            lower.contains("resource_exhausted") ||
+            lower.contains("rate limit") ||
+            lower.contains("quota exceeded")
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.RATE_LIMITED,
+                severity = ErrorSeverity.WARNING,
+                title = "模型触发限流或配额不足".loc,
+                summary = "当前模型调用频率受限或额度已耗尽。".loc,
+                checks = listOf(
+                    "稍等片刻后重试，或切换其他可用模型继续".loc,
+                    "可在配额面板查看当前账号剩余额度与重置时间".loc
+                ),
+                primaryAction = ErrorSuggestedAction.DISMISS,
+                technicalDetail = tech,
+                showsLinkDiagnostics = false
+            )
+        }
+
+        if (kind == "auth_expired" ||
+            lower.contains("unauthenticated") ||
+            lower.contains("invalid_grant") ||
+            lower.contains("token expired") ||
+            lower.contains("401 unauthorized") ||
+            lower.contains("http 401")
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.AUTH_EXPIRED,
+                severity = ErrorSeverity.CRITICAL,
+                title = "电脑端模型账号授权已失效".loc,
+                summary = "上游模型返回未认证错误，需要在电脑端刷新登录状态。".loc,
+                checks = listOf(
+                    "在电脑上打开 Antigravity 检查账号登录状态或重新登录".loc,
+                    "确认电脑网络代理可正常访问上游服务后重试".loc
+                ),
+                primaryAction = ErrorSuggestedAction.DISMISS,
+                technicalDetail = tech,
+                showsLinkDiagnostics = false
+            )
+        }
+
+        if (kind == "invalid_request" ||
+            lower.contains("http 400") ||
+            lower.contains("status 400") ||
+            lower.contains("400 bad request") ||
+            lower.contains("invalid_argument") ||
+            lower.contains("failed_precondition") ||
+            lower.contains("thought_signature") ||
+            lower.contains("unsupported model")
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.REQUEST_REJECTED,
+                severity = ErrorSeverity.WARNING,
+                title = "上游模型拒绝了本次请求（HTTP 400）".loc,
+                summary = "常见于中途切换了不兼容模型、对话历史包含异常工具块/图片或上下文损坏。".loc,
+                checks = listOf(
+                    "建议「开启新会话」继续，或撤销上一条消息后重试".loc,
+                    "若刚切换过模型，请切回原模型或默认模型再试".loc,
+                    "若刚发送过图片/附件，请去掉后发纯文字测试".loc
+                ),
+                primaryAction = ErrorSuggestedAction.NEW_SESSION,
+                technicalDetail = tech,
+                showsLinkDiagnostics = false
+            )
+        }
+
+        if (kind == "upstream_overloaded" ||
+            lower.contains("529") ||
+            lower.contains("overloaded") ||
+            lower.contains("service unavailable") ||
+            lower.contains("http 503") ||
+            lower.contains("http 502") ||
+            lower.contains("http 500")
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.UPSTREAM_OVERLOADED,
+                severity = ErrorSeverity.WARNING,
+                title = "上游模型服务暂时拥堵或异常".loc,
+                summary = "云端模型接口当前繁忙，并非手机端配置问题。".loc,
+                checks = listOf(
+                    "稍等 10~30 秒后重新发送即可".loc,
+                    "如果持续报错，可临时切换到其他模型继续工作".loc
+                ),
+                primaryAction = ErrorSuggestedAction.DISMISS,
+                technicalDetail = tech,
+                showsLinkDiagnostics = false
+            )
+        }
+
+        if (kind == "network_error" ||
+            lower.contains("connection refused") ||
+            lower.contains("dial tcp") ||
+            lower.contains("context deadline exceeded") ||
+            lower.contains("tls handshake timeout")
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.NETWORK_UNAVAILABLE,
+                severity = ErrorSeverity.WARNING,
+                title = "电脑端访问模型网络异常".loc,
+                summary = "电脑上的 Antigravity 连接云端模型接口超时或被中断。".loc,
+                checks = listOf(
+                    "检查电脑端网络与代理节点是否可用（如切换节点后重试）".loc,
+                    "确认电脑未进入休眠或网络切换状态".loc
+                ),
+                primaryAction = ErrorSuggestedAction.DISMISS,
+                technicalDetail = tech,
+                showsLinkDiagnostics = false
+            )
+        }
+
+        return null
+    }
+
+    fun formatReport(guide: FriendlyErrorGuide, hops: List<DiagnosticHopResult>): String {
+        val sb = StringBuilder()
+        sb.appendLine("[Multigravity Diagnostic]")
+        sb.appendLine("Category: ${guide.category.code}")
+        sb.appendLine("Summary: ${guide.title}")
+        if (guide.technicalDetail.isNotBlank()) {
+            sb.appendLine("Detail: ${guide.technicalDetail}")
+        }
+        if (hops.isNotEmpty()) {
+            sb.appendLine("Link Probe:")
+            hops.forEach { hop ->
+                val mark = when (hop.status) {
+                    DiagnosticHopStatus.OK -> "OK"
+                    DiagnosticHopStatus.WARNING -> "WARN"
+                    DiagnosticHopStatus.FAILED -> "FAIL"
+                    DiagnosticHopStatus.RUNNING, DiagnosticHopStatus.PENDING -> "SKIP"
+                }
+                val lat = hop.latencyMs?.let { " (${it}ms)" }.orEmpty()
+                sb.appendLine("- [$mark] ${hop.title}$lat: ${hop.detail}")
+            }
+        }
+        return sb.toString().trim()
+    }
+
+    private fun extractHttpStatusCode(text: String): Int? {
+        for (regex in httpCodeRegexes) {
+            val match = regex.find(text) ?: continue
+            val code = match.groupValues.getOrNull(1)?.toIntOrNull()
+            if (code != null && code in 400..599) return code
+        }
+        return null
+    }
+
+    private fun extractKnownCode(text: String): String? {
+        val lower = text.lowercase()
+        return knownErrorCodes.firstOrNull { lower.contains(it) }
+    }
+
+    private fun sanitizeSnippet(raw: String): String {
+        val singleLine = raw.replace("\r\n", " ").replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
+        return if (singleLine.length > 260) singleLine.take(260) + "…" else singleLine
+    }
+
+    private fun buildTechnicalDetail(statusCode: Int?, code: String, action: String?, raw: String): String {
+        val parts = mutableListOf<String>()
+        if (statusCode != null) parts.add("HTTP $statusCode")
+        if (code.isNotEmpty()) parts.add(code)
+        if (!action.isNullOrBlank()) parts.add(action)
+        parts.add("Android ${BuildConfig.VERSION_NAME}")
+        val header = parts.joinToString(" · ")
+        if (raw.isBlank()) return header
+        return "$header\n$raw"
+    }
+
+    /**
+     * Parses `/gateway/status` JSON to report Hop 4 (Antigravity upstream) health.
+     */
+    internal fun parseUpstreamStatusHop(statusJson: String): DiagnosticHopResult {
+        return try {
+            val obj = lenientJson.parseToJsonElement(statusJson).jsonObject
+            val upstreamObj = obj["upstream"]?.jsonObject
+            val isHealthy = upstreamObj?.get("is_healthy")?.jsonPrimitive?.booleanOrNull == true
+            val port = upstreamObj?.get("port")?.jsonPrimitive?.intOrNull
+            val reason = obj["upstream_reason"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+            if (isHealthy) {
+                val portSuffix = if (port != null && port > 0) ":$port" else ""
+                DiagnosticHopResult(
+                    id = "upstream",
+                    title = "4. 电脑端 Antigravity 服务".loc,
+                    status = DiagnosticHopStatus.OK,
+                    detail = "已连接本地 Antigravity 服务%s".loc(portSuffix)
+                )
+            } else {
+                val msg = when (reason) {
+                    "ls_access_denied" -> "权限隔离：Antigravity 与 mgy 权限不一致，请统一用普通权限运行".loc
+                    "ls_not_ready" -> "已检测到 Antigravity，正在等待登录与主界面就绪".loc
+                    else -> "未检测到运行中的 Antigravity，请先在电脑上打开并登录".loc
+                }
+                DiagnosticHopResult(
+                    id = "upstream",
+                    title = "4. 电脑端 Antigravity 服务".loc,
+                    status = DiagnosticHopStatus.FAILED,
+                    detail = msg
+                )
+            }
+        } catch (_: Exception) {
+            DiagnosticHopResult(
+                id = "upstream",
+                title = "4. 电脑端 Antigravity 服务".loc,
+                status = DiagnosticHopStatus.WARNING,
+                detail = "未能解析上游状态，请尝试刷新会话列表".loc
+            )
+        }
+    }
+}

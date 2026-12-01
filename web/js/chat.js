@@ -1158,7 +1158,11 @@ async function handleInteractionSubmit(isSkip) {
       loadChat(activeCascadeId, true);
     }
   } catch (err) {
-    alert(typeof t === "function" ? t("提交失败: " + err.message) : "提交失败: " + err.message);
+    if (window.ErrorDiagnostics?.showChatErrorBanner) {
+      window.ErrorDiagnostics.showChatErrorBanner(err, { action: "submitInteraction" });
+    } else {
+      alert(typeof t === "function" ? t("提交失败: " + err.message) : "提交失败: " + err.message);
+    }
   } finally {
     isSubmittingInteraction = false;
     if (currentPendingInteraction) {
@@ -1205,7 +1209,11 @@ async function handleInteractionSubmitDirect(optionId, writeInText) {
       loadChat(activeCascadeId, true);
     }
   } catch (err) {
-    alert(typeof t === "function" ? t("审批提交失败: " + err.message) : "审批提交失败: " + err.message);
+    if (window.ErrorDiagnostics?.showChatErrorBanner) {
+      window.ErrorDiagnostics.showChatErrorBanner(err, { action: "submitApproval" });
+    } else {
+      alert(typeof t === "function" ? t("审批提交失败: " + err.message) : "审批提交失败: " + err.message);
+    }
   } finally {
     isSubmittingInteraction = false;
     if (currentPendingInteraction) {
@@ -2039,11 +2047,19 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
     }
   } catch (err) {
     if (!isBackgroundPoll && (!streamEl.children.length || streamEl.querySelector(".loading-state"))) {
-      streamEl.innerHTML = `
-        <div class="loading-state">
-          <p style="color: var(--status-error);">加载会话失败: ${escapeHtml(err.message)}</p>
-        </div>
-      `;
+      if (window.ErrorDiagnostics?.renderErrorStateHtml) {
+        streamEl.innerHTML = window.ErrorDiagnostics.renderErrorStateHtml(err, {
+          action: "loadChat",
+          retryFn: "loadChat(activeCascadeId, false)",
+          showNewSession: true
+        });
+      } else {
+        streamEl.innerHTML = `
+          <div class="loading-state">
+            <p style="color: var(--status-error);">加载会话失败: ${escapeHtml(err.message)}</p>
+          </div>
+        `;
+      }
     }
   }
 }
@@ -3546,6 +3562,10 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
     const badgeText = (attemptCount && maxAttempts)
       ? `ERROR · 尝试 ${attemptCount}/${maxAttempts}`
       : (attemptCount > 1 ? `ERROR · 重试 ${attemptCount} 次` : "error");
+    const guidedErr = window.ErrorDiagnostics?.diagnoseChatBubbleError?.(item.errorKind, item.text);
+    if (guidedErr && window.ErrorDiagnostics?.renderGuidedBubbleCardHtml) {
+      return window.ErrorDiagnostics.renderGuidedBubbleCardHtml(guidedErr, badgeText, item.text);
+    }
     const titleText = (attemptCount > 1)
       ? `执行遇到错误 (已重试 ${attemptCount} 次)`
       : "执行遇到错误";
@@ -4192,7 +4212,11 @@ const RunningTasksManager = {
       this.tasks = this.tasks.filter(t => t.stepIndex !== stepIndex && t.id !== taskId);
       this.render();
     } catch (err) {
-      alert(typeof t === "function" ? t("终止任务失败: " + err.message) : "终止任务失败: " + err.message);
+      if (window.ErrorDiagnostics?.showChatErrorBanner) {
+        window.ErrorDiagnostics.showChatErrorBanner(err, { action: "stopTask" });
+      } else {
+        alert(typeof t === "function" ? t("终止任务失败: " + err.message) : "终止任务失败: " + err.message);
+      }
     }
   },
 
@@ -4682,7 +4706,11 @@ const LocalQueueManager = {
       if (tempEl) tempEl.remove();
       this.queue = originalQueue;
       this.save();
-      alert(typeof t === "function" ? t("发送失败: " + err.message) : "发送失败: " + err.message);
+      if (window.ErrorDiagnostics?.showChatErrorBanner) {
+        window.ErrorDiagnostics.showChatErrorBanner(err, { action: "sendQueuedNow" });
+      } else {
+        alert(typeof t === "function" ? t("发送失败: " + err.message) : "发送失败: " + err.message);
+      }
     } finally {
       this._inFlightSendNow.delete(id);
     }

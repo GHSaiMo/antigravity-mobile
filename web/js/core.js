@@ -625,7 +625,16 @@ async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
       errMsg = errObj.message || errObj.error || errMsg;
     } catch (_) {}
     const friendly = formatUpstreamUnavailableError(resp, errObj);
-    throw new Error(friendly || errMsg);
+    if (friendly) {
+      const e = new Error(friendly);
+      e.statusCode = resp.status;
+      e.mgyError = "upstream_not_connected";
+      throw e;
+    }
+    if (window.ErrorDiagnostics && typeof window.ErrorDiagnostics.buildHttpError === "function") {
+      throw window.ErrorDiagnostics.buildHttpError(resp, errObj, method);
+    }
+    throw new Error(errMsg || `HTTP ${resp.status}`);
   }
   return resp.json();
 }
@@ -780,6 +789,9 @@ async function postGatewayJson(path, body) {
     data = await resp.json();
   } catch (_) {}
   if (!resp.ok) {
+    if (window.ErrorDiagnostics && typeof window.ErrorDiagnostics.buildHttpError === "function") {
+      throw window.ErrorDiagnostics.buildHttpError(resp, data, path);
+    }
     throw new Error((data && (data.error || data.message)) || `请求失败 (HTTP ${resp.status})`);
   }
   return data || {};

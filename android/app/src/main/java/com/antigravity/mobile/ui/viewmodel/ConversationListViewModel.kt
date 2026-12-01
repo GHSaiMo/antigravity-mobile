@@ -1648,6 +1648,17 @@ class ConversationListViewModel(
         onComplete()
     }
 
+    fun smartProbeAndReload() {
+        viewModelScope.launch {
+            connectionManager?.probeEndpoints(prefs)
+            loadConversations()
+        }
+    }
+
+    suspend fun runLinkProbe(): List<com.antigravity.mobile.data.service.DiagnosticHopResult> {
+        return apiClient.runLinkDiagnosticProbe()
+    }
+
     override fun onCleared() {
         connectionManager?.removeOnRouteChangedListener(routeChangeListener)
         stopAutoRefresh()

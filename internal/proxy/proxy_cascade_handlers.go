@@ -374,6 +374,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 	// P6: fast-reject oversized requests using Content-Length before reading any bytes.
 	const maxBodySize = 50 * 1024 * 1024
 	if cl := r.ContentLength; cl > maxBodySize {
+		w.Header().Set(HeaderMgyError, ErrCodePayloadTooLarge)
 		http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
 		return
 	}
@@ -391,6 +392,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		if int64(len(data)) > maxBodySize {
+			w.Header().Set(HeaderMgyError, ErrCodePayloadTooLarge)
 			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
 			return
 		}
@@ -410,6 +412,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 	if err := json.Unmarshal(bodyBytes, &rawMap); err == nil {
 		cascadeID, _ = rawMap["cascadeId"].(string)
 		if strings.TrimSpace(cascadeID) == "" {
+			w.Header().Set(HeaderMgyError, ErrCodeInvalidCascadeID)
 			http.Error(w, `{"error":"invalid_argument: cascadeId is required"}`, http.StatusBadRequest)
 			return
 		}
@@ -418,7 +421,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		attachmentsApplied, attErr := applyAttachmentsToMessage(rawMap)
 		if attErr != nil {
 			slog.Warn("[Proxy] SendUserCascadeMessage attachment resolution failed", "err", attErr)
-			writeAttachmentError(w, http.StatusBadRequest, "invalid_attachments", attErr.Error())
+			writeAttachmentError(w, http.StatusBadRequest, ErrCodeInvalidAttachments, attErr.Error())
 			return
 		}
 
@@ -426,6 +429,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		// upstream so a bad image cannot poison subsequent turns in the conversation.
 		if imgErr := validateInlineMediaImages(rawMap); imgErr != nil {
 			slog.Warn("[Proxy] SendUserCascadeMessage rejected invalid inline image", "cascadeId", shortCascadeID(cascadeID), "err", imgErr)
+			w.Header().Set(HeaderMgyError, ErrCodeInvalidImage)
 			writeJSONError(w, imgErr.Error(), http.StatusBadRequest)
 			return
 		}
@@ -443,6 +447,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		slashApplied, slashErr := p.expandSlashCommands(r.Context(), rawMap)
 		if slashErr != nil {
 			slog.Warn("[Proxy] SendUserCascadeMessage slash command rejected", "err", slashErr)
+			w.Header().Set(HeaderMgyError, ErrCodeInvalidSlashCommand)
 			writeJSONError(w, slashErr.Error(), http.StatusBadRequest)
 			return
 		}
@@ -745,6 +750,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			slog.Info("[Proxy] SendUserCascadeMessage upstream success", "status", rw.statusCode, "bodyLen", len(respBody))
 		}
 	} else {
+		annotateUpstreamErrorHeader(w.Header(), rw.statusCode, respBody)
 		w.WriteHeader(rw.statusCode)
 		w.Write(respBody)
 		slog.Warn("⚠️  [Proxy] SendUserCascadeMessage upstream error", "status", rw.statusCode, "body", string(respBody))

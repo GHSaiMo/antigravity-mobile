@@ -388,6 +388,9 @@ func invalidateInboxSizeCache(inbox string) {
 
 func writeAttachmentError(w http.ResponseWriter, status int, code, msg string) {
 	w.Header().Set("Content-Type", "application/json")
+	if strings.TrimSpace(code) != "" {
+		w.Header().Set(HeaderMgyError, code)
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": code, "message": msg})
 }

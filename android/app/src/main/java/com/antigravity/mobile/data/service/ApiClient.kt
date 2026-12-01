@@ -537,7 +537,7 @@ class ApiClient(
 
             client.newCall(req).await().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext Result.failure(RuntimeException("获取会话列表失败 (%d)".loc(response.code)))
+                    return@withContext Result.failure(RuntimeException(formatHttpError(response, "获取会话列表失败".loc)))
                 }
                 val bodyStr = response.body?.string() ?: "{}"
                 val resp = json.decodeFromString<GetAllCascadeTrajectoriesResponse>(bodyStr)
@@ -662,7 +662,7 @@ class ApiClient(
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(RuntimeException("切换账号失败: HTTP %d".loc(response.code)))
+                    Result.failure(RuntimeException(formatHttpError(response, "切换账号失败".loc)))
                 }
             }
         } catch (e: Exception) {
@@ -716,9 +716,9 @@ class ApiClient(
             val req = buildAuthorizedRequest(url).get().build()
             client.newCall(req).await().use { response ->
                 if (!response.isSuccessful) {
-                    val errMsg = response.body?.string()?.take(200) ?: ""
-                    Log.e("ApiClient", "fetchProjects failed (${response.code}): $errMsg")
-                    return@withContext Result.failure(RuntimeException("获取工作区列表失败 (%d)".loc(response.code)))
+                    val friendly = formatHttpError(response, "获取工作区列表失败".loc)
+                    Log.e("ApiClient", "fetchProjects failed (${response.code}): $friendly")
+                    return@withContext Result.failure(RuntimeException(friendly))
                 }
                 val bodyStr = response.body?.string() ?: "[]"
                 val list = json.decodeFromString<List<ProjectItem>>(bodyStr)
@@ -767,7 +767,7 @@ class ApiClient(
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(RuntimeException("修改工作区备注失败: HTTP %d".loc(response.code)))
+                    Result.failure(RuntimeException(formatHttpError(response, "修改工作区备注失败".loc)))
                 }
             }
         } catch (e: Exception) {
@@ -801,9 +801,7 @@ class ApiClient(
 
             client.newCall(req).await().use { response ->
                 if (!response.isSuccessful) {
-                    val errMsg = formatUpstreamUnavailableError(response)
-                        ?: "创建会话失败: HTTP %d".loc(response.code)
-                    return@withContext Result.failure(RuntimeException(errMsg))
+                    return@withContext Result.failure(RuntimeException(formatHttpError(response, "创建会话失败".loc)))
                 }
                 val bodyStr = response.body?.string() ?: "{}"
                 val resObj = json.parseToJsonElement(bodyStr).jsonObject
@@ -840,7 +838,7 @@ class ApiClient(
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(RuntimeException("删除会话失败: HTTP %d".loc(response.code)))
+                    Result.failure(RuntimeException(formatHttpError(response, "删除会话失败".loc)))
                 }
             }
         } catch (e: Exception) {
@@ -872,7 +870,7 @@ class ApiClient(
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(RuntimeException("重命名会话失败: HTTP %d".loc(response.code)))
+                    Result.failure(RuntimeException(formatHttpError(response, "重命名会话失败".loc)))
                 }
             }
         } catch (e: Exception) {
@@ -904,7 +902,7 @@ class ApiClient(
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(RuntimeException("设置置顶状态失败: HTTP %d".loc(response.code)))
+                    Result.failure(RuntimeException(formatHttpError(response, "设置置顶状态失败".loc)))
                 }
             }
         } catch (e: Exception) {
@@ -956,6 +954,156 @@ class ApiClient(
         }
     }
 
+    private fun formatHttpError(response: okhttp3.Response, actionLabel: String? = null): String {
+        return formatUpstreamUnavailableError(response)
+            ?: ErrorDiagnostics.formatHttpResponseError(response, actionLabel)
+    }
+
+    /**
+     * Runs a fast 4-hop live diagnostic probe: Device Network -> /healthz -> /gateway/status -> Antigravity Upstream.
+     */
+    suspend fun runLinkDiagnosticProbe(): List<DiagnosticHopResult> = withContext(Dispatchers.IO) {
+        val hops = mutableListOf<DiagnosticHopResult>()
+        val isWifi = connectionManager?.isWifi == true
+        val isCellular = connectionManager?.isCellular == true
+        val netDesc = when {
+            isWifi -> "当前通过 Wi-Fi 联网".loc
+            isCellular -> "当前通过蜂窝移动网络联网".loc
+            else -> "网络状态未知或可能离线，请检查手机网络".loc
+        }
+        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
+        if (baseUrl.isNullOrBlank()) {
+            hops.add(
+                DiagnosticHopResult(
+                    id = "net",
+                    title = "1. 手机网络与地址".loc,
+                    status = DiagnosticHopStatus.FAILED,
+                    detail = "尚未配置有效的网关地址，请先扫码配对或在设置中填写".loc
+                )
+            )
+            return@withContext hops
+        }
+
+        val host = ConnectionManager.extractHost(baseUrl)
+        val routeLabel = when {
+            ConnectionManager.isLanHost(host) -> "局域网直连".loc
+            ConnectionManager.isTailscaleHost(host) -> "Tailscale 专网".loc
+            else -> "远程加密中继".loc
+        }
+        hops.add(
+            DiagnosticHopResult(
+                id = "net",
+                title = "1. 手机网络与路由".loc,
+                status = if (isWifi || isCellular) DiagnosticHopStatus.OK else DiagnosticHopStatus.WARNING,
+                detail = "$netDesc · $routeLabel"
+            )
+        )
+
+        val probeClient = client.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+
+        // Hop 2: /healthz
+        val healthStart = System.currentTimeMillis()
+        try {
+            val healthReq = buildAuthorizedRequest("$baseUrl/healthz").get().build()
+            probeClient.newCall(healthReq).await().use { resp ->
+                val ms = (System.currentTimeMillis() - healthStart).toInt().coerceAtLeast(1)
+                if (resp.isSuccessful) {
+                    hops.add(
+                        DiagnosticHopResult(
+                            id = "gateway",
+                            title = "2. 电脑端 mgy 网关连通性".loc,
+                            status = DiagnosticHopStatus.OK,
+                            detail = "网关在线并正常响应".loc,
+                            latencyMs = ms
+                        )
+                    )
+                } else {
+                    val (code, detail) = ErrorDiagnostics.extractResponseSummary(resp)
+                    val guide = ErrorDiagnostics.diagnose(resp.code, code, detail)
+                    hops.add(
+                        DiagnosticHopResult(
+                            id = "gateway",
+                            title = "2. 电脑端 mgy 网关连通性".loc,
+                            status = DiagnosticHopStatus.FAILED,
+                            detail = "${guide.title} (HTTP ${resp.code})",
+                            latencyMs = ms
+                        )
+                    )
+                    hops.add(DiagnosticHopResult("auth", "3. 身份凭证与加密通道".loc, DiagnosticHopStatus.PENDING, "前置网关未连通，跳过检测".loc))
+                    hops.add(DiagnosticHopResult("upstream", "4. 电脑端 Antigravity 服务".loc, DiagnosticHopStatus.PENDING, "前置网关未连通，跳过检测".loc))
+                    return@withContext hops
+                }
+            }
+        } catch (e: Exception) {
+            val ms = (System.currentTimeMillis() - healthStart).toInt().coerceAtLeast(1)
+            val guide = ErrorDiagnostics.diagnose(e.message ?: e.javaClass.simpleName)
+            hops.add(
+                DiagnosticHopResult(
+                    id = "gateway",
+                    title = "2. 电脑端 mgy 网关连通性".loc,
+                    status = DiagnosticHopStatus.FAILED,
+                    detail = guide.title,
+                    latencyMs = ms
+                )
+            )
+            hops.add(DiagnosticHopResult("auth", "3. 身份凭证与加密通道".loc, DiagnosticHopStatus.PENDING, "前置网关未连通，跳过检测".loc))
+            hops.add(DiagnosticHopResult("upstream", "4. 电脑端 Antigravity 服务".loc, DiagnosticHopStatus.PENDING, "前置网关未连通，跳过检测".loc))
+            return@withContext hops
+        }
+
+        // Hop 3 & 4: /gateway/status
+        val statusStart = System.currentTimeMillis()
+        try {
+            val statusReq = buildAuthorizedRequest("$baseUrl/gateway/status").get().build()
+            probeClient.newCall(statusReq).await().use { resp ->
+                val ms = (System.currentTimeMillis() - statusStart).toInt().coerceAtLeast(1)
+                if (resp.isSuccessful) {
+                    val bodyStr = resp.body?.string().orEmpty()
+                    hops.add(
+                        DiagnosticHopResult(
+                            id = "auth",
+                            title = "3. 身份凭证与加密通道".loc,
+                            status = DiagnosticHopStatus.OK,
+                            detail = "配对凭证有效，状态接口正常".loc,
+                            latencyMs = ms
+                        )
+                    )
+                    hops.add(ErrorDiagnostics.parseUpstreamStatusHop(bodyStr))
+                } else {
+                    val (code, detail) = ErrorDiagnostics.extractResponseSummary(resp)
+                    val guide = ErrorDiagnostics.diagnose(resp.code, code, detail)
+                    hops.add(
+                        DiagnosticHopResult(
+                            id = "auth",
+                            title = "3. 身份凭证与加密通道".loc,
+                            status = DiagnosticHopStatus.FAILED,
+                            detail = "${guide.title} (HTTP ${resp.code})",
+                            latencyMs = ms
+                        )
+                    )
+                    hops.add(DiagnosticHopResult("upstream", "4. 电脑端 Antigravity 服务".loc, DiagnosticHopStatus.PENDING, "状态鉴权未通过，无法获取上游状态".loc))
+                }
+            }
+        } catch (e: Exception) {
+            val ms = (System.currentTimeMillis() - statusStart).toInt().coerceAtLeast(1)
+            val guide = ErrorDiagnostics.diagnose(e.message ?: e.javaClass.simpleName)
+            hops.add(
+                DiagnosticHopResult(
+                    id = "auth",
+                    title = "3. 身份凭证与加密通道".loc,
+                    status = DiagnosticHopStatus.FAILED,
+                    detail = guide.title,
+                    latencyMs = ms
+                )
+            )
+            hops.add(DiagnosticHopResult("upstream", "4. 电脑端 Antigravity 服务".loc, DiagnosticHopStatus.PENDING, "状态鉴权未通过，无法获取上游状态".loc))
+        }
+        hops
+    }
+
     /**
      * Fetch paginated messages for a cascade session
      */
@@ -987,9 +1135,7 @@ class ApiClient(
                     return@withContext Result.success(cached.second)
                 }
                 if (!response.isSuccessful) {
-                    val errMsg = formatUpstreamUnavailableError(response)
-                        ?: "获取消息失败: HTTP %d".loc(response.code)
-                    return@withContext Result.failure(RuntimeException(errMsg))
+                    return@withContext Result.failure(RuntimeException(formatHttpError(response, "获取消息失败".loc)))
                 }
                 if (response.networkResponse?.code == 304 && cached != null) {
                     return@withContext Result.success(cached.second)
@@ -1105,9 +1251,7 @@ class ApiClient(
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    val errMsg = formatUpstreamUnavailableError(response)
-                        ?: "发送失败: HTTP %d".loc(response.code)
-                    Result.failure(RuntimeException(errMsg))
+                    Result.failure(RuntimeException(formatHttpError(response, "发送失败".loc)))
                 }
             }
         } catch (e: Exception) {
@@ -1144,7 +1288,7 @@ class ApiClient(
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(RuntimeException("删除队列消息失败: HTTP %d".loc(response.code)))
+                    Result.failure(RuntimeException(formatHttpError(response, "删除队列消息失败".loc)))
                 }
             }
         } catch (e: Exception) {
@@ -1175,7 +1319,7 @@ class ApiClient(
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(RuntimeException("取消失败: HTTP %d".loc(response.code)))
+                    Result.failure(RuntimeException(formatHttpError(response, "取消失败".loc)))
                 }
             }
         } catch (e: Exception) {
@@ -1195,7 +1339,7 @@ class ApiClient(
                 .build()
             client.newCall(req).await().use { response ->
                 if (response.isSuccessful) Result.success(Unit)
-                else Result.failure(RuntimeException("关停子代理失败: HTTP %d".loc(response.code)))
+                else Result.failure(RuntimeException(formatHttpError(response, "关停子代理失败".loc)))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -1227,7 +1371,7 @@ class ApiClient(
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(RuntimeException("停止任务失败: HTTP %d".loc(response.code)))
+                    Result.failure(RuntimeException(formatHttpError(response, "停止任务失败".loc)))
                 }
             }
         } catch (e: Exception) {
@@ -1278,7 +1422,7 @@ class ApiClient(
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(RuntimeException("交互提交失败: HTTP %d".loc(response.code)))
+                    Result.failure(RuntimeException(formatHttpError(response, "交互提交失败".loc)))
                 }
             }
         } catch (e: Exception) {
@@ -1328,7 +1472,7 @@ class ApiClient(
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(RuntimeException("执行方案推进失败: HTTP %d".loc(response.code)))
+                    Result.failure(RuntimeException(formatHttpError(response, "执行方案推进失败".loc)))
                 }
             }
         } catch (e: Exception) {
@@ -1350,7 +1494,7 @@ class ApiClient(
             val req = buildAuthorizedRequest(url).get().build()
             client.newCall(req).await().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext Result.failure(RuntimeException("获取文件失败: HTTP %d".loc(response.code)))
+                    return@withContext Result.failure(RuntimeException(formatHttpError(response, "获取文件失败".loc)))
                 }
                 val bodyStr = response.body?.string() ?: "{}"
                 val fileResp = json.decodeFromString<FileContentResponse>(bodyStr)
@@ -2922,7 +3066,7 @@ class ApiClient(
                 .build()
             client.newCall(request).await().use { response ->
                 if (response.isSuccessful) Result.success(Unit)
-                else Result.failure(RuntimeException("归档操作失败: HTTP %d".loc(response.code)))
+                else Result.failure(RuntimeException(formatHttpError(response, "归档操作失败".loc)))
             }
         } catch (e: Exception) {
             Result.failure(e)

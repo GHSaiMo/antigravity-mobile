@@ -239,6 +239,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	startResp, err := p.mediumClient.Do(httpReq)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set(HeaderMgyError, ErrCodeUpstreamProxyError)
 		w.WriteHeader(http.StatusBadGateway)
 		json.NewEncoder(w).Encode(CreateCascadeResponse{
 			Status: "error",
@@ -251,6 +252,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	if startResp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(startResp.Body)
 		w.Header().Set("Content-Type", "application/json")
+		annotateUpstreamErrorHeader(w.Header(), startResp.StatusCode, b)
 		w.WriteHeader(startResp.StatusCode)
 		json.NewEncoder(w).Encode(CreateCascadeResponse{
 			Status: "error",
