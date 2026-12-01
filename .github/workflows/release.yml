@@ -506,3 +506,33 @@ jobs:
           chmod +x scripts/update-homebrew-tap.sh
           ./scripts/update-homebrew-tap.sh "$TAG_NAME" release-checksums/checksums.txt
 
+  # ============================================================================
+  # 6. 自动同步稳定版至 Windows Package Manager (microsoft/winget-pkgs)
+  # ============================================================================
+  update-winget-pkgs:
+    name: Update WinGet Package
+    needs: [publish-release]
+    if: needs.publish-release.outputs.is_prerelease != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Download Release Checksums
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-checksums
+          path: release-checksums
+
+      - name: Open WinGet Manifest PR to microsoft/winget-pkgs
+        env:
+          TAG_NAME: ${{ needs.publish-release.outputs.tag_name }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [ -z "$WINGET_TOKEN" ]; then
+            echo "::warning::WINGET_TOKEN secret is not configured; skipping automatic WinGet manifest PR for ${TAG_NAME}. Run ./scripts/update-winget-pkgs.sh ${TAG_NAME} locally or add the secret."
+            exit 0
+          fi
+          chmod +x scripts/update-winget-pkgs.sh
+          ./scripts/update-winget-pkgs.sh "$TAG_NAME" release-checksums/checksums.txt
+

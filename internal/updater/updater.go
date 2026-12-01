@@ -468,6 +468,18 @@ func IsHomebrewManagedPath(execPath string) bool {
 		strings.Contains(norm, "/linuxbrew/opt/")
 }
 
+// IsWinGetManagedPath reports whether a resolved executable path lives inside a
+// Windows Package Manager (WinGet) portable package or links directory.
+func IsWinGetManagedPath(execPath string) bool {
+	trimmed := strings.TrimSpace(execPath)
+	if trimmed == "" {
+		return false
+	}
+	norm := strings.ToLower(strings.ReplaceAll(trimmed, "\\", "/"))
+	return strings.Contains(norm, "/microsoft/winget/packages/") ||
+		strings.Contains(norm, "/microsoft/winget/links/")
+}
+
 // SelfUpdateCapability reports whether the running mgy binary can safely self-update in place.
 type SelfUpdateCapability struct {
 	CanUpdate  bool
@@ -533,6 +545,16 @@ func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang
 			"目前由 Homebrew 管理安裝，請在電腦端執行 `brew upgrade mgy` 升級",
 			"Managed by Homebrew. Run `brew upgrade mgy` on your computer to upgrade.",
 			"Homebrew で管理されているため、PC側で `brew upgrade mgy` を実行して更新してください。",
+		)
+		return cap
+	}
+	if IsWinGetManagedPath(targetPath) {
+		cap.CanUpdate = false
+		cap.Reason = i18n.T4For(l,
+			"当前由 WinGet 管理安装，请在电脑端执行 `winget upgrade GHSaiMo.Multigravity` 升级",
+			"目前由 WinGet 管理安裝，請在電腦端執行 `winget upgrade GHSaiMo.Multigravity` 升級",
+			"Managed by WinGet. Run `winget upgrade GHSaiMo.Multigravity` on your computer to upgrade.",
+			"WinGet で管理されているため、PC側で `winget upgrade GHSaiMo.Multigravity` を実行して更新してください。",
 		)
 		return cap
 	}

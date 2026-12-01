@@ -91,8 +91,13 @@ func runUpdateCmd(args []string) {
 
 	resolvedExec, _ := updater.ResolveExecutablePath("")
 	homebrewManaged := updater.IsHomebrewManagedPath(resolvedExec)
+	wingetManaged := updater.IsWinGetManagedPath(resolvedExec)
 	if homebrewManaged && !*checkOnly && !*force {
 		fmt.Print(formatHomebrewManagedNotice(resolvedExec))
+		return
+	}
+	if wingetManaged && !*checkOnly && !*force {
+		fmt.Print(formatWinGetManagedNotice(resolvedExec))
 		return
 	}
 
@@ -116,7 +121,7 @@ func runUpdateCmd(args []string) {
 			fmt.Printf(i18n.T4("✅ 当前已是最新版本: v%s\n", "✅ 目前已是最新版本: v%s\n", "✅ Already up to date: v%s\n", "✅ すでに最新バージョンです: v%s\n"), res.CurrentVersion)
 		} else {
 			fmt.Printf(i18n.T4("🆕 发现新版本: v%s (当前: v%s)\n", "🆕 發現新版本: v%s (目前: v%s)\n", "🆕 New version available: v%s (current: v%s)\n", "🆕 新しいバージョンが利用可能です: v%s（現在: v%s）\n"), res.LatestVersion, res.CurrentVersion)
-			fmt.Println(formatUpdateCheckUpgradeHint(homebrewManaged))
+			fmt.Println(formatUpdateCheckUpgradeHintForManager(homebrewManaged, wingetManaged))
 		}
 		return
 	}
@@ -213,12 +218,24 @@ func isCLIHintEnvDisabled(getenv func(string) string) bool {
 }
 
 func formatUpdateCheckUpgradeHint(homebrewManaged bool) string {
+	return formatUpdateCheckUpgradeHintForManager(homebrewManaged, false)
+}
+
+func formatUpdateCheckUpgradeHintForManager(homebrewManaged, wingetManaged bool) string {
 	if homebrewManaged {
 		return i18n.T4(
 			"🍺 检测到当前 mgy 由 Homebrew 管理，请执行 `brew upgrade mgy` 升级。",
 			"🍺 偵測到目前 mgy 由 Homebrew 管理，請執行 `brew upgrade mgy` 升級。",
 			"🍺 Detected Homebrew-managed mgy — run `brew upgrade mgy` to upgrade.",
 			"🍺 Homebrew 管理の mgy を検出しました。`brew upgrade mgy` でアップグレードしてください。",
+		)
+	}
+	if wingetManaged {
+		return i18n.T4(
+			"📦 检测到当前 mgy 由 WinGet 管理，请执行 `winget upgrade GHSaiMo.Multigravity` 升级。",
+			"📦 偵測到目前 mgy 由 WinGet 管理，請執行 `winget upgrade GHSaiMo.Multigravity` 升級。",
+			"📦 Detected WinGet-managed mgy — run `winget upgrade GHSaiMo.Multigravity` to upgrade.",
+			"📦 WinGet 管理の mgy を検出しました。`winget upgrade GHSaiMo.Multigravity` でアップグレードしてください。",
 		)
 	}
 	return i18n.T4(
@@ -235,6 +252,15 @@ func formatHomebrewManagedNotice(targetPath string) string {
 		"🍺 偵測到目前 mgy 由 Homebrew 管理：\n   %s\n\n請使用 Homebrew 升級以避免破壞 Cellar 狀態：\n   brew upgrade mgy\n\n提示：僅檢查最新版本可執行 `mgy update -check`；如確需強行覆寫目前執行檔可執行 `mgy update -force`。\n",
 		"🍺 Detected Homebrew-managed mgy installation:\n   %s\n\nPlease upgrade via Homebrew to keep your Cellar consistent:\n   brew upgrade mgy\n\nTip: Run `mgy update -check` to check for updates, or `mgy update -force` to overwrite anyway.\n",
 		"🍺 Homebrew で管理されている mgy を検出しました：\n   %s\n\nCellar の整合性を保つため、Homebrew でアップグレードしてください：\n   brew upgrade mgy\n\nヒント：更新確認のみは `mgy update -check`、強制上書きは `mgy update -force` を使用してください。\n",
+	), targetPath)
+}
+
+func formatWinGetManagedNotice(targetPath string) string {
+	return fmt.Sprintf(i18n.T4(
+		"📦 检测到当前 mgy 由 WinGet 管理：\n   %s\n\n请使用 WinGet 升级以避免破坏包管理状态：\n   winget upgrade GHSaiMo.Multigravity\n\n提示：仅检查最新版本可执行 `mgy update -check`；如确需强行覆盖当前二进制可执行 `mgy update -force`。\n",
+		"📦 偵測到目前 mgy 由 WinGet 管理：\n   %s\n\n請使用 WinGet 升級以避免破壞套件管理狀態：\n   winget upgrade GHSaiMo.Multigravity\n\n提示：僅檢查最新版本可執行 `mgy update -check`；如確需強行覆寫目前執行檔可執行 `mgy update -force`。\n",
+		"📦 Detected WinGet-managed mgy installation:\n   %s\n\nPlease upgrade via WinGet to keep package state consistent:\n   winget upgrade GHSaiMo.Multigravity\n\nTip: Run `mgy update -check` to check for updates, or `mgy update -force` to overwrite anyway.\n",
+		"📦 WinGet で管理されている mgy を検出しました：\n   %s\n\nパッケージ管理の整合性を保つため、WinGet でアップグレードしてください：\n   winget upgrade GHSaiMo.Multigravity\n\nヒント：更新確認のみは `mgy update -check`、強制上書きは `mgy update -force` を使用してください。\n",
 	), targetPath)
 }
 

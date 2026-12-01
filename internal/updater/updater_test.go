@@ -358,6 +358,39 @@ func TestIsHomebrewManagedPath_AndSymlinkRegression(t *testing.T) {
 	}
 }
 
+func TestIsWinGetManagedPath(t *testing.T) {
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "empty", path: "", want: false},
+		{name: "windows winget packages", path: `C:\Users\alice\AppData\Local\Microsoft\WinGet\Packages\GHSaiMo.Multigravity_Microsoft.Winget.Source_8wekyb3d8bbwe\mgy.exe`, want: true},
+		{name: "windows winget links", path: `C:\Users\alice\AppData\Local\Microsoft\WinGet\Links\mgy.exe`, want: true},
+		{name: "unix style winget packages", path: "/tmp/Microsoft/WinGet/Packages/GHSaiMo.Multigravity/mgy.exe", want: true},
+		{name: "standalone windows install", path: `C:\Users\alice\.local\bin\mgy.exe`, want: false},
+	}
+	for _, tc := range cases {
+		if got := IsWinGetManagedPath(tc.path); got != tc.want {
+			t.Errorf("%s: IsWinGetManagedPath(%q) = %v, want %v", tc.name, tc.path, got, tc.want)
+		}
+	}
+
+	tmp := t.TempDir()
+	wingetDir := filepath.Join(tmp, "Microsoft", "WinGet", "Packages", "GHSaiMo.Multigravity_Microsoft.Winget.Source_8wekyb3d8bbwe")
+	if err := os.MkdirAll(wingetDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	wingetBin := filepath.Join(wingetDir, "mgy.exe")
+	if err := os.WriteFile(wingetBin, []byte("bin"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	capWG := InspectSelfUpdateCapabilityForLang(wingetBin, "1.3.0", "en")
+	if capWG.CanUpdate || !strings.Contains(capWG.Reason, "winget upgrade GHSaiMo.Multigravity") {
+		t.Fatalf("WinGet-managed binary should block in-place update with winget guidance, got %+v", capWG)
+	}
+}
+
 func TestRun_CheckOnlyAndFailClosedWithoutOfficialChecksums(t *testing.T) {
 	tmpDir := t.TempDir()
 	targetBin := filepath.Join(tmpDir, "mgy")

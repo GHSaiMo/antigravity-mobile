@@ -212,3 +212,33 @@ func TestHomebrewUpdateMessages_FourLocales(t *testing.T) {
 		}
 	}
 }
+
+func TestWinGetUpdateMessages_FourLocales(t *testing.T) {
+	origLang := i18n.GetLang()
+	t.Cleanup(func() { i18n.SetLang(origLang) })
+
+	const wingetPath = `C:\Users\alice\AppData\Local\Microsoft\WinGet\Packages\GHSaiMo.Multigravity_Microsoft.Winget.Source_8wekyb3d8bbwe\mgy.exe`
+	cases := []struct {
+		lang       string
+		wantNotice string
+	}{
+		{lang: i18n.LangZh, wantNotice: "由 WinGet 管理"},
+		{lang: i18n.LangZhHant, wantNotice: "由 WinGet 管理"},
+		{lang: i18n.LangEn, wantNotice: "WinGet-managed"},
+		{lang: i18n.LangJa, wantNotice: "WinGet で管理"},
+	}
+
+	for _, tc := range cases {
+		i18n.SetLang(tc.lang)
+
+		notice := formatWinGetManagedNotice(wingetPath)
+		if !strings.Contains(notice, tc.wantNotice) || !strings.Contains(notice, wingetPath) || !strings.Contains(notice, "winget upgrade GHSaiMo.Multigravity") || !strings.Contains(notice, "mgy update -force") {
+			t.Fatalf("lang=%s: unexpected winget notice: %q", tc.lang, notice)
+		}
+
+		hintWG := formatUpdateCheckUpgradeHintForManager(false, true)
+		if !strings.Contains(hintWG, "winget upgrade GHSaiMo.Multigravity") {
+			t.Fatalf("lang=%s: expected winget upgrade hint, got %q", tc.lang, hintWG)
+		}
+	}
+}

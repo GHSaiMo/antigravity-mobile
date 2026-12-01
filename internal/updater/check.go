@@ -123,8 +123,12 @@ func StartBackgroundUpdateCheck(ctx context.Context, currentVersion string) {
 		})
 		if hasUpdate {
 			upgradeCmd := "mgy update"
-			if resolved, err := ResolveExecutablePath(""); err == nil && IsHomebrewManagedPath(resolved) {
-				upgradeCmd = "brew upgrade mgy"
+			if resolved, err := ResolveExecutablePath(""); err == nil {
+				if IsHomebrewManagedPath(resolved) {
+					upgradeCmd = "brew upgrade mgy"
+				} else if IsWinGetManagedPath(resolved) {
+					upgradeCmd = "winget upgrade GHSaiMo.Multigravity"
+				}
 			}
 			slog.Info(fmt.Sprintf("🆕 发现新版本 %s (当前 v%s)，执行 `%s` 即可一键升级", latestTag, NormalizeVersion(currentVersion), upgradeCmd))
 		}
