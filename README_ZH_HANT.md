@@ -6,6 +6,7 @@
 
 > **Google Antigravity AI Agent 的全端行動與遠端伴侶。**  
 > 隨時隨地，在 iPhone、iPhone Duo、iPad、Android 或手機瀏覽器上即時對話、審批決策、排程多代理工作流，並掌握上下文水位與額度消耗。  
+> 🔒 **本機官方直連 · 零憑證擷取**：本機 Go 閘道透過官方本機 **ConnectRPC** 協定直連你電腦上執行的正版 Antigravity，**絕不擷取 Google OAuth 憑證、非第三方 API 轉發**；遠端鏈路強制 `mgy-e2ee-v1` 零知識端對端加密，選用多帳號備用額度僅按需懶載入、不背景輪詢。  
 > 
 > *程式碼倉庫維持為 `antigravity-mobile`，產品對外正式品牌命名為 **Multigravity**，全域命令列工具為 **`mgy`**。*
 
