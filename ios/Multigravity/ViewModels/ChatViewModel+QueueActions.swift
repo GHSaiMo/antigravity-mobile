@@ -180,7 +180,6 @@ extension ChatViewModel {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
             self.queuedMessages.removeAll(where: { $0.id == item.id })
         }
-        triggerScrollToBottom()
         
         // Persist to local cache immediately
         let toCache = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }
@@ -284,7 +283,6 @@ extension ChatViewModel {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
             self.queuedMessages.removeAll(where: { $0.id == item.id })
         }
-        triggerScrollToBottom()
         
         // Persist to local cache immediately
         let toCache = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }

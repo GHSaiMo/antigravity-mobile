@@ -116,7 +116,7 @@ extension ChatView {
                         onSendSuggestion: { chosen in
                             guard !viewModel.isSending else { return }
                             guard viewModel.settings.serverURL != nil else { return }
-                            scrollHUD.hasUserInteracted = false
+                            scrollHUD.enterFollowingBottom(clearEntrySettle: true)
                             viewModel.suggestedResponses = []
                             viewModel.suggestedResponseSource = ""
                             viewModel.dismissedPredictedSuggestion = nil

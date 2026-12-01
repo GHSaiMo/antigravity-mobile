@@ -49,7 +49,7 @@ extension ChatView {
                 isInputExpanded = false
             }
         }
-        scrollHUD.hasUserInteracted = false
+        scrollHUD.enterFollowingBottom(clearEntrySettle: true)
         viewModel.armPostSendStopGuard(duration: 0.65)
         viewModel.clearCurrentDraftForSubmission()
         Task {
@@ -308,7 +308,7 @@ extension ChatView {
         } else {
             viewModel.inputText += "\n" + toAppend
         }
-        scrollHUD.hasUserInteracted = false
+        scrollHUD.enterFollowingBottom(clearEntrySettle: true)
         isInputFocused = true
     }
     

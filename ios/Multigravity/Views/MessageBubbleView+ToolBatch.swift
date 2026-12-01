@@ -669,7 +669,6 @@ private struct DesktopThinkingStepRowView: View {
     let isRunning: Bool
     let isParentExpanded: Bool
     @State private var isExpanded: Bool
-    @State private var shimmerOn: Bool = false
     @State private var translatedByParagraph: [String: String] = [:]
     @State private var activeTranslateOps: Int = 0
     @State private var showOriginal: Bool = false
@@ -749,11 +748,7 @@ private struct DesktopThinkingStepRowView: View {
                         Text(titleText)
                             .font(.system(size: 12.5, weight: .regular))
                             .foregroundColor(.secondary)
-                            .opacity(isRunning && shimmerOn ? 0.55 : 1.0)
-                            .animation(
-                                isRunning ? .easeInOut(duration: 1.2).repeatForever(autoreverses: true) : .default,
-                                value: shimmerOn
-                            )
+                            .pulsingOpacity(isActive: isRunning, minOpacity: 0.55, period: 2.4)
                             .lineLimit(1)
 
                         Image(systemName: "chevron.right")
@@ -835,7 +830,6 @@ private struct DesktopThinkingStepRowView: View {
             }
         }
         .onAppear {
-            if isRunning { shimmerOn = true }
             if isParentExpanded && isExpanded {
                 scheduleTranslation(forceManual: false, immediate: !isRunning)
             }
@@ -1011,7 +1005,6 @@ private struct DesktopToolStepRowView: View {
     var isParentExpanded: Bool = true
     var translatedHeaderTitle: String? = nil
     @State private var isExpanded: Bool = false
-    @State private var shimmerOn: Bool = false
     @State private var translatedBodyByParagraph: [String: String] = [:]
     @State private var isTranslatingBody: Bool = false
     @State private var showOriginalBody: Bool = false
@@ -1198,7 +1191,6 @@ private struct DesktopToolStepRowView: View {
             }
         }
         .onAppear {
-            if isRunning { shimmerOn = true }
             if isExpanded, isParentExpanded, AIAssistManager.shared.isStepDetailTranslateActive,
                let md = detail.markdown?.trimmingCharacters(in: .whitespacesAndNewlines), !md.isEmpty {
                 translateMarkdownBody(md, force: false)
@@ -1365,11 +1357,7 @@ private struct DesktopToolStepRowView: View {
 
             Spacer(minLength: 0)
         }
-        .opacity(isRunning && shimmerOn ? 0.55 : 1.0)
-        .animation(
-            isRunning ? .easeInOut(duration: 1.2).repeatForever(autoreverses: true) : .default,
-            value: shimmerOn
-        )
+        .pulsingOpacity(isActive: isRunning, minOpacity: 0.55, period: 2.4)
         .padding(.vertical, 4)
         .padding(.horizontal, 4)
         .contentShape(Rectangle())
