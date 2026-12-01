@@ -206,6 +206,9 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 	q := r.URL.Query()
 	forceRefresh := q.Get("refresh") == "1" || strings.EqualFold(q.Get("refresh"), "true") ||
 		q.Get("force") == "1" || strings.EqualFold(q.Get("force"), "true")
+	if forceRefresh {
+		p.invalidateDesktopRemoteUpdateCache()
+	}
 
 	curVer := p.GatewayVersion()
 	capInfo := p.inspectSelfUpdateCapability(curVer, uiLang)

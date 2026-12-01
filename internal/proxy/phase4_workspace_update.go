@@ -7,14 +7,17 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/updater"
 )
 
 // Phase 4: Desktop self-update & changelog, workspace code/file search,
@@ -57,6 +60,34 @@ func readSafeChangelogFileForLang(rawPath, lang string) (string, error) {
 	return string(raw), nil
 }
 
+func parseDesktopUpdateStatusBody(body []byte) (currentVersion, latestVersion string, updateAvailable bool, parsed bool) {
+	var up struct {
+		Status *struct {
+			CurrentVersion  string `json:"currentVersion"`
+			LatestVersion   string `json:"latestVersion"`
+			UpdateAvailable bool   `json:"updateAvailable"`
+		} `json:"status"`
+		CurrentVersion  string `json:"currentVersion"`
+		LatestVersion   string `json:"latestVersion"`
+		UpdateAvailable bool   `json:"updateAvailable"`
+	}
+	if json.Unmarshal(body, &up) != nil {
+		return "", "", false, false
+	}
+	if up.Status != nil {
+		return updater.NormalizeVersion(up.Status.CurrentVersion),
+			updater.NormalizeVersion(up.Status.LatestVersion),
+			up.Status.UpdateAvailable,
+			true
+	}
+	cur := updater.NormalizeVersion(up.CurrentVersion)
+	lat := updater.NormalizeVersion(up.LatestVersion)
+	if cur != "" || lat != "" || up.UpdateAvailable {
+		return cur, lat, up.UpdateAvailable, true
+	}
+	return "", "", false, false
+}
+
 // HandleDesktopUpdate serves /gateway/desktop/{update,update/apply,changelog}.
 func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 	uiLang := resolveRequestUILang(r)
@@ -66,14 +97,18 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		q := r.URL.Query()
+		forceRefresh := q.Get("refresh") == "1" || strings.EqualFold(q.Get("refresh"), "true") ||
+			q.Get("force") == "1" || strings.EqualFold(q.Get("force"), "true")
+
+		ctx, cancel := context.WithTimeout(r.Context(), 9*time.Second)
 		defer cancel()
 
 		var currentVersion, latestVersion string
 		var updateAvailable bool
 		if p.insp != nil {
 			if cur := p.insp.Current(); cur != nil && cur.Version != "" {
-				currentVersion = cur.Version
+				currentVersion = updater.NormalizeVersion(cur.Version)
 			}
 		}
 
@@ -86,31 +121,44 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T4For(uiLang, "检查桌面端更新失败", "檢查桌面端更新失敗", "Failed to check desktop update", "デスクトップ版の更新確認に失敗しました")))
 			return
 		}
-		var up struct {
-			Status *struct {
-				CurrentVersion  string `json:"currentVersion"`
-				LatestVersion   string `json:"latestVersion"`
-				UpdateAvailable bool   `json:"updateAvailable"`
-			} `json:"status"`
-			CurrentVersion  string `json:"currentVersion"`
-			LatestVersion   string `json:"latestVersion"`
-			UpdateAvailable bool   `json:"updateAvailable"`
-		}
-		if json.Unmarshal(body, &up) == nil {
-			if up.Status != nil {
-				currentVersion = firstNonEmpty(strings.TrimSpace(up.Status.CurrentVersion), currentVersion)
-				latestVersion = strings.TrimSpace(up.Status.LatestVersion)
-				updateAvailable = up.Status.UpdateAvailable
-			} else {
-				currentVersion = firstNonEmpty(strings.TrimSpace(up.CurrentVersion), currentVersion)
-				latestVersion = strings.TrimSpace(up.LatestVersion)
-				updateAvailable = up.UpdateAvailable
-			}
+		if upCur, upLat, upAvail, ok := parseDesktopUpdateStatusBody(body); ok {
+			currentVersion = firstNonEmpty(upCur, currentVersion)
+			latestVersion = upLat
+			updateAvailable = upAvail
 		}
 
-		runningCount := 0
-		if summary := p.computeGatewaySummary(ctx, false); summary != nil {
-			runningCount = summary.RunningCount
+		var (
+			remoteVersion string
+			remoteErr     error
+			runningCount  int
+			wg            sync.WaitGroup
+		)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			remoteVersion, remoteErr = p.checkDesktopRemoteVersion(ctx, currentVersion, forceRefresh)
+		}()
+		go func() {
+			defer wg.Done()
+			if summary := p.computeGatewaySummary(ctx, false); summary != nil {
+				runningCount = summary.RunningCount
+			}
+		}()
+		wg.Wait()
+
+		if currentVersion != "" && latestVersion != "" && updater.IsNewer(latestVersion, currentVersion) {
+			updateAvailable = true
+		}
+		if remoteErr != nil {
+			slog.Warn("[DesktopUpdate] remote manifest check failed", "fallbackVersion", remoteVersion, "err", remoteErr)
+		}
+		if remoteVersion != "" {
+			if latestVersion == "" || updater.IsNewer(remoteVersion, latestVersion) {
+				latestVersion = remoteVersion
+			}
+			if currentVersion != "" && updater.IsNewer(remoteVersion, currentVersion) {
+				updateAvailable = true
+			}
 		}
 
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
@@ -138,7 +186,7 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 		if version != "" {
 			payload["version"] = version
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 9*time.Second)
 		defer cancel()
 		body, status, err := p.callUpstreamRPC(ctx, "GetChangelog", payload)
 		if err != nil {
@@ -184,6 +232,20 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 		defer cancel()
+
+		// Check whether Desktop's local updater already has a downloaded/ready update.
+		// When Desktop is Idle or still Downloading, ApplyUpdate starts/continues the background
+		// download rather than restarting immediately.
+		hostUpdatePending := true
+		preCtx, preCancel := context.WithTimeout(ctx, 2*time.Second)
+		if preBody, preStatus, preErr := p.callUpstreamRPC(preCtx, "GetUpdateStatus", map[string]interface{}{}); preErr == nil && preStatus == http.StatusOK {
+			if _, _, avail, parsed := parseDesktopUpdateStatusBody(preBody); parsed {
+				hostUpdatePending = avail
+			}
+		}
+		preCancel()
+
+		p.invalidateDesktopRemoteUpdateCache()
 		body, status, err := p.callUpstreamRPC(ctx, "ApplyUpdate", map[string]interface{}{})
 		if err != nil {
 			writeRPCError(w, status, err.Error())
@@ -198,15 +260,24 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			Accepted     bool `json:"accepted"`
 		}
 		_ = json.Unmarshal(body, &up)
+		msg := i18n.T4For(uiLang,
+			"已通知桌面端应用更新并重启",
+			"已通知桌面端套用更新並重新啟動",
+			"Notified Desktop to apply the update and restart",
+			"デスクトップ版に更新の適用と再起動を通知しました",
+		)
+		if !hostUpdatePending {
+			msg = i18n.T4For(uiLang,
+				"已通知桌面端触发更新检查与后台下载；下载完成后再次点击即可重启安装",
+				"已通知桌面端觸發更新檢查與背景下載；下載完成後再次點擊即可重新啟動並安裝",
+				"Notified Desktop to check and download the update in the background; tap again once downloaded to restart and install",
+				"デスクトップ版に更新の確認とバックグラウンドダウンロードを通知しました。完了後に再度タップすると再起動してインストールされます",
+			)
+		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":           true,
 			"notifiedHost": up.NotifiedHost || up.Accepted,
-			"message": i18n.T4For(uiLang,
-				"已通知桌面端应用更新并重启",
-				"已通知桌面端套用更新並重新啟動",
-				"Notified Desktop to apply the update and restart",
-				"デスクトップ版に更新の適用と再起動を通知しました",
-			),
+			"message":      msg,
 		})
 
 	default:

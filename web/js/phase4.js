@@ -743,7 +743,7 @@
         render();
 
         await Promise.all([
-          fetch("/gateway/desktop/update")
+          fetch(forceRefresh ? "/gateway/desktop/update?refresh=1" : "/gateway/desktop/update")
             .then(async (r) => {
               const d = await r.json().catch(() => ({}));
               if (r.ok && d.ok !== false) state.desktop = d;

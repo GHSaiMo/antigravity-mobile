@@ -138,6 +138,10 @@ type Proxy struct {
 	selfUpdateRunFn   func(ctx context.Context, opts updater.Options) (*updater.Result, error)
 	selfRestartDelay  time.Duration
 
+	// Desktop remote manifest update check cache & test hook
+	desktopRemoteUpdate        desktopRemoteUpdateState
+	desktopRemoteUpdateCheckFn func(ctx context.Context, curVer string, force bool) (string, error)
+
 	slashCache slashCommandCache
 	compat     compatState
 
