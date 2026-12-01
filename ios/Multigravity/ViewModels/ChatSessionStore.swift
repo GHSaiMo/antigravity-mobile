@@ -106,21 +106,24 @@ public final class ChatSessionStore {
 }
 
 /// 内存级会话阅读位置书签（仅在本次 App 运行期间有效；切换网关或重启 App 后清空）。
+/// 仅在用户主动离开底部停留时存储；处于底部、回底或发送消息后直接移除（无书签即默认落底）。
 public struct ChatScrollBookmark: Equatable {
-    /// 离开时是否处于底部（自动跟底态或距底 <= 48pt）。
-    public let wasAtBottom: Bool
-    /// 离开时位于视口顶部区域的锚点消息 ID（仅 `wasAtBottom == false` 时有值）。
-    public let anchorMessageId: String?
-    /// 锚点消息顶边相对视口顶部的偏移量（pt；负值表示已滚入该消息内部，正值表示位于顶边下方）。
+    /// 离开时位于可见视口顶部区域的锚点消息 ID。
+    public let anchorMessageId: String
+    /// 锚点消息顶边相对可见视口顶边（扣除 adjustedContentInset.top 后）的偏移量（pt；负值表示已滚入该消息内部）。
     public let offsetFromTop: CGFloat
-    /// 辅助像素偏移兜底（优先以 `anchorMessageId` 重定位，防止横竖屏/字号变更漂移）。
+    /// 辅助内容偏移兜底（仅用于 LazyVStack 尚未挂载目标行时的首步唤醒）。
     public let fallbackContentOffsetY: CGFloat?
-    /// 离开时已看到的最新步骤号（用于识别退回列表后后台是否产生了新回复）。
-    public let lastSeenMaxStep: Int
-    /// 离开时的消息数量。
-    public let lastSeenMessageCount: Int
-    /// 离开时的最后一条非乐观消息 ID。
-    public let lastSeenLastMessageId: String?
+
+    public init(
+        anchorMessageId: String,
+        offsetFromTop: CGFloat,
+        fallbackContentOffsetY: CGFloat? = nil
+    ) {
+        self.anchorMessageId = anchorMessageId
+        self.offsetFromTop = offsetFromTop
+        self.fallbackContentOffsetY = fallbackContentOffsetY
+    }
 }
 
 @MainActor
@@ -142,28 +145,7 @@ public final class ChatScrollBookmarkStore {
         bookmarks[cascadeId] = bookmark
     }
 
-    public func markAtBottom(
-        for cascadeId: String,
-        maxStep: Int = -1,
-        messageCount: Int = 0,
-        lastMessageId: String? = nil
-    ) {
-        guard !cascadeId.isEmpty,
-              !cascadeId.hasPrefix("local_draft_"),
-              !cascadeId.hasPrefix("draft_") else { return }
-        let existing = bookmarks[cascadeId]
-        bookmarks[cascadeId] = ChatScrollBookmark(
-            wasAtBottom: true,
-            anchorMessageId: nil,
-            offsetFromTop: 0,
-            fallbackContentOffsetY: nil,
-            lastSeenMaxStep: max(maxStep, existing?.lastSeenMaxStep ?? -1),
-            lastSeenMessageCount: max(messageCount, existing?.lastSeenMessageCount ?? 0),
-            lastSeenLastMessageId: lastMessageId ?? existing?.lastSeenLastMessageId
-        )
-    }
-
-    public func remove(for cascadeId: String) {
+    public func clear(for cascadeId: String) {
         guard !cascadeId.isEmpty else { return }
         bookmarks.removeValue(forKey: cascadeId)
     }

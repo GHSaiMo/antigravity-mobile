@@ -48,86 +48,22 @@ extension ChatView {
         return viewModel.messages
     }
 
-    /// 统一进场滚动目标解析（严格执行规则 1~4 及边界 1~4）：
-    /// 1. 运行中 / 流式输出（规则 2）→ 最底部
-    /// 2. 本机从未点开过（规则 1）→ 最底部
-    /// 3. 本机访问过 + 后台产生新未读回复且最后非用户消息（规则 3，优先级高于规则 4）→ 最后一条用户消息顶部（尾窗截断时降级最后一条 Agent 结论，绝不跳到窗口第一条）
-    /// 4. 本机访问过 + 无新回复 + 有非底部阅读书签且锚点仍在列表内（规则 4）→ 恢复上次离开时的消息锚点与偏移
-    /// 5. 默认兜底 → 最底部
+    /// 极简进场目标解析（方案 A + 选项 1）：
+    /// 仅当存在用户上次离开时手动停留的阅读书签且锚点仍在当前渲染列表内时，恢复该书签高度；
+    /// 其余所有情况（首次进入、在底部离开、发新消息后、流式运行中或锚点已滚出窗口）一律落最底部。
     func resolveEntryScrollTarget() -> ChatEntryScrollTarget {
         let rendered = visibleRenderedMessages
         guard !rendered.isEmpty else { return .bottom }
-
-        // 规则 2：后台仍在运行或流式输出时，一律贴底看实时进度
-        let isActivelyRunning = viewModel.isActivelyRunning || (initialStatus?.isRunning == true)
-        if isActivelyRunning {
-            return .bottom
+        if let bm = entryBookmark,
+           rendered.contains(where: { $0.id == bm.anchorMessageId }) {
+            return .bookmark(bm)
         }
-
-        // 规则 1：从未在本机点开过的会话（即便桌面端带未读标），首次进入一律落最底部
-        guard hasVisitedLocallyOnEntry else {
-            return .bottom
-        }
-
-        // 规则 3（优先级高于规则 4）：判断离开后后台是否产生了新的未读回复/待审批/报错
-        let currentMaxStep = viewModel.confirmedMaxStepIndex
-        let currentLastConfirmedId = viewModel.lastConfirmedMessageId ?? rendered.last?.id
-        let hasNewerThanBookmark: Bool = {
-            guard let bm = initialBookmark else { return false }
-            if bm.lastSeenMaxStep >= 0 && currentMaxStep > bm.lastSeenMaxStep {
-                return true
-            }
-            if let curId = currentLastConfirmedId,
-               let seenId = bm.lastSeenLastMessageId,
-               curId != seenId,
-               viewModel.messages.count > bm.lastSeenMessageCount {
-                return true
-            }
-            return false
-        }()
-        let hasNewerModThanLocalView: Bool = {
-            guard let mod = initialConversation?.lastModified,
-                  let viewed = localViewDateOnEntry else { return false }
-            return mod > viewed
-        }()
-        let isActionOrError = (initialStatus?.isError == true)
-            || (initialStatus?.needsAction == true)
-            || viewModel.hasErrorState
-            || viewModel.hasActionState
-
-        let hasUnreadBackgroundReply = initialIsUnread
-            || hasNewerThanBookmark
-            || (isActionOrError && hasNewerModThanLocalView)
-
-        if hasUnreadBackgroundReply && rendered.last?.sender != .user {
-            if let anchorId = viewModel.turnStartAnchorMessageId(in: rendered) {
-                return .turnStart(messageId: anchorId)
-            }
-            return .bottom
-        }
-
-        // 规则 4：无新回复时，若上次离开停在手动调整的非底部位置且锚点仍在当前列表中，精确恢复
-        if let bm = initialBookmark,
-           !bm.wasAtBottom,
-           let anchorId = bm.anchorMessageId,
-           rendered.contains(where: { $0.id == anchorId }) {
-            return .bookmark(
-                messageId: anchorId,
-                offsetFromTop: bm.offsetFromTop,
-                fallbackContentOffsetY: bm.fallbackContentOffsetY
-            )
-        }
-
         return .bottom
     }
 
-    /// 当前进场目标是否允许 `ChatScrollBottomPinner` 在稳定期内自动原子贴底。
-    var allowsEntryBottomPin: Bool {
-        resolveEntryScrollTarget() == .bottom
-    }
-
-    /// 离开会话时保存内存级阅读位置书签（规则 4）并在已读完贴底时刷新本地已读时间（规则 2）。
-    func saveCurrentScrollBookmarkAndReadState() {
+    /// 实时采集/清除当前会话阅读书签（每次滚动停稳 `.idle` 及离开会话前调用）。
+    /// 完全基于底层 `UIScrollView` 与 `ChatScrollContentSpace` 静态行坐标计算，零量化误差与跨帧漂移。
+    func captureLiveBookmarkIfNeeded(allowWhenNotSettled: Bool = false) {
         let cid = viewModel.cascadeId
         guard hasInitiallyAligned,
               !cid.isEmpty,
@@ -135,285 +71,118 @@ extension ChatView {
               !viewModel.messages.isEmpty else {
             return
         }
-
-        let maxStep = viewModel.confirmedMaxStepIndex
-        let msgCount = viewModel.messages.count
-        let lastConfirmedId = viewModel.lastConfirmedMessageId ?? viewModel.messages.last?.id
+        if !allowWhenNotSettled && scrollHUD.entryPhase != .settled && !scrollHUD.hasUserManuallyScrolledThisVisit {
+            return
+        }
+        guard let sv = scrollHUD.underlyingScrollView,
+              sv.bounds.height > 1,
+              sv.contentSize.height > 0 else {
+            return
+        }
 
         let distFromBottom = liveDistanceFromBottom()
-        let isAtBottomNow = scrollHUD.isAutoFollowing || isScrollContentFitting() || distFromBottom <= 48
-
-        if isAtBottomNow && !viewModel.isActivelyRunning {
-            CacheManager.shared.markConversationAsRead(cascadeId: cid)
-        }
-
+        let isAtBottomNow = isScrollContentFitting() || distFromBottom <= 48
         if isAtBottomNow {
-            ChatScrollBookmarkStore.shared.save(
-                ChatScrollBookmark(
-                    wasAtBottom: true,
-                    anchorMessageId: nil,
-                    offsetFromTop: 0,
-                    fallbackContentOffsetY: nil,
-                    lastSeenMaxStep: maxStep,
-                    lastSeenMessageCount: msgCount,
-                    lastSeenLastMessageId: lastConfirmedId
-                ),
-                for: cid
-            )
+            ChatScrollBookmarkStore.shared.clear(for: cid)
             return
         }
 
-        let sv = scrollHUD.underlyingScrollView
-        let liveOffsetY = sv?.contentOffset.y
-        let snapOffsetY = scrollHUD.lastGeometrySnapshotOffsetY
-        let scrollDelta: CGFloat = {
-            if let live = liveOffsetY, let snap = snapOffsetY {
-                return live - snap
-            }
-            return 0
-        }()
-        let visibleGeos = scrollHUD.lastVisibleMessageGeometries
-        let topCandidate = visibleGeos
-            .filter { ($0.rawMaxY - scrollDelta) > 8 }
-            .min { ($0.rawMinY - scrollDelta) < ($1.rawMinY - scrollDelta) }
-            ?? visibleGeos.min { abs($0.rawMinY - scrollDelta) < abs($1.rawMinY - scrollDelta) }
-
-        if let top = topCandidate {
-            let exactMinY = top.rawMinY - scrollDelta
-            let rowHeight = max(top.rawMaxY - top.rawMinY, 40)
-            let vh = currentViewportHeight > 0 ? currentViewportHeight : (sv?.bounds.height ?? 600)
-            let clampedOffset = min(max(exactMinY, -rowHeight), vh)
-            ChatScrollBookmarkStore.shared.save(
-                ChatScrollBookmark(
-                    wasAtBottom: false,
-                    anchorMessageId: top.id,
-                    offsetFromTop: clampedOffset,
-                    fallbackContentOffsetY: liveOffsetY,
-                    lastSeenMaxStep: maxStep,
-                    lastSeenMessageCount: msgCount,
-                    lastSeenLastMessageId: lastConfirmedId
-                ),
-                for: cid
-            )
-        } else if let fallbackAnchor = scrollHUD.lastKnownVisibleMessageId {
-            ChatScrollBookmarkStore.shared.save(
-                ChatScrollBookmark(
-                    wasAtBottom: false,
-                    anchorMessageId: fallbackAnchor,
-                    offsetFromTop: 0,
-                    fallbackContentOffsetY: liveOffsetY,
-                    lastSeenMaxStep: maxStep,
-                    lastSeenMessageCount: msgCount,
-                    lastSeenLastMessageId: lastConfirmedId
-                ),
-                for: cid
-            )
-        }
-    }
-
-    func alignMessages(proxy: ScrollViewProxy, animated: Bool = false, allowUpgrade: Bool = false) {
-        guard !viewModel.messages.isEmpty else { return }
-        guard !preserveScrollOnReturn, !scrollHUD.hasUserManuallyScrolledThisVisit, !scrollHUD.isUserDragging else {
-            return
-        }
-        if hasInitiallyAligned && !allowUpgrade {
-            return
-        }
-        let target = resolveEntryScrollTarget()
-        let previousTarget = scrollHUD.activeEntryTarget
-        scrollHUD.activeEntryTarget = target
-        hasInitiallyAligned = true
-
-        switch target {
-        case .bottom:
-            scrollHUD.enterFollowingBottom()
-            applyBottomEntryAlignment(proxy: proxy, animated: animated)
-        case .turnStart(let messageId):
-            scrollHUD.enterPinnedToTurnStart()
-            let skipIfAlreadyAligned = (previousTarget == target)
-            applyAnchoredEntryAlignment(
-                targetId: messageId,
-                offsetFromTop: 0,
-                fallbackContentOffsetY: nil,
-                expectedMode: .pinnedToTurnStart,
-                proxy: proxy,
-                animated: animated,
-                skipIfAlreadyAligned: skipIfAlreadyAligned
-            )
-        case .bookmark(let messageId, let offsetFromTop, let fallbackY):
-            scrollHUD.enterUserBrowsing(userInitiated: false)
-            let skipIfAlreadyAligned = (previousTarget == target)
-            applyAnchoredEntryAlignment(
-                targetId: messageId,
-                offsetFromTop: offsetFromTop,
-                fallbackContentOffsetY: fallbackY,
-                expectedMode: .userBrowsing,
-                proxy: proxy,
-                animated: false,
-                skipIfAlreadyAligned: skipIfAlreadyAligned
-            )
-        }
-    }
-
-    private func applyBottomEntryAlignment(proxy: ScrollViewProxy, animated: Bool) {
-        scrollToBottom(proxy: proxy, animated: animated)
-        scrollHUD.entryAlignTask?.cancel()
-        scrollHUD.entryAlignTask = Task { @MainActor in
-            // 在首帧排版完成与 350ms NavigationStack 推入转场落定后各核验一次；
-            // 若底层 bottomPinner 已经原子贴底（距底 < 0.8pt），scrollToBottom 会直接短路零闪烁；
-            // 一旦用户触摸屏幕，hasUserManuallyScrolledThisVisit 立即中止校验。
-            for delayNs: UInt64 in [40_000_000, 140_000_000, 380_000_000] {
-                try? await Task.sleep(nanoseconds: delayNs)
-                guard !Task.isCancelled,
-                      !preserveScrollOnReturn,
-                      !scrollHUD.hasUserManuallyScrolledThisVisit,
-                      !scrollHUD.isUserDragging,
-                      scrollHUD.isAutoFollowing else {
-                    return
-                }
-                if useLazyMessagesStack,
-                   let lastId = viewModel.messages.last?.id,
-                   !scrollHUD.isLastRowMaterialized(lastMessageId: lastId, useLazyStack: true) {
-                    scrollHUD.markProgrammaticScroll(duration: 0.15)
-                    proxy.scrollTo(lastId, anchor: .bottom)
-                }
-                scrollToBottom(proxy: proxy, animated: false)
-            }
-        }
-    }
-
-    private func isAnchorCurrentlyAligned(
-        targetId: String,
-        expectedOffsetFromTop: CGFloat,
-        fallbackContentOffsetY: CGFloat?
-    ) -> Bool {
-        let sv = scrollHUD.underlyingScrollView
-        if let sv, sv.bounds.height > 1, sv.contentSize.height > 0 {
-            let minY = -sv.adjustedContentInset.top
-            let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
-            if maxY <= minY + 1 {
-                return true
-            }
-            if let geo = scrollHUD.lastVisibleMessageGeometries.first(where: { $0.id == targetId }) {
-                let delta: CGFloat = {
-                    if let snap = scrollHUD.lastGeometrySnapshotOffsetY {
-                        return sv.contentOffset.y - snap
-                    }
-                    return 0
-                }()
-                let liveMinY = geo.rawMinY - delta
-                // 若目标已到达底部边界导致无法再往下滚，也视为已对齐
-                let hitBottomClamp = (sv.contentOffset.y >= maxY - 1.5) && (liveMinY >= expectedOffsetFromTop - 12)
-                if abs(liveMinY - expectedOffsetFromTop) <= 10 || hitBottomClamp {
-                    return true
-                }
-            } else if let fbY = fallbackContentOffsetY, abs(sv.contentOffset.y - fbY) <= 4 {
-                return true
-            }
-        }
-        return false
-    }
-
-    private func applyAnchoredEntryAlignment(
-        targetId: String,
-        offsetFromTop: CGFloat,
-        fallbackContentOffsetY: CGFloat?,
-        expectedMode: ChatScrollMode,
-        proxy: ScrollViewProxy,
-        animated: Bool,
-        skipIfAlreadyAligned: Bool
-    ) {
-        let executeOnce: (Bool) -> Void = { checkAlreadyAligned in
-            guard scrollHUD.mode == expectedMode,
-                  !scrollHUD.hasUserManuallyScrolledThisVisit,
-                  !scrollHUD.isUserDragging,
-                  !preserveScrollOnReturn else {
-                return
-            }
-            if checkAlreadyAligned && isAnchorCurrentlyAligned(
-                targetId: targetId,
-                expectedOffsetFromTop: offsetFromTop,
-                fallbackContentOffsetY: fallbackContentOffsetY
-            ) {
-                return
-            }
-            scrollHUD.markProgrammaticScroll(duration: animated ? 0.25 : 0.18)
-            if animated {
-                withAnimation(.easeOut(duration: 0.22)) {
-                    proxy.scrollTo(targetId, anchor: .top)
-                }
-            } else {
-                proxy.scrollTo(targetId, anchor: .top)
-            }
-            if abs(offsetFromTop) > 1 {
-                DispatchQueue.main.async {
-                    guard scrollHUD.mode == expectedMode,
-                          !scrollHUD.hasUserManuallyScrolledThisVisit,
-                          !scrollHUD.isUserDragging,
-                          !preserveScrollOnReturn,
-                          let sv = scrollHUD.underlyingScrollView,
-                          sv.bounds.height > 1,
-                          sv.contentSize.height > 0 else {
-                        return
-                    }
-                    let desiredY = sv.contentOffset.y - offsetFromTop
-                    _ = scrollHUD.bottomPinner?.applyClampedOffsetY(desiredY)
-                }
-            }
-        }
-
-        executeOnce(skipIfAlreadyAligned)
-
-        scrollHUD.entryAlignTask?.cancel()
-        scrollHUD.entryAlignTask = Task { @MainActor in
-            for delayNs: UInt64 in [50_000_000, 160_000_000, 380_000_000] {
-                try? await Task.sleep(nanoseconds: delayNs)
-                guard !Task.isCancelled,
-                      scrollHUD.mode == expectedMode,
-                      !scrollHUD.hasUserManuallyScrolledThisVisit,
-                      !scrollHUD.isUserDragging,
-                      !preserveScrollOnReturn else {
-                    return
-                }
-                executeOnce(true)
-            }
-            // 边界 3：若本轮内容不足一屏（对齐后已自然触底），标记为已贴底且不弹出回底按钮
-            if !Task.isCancelled,
-               scrollHUD.mode == expectedMode,
-               !scrollHUD.hasUserManuallyScrolledThisVisit {
-                let dist = liveDistanceFromBottom()
-                if isScrollContentFitting() || dist <= 48 {
-                    if !scrollHUD.isNearBottom {
-                        scrollHUD.isNearBottom = true
-                    }
-                    hideStepperImmediately()
-                } else {
-                    if scrollHUD.isNearBottom {
-                        scrollHUD.isNearBottom = false
-                    }
-                }
-                updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
-            }
-        }
-    }
-
-    func scrollToTurnStart(proxy: ScrollViewProxy, animated: Bool = true) {
+        let originY = scrollHUD.bottomPinner?.contentOriginYInScrollView() ?? 0
+        let visibleTopContentY = sv.contentOffset.y + sv.adjustedContentInset.top - originY
         let rendered = visibleRenderedMessages
-        guard let targetId = viewModel.turnStartAnchorMessageId(in: rendered) else {
-            scrollHUD.enterFollowingBottom()
-            scrollToBottom(proxy: proxy, animated: animated)
+
+        var topAnchor: (id: String, span: RowVerticalSpan)? = nil
+        var nearestFallback: (id: String, span: RowVerticalSpan, dist: CGFloat)? = nil
+        for msg in rendered {
+            guard let span = scrollHUD.rowFramesInContent[msg.id] else { continue }
+            if span.maxY > visibleTopContentY + 4 {
+                if let existing = topAnchor {
+                    if span.minY < existing.span.minY {
+                        topAnchor = (msg.id, span)
+                    }
+                } else {
+                    topAnchor = (msg.id, span)
+                }
+            }
+            let d = abs(span.minY - visibleTopContentY)
+            if nearestFallback == nil || d < nearestFallback!.dist {
+                nearestFallback = (msg.id, span, d)
+            }
+        }
+
+        if let chosen = topAnchor ?? nearestFallback.map({ ($0.id, $0.span) }) {
+            let exactOffsetFromTop = chosen.span.minY - visibleTopContentY
+            let rowHeight = max(chosen.span.maxY - chosen.span.minY, 40)
+            let clampedOffset = min(max(exactOffsetFromTop, -rowHeight), sv.bounds.height)
+            ChatScrollBookmarkStore.shared.save(
+                ChatScrollBookmark(
+                    anchorMessageId: chosen.id,
+                    offsetFromTop: clampedOffset,
+                    fallbackContentOffsetY: sv.contentOffset.y
+                ),
+                for: cid
+            )
+        }
+    }
+
+    /// 进场单次落位入口（幂等、无定时器轮询重试）：
+    /// 一旦用户触屏或进入 `.settled` 即永久短路；书签与落底均由 `ChatScrollBottomPinner` 单一控制器原子执行。
+    func commitEntryAlignmentIfNeeded(proxy: ScrollViewProxy) {
+        ensureFreshVisitPrepared()
+        guard !viewModel.messages.isEmpty else { return }
+        guard !preserveScrollOnReturn,
+              !scrollHUD.hasUserManuallyScrolledThisVisit,
+              !scrollHUD.isUserDragging else {
             return
         }
-        scrollHUD.enterPinnedToTurnStart()
-        applyAnchoredEntryAlignment(
-            targetId: targetId,
-            offsetFromTop: 0,
-            fallbackContentOffsetY: nil,
-            expectedMode: .pinnedToTurnStart,
-            proxy: proxy,
-            animated: animated,
-            skipIfAlreadyAligned: false
-        )
+        guard scrollHUD.entryPhase != .settled else { return }
+
+        let target = resolveEntryScrollTarget()
+        switch target {
+        case .bookmark(let bm):
+            scrollHUD.mode = .userBrowsing
+            scrollHUD.entryPhase = .anchoringBookmark
+            scrollHUD.pendingBookmark = bm
+            hasInitiallyAligned = true
+
+            if let pinner = scrollHUD.bottomPinner, pinner.applyPendingBookmarkIfReady() {
+                syncPostEntryVisualState()
+                return
+            }
+
+            // LazyVStack 场景下若锚点尚未实例化，仅用 SwiftUI 唤醒该行一次；一旦该行回报静态坐标，立即由单一控制器精确锁位。
+            if useLazyMessagesStack && !scrollHUD.hasTriggeredLazyBookmarkWake {
+                scrollHUD.hasTriggeredLazyBookmarkWake = true
+                scrollHUD.markProgrammaticScroll(duration: 0.18)
+                proxy.scrollTo(bm.anchorMessageId, anchor: .top)
+            }
+
+        case .bottom:
+            if entryBookmark != nil {
+                // 旧书签锚点已滚出当前窗口：清理失效书签，安全回退最底部
+                ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
+            }
+            scrollHUD.mode = .followingBottom
+            scrollHUD.pendingBookmark = nil
+            scrollHUD.entryPhase = .waitingData
+            scrollHUD.isNearBottom = true
+            hasInitiallyAligned = true
+            scrollHUD.beginBottomEntrySettle(maxDuration: 0.35)
+            hideStepperImmediately()
+            scrollToBottom(proxy: proxy, animated: false)
+        }
+    }
+
+    func syncPostEntryVisualState() {
+        let dist = liveDistanceFromBottom()
+        let atBottom = isScrollContentFitting() || dist <= 48
+        if scrollHUD.isNearBottom != atBottom {
+            scrollHUD.isNearBottom = atBottom
+        }
+        if atBottom {
+            hideStepperImmediately()
+        }
+        updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
     }
 
     // MARK: - Keyboard Bottom Pinning

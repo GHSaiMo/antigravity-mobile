@@ -683,14 +683,11 @@ class ChatViewModel(
 
 /**
  * 内存级会话阅读位置书签（仅在本次 App 运行期间有效；切换网关或重启 App 后清空）。
+ * 仅在用户主动离开底部停留时存储；处于底部、回底或发送消息后直接移除（无书签即默认落底）。
  */
 data class ChatScrollBookmark(
-    val wasAtBottom: Boolean,
-    val anchorMessageId: String? = null,
-    val anchorScrollOffsetPx: Int = 0,
-    val lastSeenMaxStep: Int = -1,
-    val lastSeenMessageCount: Int = 0,
-    val lastSeenLastMessageId: String? = null
+    val anchorMessageId: String,
+    val anchorScrollOffsetPx: Int = 0
 )
 
 object ChatScrollBookmarkStore {
@@ -706,22 +703,9 @@ object ChatScrollBookmarkStore {
         bookmarks[cascadeId] = bookmark
     }
 
-    fun markAtBottom(
-        cascadeId: String,
-        maxStep: Int = -1,
-        messageCount: Int = 0,
-        lastMessageId: String? = null
-    ) {
-        if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")) return
-        val existing = bookmarks[cascadeId]
-        bookmarks[cascadeId] = ChatScrollBookmark(
-            wasAtBottom = true,
-            anchorMessageId = null,
-            anchorScrollOffsetPx = 0,
-            lastSeenMaxStep = maxOf(maxStep, existing?.lastSeenMaxStep ?: -1),
-            lastSeenMessageCount = maxOf(messageCount, existing?.lastSeenMessageCount ?: 0),
-            lastSeenLastMessageId = lastMessageId ?: existing?.lastSeenLastMessageId
-        )
+    fun clear(cascadeId: String) {
+        if (cascadeId.isBlank()) return
+        bookmarks.remove(cascadeId)
     }
 
     fun clearAll() {

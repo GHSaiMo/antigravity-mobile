@@ -392,12 +392,7 @@ internal fun ChatViewModel.sendMessage(
     lastLocalSendAtMs = System.currentTimeMillis()
     if (cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_") && !cascadeId.startsWith("draft_")) {
         prefs?.setLastViewTime(cascadeId, System.currentTimeMillis())
-        ChatScrollBookmarkStore.markAtBottom(
-            cascadeId = cascadeId,
-            maxStep = preSendMaxStepIndex,
-            messageCount = confirmedMessages.size,
-            lastMessageId = confirmedMessages.lastOrNull()?.id
-        )
+        ChatScrollBookmarkStore.clear(cascadeId)
     }
 
     // Optimistically add user bubble
@@ -492,12 +487,7 @@ internal fun ChatViewModel.sendMessage(
                     p.clearDraftImages(newCascadeId)
                     p.setLastViewTime(newCascadeId, System.currentTimeMillis())
                 }
-                ChatScrollBookmarkStore.markAtBottom(
-                    cascadeId = newCascadeId,
-                    maxStep = 0,
-                    messageCount = _uiState.value.messages.size,
-                    lastMessageId = _uiState.value.messages.lastOrNull()?.id
-                )
+                ChatScrollBookmarkStore.clear(newCascadeId)
 
                 val title = if (isPure) "新对话".loc else project.name
                 val wsName = if (isPure) "Chat" else project.name
@@ -798,12 +788,7 @@ internal fun ChatViewModel.bindVoiceCascadeId(newCascadeId: String, projectOverr
         p.clearDraftFiles(oldDraftId)
         p.setLastViewTime(newCascadeId, System.currentTimeMillis())
     }
-    ChatScrollBookmarkStore.markAtBottom(
-        cascadeId = newCascadeId,
-        maxStep = 0,
-        messageCount = _uiState.value.messages.size,
-        lastMessageId = _uiState.value.messages.lastOrNull()?.id
-    )
+    ChatScrollBookmarkStore.clear(newCascadeId)
     val title = if (isPure) "新对话".loc else project.name
     val wsName = if (isPure) "Chat" else project.name
     _uiState.value = _uiState.value.copy(

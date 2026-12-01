@@ -70,7 +70,7 @@ extension ChatView {
                             currentViewportHeight = newHeight
                             guard abs(newHeight - oldHeight) > 0.5 else { return }
                             if !hasInitiallyAligned {
-                                alignMessages(proxy: proxy, animated: false)
+                                commitEntryAlignmentIfNeeded(proxy: proxy)
                                 return
                             }
                             // 底层 UIScrollView 已挂接时，视口高度变化（键盘、多行输入、浮卡伸缩）统一由
@@ -225,16 +225,19 @@ extension ChatView {
                 .environment(\.markdownAvailableWidth, agentMarkdownWidth)
                 .frame(width: resolvedListWidth)
                 .frame(maxWidth: .infinity)
+                .coordinateSpace(name: "ChatScrollContentSpace")
                 .background(
                     ChatScrollBottomPinner(
                         scrollHUD: scrollHUD,
                         canPin: hasInitiallyAligned && !preserveScrollOnReturn,
                         preserveScrollOnReturn: preserveScrollOnReturn,
-                        allowsEntryBottomPin: allowsEntryBottomPin,
                         isKeyboardActive: isInputFocused || isDockedKeyboardVisible,
                         hasScrollableContent: !viewModel.messages.isEmpty || shouldShowThinkingBubble,
                         useLazyStack: useLazyMessagesStack,
                         lastMessageId: viewModel.messages.last?.id,
+                        onAttachScrollView: {
+                            ensureFreshVisitPrepared()
+                        },
                         onUserInterruptFollow: {
                             if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
                                 activeTurnJumpTask?.cancel()
@@ -265,11 +268,12 @@ extension ChatView {
                     )
                 )
         }
+        .defaultScrollAnchor(entryBookmark == nil ? .bottom : nil, for: .initialOffset)
+        .defaultScrollAnchor(.top, for: .alignment)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .coordinateSpace(name: "ChatScrollViewSpace")
         .onPreferenceChange(ChatVisibleMessagesPreferenceKey.self) { visibleGeometries in
             scrollHUD.lastVisibleMessageGeometries = visibleGeometries
-            scrollHUD.lastGeometrySnapshotOffsetY = scrollHUD.underlyingScrollView?.contentOffset.y
             updateCurrentVisibleTurn(viewportHeight: viewportHeight)
             if visibleGeometries.isEmpty {
                 scheduleMidScrollBlankHealIfNeeded(proxy: proxy, viewportHeight: viewportHeight)
@@ -302,11 +306,9 @@ extension ChatView {
                 DragGesture(minimumDistance: 8)
                     .onChanged { value in
                         scrollHUD.bottomPinner?.stopAllAnimations()
-                        scrollHUD.hasUserManuallyScrolledThisVisit = true
-                        scrollHUD.cancelInitialEntrySettle()
+                        scrollHUD.markUserManualControl()
                         scrollHUD.isUserDragging = true
                         scrollHUD.isScrollMoving = true
-                        scrollHUD.cancelScrollHealAndJumpTasks()
                         if value.translation.height > 6 {
                             if !isScrollContentFitting() {
                                 let wasFollowing = scrollHUD.isAutoFollowing
@@ -340,11 +342,9 @@ extension ChatView {
                 switch newPhase {
                 case .interacting:
                     scrollHUD.bottomPinner?.stopAllAnimations()
-                    scrollHUD.hasUserManuallyScrolledThisVisit = true
-                    scrollHUD.cancelInitialEntrySettle()
+                    scrollHUD.markUserManualControl()
                     scrollHUD.isUserDragging = true
                     scrollHUD.isScrollMoving = true
-                    scrollHUD.cancelScrollHealAndJumpTasks()
                     if !hasInitiallyAligned && !viewModel.messages.isEmpty {
                         hasInitiallyAligned = true
                     }
@@ -368,23 +368,31 @@ extension ChatView {
                             lastMessageId: viewModel.messages.last?.id,
                             useLazyStack: useLazyMessagesStack
                         )
+                    // 捕捉非 pan 手势（拖动右侧滚动条、轻点顶部状态栏回顶等）导致的离底停驻
+                    if !isContentFittingIdle
+                        && settledDist > 48
+                        && scrollHUD.isAutoFollowing
+                        && scrollHUD.entryPhase == .settled
+                        && !scrollHUD.isRecentlyProgrammaticScrolling {
+                        scrollHUD.enterUserBrowsing(userInitiated: true)
+                    }
                     if settledDist <= 64 && (isContentFittingIdle || isLastRowReadyIdle) {
-                        if isContentFittingIdle || settledDist <= 4 || (settledDist <= 24 && scrollHUD.wasScrollingDownward) {
+                        if scrollHUD.entryPhase != .anchoringBookmark
+                            && (isContentFittingIdle
+                                || (scrollHUD.hasUserManuallyScrolledThisVisit
+                                    && (settledDist <= 4 || (settledDist <= 24 && scrollHUD.wasScrollingDownward)))) {
                             scrollHUD.enterFollowingBottom()
-                            if scrollHUD.hasUserManuallyScrolledThisVisit {
-                                ChatScrollBookmarkStore.shared.markAtBottom(
-                                    for: viewModel.cascadeId,
-                                    maxStep: viewModel.confirmedMaxStepIndex,
-                                    messageCount: viewModel.messages.count,
-                                    lastMessageId: viewModel.lastConfirmedMessageId ?? viewModel.messages.last?.id
-                                )
-                            }
+                            ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
                         }
                         if !scrollHUD.isNearBottom {
                             scrollHUD.isNearBottom = true
                             updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
                         }
                         hideStepperImmediately()
+                    }
+                    // 滚动停稳时实时同步阅读位置书签，绝不赌页面销毁瞬间底层 UIScrollView 仍存活
+                    if hasInitiallyAligned && !preserveScrollOnReturn && scrollHUD.entryPhase == .settled {
+                        captureLiveBookmarkIfNeeded()
                     }
                     scheduleMidScrollBlankHealIfNeeded(proxy: proxy, viewportHeight: currentViewportHeight)
                     if scrollHUD.isAutoFollowing, scrollHUD.lastQuantizedDistanceFromBottom < -64 {
@@ -473,10 +481,12 @@ extension ChatView {
                 if isAtTrueBottom
                     && !isContentFitting
                     && scrollHUD.hasUserInteracted
+                    && scrollHUD.hasUserManuallyScrolledThisVisit
                     && scrollHUD.wasScrollingDownward
                     && !scrollHUD.isRecentlyProgrammaticScrolling
                     && (scrollHUD.isUserDragging || scrollHUD.isScrollMoving) {
                     scrollHUD.enterFollowingBottom()
+                    ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
                 }
                 let suppressNearBottomDropForKeyboard = scrollHUD.isKeyboardPinningBottom
                     && !scrollHUD.isUserDragging
@@ -491,10 +501,11 @@ extension ChatView {
                 await viewModel.loadMessages()
             }
             .onAppear {
-                if !hasInitiallyAligned && !viewModel.messages.isEmpty {
-                    alignMessages(proxy: proxy, animated: false)
+                ensureFreshVisitPrepared()
+                if !viewModel.messages.isEmpty {
+                    commitEntryAlignmentIfNeeded(proxy: proxy)
                 }
-                if useLazyMessagesStack {
+                if useLazyMessagesStack && scrollHUD.isAutoFollowing {
                     scrollHUD.entryHealTask?.cancel()
                     scrollHUD.entryHealTask = Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 450_000_000)
@@ -509,24 +520,24 @@ extension ChatView {
         content
             .onChange(of: initialLoadCompletedTick) { _, _ in
                 guard !viewModel.messages.isEmpty else { return }
-                if !useLazyMessagesStack && !scrollHUD.hasUserManuallyScrolledThisVisit && ChatView.shouldUseLazyStack(for: viewModel.messages) {
+                if !hasInitiallyAligned && !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages) {
                     useLazyMessagesStack = true
                     DispatchQueue.main.async {
-                        alignMessages(proxy: proxy, animated: false, allowUpgrade: true)
+                        commitEntryAlignmentIfNeeded(proxy: proxy)
                     }
                 } else {
-                    alignMessages(proxy: proxy, animated: false, allowUpgrade: true)
+                    commitEntryAlignmentIfNeeded(proxy: proxy)
                 }
             }
             .onChange(of: viewModel.isLoading) { _, loading in
                 if !loading {
-                    if !useLazyMessagesStack && !scrollHUD.hasUserManuallyScrolledThisVisit && ChatView.shouldUseLazyStack(for: viewModel.messages) {
+                    if !hasInitiallyAligned && !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages) {
                         useLazyMessagesStack = true
                         DispatchQueue.main.async {
-                            alignMessages(proxy: proxy, animated: false, allowUpgrade: true)
+                            commitEntryAlignmentIfNeeded(proxy: proxy)
                         }
                     } else if !viewModel.messages.isEmpty {
-                        alignMessages(proxy: proxy, animated: false, allowUpgrade: true)
+                        commitEntryAlignmentIfNeeded(proxy: proxy)
                     }
                     if canScheduleAutoFocus {
                         scheduleAutoFocus(delay: 0.2)
@@ -538,18 +549,10 @@ extension ChatView {
                     useLazyMessagesStack = true
                 }
             }
-            .onChange(of: viewModel.scrollToTurnStartTrigger) { _, _ in
-                scrollToTurnStart(proxy: proxy, animated: true)
-            }
             .onChange(of: viewModel.scrollToBottomTrigger) { _, _ in
                 scrollHUD.enterFollowingBottom(clearEntrySettle: true)
                 scrollHUD.lockedTurnIndex = nil
-                ChatScrollBookmarkStore.shared.markAtBottom(
-                    for: viewModel.cascadeId,
-                    maxStep: viewModel.confirmedMaxStepIndex,
-                    messageCount: viewModel.messages.count,
-                    lastMessageId: viewModel.lastConfirmedMessageId ?? viewModel.messages.last?.id
-                )
+                ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
                 if !scrollHUD.isNearBottom {
                     scrollHUD.isNearBottom = true
                 }
@@ -567,11 +570,11 @@ extension ChatView {
                     if !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages) {
                         useLazyMessagesStack = true
                         DispatchQueue.main.async {
-                            alignMessages(proxy: proxy, animated: false)
+                            commitEntryAlignmentIfNeeded(proxy: proxy)
                         }
                         return
                     }
-                    alignMessages(proxy: proxy, animated: false)
+                    commitEntryAlignmentIfNeeded(proxy: proxy)
                     return
                 }
                 guard scrollHUD.isAutoFollowing else { return }
@@ -626,12 +629,7 @@ extension ChatView {
                     scrollHUD.isNearBottom = true
                     scrollHUD.markProgrammaticScroll()
                     scrollHUD.lastKnownVisibleMessageId = viewModel.messages.last?.id
-                    ChatScrollBookmarkStore.shared.markAtBottom(
-                        for: viewModel.cascadeId,
-                        maxStep: viewModel.confirmedMaxStepIndex,
-                        messageCount: viewModel.messages.count,
-                        lastMessageId: viewModel.lastConfirmedMessageId ?? viewModel.messages.last?.id
-                    )
+                    ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
                     withAnimation(.easeOut(duration: 0.2)) {
                         proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
                     }
@@ -875,6 +873,12 @@ extension ChatView {
                         SubagentGroupInlineCardView(items: groupedSubs)
                             .padding(.horizontal, 12)
                             .id(message.id)
+                            .onGeometryChange(for: RowVerticalSpan.self) { geo in
+                                let f = geo.frame(in: .named("ChatScrollContentSpace"))
+                                return RowVerticalSpan(minY: f.minY, maxY: f.maxY)
+                            } action: { span in
+                                recordRowContentSpan(span, for: message.id)
+                            }
                     } else {
                         messageRow(
                             message: message,
@@ -1043,6 +1047,12 @@ extension ChatView {
         )
         .equatable()
         .id(message.id)
+        .onGeometryChange(for: RowVerticalSpan.self) { geo in
+            let f = geo.frame(in: .named("ChatScrollContentSpace"))
+            return RowVerticalSpan(minY: f.minY, maxY: f.maxY)
+        } action: { span in
+            recordRowContentSpan(span, for: message.id)
+        }
         .background(
             Group {
                 if shouldTrackVisibility {
@@ -1065,11 +1075,13 @@ extension ChatView {
                 scrollHUD.lastRowMaterialized = true
                 let dist = scrollHUD.lastQuantizedDistanceFromBottom
                 if scrollHUD.hasUserInteracted
+                    && scrollHUD.hasUserManuallyScrolledThisVisit
                     && scrollHUD.wasScrollingDownward
                     && !scrollHUD.isRecentlyProgrammaticScrolling
                     && (scrollHUD.isUserDragging || scrollHUD.isScrollMoving)
                     && dist >= -32 && dist <= 24 {
                     scrollHUD.enterFollowingBottom()
+                    ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
                     if !scrollHUD.isNearBottom {
                         scrollHUD.isNearBottom = true
                         updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
@@ -1084,6 +1096,17 @@ extension ChatView {
                 lastMessageId: viewModel.messages.last?.id,
                 useLazyStack: useLazyMessagesStack
             )
+        }
+    }
+
+    private func recordRowContentSpan(_ span: RowVerticalSpan, for messageId: String) {
+        scrollHUD.rowFramesInContent[messageId] = span
+        if scrollHUD.entryPhase == .anchoringBookmark,
+           scrollHUD.pendingBookmark?.anchorMessageId == messageId,
+           !scrollHUD.hasUserManuallyScrolledThisVisit {
+            if scrollHUD.bottomPinner?.applyPendingBookmarkIfReady(using: span) == true {
+                syncPostEntryVisualState()
+            }
         }
     }
     
