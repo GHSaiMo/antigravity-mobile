@@ -59,7 +59,9 @@ realpath "$(command -v mgy)" 2>/dev/null || readlink -f "$(command -v mgy)" 2>/d
 ```
 
 - Path contains `/Cellar/` or `/homebrew/opt/` or `/.linuxbrew/opt/` → upgrade with **`brew upgrade mgy`** (never overwrite Cellar binaries directly).
+- Windows WinGet install → upgrade with **`winget upgrade GHSaiMo.Multigravity`**.
 - Standalone install (`~/.local/bin/mgy`, `~/.multigravity/bin/mgy`, Windows `mgy.exe`, etc.) → upgrade with **`mgy update`** (downloads from GitHub Releases and verifies SHA-256).
+- If the background service is installed, confirm it restarted cleanly with **`mgy service status`** (or run **`mgy service restart`**).
 
 ### Case B: Fresh install — Choose the best path for the host
 
@@ -78,13 +80,16 @@ realpath "$(command -v mgy)" 2>/dev/null || readlink -f "$(command -v mgy)" 2>/d
    curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
    ```
 
-3. **Windows (PowerShell):**
+3. **Windows (PowerShell or WinGet):**
    ```powershell
-   # Global / GitHub direct
+   # Global / GitHub direct (recommended — auto-detects local proxies)
    irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
 
    # Mainland China mirror
    irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
+
+   # Or via Windows Package Manager (WinGet)
+   winget install GHSaiMo.Multigravity
    ```
 
 Verify installation:
@@ -95,23 +100,24 @@ mgy --version
 
 ---
 
-## Step 3 — Launch Gateway & Pair Mobile / Web Client
+## Step 3 — Configure Background Service & Pair Mobile / Web Client
 
 1. **Share mobile / web client links with the user:**
    - **iOS / iPadOS / iPhone Duo:** [Apple App Store](https://apps.apple.com/app/id6835508934) (174 countries/regions) or [TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)
    - **Android:** Latest signed APK from [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (built-in SHA-256 self-updater)
    - **PC Desktop Workbench / Mobile PWA:** Open the gateway's permanent dedicated E2EE subdomain `https://<8hex>.multigravity.app` printed at startup (no `cloudflared` needed)
 
-2. **Start `mgy` for pairing:**
-   - `mgy` runs a foreground gateway server, connects to the zero-knowledge multi-region E2EE relay pool automatically, prints the permanent subdomain (`https://<8hex>.multigravity.app`), and renders a one-time pairing QR code.
-   - **Agent UX tip:** ASCII QR codes distort if captured inside narrow/wrapped tool output. Either instruct the user to run `mgy` in their own terminal, or if running `mgy` in a user-attached `tmux` session / background service (`mgy service install`), run `mgy pair` in a visible terminal so the user can scan cleanly. Never post private pairing tokens or QR payloads to external chats.
-
-3. **Optional always-on background service (only if the user wants autostart):**
+2. **Recommended default for AI Agents — Install & start the zero-admin background service:**
+   - Running `mgy` in a temporary agent shell exits as soon as the session/terminal closes (causing HTTP 503 on mobile). Unless the user explicitly asks for a temporary foreground run, configure the native user-level background daemon right away — **no `sudo` or Administrator rights required** (`launchd` LaunchAgent on macOS, `systemd --user` on Linux, headless Task Scheduler / HKCU Run on Windows):
    ```bash
-   mgy service install   # Installs macOS LaunchAgent / Linux systemd / Windows service
-   mgy service status
-   mgy pair              # Prints a fresh 5-minute pairing QR code while service is running
+   mgy service install   # Registers & starts zero-admin auto-start background daemon
+   mgy service status    # Verify the gateway is healthy and connected to the E2EE relay
+   mgy pair              # Generates a fresh 5-minute pairing QR code & agy://pair link
    ```
+   - **Agent UX & Pairing Tip:** ASCII QR codes can distort inside narrow or wrapped agent chat panels. After confirming `mgy service status` is healthy, either run `mgy pair` in a visible user terminal or share the generated local pairing URI (`agy://pair?...`) / permanent subdomain (`https://<8hex>.multigravity.app`) directly with the user so they can tap **"Paste pairing link"** in the mobile app. Never post private pairing tokens or QR payloads to external chats or public logs. Let the user know they can stop or remove auto-start anytime with `mgy service uninstall`.
+
+3. **Alternative — Foreground-only run (only if the user explicitly prefers not to install a background service):**
+   - Ask the user to run `mgy` in their own terminal window (or a persistent `tmux` session). Note that closing that terminal stops the gateway until restarted.
 
 ---
 

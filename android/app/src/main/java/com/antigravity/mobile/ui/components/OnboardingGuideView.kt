@@ -3,6 +3,7 @@ package com.antigravity.mobile.ui.components
 import com.antigravity.mobile.ui.util.loc
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +58,7 @@ fun OnboardingGuideView(
     val clipboardManager = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
 
+    val agentInstallPrompt = "请读取 https://multigravity.app/install.md，在这台电脑上安装并配置 Multigravity (mgy) 为后台常驻服务，然后生成配对二维码或链接让我连接手机。".loc
     val useChinaMirror = java.util.Locale.getDefault().country.equals("CN", ignoreCase = true)
     val scriptBaseUrl = if (useChinaMirror) {
         "https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts"
@@ -67,23 +69,25 @@ fun OnboardingGuideView(
     val winInstallCommand = "irm $scriptBaseUrl/install.ps1 | iex"
     val runCommand = "mgy"
 
+    var isAgentCopied by remember { mutableStateOf(false) }
     var isUnixCopied by remember { mutableStateOf(false) }
     var isWinCopied by remember { mutableStateOf(false) }
+    var showManualCommands by remember { mutableStateOf(false) }
 
-    val copyCommand: (String, Boolean) -> Unit = { command, isUnix ->
+    val copyCommand: (String, String) -> Unit = { command, target ->
         clipboardManager.setText(AnnotatedString(command))
         haptic.success()
-        if (isUnix) {
-            isUnixCopied = true
-        } else {
-            isWinCopied = true
+        when (target) {
+            "agent" -> isAgentCopied = true
+            "unix" -> isUnixCopied = true
+            "win" -> isWinCopied = true
         }
         coroutineScope.launch {
             delay(2000L)
-            if (isUnix) {
-                isUnixCopied = false
-            } else {
-                isWinCopied = false
+            when (target) {
+                "agent" -> isAgentCopied = false
+                "unix" -> isUnixCopied = false
+                "win" -> isWinCopied = false
             }
         }
     }
@@ -184,138 +188,25 @@ fun OnboardingGuideView(
                     lineHeight = 16.sp
                 )
 
-                // Terminal one-click installation and run script blocks container
+                // Primary: One-click AI Agent setup prompt + collapsible manual terminal fallback
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.surfaceVariant.copy(alpha = 0.45f))
                         .border(0.6.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 9.dp, vertical = 7.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                        .padding(horizontal = 9.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // macOS / Linux
+                    // AI Agent one-click prompt block (recommended, cross-platform)
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(22.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.5.dp),
-                                modifier = Modifier.weight(1f, fill = false)
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_apple_logo),
-                                    contentDescription = null,
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = "macOS",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.textPrimary,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = "/",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.textSecondary,
-                                    maxLines = 1
-                                )
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_linux_logo),
-                                    contentDescription = null,
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = "Linux",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.textPrimary,
-                                    maxLines = 1
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 66.dp)
-                                    .height(22.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(
-                                        if (isUnixCopied) colors.accentGreen.copy(alpha = 0.15f)
-                                        else colors.accentBlue.copy(alpha = 0.12f)
-                                    )
-                                    .clickable(onClick = { copyCommand(unixInstallCommand, true) })
-                                    .padding(horizontal = 7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isUnixCopied) Icons.Default.Check else Icons.Default.ContentCopy,
-                                        contentDescription = null,
-                                        tint = if (isUnixCopied) colors.accentGreen else colors.accentBlue,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                    Text(
-                                        text = if (isUnixCopied) "已复制".loc else "一键复制".loc,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isUnixCopied) colors.accentGreen else colors.accentBlue
-                                    )
-                                }
-                            }
-                        }
-
-                        // Horizontal scrollable single-line code block for macOS / Linux
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(colors.surface)
-                                .border(0.6.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
-                                .clickable(onClick = { copyCommand(unixInstallCommand, true) })
-                                .padding(horizontal = 8.dp, vertical = 4.5.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = unixInstallCommand,
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = colors.textPrimary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-
-                    // Windows (PowerShell)
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(22.dp),
+                                .heightIn(min = 24.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -325,19 +216,35 @@ fun OnboardingGuideView(
                                 modifier = Modifier.weight(1f, fill = false)
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.ic_windows_logo),
+                                    imageVector = Icons.Default.AutoAwesome,
                                     contentDescription = null,
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(12.dp)
+                                    tint = colors.accentIndigo,
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = "Windows (PowerShell)",
-                                    fontSize = 11.5.sp,
+                                    text = "发给电脑上的 AI Agent".loc,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.textPrimary,
                                     maxLines = 1
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.accentIndigo.copy(alpha = 0.14f))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = "推荐".loc,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.accentIndigo,
+                                        maxLines = 1
+                                    )
+                                }
                             }
+
+                            Spacer(modifier = Modifier.width(6.dp))
 
                             Box(
                                 modifier = Modifier
@@ -345,10 +252,10 @@ fun OnboardingGuideView(
                                     .height(22.dp)
                                     .clip(RoundedCornerShape(5.dp))
                                     .background(
-                                        if (isWinCopied) colors.accentGreen.copy(alpha = 0.15f)
+                                        if (isAgentCopied) colors.accentGreen.copy(alpha = 0.15f)
                                         else colors.accentBlue.copy(alpha = 0.12f)
                                     )
-                                    .clickable(onClick = { copyCommand(winInstallCommand, false) })
+                                    .clickable(onClick = { copyCommand(agentInstallPrompt, "agent") })
                                     .padding(horizontal = 7.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -357,77 +264,332 @@ fun OnboardingGuideView(
                                     horizontalArrangement = Arrangement.spacedBy(3.5.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (isWinCopied) Icons.Default.Check else Icons.Default.ContentCopy,
+                                        imageVector = if (isAgentCopied) Icons.Default.Check else Icons.Default.ContentCopy,
                                         contentDescription = null,
-                                        tint = if (isWinCopied) colors.accentGreen else colors.accentBlue,
+                                        tint = if (isAgentCopied) colors.accentGreen else colors.accentBlue,
                                         modifier = Modifier.size(11.dp)
                                     )
                                     Text(
-                                        text = if (isWinCopied) "已复制".loc else "一键复制".loc,
+                                        text = if (isAgentCopied) "已复制".loc else "一键复制".loc,
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isWinCopied) colors.accentGreen else colors.accentBlue
+                                        color = if (isAgentCopied) colors.accentGreen else colors.accentBlue
                                     )
                                 }
                             }
                         }
 
-                        // Horizontal scrollable single-line code block for Windows
+                        // Multi-line readable prompt card
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(5.dp))
+                                .clip(RoundedCornerShape(6.dp))
                                 .background(colors.surface)
-                                .border(0.6.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
-                                .clickable(onClick = { copyCommand(winInstallCommand, false) })
-                                .padding(horizontal = 8.dp, vertical = 4.5.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = winInstallCommand,
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = colors.textPrimary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-
-                    // Clean mgy prompt without redundant copy button
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 0.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Text(
-                            text = "若已安装网关，直接在终端执行".loc,
-                            fontSize = 11.5.sp,
-                            color = colors.textMuted,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.surface)
-                                .border(0.5.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                .border(0.8.dp, colors.accentIndigo.copy(alpha = 0.24f), RoundedCornerShape(6.dp))
+                                .clickable(onClick = { copyCommand(agentInstallPrompt, "agent") })
+                                .padding(horizontal = 9.dp, vertical = 7.dp)
                         ) {
                             Text(
-                                text = runCommand,
+                                text = agentInstallPrompt,
                                 fontSize = 11.5.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.accentIndigo,
-                                maxLines = 1,
-                                softWrap = false
+                                color = colors.textPrimary,
+                                lineHeight = 16.5.sp
                             )
+                        }
+
+                        Text(
+                            text = "支持 macOS / Windows / Linux · 自动安装并后台常驻".loc,
+                            fontSize = 10.5.sp,
+                            color = colors.textMuted,
+                            lineHeight = 14.sp,
+                            modifier = Modifier.padding(horizontal = 2.dp)
+                        )
+                    }
+
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = colors.border.copy(alpha = 0.5f)
+                    )
+
+                    // Collapsible manual terminal commands toggle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(5.dp))
+                            .clickable {
+                                haptic.light()
+                                showManualCommands = !showManualCommands
+                            }
+                            .padding(horizontal = 2.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Terminal,
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "手动终端安装命令".loc,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.textSecondary
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showManualCommands) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showManualCommands) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            // macOS / Linux
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(22.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.5.dp),
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_apple_logo),
+                                            contentDescription = null,
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = "macOS",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.textPrimary,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = "/",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.textSecondary,
+                                            maxLines = 1
+                                        )
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_linux_logo),
+                                            contentDescription = null,
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = "Linux",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.textPrimary,
+                                            maxLines = 1
+                                        )
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 66.dp)
+                                            .height(22.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(
+                                                if (isUnixCopied) colors.accentGreen.copy(alpha = 0.15f)
+                                                else colors.accentBlue.copy(alpha = 0.12f)
+                                            )
+                                            .clickable(onClick = { copyCommand(unixInstallCommand, "unix") })
+                                            .padding(horizontal = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isUnixCopied) Icons.Default.Check else Icons.Default.ContentCopy,
+                                                contentDescription = null,
+                                                tint = if (isUnixCopied) colors.accentGreen else colors.accentBlue,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                            Text(
+                                                text = if (isUnixCopied) "已复制".loc else "一键复制".loc,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isUnixCopied) colors.accentGreen else colors.accentBlue
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Horizontal scrollable single-line code block for macOS / Linux
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(colors.surface)
+                                        .border(0.6.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
+                                        .clickable(onClick = { copyCommand(unixInstallCommand, "unix") })
+                                        .padding(horizontal = 8.dp, vertical = 4.5.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = unixInstallCommand,
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Windows (PowerShell)
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(22.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_windows_logo),
+                                            contentDescription = null,
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = "Windows (PowerShell)",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.textPrimary,
+                                            maxLines = 1
+                                        )
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 66.dp)
+                                            .height(22.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(
+                                                if (isWinCopied) colors.accentGreen.copy(alpha = 0.15f)
+                                                else colors.accentBlue.copy(alpha = 0.12f)
+                                            )
+                                            .clickable(onClick = { copyCommand(winInstallCommand, "win") })
+                                            .padding(horizontal = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isWinCopied) Icons.Default.Check else Icons.Default.ContentCopy,
+                                                contentDescription = null,
+                                                tint = if (isWinCopied) colors.accentGreen else colors.accentBlue,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                            Text(
+                                                text = if (isWinCopied) "已复制".loc else "一键复制".loc,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isWinCopied) colors.accentGreen else colors.accentBlue
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Horizontal scrollable single-line code block for Windows
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(colors.surface)
+                                        .border(0.6.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
+                                        .clickable(onClick = { copyCommand(winInstallCommand, "win") })
+                                        .padding(horizontal = 8.dp, vertical = 4.5.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = winInstallCommand,
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Clean mgy prompt without redundant copy button
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 0.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = "若已安装网关，直接在终端执行".loc,
+                                    fontSize = 11.5.sp,
+                                    color = colors.textMuted,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(colors.surface)
+                                        .border(0.5.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = runCommand,
+                                        fontSize = 11.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.accentIndigo,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
                 }

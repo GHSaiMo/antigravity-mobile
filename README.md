@@ -60,7 +60,7 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 
 **让 AI Agent 帮你自动安装（Antigravity / Claude Code / Cursor / Codex）：**
 ```text
-Read https://multigravity.app/install.md and install & start Multigravity (mgy) on this machine for me.
+Read https://multigravity.app/install.md, install Multigravity (mgy) as a background service on this machine, and show me the pairing QR code or link.
 ```
 <sub>也可直接使用仓库内置 Skill：[`skills/multigravity-setup/SKILL.md`](skills/multigravity-setup/SKILL.md)</sub>
 

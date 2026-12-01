@@ -61,7 +61,7 @@ irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/in
 
 **Let your AI Agent install it (Antigravity / Claude Code / Cursor / Codex):**
 ```text
-Read https://multigravity.app/install.md and install & start Multigravity (mgy) on this machine for me.
+Read https://multigravity.app/install.md, install Multigravity (mgy) as a background service on this machine, and show me the pairing QR code or link.
 ```
 <sub>Or load the bundled Agent Skill directly: [`skills/multigravity-setup/SKILL.md`](skills/multigravity-setup/SKILL.md)</sub>
 
