@@ -35,6 +35,7 @@ public struct OnboardingGuideView: View {
     @State private var isUnixCopied = false
     @State private var isWinCopied = false
     @State private var showManualCommands = false
+    @State private var manualCommandsHeight: CGFloat = 0
     
     public init(
         onScanTapped: @escaping () -> Void,
@@ -101,7 +102,7 @@ public struct OnboardingGuideView: View {
                                 onEasterEggTap?()
                             }
                         
-                        Text("本地 AI Agent 移动伴侣\n随时随地监控任务状态、下发指令")
+                        Text("本地反重力 AI Agent 移动伴侣\n随时随地监控任务状态、下发指令")
                             .font(.system(size: 13.5))
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
@@ -110,36 +111,36 @@ public struct OnboardingGuideView: View {
                     }
                     .padding(.top, 4)
 
-                    // Demo mode: prominent CTA above the fold so users and reviewers can try without a desktop gateway
+                    // Demo mode: understated entry above Step 1 for quick offline preview
                     if let onDemoTapped {
                         Button(action: onDemoTapped) {
                             HStack(spacing: 10) {
                                 Image(systemName: "play.circle.fill")
-                                    .font(.system(size: 20))
-                                    .foregroundColor(.indigo)
+                                    .font(.system(size: 19))
+                                    .foregroundColor(.secondary)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("体验演示模式（无需连接电脑）")
-                                        .font(.system(size: 14.5, weight: .semibold))
-                                        .foregroundColor(.primary)
+                                        .font(.system(size: 13.5, weight: .medium))
+                                        .foregroundColor(.secondary)
                                         .multilineTextAlignment(.leading)
                                         .fixedSize(horizontal: false, vertical: true)
                                     Text("离线预览完整会话、任务流、终端与项目切换")
-                                        .font(.system(size: 11.5))
-                                        .foregroundColor(.secondary)
+                                        .font(.system(size: 11))
+                                        .foregroundColor(.secondary.opacity(0.8))
                                         .multilineTextAlignment(.leading)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(.indigo)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(.secondary.opacity(0.7))
                             }
-                            .padding(.vertical, 12)
+                            .padding(.vertical, 10)
                             .padding(.horizontal, 14)
-                            .background(Color.indigo.opacity(0.08))
+                            .background(Color(uiColor: .secondarySystemBackground).opacity(0.75))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(Color.indigo.opacity(0.28), lineWidth: 1)
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
                             )
                             .cornerRadius(12)
                         }
@@ -248,173 +249,50 @@ public struct OnboardingGuideView: View {
                                 .opacity(0.5)
                             
                             // Collapsible fallback: manual terminal installation scripts
-                            Button(action: {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    showManualCommands.toggle()
-                                }
-                            }) {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "terminal")
-                                        .font(.system(size: 11, weight: .medium))
-                                        .foregroundColor(.secondary)
-                                    Text("手动终端安装命令")
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundColor(.secondary)
-                                    Spacer()
-                                    Image(systemName: showManualCommands ? "chevron.up" : "chevron.down")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(.secondary)
-                                }
-                                .contentShape(Rectangle())
-                                .padding(.vertical, 2)
-                            }
-                            .buttonStyle(.plain)
-                            
-                            if showManualCommands {
-                                VStack(alignment: .leading, spacing: 11) {
-                                    // macOS / Linux
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        HStack {
-                                            HStack(spacing: 4.5) {
-                                                Image(systemName: "applelogo")
-                                                    .font(.system(size: 11.5))
-                                                    .foregroundColor(.secondary)
-                                                    .frame(width: 12, height: 12)
-                                                Text("macOS")
-                                                    .font(.system(size: 11.5, weight: .semibold))
-                                                    .foregroundColor(.primary)
-                                                Text("/")
-                                                    .font(.system(size: 11.5, weight: .semibold))
-                                                    .foregroundColor(.secondary)
-                                                LinuxLogoView(size: 11.5)
-                                                    .frame(width: 12, height: 12)
-                                                Text("Linux")
-                                                    .font(.system(size: 11.5, weight: .semibold))
-                                                    .foregroundColor(.primary)
-                                            }
-                                            .lineLimit(1)
-                                            Spacer()
-                                            Button(action: { copyCommand(unixInstallCommand, target: .unix) }) {
-                                                HStack(spacing: 4) {
-                                                    Image(systemName: isUnixCopied ? "checkmark" : "doc.on.doc")
-                                                        .font(.system(size: 11, weight: .semibold))
-                                                        .frame(width: 13, height: 13)
-                                                    Text(isUnixCopied ? String(localized: "已复制") : String(localized: "一键复制"))
-                                                        .font(.system(size: 11, weight: .semibold))
-                                                        .lineLimit(1)
-                                                }
-                                                .fixedSize(horizontal: true, vertical: false)
-                                                .foregroundColor(isUnixCopied ? .green : .blue)
-                                                .padding(.horizontal, 8)
-                                                .frame(minWidth: 70, minHeight: 24)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                        .fill(isUnixCopied ? Color.green.opacity(0.12) : Color.blue.opacity(0.1))
-                                                )
-                                            }
-                                            .buttonStyle(.plain)
-                                            .animation(.easeInOut(duration: 0.2), value: isUnixCopied)
-                                        }
-                                        .frame(height: 24)
-                                        
-                                        Button(action: { copyCommand(unixInstallCommand, target: .unix) }) {
-                                            ScrollView(.horizontal, showsIndicators: false) {
-                                                Text(unixInstallCommand)
-                                                    .font(.system(size: 11.5, weight: .regular, design: .monospaced))
-                                                    .foregroundColor(.primary)
-                                                    .lineLimit(1)
-                                                    .padding(.horizontal, 9)
-                                                    .padding(.vertical, 8.5)
-                                            }
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                                    .fill(Color(uiColor: .tertiarySystemBackground))
-                                            )
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                                    .stroke(Color.primary.opacity(0.06), lineWidth: 1)
-                                            )
-                                        }
-                                        .buttonStyle(.plain)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Button(action: {
+                                    withAnimation(.easeInOut(duration: 0.24)) {
+                                        showManualCommands.toggle()
                                     }
-                                    
-                                    // Windows (PowerShell)
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        HStack {
-                                            HStack(spacing: 5) {
-                                                WindowsLogoView(size: 11.5)
-                                                    .frame(width: 12, height: 12)
-                                                Text("Windows (PowerShell)")
-                                                    .font(.system(size: 11.5, weight: .semibold))
-                                                    .foregroundColor(.primary)
-                                                    .lineLimit(1)
-                                            }
-                                            Spacer()
-                                            Button(action: { copyCommand(winInstallCommand, target: .win) }) {
-                                                HStack(spacing: 4) {
-                                                    Image(systemName: isWinCopied ? "checkmark" : "doc.on.doc")
-                                                        .font(.system(size: 11, weight: .semibold))
-                                                        .frame(width: 13, height: 13)
-                                                    Text(isWinCopied ? String(localized: "已复制") : String(localized: "一键复制"))
-                                                        .font(.system(size: 11, weight: .semibold))
-                                                        .lineLimit(1)
-                                                }
-                                                .fixedSize(horizontal: true, vertical: false)
-                                                .foregroundColor(isWinCopied ? .green : .blue)
-                                                .padding(.horizontal, 8)
-                                                .frame(minWidth: 70, minHeight: 24)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                        .fill(isWinCopied ? Color.green.opacity(0.12) : Color.blue.opacity(0.1))
-                                                )
-                                            }
-                                            .buttonStyle(.plain)
-                                            .animation(.easeInOut(duration: 0.2), value: isWinCopied)
-                                        }
-                                        .frame(height: 24)
-                                        
-                                        Button(action: { copyCommand(winInstallCommand, target: .win) }) {
-                                            ScrollView(.horizontal, showsIndicators: false) {
-                                                Text(winInstallCommand)
-                                                    .font(.system(size: 11.5, weight: .regular, design: .monospaced))
-                                                    .foregroundColor(.primary)
-                                                    .lineLimit(1)
-                                                    .padding(.horizontal, 9)
-                                                    .padding(.vertical, 8.5)
-                                            }
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                                    .fill(Color(uiColor: .tertiarySystemBackground))
-                                            )
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                                    .stroke(Color.primary.opacity(0.06), lineWidth: 1)
-                                            )
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                    
-                                    // Run command helper row for mgy (no copy button)
+                                }) {
                                     HStack(spacing: 6) {
-                                        Text("若已安装网关，直接在终端执行")
-                                            .font(.system(size: 12))
+                                        Image(systemName: "terminal")
+                                            .font(.system(size: 11, weight: .medium))
                                             .foregroundColor(.secondary)
-                                        Text(runCommand)
-                                            .font(.system(size: 12, weight: .bold, design: .monospaced))
-                                            .foregroundColor(.indigo)
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 2)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                                    .fill(Color(uiColor: .tertiarySystemBackground))
-                                            )
+                                        Text("手动终端安装命令")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(.secondary)
+                                        Spacer()
+                                        Image(systemName: "chevron.down")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(.secondary)
+                                            .rotationEffect(.degrees(showManualCommands ? 180 : 0))
                                     }
-                                    .padding(.horizontal, 2)
-                                    .padding(.top, 2)
+                                    .contentShape(Rectangle())
+                                    .padding(.vertical, 2)
                                 }
-                                .transition(.opacity.combined(with: .move(edge: .top)))
+                                .buttonStyle(.plain)
+                                .zIndex(1)
+
+                                manualCommandsContent
+                                    .padding(.top, 10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .onGeometryChange(for: CGFloat.self) { proxy in
+                                        proxy.size.height
+                                    } action: { newHeight in
+                                        if newHeight > 0 {
+                                            manualCommandsHeight = newHeight
+                                        }
+                                    }
+                                    .frame(
+                                        height: showManualCommands ? (manualCommandsHeight > 0 ? manualCommandsHeight : nil) : 0,
+                                        alignment: .top
+                                    )
+                                    .opacity(showManualCommands ? 1 : 0)
+                                    .clipped()
+                                    .allowsHitTesting(showManualCommands)
+                                    .accessibilityHidden(!showManualCommands)
                             }
                         }
                         .padding(12)
@@ -422,28 +300,6 @@ public struct OnboardingGuideView: View {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .fill(Color(uiColor: .tertiarySystemFill).opacity(0.5))
                         )
-                        
-                        // GitHub guide button
-                        Button(action: {
-                            if let url = URL(string: "https://github.com/GHSaiMo/antigravity-mobile#readme") {
-                                openURL(url)
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "arrow.down.circle.fill")
-                                    .font(.system(size: 14))
-                                Text("查看 GitHub 部署指南与下载")
-                                    .font(.system(size: 13.5, weight: .medium))
-                                Spacer()
-                                Image(systemName: "arrow.up.right")
-                                    .font(.system(size: 11.5))
-                            }
-                            .foregroundColor(.blue)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(Color.blue.opacity(0.08))
-                            .cornerRadius(9)
-                        }
                     }
                     .padding(16)
                     .background(Color(uiColor: .secondarySystemBackground))
@@ -516,6 +372,29 @@ public struct OnboardingGuideView: View {
                     .background(Color(uiColor: .secondarySystemBackground))
                     .cornerRadius(16)
                     .padding(.horizontal, 18)
+
+                    // GitHub guide button at the very bottom
+                    Button(action: {
+                        if let url = URL(string: "https://github.com/GHSaiMo/antigravity-mobile#readme") {
+                            openURL(url)
+                        }
+                    }) {
+                        HStack {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 14))
+                            Text("查看 GitHub 部署指南与下载")
+                                .font(.system(size: 13.5, weight: .medium))
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 11.5))
+                        }
+                        .foregroundColor(.blue)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Color.blue.opacity(0.08))
+                        .cornerRadius(12)
+                    }
+                    .padding(.horizontal, 18)
                 }
                 .padding(.top, 16)
                 .padding(.bottom, 24)
@@ -527,6 +406,152 @@ public struct OnboardingGuideView: View {
                     .frame(height: 0.5)
                     .background(Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top))
             }
+        }
+    }
+
+    private var manualCommandsContent: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            // macOS / Linux
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    HStack(spacing: 4.5) {
+                        Image(systemName: "applelogo")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(.secondary)
+                            .frame(width: 12, height: 12)
+                        Text("macOS")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(.primary)
+                        Text("/")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(.secondary)
+                        LinuxLogoView(size: 11.5)
+                            .frame(width: 12, height: 12)
+                        Text("Linux")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(.primary)
+                    }
+                    .lineLimit(1)
+                    Spacer()
+                    Button(action: { copyCommand(unixInstallCommand, target: .unix) }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: isUnixCopied ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 11, weight: .semibold))
+                                .frame(width: 13, height: 13)
+                            Text(isUnixCopied ? String(localized: "已复制") : String(localized: "一键复制"))
+                                .font(.system(size: 11, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundColor(isUnixCopied ? .green : .blue)
+                        .padding(.horizontal, 8)
+                        .frame(minWidth: 70, minHeight: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isUnixCopied ? Color.green.opacity(0.12) : Color.blue.opacity(0.1))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .animation(.easeInOut(duration: 0.2), value: isUnixCopied)
+                }
+                .frame(height: 24)
+
+                Button(action: { copyCommand(unixInstallCommand, target: .unix) }) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text(unixInstallCommand)
+                            .font(.system(size: 11.5, weight: .regular, design: .monospaced))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 8.5)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color(uiColor: .tertiarySystemBackground))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Windows (PowerShell)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    HStack(spacing: 5) {
+                        WindowsLogoView(size: 11.5)
+                            .frame(width: 12, height: 12)
+                        Text("Windows (PowerShell)")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Button(action: { copyCommand(winInstallCommand, target: .win) }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: isWinCopied ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 11, weight: .semibold))
+                                .frame(width: 13, height: 13)
+                            Text(isWinCopied ? String(localized: "已复制") : String(localized: "一键复制"))
+                                .font(.system(size: 11, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundColor(isWinCopied ? .green : .blue)
+                        .padding(.horizontal, 8)
+                        .frame(minWidth: 70, minHeight: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isWinCopied ? Color.green.opacity(0.12) : Color.blue.opacity(0.1))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .animation(.easeInOut(duration: 0.2), value: isWinCopied)
+                }
+                .frame(height: 24)
+
+                Button(action: { copyCommand(winInstallCommand, target: .win) }) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text(winInstallCommand)
+                            .font(.system(size: 11.5, weight: .regular, design: .monospaced))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 8.5)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color(uiColor: .tertiarySystemBackground))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Run command helper row for mgy (no copy button)
+            HStack(spacing: 6) {
+                Text("若已安装网关，直接在终端执行")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+                Text(runCommand)
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .foregroundColor(.indigo)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color(uiColor: .tertiarySystemBackground))
+                    )
+            }
+            .padding(.horizontal, 2)
+            .padding(.top, 2)
         }
     }
 }

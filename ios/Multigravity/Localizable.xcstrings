@@ -39029,34 +39029,6 @@
         }
       }
     },
-    "本地 AI Agent 移动伴侣\n随时随地监控任务状态、下发指令": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mobile Companion for Local AI Agents\nMonitor tasks and send commands anywhere"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ローカル AI Agent モバイル伴走アプリ\nいつでもタスクを監視し、その場で指示"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本地 AI Agent 移动伴侣\n随时随地监控任务状态、下发指令"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本機 AI Agent 行動伴侶\n隨時隨地監控任務狀態、下發指令"
-          }
-        }
-      }
-    },
     "本地历史扫描于 %@": {
       "localizations": {
         "en": {
@@ -39081,6 +39053,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "本機歷史掃描於 %@"
+          }
+        }
+      }
+    },
+    "本地反重力 AI Agent 移动伴侣\n随时随地监控任务状态、下发指令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mobile Companion for Local AI Agents\nMonitor tasks and send commands anywhere"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカル AI Agent モバイル伴走アプリ\nいつでもタスクを監視し、その場で指示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地反重力 AI Agent 移动伴侣\n随时随地监控任务状态、下发指令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本機反重力 AI Agent 行動伴侶\n隨時隨地監控任務狀態、下發指令"
           }
         }
       }
