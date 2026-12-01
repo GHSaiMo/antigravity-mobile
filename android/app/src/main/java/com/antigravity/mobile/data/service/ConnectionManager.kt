@@ -431,6 +431,24 @@ class ConnectionManager(private val context: Context) {
     }
 
     /**
+     * Synchronous fast LAN fallback for OkHttp interceptors when a public cloud/tunnel endpoint
+     * returns HTTP 502/503/530 on Wi-Fi. Returns the reachable LAN base URL if elected, or null.
+     */
+    fun probeLanFastBlocking(prefs: PreferencesManager): String? {
+        if (!prefs.isPaired() || isCellular || !isWifi) return null
+        val lan = prefs.lanServerUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return null
+        if (!isLanHost(extractHost(lan))) return null
+        return try {
+            val switched = runBlocking(Dispatchers.IO) {
+                probeLanFastIfNeeded(prefs, force = true)
+            }
+            if (switched || isSameEndpoint(prefs.gatewayBaseUrl, lan)) lan else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
      * Ultra-fast LAN-only pre-probe on Wi-Fi when the active gateway is not yet LAN.
      * Returns true if LAN answered HTTP 200 and `gatewayBaseUrl` switched to LAN.
      */
@@ -475,6 +493,11 @@ class ConnectionManager(private val context: Context) {
                 lastFailedLanProbeAtMs = 0L
                 _lastProbeTime.value = System.currentTimeMillis()
                 status.platform?.takeIf { it.isNotBlank() }?.let { prefs.gatewayPlatform = it }
+                if (!prefs.deviceToken.isNullOrBlank() && !E2eeCrypto.isReady(prefs)) {
+                    CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+                        E2eeCrypto.silentUpgradeIfNeeded(lan, prefs, httpClient, connectionManager = this@ConnectionManager)
+                    }
+                }
                 val oldBase = prefs.gatewayBaseUrl
                 prefs.gatewayBaseUrl = lan
                 val changed = !isSameEndpoint(oldBase, lan)
@@ -623,7 +646,7 @@ class ConnectionManager(private val context: Context) {
             if (!prefs.deviceToken.isNullOrBlank() && !E2eeCrypto.isReady(prefs) && reachable.isNotEmpty()) {
                 val reachableBase = reachable.first().urlString
                 val upgradeClient = if (isLanHost(extractHost(reachableBase))) httpClient else publicProbeClient
-                E2eeCrypto.silentUpgradeIfNeeded(reachableBase, prefs, upgradeClient)
+                E2eeCrypto.silentUpgradeIfNeeded(reachableBase, prefs, upgradeClient, connectionManager = this@ConnectionManager)
             }
 
             // Stateless multi-VPS pool auto-discovery when all known endpoints are unreachable
@@ -1033,10 +1056,13 @@ class ConnectionManager(private val context: Context) {
                     (!isLanHost(activeHost) &&
                         !isTailscaleHost(activeHost) &&
                         !active.equals(custom, ignoreCase = true) &&
-                        isRelayHost(activeHost))
+                        (isRelayHost(activeHost) || RelayPoolResolver.isOfficialOrPoolHost(activeHost)))
                 if (isUsingOldCloud) {
-                    prefs.gatewayBaseUrl = clean
-                    connectionManager?.notifyRouteChanged(clean)
+                    val newRequiresE2ee = isRelayHost(host)
+                    if (!newRequiresE2ee || E2eeCrypto.isReady(prefs)) {
+                        prefs.gatewayBaseUrl = clean
+                        connectionManager?.notifyRouteChanged(clean)
+                    }
                 }
             }
         }

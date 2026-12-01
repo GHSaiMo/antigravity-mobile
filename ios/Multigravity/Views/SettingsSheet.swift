@@ -654,15 +654,11 @@ public struct SettingsSheet: View {
             }
         }
         .task {
-            await pushManager.refreshAuthorizationStatus()
-            await connectionManager.probeEndpoints()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            Task {
-                await pushManager.refreshAuthorizationStatus()
-            }
-        }
-        .task {
+            async let authRefresh: Void = pushManager.refreshAuthorizationStatus()
+            _ = await connectionManager.probeEndpoints()
+            await authRefresh
+
+            guard !Task.isCancelled else { return }
             if let url = settings.serverURL {
                 await modelCatalog.refresh(settings: settings, baseURL: url, force: true)
             }
@@ -682,6 +678,11 @@ public struct SettingsSheet: View {
                         gatewayUpdateStatus = gUpd
                     }
                 }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task {
+                await pushManager.refreshAuthorizationStatus()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .permissionPresetDidChange)) { notif in

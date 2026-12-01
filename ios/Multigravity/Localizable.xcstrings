@@ -60480,6 +60480,34 @@
           }
         }
       }
+    },
+    "电脑端隧道未连接（Cloudflare 1033），请确认电脑上 mgy 正在运行并已联网，或升级 mgy 至最新版本后重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Computer tunnel is offline (Cloudflare 1033). Make sure mgy is running and online on your computer, or upgrade mgy to the latest version and retry."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC側のトンネルが未接続です（Cloudflare 1033）。PCで mgy が起動してネットワークに接続されているか確認するか、mgy を最新版に更新して再試行してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑端隧道未连接（Cloudflare 1033），请确认电脑上 mgy 正在运行并已联网，或升级 mgy 至最新版本后重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電腦端隧道未連線（Cloudflare 1033），請確認電腦上 mgy 正在執行並已連網，或升級 mgy 至最新版本後重試"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

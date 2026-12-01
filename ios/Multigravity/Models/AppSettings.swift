@@ -838,6 +838,71 @@ public final class AppSettings {
         }
         syncWidgetConfiguration()
     }
+
+    /// Silently hot-updates `primaryCloudURL` (and `relayServerURL` for `r-*` hosts) when a paired gateway
+    /// advertises a migrated cloud/relay endpoint, and switches `activeServerURL` when the device is currently
+    /// pinned to the previous cloud/official tunnel route (never clobbering active LAN, Tailscale, or custom routes).
+    @MainActor
+    public func applyAdvertisedCloudURL(_ rawCloudURL: String, syncWidget: Bool = true) {
+        let clean = rawCloudURL
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !clean.isEmpty,
+              let parsed = URL(string: clean),
+              let newHost = parsed.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased(),
+              !newHost.isEmpty,
+              !NetworkTransport.isLocalOrPrivateHost(newHost) else {
+            return
+        }
+
+        var changed = false
+        if newHost.hasPrefix("r-") {
+            E2EECrypto.shared.markHostRequiresE2EE(newHost)
+            let curRelay = relayServerURL?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if curRelay?.caseInsensitiveCompare(clean) != .orderedSame {
+                relayServerURL = clean
+                changed = true
+            }
+        }
+
+        let previousCloud = primaryCloudURL?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if previousCloud?.caseInsensitiveCompare(clean) != .orderedSame {
+            primaryCloudURL = clean
+            changed = true
+        }
+
+        if let active = activeServerURL?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+           !active.isEmpty,
+           active.caseInsensitiveCompare(clean) != .orderedSame {
+            let activeHost = NetworkTransport.extractHost(from: active)
+            let custom = customServerURL?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let isCustom = (custom != nil && !custom!.isEmpty && active.caseInsensitiveCompare(custom!) == .orderedSame)
+            let isUsingPreviousCloud = (previousCloud != nil && !previousCloud!.isEmpty && active.caseInsensitiveCompare(previousCloud!) == .orderedSame)
+            let isUsingOldCloudRoute =
+                !NetworkTransport.isLocalOrPrivateHost(activeHost) &&
+                !isCustom &&
+                (E2EECrypto.shared.isRelayHost(activeHost) || RelayPoolResolver.shared.isOfficialOrPoolHost(activeHost))
+            if isUsingPreviousCloud || isUsingOldCloudRoute {
+                let newRequiresE2EE = E2EECrypto.shared.isRelayHost(newHost)
+                if !newRequiresE2EE || E2EECrypto.shared.isReady {
+                    activeServerURL = clean
+                    changed = true
+                }
+            }
+        }
+
+        if syncWidget && changed {
+            syncWidgetConfiguration(reloadWidget: false)
+        }
+    }
     
     /// Hydrates AppSettings endpoints and per-gateway metadata from an activated `GatewayProfile`
     /// without firing intermediate `.networkRoutingPreferenceChanged` notifications.

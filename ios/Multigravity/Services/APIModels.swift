@@ -41,6 +41,18 @@ public enum APIError: LocalizedError, Sendable {
         guard isUpstreamUnavailable else { return nil }
         return .upstreamNotConnected(reason: reason)
     }
+
+    /// True when Cloudflare edge returns HTTP 530 for a disconnected Argo Tunnel (e.g. `error code: 1033`).
+    public static func isCloudflareTunnelOffline(statusCode: Int, message: String) -> Bool {
+        guard statusCode == 530 else { return false }
+        let lower = message.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower.isEmpty ||
+            lower == "http 530" ||
+            lower.contains("1033") ||
+            lower.contains("cloudflare") ||
+            lower.contains("argo tunnel") ||
+            lower.contains("tunnel")
+    }
     
     public var errorDescription: String? {
         switch self {
@@ -56,6 +68,9 @@ public enum APIError: LocalizedError, Sendable {
                 return String(localized: "电脑端 Antigravity 未打开或尚未连接，请先在电脑上启动 Antigravity 后重试")
             }
         case .serverError(let code, let msg):
+            if Self.isCloudflareTunnelOffline(statusCode: code, message: msg) {
+                return String(localized: "电脑端隧道未连接（Cloudflare 1033），请确认电脑上 mgy 正在运行并已联网，或升级 mgy 至最新版本后重试")
+            }
             return String(localized: "服务器错误 (\(code)): \(msg)")
         case .networkError(let msg):
             return String(localized: "网络连接失败: \(msg)")

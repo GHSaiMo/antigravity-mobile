@@ -260,7 +260,7 @@ class ConversationEventsClient(
                     done.complete(SessionOutcome.HEALTHY_CLOSED)
                     return
                 }
-                if (httpCode == 502 || httpCode == 503) {
+                if (httpCode == 502 || httpCode == 503 || httpCode == 530) {
                     onRelayUnavailable?.invoke()
                 }
                 val isOpen = opened.get()

@@ -79,11 +79,7 @@ public final class NetworkTransport: Sendable {
                           !GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(URL(string: cloudHeader)) else {
                         return
                     }
-                    let current = AppSettings.shared.primaryCloudURL?.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                    if current != cloudHeader {
-                        AppSettings.shared.primaryCloudURL = cloudHeader
-                        AppSettings.shared.syncWidgetConfiguration(reloadWidget: false)
-                    }
+                    AppSettings.shared.applyAdvertisedCloudURL(cloudHeader, syncWidget: true)
                 }
             }
         }
@@ -418,6 +414,9 @@ public final class NetworkTransport: Sendable {
             }
             // Relay `gateway_offline` / `relay_capacity_full` (or edge 503): never reached mgy gateway.
             return (true, true)
+        case 530:
+            // Cloudflare Argo Tunnel offline (e.g. error code 1033 after legacy CF tunnel retirement): never reached mgy gateway.
+            return (true, true)
         case 429:
             return isRelayTunnelBusy(statusCode: statusCode, data: data) ? (true, true) : (false, false)
         case 502, 520, 521, 522, 523, 524:
@@ -599,8 +598,8 @@ public final class NetworkTransport: Sendable {
             return (firstResult.data, firstResult.response)
         }
 
-        // On Wi-Fi, if the cloud relay returned 502/503, immediately prefer local LAN over remote relay retry.
-        if (outerStatus == 503 || outerStatus == 502), let lanRes = await tryLanFastFallback(for: req, reqEpoch: reqEpoch) {
+        // On Wi-Fi, if the cloud relay/tunnel returned 502/503/530, immediately prefer local LAN over remote relay retry.
+        if (outerStatus == 503 || outerStatus == 502 || outerStatus == 530), let lanRes = await tryLanFastFallback(for: req, reqEpoch: reqEpoch) {
             return lanRes
         }
 
@@ -608,7 +607,7 @@ public final class NetworkTransport: Sendable {
         var latestStatus = outerStatus
 
         // 1. Fast same-node retry for 502/429/edge blips (immediately rotates onto a healthy yamux slot).
-        if latestStatus != 503 {
+        if latestStatus != 503 && latestStatus != 530 {
             try await Task.sleep(nanoseconds: 250_000_000)
             guard GatewayRuntimeState.shared.epoch == reqEpoch else {
                 return (latest.data, latest.response)
@@ -624,8 +623,8 @@ public final class NetworkTransport: Sendable {
             }
         }
 
-        // 2. Stale-relay migration via /api/relay/pool (e.g. gateway moved from lax-cf to jp1-direct).
-        if (latestStatus == 503 || latestStatus == 502) && GatewayRuntimeState.shared.epoch == reqEpoch {
+        // 2. Stale-relay/tunnel migration via /api/relay/pool (e.g. gateway moved from legacy CF or lax-cf to jp1-direct).
+        if (latestStatus == 503 || latestStatus == 502 || latestStatus == 530) && GatewayRuntimeState.shared.epoch == reqEpoch {
             if let migratedBase = await RelayPoolResolver.shared.migrateRelayHostIfNeeded(failedURL: originalURL, expectedEpoch: reqEpoch),
                GatewayRuntimeState.shared.epoch == reqEpoch,
                let migratedReq = Self.rewrittenRequest(req, toBaseURL: migratedBase),
@@ -826,7 +825,7 @@ public final class NetworkTransport: Sendable {
         var latestStatus = outerStatus
 
         // 1. Fast same-node retry for 429 tunnel_busy (preGateway; never reached mgy replay cache).
-        if latestStatus != 503 {
+        if latestStatus != 503 && latestStatus != 530 {
             try await Task.sleep(nanoseconds: 250_000_000)
             guard GatewayRuntimeState.shared.epoch == reqEpoch else {
                 return (latest.data, latest.response)
@@ -842,8 +841,8 @@ public final class NetworkTransport: Sendable {
             }
         }
 
-        // 2. Stale-relay migration via /api/relay/pool or brief 503 reconnect retry.
-        if (latestStatus == 503 || latestStatus == 502) && GatewayRuntimeState.shared.epoch == reqEpoch {
+        // 2. Stale-relay/tunnel migration via /api/relay/pool or brief 503 reconnect retry.
+        if (latestStatus == 503 || latestStatus == 502 || latestStatus == 530) && GatewayRuntimeState.shared.epoch == reqEpoch {
             if let migratedBase = await RelayPoolResolver.shared.migrateRelayHostIfNeeded(failedURL: originalURL, expectedEpoch: reqEpoch),
                GatewayRuntimeState.shared.epoch == reqEpoch,
                let migratedReq = Self.rewrittenRequest(wrapped.outerRequest, toBaseURL: migratedBase),
@@ -915,10 +914,11 @@ public final class NetworkTransport: Sendable {
             E2EECrypto.shared.markHostRequiresE2EE(host)
             return try await sendOverE2EE(req, preferCellular: preferCellular, reqEpoch: reqEpoch)
         }
-        // Auto-migrate if a legacy cloud/tunnel endpoint returns 502/503 while local LAN or an E2EE relay pool node is live
+        // Auto-migrate if a legacy cloud/tunnel endpoint returns 502/503/530 (e.g. Cloudflare Tunnel 1033 after
+        // legacy CF retirement) while local LAN or an E2EE relay pool node is live
         // (never treat a gateway-generated 503 upstream_not_connected as an offline relay node).
         if let http = response as? HTTPURLResponse,
-           (http.statusCode == 503 || (http.statusCode == 502 && Self.isIdempotentForTransientRetry(req))),
+           (http.statusCode == 503 || http.statusCode == 530 || (http.statusCode == 502 && Self.isIdempotentForTransientRetry(req))),
            !Self.isGatewayUpstreamUnavailableResponse(statusCode: http.statusCode, headers: http.allHeaderFields, data: data),
            GatewayRuntimeState.shared.epoch == reqEpoch,
            let reqURL = req.url,
@@ -934,7 +934,11 @@ public final class NetworkTransport: Sendable {
                let migratedBase = await RelayPoolResolver.shared.migrateRelayHostIfNeeded(failedURL: reqURL, expectedEpoch: reqEpoch),
                GatewayRuntimeState.shared.epoch == reqEpoch,
                let migratedReq = Self.rewrittenRequest(req, toBaseURL: migratedBase) {
-                return try await sendOverE2EE(migratedReq, preferCellular: preferCellular, reqEpoch: reqEpoch)
+                if E2EECrypto.shared.shouldEncrypt(url: migratedReq.url) {
+                    return try await sendOverE2EE(migratedReq, preferCellular: preferCellular, reqEpoch: reqEpoch)
+                }
+                let (mData, mResp, mCell) = try await sendRaw(migratedReq, preferCellular: preferCellular)
+                return (mData, decorateResponse(mResp, url: migratedReq.url, forcedCellular: mCell, requestEpoch: reqEpoch))
             }
         }
         return (data, decorateResponse(response, url: req.url, forcedCellular: usedCellular, requestEpoch: reqEpoch))
@@ -1157,7 +1161,7 @@ public final class NetworkTransport: Sendable {
             return (latest.fileURL, latest.response)
         }
 
-        if latest.outerStatus != 503 {
+        if latest.outerStatus != 503 && latest.outerStatus != 530 {
             try await Task.sleep(nanoseconds: 250_000_000)
             guard GatewayRuntimeState.shared.epoch == reqEpoch else {
                 return (latest.fileURL, latest.response)
@@ -1171,7 +1175,7 @@ public final class NetworkTransport: Sendable {
             }
         }
 
-        if (latest.outerStatus == 503 || latest.outerStatus == 502) && GatewayRuntimeState.shared.epoch == reqEpoch {
+        if (latest.outerStatus == 503 || latest.outerStatus == 502 || latest.outerStatus == 530) && GatewayRuntimeState.shared.epoch == reqEpoch {
             if let migratedBase = await RelayPoolResolver.shared.migrateRelayHostIfNeeded(failedURL: originalURL, expectedEpoch: reqEpoch),
                GatewayRuntimeState.shared.epoch == reqEpoch,
                let migratedReq = Self.rewrittenRequest(req, toBaseURL: migratedBase),

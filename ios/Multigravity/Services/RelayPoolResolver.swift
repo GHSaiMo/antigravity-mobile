@@ -171,7 +171,7 @@ public final class RelayPoolResolver: Sendable {
         return result
     }
 
-    /// Discovers an active peer VPS relay node when `failedURL` returns HTTP 502/503 (`gateway_offline`),
+    /// Discovers an active peer VPS relay node when `failedURL` returns HTTP 502/503/530 (`gateway_offline` / CF 1033),
     /// updates `AppSettings` active/primary cloud URLs, and returns the new base URL if migration succeeded.
     public func migrateRelayHostIfNeeded(
         failedURL: URL,
@@ -194,10 +194,57 @@ public final class RelayPoolResolver: Sendable {
             portSuffix = ""
         }
         let failedOrigin = "https://\(failedHost)\(portSuffix)"
+        let expectedGwId = GatewayRuntimeState.shared.activeGatewayId
+
+        // Fast path: if `primaryCloudURL` was already hot-updated to a different cloud/relay host
+        // (e.g. via X-Antigravity-Cloud-URL or silent E2EE upgrade before legacy CF tunnel retired),
+        // verify it directly instead of fanning out across the full pool.
+        let knownCloud: String? = await MainActor.run {
+            guard GatewayRuntimeState.shared.epoch == reqEpoch else { return nil }
+            guard let raw = AppSettings.shared.primaryCloudURL?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+                  !raw.isEmpty,
+                  raw.caseInsensitiveCompare(failedOrigin) != .orderedSame,
+                  let url = URL(string: raw),
+                  url.scheme?.lowercased() == "https",
+                  let host = url.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased(),
+                  !host.isEmpty,
+                  host != failedHost,
+                  !NetworkTransport.isLocalOrPrivateHost(host) else {
+                return nil
+            }
+            return raw
+        }
+        if let knownCloud,
+           let knownURL = URL(string: knownCloud),
+           let knownHost = knownURL.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased() {
+            let probe = await ConnectionManager.testSingleEndpoint(
+                urlString: knownCloud,
+                timeout: 3.0,
+                expectedGatewayId: expectedGwId
+            )
+            if probe.isReachable, GatewayRuntimeState.shared.epoch == reqEpoch {
+                if knownHost.hasPrefix("r-") {
+                    E2EECrypto.shared.markHostRequiresE2EE(knownHost)
+                }
+                let applied: Bool = await MainActor.run {
+                    guard GatewayRuntimeState.shared.epoch == reqEpoch else { return false }
+                    AppSettings.shared.primaryCloudURL = knownCloud
+                    AppSettings.shared.activeServerURL = knownCloud
+                    AppSettings.shared.syncWidgetConfiguration(reloadWidget: false)
+                    return true
+                }
+                if applied {
+                    return knownURL
+                }
+            }
+        }
+
         guard let migratedStr = await resolveReachableCloudURL(
                 currentCloudURL: failedOrigin,
                 expectedEpoch: reqEpoch,
-                expectedGatewayId: GatewayRuntimeState.shared.activeGatewayId
+                expectedGatewayId: expectedGwId
               ),
               GatewayRuntimeState.shared.epoch == reqEpoch,
               let migratedURL = URL(string: migratedStr),

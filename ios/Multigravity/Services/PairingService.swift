@@ -431,6 +431,9 @@ public final class PairingService: Sendable {
                 return (false, false)
             }
             return (true, snippet.contains("gateway_offline"))
+        case 530:
+            // Cloudflare Argo Tunnel offline (e.g. error code 1033 after legacy CF tunnel retirement).
+            return (true, true)
         case 502, 520, 521, 522, 523, 524:
             return (true, false)
         case 429:

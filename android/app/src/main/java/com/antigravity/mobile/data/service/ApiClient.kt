@@ -116,6 +116,23 @@ class ApiClient(
         @Volatile
         var currentCascadeId: String? = null
 
+        /**
+         * Returns a localized user-facing diagnostic when Cloudflare edge rejects a disconnected
+         * Argo Tunnel with HTTP 530 (e.g. `error code: 1033`), or null for unrelated errors.
+         */
+        fun formatCloudflareTunnelOfflineError(statusCode: Int, rawBody: String): String? {
+            if (statusCode != 530) return null
+            val lower = rawBody.trim().lowercase()
+            val matched = lower.isEmpty() ||
+                lower == "http 530" ||
+                lower.contains("1033") ||
+                lower.contains("cloudflare") ||
+                lower.contains("argo tunnel") ||
+                lower.contains("tunnel")
+            if (!matched) return null
+            return "电脑端隧道未连接（Cloudflare 1033），请确认电脑上 mgy 正在运行并已联网，或升级 mgy 至最新版本后重试".loc
+        }
+
         suspend fun fetchFileContent(uri: String, cascadeId: String? = null): Result<FileContentResponse> {
             val inst = defaultInstance ?: return Result.failure(IllegalStateException("ApiClient not initialized"))
             return inst.fetchFileContent(uri, cascadeId)
@@ -896,6 +913,14 @@ class ApiClient(
     }
 
     private fun formatUpstreamUnavailableError(response: okhttp3.Response): String? {
+        if (response.code == 530) {
+            val snippet = try {
+                response.peekBody(512).string()
+            } catch (_: Exception) {
+                ""
+            }
+            return formatCloudflareTunnelOfflineError(530, snippet)
+        }
         if (response.code != 503) return null
         val mgyErr = response.header("X-Mgy-Error")?.trim()?.lowercase()
         val bodyStr = try {
@@ -3184,6 +3209,7 @@ class RouteFailoverInterceptor(
     }
 
     private fun isRelayGatewayOfflineResponse(response: okhttp3.Response): Boolean {
+        if (response.code == 530) return true
         if (response.code != 503) return false
         val snippet = try {
             response.peekBody(256).string().lowercase()
@@ -3294,16 +3320,27 @@ class RouteFailoverInterceptor(
                 return response
             }
 
-            // Multi-VPS relay migration: when an old relay node returns HTTP 503 gateway_offline
-            // (or 502/503 on a safe read request), discover the active node via /api/relay/pool
-            // and transparently retry once so quota/list loads recover on the first attempt.
+            // Multi-VPS relay / legacy CF tunnel migration: when an old relay or retired CF tunnel returns
+            // HTTP 503 gateway_offline / HTTP 530 (Cloudflare 1033) (or 502/503 on a safe read request),
+            // prefer local LAN on Wi-Fi first, then discover the active node via /api/relay/pool and retry once.
             if (!isLan &&
                 connectionManager != null &&
                 request.body?.isOneShot() != true &&
-                (response.code == 502 || response.code == 503) &&
+                (response.code == 502 || response.code == 503 || response.code == 530) &&
                 !isGatewayUpstreamUnavailableResponse(response) &&
                 (isRelayGatewayOfflineResponse(response) || isSafeReadRequest(request))
             ) {
+                val lanFallback = connectionManager.probeLanFastBlocking(prefs)
+                if (!lanFallback.isNullOrBlank()) {
+                    try {
+                        retryOnTargetBase(chain, request, lanFallback, reqEpoch)?.let { lanResp ->
+                            response.close()
+                            return lanResp
+                        }
+                    } catch (lanEx: Exception) {
+                        Log.w("ApiClient", "LAN fast fallback to $lanFallback failed: ${lanEx.message}")
+                    }
+                }
                 val failedOrigin = originOf(originalUrl)
                 val migratedUrl = connectionManager.migrateUnreachableCloudBlocking(prefs, failedOrigin)
                 if (!migratedUrl.isNullOrBlank()) {
@@ -3341,7 +3378,7 @@ class RouteFailoverInterceptor(
                     null
                 }
                 if (fallbackResponse != null) {
-                    if ((fallbackResponse.code == 502 || fallbackResponse.code == 503) &&
+                    if ((fallbackResponse.code == 502 || fallbackResponse.code == 503 || fallbackResponse.code == 530) &&
                         !isGatewayUpstreamUnavailableResponse(fallbackResponse) &&
                         connectionManager != null &&
                         (isRelayGatewayOfflineResponse(fallbackResponse) || isSafeReadRequest(request))

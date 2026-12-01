@@ -92,11 +92,21 @@ class DualDomainSupportTest {
         assertEquals(true to true, RelayPoolResolver.classifyRelayPairingFailure(503, """{"error":"gateway_offline"}"""))
         assertEquals(true to false, RelayPoolResolver.classifyRelayPairingFailure(503, """{"error":"relay_capacity_full"}"""))
         assertEquals(false to false, RelayPoolResolver.classifyRelayPairingFailure(503, """{"error":"upstream_not_connected"}"""))
+        assertEquals(true to true, RelayPoolResolver.classifyRelayPairingFailure(530, "error code: 1033"))
         assertEquals(true to false, RelayPoolResolver.classifyRelayPairingFailure(502, """{"error":"gateway_unreachable"}"""))
         assertEquals(true to false, RelayPoolResolver.classifyRelayPairingFailure(429, """{"error":"tunnel_busy"}"""))
         assertEquals(false to false, RelayPoolResolver.classifyRelayPairingFailure(429, """{"error":"too many requests"}"""))
         assertEquals(false to false, RelayPoolResolver.classifyRelayPairingFailure(401, """{"error":"invalid_pairing_code"}"""))
         assertEquals(false to false, RelayPoolResolver.classifyRelayPairingFailure(426, """{"error":"e2ee_required"}"""))
+    }
+
+    @Test
+    fun apiClient_formatsCloudflareTunnelOffline530Error() {
+        val formatted = ApiClient.formatCloudflareTunnelOfflineError(530, "error code: 1033")
+        assertTrue(!formatted.isNullOrBlank())
+        assertTrue(formatted!!.contains("1033"))
+        assertNull(ApiClient.formatCloudflareTunnelOfflineError(503, """{"error":"gateway_offline"}"""))
+        assertNull(ApiClient.formatCloudflareTunnelOfflineError(530, "unrelated custom body"))
     }
 
     @Test

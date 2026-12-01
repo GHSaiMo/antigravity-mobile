@@ -186,6 +186,7 @@ object RelayPoolResolver {
                     true to snippet.contains("gateway_offline")
                 }
             }
+            530 -> true to true
             502, 520, 521, 522, 523, 524 -> true to false
             429 -> snippet.contains("tunnel_busy") to false
             else -> false to false

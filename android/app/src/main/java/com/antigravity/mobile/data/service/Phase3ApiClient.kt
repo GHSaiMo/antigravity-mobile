@@ -48,7 +48,10 @@ internal suspend fun ApiClient.p3Get(path: String): Result<String> = withContext
         okHttpClient.newCall(req).awaitP3().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (resp.isSuccessful) Result.success(body)
-            else Result.failure(RuntimeException("HTTP ${resp.code}: ${body.take(180)}"))
+            else {
+                val friendly = ApiClient.formatCloudflareTunnelOfflineError(resp.code, body)
+                Result.failure(RuntimeException(friendly ?: "HTTP ${resp.code}: ${body.take(180)}"))
+            }
         }
     } catch (e: Exception) {
         Result.failure(e)
@@ -64,7 +67,10 @@ internal suspend fun ApiClient.p3PostJson(path: String, payload: JsonObject): Re
         okHttpClient.newCall(req).awaitP3().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (resp.isSuccessful) Result.success(body)
-            else Result.failure(RuntimeException("HTTP ${resp.code}: ${body.take(180)}"))
+            else {
+                val friendly = ApiClient.formatCloudflareTunnelOfflineError(resp.code, body)
+                Result.failure(RuntimeException(friendly ?: "HTTP ${resp.code}: ${body.take(180)}"))
+            }
         }
     } catch (e: Exception) {
         Result.failure(e)

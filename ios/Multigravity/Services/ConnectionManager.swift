@@ -372,10 +372,14 @@ public final class ConnectionManager {
             }
         }
 
-        // Stateless multi-VPS pool auto-discovery: if all known endpoints are unreachable (e.g. gateway failed over
-        // or migrated to a newly added VPS in RELAY_POOL), probe /api/relay/pool and re-lock automatically.
+        // Stateless multi-VPS pool auto-discovery: if all known endpoints are unreachable (e.g. gateway failed over,
+        // retired a legacy Cloudflare tunnel, or migrated to a newly added VPS in RELAY_POOL), probe /api/relay/pool
+        // and re-lock automatically.
+        let seedCloudURL = [settings.primaryCloudURL, settings.activeServerURL, settings.relayServerURL, settings.rawServerURL]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty && !NetworkTransport.isLocalOrPrivateHost($0) })
         if reachable.isEmpty && settings.isPaired && E2EECrypto.shared.isReady,
-           let currentCloud = settings.primaryCloudURL, !currentCloud.isEmpty {
+           let currentCloud = seedCloudURL {
             if let migratedURL = await RelayPoolResolver.shared.resolveReachableCloudURL(
                 currentCloudURL: currentCloud,
                 expectedEpoch: startEpoch,

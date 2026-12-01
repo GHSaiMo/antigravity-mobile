@@ -430,7 +430,8 @@ object E2eeCrypto {
     fun silentUpgradeIfNeeded(
         reachableBaseUrl: String,
         prefs: PreferencesManager,
-        httpClient: OkHttpClient
+        httpClient: OkHttpClient,
+        connectionManager: ConnectionManager? = null
     ) {
         if (isReady(prefs)) return
         val token = prefs.deviceToken?.trim()?.takeIf { it.isNotEmpty() } ?: return
@@ -462,13 +463,12 @@ object E2eeCrypto {
                 prefs.deviceId = deviceId
                 if (deriveAndSaveDeviceKey(kp.private, gwPub, saltB64, deviceId, prefs)) {
                     if (cloudUrl.isNotEmpty()) {
-                        val h = ConnectionManager.extractHost(cloudUrl)
-                        if (h.startsWith("r-")) {
-                            markHostRequiresE2ee(h)
-                        }
-                        if (ConnectionManager.isValidAdvertisedCloudUrl(cloudUrl, prefs, trustedByE2ee = true)) {
-                            prefs.primaryCloudUrl = cloudUrl
-                        }
+                        ConnectionManager.applyAdvertisedCloudUrl(
+                            rawHeader = cloudUrl,
+                            prefs = prefs,
+                            trustedByE2ee = true,
+                            connectionManager = connectionManager
+                        )
                     }
                     Log.i(TAG, "Silent E2EE upgrade succeeded for device $deviceId")
                 }

@@ -499,7 +499,7 @@ public final class GatewayWebSocketTask: @unchecked Sendable {
             onAuthRejected?()
         } else if statusCode == 426, let host = originalHost, !host.isEmpty, E2EECrypto.shared.isReady {
             E2EECrypto.shared.markHostRequiresE2EE(host)
-        } else if statusCode == 502 || statusCode == 503 {
+        } else if statusCode == 502 || statusCode == 503 || statusCode == 530 {
             onRelayUnavailable?()
         }
     }

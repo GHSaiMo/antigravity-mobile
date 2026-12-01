@@ -1502,8 +1502,11 @@ public struct DesktopUpdateSheet: View {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
                 if Task.isCancelled { return }
 
+                // Dynamically read the latest active gateway URL on every poll so a gateway restart that
+                // migrates from a legacy Cloudflare tunnel to the E2EE relay pool (or another VPS) heals cleanly.
+                let pollBaseURL = gatewayURL ?? gw
                 do {
-                    let st = try await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: gw, refresh: false)
+                    let st = try await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: pollBaseURL, refresh: false)
                     consecutiveErrors = 0
                     gatewayStatus = st
 
@@ -1536,7 +1539,8 @@ public struct DesktopUpdateSheet: View {
                         } else {
                             gatewayMessageText = st.stageMessage ?? String(localized: "mgy 网关更新完成")
                         }
-                        if let refreshed = try? await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: gw, refresh: true) {
+                        let refreshBaseURL = gatewayURL ?? pollBaseURL
+                        if let refreshed = try? await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: refreshBaseURL, refresh: true) {
                             gatewayStatus = refreshed
                             onStatusUpdated?(status, refreshed)
                         } else {
@@ -1547,6 +1551,9 @@ public struct DesktopUpdateSheet: View {
                 } catch {
                     if isRequestCancellation(error) { return }
                     consecutiveErrors += 1
+                    if consecutiveErrors % 3 == 0 {
+                        _ = await ConnectionManager.shared.probeEndpoints()
+                    }
                     // After entering restarting (or during binary swap), brief network disconnects are expected.
                     if sawRestarting || isApplyingGateway {
                         isWaitingGatewayReconnect = true
