@@ -45,6 +45,64 @@ func TestLookupLanguageServerAntigravityCLIDaemon(t *testing.T) {
 	}
 }
 
+func TestLookupLanguageServerDaemonExcludesPattern(t *testing.T) {
+	lnExcluded, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen excluded: %v", err)
+	}
+	defer lnExcluded.Close()
+	excludedPort := lnExcluded.Addr().(*net.TCPAddr).Port
+
+	lnAllowed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen allowed: %v", err)
+	}
+	defer lnAllowed.Close()
+	allowedPort := lnAllowed.Addr().(*net.TCPAddr).Port
+
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MGY_PREFER_TARGET", "")
+
+	lsLookupMu.Lock()
+	cachedLSPort = 0
+	cachedLSCSRF = ""
+	cachedLSUntil = cachedLSUntil.AddDate(-1, 0, 0)
+	lastLSFailScan = lastLSFailScan.AddDate(-1, 0, 0)
+	lsLookupMu.Unlock()
+
+	daemonDir := filepath.Join(tmpHome, ".gemini", "antigravity", "daemon")
+	if err := os.MkdirAll(daemonDir, 0700); err != nil {
+		t.Fatalf("mkdir daemon dir: %v", err)
+	}
+
+	// File 1 (older) has no PID (unknown cmdline, not excluded).
+	allowedPayload := fmt.Sprintf(`{"httpsPort": %d, "csrfToken": "allowed-tok"}`, allowedPort)
+	allowedPath := filepath.Join(daemonDir, "hub_allowed.json")
+	if err := os.WriteFile(allowedPath, []byte(allowedPayload), 0600); err != nil {
+		t.Fatalf("write allowed json: %v", err)
+	}
+
+	// File 2 (newer) points to our own running test binary PID ("cockpit.test"), excluded via env.
+	excludedPayload := fmt.Sprintf(`{"pid": %d, "httpsPort": %d, "csrfToken": "excluded-tok"}`, os.Getpid(), excludedPort)
+	excludedPath := filepath.Join(daemonDir, "hub_excluded.json")
+	if err := os.WriteFile(excludedPath, []byte(excludedPayload), 0600); err != nil {
+		t.Fatalf("write excluded json: %v", err)
+	}
+
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "cockpit.test")
+
+	gotPort, gotCSRF, err := lookupLanguageServer()
+	if err != nil {
+		t.Fatalf("lookupLanguageServer() error = %v", err)
+	}
+	if gotPort != allowedPort || gotCSRF != "allowed-tok" {
+		t.Fatalf("lookupLanguageServer() = (%d, %q), want allowed (%d, %q)", gotPort, gotCSRF, allowedPort, "allowed-tok")
+	}
+}
+
 func TestArchiveConversationTokensCLIFallback(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)

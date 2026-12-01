@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -700,65 +699,11 @@ func invalidateLanguageServerCache() {
 
 func lookupLanguageServer() (int, string, error) {
 	// Fast path 1: check daemon discovery files across ~/.gemini/antigravity/daemon and
-	// ~/.gemini/antigravity-cli/daemon (Desktop preferred, hub_*.json preferred, newest first, symlink-deduped).
-	if daemonDirs := inspector.DaemonDiscoveryDirs(); len(daemonDirs) > 0 {
-		type fileEntry struct {
-			path       string
-			sourceRank int
-			isHub      bool
-			modTime    time.Time
-		}
-		seenFiles := make(map[string]struct{})
-		var entries []fileEntry
-		for rank, daemonDir := range daemonDirs {
-			for _, pattern := range []string{"hub_*.json", "ls_*.json"} {
-				matches, err := filepath.Glob(filepath.Join(daemonDir, pattern))
-				if err != nil {
-					continue
-				}
-				for _, f := range matches {
-					key := filepath.Clean(f)
-					if resolved, err := filepath.EvalSymlinks(f); err == nil && resolved != "" {
-						key = filepath.Clean(resolved)
-					}
-					if _, dup := seenFiles[key]; dup {
-						continue
-					}
-					seenFiles[key] = struct{}{}
-					if st, err := os.Stat(f); err == nil && !st.IsDir() {
-						entries = append(entries, fileEntry{
-							path:       f,
-							sourceRank: rank,
-							isHub:      strings.HasPrefix(filepath.Base(f), "hub_"),
-							modTime:    st.ModTime(),
-						})
-					}
-				}
-			}
-		}
-		if len(entries) > 0 {
-			sort.Slice(entries, func(a, b int) bool {
-				if entries[a].sourceRank != entries[b].sourceRank {
-					return entries[a].sourceRank < entries[b].sourceRank
-				}
-				if entries[a].isHub != entries[b].isHub {
-					return entries[a].isHub
-				}
-				return entries[a].modTime.After(entries[b].modTime)
-			})
-			type daemonInfo struct {
-				HTTPSPort int    `json:"httpsPort"`
-				CSRFToken string `json:"csrfToken"`
-			}
-			for _, entry := range entries {
-				if data, err := os.ReadFile(entry.path); err == nil {
-					var d daemonInfo
-					if json.Unmarshal(data, &d) == nil && d.HTTPSPort > 0 && IsCockpitListening(d.HTTPSPort, 300*time.Millisecond) {
-						cacheFoundLS(d.HTTPSPort, d.CSRFToken)
-						return d.HTTPSPort, d.CSRFToken, nil
-					}
-				}
-			}
+	// ~/.gemini/antigravity-cli/daemon (filtered by process exclusion rules & prioritized).
+	for _, cand := range inspector.DiscoverDaemonCandidates() {
+		if IsCockpitListening(cand.HTTPSPort, 300*time.Millisecond) {
+			cacheFoundLS(cand.HTTPSPort, cand.CSRFToken)
+			return cand.HTTPSPort, cand.CSRFToken, nil
 		}
 	}
 

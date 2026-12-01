@@ -548,5 +548,408 @@ func TestResetBackoffClearsBackoffAndForceScanCooldown(t *testing.T) {
 	}
 }
 
+func writeDaemonFile(t *testing.T, dir, name string, pid, port int, csrf, version string, modTime time.Time) string {
+	t.Helper()
+	payload := fmt.Sprintf(`{"pid": %d, "httpsPort": %d, "lsVersion": %q, "csrfToken": %q}`, pid, port, version, csrf)
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p, []byte(payload), 0600); err != nil {
+		t.Fatalf("write daemon file %s: %v", name, err)
+	}
+	if !modTime.IsZero() {
+		if err := os.Chtimes(p, modTime, modTime); err != nil {
+			t.Fatalf("chtimes %s: %v", name, err)
+		}
+	}
+	return p
+}
+
+func TestClassifyDaemonProcessCmdline(t *testing.T) {
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MULTIGRAVITY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+	t.Setenv("MULTIGRAVITY_EXCLUDE_PROCESS_PATTERNS", "")
+	t.Setenv("MGY_PREFER_TARGET", "")
+	t.Setenv("MULTIGRAVITY_PREFER_TARGET", "")
+
+	appCmd := `/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --subclient_type hub --override_ide_version 2.37.0 --app_data_dir antigravity --host_bridge_url=http://127.0.0.1:58221`
+	ideAppCmd := `/Applications/Antigravity IDE.app/Contents/Resources/bin/language_server --standalone --subclient_type hub --override_ide_version 2.36.0 --host_bridge_url=http://127.0.0.1:58222`
+	agyHubCmd := `/Users/alice/.gemini/bin/agy --hub --hub-port=58123 --app_data_dir=antigravity --add-dir=/Users/alice/project`
+	winAgyHubCmd := `"C:\Users\alice\.gemini\bin\agy.exe" --hub --hub-port=58123 --app_data_dir=antigravity`
+	headlessCmd := `/usr/local/bin/language_server --standalone --headless --http_server_port=50005`
+
+	okApp, prioApp := ClassifyDaemonProcessCmdline(appCmd)
+	okIDEApp, prioIDEApp := ClassifyDaemonProcessCmdline(ideAppCmd)
+	okAgyHub, prioAgyHub := ClassifyDaemonProcessCmdline(agyHubCmd)
+	okWinAgy, prioWinAgy := ClassifyDaemonProcessCmdline(winAgyHubCmd)
+	okHeadless, prioHeadless := ClassifyDaemonProcessCmdline(headlessCmd)
+
+	if !okApp || !okIDEApp || !okAgyHub || !okWinAgy || !okHeadless {
+		t.Fatalf("expected all non-excluded daemon candidates accepted: app=%v ideApp=%v agyHub=%v winAgy=%v headless=%v",
+			okApp, okIDEApp, okAgyHub, okWinAgy, okHeadless)
+	}
+	if prioApp <= prioAgyHub {
+		t.Errorf("expected Antigravity App priority (%d) > agy --hub priority (%d)", prioApp, prioAgyHub)
+	}
+	if prioApp <= prioWinAgy {
+		t.Errorf("expected Antigravity App priority (%d) > Windows agy.exe --hub priority (%d)", prioApp, prioWinAgy)
+	}
+	if prioApp <= prioIDEApp {
+		t.Errorf("expected Antigravity.app priority (%d) > Antigravity IDE.app priority (%d)", prioApp, prioIDEApp)
+	}
+	if prioAgyHub <= prioHeadless {
+		t.Errorf("expected agy --hub priority (%d) > headless priority (%d)", prioAgyHub, prioHeadless)
+	}
+
+	// Empty/unreadable or unrelated recycled-PID cmdline must not be excluded and ranks below live processes.
+	if ok, prio := ClassifyDaemonProcessCmdline(""); !ok || prio != 0 {
+		t.Errorf("empty cmdline => (%v, %d), want (true, 0)", ok, prio)
+	}
+	if ok, prio := ClassifyDaemonProcessCmdline("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"); !ok || prio != 0 {
+		t.Errorf("unrelated cmdline => (%v, %d), want (true, 0)", ok, prio)
+	}
+
+	t.Run("exclude_agy_hub_via_patterns", func(t *testing.T) {
+		t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "agy --hub")
+		if ok, _ := ClassifyDaemonProcessCmdline(agyHubCmd); ok {
+			t.Errorf("expected agy --hub to be excluded by MGY_EXCLUDE_PROCESS_PATTERNS")
+		}
+		if ok, _ := ClassifyDaemonProcessCmdline(appCmd); !ok {
+			t.Errorf("expected Antigravity App language_server to remain accepted")
+		}
+	})
+
+	t.Run("exclude_headless", func(t *testing.T) {
+		t.Setenv("MGY_EXCLUDE_HEADLESS", "1")
+		if ok, _ := ClassifyDaemonProcessCmdline(headlessCmd); ok {
+			t.Errorf("expected headless language_server to be excluded")
+		}
+		if ok, _ := ClassifyDaemonProcessCmdline(agyHubCmd + " --headless"); ok {
+			t.Errorf("expected headless agy --hub to be excluded")
+		}
+		if ok, _ := ClassifyDaemonProcessCmdline(agyHubCmd); !ok {
+			t.Errorf("expected non-headless agy --hub to remain accepted")
+		}
+	})
+
+	t.Run("prefer_target_ide", func(t *testing.T) {
+		t.Setenv("MGY_PREFER_TARGET", "ide")
+		_, pApp := ClassifyDaemonProcessCmdline(appCmd)
+		_, pAgy := ClassifyDaemonProcessCmdline(agyHubCmd)
+		if pAgy <= pApp {
+			t.Errorf("under MGY_PREFER_TARGET=ide, expected agy --hub (%d) > Desktop App (%d)", pAgy, pApp)
+		}
+	})
+
+	t.Run("prefer_target_cli", func(t *testing.T) {
+		t.Setenv("MGY_PREFER_TARGET", "cli")
+		_, pApp := ClassifyDaemonProcessCmdline(appCmd)
+		_, pAgy := ClassifyDaemonProcessCmdline(agyHubCmd)
+		if pAgy <= pApp {
+			t.Errorf("under MGY_PREFER_TARGET=cli, expected agy --hub (%d) > Desktop App (%d)", pAgy, pApp)
+		}
+	})
+}
+
+func TestDaemonDiscoveryPrefersDesktopAppOverNewerAgyHub(t *testing.T) {
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+	t.Setenv("MGY_PREFER_TARGET", "")
+
+	tmpDir := t.TempDir()
+	daemonDirOverride = tmpDir
+	t.Cleanup(func() { daemonDirOverride = "" })
+
+	baseTime := time.Now().Add(-2 * time.Minute)
+	// App started earlier; IDE (agy --hub) started later and wrote a newer hub_*.json in the same dir.
+	writeDaemonFile(t, tmpDir, "hub_app.json", 1001, 51001, "tok-app", "2.37.0", baseTime)
+	writeDaemonFile(t, tmpDir, "hub_ide.json", 1002, 51002, "tok-ide", "2.36.0", baseTime.Add(30*time.Second))
+
+	alive := map[int]bool{51001: true, 51002: true}
+	insp := NewInspector(10 * time.Second)
+	insp.lookupCmdlinesFn = func([]int) map[int]string {
+		return map[int]string{
+			1001: `/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --subclient_type hub --override_ide_version 2.37.0 --app_data_dir antigravity --host_bridge_url=http://127.0.0.1:58001`,
+			1002: `/Users/alice/.gemini/bin/agy --hub --hub-port=51002 --app_data_dir=antigravity --add-dir=/Users/alice/work`,
+		}
+	}
+	insp.verifyPortFn = func(port int, csrf string) bool {
+		return alive[port] && ((port == 51001 && csrf == "tok-app") || (port == 51002 && csrf == "tok-ide"))
+	}
+
+	got := insp.Scan()
+	if got == nil || got.PID != 1001 || got.Port != 51001 {
+		t.Fatalf("expected Desktop App (PID 1001, port 51001) to win over newer agy --hub, got %+v", got)
+	}
+
+	// If Desktop App exits, inspector must seamlessly fail over to IDE agy --hub.
+	alive[51001] = false
+	got2 := insp.Scan()
+	if got2 == nil || got2.PID != 1002 || got2.Port != 51002 {
+		t.Fatalf("expected failover to agy --hub (PID 1002, port 51002) after App exits, got %+v", got2)
+	}
+}
+
+func TestDaemonDiscoveryRespectsExcludeProcessPatternsAndHeadless(t *testing.T) {
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_PREFER_TARGET", "")
+
+	tmpDir := t.TempDir()
+	daemonDirOverride = tmpDir
+	t.Cleanup(func() { daemonDirOverride = "" })
+
+	baseTime := time.Now().Add(-time.Minute)
+	writeDaemonFile(t, tmpDir, "hub_ide.json", 2002, 52002, "tok-ide", "2.36.0", baseTime.Add(20*time.Second))
+
+	alive := map[int]bool{52001: true, 52002: true, 52003: true}
+	insp := NewInspector(10 * time.Second)
+	insp.findCandidatesFn = func(context.Context) processScanResult {
+		return processScanResult{Err: fmt.Errorf("no fallback")}
+	}
+	insp.lookupCmdlinesFn = func([]int) map[int]string {
+		return map[int]string{
+			2001: `/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --subclient_type hub --host_bridge_url=http://127.0.0.1:58001`,
+			2002: `/Users/alice/.gemini/bin/agy --hub --hub-port=52002 --app_data_dir=antigravity`,
+			2003: `/usr/local/bin/language_server --standalone --headless --http_server_port=52003`,
+		}
+	}
+	insp.verifyPortFn = func(port int, csrf string) bool {
+		return alive[port]
+	}
+
+	// 1. Excluding "agy --hub" rejects the only daemon candidate on the fast path.
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "agy --hub")
+	if got := insp.Scan(); got != nil {
+		t.Fatalf("expected excluded agy --hub daemon to be skipped, got %+v", got)
+	}
+
+	// 2. Adding an unexcluded Desktop App succeeds; if App later dies, excluded agy --hub must NOT be picked.
+	writeDaemonFile(t, tmpDir, "hub_app.json", 2001, 52001, "tok-app", "2.37.0", baseTime)
+	got := insp.Scan()
+	if got == nil || got.PID != 2001 || got.Port != 52001 {
+		t.Fatalf("expected unexcluded Desktop App (PID 2001), got %+v", got)
+	}
+	alive[52001] = false
+	if got := insp.Scan(); got != nil {
+		t.Fatalf("expected nil rather than failing over to excluded agy --hub, got %+v", got)
+	}
+
+	// 3. Clearing exclusion lets inspector connect to agy --hub; re-applying exclusion at runtime evicts it.
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+	alive[52001] = true
+	// Connect to agy --hub while App is temporarily down.
+	alive[52001] = false
+	gotIDE := insp.Scan()
+	if gotIDE == nil || gotIDE.PID != 2002 {
+		t.Fatalf("expected connection to agy --hub when unexcluded, got %+v", gotIDE)
+	}
+	// Now App is back AND user excludes agy --hub -> must leave excluded current and switch to App.
+	alive[52001] = true
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "agy --hub")
+	gotSwitched := insp.Scan()
+	if gotSwitched == nil || gotSwitched.PID != 2001 {
+		t.Fatalf("expected runtime exclusion to switch away from PID 2002 to PID 2001, got %+v", gotSwitched)
+	}
+
+	// 4. MGY_EXCLUDE_HEADLESS=1 excludes headless daemon files even if newer.
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "1")
+	alive[52001] = false
+	writeDaemonFile(t, tmpDir, "hub_headless.json", 2003, 52003, "tok-headless", "2.37.0", baseTime.Add(40*time.Second))
+	gotNonHeadless := insp.Scan()
+	if gotNonHeadless == nil || gotNonHeadless.PID != 2002 {
+		t.Fatalf("expected headless daemon (PID 2003) to be excluded and agy --hub (PID 2002) selected, got %+v", gotNonHeadless)
+	}
+}
+
+func TestDaemonDiscoveryStickinessAndPriorityUpgrade(t *testing.T) {
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+	t.Setenv("MGY_PREFER_TARGET", "")
+
+	tmpDir := t.TempDir()
+	daemonDirOverride = tmpDir
+	t.Cleanup(func() { daemonDirOverride = "" })
+
+	baseTime := time.Now().Add(-3 * time.Minute)
+	writeDaemonFile(t, tmpDir, "hub_app1.json", 3001, 53001, "tok-app1", "2.37.0", baseTime)
+
+	alive := map[int]bool{53001: true, 53002: true, 53003: true}
+	verifyCalls := make(map[int]int)
+	insp := NewInspector(10 * time.Second)
+	insp.lookupCmdlinesFn = func([]int) map[int]string {
+		return map[int]string{
+			3001: `/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --subclient_type hub --host_bridge_url=http://127.0.0.1:58001`,
+			3002: `/Users/alice/.gemini/bin/agy --hub --hub-port=53002 --app_data_dir=antigravity`,
+			3003: `/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --subclient_type hub --host_bridge_url=http://127.0.0.1:58003`,
+		}
+	}
+	insp.verifyPortFn = func(port int, csrf string) bool {
+		verifyCalls[port]++
+		return alive[port]
+	}
+
+	// 1. Connect initially to Desktop App #1.
+	got := insp.Scan()
+	if got == nil || got.PID != 3001 || got.Port != 53001 {
+		t.Fatalf("initial scan = %+v, want PID 3001", got)
+	}
+
+	var updates []InstanceInfo
+	insp.OnUpdate(func(info InstanceInfo) {
+		updates = append(updates, info)
+	})
+
+	// 2. User opens Antigravity IDE (newer hub_*.json, lower priority): must stick to App #1 without even probing IDE.
+	writeDaemonFile(t, tmpDir, "hub_ide.json", 3002, 53002, "tok-ide", "2.36.0", baseTime.Add(time.Minute))
+	got2 := insp.Scan()
+	if got2 == nil || got2.PID != 3001 {
+		t.Fatalf("after IDE starts, expected stickiness on PID 3001, got %+v", got2)
+	}
+	if len(updates) != 0 {
+		t.Fatalf("expected 0 OnUpdate notifications when sticking, got %+v", updates)
+	}
+	if verifyCalls[53002] != 0 {
+		t.Errorf("expected lower-priority IDE port 53002 not to be probed while App is healthy, got %d calls", verifyCalls[53002])
+	}
+
+	// 3. Another equal-priority Desktop App writes a newer hub_*.json: must STILL stick to healthy App #1.
+	writeDaemonFile(t, tmpDir, "hub_app2.json", 3003, 53003, "tok-app2", "2.37.0", baseTime.Add(2*time.Minute))
+	got3 := insp.Scan()
+	if got3 == nil || got3.PID != 3001 {
+		t.Fatalf("expected stickiness on PID 3001 against equal-priority newer hub_app2.json, got %+v", got3)
+	}
+	if len(updates) != 0 {
+		t.Fatalf("expected 0 OnUpdate notifications against equal-priority peer, got %+v", updates)
+	}
+
+	// 4. When App #1 becomes unhealthy, inspector immediately fails over to App #2 (still preferring App #2 over IDE).
+	alive[53001] = false
+	got4 := insp.Scan()
+	if got4 == nil || got4.PID != 3003 || got4.Port != 53003 {
+		t.Fatalf("expected failover to PID 3003 after PID 3001 dies, got %+v", got4)
+	}
+	if len(updates) != 1 || updates[0].PID != 3003 {
+		t.Fatalf("expected 1 OnUpdate notification for PID 3003, got %+v", updates)
+	}
+
+	// 5. Conversely, if inspector started on lower-priority IDE (when no App was running) and Desktop App
+	//    later starts, inspector MUST upgrade to the strictly higher-priority Desktop App.
+	alive[53003] = false
+	gotIDE := insp.Scan()
+	if gotIDE == nil || gotIDE.PID != 3002 {
+		t.Fatalf("expected failover to IDE PID 3002 when no App is alive, got %+v", gotIDE)
+	}
+	alive[53001] = true
+	gotUpgraded := insp.Scan()
+	if gotUpgraded == nil || gotUpgraded.PID != 3001 {
+		t.Fatalf("expected upgrade from IDE PID 3002 to higher-priority Desktop App PID 3001, got %+v", gotUpgraded)
+	}
+}
+
+func TestFallbackDesktopNotHijackedByLowerPriorityAgyHubDaemon(t *testing.T) {
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+	t.Setenv("MGY_PREFER_TARGET", "")
+
+	tmpDir := t.TempDir()
+	daemonDirOverride = tmpDir
+	t.Cleanup(func() { daemonDirOverride = "" })
+
+	writeDaemonFile(t, tmpDir, "hub_ide.json", 4002, 54002, "tok-ide", "2.36.0", time.Now())
+
+	insp := NewInspector(10 * time.Second)
+	insp.current = &InstanceInfo{
+		PID:          4001,
+		Port:         54001,
+		CSRFToken:    "tok-app",
+		DiscoveredAt: time.Now().Add(-time.Minute),
+		IsHealthy:    true,
+	}
+	insp.lookupCmdlinesFn = func([]int) map[int]string {
+		return map[int]string{
+			4001: `/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --host_bridge_url=http://127.0.0.1:58001`,
+			4002: `/Users/alice/.gemini/bin/agy --hub --hub-port=54002 --app_data_dir=antigravity`,
+		}
+	}
+	insp.verifyPortFn = func(port int, csrf string) bool {
+		return port == 54001 || port == 54002
+	}
+
+	got := insp.Scan()
+	if got == nil || got.PID != 4001 || got.Port != 54001 {
+		t.Fatalf("expected healthy fallback Desktop App (PID 4001) not to be hijacked by lower-priority agy --hub daemon, got %+v", got)
+	}
+
+	// Once Desktop App writes its own daemon file, metadata upgrades in place without losing the connection.
+	writeDaemonFile(t, tmpDir, "hub_app.json", 4001, 54001, "tok-app", "2.37.0", time.Now().Add(time.Second))
+	got2 := insp.Scan()
+	if got2 == nil || got2.PID != 4001 || got2.Version != "2.37.0" {
+		t.Fatalf("expected in-place daemon metadata upgrade for PID 4001, got %+v", got2)
+	}
+}
+
+func TestDaemonDiscoveryPreferTargetEnv(t *testing.T) {
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+
+	desktopDir := filepath.Join(tmpHome, ".gemini", "antigravity", "daemon")
+	cliDir := filepath.Join(tmpHome, ".gemini", "antigravity-cli", "daemon")
+	if err := os.MkdirAll(desktopDir, 0700); err != nil {
+		t.Fatalf("mkdir desktopDir: %v", err)
+	}
+	if err := os.MkdirAll(cliDir, 0700); err != nil {
+		t.Fatalf("mkdir cliDir: %v", err)
+	}
+
+	now := time.Now()
+	writeDaemonFile(t, desktopDir, "hub_app.json", 5001, 55001, "tok-app", "2.37.0", now)
+	writeDaemonFile(t, desktopDir, "hub_ide.json", 5002, 55002, "tok-ide", "2.36.0", now.Add(-time.Second))
+	writeDaemonFile(t, cliDir, "ls_cli.json", 5003, 55003, "tok-cli", "2.36.0", now.Add(-2*time.Second))
+
+	mkInsp := func() *Inspector {
+		insp := NewInspector(10 * time.Second)
+		insp.lookupCmdlinesFn = func([]int) map[int]string {
+			return map[int]string{
+				5001: `/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --subclient_type hub --host_bridge_url=http://127.0.0.1:58001`,
+				5002: `/Users/alice/.gemini/bin/agy --hub --hub-port=55002 --app_data_dir=antigravity`,
+				5003: `/usr/local/bin/agy remote-control serve`,
+			}
+		}
+		insp.verifyPortFn = func(port int, csrf string) bool { return true }
+		return insp
+	}
+
+	t.Run("prefer_ide", func(t *testing.T) {
+		t.Setenv("MGY_PREFER_TARGET", "ide")
+		got := mkInsp().Scan()
+		if got == nil || got.PID != 5002 {
+			t.Fatalf("MGY_PREFER_TARGET=ide => %+v, want PID 5002", got)
+		}
+	})
+
+	t.Run("prefer_cli", func(t *testing.T) {
+		t.Setenv("MGY_PREFER_TARGET", "cli")
+		got := mkInsp().Scan()
+		if got == nil || got.PID != 5003 {
+			t.Fatalf("MGY_PREFER_TARGET=cli => %+v, want PID 5003", got)
+		}
+	})
+
+	t.Run("prefer_app", func(t *testing.T) {
+		t.Setenv("MGY_PREFER_TARGET", "app")
+		got := mkInsp().Scan()
+		if got == nil || got.PID != 5001 {
+			t.Fatalf("MGY_PREFER_TARGET=app => %+v, want PID 5001", got)
+		}
+	})
+}
+
+
 
 

@@ -90,11 +90,29 @@ type processScanResult struct {
 	Err          error
 }
 
+type instanceMeta struct {
+	pid        int
+	port       int
+	csrfToken  string
+	fromDaemon bool
+	sourceRank int
+	priority   int
+	isHub      bool
+}
+
+func (m instanceMeta) matches(info *InstanceInfo) bool {
+	return info != nil &&
+		m.pid == info.PID &&
+		m.port == info.Port &&
+		m.csrfToken == info.CSRFToken
+}
+
 // Inspector monitors and discovers Antigravity language_server instances.
 type Inspector struct {
 	scanMu       sync.Mutex
 	mu           sync.RWMutex
 	current      *InstanceInfo
+	currentMeta  instanceMeta
 	pollInterval time.Duration
 	httpClient   *http.Client
 	stopCh       chan struct{}
@@ -116,6 +134,7 @@ type Inspector struct {
 	findCandidatesFn func(context.Context) processScanResult
 	findPortsFn      func(context.Context, int) ([]int, error)
 	verifyPortFn     func(int, string) bool
+	lookupCmdlinesFn func([]int) map[int]string
 }
 
 // NewInspector creates a new instance inspector.
@@ -238,28 +257,85 @@ func (i *Inspector) verify(port int, csrfToken string) bool {
 	return i.verifyPort(port, csrfToken)
 }
 
+func (i *Inspector) lookupCmdlines(pids []int) map[int]string {
+	if i.lookupCmdlinesFn != nil {
+		return i.lookupCmdlinesFn(pids)
+	}
+	return lookupProcessCmdlinesBatch(pids)
+}
+
 func (i *Inspector) scan(force bool) *InstanceInfo {
 	i.scanMu.Lock()
 	defer i.scanMu.Unlock()
 
-	// 1. Authoritative fast path: check daemon discovery files (~/.gemini/antigravity/daemon/{hub,ls}_*.json)
-	if dInfo := i.findFromDaemon(); dInfo != nil {
+	i.mu.RLock()
+	var curr *InstanceInfo
+	if i.current != nil {
+		cp := *i.current
+		curr = &cp
+	}
+	currMeta := i.currentMeta
+	i.mu.RUnlock()
+
+	// Evaluate whether the currently connected instance is still healthy and not excluded.
+	currHealthy := false
+	currValidMeta := false
+	if curr != nil && curr.IsHealthy && curr.Port > 0 {
+		currExcluded := false
+		currCmdline := ""
+		if curr.PID > 0 {
+			cmdlines := i.lookupCmdlines([]int{curr.PID})
+			currCmdline = strings.TrimSpace(cmdlines[curr.PID])
+		}
+		if currCmdline != "" {
+			ok, prio := ClassifyDaemonProcessCmdline(currCmdline)
+			if !ok {
+				currExcluded = true
+			} else if currMeta.matches(curr) {
+				currMeta.priority = prio
+				currValidMeta = true
+			} else {
+				currMeta = instanceMeta{
+					pid:        curr.PID,
+					port:       curr.Port,
+					csrfToken:  curr.CSRFToken,
+					fromDaemon: false,
+					priority:   prio,
+				}
+				currValidMeta = true
+			}
+		} else if currMeta.matches(curr) {
+			currValidMeta = true
+		}
+
+		if !currExcluded && i.verify(curr.Port, curr.CSRFToken) {
+			currHealthy = true
+		}
+	}
+	if !currValidMeta && curr != nil {
+		currMeta = instanceMeta{
+			pid:        curr.PID,
+			port:       curr.Port,
+			csrfToken:  curr.CSRFToken,
+			fromDaemon: false,
+		}
+	}
+
+	// 1. Authoritative fast path: check daemon discovery files ({hub,ls}_*.json),
+	// respecting process exclusions, priority ordering, and stickiness for a healthy current instance.
+	if dInfo, dMeta := i.findFromDaemon(curr, currMeta, currHealthy); dInfo != nil {
 		i.failedScanMu.Lock()
 		i.failedBackoff = 0
 		i.failedScanMu.Unlock()
 
-		i.update(dInfo)
+		i.updateWithMeta(dInfo, dMeta)
 		return dInfo
 	}
 
-	i.mu.RLock()
-	curr := i.current
-	i.mu.RUnlock()
-
-	if curr != nil && curr.IsHealthy && curr.Port > 0 {
-		if i.verify(curr.Port, curr.CSRFToken) {
-			return curr
-		}
+	// Stick with the current healthy, non-excluded instance when no strictly higher-precedence
+	// daemon candidate superseded it.
+	if currHealthy {
+		return curr
 	}
 
 	// PERF-3: exponential backoff for periodic scans; ForceScan bypasses the long 40s backoff
@@ -311,7 +387,13 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 					DiscoveredAt: time.Now(),
 					IsHealthy:    true,
 				}
-				i.update(info)
+				i.updateWithMeta(info, instanceMeta{
+					pid:        cand.PID,
+					port:       port,
+					csrfToken:  cand.CSRFToken,
+					fromDaemon: false,
+					priority:   cand.Priority,
+				})
 				return info
 			}
 		}
@@ -386,6 +468,10 @@ func (i *Inspector) markUnhealthyWithReason(reason string) {
 }
 
 func (i *Inspector) update(newInfo *InstanceInfo) {
+	i.updateWithMeta(newInfo, instanceMeta{})
+}
+
+func (i *Inspector) updateWithMeta(newInfo *InstanceInfo, meta instanceMeta) {
 	i.mu.Lock()
 	var notify bool
 	var listeners []func(InstanceInfo)
@@ -402,6 +488,7 @@ func (i *Inspector) update(newInfo *InstanceInfo) {
 		listeners = append([]func(InstanceInfo){}, i.listeners...)
 	}
 	i.current = newInfo
+	i.currentMeta = meta
 	i.lastFailureReason = ReasonNone
 	i.lastLoggedReason = ReasonNone
 	i.mu.Unlock()
@@ -482,10 +569,13 @@ func DaemonDiscoveryDirs() []string {
 		candidates = append(candidates, filepath.Join(filepath.Clean(envDir), "daemon"))
 	}
 	if home != "" {
-		candidates = append(candidates,
-			filepath.Join(home, ".gemini", "antigravity", "daemon"),
-			filepath.Join(home, ".gemini", "antigravity-cli", "daemon"),
-		)
+		desktopDir := filepath.Join(home, ".gemini", "antigravity", "daemon")
+		cliDir := filepath.Join(home, ".gemini", "antigravity-cli", "daemon")
+		if preferredTarget() == "cli" {
+			candidates = append(candidates, cliDir, desktopDir)
+		} else {
+			candidates = append(candidates, desktopDir, cliDir)
+		}
 	}
 
 	seen := make(map[string]struct{}, len(candidates))
@@ -504,24 +594,53 @@ func DaemonDiscoveryDirs() []string {
 	return dirs
 }
 
-// findFromDaemon inspects {hub,ls}_*.json written under ~/.gemini/antigravity/daemon and
-// ~/.gemini/antigravity-cli/daemon by Antigravity Desktop, daemon, or CLI (agy) modes.
-func (i *Inspector) findFromDaemon() *InstanceInfo {
+// DaemonCandidate represents a parsed, exclusion-filtered, and prioritized daemon discovery file
+// entry from {hub,ls}_*.json under DaemonDiscoveryDirs().
+type DaemonCandidate struct {
+	Path        string
+	AppDataDir  string
+	SourceRank  int
+	IsHub       bool
+	ModTime     time.Time
+	PID         int
+	HTTPSPort   int
+	CSRFToken   string
+	LSVersion   string
+	CommandLine string
+	Priority    int
+}
+
+// DiscoverDaemonCandidates reads all {hub,ls}_*.json discovery files under DaemonDiscoveryDirs(),
+// resolves their owning process command lines, excludes entries matching ShouldExcludeProcessCmdline
+// (MGY_EXCLUDE_PROCESS_PATTERNS / MGY_EXCLUDE_HEADLESS), and sorts the remaining candidates by:
+//  1. SourceRank ascending (explicit data dir > primary desktop dir > cli dir, or cli first under MGY_PREFER_TARGET=cli)
+//  2. Process priority descending (Desktop GUI language_server > generic language_server > agy --hub/CLI > headless > unknown)
+//  3. hub_*.json ahead of ls_*.json
+//  4. File modTime descending
+func DiscoverDaemonCandidates() []DaemonCandidate {
+	return discoverDaemonCandidates(lookupProcessCmdlinesBatch)
+}
+
+func discoverDaemonCandidates(lookupCmdlines func([]int) map[int]string) []DaemonCandidate {
 	daemonDirs := DaemonDiscoveryDirs()
 	if len(daemonDirs) == 0 {
 		return nil
 	}
 
-	type fileEntry struct {
+	type rawEntry struct {
 		path       string
 		dir        string
 		sourceRank int
 		isHub      bool
 		modTime    time.Time
+		info       daemonDiscoveryInfo
 	}
 
 	seenFiles := make(map[string]struct{})
-	var entries []fileEntry
+	var rawEntries []rawEntry
+	var pids []int
+	seenPIDs := make(map[int]struct{})
+
 	for rank, daemonDir := range daemonDirs {
 		for _, pattern := range []string{"hub_*.json", "ls_*.json"} {
 			matches, err := filepath.Glob(filepath.Join(daemonDir, pattern))
@@ -542,55 +661,191 @@ func (i *Inspector) findFromDaemon() *InstanceInfo {
 				if err != nil || st.IsDir() {
 					continue
 				}
-				entries = append(entries, fileEntry{
+				data, err := os.ReadFile(f)
+				if err != nil {
+					continue
+				}
+				var d daemonDiscoveryInfo
+				if err := json.Unmarshal(data, &d); err != nil || d.HTTPSPort <= 0 {
+					continue
+				}
+				rawEntries = append(rawEntries, rawEntry{
 					path:       f,
 					dir:        daemonDir,
 					sourceRank: rank,
 					isHub:      strings.HasPrefix(filepath.Base(f), "hub_"),
 					modTime:    st.ModTime(),
+					info:       d,
 				})
+				if d.PID > 0 {
+					if _, seen := seenPIDs[d.PID]; !seen {
+						seenPIDs[d.PID] = struct{}{}
+						pids = append(pids, d.PID)
+					}
+				}
 			}
 		}
 	}
-	if len(entries) == 0 {
+	if len(rawEntries) == 0 {
 		return nil
 	}
 
-	sort.Slice(entries, func(a, b int) bool {
-		if entries[a].sourceRank != entries[b].sourceRank {
-			return entries[a].sourceRank < entries[b].sourceRank
+	var cmdlines map[int]string
+	if len(pids) > 0 && lookupCmdlines != nil {
+		cmdlines = lookupCmdlines(pids)
+	}
+
+	candidates := make([]DaemonCandidate, 0, len(rawEntries))
+	for _, entry := range rawEntries {
+		cmdline := strings.TrimSpace(cmdlines[entry.info.PID])
+		ok, prio := ClassifyDaemonProcessCmdline(cmdline)
+		if !ok {
+			continue
 		}
-		if entries[a].isHub != entries[b].isHub {
-			return entries[a].isHub
+		appDataDir := ""
+		if daemonDirOverride == "" {
+			appDataDir = filepath.Dir(entry.dir)
 		}
-		return entries[a].modTime.After(entries[b].modTime)
+		candidates = append(candidates, DaemonCandidate{
+			Path:        entry.path,
+			AppDataDir:  appDataDir,
+			SourceRank:  entry.sourceRank,
+			IsHub:       entry.isHub,
+			ModTime:     entry.modTime,
+			PID:         entry.info.PID,
+			HTTPSPort:   entry.info.HTTPSPort,
+			CSRFToken:   entry.info.CSRFToken,
+			LSVersion:   entry.info.LSVersion,
+			CommandLine: cmdline,
+			Priority:    prio,
+		})
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	sort.Slice(candidates, func(a, b int) bool {
+		if candidates[a].SourceRank != candidates[b].SourceRank {
+			return candidates[a].SourceRank < candidates[b].SourceRank
+		}
+		if candidates[a].Priority != candidates[b].Priority {
+			return candidates[a].Priority > candidates[b].Priority
+		}
+		if candidates[a].IsHub != candidates[b].IsHub {
+			return candidates[a].IsHub
+		}
+		if !candidates[a].ModTime.Equal(candidates[b].ModTime) {
+			return candidates[a].ModTime.After(candidates[b].ModTime)
+		}
+		return candidates[a].Path < candidates[b].Path
 	})
 
-	for _, entry := range entries {
-		data, err := os.ReadFile(entry.path)
-		if err != nil {
-			continue
-		}
-		var d daemonDiscoveryInfo
-		if err := json.Unmarshal(data, &d); err != nil {
-			continue
-		}
-		if d.HTTPSPort > 0 && i.verify(d.HTTPSPort, d.CSRFToken) {
-			appDataDir := ""
-			if daemonDirOverride == "" {
-				appDataDir = filepath.Dir(entry.dir)
-			}
-			return &InstanceInfo{
-				PID:          d.PID,
-				Port:         d.HTTPSPort,
-				CSRFToken:    d.CSRFToken,
-				DiscoveredAt: time.Now(),
-				IsHealthy:    true,
-				Version:      d.LSVersion,
-				AppDataDir:   appDataDir,
+	return candidates
+}
+
+// daemonCandidatePreemptsCurrent reports whether cand has strictly higher precedence than a
+// currently healthy, non-excluded instance. File modTime alone never preempts a healthy instance.
+func daemonCandidatePreemptsCurrent(cand DaemonCandidate, currMeta instanceMeta) bool {
+	if !currMeta.fromDaemon {
+		return cand.Priority >= currMeta.priority
+	}
+	if cand.SourceRank != currMeta.sourceRank {
+		return cand.SourceRank < currMeta.sourceRank
+	}
+	if cand.Priority != currMeta.priority {
+		return cand.Priority > currMeta.priority
+	}
+	return cand.IsHub && !currMeta.isHub
+}
+
+// findFromDaemon inspects {hub,ls}_*.json written under ~/.gemini/antigravity/daemon and
+// ~/.gemini/antigravity-cli/daemon by Antigravity Desktop, daemon, or CLI (agy) modes.
+// When currHealthy is true, it preserves stickiness and only returns a candidate that strictly
+// outranks currMeta (or upgrades a fallback connection to its authoritative daemon metadata).
+func (i *Inspector) findFromDaemon(curr *InstanceInfo, currMeta instanceMeta, currHealthy bool) (*InstanceInfo, instanceMeta) {
+	candidates := discoverDaemonCandidates(i.lookupCmdlines)
+	if len(candidates) == 0 {
+		return nil, instanceMeta{}
+	}
+
+	// If the currently healthy daemon instance is present in this snapshot, refresh its live
+	// sourceRank/priority/isHub so runtime env changes (e.g. MGY_PREFER_TARGET) take effect cleanly.
+	if currHealthy && curr != nil && currMeta.fromDaemon {
+		for _, cand := range candidates {
+			if cand.PID == curr.PID && cand.HTTPSPort == curr.Port && cand.CSRFToken == curr.CSRFToken {
+				currMeta.sourceRank = cand.SourceRank
+				currMeta.priority = cand.Priority
+				currMeta.isHub = cand.IsHub
+				break
 			}
 		}
 	}
-	return nil
+
+	for _, cand := range candidates {
+		sameAsCurrent := currHealthy && curr != nil &&
+			cand.PID == curr.PID &&
+			cand.HTTPSPort == curr.Port &&
+			cand.CSRFToken == curr.CSRFToken
+
+		if currHealthy {
+			if sameAsCurrent {
+				if currMeta.fromDaemon {
+					// Already connected to this instance and no higher-precedence candidate verified.
+					return nil, instanceMeta{}
+				}
+				if !daemonCandidatePreemptsCurrent(cand, currMeta) {
+					return nil, instanceMeta{}
+				}
+				// Upgrade fallback connection metadata in place (already verified healthy).
+				return &InstanceInfo{
+						PID:          cand.PID,
+						Port:         cand.HTTPSPort,
+						CSRFToken:    cand.CSRFToken,
+						DiscoveredAt: curr.DiscoveredAt,
+						IsHealthy:    true,
+						Version:      cand.LSVersion,
+						AppDataDir:   cand.AppDataDir,
+					}, instanceMeta{
+						pid:        cand.PID,
+						port:       cand.HTTPSPort,
+						csrfToken:  cand.CSRFToken,
+						fromDaemon: true,
+						sourceRank: cand.SourceRank,
+						priority:   cand.Priority,
+						isHub:      cand.IsHub,
+					}
+			}
+
+			if !daemonCandidatePreemptsCurrent(cand, currMeta) {
+				if currMeta.fromDaemon {
+					// Candidates are sorted in non-increasing order of (SourceRank, Priority, IsHub),
+					// so no later candidate can preempt currMeta either.
+					return nil, instanceMeta{}
+				}
+				continue
+			}
+		}
+
+		if i.verify(cand.HTTPSPort, cand.CSRFToken) {
+			return &InstanceInfo{
+					PID:          cand.PID,
+					Port:         cand.HTTPSPort,
+					CSRFToken:    cand.CSRFToken,
+					DiscoveredAt: time.Now(),
+					IsHealthy:    true,
+					Version:      cand.LSVersion,
+					AppDataDir:   cand.AppDataDir,
+				}, instanceMeta{
+					pid:        cand.PID,
+					port:       cand.HTTPSPort,
+					csrfToken:  cand.CSRFToken,
+					fromDaemon: true,
+					sourceRank: cand.SourceRank,
+					priority:   cand.Priority,
+					isHub:      cand.IsHub,
+				}
+		}
+	}
+	return nil, instanceMeta{}
 }
 

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -70,5 +71,46 @@ func TestLookupProcessDetailsReadsVersionFromCommandLine(t *testing.T) {
 	d := LookupProcessDetails(cmd.Process.Pid)
 	if d.Version != "9.9.9" {
 		t.Errorf("version = %q, want 9.9.9 (details %+v)", d.Version, d)
+	}
+	if !strings.Contains(d.CommandLine, "--override_ide_version") || !strings.Contains(d.CommandLine, "9.9.9") {
+		t.Errorf("CommandLine = %q, expected --override_ide_version 9.9.9", d.CommandLine)
+	}
+}
+
+func TestLookupProcessCmdlinesBatchDoesNotPoisonDetailsCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("posix-only fixture")
+	}
+	cmd := exec.Command("/bin/sh", "-c", "sleep 20; true", "--override_ide_version", "8.8.8")
+	if err := cmd.Start(); err != nil {
+		t.Skip(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait() }()
+	time.Sleep(200 * time.Millisecond)
+
+	pid := cmd.Process.Pid
+	// Clear caches for this pid so batch lookup runs cold first.
+	procDetailsCacheMu.Lock()
+	delete(procDetailsCache, pid)
+	procDetailsCacheMu.Unlock()
+	procCmdlineCacheMu.Lock()
+	delete(procCmdlineCache, pid)
+	procCmdlineCacheMu.Unlock()
+
+	got := lookupProcessCmdlinesBatch([]int{pid, 2147483000, 0, -1})
+	if !strings.Contains(got[pid], "8.8.8") {
+		t.Fatalf("lookupProcessCmdlinesBatch(%d) = %q, want cmdline containing 8.8.8", pid, got[pid])
+	}
+	if _, exists := got[2147483000]; exists {
+		t.Errorf("expected dead/invalid PID 2147483000 to be omitted, got %q", got[2147483000])
+	}
+
+	// Subsequent LookupProcessDetails must still resolve ExecutablePath (not poisoned with empty path).
+	details := LookupProcessDetails(pid)
+	if details.ExecutablePath == "" {
+		t.Errorf("expected ExecutablePath to remain resolvable after batch cmdline lookup, got %+v", details)
+	}
+	if details.Version != "8.8.8" {
+		t.Errorf("Version = %q, want 8.8.8", details.Version)
 	}
 }

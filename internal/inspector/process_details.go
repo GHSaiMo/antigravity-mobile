@@ -14,11 +14,14 @@ type ProcessDetails struct {
 	ExecutablePath string
 	// Version is the Antigravity version the process was started with (--override_ide_version), "" when unknown.
 	Version string
+	// CommandLine is the OS process command line when readable ("" when unknown).
+	CommandLine string
 }
 
 var (
 	versionArgRegex         = regexp.MustCompile(`--override_ide_version[=\s]+([0-9][0-9A-Za-z._-]*)`)
 	headlessArgRegex        = regexp.MustCompile(`(?:^|\s)--headless(?:$|\s|=)`)
+	hubArgRegex             = regexp.MustCompile(`(?:^|\s)--hub(?:$|\s|=)`)
 	remoteControlServeRegex = regexp.MustCompile(`(?i)(?:^|\s)remote-control\s+serve(?:$|\s)`)
 )
 
@@ -304,11 +307,55 @@ func ExtractCmdExecutableBase(cmdline string) string {
 	return firstBase
 }
 
+func preferredTarget() string {
+	raw := strings.TrimSpace(os.Getenv("MGY_PREFER_TARGET"))
+	if raw == "" {
+		raw = strings.TrimSpace(os.Getenv("MULTIGRAVITY_PREFER_TARGET"))
+	}
+	switch strings.ToLower(raw) {
+	case "app", "ide", "cli":
+		return strings.ToLower(raw)
+	default:
+		return ""
+	}
+}
+
+func applyPreferredTargetBoost(cmdline string, basePriority int) int {
+	prefer := preferredTarget()
+	if prefer == "" || cmdline == "" {
+		return basePriority
+	}
+	isHeadless := headlessArgRegex.MatchString(cmdline)
+	isLS := strings.Contains(cmdline, "language_server")
+	base := ExtractCmdExecutableBase(cmdline)
+	isCLI := isAntigravityCLIBase(base)
+	isIDEApp := strings.Contains(cmdline, "Antigravity IDE.app/")
+	isDesktopApp := isLS && !isHeadless && !isIDEApp
+	isIDE := (isCLI && hubArgRegex.MatchString(cmdline)) || (isLS && !isHeadless && isIDEApp)
+
+	switch prefer {
+	case "app":
+		if isDesktopApp {
+			return basePriority + 20
+		}
+	case "ide":
+		if isIDE {
+			return basePriority + 20
+		}
+	case "cli":
+		if isCLI {
+			return basePriority + 20
+		}
+	}
+	return basePriority
+}
+
 // ClassifyLanguageServerCmdline evaluates a process command line for fallback process-table discovery.
 // It returns (ok, priority) where higher priority prefers the official Desktop GUI language_server
 // (--host_bridge_url / --csrf_token / Antigravity.app bundle) over Antigravity CLI (agy /
 // antigravity-cli) and headless instances. User-configured exclusions (MGY_EXCLUDE_HEADLESS /
-// MGY_EXCLUDE_PROCESS_PATTERNS) are rejected immediately.
+// MGY_EXCLUDE_PROCESS_PATTERNS) are rejected immediately, and MGY_PREFER_TARGET (app|ide|cli)
+// optionally boosts the preferred target family.
 func ClassifyLanguageServerCmdline(cmdline string) (bool, int) {
 	if ShouldExcludeProcessCmdline(cmdline) {
 		return false, 0
@@ -322,7 +369,7 @@ func ClassifyLanguageServerCmdline(cmdline string) (bool, int) {
 			if csrfRegex.MatchString(cmdline) {
 				priority++
 			}
-			return true, priority
+			return true, applyPreferredTargetBoost(cmdline, priority)
 		}
 		priority := 3
 		if strings.Contains(cmdline, "--host_bridge_url") {
@@ -331,10 +378,12 @@ func ClassifyLanguageServerCmdline(cmdline string) (bool, int) {
 		if csrfRegex.MatchString(cmdline) {
 			priority += 2
 		}
-		if strings.Contains(cmdline, "Antigravity.app/") || strings.Contains(cmdline, "Antigravity IDE.app/") {
+		if strings.Contains(cmdline, "Antigravity.app/") {
+			priority += 3
+		} else if strings.Contains(cmdline, "Antigravity IDE.app/") {
 			priority += 2
 		}
-		return true, priority
+		return true, applyPreferredTargetBoost(cmdline, priority)
 	}
 
 	// Antigravity CLI (agy / antigravity-cli) embeds language_server inside a single binary.
@@ -349,7 +398,7 @@ func ClassifyLanguageServerCmdline(cmdline string) (bool, int) {
 		return false, 0
 	}
 	if isHeadless {
-		return true, 1
+		return true, applyPreferredTargetBoost(cmdline, 1)
 	}
 	priority := 2
 	if hasCSRF {
@@ -358,7 +407,43 @@ func ClassifyLanguageServerCmdline(cmdline string) (bool, int) {
 	if hasRemoteServe {
 		priority++
 	}
-	return true, priority
+	return true, applyPreferredTargetBoost(cmdline, priority)
+}
+
+// ClassifyDaemonProcessCmdline evaluates the owning process command line of a daemon discovery file
+// ({hub,ls}_*.json). Unlike fallback process-table scanning:
+//   - An empty/unreadable command line (e.g. elevated process on Windows or mock PIDs in tests) is
+//     accepted with neutral priority 0 rather than excluded.
+//   - Explicit exclusions (ShouldExcludeProcessCmdline: MGY_EXCLUDE_PROCESS_PATTERNS,
+//     MGY_EXCLUDE_HEADLESS, multicall, etc.) are rejected immediately.
+//   - Antigravity IDE's `agy --hub` (whose CSRF token lives in hub_*.json instead of CLI flags) is
+//     accepted at lower priority than Desktop GUI language_server so IDE-only users still work while
+//     dual App+IDE setups prefer Desktop App by default (overridable via MGY_PREFER_TARGET=ide|cli).
+func ClassifyDaemonProcessCmdline(cmdline string) (bool, int) {
+	cmdline = strings.TrimSpace(cmdline)
+	if cmdline == "" {
+		return true, 0
+	}
+	if ShouldExcludeProcessCmdline(cmdline) {
+		return false, 0
+	}
+	if ok, prio := ClassifyLanguageServerCmdline(cmdline); ok {
+		return true, prio
+	}
+	base := ExtractCmdExecutableBase(cmdline)
+	if isAntigravityCLIBase(base) {
+		if headlessArgRegex.MatchString(cmdline) {
+			return true, applyPreferredTargetBoost(cmdline, 1)
+		}
+		prio := 2
+		if csrfRegex.MatchString(cmdline) {
+			prio++
+		}
+		return true, applyPreferredTargetBoost(cmdline, prio)
+	}
+	// Unknown/unrelated or renamed binary: accept at lowest neutral priority 0 so live recognized
+	// Antigravity processes always sort ahead.
+	return true, 0
 }
 
 type cachedProcessDetails struct {
@@ -366,13 +451,57 @@ type cachedProcessDetails struct {
 	expiresAt time.Time
 }
 
+type cachedCmdline struct {
+	cmdline   string
+	expiresAt time.Time
+}
+
 var (
 	procDetailsCacheMu sync.RWMutex
 	procDetailsCache   = make(map[int]cachedProcessDetails)
+
+	procCmdlineCacheMu sync.RWMutex
+	procCmdlineCache   = make(map[int]cachedCmdline)
 )
 
-// LookupProcessDetails returns the executable path and version of the process with the given PID.
-// It never fails: whatever cannot be determined is left empty, and callers treat that as "unknown".
+func getCachedCmdline(pid int, now time.Time) (string, bool) {
+	if pid <= 0 {
+		return "", false
+	}
+	procCmdlineCacheMu.RLock()
+	entry, ok := procCmdlineCache[pid]
+	procCmdlineCacheMu.RUnlock()
+	if ok && now.Before(entry.expiresAt) {
+		return entry.cmdline, true
+	}
+	procDetailsCacheMu.RLock()
+	dEntry, dok := procDetailsCache[pid]
+	procDetailsCacheMu.RUnlock()
+	if dok && now.Before(dEntry.expiresAt) && dEntry.details.CommandLine != "" {
+		return dEntry.details.CommandLine, true
+	}
+	return "", false
+}
+
+func setCachedCmdline(pid int, cmdline string, ttl time.Duration) {
+	if pid <= 0 || cmdline == "" {
+		return
+	}
+	now := time.Now()
+	procCmdlineCacheMu.Lock()
+	if len(procCmdlineCache) >= 128 {
+		procCmdlineCache = make(map[int]cachedCmdline)
+	}
+	procCmdlineCache[pid] = cachedCmdline{
+		cmdline:   cmdline,
+		expiresAt: now.Add(ttl),
+	}
+	procCmdlineCacheMu.Unlock()
+}
+
+// LookupProcessDetails returns the executable path, version, and command line of the process with
+// the given PID. It never fails: whatever cannot be determined is left empty, and callers treat
+// that as "unknown".
 func LookupProcessDetails(pid int) ProcessDetails {
 	if pid <= 0 {
 		return ProcessDetails{}
@@ -386,7 +515,7 @@ func LookupProcessDetails(pid int) ProcessDetails {
 	procDetailsCacheMu.RUnlock()
 
 	d := lookupProcessDetails(pid)
-	if d.ExecutablePath != "" || d.Version != "" {
+	if d.ExecutablePath != "" || d.Version != "" || d.CommandLine != "" {
 		procDetailsCacheMu.Lock()
 		if len(procDetailsCache) >= 64 {
 			procDetailsCache = make(map[int]cachedProcessDetails)
@@ -396,6 +525,9 @@ func LookupProcessDetails(pid int) ProcessDetails {
 			expiresAt: now.Add(30 * time.Second),
 		}
 		procDetailsCacheMu.Unlock()
+		if d.CommandLine != "" {
+			setCachedCmdline(pid, d.CommandLine, 30*time.Second)
+		}
 	}
 	return d
 }
