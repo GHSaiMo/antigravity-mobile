@@ -65,13 +65,20 @@ extension ChatView {
         }
     }
     
-    /// Converts the photos picked in the "+" panel and adds them to the draft.
+    /// Converts the photos and videos picked in the "+" panel and adds them to the draft.
     func handlePickedAssets(_ assets: [PHAsset]) {
-        Task {
-            let images = await PhotoAssetLoader.loadImages(assets)
-            let compressed = images.compactMap { compressAndResizeImage($0) }
-            guard !compressed.isEmpty else { return }
-            viewModel.appendDraftImages(compressed)
+        let imageAssets = assets.filter { $0.mediaType != .video }
+        let videoAssets = assets.filter { $0.mediaType == .video }
+        if !videoAssets.isEmpty {
+            viewModel.addVideoAssets(videoAssets)
+        }
+        if !imageAssets.isEmpty {
+            Task {
+                let images = await PhotoAssetLoader.loadImages(imageAssets)
+                let compressed = images.compactMap { compressAndResizeImage($0) }
+                guard !compressed.isEmpty else { return }
+                viewModel.appendDraftImages(compressed)
+            }
         }
     }
     

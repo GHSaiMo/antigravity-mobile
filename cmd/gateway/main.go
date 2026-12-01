@@ -2940,8 +2940,26 @@ func buildRouterWithOptions(
 		innerHandler.ServeHTTP(w, r)
 	})
 
-	// Wrap with security headers, body size ceiling (64MB), and authentication policy
-	finalRouter := auth.SecurityHeadersMiddleware(auth.MaxBytesMiddleware(64*1024*1024, auth.AuthMiddlewareWithPolicy(authStore, endpointHeadersMiddleware, authPolicy)))
+	// Wrap with security headers, authentication policy, and route/transport-aware body ceiling:
+	// - Direct (non-relay) authenticated POST /api/v1/attachments: up to 200 MB (streamed to disk)
+	// - Outer POST /api/v1/e2ee/rpc: 64 MiB + 64 KiB envelope headroom
+	// - All other routes (and relay inner requests): 64 MiB default safety ceiling
+	routeBodyLimit := func(r *http.Request) int64 {
+		if r.Method == http.MethodPost {
+			switch r.URL.Path {
+			case "/api/v1/attachments":
+				if !e2ee.IsRelayTransport(r.Context()) && !e2ee.IsE2EEDecrypted(r.Context()) {
+					return proxy.DirectAttachmentRouteMaxBytes()
+				}
+				return e2ee.MaxRelayPayloadBytes
+			case "/api/v1/e2ee/rpc":
+				return e2ee.MaxEncryptedRPCBytes
+			}
+		}
+		return 64 * 1024 * 1024
+	}
+	bodyLimitedHandler := auth.MaxBytesMiddlewareFunc(routeBodyLimit, endpointHeadersMiddleware)
+	finalRouter := auth.SecurityHeadersMiddleware(auth.AuthMiddlewareWithPolicy(authStore, bodyLimitedHandler, authPolicy))
 	e2eeHandler.InnerHandler = finalRouter
 	return finalRouter
 }

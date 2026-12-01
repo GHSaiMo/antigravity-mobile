@@ -2,6 +2,16 @@ import Foundation
 import os
 
 extension APIClient {
+    /// True when uploading attachments to `baseURL` routes through the E2EE relay pool (64 MB cap).
+    public func isRelayUploadActive(baseURL: URL) -> Bool {
+        let endpoint = baseURL.appendingPathComponent("api/v1/attachments")
+        let isDemoEndpoint = DemoGateway.isEnabled
+            && endpoint.host == DemoGateway.host
+            && endpoint.port == DemoGateway.port
+        if isDemoEndpoint { return false }
+        return E2EECrypto.shared.shouldEncrypt(url: endpoint)
+    }
+
     /// Uploads a local file to the gateway (POST /api/v1/attachments) as a raw streamed body.
     /// `onProgress` receives 0...0.95 as bytes are streamed, leaving the final 100% for the gateway's 200 OK.
     public func uploadAttachment(
@@ -129,10 +139,18 @@ extension APIClient {
             if http.statusCode == 401 {
                 postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: finalData)
             }
-            struct ErrBody: Decodable { let message: String? }
-            let message = (try? JSONDecoder().decode(ErrBody.self, from: finalData))?.message
-                ?? String(data: finalData, encoding: .utf8)
-                ?? "HTTP \(http.statusCode)"
+            struct ErrBody: Decodable { let message: String?; let error: String? }
+            let parsedErr = try? JSONDecoder().decode(ErrBody.self, from: finalData)
+            let parsedMsg = parsedErr?.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let parsedCode = parsedErr?.error?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let message: String
+            if let parsedMsg, !parsedMsg.isEmpty {
+                message = parsedMsg
+            } else if let parsedCode, !parsedCode.isEmpty {
+                message = parsedCode
+            } else {
+                message = String(data: finalData, encoding: .utf8) ?? "HTTP \(http.statusCode)"
+            }
             throw APIError.serverError(statusCode: http.statusCode, message: message)
         }
         do {

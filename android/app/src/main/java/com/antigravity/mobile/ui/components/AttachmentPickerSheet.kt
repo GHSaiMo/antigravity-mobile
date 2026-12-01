@@ -5,14 +5,22 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.util.LruCache
+import android.util.Size
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import com.antigravity.mobile.data.service.AttachmentRules
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -114,58 +122,146 @@ import kotlin.math.floor
 import kotlin.math.hypot
 
 private const val ALBUM_ID_RECENTS = "__recents__"
+private const val ALBUM_ID_VIDEOS = "__videos__"
 private const val ALBUM_ID_FAVORITES = "__favorites__"
+
+private data class PickerMediaItem(
+    val uri: Uri,
+    val isVideo: Boolean,
+    val durationMs: Long = 0L
+)
 
 private data class PhotoAlbumItem(
     val id: String,
     val title: String,
     val count: Int,
-    val coverUri: Uri?,
+    val coverItem: PickerMediaItem?,
     val isRecents: Boolean
 )
 
 private data class PhotoLibrarySnapshot(
     val albums: List<PhotoAlbumItem>,
-    val photosByAlbum: Map<String, List<Uri>>
+    val itemsByAlbum: Map<String, List<PickerMediaItem>>
 )
 
 private class PhotoSlideSelectionSession(
     val anchorIndex: Int,
     val isSelecting: Boolean,
-    val baselineSelected: List<Uri>,
+    val baselineSelected: List<PickerMediaItem>,
     var lastTargetIndex: Int? = null,
     var hitLimitNotified: Boolean = false
 )
 
-// Ask for photo access automatically only once per process; after that the grid shows an explicit tile.
+private object VideoThumbnailCache {
+    private val cache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    fun get(key: String): Bitmap? = cache.get(key)
+    fun put(key: String, bitmap: Bitmap) {
+        cache.put(key, bitmap)
+    }
+}
+
+private fun formatVideoDuration(durationMs: Long): String {
+    val totalSeconds = (durationMs / 1000L).coerceAtLeast(0L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) {
+        String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(java.util.Locale.US, "%d:%02d", minutes, seconds)
+    }
+}
+
+private suspend fun loadVideoThumbnail(context: Context, uri: Uri, targetPx: Int): Bitmap? {
+    val key = "${uri}_$targetPx"
+    VideoThumbnailCache.get(key)?.let { return it }
+    return withContext(Dispatchers.IO) {
+        VideoThumbnailCache.get(key)?.let { return@withContext it }
+        val bmp = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                context.contentResolver.loadThumbnail(uri, Size(targetPx, targetPx), null)
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } ?: run {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    retriever.getScaledFrameAtTime(
+                        0L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        targetPx,
+                        targetPx
+                    )
+                } else {
+                    retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                }
+            } catch (_: Exception) {
+                null
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+        if (bmp != null) {
+            VideoThumbnailCache.put(key, bmp)
+        }
+        bmp
+    }
+}
+
+// Ask for media access automatically only once per process; after that the grid shows an explicit tile.
 private var photoAccessAskedThisProcess = false
 
 private fun photoPermissions(): Array<String> = when {
     Build.VERSION.SDK_INT >= 34 -> arrayOf(
         Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VIDEO,
         Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
     )
-    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VIDEO
+    )
     else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 }
 
-/** True when the app may read at least some photos (full access, or Android 14 partial access). */
+/** True when the app may read at least some photos or videos (full access, or Android 14 partial access). */
 private fun hasPhotoAccess(context: Context): Boolean {
     fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
     return when {
         Build.VERSION.SDK_INT >= 34 ->
-            granted(Manifest.permission.READ_MEDIA_IMAGES) || granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-        Build.VERSION.SDK_INT >= 33 -> granted(Manifest.permission.READ_MEDIA_IMAGES)
+            granted(Manifest.permission.READ_MEDIA_IMAGES) ||
+                granted(Manifest.permission.READ_MEDIA_VIDEO) ||
+                granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        Build.VERSION.SDK_INT >= 33 ->
+            granted(Manifest.permission.READ_MEDIA_IMAGES) || granted(Manifest.permission.READ_MEDIA_VIDEO)
         else -> granted(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 }
 
-/** True on Android 14+ when the user granted only selected-photos access rather than full access. */
+/** True on Android 13+ when the user granted only partial visual media access (e.g. selected items or images-only). */
 private fun hasPartialPhotoAccessOnly(context: Context): Boolean {
-    if (Build.VERSION.SDK_INT < 34) return false
-    val full = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
-    val partial = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
-    return !full && partial
+    fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
+    return when {
+        Build.VERSION.SDK_INT >= 34 -> {
+            val fullImages = granted(Manifest.permission.READ_MEDIA_IMAGES)
+            val fullVideo = granted(Manifest.permission.READ_MEDIA_VIDEO)
+            val partial = granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            !(fullImages && fullVideo) && (fullImages || fullVideo || partial)
+        }
+        Build.VERSION.SDK_INT >= 33 -> {
+            val fullImages = granted(Manifest.permission.READ_MEDIA_IMAGES)
+            val fullVideo = granted(Manifest.permission.READ_MEDIA_VIDEO)
+            fullImages != fullVideo
+        }
+        else -> false
+    }
 }
 
 private fun localizeBucketName(raw: String?): String {
@@ -181,178 +277,262 @@ private fun localizeBucketName(raw: String?): String {
 private data class PhotoMediaEntry(
     val id: Long,
     val sortTimestamp: Long,
-    val uri: Uri,
+    val item: PickerMediaItem,
     val bucketId: String?,
     val bucketDisplayName: String?,
     val isFavorite: Boolean
 )
 
 /**
- * Loads all image URIs and groups them into Recents, Favorites (Android 11+), and MediaStore albums
- * ordered by most recent photo descending. Image-only (MediaStore.Images.Media excludes videos).
+ * Loads image and video URIs and groups them into Recents, Videos, Favorites (Android 11+),
+ * and MediaStore albums ordered by most recent descending.
  */
 private suspend fun loadPhotoLibrary(context: Context): PhotoLibrarySnapshot = withContext(Dispatchers.IO) {
     val entries = mutableListOf<PhotoMediaEntry>()
+    val supportsFavorite = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
-    try {
-        val supportsFavorite = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-        val projection = if (supportsFavorite) {
-            arrayOf(
-                MediaStore.Images.Media._ID,
-                MediaStore.Images.Media.DATE_ADDED,
-                MediaStore.Images.Media.DATE_MODIFIED,
-                MediaStore.Images.Media.BUCKET_ID,
-                MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
-                MediaStore.Images.Media.IS_FAVORITE
-            )
-        } else {
-            arrayOf(
-                MediaStore.Images.Media._ID,
-                MediaStore.Images.Media.DATE_ADDED,
-                MediaStore.Images.Media.DATE_MODIFIED,
-                MediaStore.Images.Media.BUCKET_ID,
-                MediaStore.Images.Media.BUCKET_DISPLAY_NAME
-            )
-        }
+    fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
+    val canQueryImages = when {
+        Build.VERSION.SDK_INT >= 34 ->
+            granted(Manifest.permission.READ_MEDIA_IMAGES) || granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        Build.VERSION.SDK_INT >= 33 -> granted(Manifest.permission.READ_MEDIA_IMAGES)
+        else -> granted(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+    val canQueryVideos = when {
+        Build.VERSION.SDK_INT >= 34 ->
+            granted(Manifest.permission.READ_MEDIA_VIDEO) || granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        Build.VERSION.SDK_INT >= 33 -> granted(Manifest.permission.READ_MEDIA_VIDEO)
+        else -> granted(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
 
-        // Use explicit SQL sort order instead of QUERY_ARG_SORT_COLUMNS with 2+ columns:
-        // AOSP ContentResolver.createSqlSortClause joins columns with ", " and appends " DESC"
-        // only to the final column ("date_added, _id DESC" == "date_added ASC, _id DESC"),
-        // which reverses Recents into oldest-first!
-        val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
-
-        context.contentResolver.query(
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            projection,
-            null,
-            null,
-            sortOrder
-        )?.use { c ->
-            val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-            val dateAddedCol = c.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
-            val dateModifiedCol = c.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
-            val bucketIdCol = c.getColumnIndex(MediaStore.Images.Media.BUCKET_ID)
-            val bucketNameCol = c.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
-            val favoriteCol = if (supportsFavorite) c.getColumnIndex(MediaStore.Images.Media.IS_FAVORITE) else -1
-
-            while (c.moveToNext()) {
-                val id = c.getLong(idCol)
-                val dateAdded = if (dateAddedCol >= 0) c.getLong(dateAddedCol) else 0L
-                val dateModified = if (dateModifiedCol >= 0) c.getLong(dateModifiedCol) else 0L
-                val sortTimestamp = if (dateAdded > 0L) dateAdded else dateModified
-                val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
-                val bucketId = if (bucketIdCol >= 0) c.getString(bucketIdCol)?.takeIf { it.isNotBlank() } else null
-                val bucketDisplayName = if (bucketNameCol >= 0) c.getString(bucketNameCol) else null
-                val isFavorite = favoriteCol >= 0 && c.getInt(favoriteCol) == 1
-
-                entries.add(
-                    PhotoMediaEntry(
-                        id = id,
-                        sortTimestamp = sortTimestamp,
-                        uri = uri,
-                        bucketId = bucketId,
-                        bucketDisplayName = bucketDisplayName,
-                        isFavorite = isFavorite
-                    )
+    if (canQueryImages) {
+        try {
+            val projection = if (supportsFavorite) {
+                arrayOf(
+                    MediaStore.Images.Media._ID,
+                    MediaStore.Images.Media.DATE_ADDED,
+                    MediaStore.Images.Media.DATE_MODIFIED,
+                    MediaStore.Images.Media.BUCKET_ID,
+                    MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+                    MediaStore.Images.Media.IS_FAVORITE
+                )
+            } else {
+                arrayOf(
+                    MediaStore.Images.Media._ID,
+                    MediaStore.Images.Media.DATE_ADDED,
+                    MediaStore.Images.Media.DATE_MODIFIED,
+                    MediaStore.Images.Media.BUCKET_ID,
+                    MediaStore.Images.Media.BUCKET_DISPLAY_NAME
                 )
             }
+            val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
+
+            context.contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                null,
+                null,
+                sortOrder
+            )?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                val dateAddedCol = c.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
+                val dateModifiedCol = c.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
+                val bucketIdCol = c.getColumnIndex(MediaStore.Images.Media.BUCKET_ID)
+                val bucketNameCol = c.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+                val favoriteCol = if (supportsFavorite) c.getColumnIndex(MediaStore.Images.Media.IS_FAVORITE) else -1
+
+                while (c.moveToNext()) {
+                    val id = c.getLong(idCol)
+                    val dateAdded = if (dateAddedCol >= 0) c.getLong(dateAddedCol) else 0L
+                    val dateModified = if (dateModifiedCol >= 0) c.getLong(dateModifiedCol) else 0L
+                    val sortTimestamp = if (dateAdded > 0L) dateAdded else dateModified
+                    val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+                    val bucketId = if (bucketIdCol >= 0) c.getString(bucketIdCol)?.takeIf { it.isNotBlank() } else null
+                    val bucketDisplayName = if (bucketNameCol >= 0) c.getString(bucketNameCol) else null
+                    val isFavorite = favoriteCol >= 0 && c.getInt(favoriteCol) == 1
+
+                    entries.add(
+                        PhotoMediaEntry(
+                            id = id,
+                            sortTimestamp = sortTimestamp,
+                            item = PickerMediaItem(uri = uri, isVideo = false, durationMs = 0L),
+                            bucketId = bucketId,
+                            bucketDisplayName = bucketDisplayName,
+                            isFavorite = isFavorite
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            // Permission revoked mid-flight or provider error.
         }
-    } catch (_: Exception) {
-        // Permission revoked mid-flight or provider error: show an empty grid.
     }
 
-    // Defensive check: guarantee newest-first ordering even if an OEM MediaProvider ignores sortOrder
-    // or a photo lacked DATE_ADDED and fell back to DATE_MODIFIED.
-    var needsSort = false
-    for (i in 1 until entries.size) {
-        val prev = entries[i - 1]
-        val curr = entries[i]
-        if (prev.sortTimestamp < curr.sortTimestamp ||
-            (prev.sortTimestamp == curr.sortTimestamp && prev.id < curr.id)
-        ) {
-            needsSort = true
-            break
+    if (canQueryVideos) {
+        try {
+            val projection = if (supportsFavorite) {
+                arrayOf(
+                    MediaStore.Video.Media._ID,
+                    MediaStore.Video.Media.DATE_ADDED,
+                    MediaStore.Video.Media.DATE_MODIFIED,
+                    MediaStore.Video.Media.BUCKET_ID,
+                    MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
+                    MediaStore.Video.Media.DURATION,
+                    MediaStore.Video.Media.IS_FAVORITE
+                )
+            } else {
+                arrayOf(
+                    MediaStore.Video.Media._ID,
+                    MediaStore.Video.Media.DATE_ADDED,
+                    MediaStore.Video.Media.DATE_MODIFIED,
+                    MediaStore.Video.Media.BUCKET_ID,
+                    MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
+                    MediaStore.Video.Media.DURATION
+                )
+            }
+            val sortOrder = "${MediaStore.Video.Media.DATE_ADDED} DESC, ${MediaStore.Video.Media._ID} DESC"
+
+            context.contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                null,
+                null,
+                sortOrder
+            )?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val dateAddedCol = c.getColumnIndex(MediaStore.Video.Media.DATE_ADDED)
+                val dateModifiedCol = c.getColumnIndex(MediaStore.Video.Media.DATE_MODIFIED)
+                val bucketIdCol = c.getColumnIndex(MediaStore.Video.Media.BUCKET_ID)
+                val bucketNameCol = c.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
+                val durationCol = c.getColumnIndex(MediaStore.Video.Media.DURATION)
+                val favoriteCol = if (supportsFavorite) c.getColumnIndex(MediaStore.Video.Media.IS_FAVORITE) else -1
+
+                while (c.moveToNext()) {
+                    val id = c.getLong(idCol)
+                    val dateAdded = if (dateAddedCol >= 0) c.getLong(dateAddedCol) else 0L
+                    val dateModified = if (dateModifiedCol >= 0) c.getLong(dateModifiedCol) else 0L
+                    val sortTimestamp = if (dateAdded > 0L) dateAdded else dateModified
+                    val uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
+                    val bucketId = if (bucketIdCol >= 0) c.getString(bucketIdCol)?.takeIf { it.isNotBlank() } else null
+                    val bucketDisplayName = if (bucketNameCol >= 0) c.getString(bucketNameCol) else null
+                    val durationMs = if (durationCol >= 0) c.getLong(durationCol).coerceAtLeast(0L) else 0L
+                    val isFavorite = favoriteCol >= 0 && c.getInt(favoriteCol) == 1
+
+                    entries.add(
+                        PhotoMediaEntry(
+                            id = id,
+                            sortTimestamp = sortTimestamp,
+                            item = PickerMediaItem(uri = uri, isVideo = true, durationMs = durationMs),
+                            bucketId = bucketId,
+                            bucketDisplayName = bucketDisplayName,
+                            isFavorite = isFavorite
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            // Permission revoked mid-flight or provider error.
         }
     }
-    if (needsSort) {
+
+    // Guarantee newest-first merged ordering across Images and Videos.
+    if (entries.size > 1) {
         entries.sortWith(
             compareByDescending<PhotoMediaEntry> { it.sortTimestamp }
                 .thenByDescending { it.id }
         )
     }
 
-    val allUris = ArrayList<Uri>(entries.size)
-    val favoriteUris = mutableListOf<Uri>()
+    val allItems = ArrayList<PickerMediaItem>(entries.size)
+    val videoItems = mutableListOf<PickerMediaItem>()
+    val favoriteItems = mutableListOf<PickerMediaItem>()
     val bucketNames = LinkedHashMap<String, String>()
-    val bucketUris = LinkedHashMap<String, MutableList<Uri>>()
+    val bucketItems = LinkedHashMap<String, MutableList<PickerMediaItem>>()
 
     for (entry in entries) {
-        allUris.add(entry.uri)
+        allItems.add(entry.item)
+        if (entry.item.isVideo) {
+            videoItems.add(entry.item)
+        }
         if (entry.isFavorite) {
-            favoriteUris.add(entry.uri)
+            favoriteItems.add(entry.item)
         }
         val bucketId = entry.bucketId ?: continue
-        val list = bucketUris.getOrPut(bucketId) {
+        val list = bucketItems.getOrPut(bucketId) {
             bucketNames[bucketId] = localizeBucketName(entry.bucketDisplayName)
             mutableListOf()
         }
-        list.add(entry.uri)
+        list.add(entry.item)
     }
 
     val albums = mutableListOf<PhotoAlbumItem>()
-    val photosByAlbum = HashMap<String, List<Uri>>()
+    val itemsByAlbum = HashMap<String, List<PickerMediaItem>>()
 
     albums.add(
         PhotoAlbumItem(
             id = ALBUM_ID_RECENTS,
             title = "最近项目".loc,
-            count = allUris.size,
-            coverUri = allUris.firstOrNull(),
+            count = allItems.size,
+            coverItem = allItems.firstOrNull(),
             isRecents = true
         )
     )
-    photosByAlbum[ALBUM_ID_RECENTS] = allUris
+    itemsByAlbum[ALBUM_ID_RECENTS] = allItems
 
-    if (favoriteUris.isNotEmpty()) {
+    if (videoItems.isNotEmpty()) {
+        albums.add(
+            PhotoAlbumItem(
+                id = ALBUM_ID_VIDEOS,
+                title = "视频".loc,
+                count = videoItems.size,
+                coverItem = videoItems.firstOrNull(),
+                isRecents = false
+            )
+        )
+        itemsByAlbum[ALBUM_ID_VIDEOS] = videoItems
+    }
+
+    if (favoriteItems.isNotEmpty()) {
         albums.add(
             PhotoAlbumItem(
                 id = ALBUM_ID_FAVORITES,
                 title = "个人收藏".loc,
-                count = favoriteUris.size,
-                coverUri = favoriteUris.firstOrNull(),
+                count = favoriteItems.size,
+                coverItem = favoriteItems.firstOrNull(),
                 isRecents = false
             )
         )
-        photosByAlbum[ALBUM_ID_FAVORITES] = favoriteUris
+        itemsByAlbum[ALBUM_ID_FAVORITES] = favoriteItems
     }
 
-    for ((bucketId, uris) in bucketUris) {
-        if (uris.isEmpty()) continue
+    for ((bucketId, list) in bucketItems) {
+        if (list.isEmpty()) continue
         val albumKey = "bucket:$bucketId"
         albums.add(
             PhotoAlbumItem(
                 id = albumKey,
                 title = bucketNames[bucketId] ?: "其他相册".loc,
-                count = uris.size,
-                coverUri = uris.firstOrNull(),
+                count = list.size,
+                coverItem = list.firstOrNull(),
                 isRecents = false
             )
         )
-        photosByAlbum[albumKey] = uris
+        itemsByAlbum[albumKey] = list
     }
 
-    PhotoLibrarySnapshot(albums = albums, photosByAlbum = photosByAlbum)
+    PhotoLibrarySnapshot(albums = albums, itemsByAlbum = itemsByAlbum)
 }
 
 /**
  * Full-height pull-up sheet behind the chat "+" button: quick action tiles in Recents,
- * WeChat-style album switcher in the title bar, and lazy image-only photo grid with
- * cross-album multi-selection.
+ * WeChat-style album switcher in the title bar, and lazy photo + video grid with
+ * dual-track slot limits and cross-album multi-selection.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun AttachmentPickerSheet(
     remainingImageSlots: Int,
+    remainingFileSlots: Int = AttachmentRules.MAX_FILES_PER_MESSAGE,
     onDismiss: () -> Unit,
     onPhotosPicked: (List<Uri>) -> Unit,
     isDocumentScannerSupported: Boolean = false,
@@ -364,6 +544,7 @@ fun AttachmentPickerSheet(
     if (!BuildConfig.ENABLE_INLINE_PHOTO_LIBRARY) {
         PlayAttachmentPickerSheet(
             remainingImageSlots = remainingImageSlots,
+            remainingFileSlots = remainingFileSlots,
             onDismiss = onDismiss,
             onPhotosPicked = onPhotosPicked,
             isDocumentScannerSupported = isDocumentScannerSupported,
@@ -388,7 +569,7 @@ fun AttachmentPickerSheet(
     var library by remember { mutableStateOf(PhotoLibrarySnapshot(emptyList(), emptyMap())) }
     var selectedAlbumId by remember { mutableStateOf(ALBUM_ID_RECENTS) }
     var showAlbumDrawer by remember { mutableStateOf(false) }
-    val selected = remember { mutableStateListOf<Uri>() }
+    val selected = remember { mutableStateListOf<PickerMediaItem>() }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -421,7 +602,7 @@ fun AttachmentPickerSheet(
     val currentAlbum = library.albums.firstOrNull { it.id == selectedAlbumId } ?: library.albums.firstOrNull()
     val isShowingRecents = currentAlbum?.isRecents ?: true
     val currentAlbumTitle = currentAlbum?.title ?: "最近项目".loc
-    val currentPhotos = library.photosByAlbum[currentAlbum?.id ?: ALBUM_ID_RECENTS].orEmpty()
+    val currentPhotos = library.itemsByAlbum[currentAlbum?.id ?: ALBUM_ID_RECENTS].orEmpty()
     val canSwitchAlbum = hasAccess && library.albums.size > 1
     val leadingItemCount = remember(isShowingRecents, isDocumentScannerSupported, hasAccess) {
         var count = 0
@@ -443,8 +624,17 @@ fun AttachmentPickerSheet(
     val latestPhotos by rememberUpdatedState(currentPhotos)
     val latestLeadingItemCount by rememberUpdatedState(leadingItemCount)
     val latestRemainingImageSlots by rememberUpdatedState(remainingImageSlots)
+    val latestRemainingFileSlots by rememberUpdatedState(remainingFileSlots)
     val latestShowAlbumDrawer by rememberUpdatedState(showAlbumDrawer)
     val latestHasAccess by rememberUpdatedState(hasAccess)
+
+    fun canAcceptMore(item: PickerMediaItem, list: List<PickerMediaItem>): Boolean {
+        return if (item.isVideo) {
+            list.count { it.isVideo } < latestRemainingFileSlots
+        } else {
+            list.count { !it.isVideo } < latestRemainingImageSlots
+        }
+    }
 
     var slideSession by remember { mutableStateOf<PhotoSlideSelectionSession?>(null) }
     var activeSlidePointer by remember { mutableStateOf<Offset?>(null) }
@@ -522,36 +712,34 @@ fun AttachmentPickerSheet(
             session.anchorIndex downTo clampedTarget
         }
 
-        val nextSelected: List<Uri>
+        val nextSelected: List<PickerMediaItem>
         var didHitLimit = false
 
         if (session.isSelecting) {
-            val result = ArrayList<Uri>(session.baselineSelected.size + abs(clampedTarget - session.anchorIndex) + 1)
+            val result = ArrayList<PickerMediaItem>(session.baselineSelected.size + abs(clampedTarget - session.anchorIndex) + 1)
             result.addAll(session.baselineSelected)
-            val existing = HashSet<Uri>(result)
-            val limit = latestRemainingImageSlots
+            val existing = HashSet<Uri>(result.map { it.uri })
             for (idx in orderedIndices) {
-                val uri = photos.getOrNull(idx) ?: continue
-                if (existing.contains(uri)) continue
-                if (result.size < limit) {
-                    result.add(uri)
-                    existing.add(uri)
+                val item = photos.getOrNull(idx) ?: continue
+                if (existing.contains(item.uri)) continue
+                if (canAcceptMore(item, result)) {
+                    result.add(item)
+                    existing.add(item.uri)
                 } else {
                     didHitLimit = true
-                    break
                 }
             }
             nextSelected = result
         } else {
             val removeSet = HashSet<Uri>()
             for (idx in orderedIndices) {
-                photos.getOrNull(idx)?.let { removeSet.add(it) }
+                photos.getOrNull(idx)?.let { removeSet.add(it.uri) }
             }
-            nextSelected = session.baselineSelected.filter { !removeSet.contains(it) }
+            nextSelected = session.baselineSelected.filter { !removeSet.contains(it.uri) }
         }
 
         val changed = nextSelected.size != selected.size ||
-            nextSelected.indices.any { nextSelected[it] != selected[it] }
+            nextSelected.indices.any { nextSelected[it].uri != selected[it].uri }
         if (changed) {
             selected.clear()
             selected.addAll(nextSelected)
@@ -563,14 +751,14 @@ fun AttachmentPickerSheet(
                 session.hitLimitNotified = true
                 haptic.heavy()
             }
-        } else if (nextSelected.size < latestRemainingImageSlots) {
+        } else {
             session.hitLimitNotified = false
         }
     }
 
     fun beginSlideSelection(anchorIndex: Int) {
-        val anchorUri = latestPhotos.getOrNull(anchorIndex) ?: return
-        val isSelecting = !selected.contains(anchorUri)
+        val anchorItem = latestPhotos.getOrNull(anchorIndex) ?: return
+        val isSelecting = selected.none { it.uri == anchorItem.uri }
         slideSession = PhotoSlideSelectionSession(
             anchorIndex = anchorIndex,
             isSelecting = isSelecting,
@@ -738,7 +926,7 @@ fun AttachmentPickerSheet(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "已允许访问部分照片".loc,
+                                text = "已允许访问部分照片和视频".loc,
                                 fontSize = 13.sp,
                                 color = colors.textSecondary
                             )
@@ -776,7 +964,7 @@ fun AttachmentPickerSheet(
                                     modifier = Modifier.size(34.dp)
                                 )
                                 Text(
-                                    text = "该相册暂无照片".loc,
+                                    text = "该相册暂无内容".loc,
                                     color = colors.textSecondary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium
@@ -987,15 +1175,9 @@ fun AttachmentPickerSheet(
                                     }
                                 }
                             }
-                            items(currentPhotos, key = { "${currentAlbum?.id ?: ALBUM_ID_RECENTS}_$it" }) { uri ->
-                                val order = selected.indexOf(uri)
+                            items(currentPhotos, key = { "${currentAlbum?.id ?: ALBUM_ID_RECENTS}_${it.uri}" }) { item ->
+                                val order = selected.indexOfFirst { it.uri == item.uri }
                                 val isSelected = order >= 0
-                                val thumbnailModel = remember(uri) {
-                                    ImageRequest.Builder(context)
-                                        .data(uri)
-                                        .size(240)
-                                        .build()
-                                }
                                 TileFrame(
                                     modifier = Modifier.clickable {
                                         if (slideSession != null || SystemClock.uptimeMillis() - lastSlideEndUptimeMs < 120L) {
@@ -1003,23 +1185,40 @@ fun AttachmentPickerSheet(
                                         }
                                         if (isSelected) {
                                             haptic.light()
-                                            selected.remove(uri)
-                                        } else if (selected.size < remainingImageSlots) {
+                                            selected.removeAt(order)
+                                        } else if (canAcceptMore(item, selected)) {
                                             haptic.light()
-                                            selected.add(uri)
+                                            selected.add(item)
                                         } else {
                                             haptic.heavy()
                                         }
                                     }
                                 ) {
-                                    AsyncImage(
-                                        model = thumbnailModel,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
+                                    MediaGridThumbnail(
+                                        item = item,
+                                        targetPx = 240,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .background(colors.surfaceVariant)
                                     )
+                                    if (item.isVideo) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(4.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color.Black.copy(alpha = 0.62f))
+                                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = formatVideoDuration(item.durationMs),
+                                                color = Color.White,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                     if (isSelected) {
                                         Box(
                                             modifier = Modifier
@@ -1092,14 +1291,6 @@ fun AttachmentPickerSheet(
                     ) {
                         itemsIndexed(library.albums, key = { _, album -> album.id }) { idx, album ->
                             val isSelectedAlbum = album.id == (currentAlbum?.id ?: ALBUM_ID_RECENTS)
-                            val coverModel = remember(album.coverUri) {
-                                album.coverUri?.let {
-                                    ImageRequest.Builder(context)
-                                        .data(it)
-                                        .size(160)
-                                        .build()
-                                }
-                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1122,11 +1313,11 @@ fun AttachmentPickerSheet(
                                         .background(colors.surfaceVariant),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (coverModel != null) {
-                                        AsyncImage(
-                                            model = coverModel,
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
+                                    val cover = album.coverItem
+                                    if (cover != null) {
+                                        MediaGridThumbnail(
+                                            item = cover,
+                                            targetPx = 160,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     } else {
@@ -1194,7 +1385,7 @@ fun AttachmentPickerSheet(
                         .background(colors.accentIndigo)
                         .clickable {
                             haptic.medium()
-                            onPhotosPicked(selected.toList())
+                            onPhotosPicked(selected.map { it.uri })
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -1227,6 +1418,7 @@ private data class QuickAttachmentAction(
 @Composable
 private fun PlayAttachmentPickerSheet(
     remainingImageSlots: Int,
+    remainingFileSlots: Int,
     onDismiss: () -> Unit,
     onPhotosPicked: (List<Uri>) -> Unit,
     isDocumentScannerSupported: Boolean,
@@ -1239,13 +1431,14 @@ private fun PlayAttachmentPickerSheet(
     val haptic = rememberHaptic()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    val multiPickerMaxItems = remainingImageSlots.coerceAtLeast(2)
+    val totalMediaSlots = (remainingImageSlots + remainingFileSlots).coerceAtLeast(0)
+    val multiPickerMaxItems = totalMediaSlots.coerceAtLeast(2)
     val multiPhotoPickerContract = remember(multiPickerMaxItems) {
         ActivityResultContracts.PickMultipleVisualMedia(multiPickerMaxItems)
     }
     val multiPhotoPickerLauncher = rememberLauncherForActivityResult(multiPhotoPickerContract) { uris ->
         if (uris.isNotEmpty()) {
-            onPhotosPicked(uris.take(remainingImageSlots))
+            onPhotosPicked(uris.take(totalMediaSlots))
         }
     }
     val singlePhotoPickerLauncher = rememberLauncherForActivityResult(
@@ -1262,15 +1455,15 @@ private fun PlayAttachmentPickerSheet(
                 key = "photos",
                 label = "相册".loc,
                 icon = Icons.Default.PhotoLibrary,
-                enabled = remainingImageSlots > 0,
+                enabled = totalMediaSlots > 0,
                 onClick = {
-                    if (remainingImageSlots <= 0) {
+                    if (totalMediaSlots <= 0) {
                         haptic.heavy()
                         return@QuickAttachmentAction
                     }
                     haptic.light()
-                    val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    if (remainingImageSlots == 1) {
+                    val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                    if (totalMediaSlots == 1) {
                         singlePhotoPickerLauncher.launch(request)
                     } else {
                         multiPhotoPickerLauncher.launch(request)
@@ -1422,6 +1615,50 @@ private fun PlayAttachmentPickerSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MediaGridThumbnail(
+    item: PickerMediaItem,
+    targetPx: Int,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    if (!item.isVideo) {
+        val thumbnailModel = remember(item.uri, targetPx) {
+            ImageRequest.Builder(context)
+                .data(item.uri)
+                .size(targetPx)
+                .build()
+        }
+        AsyncImage(
+            model = thumbnailModel,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+    } else {
+        val bitmap by produceState<Bitmap?>(
+            initialValue = VideoThumbnailCache.get("${item.uri}_$targetPx"),
+            key1 = item.uri,
+            key2 = targetPx
+        ) {
+            if (value == null) {
+                value = loadVideoThumbnail(context, item.uri, targetPx)
+            }
+        }
+        val bmp = bitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = modifier
+            )
+        } else {
+            Box(modifier = modifier)
         }
     }
 }

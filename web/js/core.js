@@ -509,19 +509,30 @@ function handleFilesSelected(files) {
       continue;
     }
 
+    const maxFilesPerMessage = 5;
+    if (pendingAttachments.length >= maxFilesPerMessage) {
+      const limitMsg = `一条消息最多附带 ${maxFilesPerMessage} 个文件`;
+      if (typeof showToast === "function") showToast(limitMsg, 3200);
+      else alert(typeof t === "function" ? t(limitMsg) : limitMsg);
+      break;
+    }
+
+    const isAV = window.V233?.isAudioOrVideoFile?.(file);
+    const isRelay = window.V233?.isRelayUploadActive?.() || false;
     const maxBytes = window.V233?.maxUploadBytesForFile
       ? window.V233.maxUploadBytesForFile(file)
       : 50 * 1024 * 1024;
     if (file.size > maxBytes) {
       const limitMB = Math.round(maxBytes / (1024 * 1024));
-      const overMsg = `「${file.name}」超过 ${limitMB} MB 上传上限`;
-      if (typeof showToast === "function") showToast(overMsg, 3200);
+      const overMsg = isRelay && isAV
+        ? `「${file.name}」超过中继 ${limitMB} MB 上限（局域网直连最高支持 200 MB）`
+        : `「${file.name}」超过 ${limitMB} MB 上传上限`;
+      if (typeof showToast === "function") showToast(overMsg, 3600);
       else alert(typeof t === "function" ? t(overMsg) : overMsg);
       continue;
     }
 
     const tempId = `att-up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const isAV = window.V233?.isAudioOrVideoFile?.(file);
     pendingAttachments.push({
       id: tempId,
       name: file.name,

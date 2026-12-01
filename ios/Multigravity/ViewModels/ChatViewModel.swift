@@ -176,6 +176,8 @@ public final class ChatViewModel {
     public var selectedFiles: [DraftFile] = []
     /// One-shot message about rejected / failed attachments, shown as an alert by the view.
     public var attachmentNotice: String?
+    /// Oversized videos awaiting user confirmation to hardware-compress into MP4 before uploading.
+    public var pendingOversizedVideos: [PendingOversizedVideo] = []
     @ObservationIgnored var fileUploadTasks: [String: Task<Void, Never>] = [:]
     /// One-shot flag to select the first `[placeholder]` after inserting a workflow template.
     public var pendingSelectFirstPlaceholder: Bool = false

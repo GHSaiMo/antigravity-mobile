@@ -12,18 +12,39 @@ import java.util.Locale
 object AttachmentRules {
     const val MAX_FILE_BYTES: Long = 50L * 1024 * 1024
     const val MAX_MEDIA_FILE_BYTES: Long = 200L * 1024 * 1024
+    const val MAX_RELAY_MEDIA_FILE_BYTES: Long = 64L * 1024 * 1024
     const val MAX_FILES_PER_MESSAGE = 5
     const val MAX_TOTAL_BYTES: Long = 100L * 1024 * 1024
     const val MAX_MEDIA_TOTAL_BYTES: Long = 400L * 1024 * 1024
     const val BLOCK_HEADER = "📎 附件（已上传到本机，可直接读取）："
 
-    private val largeMediaExtensions: Set<String> = setOf(
-        "mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "wma", "amr", "caf",
+    private val videoExtensions: Set<String> = setOf(
         "mp4", "mov", "m4v", "webm", "mkv", "avi", "flv", "wmv", "3gp"
     )
 
+    private val largeMediaExtensions: Set<String> = setOf(
+        "mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "wma", "amr", "caf"
+    ) + videoExtensions
+
+    fun isVideoName(name: String): Boolean =
+        videoExtensions.contains(name.substringAfterLast('.', "").lowercase())
+
+    fun isVideoMime(mime: String?): Boolean =
+        mime?.trim()?.lowercase()?.startsWith("video/") == true
+
     fun isLargeMediaName(name: String): Boolean =
         largeMediaExtensions.contains(name.substringAfterLast('.', "").lowercase())
+
+    fun maxFileBytesFor(name: String, isRelay: Boolean): Long {
+        val directCap = if (isLargeMediaName(name)) MAX_MEDIA_FILE_BYTES else MAX_FILE_BYTES
+        return if (isRelay) minOf(directCap, MAX_RELAY_MEDIA_FILE_BYTES) else directCap
+    }
+
+    sealed class ValidationOutcome {
+        data object Allowed : ValidationOutcome()
+        data class OversizedVideo(val maxBytes: Long, val isRelay: Boolean) : ValidationOutcome()
+        data class Rejected(val reason: String) : ValidationOutcome()
+    }
 
     private val allowedExtensions: Set<String> = setOf(
         // documents
@@ -47,19 +68,68 @@ object AttachmentRules {
 
     fun isAllowedName(name: String): Boolean = true
 
-    /** Returns a user-facing rejection reason, or null when the file may be attached. */
-    fun validate(name: String, size: Long, existing: List<AttachmentFile>): String? {
-        if (name.isBlank()) return "文件名无效".loc
-        if (size <= 0) return "文件为空：%s".loc(name)
-        val fileCap = if (isLargeMediaName(name)) MAX_MEDIA_FILE_BYTES else MAX_FILE_BYTES
-        if (size > fileCap) return "文件超过 %1\$dMB：%2\$s".loc(fileCap / 1024 / 1024, name)
-        if (existing.size >= MAX_FILES_PER_MESSAGE) return "一条消息最多附带 %d 个文件".loc(MAX_FILES_PER_MESSAGE)
-        val hasMedia = isLargeMediaName(name) || existing.any { isLargeMediaName(it.name) }
+    /** Returns structured validation outcome so oversized videos can offer compression before rejecting. */
+    fun checkFile(
+        name: String,
+        size: Long,
+        existing: List<AttachmentFile>,
+        isRelay: Boolean = false,
+        mimeType: String? = null
+    ): ValidationOutcome {
+        if (name.isBlank()) return ValidationOutcome.Rejected("文件名无效".loc)
+        if (size <= 0) return ValidationOutcome.Rejected("文件为空：%s".loc(name))
+        if (existing.size >= MAX_FILES_PER_MESSAGE) {
+            return ValidationOutcome.Rejected("一条消息最多附带 %d 个文件".loc(MAX_FILES_PER_MESSAGE))
+        }
+        val isVideo = isVideoName(name) || isVideoMime(mimeType)
+        val effectiveLargeMedia = isLargeMediaName(name) || isVideo
+        val directCap = if (effectiveLargeMedia) MAX_MEDIA_FILE_BYTES else MAX_FILE_BYTES
+        val fileCap = if (isRelay) minOf(directCap, MAX_RELAY_MEDIA_FILE_BYTES) else directCap
+        if (size > fileCap) {
+            if (isVideo) {
+                return ValidationOutcome.OversizedVideo(maxBytes = fileCap, isRelay = isRelay)
+            }
+            val limitMB = fileCap / 1024 / 1024
+            val msg = if (isRelay && effectiveLargeMedia) {
+                "当前通过中继连接，单文件上限 %1\$dMB（局域网直连最高 200MB）：%2\$s".loc(limitMB, name)
+            } else {
+                "文件超过 %1\$dMB：%2\$s".loc(limitMB, name)
+            }
+            return ValidationOutcome.Rejected(msg)
+        }
+        val hasMedia = effectiveLargeMedia || existing.any { isLargeMediaName(it.name) }
         val totalCap = if (hasMedia) MAX_MEDIA_TOTAL_BYTES else MAX_TOTAL_BYTES
         if (existing.sumOf { it.size } + size > totalCap) {
-            return "附件总大小超过 %dMB".loc(totalCap / 1024 / 1024)
+            if (isVideo) {
+                val remainingTotal = (totalCap - existing.sumOf { it.size }).coerceAtMost(fileCap)
+                if (remainingTotal >= 4L * 1024 * 1024) {
+                    return ValidationOutcome.OversizedVideo(maxBytes = remainingTotal, isRelay = isRelay)
+                }
+            }
+            return ValidationOutcome.Rejected("附件总大小超过 %dMB".loc(totalCap / 1024 / 1024))
         }
-        return null
+        return ValidationOutcome.Allowed
+    }
+
+    /** Returns a user-facing rejection reason, or null when the file may be attached. */
+    fun validate(
+        name: String,
+        size: Long,
+        existing: List<AttachmentFile>,
+        isRelay: Boolean = false
+    ): String? {
+        return when (val outcome = checkFile(name, size, existing, isRelay)) {
+            is ValidationOutcome.Allowed -> null
+            is ValidationOutcome.Rejected -> outcome.reason
+            is ValidationOutcome.OversizedVideo -> {
+                val limitMB = outcome.maxBytes / 1024 / 1024
+                if (outcome.isRelay) {
+                    "当前通过中继连接，单文件上限 %1\$dMB（局域网直连最高 200MB）：%2\$s".loc(limitMB, name)
+                } else {
+                    "文件超过 %1\$dMB：%2\$s".loc(limitMB, name)
+                }
+            }
+        }
     }
 
     /** Same text the gateway appends to the user's message, used for optimistic bubbles. */

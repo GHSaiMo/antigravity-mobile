@@ -297,8 +297,19 @@ extension APIClient {
             if httpResp.statusCode == 401 {
                 postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: errData)
             }
+            struct ErrJSON: Decodable { let message: String?; let error: String? }
+            let decoded = try? JSONDecoder().decode(ErrJSON.self, from: errData)
+            let decodedMsg = decoded?.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let decodedErr = decoded?.error?.trimmingCharacters(in: .whitespacesAndNewlines)
             let rawMsg = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let msg = rawMsg.isEmpty ? "HTTP \(httpResp.statusCode)" : rawMsg
+            let msg: String
+            if let decodedMsg, !decodedMsg.isEmpty {
+                msg = decodedMsg
+            } else if let decodedErr, !decodedErr.isEmpty {
+                msg = decodedErr
+            } else {
+                msg = rawMsg.isEmpty ? "HTTP \(httpResp.statusCode)" : rawMsg
+            }
             throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
         }
         

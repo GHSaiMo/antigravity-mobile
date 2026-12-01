@@ -24,6 +24,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"antigravity-mobile/internal/e2ee"
 )
 
 // File attachments: mobile clients upload a document to the gateway host, get back an
@@ -35,17 +37,18 @@ import (
 // identical uploads deduplicate naturally.
 
 const (
-	defaultMaxUploadMB         = 50
-	defaultMaxMediaUploadMB    = 200 // Antigravity 2.33.0 supports audio/video uploads up to 200 MB
-	defaultInboxQuotaMB        = 2048
-	defaultInboxTTLDays        = 30
-	maxAttachmentsPerMsg       = 5
-	maxAttachmentsTotal        = 100 * 1024 * 1024
-	maxMediaAttachmentsTotal   = 400 * 1024 * 1024
-	maxAttachmentNameLen       = 120
-	attachmentIDLen            = 16
-	maxNativeAttachmentBytes   = 20 * 1024 * 1024  // 20 MB (Antigravity 2.28 native attachment threshold)
-	maxNativeMediaAttachBytes  = 200 * 1024 * 1024 // 200 MB for supported audio/video media
+	defaultMaxUploadMB        = 50
+	defaultMaxMediaUploadMB   = 200 // Antigravity 2.33.0 supports audio/video uploads up to 200 MB (direct connection)
+	defaultRelayMaxUploadMB   = 64  // Relay pool (E2EE) hard ceiling per file to protect relay & mobile RAM
+	defaultInboxQuotaMB       = 4096
+	defaultInboxTTLDays       = 30
+	maxAttachmentsPerMsg      = 5
+	maxAttachmentsTotal       = 100 * 1024 * 1024
+	maxMediaAttachmentsTotal  = 400 * 1024 * 1024
+	maxAttachmentNameLen      = 120
+	attachmentIDLen           = 16
+	maxNativeAttachmentBytes  = 20 * 1024 * 1024  // 20 MB (Antigravity 2.28 native attachment threshold)
+	maxNativeMediaAttachBytes = 200 * 1024 * 1024 // 200 MB for supported audio/video media
 )
 
 var attachmentIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
@@ -230,11 +233,52 @@ func isLargeMediaKind(kind string) bool {
 	return kind == "audio" || kind == "video"
 }
 
+func isRelayAttachmentRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	return e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context())
+}
+
+// DirectAttachmentRouteMaxBytes returns the HTTP body ceiling for direct (non-relay)
+// POST /api/v1/attachments uploads so media files up to 200 MB are not truncated by the
+// global 64 MiB RPC middleware.
+func DirectAttachmentRouteMaxBytes() int64 {
+	mediaCap := int64(defaultMaxMediaUploadMB) * 1024 * 1024
+	if envCap := int64(envInt("MGY_MAX_UPLOAD_MB", 0)) * 1024 * 1024; envCap > mediaCap {
+		return envCap
+	}
+	return mediaCap
+}
+
 func maxUploadBytesForKind(kind string) int64 {
 	if strings.TrimSpace(os.Getenv("MGY_MAX_UPLOAD_MB")) == "" && isLargeMediaKind(kind) {
 		return int64(defaultMaxMediaUploadMB) * 1024 * 1024
 	}
 	return int64(envInt("MGY_MAX_UPLOAD_MB", defaultMaxUploadMB)) * 1024 * 1024
+}
+
+func maxUploadBytesForRequest(r *http.Request, kind string) (maxBytes int64, relayCapped bool) {
+	directCap := maxUploadBytesForKind(kind)
+	if !isRelayAttachmentRequest(r) {
+		return directCap, false
+	}
+	relayCap := int64(defaultRelayMaxUploadMB) * 1024 * 1024
+	if directCap > relayCap {
+		return relayCap, true
+	}
+	return directCap, false
+}
+
+func tooLargeAttachmentMessage(limitBytes int64, relayCapped bool) string {
+	limitMB := limitBytes / (1024 * 1024)
+	if limitMB < 1 {
+		limitMB = 1
+	}
+	if relayCapped {
+		return fmt.Sprintf("当前通过中继连接，单文件上限 %dMB（局域网直连最高支持 %dMB）", limitMB, defaultMaxMediaUploadMB)
+	}
+	return fmt.Sprintf("文件超过 %dMB 上限", limitMB)
 }
 
 func supportsNativeAttachment(a Attachment) bool {
@@ -364,10 +408,10 @@ func (p *Proxy) HandleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
 	name := sanitizeAttachmentName(rawName)
 	kind := attachmentKind(name)
 
-	maxBytes := maxUploadBytesForKind(kind)
+	maxBytes, relayCapped := maxUploadBytesForRequest(r, kind)
 	if r.ContentLength > maxBytes {
 		writeAttachmentError(w, http.StatusRequestEntityTooLarge, "too_large",
-			fmt.Sprintf("文件超过 %dMB 上限", maxBytes/1024/1024))
+			tooLargeAttachmentMessage(maxBytes, relayCapped))
 		return
 	}
 
@@ -409,8 +453,12 @@ func (p *Proxy) HandleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
+			effectiveLimit := maxBytes
+			if tooLarge.Limit > 0 && tooLarge.Limit < effectiveLimit {
+				effectiveLimit = tooLarge.Limit
+			}
 			writeAttachmentError(w, http.StatusRequestEntityTooLarge, "too_large",
-				fmt.Sprintf("文件超过 %dMB 上限", maxBytes/1024/1024))
+				tooLargeAttachmentMessage(effectiveLimit, relayCapped || isRelayAttachmentRequest(r)))
 			return
 		}
 		writeAttachmentError(w, http.StatusBadRequest, "read_failed", "上传中断")

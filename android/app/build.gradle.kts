@@ -198,6 +198,11 @@ dependencies {
     // In-App Browser (Chrome Custom Tabs)
     implementation("androidx.browser:browser:1.8.0")
 
+    // Hardware-accelerated video compression for oversized video attachments
+    implementation("androidx.media3:media3-common:1.5.1")
+    implementation("androidx.media3:media3-effect:1.5.1")
+    implementation("androidx.media3:media3-transformer:1.5.1")
+
     // Testing
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")

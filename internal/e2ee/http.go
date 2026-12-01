@@ -34,11 +34,19 @@ const (
 	FrameTypeBinRaw   byte = 0x01 // [0x01][u32 BE metaLen][metaJSON][rawBody]
 	FrameTypeBinFlate byte = 0x02 // [0x02][raw-deflate([u32 BE metaLen][metaJSON][rawBody])]
 
-	compressMinBytes  = 512
-	flateLevel        = 4 // fast speed + strong JSON compression (~4.5x-8x smaller than base64 JSON)
-	wsCompressedFlag  = byte(0x80)
+	compressMinBytes = 512
+	flateLevel       = 4 // fast speed + strong JSON compression (~4.5x-8x smaller than base64 JSON)
+	wsCompressedFlag = byte(0x80)
 
-	maxEncryptedRPCBytes = 64 << 20 // 64 MiB safety ceiling matching gateway MaxBytesMiddleware
+	// MaxRelayPayloadBytes is the maximum plaintext upload/download payload size permitted over the relay pool (64 MiB).
+	MaxRelayPayloadBytes = 64 << 20
+	// RelayEnvelopeHeadroom reserves 64 KiB for binary v2 request metadata + AES-256-GCM nonce/tag
+	// so an exact 64 MiB file never trips the outer encrypted RPC ceiling.
+	RelayEnvelopeHeadroom = 64 << 10
+	// MaxEncryptedRPCBytes is the outer encrypted HTTP body ceiling for POST /api/v1/e2ee/rpc.
+	MaxEncryptedRPCBytes = MaxRelayPayloadBytes + RelayEnvelopeHeadroom
+	// MaxRelayResponseBytes is the default in-memory OOM ceiling for buffered E2EE RPC responses.
+	MaxRelayResponseBytes = 64 << 20
 )
 
 var flateWriterPool = sync.Pool{
@@ -108,12 +116,12 @@ func decodeInnerHTTPRequest(plainBytes []byte) (method, path string, headers map
 		if first == FrameTypeBinFlate {
 			fr := flate.NewReader(bytes.NewReader(plainBytes[1:]))
 			var err error
-			unpacked, err = io.ReadAll(io.LimitReader(fr, maxEncryptedRPCBytes+1))
+			unpacked, err = io.ReadAll(io.LimitReader(fr, MaxEncryptedRPCBytes+1))
 			_ = fr.Close()
 			if err != nil {
 				return "", "", nil, nil, 0, "", http.StatusBadRequest, "invalid_inner_request"
 			}
-			if len(unpacked) > maxEncryptedRPCBytes {
+			if len(unpacked) > MaxEncryptedRPCBytes {
 				return "", "", nil, nil, 0, "", http.StatusRequestEntityTooLarge, "payload_too_large"
 			}
 		} else {
@@ -205,14 +213,15 @@ type TokenValidator func(rawToken string) (string, bool)
 
 // Handler serves E2EE-encrypted HTTP RPC and WebSocket tunnels.
 type Handler struct {
-	Identity       *Identity
-	LookupKey      KeyLookup
-	ValidateToken  TokenValidator
-	InnerHandler   http.Handler
-	LocalWSAddr    func() string
-	PairDispatcher func(rawPairBody []byte, clientPubB64 string, outerReq *http.Request) (pairRespJSON []byte, deviceID string, status int, err error)
-	ReplayGuard    *ReplayGuard
-	StrictReplay   bool
+	Identity         *Identity
+	LookupKey        KeyLookup
+	ValidateToken    TokenValidator
+	InnerHandler     http.Handler
+	LocalWSAddr      func() string
+	PairDispatcher   func(rawPairBody []byte, clientPubB64 string, outerReq *http.Request) (pairRespJSON []byte, deviceID string, status int, err error)
+	ReplayGuard      *ReplayGuard
+	StrictReplay     bool
+	MaxResponseBytes int // optional override for testing; defaults to MaxRelayResponseBytes (64 MiB)
 
 	replayInitOnce sync.Once
 	defaultReplay  *ReplayGuard
@@ -328,13 +337,19 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	encBody, err := io.ReadAll(io.LimitReader(r.Body, maxEncryptedRPCBytes+1))
+	encBody, err := io.ReadAll(io.LimitReader(r.Body, MaxEncryptedRPCBytes+1))
 	if err != nil {
+		if isMaxBytesErr(err) {
+			writeE2EEErrorWithMessage(w, http.StatusRequestEntityTooLarge, "payload_too_large",
+				"当前通过中继连接，单文件上限 64MB（局域网直连最高支持 200MB）")
+			return
+		}
 		writeE2EEError(w, http.StatusBadRequest, "read_body_failed")
 		return
 	}
-	if len(encBody) > maxEncryptedRPCBytes {
-		writeE2EEError(w, http.StatusRequestEntityTooLarge, "payload_too_large")
+	if len(encBody) > MaxEncryptedRPCBytes {
+		writeE2EEErrorWithMessage(w, http.StatusRequestEntityTooLarge, "payload_too_large",
+			"当前通过中继连接，单文件上限 64MB（局域网直连最高支持 200MB）")
 		return
 	}
 
@@ -409,32 +424,50 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 	}
 	innerReq.Header.Set("X-Forwarded-Proto", "https")
 
-	rec := newBufferedResponseWriter()
+	maxRespBytes := h.MaxResponseBytes
+	if maxRespBytes <= 0 {
+		maxRespBytes = MaxRelayResponseBytes
+	}
+	rec := newBufferedResponseWriter(maxRespBytes)
 	h.InnerHandler.ServeHTTP(rec, innerReq)
 
-	respHeaders := make(map[string]string, len(rec.header))
-	for k, vals := range rec.header {
-		if len(vals) == 0 {
-			continue
+	var respStatus int
+	var respHeaders map[string]string
+	var respBody []byte
+	if rec.overflowed {
+		respStatus = http.StatusRequestEntityTooLarge
+		respHeaders = map[string]string{
+			"Content-Type":  "application/json; charset=utf-8",
+			"Cache-Control": "no-store",
 		}
-		respHeaders[k] = strings.Join(vals, ", ")
+		respBody = []byte(`{"error":"relay_response_too_large","message":"文件超过中继 64MB 传输上限，请切换局域网直连后预览或下载"}`)
+	} else {
+		respStatus = rec.statusCode
+		respHeaders = make(map[string]string, len(rec.header))
+		for k, vals := range rec.header {
+			if len(vals) == 0 {
+				continue
+			}
+			respHeaders[k] = strings.Join(vals, ", ")
+		}
+		respBody = rec.body.Bytes()
 	}
 	acceptEnc := r.Header.Get(HeaderAcceptEnc)
 	var respPlain []byte
 	if headerContainsToken(acceptEnc, "bin2") {
 		respPlain, err = encodeBinaryHTTPResponse(
-			rec.statusCode,
+			respStatus,
 			respHeaders,
-			rec.body.Bytes(),
+			respBody,
 			headerContainsToken(acceptEnc, "flate"),
 		)
 	} else {
 		innerResp := InnerHTTPResponse{
-			Status:  rec.statusCode,
+			Status:  respStatus,
 			Headers: respHeaders,
 		}
-		if rec.body.Len() > 0 {
-			innerResp.BodyB64 = base64.StdEncoding.EncodeToString(rec.body.Bytes())
+		if len(respBody) > 0 {
+			innerResp.BodyB64 = base64.StdEncoding.EncodeToString(respBody)
 		}
 		respPlain, err = json.Marshal(innerResp)
 	}
@@ -534,17 +567,38 @@ func writeE2EEError(w http.ResponseWriter, status int, code string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 }
 
+func writeE2EEErrorWithMessage(w http.ResponseWriter, status int, code, message string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": code, "message": message})
+}
+
+func isMaxBytesErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	_, ok := err.(*http.MaxBytesError)
+	if ok {
+		return true
+	}
+	return strings.Contains(err.Error(), "http: request body too large")
+}
+
 type bufferedResponseWriter struct {
 	header      http.Header
 	body        bytes.Buffer
 	statusCode  int
 	wroteHeader bool
+	maxBytes    int
+	overflowed  bool
 }
 
-func newBufferedResponseWriter() *bufferedResponseWriter {
+func newBufferedResponseWriter(maxBytes int) *bufferedResponseWriter {
 	return &bufferedResponseWriter{
 		header:     make(http.Header),
 		statusCode: http.StatusOK,
+		maxBytes:   maxBytes,
 	}
 }
 
@@ -560,6 +614,14 @@ func (b *bufferedResponseWriter) WriteHeader(code int) {
 func (b *bufferedResponseWriter) Write(p []byte) (int, error) {
 	if !b.wroteHeader {
 		b.WriteHeader(http.StatusOK)
+	}
+	if b.overflowed {
+		return 0, io.ErrShortWrite
+	}
+	if b.maxBytes > 0 && b.body.Len()+len(p) > b.maxBytes {
+		b.overflowed = true
+		b.body.Reset()
+		return 0, io.ErrShortWrite
 	}
 	return b.body.Write(p)
 }

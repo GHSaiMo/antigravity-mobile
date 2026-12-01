@@ -902,3 +902,64 @@ func TestHandleRPC_PreservesRelayAndMarksDecrypted(t *testing.T) {
 		t.Errorf("expected inner request to carry IsE2EEDecrypted=true")
 	}
 }
+
+func TestHandleRPC_ResponseOverflowGuard(t *testing.T) {
+	key := make([]byte, KeySize)
+	for i := range key {
+		key[i] = byte(i + 19)
+	}
+	const devID = "dev_resp_oom"
+
+	h := &Handler{
+		MaxResponseBytes: 128,
+		LookupKey: func(id string) ([]byte, bool) {
+			if id == devID {
+				return key, true
+			}
+			return nil, false
+		},
+		InnerHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(bytes.Repeat([]byte("X"), 512))
+		}),
+	}
+
+	plainReq, err := json.Marshal(InnerHTTPRequest{
+		Method: http.MethodGet,
+		Path:   "/api/v1/files/raw?uri=/tmp/huge.mp4",
+	})
+	if err != nil {
+		t.Fatalf("marshal inner req: %v", err)
+	}
+	encReq, err := Encrypt(key, plainReq, FrameAAD(devID, "c2s"))
+	if err != nil {
+		t.Fatalf("encrypt inner req: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader(encReq))
+	req.Header.Set(HeaderDeviceID, devID)
+	rr := httptest.NewRecorder()
+	h.HandleRPC(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected outer 200 from HandleRPC, got %d (%s)", rr.Code, rr.Body.String())
+	}
+	plainResp, err := Decrypt(key, rr.Body.Bytes(), FrameAAD(devID, "s2c"))
+	if err != nil {
+		t.Fatalf("decrypt resp: %v", err)
+	}
+	var inner InnerHTTPResponse
+	if err := json.Unmarshal(plainResp, &inner); err != nil {
+		t.Fatalf("unmarshal inner resp: %v", err)
+	}
+	if inner.Status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("inner status = %d, want 413", inner.Status)
+	}
+	bodyBytes, err := base64.StdEncoding.DecodeString(inner.BodyB64)
+	if err != nil {
+		t.Fatalf("decode inner body: %v", err)
+	}
+	if !strings.Contains(string(bodyBytes), "relay_response_too_large") {
+		t.Fatalf("unexpected inner body: %s", string(bodyBytes))
+	}
+}

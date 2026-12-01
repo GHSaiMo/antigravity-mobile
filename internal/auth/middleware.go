@@ -432,9 +432,22 @@ func MaxBytesMiddleware(maxBytes int64, next http.Handler) http.Handler {
 	if maxBytes <= 0 {
 		maxBytes = 64 * 1024 * 1024 // 64MB default safety limit
 	}
+	return MaxBytesMiddlewareFunc(func(*http.Request) int64 { return maxBytes }, next)
+}
+
+// MaxBytesMiddlewareFunc wraps incoming request bodies with a per-request http.MaxBytesReader ceiling.
+// Returning a value <= 0 falls back to the 64 MiB default safety limit.
+func MaxBytesMiddlewareFunc(limitForRequest func(*http.Request) int64, next http.Handler) http.Handler {
+	const defaultLimit int64 = 64 * 1024 * 1024
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
-			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+			limit := defaultLimit
+			if limitForRequest != nil {
+				if v := limitForRequest(r); v > 0 {
+					limit = v
+				}
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})

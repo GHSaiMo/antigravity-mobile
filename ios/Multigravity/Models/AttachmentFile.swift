@@ -1,7 +1,43 @@
 import Foundation
 
 public enum UploadState: String, Codable, Sendable {
-    case pending, uploading, done, failed
+    case compressing, pending, uploading, done, failed
+}
+
+/// Describes a video exceeding the active transport ceiling (64 MB on relay pool, 200 MB on direct),
+/// awaiting user confirmation to hardware-compress into MP4 before uploading.
+public struct PendingOversizedVideo: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let assetLocalIdentifier: String?
+    public let sourceURL: URL?
+    public let ownsSourceFile: Bool
+    public let existingFileId: String?
+    public let name: String
+    public let sizeBytes: Int64
+    public let maxBytes: Int64
+    public let isRelay: Bool
+
+    public init(
+        id: String = UUID().uuidString,
+        assetLocalIdentifier: String? = nil,
+        sourceURL: URL? = nil,
+        ownsSourceFile: Bool = false,
+        existingFileId: String? = nil,
+        name: String,
+        sizeBytes: Int64,
+        maxBytes: Int64,
+        isRelay: Bool
+    ) {
+        self.id = id
+        self.assetLocalIdentifier = assetLocalIdentifier
+        self.sourceURL = sourceURL
+        self.ownsSourceFile = ownsSourceFile
+        self.existingFileId = existingFileId
+        self.name = name
+        self.sizeBytes = sizeBytes
+        self.maxBytes = maxBytes
+        self.isRelay = isRelay
+    }
 }
 
 /// A non-image file attached to the draft (document, archive, source file).
@@ -79,19 +115,40 @@ public struct AttachmentRef: Codable, Sendable {
 public enum AttachmentRules {
     public static let maxFileBytes: Int64 = 50 * 1024 * 1024
     public static let maxMediaFileBytes: Int64 = 200 * 1024 * 1024
+    public static let maxRelayMediaFileBytes: Int64 = 64 * 1024 * 1024
     public static let maxFilesPerMessage = 5
     public static let maxTotalBytes: Int64 = 100 * 1024 * 1024
     public static let maxMediaTotalBytes: Int64 = 400 * 1024 * 1024
     public static let blockHeader = "📎 附件（已上传到本机，可直接读取）："
 
-    private static let largeMediaExtensions: Set<String> = [
-        "mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "wma", "amr", "caf",
+    private static let videoExtensions: Set<String> = [
         "mp4", "mov", "m4v", "webm", "mkv", "avi", "flv", "wmv", "3gp"
     ]
+
+    private static let largeMediaExtensions: Set<String> = Set([
+        "mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "wma", "amr", "caf"
+    ]).union(videoExtensions)
+
+    public static func isVideoName(_ name: String) -> Bool {
+        let ext = (name as NSString).pathExtension.lowercased()
+        return videoExtensions.contains(ext)
+    }
 
     public static func isLargeMediaName(_ name: String) -> Bool {
         let ext = (name as NSString).pathExtension.lowercased()
         return largeMediaExtensions.contains(ext)
+    }
+
+    public static func maxFileBytes(for name: String, isRelay: Bool, forceVideo: Bool = false) -> Int64 {
+        let isLarge = forceVideo || isLargeMediaName(name)
+        let directCap = isLarge ? maxMediaFileBytes : maxFileBytes
+        return isRelay ? min(directCap, maxRelayMediaFileBytes) : directCap
+    }
+
+    public enum ValidationOutcome: Sendable {
+        case allowed
+        case oversizedVideo(maxBytes: Int64, isRelay: Bool)
+        case rejected(String)
     }
 
     public static func estimateLocalTokens(name: String, size: Int64) -> Int64 {
@@ -139,19 +196,65 @@ public enum AttachmentRules {
         return true
     }
     
-    /// Returns a user-facing rejection reason, or nil when the file may be attached.
-    public static func validate(name: String, size: Int64, existing: [DraftFile]) -> String? {
-        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return String(localized: "文件名无效") }
-        if size <= 0 { return String(localized: "文件为空：\(name)") }
-        let fileCap = isLargeMediaName(name) ? maxMediaFileBytes : maxFileBytes
-        if size > fileCap { return String(localized: "文件超过 \(fileCap / 1024 / 1024)MB：\(name)") }
-        if existing.count >= maxFilesPerMessage { return String(localized: "一条消息最多附带 \(maxFilesPerMessage) 个文件") }
-        let hasMedia = isLargeMediaName(name) || existing.contains { isLargeMediaName($0.name) }
-        let totalCap = hasMedia ? maxMediaTotalBytes : maxTotalBytes
-        if existing.reduce(0, { $0 + $1.size }) + size > totalCap {
-            return String(localized: "附件总大小超过 \(totalCap / 1024 / 1024)MB")
+    /// Structured validation distinguishing oversized videos (which can be compressed) from hard rejections.
+    public static func checkFile(
+        name: String,
+        size: Int64,
+        existing: [DraftFile],
+        isRelay: Bool = false,
+        forceVideo: Bool = false
+    ) -> ValidationOutcome {
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .rejected(String(localized: "文件名无效"))
         }
-        return nil
+        if size <= 0 {
+            return .rejected(String(localized: "文件为空：\(name)"))
+        }
+        if existing.count >= maxFilesPerMessage {
+            return .rejected(String(localized: "一条消息最多附带 \(maxFilesPerMessage) 个文件"))
+        }
+        let isVideo = forceVideo || isVideoName(name)
+        let isLarge = isVideo || isLargeMediaName(name)
+        let fileCap = maxFileBytes(for: name, isRelay: isRelay, forceVideo: forceVideo)
+        if size > fileCap {
+            if isVideo {
+                return .oversizedVideo(maxBytes: fileCap, isRelay: isRelay)
+            }
+            let capMB = fileCap / 1024 / 1024
+            if isRelay && isLarge {
+                return .rejected(String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 200MB）：\(name)"))
+            }
+            return .rejected(String(localized: "文件超过 \(capMB)MB：\(name)"))
+        }
+        let hasMedia = isLarge || existing.contains { isLargeMediaName($0.name) }
+        let totalCap = hasMedia ? maxMediaTotalBytes : maxTotalBytes
+        let existingBytes = existing.reduce(Int64(0)) { $0 + $1.size }
+        if existingBytes + size > totalCap {
+            if isVideo {
+                let remainingTotal = min(totalCap - existingBytes, fileCap)
+                if remainingTotal >= 4 * 1024 * 1024 {
+                    return .oversizedVideo(maxBytes: remainingTotal, isRelay: isRelay)
+                }
+            }
+            return .rejected(String(localized: "附件总大小超过 \(totalCap / 1024 / 1024)MB"))
+        }
+        return .allowed
+    }
+
+    /// Returns a user-facing rejection reason, or nil when the file may be attached.
+    public static func validate(name: String, size: Int64, existing: [DraftFile], isRelay: Bool = false) -> String? {
+        switch checkFile(name: name, size: size, existing: existing, isRelay: isRelay) {
+        case .allowed:
+            return nil
+        case .rejected(let reason):
+            return reason
+        case .oversizedVideo(let maxBytes, let relay):
+            let capMB = maxBytes / 1024 / 1024
+            if relay {
+                return String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 200MB）：\(name)")
+            }
+            return String(localized: "文件超过 \(capMB)MB：\(name)")
+        }
     }
     
     /// Same text the gateway appends to the user's message, used for optimistic bubbles.

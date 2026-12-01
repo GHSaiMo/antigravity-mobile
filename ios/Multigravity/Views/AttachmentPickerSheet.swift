@@ -70,9 +70,13 @@ final class RecentPhotosModel: NSObject, ObservableObject, PHPhotoLibraryChangeO
         return result.object(at: index)
     }
 
-    nonisolated static func imageFetchOptions() -> PHFetchOptions {
+    nonisolated static func mediaFetchOptions() -> PHFetchOptions {
         let options = PHFetchOptions()
-        options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+        options.predicate = NSPredicate(
+            format: "mediaType == %d OR mediaType == %d",
+            PHAssetMediaType.image.rawValue,
+            PHAssetMediaType.video.rawValue
+        )
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         return options
     }
@@ -133,23 +137,24 @@ final class RecentPhotosModel: NSObject, ObservableObject, PHPhotoLibraryChangeO
     }
 
     private func fetchAssetsForCurrentSelection(preferredCollection: PHAssetCollection?) {
-        let options = Self.imageFetchOptions()
+        let options = Self.mediaFetchOptions()
         if let collection = preferredCollection {
             currentFetchResult = PHAsset.fetchAssets(in: collection, options: options)
         } else {
-            currentFetchResult = PHAsset.fetchAssets(with: .image, options: options)
+            currentFetchResult = PHAsset.fetchAssets(with: options)
         }
         reloadToken = UUID()
     }
 
     private nonisolated static func discoverImageAlbums() -> [PhotoAlbumItem] {
-        let imageOptions = imageFetchOptions()
+        let mediaOptions = mediaFetchOptions()
         var smartItems: [PhotoAlbumItem] = []
         var seenCollectionIDs: Set<String> = []
         var hasRecents = false
 
         let smartSubtypes: [(PHAssetCollectionSubtype, Bool)] = [
             (.smartAlbumUserLibrary, true),
+            (.smartAlbumVideos, false),
             (.smartAlbumFavorites, false),
             (.smartAlbumScreenshots, false),
             (.smartAlbumSelfPortraits, false),
@@ -161,7 +166,7 @@ final class RecentPhotosModel: NSObject, ObservableObject, PHPhotoLibraryChangeO
             let fetched = PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: subtype, options: nil)
             fetched.enumerateObjects { collection, _, _ in
                 guard seenCollectionIDs.insert(collection.localIdentifier).inserted else { return }
-                let assets = PHAsset.fetchAssets(in: collection, options: imageOptions)
+                let assets = PHAsset.fetchAssets(in: collection, options: mediaOptions)
                 if assets.count == 0 && !isRecents { return }
                 let title: String
                 if isRecents {
@@ -184,25 +189,25 @@ final class RecentPhotosModel: NSObject, ObservableObject, PHPhotoLibraryChangeO
         }
 
         if !hasRecents {
-            let allImages = PHAsset.fetchAssets(with: .image, options: imageOptions)
+            let allMedia = PHAsset.fetchAssets(with: mediaOptions)
             smartItems.insert(PhotoAlbumItem(
                 id: PhotoAlbumItem.recentsFallbackId,
                 title: String(localized: "最近项目"),
                 collection: nil,
-                count: allImages.count,
-                coverAsset: allImages.firstObject,
+                count: allMedia.count,
+                coverAsset: allMedia.firstObject,
                 isRecents: true
             ), at: 0)
         }
 
-        // 用户自定义相簿 + 同步相簿，按最新照片时间倒序
+        // 用户自定义相簿 + 同步相簿，按最新照片/视频时间倒序
         var userEntries: [(item: PhotoAlbumItem, latestDate: Date)] = []
         let userSubtypes: [PHAssetCollectionSubtype] = [.albumRegular, .albumSyncedAlbum, .albumImported]
         for subtype in userSubtypes {
             let fetched = PHAssetCollection.fetchAssetCollections(with: .album, subtype: subtype, options: nil)
             fetched.enumerateObjects { collection, _, _ in
                 guard seenCollectionIDs.insert(collection.localIdentifier).inserted else { return }
-                let assets = PHAsset.fetchAssets(in: collection, options: imageOptions)
+                let assets = PHAsset.fetchAssets(in: collection, options: mediaOptions)
                 guard assets.count > 0 else { return }
                 let title = collection.localizedTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
                     ? (collection.localizedTitle ?? "")
@@ -298,7 +303,19 @@ private struct PhotoThumbnail: View {
     }
 }
 
-/// A single cell in the photo grid with selection badge and clean touch boundaries.
+/// Formats video duration in seconds as `0:15` or `1:02:30`.
+private func formatPickerVideoDuration(_ seconds: TimeInterval) -> String {
+    let total = max(0, Int(seconds.rounded()))
+    let hours = total / 3600
+    let minutes = (total % 3600) / 60
+    let secs = total % 60
+    if hours > 0 {
+        return String(format: "%d:%02d:%02d", hours, minutes, secs)
+    }
+    return String(format: "%d:%02d", minutes, secs)
+}
+
+/// A single cell in the media grid with selection badge, optional video duration tag, and clean touch boundaries.
 private struct PhotoGridCell: View {
     let asset: PHAsset
     let isSelected: Bool
@@ -309,6 +326,18 @@ private struct PhotoGridCell: View {
     var body: some View {
         Button(action: onToggle) {
             PhotoThumbnail(asset: asset, manager: imageManager)
+                .overlay(alignment: .bottomTrailing) {
+                    if asset.mediaType == .video {
+                        Text(formatPickerVideoDuration(asset.duration))
+                            .font(.system(size: 10, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1.5)
+                            .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .padding(4)
+                    }
+                }
                 .overlay(Color.black.opacity(isSelected ? 0.25 : 0))
                 .overlay(alignment: .topTrailing) {
                     ZStack {
@@ -339,11 +368,12 @@ private struct PhotoGridCell: View {
 }
 
 /// Full-height pull-up sheet behind the chat "+" button: quick action tiles in Recents,
-/// WeChat-style album switcher in the navigation title, and lazy image-only photo grid
-/// with cross-album multi-selection.
+/// WeChat-style album switcher in the navigation title, and lazy photo + video grid
+/// with dual-track slot limits and cross-album multi-selection.
 struct AttachmentPickerSheet: View {
     let remainingImageSlots: Int
-    /// Called with the selected photos (in selection order); the sheet dismisses itself first.
+    var remainingFileSlots: Int = AttachmentRules.maxFilesPerMessage
+    /// Called with the selected photos/videos (in selection order); the sheet dismisses itself first.
     let onPhotosPicked: ([PHAsset]) -> Void
     let onOpenAudioRecorder: () -> Void
     let onOpenCamera: () -> Void
@@ -468,7 +498,7 @@ struct AttachmentPickerSheet: View {
                                 Image(systemName: "photo.on.rectangle.angled")
                                     .font(.system(size: 32))
                                     .foregroundColor(.secondary)
-                                Text("该相册暂无照片")
+                                Text("该相册暂无内容")
                                     .font(.system(size: 14, weight: .medium))
                                     .foregroundColor(.secondary)
                             }
@@ -570,13 +600,22 @@ struct AttachmentPickerSheet: View {
         .background(Color(uiColor: .systemBackground))
     }
 
+    private func canSelectAsset(_ asset: PHAsset, ids: [String], map: [String: PHAsset]) -> Bool {
+        if asset.mediaType == .video {
+            let videoCount = ids.reduce(0) { $0 + (map[$1]?.mediaType == .video ? 1 : 0) }
+            return videoCount < remainingFileSlots
+        }
+        let imageCount = ids.reduce(0) { $0 + (map[$1]?.mediaType == .video ? 0 : 1) }
+        return imageCount < remainingImageSlots
+    }
+
     private func toggleSelection(for asset: PHAsset) {
         guard slideSession == nil, CACurrentMediaTime() - lastSlideEndTime > 0.12 else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if let order = selected.firstIndex(of: asset.localIdentifier) {
             selected.remove(at: order)
             selectedAssetMap.removeValue(forKey: asset.localIdentifier)
-        } else if selected.count < remainingImageSlots {
+        } else if canSelectAsset(asset, ids: selected, map: selectedAssetMap) {
             selected.append(asset.localIdentifier)
             selectedAssetMap[asset.localIdentifier] = asset
         } else {
@@ -617,13 +656,12 @@ struct AttachmentPickerSheet: View {
                 guard let asset = photos.asset(at: idx) else { continue }
                 let id = asset.localIdentifier
                 if existing.contains(id) { continue }
-                if nextSelected.count < remainingImageSlots {
+                if canSelectAsset(asset, ids: nextSelected, map: nextAssetMap) {
                     nextSelected.append(id)
                     existing.insert(id)
                     nextAssetMap[id] = asset
                 } else {
                     didHitLimit = true
-                    break
                 }
             }
         } else {
@@ -649,7 +687,7 @@ struct AttachmentPickerSheet: View {
                 session.hitLimitNotified = true
                 UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
             }
-        } else if nextSelected.count < remainingImageSlots {
+        } else {
             session.hitLimitNotified = false
         }
 
@@ -736,7 +774,7 @@ struct AttachmentPickerSheet: View {
     
     private var limitedBanner: some View {
         HStack {
-            Text("已允许访问部分照片")
+            Text("已允许访问部分照片和视频")
                 .font(.system(size: 13))
                 .foregroundColor(.secondary)
             Spacer()

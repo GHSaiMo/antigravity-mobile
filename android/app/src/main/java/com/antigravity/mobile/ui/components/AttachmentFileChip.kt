@@ -100,7 +100,7 @@ fun AttachmentFileChip(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 FileTypeBadge(file.name, 36.dp)
-                if (file.state == UploadState.UPLOADING || file.state == UploadState.PENDING) {
+                if (file.state == UploadState.COMPRESSING || file.state == UploadState.UPLOADING || file.state == UploadState.PENDING) {
                     Box(
                         modifier = Modifier
                             .size(36.dp)
@@ -108,7 +108,7 @@ fun AttachmentFileChip(
                             .background(Color.Black.copy(alpha = 0.35f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (file.state == UploadState.UPLOADING && file.progress > 0f) {
+                        if ((file.state == UploadState.COMPRESSING || file.state == UploadState.UPLOADING) && file.progress > 0f) {
                             CircularProgressIndicator(
                                 progress = { file.progress },
                                 modifier = Modifier.size(22.dp),
@@ -154,6 +154,10 @@ fun AttachmentFileChip(
                     text = when (file.state) {
                         UploadState.FAILED -> "上传失败，点按重试".loc
                         UploadState.DONE -> baseSubtitle
+                        UploadState.COMPRESSING -> {
+                            val pct = (file.progress * 100f).toInt().coerceIn(0, 99)
+                            if (pct > 0) "压缩中 %d%%".loc(pct) else "视频压缩中...".loc
+                        }
                         else -> "$baseSubtitle · 上传中".loc
                     },
                     color = if (file.state == UploadState.FAILED) colors.accentRed else colors.textMuted,

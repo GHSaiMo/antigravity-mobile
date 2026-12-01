@@ -173,7 +173,7 @@ class ApiClient(
         .dns(CloudflareOptimizedDns)
         .cache(Cache(File(context.cacheDir, "http_cache"), 10L * 1024L * 1024L))
         .addInterceptor(RouteFailoverInterceptor(prefs, connectionManager))
-        .addInterceptor(E2eeTransportInterceptor(prefs, connectionManager))
+        .addInterceptor(E2eeTransportInterceptor(prefs, connectionManager, context.cacheDir))
         .addInterceptor(CloudflareEdgeFallbackInterceptor(connectionPool))
         .addInterceptor(LanCleartextSecurityInterceptor())
         .retryOnConnectionFailure(true)
@@ -1561,8 +1561,15 @@ class ApiClient(
                         )
                     }
                     if (!response.isSuccessful) {
+                        val serverMsg = runCatching {
+                            val raw = response.body?.string().orEmpty()
+                            if (raw.isNotBlank()) {
+                                val obj = json.parseToJsonElement(raw).jsonObject
+                                obj["message"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                            } else null
+                        }.getOrNull()
                         return@withContext Result.failure(
-                            HttpStatusException(response.code, "下载文件失败: HTTP %d".loc(response.code))
+                            HttpStatusException(response.code, serverMsg ?: "下载文件失败: HTTP %d".loc(response.code))
                         )
                     }
                     val body = response.body ?: return@withContext Result.failure(RuntimeException("空响应体".loc))
@@ -2570,6 +2577,18 @@ class ApiClient(
         }
     }
 
+    /** True when the active gateway URL routes attachment uploads through the E2EE relay pool (64 MB cap). */
+    fun isRelayUploadActive(): Boolean {
+        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/') ?: return false
+        val parsed = runCatching { java.net.URI("$baseUrl/api/v1/attachments") }.getOrNull() ?: return false
+        return E2eeCrypto.shouldEncrypt(
+            parsed.scheme ?: "",
+            parsed.host ?: "",
+            parsed.rawPath ?: "/api/v1/attachments",
+            prefs
+        )
+    }
+
     /**
      * Uploads a local file to the gateway (POST /api/v1/attachments) as a raw streamed body.
      * [onProgress] receives 0f..1f as bytes are written.
@@ -2618,14 +2637,16 @@ class ApiClient(
                 .post(body)
                 .build()
             val uploadClient = client.newBuilder()
-                .writeTimeout(120, TimeUnit.SECONDS)
-                .readTimeout(120, TimeUnit.SECONDS)
+                .writeTimeout(300, TimeUnit.SECONDS)
+                .readTimeout(180, TimeUnit.SECONDS)
                 .build()
             uploadClient.newCall(request).await().use { response ->
                 val respStr = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val msg = runCatching {
-                        json.parseToJsonElement(respStr).jsonObject["message"]?.jsonPrimitive?.content
+                        val obj = json.parseToJsonElement(respStr).jsonObject
+                        obj["message"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                            ?: obj["error"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                     }.getOrNull() ?: "HTTP ${response.code}"
                     return@withContext Result.failure(RuntimeException(msg))
                 }

@@ -6,6 +6,7 @@
 (function () {
   const MAX_GENERAL_UPLOAD_BYTES = 50 * 1024 * 1024;
   const MAX_MEDIA_UPLOAD_BYTES = 200 * 1024 * 1024;
+  const MAX_RELAY_UPLOAD_BYTES = 64 * 1024 * 1024;
 
   const AUDIO_EXTS = new Set(["mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "wma", "amr", "caf"]);
   const VIDEO_EXTS = new Set(["mp4", "mov", "mkv", "webm", "avi", "flv", "wmv", "m4v", "3gp"]);
@@ -37,8 +38,20 @@
     return AUDIO_EXTS.has(ext) || VIDEO_EXTS.has(ext);
   }
 
+  function isRelayUploadActive() {
+    try {
+      return Boolean(window.__MGY_E2EE__?.isRelayOrigin?.());
+    } catch (_) {
+      return false;
+    }
+  }
+
   function maxUploadBytesForFile(file) {
-    return isAudioOrVideoFile(file) ? MAX_MEDIA_UPLOAD_BYTES : MAX_GENERAL_UPLOAD_BYTES;
+    const base = isAudioOrVideoFile(file) ? MAX_MEDIA_UPLOAD_BYTES : MAX_GENERAL_UPLOAD_BYTES;
+    if (isRelayUploadActive()) {
+      return Math.min(base, MAX_RELAY_UPLOAD_BYTES);
+    }
+    return base;
   }
 
   // --- 1. Theme & Color Scheme (system | light | dark) ---
@@ -1270,11 +1283,23 @@
 
     if (AUDIO_EXTS.has(ext)) {
       const amrHint = ext === "amr"
-        ? `<div style="font-size:12px;color:var(--ios-secondary-label);margin-top:8px;">若当前浏览器内核不支持直接解码 .amr，请点下方链接下载播放；网关已完整支持 200 MB 音频上传与识别。</div>`
+        ? `<div style="font-size:12px;color:var(--ios-secondary-label);margin-top:8px;">若当前浏览器内核不支持直接解码 .amr，请点下方链接下载播放；网关已完整支持音频上传与识别。</div>`
         : "";
       bodyEl.innerHTML = `<audio class="v233-audio-player" controls autoplay src="${escapeHtmlLocal(rawUrl)}"></audio>${amrHint}`;
     } else if (VIDEO_EXTS.has(ext)) {
       bodyEl.innerHTML = `<video controls playsinline style="width:100%;max-height:58dvh;border-radius:10px;background:#000;" src="${escapeHtmlLocal(rawUrl)}"></video>`;
+      const videoEl = bodyEl.querySelector("video");
+      if (videoEl && isRelayUploadActive()) {
+        videoEl.addEventListener("error", async () => {
+          try {
+            const headRes = await fetch(rawUrl, { method: "HEAD" });
+            const len = Number(headRes.headers?.get?.("Content-Length") || 0);
+            if (headRes.status === 413 || len > MAX_RELAY_UPLOAD_BYTES) {
+              bodyEl.innerHTML = `<div style="padding:18px 14px;font-size:13px;line-height:1.55;color:var(--ios-secondary-label);text-align:center;">文件超过中继 64 MB 传输上限，请切换局域网直连后预览或下载。</div>`;
+            }
+          } catch (_) {}
+        }, { once: true });
+      }
     } else if (ext === "pdf") {
       bodyEl.innerHTML = `<iframe loading="lazy" title="PDF Preview" src="${escapeHtmlLocal(rawUrl)}" style="width:100%;height:62dvh;border:none;border-radius:10px;background:#fff;"></iframe>`;
     } else {
@@ -1352,6 +1377,7 @@
     applyTheme,
     openSettingsSubpage,
     isAudioOrVideoFile,
+    isRelayUploadActive,
     maxUploadBytesForFile,
     hydrateChatPRPills,
     checkWorkspaceTrust,

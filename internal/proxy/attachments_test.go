@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/e2ee"
 )
 
 func setupInbox(t *testing.T) string {
@@ -474,5 +476,69 @@ func TestBuildTrajectoryMessages_NonImageMediaDoesNotBecomeImageURL(t *testing.T
 	// The text must contain the attachment block for record.m4a
 	if !strings.Contains(msg.Text, attachmentHeader) || !strings.Contains(msg.Text, "record.m4a") {
 		t.Errorf("expected Text to contain synthesized attachment block for record.m4a, got %q", msg.Text)
+	}
+}
+
+func TestAttachmentUploadRelayVsDirectLimit(t *testing.T) {
+	setupInbox(t)
+	t.Setenv("MGY_MAX_UPLOAD_MB", "")
+
+	if defaultInboxQuotaMB != 4096 {
+		t.Fatalf("defaultInboxQuotaMB = %d, want 4096", defaultInboxQuotaMB)
+	}
+	if got := DirectAttachmentRouteMaxBytes(); got != 200*1024*1024 {
+		t.Fatalf("DirectAttachmentRouteMaxBytes() = %d, want 200MB", got)
+	}
+
+	directReq := httptest.NewRequest(http.MethodPost, "/api/v1/attachments", nil)
+	if lim, capped := maxUploadBytesForRequest(directReq, "video"); lim != 200*1024*1024 || capped {
+		t.Fatalf("direct video limit = (%d, %v), want (200MB, false)", lim, capped)
+	}
+
+	relayReq := httptest.NewRequest(http.MethodPost, "/api/v1/attachments", nil)
+	relayReq = relayReq.WithContext(e2ee.WithRelayTransport(relayReq.Context()))
+	if lim, capped := maxUploadBytesForRequest(relayReq, "video"); lim != 64*1024*1024 || !capped {
+		t.Fatalf("relay video limit = (%d, %v), want (64MB, true)", lim, capped)
+	}
+	if lim, capped := maxUploadBytesForRequest(relayReq, "document"); lim != 50*1024*1024 || capped {
+		t.Fatalf("relay document limit = (%d, %v), want (50MB, false)", lim, capped)
+	}
+
+	// Declared Content-Length > 64MB on relay is rejected with relay-specific 413 message.
+	overRelay := httptest.NewRequest(http.MethodPost, "/api/v1/attachments", nil)
+	overRelay = overRelay.WithContext(e2ee.WithRelayTransport(overRelay.Context()))
+	overRelay.Header.Set("X-File-Name", "clip.mp4")
+	overRelay.ContentLength = 65 * 1024 * 1024
+	rec := httptest.NewRecorder()
+	(&Proxy{}).HandleAttachmentUpload(rec, overRelay)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("relay 65MB status = %d, want 413", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "64MB") || !strings.Contains(rec.Body.String(), "200MB") {
+		t.Fatalf("relay 413 body missing expected hint: %s", rec.Body.String())
+	}
+}
+
+func TestExceedsRelayRawDownloadLimit(t *testing.T) {
+	const limit = 64 << 20
+	const fileSize = 150 << 20
+
+	if exceedsRelayRawDownloadLimit(32<<20, "", limit) {
+		t.Error("32MB file should not exceed 64MB relay download limit")
+	}
+	if !exceedsRelayRawDownloadLimit(fileSize, "", limit) {
+		t.Error("150MB full download without Range should exceed 64MB limit")
+	}
+	if !exceedsRelayRawDownloadLimit(fileSize, "bytes=0-", limit) {
+		t.Error("open-ended Range bytes=0- on 150MB file should exceed 64MB limit")
+	}
+	if exceedsRelayRawDownloadLimit(fileSize, "bytes=0-1048575", limit) {
+		t.Error("1MB bounded Range should be allowed")
+	}
+	if !exceedsRelayRawDownloadLimit(fileSize, "bytes=0-70000000", limit) {
+		t.Error("70MB Range should exceed 64MB limit")
+	}
+	if exceedsRelayRawDownloadLimit(fileSize, "bytes=-1048576", limit) {
+		t.Error("1MB suffix Range should be allowed")
 	}
 }

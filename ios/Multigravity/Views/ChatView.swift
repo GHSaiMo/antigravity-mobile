@@ -15,9 +15,10 @@ public struct ChatView: View {
     @State var preserveScrollOnReturn = false
     @State var scrollHUD: ChatScrollHUDState
     @State var currentViewportHeight: CGFloat = 0
-    @State var cardToggleTrigger = 0
     /// 锁定当前会话列表容器类型（VStack vs LazyVStack），避免流式跨过阈值瞬间整棵子树与 WKWebView 被销毁重建。
     @State var useLazyMessagesStack = false
+    /// 区分首进 `.task` 与子页面返回触发的 `.onAppear`，避免首进时与 `resumeActiveSession()` 重复拉取和重连流。
+    @State var hasStartedInitialTask = false
     @State var showCameraPicker = false
     @State var showDocumentScanner = false
     @State var showCameraUnavailableAlert = false
@@ -114,7 +115,11 @@ public struct ChatView: View {
         }
 
         self.restoredFromSessionStore = false
-        _scrollHUD = State(initialValue: ChatScrollHUDState())
+        let initialHUD = ChatScrollHUDState()
+        if !conversation.isDraft && !isNewConversation && conversation.stepCount > 0 {
+            initialHUD.isSettlingInitialEntry = true
+        }
+        _scrollHUD = State(initialValue: initialHUD)
         if conversation.isDraft {
             self.shouldAutoFocus = true
             _initialKeyboardLatch = State(initialValue: initialLaunchAction == nil)
@@ -171,19 +176,17 @@ public struct ChatView: View {
         }
     }
 
-    /// 根据消息数量、文本总字符数与工具调用总数判定是否启用 LazyVStack：
-    /// 中短会话保持确定性零估算误差的 VStack（配合 EquatableMessageRow 与 Markdown 缓存开销极低），
-    /// 仅在超长历史或重度工具会话中启用带 scrollTargetLayout 锚点保护的 LazyVStack。
+    /// 根据实际渲染消息数与正文字符数判定是否启用 LazyVStack：
+    /// 折叠态工具批次在 AccordionRevealContainer 下为 O(1) 单行视图，不再因 toolCount 误切 LazyVStack；
+    /// 中短会话与常规尾窗（15 条）保持确定性零估算误差的 VStack，仅超长历史启用 LazyVStack。
     static func shouldUseLazyStack(for messages: [ChatMessage]) -> Bool {
         if messages.count > 80 {
             return true
         }
         var totalChars = 0
-        var totalTools = 0
         for msg in messages {
             totalChars += msg.content.count
-            totalTools += msg.toolCount
-            if totalChars > 60_000 || totalTools > 120 {
+            if totalChars > 60_000 {
                 return true
             }
         }
@@ -598,13 +601,18 @@ public struct ChatView: View {
     }
 
     private func runInitialChatTask() async {
+        hasStartedInitialTask = true
         ChatViewModel.activeCascadeId = viewModel.cascadeId
         if restoredFromSessionStore && (!viewModel.messages.isEmpty || viewModel.isDraftConversation) {
             // Re-attached after a live container resize (e.g. folding/unfolding iPhone Duo):
             // keep the live message stream and draft state intact, and refresh Desktop permission truth.
+            scrollHUD.cancelInitialEntrySettle()
             viewModel.connectStream()
             Task { await viewModel.refreshPermissionSettings() }
             return
+        }
+        if !viewModel.isDraftConversation && !viewModel.isNewConversation {
+            scrollHUD.beginInitialEntrySettle(maxDuration: 1.4)
         }
         // 新建本地草稿页：让路给 350ms 导航横向推入动画，落定后再并发拉取模型/模板/权限/信任状态，避免推入中途主线程布局抖动。
         if viewModel.isDraftConversation {
@@ -632,6 +640,7 @@ public struct ChatView: View {
             await viewModel.refreshProjectTrust()
         }
         await viewModel.loadMessages()
+        scrollHUD.finishInitialEntrySettle(after: 0.25)
         viewModel.connectStream()
     }
 
@@ -762,6 +771,7 @@ public struct ChatView: View {
             .sheet(isPresented: $showAttachmentSheet) {
                 AttachmentPickerSheet(
                     remainingImageSlots: max(0, ChatViewModel.maxDraftImages - viewModel.selectedImageData.count),
+                    remainingFileSlots: max(0, AttachmentRules.maxFilesPerMessage - viewModel.selectedFiles.count),
                     onPhotosPicked: { assets in handlePickedAssets(assets) },
                     onOpenAudioRecorder: {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { handleAudioRecordAction() }
@@ -780,6 +790,16 @@ public struct ChatView: View {
                 Button("好", role: .cancel) {}
             } message: {
                 Text(viewModel.attachmentNotice ?? "")
+            }
+            .alert("视频超过上传上限", isPresented: isOversizedVideoAlertPresented) {
+                Button("压缩并上传") {
+                    viewModel.confirmCompressOversizedVideos()
+                }
+                Button("取消", role: .cancel) {
+                    viewModel.dismissOversizedVideos()
+                }
+            } message: {
+                Text(oversizedVideoAlertMessage)
             }
             .sheet(item: $viewModel.viewingMarkdownFile, onDismiss: {
                 viewModel.closeMarkdownViewer()
@@ -1161,6 +1181,27 @@ public struct ChatView: View {
         )
     }
 
+    private var isOversizedVideoAlertPresented: Binding<Bool> {
+        Binding(
+            get: { !viewModel.pendingOversizedVideos.isEmpty },
+            set: { if !$0 { viewModel.dismissOversizedVideos() } }
+        )
+    }
+
+    private var oversizedVideoAlertMessage: String {
+        guard let first = viewModel.pendingOversizedVideos.first else { return "" }
+        let capMB = max(Int64(1), first.maxBytes / 1_048_576)
+        let channelHint = first.isRelay
+            ? String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高支持 200MB）。")
+            : String(localized: "当前单文件上限 \(capMB)MB。")
+        if viewModel.pendingOversizedVideos.count == 1 {
+            let sizeStr = formatFileSize(first.sizeBytes)
+            return "\(channelHint)\n\n" + String(localized: "「\(first.name)」(\(sizeStr)) 超出上限，是否自动压缩为 MP4 后上传？")
+        }
+        let count = viewModel.pendingOversizedVideos.count
+        return "\(channelHint)\n\n" + String(localized: "已选的 \(count) 个视频超出上限，是否自动压缩为 MP4 后上传？")
+    }
+
     private var isQuickLookPresented: Binding<Bool> {
         Binding(
             get: { viewModel.quickLookURL != nil },
@@ -1216,7 +1257,8 @@ public struct ChatView: View {
                 handlePushTransitionComplete()
             }
         }
-        if !restoredFromSessionStore && !viewModel.messages.isEmpty {
+        // 仅在从子页面返回当前已启动会话时恢复流与增量同步；首次进入由 `.task { runInitialChatTask() }` 单路径负责，避免并发双拉与强重连。
+        if hasStartedInitialTask && !restoredFromSessionStore && !viewModel.messages.isEmpty {
             Task {
                 await viewModel.resumeActiveSession()
             }
@@ -1324,6 +1366,7 @@ public struct ChatView: View {
         scrollHUD.isUserDragging = false
         scrollHUD.isScrollMoving = false
         scrollHUD.lastKeyboardOverlapHeight = 0
+        scrollHUD.cancelInitialEntrySettle()
         scrollHUD.cancelScrollHealAndJumpTasks()
         activeTurnJumpTask?.cancel()
         activeTurnJumpTask = nil
@@ -1347,11 +1390,7 @@ public struct ChatView: View {
         let voice = voiceCall
         sessionStore.markUnmounted(sessionKey: sessionKey, viewModel: activeVM) {
             if !keepScrollOnSubpage {
-                activeHUD.hasUserInteracted = false
-                activeHUD.isNearBottom = true
-                activeHUD.isBottomAnchorMaterialized = false
-                activeHUD.messagesContentHeight = 0
-                activeHUD.lastKnownVisibleMessageId = nil
+                activeHUD.resetForUnmount()
             }
             if voice.isInCall {
                 voice.endCall()
@@ -1516,7 +1555,6 @@ struct ContextRingCapsuleView: View {
     let onTap: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
-    @State private var isPulsing = false
 
     private var clampedPct: Double {
         min(max(meter.percentage, 0), 100)
@@ -1546,18 +1584,6 @@ struct ContextRingCapsuleView: View {
 
     private var accentWarningColor: Color {
         colorScheme == .light ? Color(red: 0.76, green: 0.38, blue: 0.0) : .orange
-    }
-
-    private func syncPulseAnimation() {
-        if shouldPulse {
-            withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) {
-                isPulsing = true
-            }
-        } else {
-            withAnimation(.default) {
-                isPulsing = false
-            }
-        }
     }
 
     var body: some View {
@@ -1608,9 +1634,7 @@ struct ContextRingCapsuleView: View {
                 Capsule().stroke(ringColor.opacity(colorScheme == .light ? 0.42 : 0.35), lineWidth: 0.6)
             )
             .clipShape(Capsule())
-            .opacity(shouldPulse && isPulsing ? 0.55 : 1.0)
-            .onAppear { syncPulseAnimation() }
-            .onChange(of: shouldPulse) { _, _ in syncPulseAnimation() }
+            .pulsingOpacity(isActive: shouldPulse, minOpacity: 0.55, period: 1.4)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(String(localized: "上下文占用 \(Int(clampedPct))%，点击查看详情与压缩"))

@@ -95,6 +95,7 @@ data class ChatUiState(
     val selectedImages: List<AttachmentImage> = emptyList(),
     val selectedFiles: List<AttachmentFile> = emptyList(),
     val attachmentNotice: String? = null,
+    val pendingOversizedVideos: List<PendingOversizedVideo> = emptyList(),
     val canProceed: Boolean = false,
     val proceedArtifactUri: String? = null,
     val pendingInteraction: PendingInteraction? = null,

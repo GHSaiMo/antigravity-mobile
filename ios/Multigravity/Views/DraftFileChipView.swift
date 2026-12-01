@@ -47,7 +47,7 @@ struct DraftFileChipView: View {
     let onRemove: () -> Void
     let onRetry: () -> Void
     
-    private var isBusy: Bool { file.state == .pending || file.state == .uploading }
+    private var isBusy: Bool { file.state == .compressing || file.state == .pending || file.state == .uploading }
     
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -59,7 +59,7 @@ struct DraftFileChipView: View {
                             .fill(Color.black.opacity(0.50))
                             .frame(width: 36, height: 36)
                         UploadProgressRing(
-                            progress: file.state == .uploading && file.progress > 0 ? file.progress : nil,
+                            progress: (file.state == .uploading || file.state == .compressing) && file.progress > 0 ? file.progress : nil,
                             size: 24,
                             lineWidth: 2.8
                         )
@@ -127,6 +127,11 @@ struct DraftFileChipView: View {
             return String(localized: "上传失败，点按重试")
         case .done:
             return prefix
+        case .compressing where file.progress > 0:
+            let percent = max(1, min(99, Int((file.progress * 100).rounded())))
+            return String(localized: "压缩中 \(percent)%")
+        case .compressing:
+            return String(localized: "视频压缩中...")
         case .uploading where file.progress > 0:
             let percent = max(1, min(99, Int((file.progress * 100).rounded())))
             return "\(prefix) · \(percent)%"

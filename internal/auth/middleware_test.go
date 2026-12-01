@@ -575,6 +575,48 @@ func TestMaxBytesMiddleware(t *testing.T) {
 	}
 }
 
+func TestMaxBytesMiddlewareFunc(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+
+	handler := MaxBytesMiddlewareFunc(func(r *http.Request) int64 {
+		if r.URL.Path == "/api/v1/attachments" {
+			return 250
+		}
+		return 100
+	}, next)
+
+	// 200 bytes rejected on regular route (>100)
+	req1 := httptest.NewRequest(http.MethodPost, "/api/other", strings.NewReader(strings.Repeat("A", 200)))
+	rr1 := httptest.NewRecorder()
+	handler.ServeHTTP(rr1, req1)
+	if rr1.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("regular route status = %d, want 413", rr1.Code)
+	}
+
+	// 200 bytes allowed on attachment route (<=250)
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/attachments", strings.NewReader(strings.Repeat("A", 200)))
+	rr2 := httptest.NewRecorder()
+	handler.ServeHTTP(rr2, req2)
+	if rr2.Code != http.StatusOK {
+		t.Errorf("attachment route status = %d, want 200", rr2.Code)
+	}
+
+	// 300 bytes rejected on attachment route (>250)
+	req3 := httptest.NewRequest(http.MethodPost, "/api/v1/attachments", strings.NewReader(strings.Repeat("A", 300)))
+	rr3 := httptest.NewRecorder()
+	handler.ServeHTTP(rr3, req3)
+	if rr3.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversized attachment route status = %d, want 413", rr3.Code)
+	}
+}
+
 
 
 

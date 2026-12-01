@@ -150,7 +150,9 @@ import com.antigravity.mobile.ui.viewmodel.removeImage
 import com.antigravity.mobile.ui.viewmodel.removeFile
 import com.antigravity.mobile.ui.viewmodel.retryFileUpload
 import com.antigravity.mobile.ui.viewmodel.addAttachmentsFromUris
+import com.antigravity.mobile.ui.viewmodel.confirmCompressOversizedVideos
 import com.antigravity.mobile.ui.viewmodel.consumeAttachmentNotice
+import com.antigravity.mobile.ui.viewmodel.dismissOversizedVideos
 import com.antigravity.mobile.ui.components.AttachmentPickerSheet
 import com.antigravity.mobile.ui.components.AttachmentFileChip
 import com.antigravity.mobile.ui.components.AudioRecordingCard
@@ -1101,6 +1103,64 @@ fun ChatScreen(
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
             viewModel.consumeAttachmentNotice()
         }
+    }
+
+    if (uiState.pendingOversizedVideos.isNotEmpty()) {
+        val pendingVideos = uiState.pendingOversizedVideos
+        val first = pendingVideos.first()
+        val capMB = (first.maxBytes / (1024L * 1024L)).coerceAtLeast(1L)
+        val channelHint = if (first.isRelay) {
+            "当前通过中继连接，单文件上限 %dMB（局域网直连最高支持 200MB）。".loc(capMB)
+        } else {
+            "当前单文件上限 %dMB。".loc(capMB)
+        }
+        val detailText = if (pendingVideos.size == 1) {
+            val sizeStr = String.format(java.util.Locale.US, "%.1f MB", first.sizeBytes / (1024.0 * 1024.0))
+            "$channelHint\n\n「${first.name}」($sizeStr) 超出上限，是否自动压缩为 MP4 后上传？"
+        } else {
+            "$channelHint\n\n已选的 ${pendingVideos.size} 个视频超出上限，是否自动压缩为 MP4 后上传？"
+        }
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissOversizedVideos() },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = {
+                Text(
+                    text = "视频超过上传上限".loc,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp
+                )
+            },
+            text = {
+                Text(
+                    text = detailText,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { viewModel.confirmCompressOversizedVideos(context) }
+                ) {
+                    Text(
+                        text = "压缩并上传".loc,
+                        color = colors.accentIndigo,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { viewModel.dismissOversizedVideos() }
+                ) {
+                    Text(
+                        text = "取消".loc,
+                        color = colors.textSecondary
+                    )
+                }
+            }
+        )
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -3566,14 +3626,15 @@ fun ChatScreen(
         )
     }
 
-    // "+" attachment panel (camera, recent photos, add file)
+    // "+" attachment panel (camera, recent photos & videos, add file)
     if (showAttachmentSheet) {
         AttachmentPickerSheet(
             remainingImageSlots = (ChatViewModel.MAX_DRAFT_IMAGES - uiState.selectedImages.size).coerceAtLeast(0),
+            remainingFileSlots = (com.antigravity.mobile.data.service.AttachmentRules.MAX_FILES_PER_MESSAGE - uiState.selectedFiles.size).coerceAtLeast(0),
             onDismiss = { showAttachmentSheet = false },
             onPhotosPicked = { uris ->
                 showAttachmentSheet = false
-                viewModel.addImagesFromUris(context, uris)
+                viewModel.addAttachmentsFromUris(context, uris)
             },
             isDocumentScannerSupported = isDocumentScannerSupported,
             onScanDocument = launchDocumentScanner,

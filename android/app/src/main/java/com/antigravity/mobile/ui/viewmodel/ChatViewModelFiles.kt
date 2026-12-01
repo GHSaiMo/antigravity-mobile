@@ -4,10 +4,14 @@ import com.antigravity.mobile.ui.util.loc
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.AttachmentFile
+import com.antigravity.mobile.data.model.PendingOversizedVideo
 import com.antigravity.mobile.data.model.UploadState
 import com.antigravity.mobile.data.service.AttachmentRules
+import com.antigravity.mobile.data.service.VideoCompressor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
@@ -17,14 +21,15 @@ import java.util.UUID
 import kotlin.coroutines.coroutineContext
 
 /**
- * Non-image attachments (documents, archives, source files).
+ * Non-image attachments (documents, archives, audio/video, source files).
  *
  * Picking a file copies it into app-private storage, then uploads it to the gateway right away
- * so that "send" only has to reference the returned attachment id. State is persisted per draft
- * (see PreferencesManager.saveDraftFiles) so that it survives leaving the screen.
+ * so that "send" only has to reference the returned attachment id. Oversized videos are held for
+ * user confirmation and hardware-compressed to fit the active transport ceiling (64 MB on relay,
+ * 200 MB on direct connection). State is persisted per draft so it survives leaving the screen.
  */
 
-private fun queryNameAndSize(context: Context, uri: Uri): Pair<String, Long> {
+private fun queryNameAndSize(context: Context, uri: Uri, mimeType: String?): Pair<String, Long> {
     var name: String? = null
     var size = -1L
     try {
@@ -39,14 +44,21 @@ private fun queryNameAndSize(context: Context, uri: Uri): Pair<String, Long> {
             }
         }
     } catch (_: Exception) {}
-    val resolved = name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+    var resolved = name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+    if (!resolved.contains('.') && !mimeType.isNullOrBlank()) {
+        val inferredExt = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType.lowercase())
+            ?: if (mimeType.lowercase().startsWith("video/")) "mp4" else null
+        if (!inferredExt.isNullOrBlank()) {
+            resolved = "$resolved.$inferredExt"
+        }
+    }
     return resolved to size
 }
 
 private fun safeLocalName(name: String): String =
     name.replace(Regex("""[\\/:*?"<>|\u0000-\u001f]"""), "_").take(100)
 
-/** Adds picked/shared URIs; images are routed to the image path, everything else to uploads. */
+/** Adds picked/shared URIs; images are routed to the image path, videos & files to uploads. */
 internal fun ChatViewModel.addAttachmentsFromUris(context: Context, uris: List<Uri>) {
     val (imageUris, fileUris) = uris.partition {
         context.contentResolver.getType(it)?.startsWith("image/") == true
@@ -60,16 +72,49 @@ internal fun ChatViewModel.addFilesFromUris(context: Context, uris: List<Uri>) {
     if (cid.isBlank() || uris.isEmpty()) return
     viewModelScope.launch(Dispatchers.IO) {
         val dir = prefs?.draftFilesDir(cid) ?: File(context.cacheDir, "draft_files").apply { mkdirs() }
+        val isRelay = apiClient.isRelayUploadActive()
         val accepted = mutableListOf<AttachmentFile>()
         val rejected = mutableListOf<String>()
+        val oversizedVideos = mutableListOf<PendingOversizedVideo>()
 
         for (uri in uris) {
-            val (name, declaredSize) = queryNameAndSize(context, uri)
+            val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            val (name, declaredSize) = queryNameAndSize(context, uri, mimeType)
             val existing = currentDraftFiles(cid) + accepted
-            // Cheap pre-check on the declared size/type, before copying anything.
-            AttachmentRules.validate(name, if (declaredSize >= 0) declaredSize else 1, existing)?.let {
-                rejected.add(it); continue
+            val pendingSlotCount = existing.size + oversizedVideos.size
+
+            if (pendingSlotCount >= AttachmentRules.MAX_FILES_PER_MESSAGE) {
+                rejected.add("一条消息最多附带 %d 个文件".loc(AttachmentRules.MAX_FILES_PER_MESSAGE))
+                continue
             }
+
+            // Cheap pre-check on the declared size/type before copying potentially huge videos.
+            when (val preCheck = AttachmentRules.checkFile(
+                name = name,
+                size = if (declaredSize >= 0) declaredSize else 1L,
+                existing = existing,
+                isRelay = isRelay,
+                mimeType = mimeType
+            )) {
+                is AttachmentRules.ValidationOutcome.Rejected -> {
+                    rejected.add(preCheck.reason)
+                    continue
+                }
+                is AttachmentRules.ValidationOutcome.OversizedVideo -> {
+                    oversizedVideos.add(
+                        PendingOversizedVideo(
+                            sourceUri = uri,
+                            name = name,
+                            sizeBytes = declaredSize,
+                            maxBytes = preCheck.maxBytes,
+                            isRelay = preCheck.isRelay
+                        )
+                    )
+                    continue
+                }
+                AttachmentRules.ValidationOutcome.Allowed -> {}
+            }
+
             val target = File(dir, "${UUID.randomUUID()}-${safeLocalName(name)}")
             val copied = try {
                 context.contentResolver.openInputStream(uri)?.use { input ->
@@ -79,11 +124,38 @@ internal fun ChatViewModel.addFilesFromUris(context: Context, uris: List<Uri>) {
                 -1L
             }
             if (copied < 0) {
-                target.delete(); rejected.add("无法读取文件：%s".loc(name)); continue
+                target.delete()
+                rejected.add("无法读取文件：%s".loc(name))
+                continue
             }
+
             // Re-validate with the real size (the provider's declared size may be missing).
-            AttachmentRules.validate(name, copied, existing)?.let {
-                target.delete(); rejected.add(it); continue
+            when (val realCheck = AttachmentRules.checkFile(
+                name = name,
+                size = copied,
+                existing = existing,
+                isRelay = isRelay,
+                mimeType = mimeType
+            )) {
+                is AttachmentRules.ValidationOutcome.Rejected -> {
+                    target.delete()
+                    rejected.add(realCheck.reason)
+                    continue
+                }
+                is AttachmentRules.ValidationOutcome.OversizedVideo -> {
+                    oversizedVideos.add(
+                        PendingOversizedVideo(
+                            sourceUri = Uri.fromFile(target),
+                            localPath = target.absolutePath,
+                            name = name,
+                            sizeBytes = copied,
+                            maxBytes = realCheck.maxBytes,
+                            isRelay = realCheck.isRelay
+                        )
+                    )
+                    continue
+                }
+                AttachmentRules.ValidationOutcome.Allowed -> {}
             }
             accepted.add(AttachmentFile(name = name, size = copied, localPath = target.absolutePath))
         }
@@ -92,9 +164,153 @@ internal fun ChatViewModel.addFilesFromUris(context: Context, uris: List<Uri>) {
             updateDraftFiles(cid, persist = true) { it + accepted }
             accepted.forEach { startUpload(cid, it.id) }
         }
+        if (oversizedVideos.isNotEmpty()) {
+            _uiState.update { it.copy(pendingOversizedVideos = it.pendingOversizedVideos + oversizedVideos) }
+        }
         if (rejected.isNotEmpty()) {
             _uiState.update { it.copy(attachmentNotice = rejected.distinct().joinToString("\n")) }
         }
+    }
+}
+
+internal fun ChatViewModel.dismissOversizedVideos() {
+    val pending = _uiState.value.pendingOversizedVideos
+    _uiState.update { it.copy(pendingOversizedVideos = emptyList()) }
+    pending.forEach { item ->
+        if (item.existingFileId == null && !item.localPath.isNullOrBlank()) {
+            runCatching { File(item.localPath).delete() }
+        }
+    }
+}
+
+internal fun ChatViewModel.confirmCompressOversizedVideos(context: Context) {
+    val cid = _uiState.value.cascadeId
+    val pending = _uiState.value.pendingOversizedVideos
+    if (cid.isBlank() || pending.isEmpty()) {
+        _uiState.update { it.copy(pendingOversizedVideos = emptyList()) }
+        return
+    }
+    _uiState.update { it.copy(pendingOversizedVideos = emptyList()) }
+
+    val appContext = context.applicationContext
+    val dir = prefs?.draftFilesDir(cid) ?: File(appContext.cacheDir, "draft_files").apply { mkdirs() }
+    val rejected = mutableListOf<String>()
+
+    for (item in pending) {
+        val currentList = currentDraftFiles(cid)
+        val existingId = item.existingFileId
+        if (existingId == null && currentList.size >= AttachmentRules.MAX_FILES_PER_MESSAGE) {
+            if (!item.localPath.isNullOrBlank()) {
+                runCatching { File(item.localPath).delete() }
+            }
+            rejected.add("一条消息最多附带 %d 个文件".loc(AttachmentRules.MAX_FILES_PER_MESSAGE))
+            continue
+        }
+
+        val srcUri = item.sourceUri
+            ?: item.localPath?.let { Uri.fromFile(File(it)) }
+        if (srcUri == null) {
+            rejected.add("无法读取文件：%s".loc(item.name))
+            continue
+        }
+
+        val compressedName = VideoCompressor.compressedDisplayName(item.name)
+        val outFile = File(dir, "${UUID.randomUUID()}-${safeLocalName(compressedName)}")
+        val targetFileId = existingId ?: UUID.randomUUID().toString()
+        val oldLocalPath = if (existingId != null) {
+            currentList.firstOrNull { it.id == existingId }?.localPath
+        } else {
+            item.localPath
+        }
+
+        if (existingId != null) {
+            updateDraftFiles(cid, persist = true) { list ->
+                list.mapById(existingId) { f ->
+                    f.copy(
+                        name = compressedName,
+                        state = UploadState.COMPRESSING,
+                        progress = 0f,
+                        error = null
+                    )
+                }
+            }
+        } else {
+            val placeholder = AttachmentFile(
+                id = targetFileId,
+                name = compressedName,
+                size = item.sizeBytes,
+                localPath = outFile.absolutePath,
+                state = UploadState.COMPRESSING,
+                progress = 0f
+            )
+            updateDraftFiles(cid, persist = true) { it + placeholder }
+        }
+
+        fileUploadJobs[targetFileId]?.cancel()
+        fileUploadJobs[targetFileId] = viewModelScope.launch(Dispatchers.IO) {
+            var lastPct = -1
+            try {
+                val compressed = VideoCompressor.compressToFit(
+                    context = appContext,
+                    sourceUri = srcUri,
+                    outputFile = outFile,
+                    maxAllowedBytes = item.maxBytes
+                ) { p ->
+                    val pct = (p * 100f).toInt()
+                    if (pct != lastPct) {
+                        lastPct = pct
+                        updateDraftFiles(cid, persist = false) { list ->
+                            list.mapById(targetFileId) { f ->
+                                if (f.state == UploadState.COMPRESSING) f.copy(progress = p) else f
+                            }
+                        }
+                    }
+                }
+                coroutineContext.ensureActive()
+                if (!oldLocalPath.isNullOrBlank() && oldLocalPath != compressed.absolutePath) {
+                    runCatching { File(oldLocalPath).delete() }
+                }
+                updateDraftFiles(cid, persist = true) { list ->
+                    list.mapById(targetFileId) { f ->
+                        f.copy(
+                            name = compressedName,
+                            size = compressed.length(),
+                            localPath = compressed.absolutePath,
+                            state = UploadState.PENDING,
+                            progress = 0f,
+                            error = null
+                        )
+                    }
+                }
+                fileUploadJobs.remove(targetFileId)
+                startUpload(cid, targetFileId)
+            } catch (ce: CancellationException) {
+                runCatching { outFile.delete() }
+                throw ce
+            } catch (t: Throwable) {
+                runCatching { outFile.delete() }
+                if (existingId == null) {
+                    if (!oldLocalPath.isNullOrBlank()) {
+                        runCatching { File(oldLocalPath).delete() }
+                    }
+                    updateDraftFiles(cid, persist = true) { list -> list.filterNot { it.id == targetFileId } }
+                } else {
+                    updateDraftFiles(cid, persist = true) { list ->
+                        list.mapById(targetFileId) { f ->
+                            f.copy(state = UploadState.FAILED, progress = 0f, error = t.message ?: "视频压缩失败".loc)
+                        }
+                    }
+                }
+                _uiState.update {
+                    it.copy(attachmentNotice = t.message ?: "视频压缩失败：%s".loc(item.name))
+                }
+                fileUploadJobs.remove(targetFileId)
+            }
+        }
+    }
+
+    if (rejected.isNotEmpty()) {
+        _uiState.update { it.copy(attachmentNotice = rejected.distinct().joinToString("\n")) }
     }
 }
 
@@ -120,13 +336,48 @@ private fun List<AttachmentFile>.mapById(id: String, f: (AttachmentFile) -> Atta
 
 internal fun ChatViewModel.startUpload(cid: String, fileId: String) {
     val file = currentDraftFiles(cid).firstOrNull { it.id == fileId } ?: return
+    val isRelay = apiClient.isRelayUploadActive()
+    val localFile = File(file.localPath)
+    val actualSize = if (localFile.exists()) localFile.length() else file.size
+    val activeCap = AttachmentRules.maxFileBytesFor(file.name, isRelay)
+    if (actualSize > activeCap) {
+        val capMB = activeCap / 1024 / 1024
+        val msg = if (isRelay && AttachmentRules.isLargeMediaName(file.name)) {
+            "当前通过中继连接，单文件上限 %dMB（局域网直连最高 200MB）".loc(capMB)
+        } else {
+            "文件超过 %1\$dMB：%2\$s".loc(capMB, file.name)
+        }
+        updateDraftFiles(cid, persist = true) {
+            it.mapById(fileId) { f -> f.copy(state = UploadState.FAILED, progress = 0f, error = msg) }
+        }
+        if (AttachmentRules.isVideoName(file.name) && localFile.exists()) {
+            _uiState.update { state ->
+                val alreadyQueued = state.pendingOversizedVideos.any { it.existingFileId == fileId }
+                if (alreadyQueued) state else state.copy(
+                    pendingOversizedVideos = state.pendingOversizedVideos + PendingOversizedVideo(
+                        sourceUri = Uri.fromFile(localFile),
+                        localPath = localFile.absolutePath,
+                        existingFileId = fileId,
+                        name = file.name,
+                        sizeBytes = actualSize,
+                        maxBytes = activeCap,
+                        isRelay = isRelay
+                    )
+                )
+            }
+        } else {
+            _uiState.update { it.copy(attachmentNotice = msg) }
+        }
+        return
+    }
+
     fileUploadJobs[fileId]?.cancel()
     fileUploadJobs[fileId] = viewModelScope.launch(Dispatchers.IO) {
         updateDraftFiles(cid, persist = true) {
             it.mapById(fileId) { f -> f.copy(state = UploadState.UPLOADING, progress = 0f, error = null) }
         }
         var lastPercent = -1
-        val result = apiClient.uploadAttachment(File(file.localPath), file.name) { p ->
+        val result = apiClient.uploadAttachment(localFile, file.name) { p ->
             val percent = (p * 100).toInt()
             if (percent != lastPercent) {
                 lastPercent = percent
@@ -180,15 +431,23 @@ internal fun ChatViewModel.restoreDraftFiles(cascadeId: String) {
     val saved = prefs?.loadDraftFiles(cascadeId).orEmpty()
     if (saved.isEmpty()) return
     val inMemory = _uiState.value.selectedFiles.associateBy { it.id }
-    val merged = saved.map { f ->
+    val merged = saved.mapNotNull { f ->
         val running = fileUploadJobs[f.id]?.isActive == true
         when {
             running -> inMemory[f.id] ?: f
             f.state == UploadState.DONE -> f
+            f.state == UploadState.COMPRESSING -> {
+                // Interrupted compression from a previous process: drop unfinished temp file cleanly.
+                runCatching { File(f.localPath).delete() }
+                null
+            }
             else -> f.copy(state = UploadState.PENDING, progress = 0f, error = null)
         }
     }
     _uiState.update { it.copy(selectedFiles = merged) }
+    if (merged.size != saved.size) {
+        prefs?.saveDraftFiles(cascadeId, merged)
+    }
     merged.filter { it.state == UploadState.PENDING && fileUploadJobs[it.id]?.isActive != true }
         .forEach { startUpload(cascadeId, it.id) }
 }

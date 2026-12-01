@@ -4,7 +4,22 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
-enum class UploadState { PENDING, UPLOADING, DONE, FAILED }
+enum class UploadState { COMPRESSING, PENDING, UPLOADING, DONE, FAILED }
+
+/**
+ * Describes a video selected by the user that exceeds the active transport ceiling
+ * (64 MB on relay pool, 200 MB on direct connection), awaiting confirmation to compress & upload.
+ */
+data class PendingOversizedVideo(
+    val id: String = UUID.randomUUID().toString(),
+    val sourceUri: android.net.Uri? = null,
+    val localPath: String? = null,
+    val existingFileId: String? = null,
+    val name: String,
+    val sizeBytes: Long,
+    val maxBytes: Long,
+    val isRelay: Boolean
+)
 
 /**
  * A non-image file attached to the draft (document, archive, source file).

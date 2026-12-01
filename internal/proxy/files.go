@@ -20,6 +20,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"antigravity-mobile/internal/e2ee"
 )
 
 var errAccessRestricted = errors.New("access to file is restricted")
@@ -1634,11 +1636,65 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q; filename*=UTF-8''%s", disposition, fileName, encodedName))
 
+	// Relay OOM guard: E2EE RPC buffers the full inner HTTP response in memory before AES-GCM encryption.
+	// Reject oversized raw file downloads early on relay transport unless the client requested a bounded
+	// byte range within the 64 MiB ceiling.
+	if (e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context())) &&
+		r.Method != http.MethodHead &&
+		exceedsRelayRawDownloadLimit(fi.Size(), r.Header.Get("Range"), e2ee.MaxRelayResponseBytes) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error":   "relay_response_too_large",
+			"message": "文件超过中继 64MB 传输上限，请切换局域网直连后预览或下载",
+		})
+		return
+	}
+
 	etag := buildFileRawETag(filePath, fi, imagePreviewNone)
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "private, no-cache")
 
 	http.ServeContent(w, r, fileName, fi.ModTime(), f)
+}
+
+func exceedsRelayRawDownloadLimit(fileSize int64, rangeHeader string, limit int64) bool {
+	if limit <= 0 || fileSize <= limit {
+		return false
+	}
+	raw := strings.TrimSpace(rangeHeader)
+	if !strings.HasPrefix(strings.ToLower(raw), "bytes=") {
+		return true
+	}
+	spec := strings.TrimSpace(raw[len("bytes="):])
+	if spec == "" || strings.Contains(spec, ",") {
+		return true
+	}
+	parts := strings.SplitN(spec, "-", 2)
+	if len(parts) != 2 {
+		return true
+	}
+	startStr, endStr := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+	if startStr == "" {
+		suffixLen, err := strconv.ParseInt(endStr, 10, 64)
+		return err != nil || suffixLen <= 0 || suffixLen > limit
+	}
+	start, err := strconv.ParseInt(startStr, 10, 64)
+	if err != nil || start < 0 || start >= fileSize {
+		return true
+	}
+	end := fileSize - 1
+	if endStr != "" {
+		parsedEnd, err := strconv.ParseInt(endStr, 10, 64)
+		if err != nil || parsedEnd < start {
+			return true
+		}
+		if parsedEnd < end {
+			end = parsedEnd
+		}
+	}
+	return (end - start + 1) > limit
 }
 
 // buildFileRawETag derives a strong ETag from the canonical resolved path, modification time,

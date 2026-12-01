@@ -18,8 +18,14 @@ import okio.Buffer
 import okio.BufferedSink
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import okio.Sink
+import okio.Timeout
+import okio.buffer
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 import java.math.BigInteger
 import java.security.AlgorithmParameters
@@ -473,6 +479,62 @@ object E2eeCrypto {
             upgradeInFlight.set(false)
         }
     }
+
+    /**
+     * Streams a Binary v2 E2EE request frame (`[0x01][metaLen][metaJSON][body]`) directly through
+     * AES-256-GCM into [outputFile] in 64 KiB chunks so 64 MB video uploads consume < 256 KiB heap
+     * instead of holding 3x copies (raw + plaintext + ciphertext ≈ 192 MB) in memory.
+     */
+    internal fun streamEncryptBinaryRequestToFile(
+        key: ByteArray,
+        aad: ByteArray,
+        metaJson: ByteArray,
+        body: RequestBody,
+        outputFile: File
+    ) {
+        val nonce = ByteArray(12).also { secureRandom.nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+        cipher.updateAAD(aad)
+
+        val header = ByteArray(1 + 4 + metaJson.size).also { h ->
+            h[0] = FRAME_BIN_RAW
+            val metaLen = metaJson.size
+            h[1] = ((metaLen ushr 24) and 0xFF).toByte()
+            h[2] = ((metaLen ushr 16) and 0xFF).toByte()
+            h[3] = ((metaLen ushr 8) and 0xFF).toByte()
+            h[4] = (metaLen and 0xFF).toByte()
+            System.arraycopy(metaJson, 0, h, 5, metaLen)
+        }
+
+        FileOutputStream(outputFile).buffered(64 * 1024).use { fos ->
+            fos.write(nonce)
+            cipher.update(header)?.takeIf { it.isNotEmpty() }?.let { fos.write(it) }
+
+            val chunkBuf = ByteArray(64 * 1024)
+            val cipherSink = object : Sink {
+                override fun write(source: Buffer, byteCount: Long) {
+                    var remaining = byteCount
+                    while (remaining > 0L) {
+                        val toRead = minOf(remaining, chunkBuf.size.toLong()).toInt()
+                        val n = source.read(chunkBuf, 0, toRead)
+                        if (n <= 0) break
+                        cipher.update(chunkBuf, 0, n)?.takeIf { it.isNotEmpty() }?.let { fos.write(it) }
+                        remaining -= n
+                    }
+                }
+                override fun flush() { fos.flush() }
+                override fun timeout(): Timeout = Timeout.NONE
+                override fun close() {}
+            }
+            val bufferedSink = cipherSink.buffer()
+            body.writeTo(bufferedSink)
+            bufferedSink.flush()
+
+            cipher.doFinal()?.takeIf { it.isNotEmpty() }?.let { fos.write(it) }
+            fos.flush()
+        }
+    }
 }
 
 /** Optional OkHttp Request tag carrying a wire-level upload progress callback (0f..0.95f). */
@@ -492,7 +554,8 @@ class E2eeContextTag(val context: com.antigravity.mobile.data.model.GatewayReque
  */
 class E2eeTransportInterceptor(
     private val prefs: PreferencesManager,
-    private val connectionManager: ConnectionManager? = null
+    private val connectionManager: ConnectionManager? = null,
+    private val cacheDir: File? = null
 ) : Interceptor {
     private val octetMediaType = "application/octet-stream".toMediaType()
 
@@ -565,25 +628,26 @@ class E2eeTransportInterceptor(
             headersJson.put("Authorization", "Bearer $tokenForAuth")
         }
 
-        var rawBodyBytes: ByteArray? = null
-        original.body?.let { reqBody ->
-            val buf = Buffer()
-            reqBody.writeTo(buf)
-            val bytes = buf.readByteArray()
-            if (bytes.isNotEmpty()) {
-                rawBodyBytes = bytes
-            }
+        val progressTag = original.tag(E2eeUploadProgressTag::class.java)
+        val bodyLength = runCatching { original.body?.contentLength() ?: 0L }.getOrDefault(0L)
+        val canStreamBinary = !forceLegacyJson &&
+            original.body != null &&
+            E2eeCrypto.supportsBinaryRequest(url.host) &&
+            (progressTag != null || bodyLength >= 2L * 1024L * 1024L)
+
+        val tsMs = E2eeCrypto.adjustedTimestampMs(url.host)
+        val reqId = E2eeCrypto.generateRequestId()
+        var tempEncFile: File? = null
+        val useBinaryFrame: Boolean
+        val outerBody: RequestBody
+
+        if (canStreamBinary) {
+            val reqBody = original.body!!
             reqBody.contentType()?.toString()?.let { ct ->
                 if (!headersJson.has("Content-Type")) {
                     headersJson.put("Content-Type", ct)
                 }
             }
-        }
-
-        val useBinaryFrame = !forceLegacyJson && rawBodyBytes != null && E2eeCrypto.supportsBinaryRequest(url.host)
-        val tsMs = E2eeCrypto.adjustedTimestampMs(url.host)
-        val reqId = E2eeCrypto.generateRequestId()
-        val plaintext: ByteArray = if (useBinaryFrame) {
             val metaJson = JSONObject().apply {
                 put("m", original.method.uppercase())
                 put("p", pathWithQuery)
@@ -591,54 +655,116 @@ class E2eeTransportInterceptor(
                 put("ts", tsMs)
                 put("id", reqId)
             }.toString().toByteArray(Charsets.UTF_8)
-            val body = rawBodyBytes!!
-            ByteArray(1 + 4 + metaJson.size + body.size).also { frame ->
-                frame[0] = E2eeCrypto.FRAME_BIN_RAW
-                val metaLen = metaJson.size
-                frame[1] = ((metaLen ushr 24) and 0xFF).toByte()
-                frame[2] = ((metaLen ushr 16) and 0xFF).toByte()
-                frame[3] = ((metaLen ushr 8) and 0xFF).toByte()
-                frame[4] = (metaLen and 0xFF).toByte()
-                System.arraycopy(metaJson, 0, frame, 5, metaLen)
-                System.arraycopy(body, 0, frame, 5 + metaLen, body.size)
-            }
-        } else {
-            val innerJson = JSONObject().apply {
-                put("m", original.method.uppercase())
-                put("p", pathWithQuery)
-                if (headersJson.length() > 0) put("h", headersJson)
-                rawBodyBytes?.let { put("b", Base64.encodeToString(it, Base64.NO_WRAP)) }
-                put("ts", tsMs)
-                put("id", reqId)
-            }
-            innerJson.toString().toByteArray(Charsets.UTF_8)
-        }
 
-        val cipherFrame = E2eeCrypto.encrypt(
-            key = key,
-            plaintext = plaintext,
-            aad = E2eeCrypto.frameAad(deviceId, "c2s")
-        )
-
-        val progressTag = original.tag(E2eeUploadProgressTag::class.java)
-        val outerBody: RequestBody = if (progressTag != null && cipherFrame.isNotEmpty()) {
-            object : RequestBody() {
+            val tmpDir = cacheDir?.takeIf { it.exists() || it.mkdirs() }
+            val encFile = File.createTempFile("mgy-e2ee-up-", ".bin", tmpDir)
+            try {
+                E2eeCrypto.streamEncryptBinaryRequestToFile(
+                    key = key,
+                    aad = E2eeCrypto.frameAad(deviceId, "c2s"),
+                    metaJson = metaJson,
+                    body = reqBody,
+                    outputFile = encFile
+                )
+            } catch (t: Throwable) {
+                runCatching { encFile.delete() }
+                throw t
+            }
+            tempEncFile = encFile
+            useBinaryFrame = true
+            val totalEnc = encFile.length()
+            outerBody = object : RequestBody() {
                 override fun contentType() = octetMediaType
-                override fun contentLength() = cipherFrame.size.toLong()
+                override fun contentLength() = totalEnc
                 override fun writeTo(sink: BufferedSink) {
-                    val total = cipherFrame.size.toLong()
-                    var offset = 0
-                    val chunkSize = 32 * 1024
-                    while (offset < cipherFrame.size) {
-                        val len = minOf(chunkSize, cipherFrame.size - offset)
-                        sink.write(cipherFrame, offset, len)
-                        offset += len
-                        progressTag.onProgress(((offset.toFloat() / total) * 0.95f).coerceIn(0f, 0.95f))
+                    FileInputStream(encFile).use { fis ->
+                        val buf = ByteArray(32 * 1024)
+                        var sent = 0L
+                        while (true) {
+                            val n = fis.read(buf)
+                            if (n <= 0) break
+                            sink.write(buf, 0, n)
+                            sent += n
+                            if (progressTag != null && totalEnc > 0L) {
+                                progressTag.onProgress(((sent.toFloat() / totalEnc.toFloat()) * 0.95f).coerceIn(0f, 0.95f))
+                            }
+                        }
                     }
                 }
             }
         } else {
-            cipherFrame.toRequestBody(octetMediaType)
+            var rawBodyBytes: ByteArray? = null
+            original.body?.let { reqBody ->
+                val buf = Buffer()
+                reqBody.writeTo(buf)
+                val bytes = buf.readByteArray()
+                if (bytes.isNotEmpty()) {
+                    rawBodyBytes = bytes
+                }
+                reqBody.contentType()?.toString()?.let { ct ->
+                    if (!headersJson.has("Content-Type")) {
+                        headersJson.put("Content-Type", ct)
+                    }
+                }
+            }
+
+            useBinaryFrame = !forceLegacyJson && rawBodyBytes != null && E2eeCrypto.supportsBinaryRequest(url.host)
+            val plaintext: ByteArray = if (useBinaryFrame) {
+                val metaJson = JSONObject().apply {
+                    put("m", original.method.uppercase())
+                    put("p", pathWithQuery)
+                    if (headersJson.length() > 0) put("h", headersJson)
+                    put("ts", tsMs)
+                    put("id", reqId)
+                }.toString().toByteArray(Charsets.UTF_8)
+                val body = rawBodyBytes!!
+                ByteArray(1 + 4 + metaJson.size + body.size).also { frame ->
+                    frame[0] = E2eeCrypto.FRAME_BIN_RAW
+                    val metaLen = metaJson.size
+                    frame[1] = ((metaLen ushr 24) and 0xFF).toByte()
+                    frame[2] = ((metaLen ushr 16) and 0xFF).toByte()
+                    frame[3] = ((metaLen ushr 8) and 0xFF).toByte()
+                    frame[4] = (metaLen and 0xFF).toByte()
+                    System.arraycopy(metaJson, 0, frame, 5, metaLen)
+                    System.arraycopy(body, 0, frame, 5 + metaLen, body.size)
+                }
+            } else {
+                val innerJson = JSONObject().apply {
+                    put("m", original.method.uppercase())
+                    put("p", pathWithQuery)
+                    if (headersJson.length() > 0) put("h", headersJson)
+                    rawBodyBytes?.let { put("b", Base64.encodeToString(it, Base64.NO_WRAP)) }
+                    put("ts", tsMs)
+                    put("id", reqId)
+                }
+                innerJson.toString().toByteArray(Charsets.UTF_8)
+            }
+
+            val cipherFrame = E2eeCrypto.encrypt(
+                key = key,
+                plaintext = plaintext,
+                aad = E2eeCrypto.frameAad(deviceId, "c2s")
+            )
+
+            outerBody = if (progressTag != null && cipherFrame.isNotEmpty()) {
+                object : RequestBody() {
+                    override fun contentType() = octetMediaType
+                    override fun contentLength() = cipherFrame.size.toLong()
+                    override fun writeTo(sink: BufferedSink) {
+                        val total = cipherFrame.size.toLong()
+                        var offset = 0
+                        val chunkSize = 32 * 1024
+                        while (offset < cipherFrame.size) {
+                            val len = minOf(chunkSize, cipherFrame.size - offset)
+                            sink.write(cipherFrame, offset, len)
+                            offset += len
+                            progressTag.onProgress(((offset.toFloat() / total) * 0.95f).coerceIn(0f, 0.95f))
+                        }
+                    }
+                }
+            } else {
+                cipherFrame.toRequestBody(octetMediaType)
+            }
         }
 
         val outerUrl = url.newBuilder()
@@ -652,7 +778,11 @@ class E2eeTransportInterceptor(
             .post(outerBody)
             .build()
 
-        val outerResp = chain.proceed(outerReq)
+        val outerResp = try {
+            chain.proceed(outerReq)
+        } finally {
+            runCatching { tempEncFile?.delete() }
+        }
         if (outerResp.code != 200) {
             if (!retriedClockSkew && outerResp.code == 401) {
                 val snippet = try {
