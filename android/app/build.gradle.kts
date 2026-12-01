@@ -176,7 +176,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
 
     // Network: OkHttp 4.12.0 + WebSocket
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
     // Serialization
