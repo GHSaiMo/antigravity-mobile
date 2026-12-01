@@ -164,17 +164,14 @@ extension ChatViewModel {
         
         if let rawMessages = payload.messages {
             let parsedMessages = rawMessages.map { item -> ChatMessage in
-                let sender: ChatMessage.MessageSender = {
-                    switch item.type {
-                    case "user": return .user
-                    case "agent": return .agent
-                    case "error": return .error
-                    case "subagent": return .subagent
-                    case "workflow": return .workflow
-                    case "step_plan": return .stepPlan
-                    default: return .toolBatch(count: item.toolCount ?? 1, tools: item.toolNames ?? [])
-                    }
-                }()
+                let sender = ChatMessage.MessageSender.resolve(
+                    type: item.type,
+                    text: item.text,
+                    artifacts: item.artifacts,
+                    toolCount: item.toolCount,
+                    toolNames: item.toolNames,
+                    toolDetails: item.toolDetails
+                )
                 let imgDataList: [Data] = {
                     guard let media = item.media, !media.isEmpty else { return [] }
                     if !item.id.isEmpty,

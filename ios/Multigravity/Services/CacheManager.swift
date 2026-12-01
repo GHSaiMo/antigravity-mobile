@@ -68,6 +68,38 @@ public nonisolated struct CachedChatSession: Codable, Sendable {
         self.sideQuestions = sideQuestions
         self.savedAt = savedAt
     }
+
+    public func healingMisclassifiedTools() -> CachedChatSession {
+        var didChange = false
+        let repaired = messages.map { msg -> ChatMessage in
+            let fixed = msg.repairedFromLegacyToolMisclassification()
+            if fixed.sender != msg.sender { didChange = true }
+            return fixed
+        }
+        guard didChange else { return self }
+        return CachedChatSession(
+            cascadeId: cascadeId,
+            status: status,
+            duration: duration,
+            stepCount: stepCount,
+            totalTools: totalTools,
+            hasMore: hasMore,
+            nextOffset: nextOffset,
+            messages: repaired,
+            turnOutline: turnOutline,
+            title: title,
+            cascadeConfigRaw: cascadeConfigRaw,
+            canProceed: canProceed,
+            proceedArtifactUri: proceedArtifactUri,
+            pendingInteraction: pendingInteraction,
+            queuedMessages: queuedMessages,
+            runningTasks: runningTasks,
+            workspaceName: workspaceName,
+            branchOrigin: branchOrigin,
+            sideQuestions: sideQuestions,
+            savedAt: savedAt
+        )
+    }
 }
 
 public extension Notification.Name {
@@ -1077,9 +1109,10 @@ public final class CacheManager: @unchecked Sendable {
         
         let fileURL = cacheDir.appendingPathComponent("sessions/\(cascadeId).json")
         guard let data = try? Data(contentsOf: fileURL),
-              let session = try? Self.decoder.decode(CachedChatSession.self, from: data) else {
+              let decoded = try? Self.decoder.decode(CachedChatSession.self, from: data) else {
             return nil
         }
+        let session = decoded.healingMisclassifiedTools()
         
         lock.lock()
         insertMemSessionLocked(session)
@@ -1121,7 +1154,8 @@ public final class CacheManager: @unchecked Sendable {
                 
                 let fileURL = self.cacheDir.appendingPathComponent("sessions/\(cid).json")
                 if let data = try? Data(contentsOf: fileURL),
-                   let session = try? Self.decoder.decode(CachedChatSession.self, from: data) {
+                   let decoded = try? Self.decoder.decode(CachedChatSession.self, from: data) {
+                    let session = decoded.healingMisclassifiedTools()
                     self.lock.lock()
                     self.insertMemSessionLocked(session)
                     self.lock.unlock()

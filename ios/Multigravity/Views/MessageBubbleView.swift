@@ -80,11 +80,19 @@ public struct MessageBubbleView: View {
                 if isActiveToolBatch {
                     activeToolBatchCard(count: count, tools: tools)
                 } else if AppSettings.shared.shouldCollapseTools {
+                    let effectiveOps = max(message.toolDetails?.count ?? 0, max(count, tools.count))
+                    let compactLabel: String = {
+                        if effectiveOps > 0 {
+                            return String(localized: "已完成 \(effectiveOps) 项检索与命令操作")
+                        }
+                        let bestDur = message.thinkingBlocks?.last(where: { !($0.duration ?? "").isEmpty })?.duration ?? message.thinkingDuration
+                        return DesktopToolSummaryFormatter.thinkingTitle(duration: bestDur, isRunning: false)
+                    }()
                     HStack(spacing: 6) {
-                        Image(systemName: "doc.text.magnifyingglass")
+                        Image(systemName: effectiveOps > 0 ? "doc.text.magnifyingglass" : "brain.head.profile")
                             .font(.system(size: 10.5))
                             .foregroundColor(.secondary)
-                        Text("已完成 \(max(count, tools.count)) 项检索与命令操作")
+                        Text(compactLabel)
                             .font(.system(size: 11.5))
                             .foregroundColor(.secondary)
                         Spacer()
