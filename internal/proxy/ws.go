@@ -387,26 +387,183 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	const wsWriteChunkTimeout = 10 * time.Second
+
+	type wsPendingSend struct {
+		streamID    string
+		cascadeID   string
+		payloadHead []byte
+	}
+	var (
+		pendingSendMu sync.Mutex
+		pendingSends  []wsPendingSend
+	)
+	enqueuePendingSend := func(streamID, cid string, head []byte) {
+		if cid == "" {
+			return
+		}
+		headCopy := append([]byte(nil), head...)
+		pendingSendMu.Lock()
+		if len(pendingSends) >= 32 {
+			pendingSends = pendingSends[1:]
+		}
+		pendingSends = append(pendingSends, wsPendingSend{streamID: streamID, cascadeID: cid, payloadHead: headCopy})
+		pendingSendMu.Unlock()
+	}
+	confirmOrAbortPendingSend := func(respHead []byte) {
+		respStreamID := extractJSONStringField(respHead, "streamId")
+		respType := extractJSONStringField(respHead, "type")
+		isErr := isUpstreamWSErrorFrame(respHead)
+
+		pendingSendMu.Lock()
+		if len(pendingSends) == 0 {
+			pendingSendMu.Unlock()
+			return
+		}
+		idx := -1
+		if respStreamID != "" {
+			// JSON /connect-websocket multiplexed frame: strictly match by streamId so
+			// unrelated streaming RPC responses never pop a pending SendUserCascadeMessage.
+			for i, ps := range pendingSends {
+				if ps.streamID == respStreamID {
+					idx = i
+					break
+				}
+			}
+			if idx < 0 {
+				pendingSendMu.Unlock()
+				return
+			}
+			// Wait for the final "end" frame (which carries statusCode/error) unless an error already arrived.
+			if respType == "data" && !isErr {
+				pendingSendMu.Unlock()
+				return
+			}
+		} else {
+			// Legacy / binary non-multiplexed frame fallback: only match entries without a streamID.
+			if len(respHead) > 0 {
+				for i, ps := range pendingSends {
+					if ps.streamID == "" && ps.cascadeID != "" && bytes.Contains(respHead, []byte(ps.cascadeID)) {
+						idx = i
+						break
+					}
+				}
+			}
+			if idx < 0 {
+				for i, ps := range pendingSends {
+					if ps.streamID == "" {
+						idx = i
+						break
+					}
+				}
+			}
+			if idx < 0 {
+				pendingSendMu.Unlock()
+				return
+			}
+		}
+		ps := pendingSends[idx]
+		pendingSends = append(pendingSends[:idx], pendingSends[idx+1:]...)
+		pendingSendMu.Unlock()
+
+		if isErr {
+			slog.Warn("[WS] SendUserCascadeMessage received upstream error frame; preserving draft", "cascadeId", shortCascadeID(ps.cascadeID))
+			return
+		}
+		p.MarkDraftSentFromPayload(ps.cascadeID, ps.payloadHead)
+	}
+	flushCleanPendingSends := func() {
+		pendingSendMu.Lock()
+		batch := pendingSends
+		pendingSends = nil
+		pendingSendMu.Unlock()
+		for _, ps := range batch {
+			p.MarkDraftSentFromPayload(ps.cascadeID, ps.payloadHead)
+		}
+	}
+
 	// Pump: Client -> Upstream (streaming — avoids loading full messages into memory)
 	go func() {
 		defer wg.Done()
 		defer closeBoth()
+		const initialMethodScanBytes = 4096
 		for {
 			msgType, r, err := clientConn.NextReader()
 			if err != nil {
 				break
 			}
 			clientConn.SetReadDeadline(time.Now().Add(wsTimeout))
-			upstreamConn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			upstreamConn.SetWriteDeadline(time.Now().Add(wsWriteChunkTimeout))
 			w, err := upstreamConn.NextWriter(msgType)
 			if err != nil {
 				break
 			}
 			buf := GetLargeBuffer()
-			_, copyErr := io.CopyBuffer(w, r, buf.Bytes()[:cap(buf.Bytes())])
+			rawBuf := buf.Bytes()[:cap(buf.Bytes())]
+			var scanBuf []byte
+			isSendMsg := false
+			var sentCascadeID string
+			var copyErr error
+			for {
+				n, readErr := r.Read(rawBuf)
+				if n > 0 {
+					chunk := rawBuf[:n]
+					if !isSendMsg && len(scanBuf) < initialMethodScanBytes {
+						room := initialMethodScanBytes - len(scanBuf)
+						take := n
+						if take > room {
+							take = room
+						}
+						scanBuf = append(scanBuf, chunk[:take]...)
+						if bytes.Contains(scanBuf, []byte("SendUserCascadeMessage")) {
+							isSendMsg = true
+							// Capture any remaining bytes from this chunk up to 64 KB.
+							if n > take && len(scanBuf) < maxBinaryCascadeIDScanBytes {
+								extraRoom := maxBinaryCascadeIDScanBytes - len(scanBuf)
+								extra := chunk[take:]
+								if len(extra) > extraRoom {
+									extra = extra[:extraRoom]
+								}
+								scanBuf = append(scanBuf, extra...)
+							}
+						}
+					} else if isSendMsg && len(scanBuf) < maxBinaryCascadeIDScanBytes {
+						room := maxBinaryCascadeIDScanBytes - len(scanBuf)
+						take := n
+						if take > room {
+							take = room
+						}
+						scanBuf = append(scanBuf, chunk[:take]...)
+					}
+					if isSendMsg && sentCascadeID == "" {
+						sentCascadeID = extractCascadeIDFromBinaryBody(scanBuf)
+					}
+					_ = upstreamConn.SetWriteDeadline(time.Now().Add(wsWriteChunkTimeout))
+					if _, wErr := w.Write(chunk); wErr != nil {
+						copyErr = wErr
+						break
+					}
+				}
+				if readErr != nil {
+					if readErr != io.EOF {
+						copyErr = readErr
+					}
+					break
+				}
+			}
 			PutLargeBuffer(buf)
+			_ = upstreamConn.SetWriteDeadline(time.Now().Add(wsWriteChunkTimeout))
 			if closeErr := w.Close(); closeErr != nil || copyErr != nil {
 				break
+			}
+			if isSendMsg {
+				if sentCascadeID == "" {
+					sentCascadeID = extractCascadeIDFromBinaryBody(scanBuf)
+				}
+				sentStreamID := extractJSONStringField(scanBuf, "streamId")
+				if sentCascadeID != "" {
+					enqueuePendingSend(sentStreamID, sentCascadeID, scanBuf)
+				}
 			}
 		}
 	}()
@@ -421,10 +578,13 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		for {
 			msgType, r, err := upstreamConn.NextReader()
 			if err != nil {
+				if websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
+					flushCleanPendingSends()
+				}
 				break
 			}
 			upstreamConn.SetReadDeadline(time.Now().Add(wsTimeout))
-			clientConn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			clientConn.SetWriteDeadline(time.Now().Add(wsWriteChunkTimeout))
 
 			// Fast path for non-text/binary control messages (if any)
 			if msgType != websocket.TextMessage && msgType != websocket.BinaryMessage {
@@ -433,8 +593,10 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 					break
 				}
 				buf := GetLargeBuffer()
-				_, copyErr := io.CopyBuffer(w, r, buf.Bytes()[:cap(buf.Bytes())])
+				dw := &deadlineRefreshingWriter{conn: clientConn, w: w, timeout: wsWriteChunkTimeout}
+				_, copyErr := io.CopyBuffer(dw, r, buf.Bytes()[:cap(buf.Bytes())])
 				PutLargeBuffer(buf)
+				_ = clientConn.SetWriteDeadline(time.Now().Add(wsWriteChunkTimeout))
 				if closeErr := w.Close(); closeErr != nil || copyErr != nil {
 					break
 				}
@@ -450,9 +612,12 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 
+			confirmOrAbortPendingSend(peekBuf.Bytes())
+
 			if peekBuf.Len() <= maxNormalizeSize {
 				// Entire message fit within 128KB — check for FILE_TYPE_ enum strings
 				raw := peekBuf.Bytes()
+				_ = clientConn.SetWriteDeadline(time.Now().Add(wsWriteChunkTimeout))
 				if bytes.Contains(raw, []byte("FILE_TYPE_")) {
 					norm := normalizeFileTypes(raw)
 					PutLargeBuffer(peekBuf)
@@ -473,29 +638,32 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			// Message is larger than 128KB (e.g. multi-MB conversation trajectory, large files)
 			// It NEVER requires FILE_TYPE_ replacement. Stream it directly to avoid multi-MB memory allocations!
 			streamStart := time.Now()
+			_ = clientConn.SetWriteDeadline(time.Now().Add(wsWriteChunkTimeout))
 			w, err := clientConn.NextWriter(msgType)
 			if err != nil {
 				PutLargeBuffer(peekBuf)
 				break
 			}
+			dw := &deadlineRefreshingWriter{conn: clientConn, w: w, timeout: wsWriteChunkTimeout}
 
 			// 1. Write the already-read prefix
 			prefixLen := peekBuf.Len()
-			if _, writeErr := w.Write(peekBuf.Bytes()); writeErr != nil {
+			if _, writeErr := dw.Write(peekBuf.Bytes()); writeErr != nil {
 				PutLargeBuffer(peekBuf)
 				w.Close()
 				break
 			}
 			PutLargeBuffer(peekBuf)
 
-			// 2. Stream the rest directly from upstream reader to client writer
+			// 2. Stream the rest directly from upstream reader to client writer with per-chunk deadline refresh
 			streamBuf := GetLargeBuffer()
-			streamedBytes, copyErr := io.CopyBuffer(w, r, streamBuf.Bytes()[:cap(streamBuf.Bytes())])
+			streamedBytes, copyErr := io.CopyBuffer(dw, r, streamBuf.Bytes()[:cap(streamBuf.Bytes())])
 			PutLargeBuffer(streamBuf)
 
 			totalBytes := int64(prefixLen) + streamedBytes
+			_ = clientConn.SetWriteDeadline(time.Now().Add(wsWriteChunkTimeout))
 			closeErr := w.Close()
-			slog.Info(fmt.Sprintf("[WS] Streamed large message: %d bytes (%.2f MB) in %v", totalBytes, float64(totalBytes) / (1024 * 1024), time.Since(streamStart)))
+			slog.Info(fmt.Sprintf("[WS] Streamed large message: %d bytes (%.2f MB) in %v", totalBytes, float64(totalBytes)/(1024*1024), time.Since(streamStart)))
 			if closeErr != nil || copyErr != nil {
 				break
 			}
@@ -503,6 +671,58 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	wg.Wait()
+}
+
+type deadlineRefreshingWriter struct {
+	conn    *websocket.Conn
+	w       io.Writer
+	timeout time.Duration
+}
+
+func (d *deadlineRefreshingWriter) Write(p []byte) (int, error) {
+	_ = d.conn.SetWriteDeadline(time.Now().Add(d.timeout))
+	return d.w.Write(p)
+}
+
+var upstreamWSErrorTokens = [][]byte{
+	[]byte(`"code":"invalid_argument"`),
+	[]byte(`"code":"internal"`),
+	[]byte(`"code":"unavailable"`),
+	[]byte(`"code":"permission_denied"`),
+	[]byte(`"code":"unauthenticated"`),
+	[]byte(`"code":"resource_exhausted"`),
+	[]byte(`"code":"failed_precondition"`),
+	[]byte(`"code":"not_found"`),
+	[]byte(`"code":"deadline_exceeded"`),
+	[]byte(`"code":"aborted"`),
+	[]byte(`"code":"canceled"`),
+	[]byte(`"code":"unknown"`),
+	[]byte(`"error":{`),
+	[]byte(`"error": {`),
+	[]byte(`"error":"`),
+	[]byte(`"error": "`),
+	[]byte(`"status":4`),
+	[]byte(`"status":5`),
+	[]byte(`"statusCode":4`),
+	[]byte(`"statusCode":5`),
+}
+
+// isUpstreamWSErrorFrame inspects the leading bytes of a connect-websocket upstream response
+// frame to detect ConnectRPC / HTTP error envelopes before confirming a sent-draft tombstone.
+func isUpstreamWSErrorFrame(head []byte) bool {
+	if len(head) == 0 {
+		return false
+	}
+	scan := head
+	if len(scan) > 4096 {
+		scan = scan[:4096]
+	}
+	for _, tok := range upstreamWSErrorTokens {
+		if bytes.Contains(scan, tok) {
+			return true
+		}
+	}
+	return false
 }
 
 var voiceWriteBufferPool = &sync.Pool{}

@@ -644,6 +644,15 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		case strings.HasPrefix(path, "/gateway/self/"):
 			local.ServeHTTP(w, r)
 			return
+		case path == "/gateway/drafts":
+			local.ServeHTTP(w, r)
+			return
+		case path == "/gateway/desktop-bundle.js":
+			local.ServeHTTP(w, r)
+			return
+		case strings.HasPrefix(path, "/api/v1/attachments/") && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+			local.ServeHTTP(w, r)
+			return
 		case path == "/gateway/diagnostics/logs":
 			h.handleHubDiagnosticsLogs(w, r, local)
 			return
@@ -1714,11 +1723,33 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 		ownerNodeID = remoteNode.ID
 	}
 
+	var remoteDraftScopeKey string
+	if useRemote && rawMap != nil && (isRPCMethod(r.URL.Path, "SendUserCascadeMessage") ||
+		r.URL.Path == "/gateway/btw/start" ||
+		r.URL.Path == "/gateway/btw/reply") {
+		if dsk, ok := rawMap["draftScopeKey"].(string); ok {
+			remoteDraftScopeKey = strings.TrimSpace(dsk)
+			delete(rawMap, "draftScopeKey")
+			if stripped, err := json.Marshal(rawMap); err == nil {
+				bodyBytes = stripped
+			}
+		}
+	}
+
 	// Build response inspector for creation/fork/btw/subagent/swarm/delete so cascadeIndex & events
 	// stay immediately up to date for BOTH local and remote nodes.
 	var inspect func(statusCode int, respBody []byte)
 	if !isWebSocketUpgrade(r) {
 		switch {
+		case useRemote && isRPCMethod(r.URL.Path, "SendUserCascadeMessage"):
+			inspect = func(statusCode int, _ []byte) {
+				if statusCode >= 200 && statusCode < 300 {
+					if cascadeID != "" || remoteDraftScopeKey != "" {
+						proxy.MarkDraftSent(cascadeID, remoteDraftScopeKey)
+					}
+					h.BumpEvents()
+				}
+			}
 		case isRPCMethod(r.URL.Path, "DeleteCascadeTrajectory"):
 			inspect = func(statusCode int, _ []byte) {
 				if statusCode >= 200 && statusCode < 300 && cascadeID != "" {

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/proxy"
+
 	"github.com/gorilla/websocket"
 )
 
@@ -26,11 +28,13 @@ type hubEventsFrame struct {
 	Rev       uint64 `json:"rev"`
 	TS        int64  `json:"ts,omitempty"`
 	Desktop   string `json:"desktop,omitempty"`
-	Unchanged bool   `json:"unchanged,omitempty"`
+	Unchanged bool                    `json:"unchanged,omitempty"`
+	Draft     *proxy.DraftChangeEvent `json:"draft,omitempty"`
 }
 
 type hubEventSub struct {
-	wake chan struct{}
+	wake   chan struct{}
+	drafts chan proxy.DraftChangeEvent
 }
 
 // hubEventsBroadcaster fans out unified cluster revision updates to Hub /gateway/events clients.
@@ -61,7 +65,7 @@ func (b *hubEventsBroadcaster) bump() uint64 {
 }
 
 func (b *hubEventsBroadcaster) subscribe() (*hubEventSub, func()) {
-	s := &hubEventSub{wake: make(chan struct{}, 1)}
+	s := &hubEventSub{wake: make(chan struct{}, 1), drafts: make(chan proxy.DraftChangeEvent, 32)}
 	b.mu.Lock()
 	if b.subs == nil {
 		b.subs = make(map[*hubEventSub]struct{})
@@ -73,6 +77,22 @@ func (b *hubEventsBroadcaster) subscribe() (*hubEventSub, func()) {
 		delete(b.subs, s)
 		b.mu.Unlock()
 	}
+}
+
+
+// BroadcastDraftEvent fans a roaming draft change out to all connected Hub /gateway/events WebSocket clients.
+func (h *Hub) BroadcastDraftEvent(ev proxy.DraftChangeEvent) {
+	if h == nil || ev.ScopeKey == "" {
+		return
+	}
+	h.events.mu.Lock()
+	for s := range h.events.subs {
+		select {
+		case s.drafts <- ev:
+		default:
+		}
+	}
+	h.events.mu.Unlock()
 }
 
 // BumpEvents increments the Hub's unified conversation-list revision and notifies all connected clients.
@@ -166,6 +186,11 @@ func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-sub.wake:
 			if err := writeFrame(hubEventsFrame{Type: "changed", Rev: h.events.currentRev()}); err != nil {
+				return
+			}
+		case ev := <-sub.drafts:
+			evCopy := ev
+			if err := writeFrame(hubEventsFrame{Type: "drafts_changed", Rev: h.events.currentRev(), TS: time.Now().UnixMilli(), Draft: &evCopy}); err != nil {
 				return
 			}
 		case <-beatTick.C:

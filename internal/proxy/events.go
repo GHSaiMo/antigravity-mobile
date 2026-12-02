@@ -52,7 +52,8 @@ type eventsFrame struct {
 	Rev       uint64 `json:"rev"`
 	TS        int64  `json:"ts,omitempty"`        // server unix ms (beat/hello)
 	Desktop   string `json:"desktop,omitempty"`   // ok | down | unknown (beat/hello)
-	Unchanged bool   `json:"unchanged,omitempty"` // true on hello when client's sinceRev matches current rev
+	Unchanged bool              `json:"unchanged,omitempty"` // true on hello when client's sinceRev matches current rev
+	Draft     *DraftChangeEvent `json:"draft,omitempty"`     // present when Type == "drafts_changed"
 }
 
 // desktopState reports whether the desktop language_server is reachable: "ok", "down" or "unknown"
@@ -68,7 +69,8 @@ func (p *Proxy) desktopState() string {
 }
 
 type eventSub struct {
-	wake chan struct{} // capacity 1: bursts of changes coalesce into one frame
+	wake   chan struct{}         // capacity 1: bursts of changes coalesce into one frame
+	drafts chan DraftChangeEvent // real-time cross-device roaming draft updates
 }
 
 // eventsHub fans change notifications out to subscribers. The zero value is ready to use.
@@ -98,7 +100,7 @@ func (h *eventsHub) currentRevAndHasSig() (uint64, bool) {
 
 // subscribe registers a subscriber; the first one starts the detector via start.
 func (h *eventsHub) subscribe(start func(ctx context.Context, nudge <-chan struct{})) (*eventSub, func()) {
-	s := &eventSub{wake: make(chan struct{}, 1)}
+	s := &eventSub{wake: make(chan struct{}, 1), drafts: make(chan DraftChangeEvent, 32)}
 	h.mu.Lock()
 	if h.subs == nil {
 		h.subs = make(map[*eventSub]struct{})
@@ -165,6 +167,26 @@ func (h *eventsHub) requestCheck() {
 	case n <- struct{}{}:
 	default:
 	}
+}
+
+
+func (h *eventsHub) broadcastDraft(ev DraftChangeEvent) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s := range h.subs {
+		select {
+		case s.drafts <- ev:
+		default:
+		}
+	}
+}
+
+// BroadcastDraftEvent fans a roaming draft change out to all connected /gateway/events WebSocket clients.
+func (p *Proxy) BroadcastDraftEvent(ev DraftChangeEvent) {
+	if p == nil || ev.ScopeKey == "" {
+		return
+	}
+	p.events.broadcastDraft(ev)
 }
 
 // listSignature hashes the visible-relevant state of every non-deleted cascade in a raw
@@ -346,6 +368,11 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-sub.wake:
 			if err := write(eventsFrame{Type: "changed", Rev: p.events.currentRev()}); err != nil {
+				return
+			}
+		case ev := <-sub.drafts:
+			evCopy := ev
+			if err := write(eventsFrame{Type: "drafts_changed", Rev: p.events.currentRev(), TS: time.Now().UnixMilli(), Draft: &evCopy}); err != nil {
 				return
 			}
 		case <-beatTick.C:

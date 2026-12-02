@@ -42,7 +42,9 @@ const (
 	defaultRelayMaxUploadMB   = 64  // Relay pool (E2EE) hard ceiling per file to protect relay & mobile RAM
 	defaultInboxQuotaMB       = 4096
 	defaultInboxTTLDays       = 30
-	maxAttachmentsPerMsg      = 5
+	defaultOrphanGraceTTL     = 24 * time.Hour
+	attachmentMetaFilename    = ".attachment_meta.json"
+	maxAttachmentsPerMsg      = 24
 	maxAttachmentsTotal       = 100 * 1024 * 1024
 	maxMediaAttachmentsTotal  = 400 * 1024 * 1024
 	maxAttachmentNameLen      = 120
@@ -338,6 +340,9 @@ func inboxSizeScan(inbox string) int64 {
 		if strings.HasPrefix(d.Name(), "upload-") && strings.HasSuffix(d.Name(), ".tmp") {
 			return nil
 		}
+		if d.Name() == attachmentMetaFilename || d.Name() == attachmentMetaFilename+".tmp" {
+			return nil
+		}
 		if info, err := d.Info(); err == nil {
 			total += info.Size()
 		}
@@ -515,6 +520,7 @@ func (p *Proxy) HandleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
 	att.SHA256 = sum
 	att.Line = attachmentLine(att)
 	att.EstimatedTokens = estimateAttachmentFileTokens(att.Path, att.Name, att.Mime, att.Kind, att.Size)
+	ClearAttachmentsOrphanedInInbox(inbox, []string{id})
 
 	slog.Info("[Attachments] stored", "id", id, "name", att.Name, "size", att.Size, "est_tokens", att.EstimatedTokens, "dedup", exists)
 	w.Header().Set("Content-Type", "application/json")
@@ -574,6 +580,11 @@ func resolveAttachmentRefs(ids []string) ([]Attachment, error) {
 	if total > totalLimit {
 		return nil, fmt.Errorf("附件总大小超过 %dMB", totalLimit/1024/1024)
 	}
+	sentIDs := make([]string, 0, len(out))
+	for _, a := range out {
+		sentIDs = append(sentIDs, a.ID)
+	}
+	MarkAttachmentsSentInInbox(inbox, sentIDs)
 	return out, nil
 }
 
@@ -795,6 +806,11 @@ func applyAttachmentsToMessage(rawMap map[string]interface{}) (bool, error) {
 		if len(resolved) == 0 {
 			return false, nil
 		}
+		sentIDs := make([]string, 0, len(resolved))
+		for _, a := range resolved {
+			sentIDs = append(sentIDs, a.ID)
+		}
+		MarkAttachmentsSentInInbox(inbox, sentIDs)
 		return appendStagedNativeMedia(rawMap, inbox, resolved), nil
 	}
 	delete(rawMap, "attachments")
@@ -883,19 +899,229 @@ func applyAttachmentsToMessage(rawMap map[string]interface{}) (bool, error) {
 	return true, nil
 }
 
-// CleanupInbox removes attachments older than ttl and prunes empty month directories.
+// attachmentLifecycleMeta tracks whether an inbox attachment was ever sent (30-day TTL)
+// or orphaned from a draft without being sent (24-hour grace retention).
+type attachmentLifecycleMeta struct {
+	Sent       bool  `json:"sent,omitempty"`
+	SentAt     int64 `json:"sentAt,omitempty"`
+	OrphanedAt int64 `json:"orphanedAt,omitempty"`
+}
+
+type attachmentMetaDiskSnapshot struct {
+	Version int                                 `json:"version"`
+	Items   map[string]*attachmentLifecycleMeta `json:"items"`
+}
+
+var (
+	attachmentMetaMu    sync.Mutex
+	attachmentMetaCache = make(map[string]map[string]*attachmentLifecycleMeta)
+)
+
+func loadAttachmentMetaLocked(inbox string) map[string]*attachmentLifecycleMeta {
+	clean := filepath.Clean(inbox)
+	if items, ok := attachmentMetaCache[clean]; ok {
+		return items
+	}
+	items := make(map[string]*attachmentLifecycleMeta)
+	path := filepath.Join(clean, attachmentMetaFilename)
+	if raw, err := os.ReadFile(path); err == nil {
+		var snap attachmentMetaDiskSnapshot
+		if json.Unmarshal(raw, &snap) == nil && snap.Items != nil {
+			for k, v := range snap.Items {
+				id := strings.ToLower(strings.TrimSpace(k))
+				if v != nil && attachmentIDPattern.MatchString(id) {
+					items[id] = v
+				}
+			}
+		}
+	}
+	attachmentMetaCache[clean] = items
+	return items
+}
+
+func saveAttachmentMetaLocked(inbox string, items map[string]*attachmentLifecycleMeta) {
+	clean := filepath.Clean(inbox)
+	if err := os.MkdirAll(clean, 0o700); err != nil {
+		return
+	}
+	snap := attachmentMetaDiskSnapshot{
+		Version: 1,
+		Items:   items,
+	}
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		return
+	}
+	path := filepath.Join(clean, attachmentMetaFilename)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+	}
+}
+
+// MarkAttachmentsSentInInbox records that the given attachment IDs were staged/sent in a real
+// message so CleanupInbox retains them for the full 30-day TTL.
+func MarkAttachmentsSentInInbox(inbox string, ids []string) {
+	if inbox == "" || len(ids) == 0 {
+		return
+	}
+	now := time.Now().Unix()
+	attachmentMetaMu.Lock()
+	defer attachmentMetaMu.Unlock()
+	items := loadAttachmentMetaLocked(inbox)
+	dirty := false
+	for _, rawID := range ids {
+		id := strings.ToLower(strings.TrimSpace(rawID))
+		if !attachmentIDPattern.MatchString(id) {
+			continue
+		}
+		cur := items[id]
+		if cur == nil {
+			items[id] = &attachmentLifecycleMeta{Sent: true, SentAt: now}
+			dirty = true
+			continue
+		}
+		if !cur.Sent || cur.OrphanedAt != 0 {
+			cur.Sent = true
+			if cur.SentAt == 0 {
+				cur.SentAt = now
+			}
+			cur.OrphanedAt = 0
+			dirty = true
+		}
+	}
+	if dirty {
+		saveAttachmentMetaLocked(inbox, items)
+	}
+}
+
+// MarkAttachmentsSent marks attachment IDs as sent in the default attachment inbox.
+func MarkAttachmentsSent(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	if inbox, err := AttachmentInboxDir(); err == nil && inbox != "" {
+		MarkAttachmentsSentInInbox(inbox, ids)
+	}
+}
+
+// MarkAttachmentsOrphanedInInbox records OrphanedAt for unreferenced non-sent attachments so
+// CleanupInbox sweeps them after the 24-hour grace retention window instead of 30 days.
+func MarkAttachmentsOrphanedInInbox(inbox string, ids []string, orphanedAt time.Time) {
+	if inbox == "" || len(ids) == 0 {
+		return
+	}
+	ts := orphanedAt.Unix()
+	attachmentMetaMu.Lock()
+	defer attachmentMetaMu.Unlock()
+	items := loadAttachmentMetaLocked(inbox)
+	dirty := false
+	for _, rawID := range ids {
+		id := strings.ToLower(strings.TrimSpace(rawID))
+		if !attachmentIDPattern.MatchString(id) {
+			continue
+		}
+		cur := items[id]
+		if cur != nil && cur.Sent {
+			continue // sent attachments keep 30-day TTL
+		}
+		if cur == nil {
+			items[id] = &attachmentLifecycleMeta{OrphanedAt: ts}
+			dirty = true
+		} else if cur.OrphanedAt == 0 {
+			cur.OrphanedAt = ts
+			dirty = true
+		}
+	}
+	if dirty {
+		saveAttachmentMetaLocked(inbox, items)
+	}
+}
+
+// MarkAttachmentsOrphaned marks unreferenced non-sent attachment IDs as orphaned in the default inbox.
+func MarkAttachmentsOrphaned(ids []string, orphanedAt time.Time) {
+	if len(ids) == 0 {
+		return
+	}
+	if inbox, err := AttachmentInboxDir(); err == nil && inbox != "" {
+		MarkAttachmentsOrphanedInInbox(inbox, ids, orphanedAt)
+	}
+}
+
+// ClearAttachmentsOrphanedInInbox clears OrphanedAt when an attachment is re-uploaded or
+// referenced again by an active draft.
+func ClearAttachmentsOrphanedInInbox(inbox string, ids []string) {
+	if inbox == "" || len(ids) == 0 {
+		return
+	}
+	attachmentMetaMu.Lock()
+	defer attachmentMetaMu.Unlock()
+	items := loadAttachmentMetaLocked(inbox)
+	dirty := false
+	for _, rawID := range ids {
+		id := strings.ToLower(strings.TrimSpace(rawID))
+		if cur := items[id]; cur != nil && cur.OrphanedAt != 0 {
+			cur.OrphanedAt = 0
+			if !cur.Sent {
+				delete(items, id)
+			}
+			dirty = true
+		}
+	}
+	if dirty {
+		saveAttachmentMetaLocked(inbox, items)
+	}
+}
+
+// ClearAttachmentsOrphaned clears OrphanedAt in the default inbox.
+func ClearAttachmentsOrphaned(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	if inbox, err := AttachmentInboxDir(); err == nil && inbox != "" {
+		ClearAttachmentsOrphanedInInbox(inbox, ids)
+	}
+}
+
+// CleanupInbox removes expired attachments and prunes empty month directories.
+// Sent attachments retain the full ttl (default 30 days); unreferenced non-sent / orphaned
+// attachments expire after the 24-hour grace period (clamped to ttl if shorter).
+// Active draft attachments are always protected.
 // It also prunes stale or consumed upstream media staging directories under .tmp/.
 // It returns the number of expired attachment files removed.
 func CleanupInbox(inbox string, ttl time.Duration) int {
-	cutoff := time.Now().Add(-ttl)
+	now := time.Now()
+	sentCutoff := now.Add(-ttl)
+	orphanTTL := defaultOrphanGraceTTL
+	if ttl < orphanTTL {
+		orphanTTL = ttl
+	}
+	orphanCutoff := now.Add(-orphanTTL)
+
 	tmpTTL := 6 * time.Hour
 	if ttl < tmpTTL {
 		tmpTTL = ttl
 	}
-	tmpCutoff := time.Now().Add(-tmpTTL)
+	tmpCutoff := now.Add(-tmpTTL)
 	tmpDir := filepath.Clean(filepath.Join(inbox, ".tmp"))
+	protectedIDs := ActiveDraftAttachmentIDs()
+
+	attachmentMetaMu.Lock()
+	metaItems := loadAttachmentMetaLocked(inbox)
+	metaSnapshot := make(map[string]attachmentLifecycleMeta, len(metaItems))
+	for id, m := range metaItems {
+		if m != nil {
+			metaSnapshot[id] = *m
+		}
+	}
+	attachmentMetaMu.Unlock()
+
 	removed := 0
 	var bytesRemoved int64
+	var removedIDs []string
 	_ = filepath.WalkDir(inbox, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -906,15 +1132,66 @@ func CleanupInbox(inbox string, ttl time.Duration) int {
 			}
 			return nil
 		}
-		if info, err := d.Info(); err == nil && info.ModTime().Before(cutoff) {
+		name := d.Name()
+		if name == attachmentMetaFilename || name == attachmentMetaFilename+".tmp" {
+			return nil
+		}
+		var attID string
+		if idPart, _, ok := strings.Cut(name, "-"); ok {
+			low := strings.ToLower(idPart)
+			if attachmentIDPattern.MatchString(low) {
+				attID = low
+			}
+		}
+		if attID != "" && len(protectedIDs) > 0 {
+			if _, keep := protectedIDs[attID]; keep {
+				return nil
+			}
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		expired := false
+		if attID != "" {
+			if meta, hasMeta := metaSnapshot[attID]; hasMeta && meta.Sent {
+				expired = info.ModTime().Before(sentCutoff)
+			} else if hasMeta && meta.OrphanedAt > 0 {
+				expired = time.Unix(meta.OrphanedAt, 0).Before(orphanCutoff) || info.ModTime().Before(sentCutoff)
+			} else {
+				// Unreferenced, non-sent upload: apply 24-hour orphan grace retention.
+				expired = info.ModTime().Before(orphanCutoff)
+			}
+		} else {
+			expired = info.ModTime().Before(sentCutoff)
+		}
+		if expired {
 			sz := info.Size()
 			if os.Remove(path) == nil {
 				removed++
 				bytesRemoved += sz
+				if attID != "" {
+					removedIDs = append(removedIDs, attID)
+				}
 			}
 		}
 		return nil
 	})
+	if len(removedIDs) > 0 {
+		attachmentMetaMu.Lock()
+		items := loadAttachmentMetaLocked(inbox)
+		dirty := false
+		for _, id := range removedIDs {
+			if _, ok := items[id]; ok {
+				delete(items, id)
+				dirty = true
+			}
+		}
+		if dirty {
+			saveAttachmentMetaLocked(inbox, items)
+		}
+		attachmentMetaMu.Unlock()
+	}
 	if bytesRemoved > 0 {
 		commitInboxBytes(inbox, -bytesRemoved, 0)
 		invalidateInboxSizeCache(inbox)

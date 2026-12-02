@@ -1,0 +1,668 @@
+package proxy
+
+import (
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+func TestDesktopDraftsSyncScriptEmbeddingAndSafety(t *testing.T) {
+	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", ""} {
+		script := desktopDraftsSyncScript(lang)
+		if len(script) < 4000 {
+			t.Fatalf("desktopDraftsSyncScript(%q) unexpectedly short: %d bytes", lang, len(script))
+		}
+		if strings.Contains(strings.ToLower(script), "</script>") {
+			t.Fatalf("desktopDraftsSyncScript(%q) contains unescaped </script> tag", lang)
+		}
+		if !strings.Contains(script, "__MGY_DESKTOP_DRAFTS_SYNC_LOADED__") {
+			t.Fatalf("desktopDraftsSyncScript(%q) missing idempotency guard", lang)
+		}
+	}
+
+	// Verify escaping when raw source contains </script>
+	orig := desktopDraftsSyncScriptRaw
+	t.Cleanup(func() { desktopDraftsSyncScriptRaw = orig })
+	desktopDraftsSyncScriptRaw = `console.log("</script></SCRIPT>");`
+	escaped := desktopDraftsSyncScript("zh")
+	if strings.Contains(strings.ToLower(escaped), "</script>") {
+		t.Fatalf("desktopDraftsSyncScript failed to escape </script>: %s", escaped)
+	}
+	if !strings.Contains(escaped, `<\/script>`) || !strings.Contains(escaped, `<\/SCRIPT>`) {
+		t.Fatalf("expected escaped script closing tags, got: %s", escaped)
+	}
+}
+
+func TestDesktopDraftsSyncScriptKeyHooks(t *testing.T) {
+	script := desktopDraftsSyncScript("zh")
+
+	required := []string{
+		// Storage & Identity
+		`"conversation-input-drafts"`,
+		`"mgy_draft_device_id"`,
+		`"Desktop Web"`,
+		`new StorageEvent("storage"`,
+		// Scope Mapping
+		`"conv:"`,
+		`"new:home"`,
+		`"new:project:"`,
+		`"session:"`,
+		// Endpoints & Realtime WS
+		`"/gateway/drafts"`,
+		`"/api/v1/attachments"`,
+		`?preview=thumb`,
+		`/gateway/events`,
+		`drafts_changed`,
+		// Lexical RichText Sidecar
+		`extractPlainTextFromLexical`,
+		`buildLexicalEditorStateFromText`,
+		`"lexical-v1"`,
+		`baseTextHash`,
+		// SendUserCascadeMessage Attachment + draftScopeKey Injection
+		`SendUserCascadeMessage`,
+		`draftScopeKey`,
+		// 4-Rule Conflict Resolution & Focus Protection
+		`superseded_by_sent`,
+		`removedAttachmentIds`,
+		`keepalive`,
+		`isComposerFocused`,
+		`mergeAttachmentsORSet`,
+		// UI Surfaces (Inbox Popover, Attachments Bar, Conflict Banner)
+		`跨端草稿箱`,
+		`使用远端版本`,
+		`保留当前并覆盖`,
+		`合并两版`,
+		`mgy-drafts-inbox-btn`,
+		`mgy-drafts-popover`,
+		`mgy-draft-attachments-bar`,
+		`mgy-draft-conflict-bar`,
+	}
+	for _, needle := range required {
+		if !strings.Contains(script, needle) {
+			t.Errorf("desktopDraftsSyncScript missing expected hook/token: %q", needle)
+		}
+	}
+}
+
+func TestDesktopDraftsSyncJSSHA256MatchesGoHashDraftText(t *testing.T) {
+	nodeBin, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not found in PATH")
+	}
+
+	samples := []string{
+		"",
+		"hello world",
+		"跨端草稿同步测试 🚀\n第二行内容",
+		strings.Repeat("abc123你好", 200),
+	}
+
+	for _, sample := range samples {
+		want := hashDraftText(sample)
+		js := `
+const fs = require("fs");
+const vm = require("vm");
+const src = fs.readFileSync("desktop_drafts_sync.js", "utf8");
+class MockStorage {
+  constructor() { this._m = new Map(); }
+  getItem(k) { return this._m.has(k) ? this._m.get(k) : null; }
+  setItem(k, v) { this._m.set(k, String(v)); }
+  removeItem(k) { this._m.delete(k); }
+}
+const sandbox = {
+  setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0,
+  URLSearchParams, TextEncoder, TextDecoder, Headers,
+  Uint8Array, Uint32Array, DataView, ArrayBuffer,
+  Storage: MockStorage,
+  StorageEvent: class {},
+  WebSocket: class { close() {} },
+  location: { pathname: "/", search: "", protocol: "http:", host: "127.0.0.1:58900" },
+  history: { pushState: () => {}, replaceState: () => {} },
+  document: {
+    readyState: "complete", hidden: false, visibilityState: "visible",
+    head: { appendChild: () => {} }, body: null, documentElement: null, activeElement: null,
+    getElementById: () => null, querySelector: () => null, addEventListener: () => {},
+    createElement: () => ({ setAttribute: () => {}, addEventListener: () => {}, style: {}, dataset: {}, classList: { add(){}, remove(){}, toggle(){} } }),
+  },
+  MutationObserver: class { observe() {} },
+  requestAnimationFrame: (fn) => fn(),
+  localStorage: new MockStorage(),
+  crypto: { randomUUID: () => "11111111-2222-3333-4444-555555555555" },
+  fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
+  addEventListener: () => {},
+};
+sandbox.window = sandbox;
+vm.runInNewContext(src, sandbox);
+process.stdout.write(sandbox.window.__MGY_DESKTOP_DRAFTS__.sha256TextPrefix(process.argv[1]));
+`
+		cmd := exec.Command(nodeBin, "-e", js, sample)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("node execution failed for sample %q: %v (%s)", sample, err, string(out))
+		}
+		got := strings.TrimSpace(string(out))
+		if got != want {
+			t.Fatalf("sha256TextPrefix(%q) = %q, want Go hashDraftText = %q", sample, got, want)
+		}
+	}
+}
+
+func TestDesktopDraftsThemePerfContracts(t *testing.T) {
+	drScript := desktopDraftsSyncScript("zh")
+
+	// T1-001: Dark theme selectors match Antigravity 2.37.0 body.dark & color-scheme: dark
+	for _, sel := range []string{
+		":root:has(> body.dark)",
+		"body.dark",
+		"body.dark-theme",
+		"body.theme-dark",
+		`html[style*="color-scheme: dark"]`,
+		`[data-theme="dark"]`,
+	} {
+		if !strings.Contains(drScript, sel) {
+			t.Errorf("drafts_sync missing dark theme selector %q", sel)
+		}
+	}
+
+	// T4-006: Shared events bus factory
+	if !strings.Contains(drScript, "__MGY_GET_EVENTS_BUS__") {
+		t.Errorf("drafts_sync missing shared __MGY_GET_EVENTS_BUS__ factory")
+	}
+
+	// T3-008 & T3-012 & T3-015 checks
+	if !strings.Contains(drScript, "MAX_ATTACHMENTS_PER_MSG = 24") {
+		t.Errorf("desktop_drafts_sync.js MAX_ATTACHMENTS_PER_MSG must be 24")
+	}
+	if strings.Contains(drScript, "readLocalDraftsStore") {
+		t.Errorf("desktop_drafts_sync.js still references undefined readLocalDraftsStore")
+	}
+	if !strings.Contains(drScript, `CONFLICT_MERGE_DIVIDER = "\n\n---\n\n"`) {
+		t.Errorf("desktop_drafts_sync.js missing unified CONFLICT_MERGE_DIVIDER")
+	}
+}
+
+func TestDesktopDraftsSyncBehavioralStateMachineInNode(t *testing.T) {
+	nodeBin, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not found in PATH")
+	}
+
+	js := `
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+const draftsSrc = fs.readFileSync("desktop_drafts_sync.js", "utf8");
+
+class MockStorage {
+  constructor() { this._m = new Map(); }
+  getItem(k) { return this._m.has(k) ? this._m.get(k) : null; }
+  setItem(k, v) { this._m.set(k, String(v)); }
+  removeItem(k) { this._m.delete(k); }
+}
+
+let globalUuidCounter = 0;
+
+function makeSandbox(opts = {}) {
+  const wsInstances = [];
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const fetchCalls = [];
+  const elementsById = new Map();
+  const localStorage = opts.localStorage || new MockStorage();
+  const sessionStorage = opts.sessionStorage || new MockStorage();
+
+  // Mock Lexical 2.37.0 editor WITHOUT parseEditorState, WITH update/getEditorState/_nodeMap/registerUpdateListener
+  let editorText = opts.initialEditorText || "";
+  const lexicalListeners = [];
+  let rootCleared = false;
+  const mockRoot = {
+    clear() { editorText = ""; rootCleared = true; },
+    select() {},
+  };
+  const makeEditorState = (txt) => ({
+    _nodeMap: new Map([["root", mockRoot]]),
+    toJSON() {
+      const lines = txt ? txt.split("\n") : [""];
+      return {
+        root: {
+          type: "root",
+          version: 1,
+          children: lines.map((l) => ({
+            type: "paragraph",
+            version: 1,
+            children: l ? [{ type: "text", text: l, version: 1 }] : [],
+          })),
+        },
+      };
+    },
+  });
+  const mockLexical = {
+    getEditorState() { return makeEditorState(editorText); },
+    update(fn, updateOpts) {
+      fn();
+      const tags = new Set(updateOpts && updateOpts.tag ? [updateOpts.tag] : []);
+      const es = makeEditorState(editorText);
+      for (const l of lexicalListeners) {
+        l({ editorState: es, tags, dirtyElements: new Set(["root"]), dirtyLeaves: new Set(["t1"]) });
+      }
+    },
+    registerUpdateListener(fn) {
+      lexicalListeners.push(fn);
+      return () => {};
+    },
+    dispatchCommand() { return false; },
+    _emitUserEdit(nextText) {
+      editorText = nextText;
+      const es = makeEditorState(editorText);
+      for (const l of lexicalListeners) {
+        l({ editorState: es, tags: new Set(), dirtyElements: new Set(["root"]), dirtyLeaves: new Set(["t1"]) });
+      }
+    },
+  };
+
+  const nativeAttEls = [];
+  const mockEditorEl = {
+    tagName: "DIV",
+    nodeType: 1,
+    isContentEditable: true,
+    __lexicalEditor: mockLexical,
+    get innerText() { return editorText; },
+    get textContent() { return editorText; },
+    firstElementChild: null,
+    focus() {},
+    blur() {},
+    contains(x) { return x === mockEditorEl; },
+    dispatchEvent(ev) {
+      if (ev && ev.type === "paste" && ev.clipboardData) {
+        const pasted = ev.clipboardData.getData("text/plain") || "";
+        editorText = editorText + pasted;
+      }
+      return true;
+    },
+  };
+  const mockComposerParent = {
+    insertBefore(child) { if (child.id) elementsById.set(child.id, child); child.parentElement = mockComposerParent; },
+    appendChild(child) { if (child.id) elementsById.set(child.id, child); child.parentElement = mockComposerParent; },
+  };
+  const mockComposerBox = {
+    id: "antigravity.agentSidePanelInputBox",
+    nodeType: 1,
+    isConnected: true,
+    parentElement: mockComposerParent,
+    contains(x) { return x === mockComposerBox || x === mockEditorEl || nativeAttEls.includes(x); },
+    querySelector(sel) {
+      if (sel.includes("contenteditable")) return mockEditorEl;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel.includes("input-attachment")) return nativeAttEls.filter((e) => e.isConnected);
+      return [];
+    },
+  };
+  elementsById.set(mockComposerBox.id, mockComposerBox);
+
+  class MockWS {
+    constructor(url) {
+      this.url = url;
+      this.readyState = 1; // OPEN
+      this.sent = [];
+      wsInstances.push(this);
+    }
+    send(d) { this.sent.push(d); }
+    close() { this.readyState = 3; }
+  }
+  MockWS.OPEN = 1;
+  MockWS.CONNECTING = 0;
+  MockWS.CLOSED = 3;
+
+  const makeEl = (tag) => {
+    const el = {
+      tagName: String(tag || "DIV").toUpperCase(),
+      nodeType: 1,
+      id: "",
+      style: {},
+      dataset: {},
+      _attrs: new Map(),
+      _html: "",
+      isConnected: true,
+      parentElement: null,
+      classList: {
+        _s: new Set(),
+        add(c) { this._s.add(c); },
+        remove(c) { this._s.delete(c); },
+        toggle(c, v) { if (v) this._s.add(c); else this._s.delete(c); },
+        contains(c) { return this._s.has(c); },
+      },
+      setAttribute(k, v) { this._attrs.set(k, String(v)); if (k === "id") { this.id = String(v); elementsById.set(this.id, this); } },
+      getAttribute(k) { return this._attrs.has(k) ? this._attrs.get(k) : null; },
+      removeAttribute(k) { this._attrs.delete(k); },
+      addEventListener() {},
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      appendChild(c) { if (c && c.id) elementsById.set(c.id, c); c.parentElement = el; },
+      insertBefore(c) { if (c && c.id) elementsById.set(c.id, c); c.parentElement = el; },
+      closest() { return null; },
+      remove() { this.isConnected = false; if (this.id) elementsById.delete(this.id); },
+      get innerHTML() { return this._html; },
+      set innerHTML(v) { this._html = String(v); },
+    };
+    return el;
+  };
+
+  const sandbox = {
+    console,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    queueMicrotask: (fn) => Promise.resolve().then(fn),
+    URL, URLSearchParams, TextEncoder, TextDecoder, Headers, Blob,
+    Uint8Array, Uint32Array, DataView, ArrayBuffer,
+    Storage: MockStorage,
+    StorageEvent: class { constructor(t, init) { Object.assign(this, { type: t }, init); } },
+    CustomEvent: class { constructor(t, init) { Object.assign(this, { type: t }, init); } },
+    Event: class { constructor(t, init) { Object.assign(this, { type: t }, init); } },
+    DataTransfer: class {
+      constructor() { this._d = new Map(); }
+      setData(k, v) { this._d.set(k, String(v)); }
+      getData(k) { return this._d.get(k) || ""; }
+    },
+    ClipboardEvent: class { constructor(t, init) { Object.assign(this, { type: t }, init); } },
+    PopStateEvent: class { constructor(t, init) { Object.assign(this, { type: t }, init); } },
+    Element: class { setAttribute() {} },
+    HTMLIFrameElement: class {},
+    CSS: { escape: (s) => String(s) },
+    navigator: { clipboard: { writeText: async () => {} } },
+    WebSocket: MockWS,
+    location: { pathname: opts.pathname || "/c/11111111-1111-1111-1111-111111111111", search: "", protocol: "http:", host: "127.0.0.1:58900", href: "http://127.0.0.1:58900/c/11111111-1111-1111-1111-111111111111" },
+    history: { pushState: () => {}, replaceState: () => {} },
+    getSelection: () => ({ removeAllRanges() {}, addRange() {} }),
+    document: {
+      readyState: "complete",
+      hidden: false,
+      visibilityState: "visible",
+      head: makeEl("head"),
+      body: makeEl("body"),
+      documentElement: makeEl("html"),
+      activeElement: null,
+      getElementById(id) { return elementsById.get(id) || null; },
+      querySelector(sel) {
+        if (sel.includes("agent-input-box") || sel.includes("chat-composer")) return mockComposerBox;
+        return null;
+      },
+      querySelectorAll() { return []; },
+      createElement: makeEl,
+      createRange: () => ({ setStart() {}, setEnd() {}, selectNodeContents() {}, collapse() {} }),
+      execCommand(cmd, _ui, val) {
+        if (cmd === "delete") { editorText = ""; return true; }
+        if (cmd === "insertText") { editorText = editorText + String(val || ""); return true; }
+        return true;
+      },
+      addEventListener(t, fn) {
+        if (!docListeners.has(t)) docListeners.set(t, []);
+        docListeners.get(t).push(fn);
+      },
+      removeEventListener() {},
+    },
+    MutationObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: (fn) => fn(),
+    localStorage,
+    sessionStorage,
+    crypto: { randomUUID: () => "aaaaaaaa-bbbb-cccc-dddd-" + String(++globalUuidCounter).padStart(12, "0") },
+    fetch: async (url, init) => {
+      fetchCalls.push({ url, init });
+      if (opts.fetchHandler) return opts.fetchHandler(url, init);
+      return { ok: true, status: 200, headers: new Headers({ "content-type": "application/json" }), json: async () => ({}) };
+    },
+    addEventListener(t, fn) {
+      if (!winListeners.has(t)) winListeners.set(t, []);
+      winListeners.get(t).push(fn);
+    },
+    removeEventListener() {},
+    dispatchEvent() {},
+  };
+  sandbox.window = sandbox;
+  return {
+    sandbox, wsInstances, fetchCalls, mockLexical, mockEditorEl, mockComposerBox,
+    nativeAttEls, elementsById, getEditorText: () => editorText, setEditorText: (v) => { editorText = v; },
+    wasRootCleared: () => rootCleared, resetRootCleared: () => { rootCleared = false; },
+    triggerWinEvent(t, ev) { (winListeners.get(t) || []).forEach((fn) => fn(ev || {})); },
+    triggerDocEvent(t, ev) { (docListeners.get(t) || []).forEach((fn) => fn(ev || {})); },
+  };
+}
+
+(async () => {
+  // 1. T3-005 + T4-006: Per-tab sessionStorage DEVICE_ID (desk-*) & Shared ONE /gateway/events WebSocket!
+  const sharedLS = new MockStorage();
+  const tabA = makeSandbox({ localStorage: sharedLS });
+  vm.runInNewContext(draftsSrc, tabA.sandbox);
+
+  const tabB = makeSandbox({ localStorage: sharedLS });
+  vm.runInNewContext(draftsSrc, tabB.sandbox);
+
+  const idA = tabA.sandbox.window.__MGY_DESKTOP_DRAFTS__.deviceId;
+  const idB = tabB.sandbox.window.__MGY_DESKTOP_DRAFTS__.deviceId;
+  assert.ok(idA.startsWith("desk-"), "Tab A deviceId should start with desk-, got: " + idA);
+  assert.ok(idB.startsWith("desk-"), "Tab B deviceId should start with desk-, got: " + idB);
+  assert.notStrictEqual(idA, idB, "Separate tabs sharing localStorage must have distinct sessionStorage deviceIds");
+  assert.strictEqual(sharedLS.getItem("mgy_draft_device_id"), null, "DEVICE_ID must live in sessionStorage, not shared localStorage");
+  assert.strictEqual(tabA.wsInstances.length, 1, "power_tools + drafts_sync must share ONE /gateway/events WebSocket, got: " + tabA.wsInstances.length);
+  assert.strictEqual(tabA.sandbox.window.__MGY_GET_EVENTS_BUS__().isOpen(), true);
+
+  // 2. T3-002: applyTextToLiveEditor on Lexical 2.37.0 without parseEditorState
+  const api = tabA.sandbox.window.__MGY_DESKTOP_DRAFTS__;
+  tabA.setEditorText("Old local text");
+  tabA.resetRootCleared();
+  api.applyTextToLiveEditor("Fresh remote text", { userInitiated: true });
+  assert.strictEqual(tabA.wasRootCleared(), true, "Lexical root.clear() must be invoked before inserting replacement text");
+  assert.strictEqual(tabA.getEditorText(), "Fresh remote text", "Use Remote must replace, never append");
+
+  // Merge Both must write merged text ONCE with unified divider "\n\n---\n\n"
+  const cid = "11111111-1111-1111-1111-111111111111";
+  const sk = "conv:" + cid;
+  const st = api.getScopeState(sk);
+  tabA.setEditorText("Local paragraph");
+  st.text = "Local paragraph";
+  st.conflict = {
+    serverDraft: { scopeKey: sk, rev: 5, text: "Remote paragraph", attachments: [] },
+    localText: "Local paragraph",
+    localAttachments: [],
+    mergedAttachments: [],
+  };
+  api.resolveConflictMergeBoth(sk);
+  assert.strictEqual(tabA.getEditorText(), "Local paragraph\n\n---\n\nRemote paragraph", "Merge Both must not duplicate local text");
+
+  // Authoritative sent clear must completely empty editor
+  api.applyTextToLiveEditor("", { userInitiated: true });
+  assert.strictEqual(tabA.getEditorText(), "", "Sent clear must leave editor completely empty");
+
+  // 3. T3-003: F5 reload with SAME sessionStorage DEVICE_ID & persisted rev MUST hydrate text + attachments!
+  const reloadLS = new MockStorage();
+  const reloadSS = new MockStorage();
+  reloadSS.setItem("mgy_draft_device_id", "desk-same-tab-f5");
+  reloadLS.setItem("mgy_draft_revs", JSON.stringify({ [sk]: { rev: 4, textHash: api.sha256TextPrefix("Saved before F5"), attSig: "" } }));
+  const tabReload = makeSandbox({ localStorage: reloadLS, sessionStorage: reloadSS });
+  vm.runInNewContext(draftsSrc, tabReload.sandbox);
+  const rApi = tabReload.sandbox.window.__MGY_DESKTOP_DRAFTS__;
+  const imgAtt = { attachmentId: "0123456789abcdef", kind: "image", filename: "shot.png", mimeType: "image/png", sizeBytes: 1234, sha256: "a".repeat(64) };
+  rApi.applyRemoteDraft({
+    scopeKey: sk,
+    rev: 4,
+    text: "Saved before F5",
+    textHash: rApi.sha256TextPrefix("Saved before F5"),
+    attachments: [imgAtt],
+    updatedByDeviceId: "desk-same-tab-f5",
+    deleted: false,
+  }, { isInitialBoot: true });
+  const rSt = rApi.getScopeState(sk);
+  assert.strictEqual(rSt.text, "Saved before F5", "Initial boot must hydrate own text after F5 reload");
+  assert.strictEqual(rSt.attachments.length, 1, "Initial boot must hydrate own attachments after F5 reload");
+  assert.strictEqual(tabReload.getEditorText(), "Saved before F5", "Initial boot must hydrate live editor");
+
+  // 4. T3-001 & T3-004: Native attachment reconciliation prevents duplicates & bidirectional removal works!
+  let nativeRemoveClicked = false;
+  const nativeChip = {
+    isConnected: true,
+    getAttribute(k) { return k === "title" ? "shot.png" : null; },
+    querySelector(sel) {
+      if (sel === "img") return { getAttribute(k) { return k === "alt" ? "shot.png" : ""; } };
+      if (sel.includes("button")) return { click() { nativeRemoveClicked = true; nativeChip.isConnected = false; } };
+      return null;
+    },
+    textContent: "shot.png",
+  };
+  tabReload.nativeAttEls.push(nativeChip);
+  const rec = rApi.reconcileNativeDisplayedAttachments(sk, rSt.attachments);
+  assert.strictEqual(rec.matchedIds.has("0123456789abcdef"), true, "Native attachment should match and suppress duplicate roaming chip");
+
+  // Bidirectional removal from roaming bar -> clicks native remove button & marks removedAttachmentIds
+  rApi.removeAttachmentFromScope(sk, "0123456789abcdef", { syncNative: true });
+  assert.strictEqual(nativeRemoveClicked, true, "Removing attachment must click native composer remove button");
+  assert.strictEqual(rSt.attachments.length, 0, "Attachment must be removed from scope state");
+  assert.ok(rSt.removedAttachmentIds.includes("0123456789abcdef"), "Attachment ID must be recorded in removedAttachmentIds");
+
+  // 5. T3-006 & T3-007: Lexical update listener detects multiline Markdown paste with ZERO 650ms blackout + popstate flush!
+  tabReload.mockLexical._emitUserEdit("# Heading\n- item 1\n- item 2");
+  assert.strictEqual(rSt.text, "# Heading\n- item 1\n- item 2", "Lexical update listener must immediately capture multiline Markdown paste");
+  assert.strictEqual(rSt.dirty, true, "Multiline paste must mark draft dirty");
+  // Simulate popstate immediately after typing last char
+  tabReload.mockLexical._emitUserEdit("abcZ");
+  tabReload.sandbox.location.pathname = "/c/22222222-2222-2222-2222-222222222222";
+  tabReload.triggerWinEvent("popstate");
+  const putCall = tabReload.fetchCalls.find((c) => c.url === "/gateway/drafts" && c.init && c.init.method === "PUT" && String(c.init.body || "").includes("abcZ"));
+  assert.ok(putCall, "popstate must flush the very last typed character 'abcZ' without truncation");
+
+  // 6. T3-008: Attachment cap is 24
+  assert.strictEqual(rApi.MAX_ATTACHMENTS_PER_MSG, 24);
+  const many = Array.from({ length: 26 }, (_, i) => ({
+    attachmentId: i.toString(16).padStart(16, "0"),
+    kind: "file",
+    filename: "f" + i + ".txt",
+    sha256: i.toString(16).padStart(64, "0"),
+  }));
+  assert.strictEqual(rApi.mergeAttachmentsORSet([], [], many, []).length, 24, "OR-Set merge cap must be 24");
+
+  // 7. T3-009: /connect-websocket SendUserCascadeMessage (with payload > 512B) cancels push WITHOUT wiping local draft prematurely
+  const wsTab = makeSandbox();
+  vm.runInNewContext(draftsSrc, wsTab.sandbox);
+  const wsApi = wsTab.sandbox.window.__MGY_DESKTOP_DRAFTS__;
+  const wsSt = wsApi.getScopeState(sk);
+  wsSt.text = "Pending WS message";
+  wsSt.dirty = true;
+  const connectWs = new wsTab.sandbox.WebSocket("ws://127.0.0.1:58900/connect-websocket");
+  const bigBuf = new Uint8Array(2048);
+  const marker = new TextEncoder().encode("SendUserCascadeMessage");
+  bigBuf.set(marker, 1024); // beyond old 512B cap!
+  connectWs.send(bigBuf.buffer);
+  assert.strictEqual(wsSt.text, "Pending WS message", "WS send must NOT prematurely wipe local draft before server confirmation");
+  assert.strictEqual(wsSt.deleted, false, "WS send must NOT prematurely mark draft deleted before server confirmation");
+
+  // 8. T3-012: getActiveDrafts reads localStorage via readLocalDraftsMap without ReferenceError
+  const localOnlyLS = new MockStorage();
+  const localCid = "33333333-3333-3333-3333-333333333333";
+  localOnlyLS.setItem("conversation-input-drafts", JSON.stringify({
+    [localCid]: { editorStateJson: rApi.buildLexicalEditorStateFromText("Unsynced local draft"), media: [] },
+  }));
+  const tabLocal = makeSandbox({ localStorage: localOnlyLS });
+  vm.runInNewContext(draftsSrc, tabLocal.sandbox);
+  const activeDrafts = tabLocal.sandbox.window.__MGY_DESKTOP_DRAFTS__.getActiveDrafts();
+  assert.ok(activeDrafts.some((d) => d.cascadeId === localCid && d.text === "Unsynced local draft"), "getActiveDrafts must include purely local unsynced drafts via readLocalDraftsMap()");
+
+  // 9. T3-013: Upload 413 error surfaces visible #mgy-draft-upload-err banner instead of silently failing
+  const errTab = makeSandbox({
+    fetchHandler: async (url) => {
+      if (url === "/api/v1/attachments") {
+        return {
+          ok: false,
+          status: 413,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({ error: "payload_too_large", message: "File exceeds 25 MB limit" }),
+        };
+      }
+      return { ok: true, status: 200, headers: new Headers({ "content-type": "application/json" }), json: async () => ({}) };
+    },
+  });
+  vm.runInNewContext(draftsSrc, errTab.sandbox);
+  const pasteListeners = [];
+  // Dispatch paste with a mock File via document paste handler
+  const fakeFile = {
+    name: "huge.png",
+    type: "image/png",
+    size: 1024,
+    arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
+  };
+  errTab.triggerDocEvent("paste", {
+    target: errTab.mockEditorEl,
+    clipboardData: { files: [fakeFile] },
+  });
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  const errBanner = errTab.elementsById.get("mgy-draft-upload-err");
+  assert.ok(errBanner && errBanner.style.display === "flex" && errBanner.innerHTML.includes("File exceeds 25 MB limit"), "413 upload error must surface visible error banner");
+
+  // 10. P0 Regression: F5 reload boot hydration race MUST NEVER overwrite server draft with stale localStorage or empty mount!
+  const raceLS = new MockStorage();
+  const raceSS = new MockStorage();
+  const raceCid = "44444444-4444-4444-4444-444444444444";
+  const raceSk = "conv:" + raceCid;
+  const fullText = "A very long prompt with 557 bytes of user ideas that must never be lost on refresh";
+  raceSS.setItem("mgy_draft_device_id", "desk-f5-race-device");
+  raceLS.setItem("mgy_draft_revs", JSON.stringify({ [raceSk]: { rev: 56, textHash: rApi.sha256TextPrefix(fullText), attSig: "att1" } }));
+  const raceTab = makeSandbox({
+    localStorage: raceLS,
+    sessionStorage: raceSS,
+    fetchHandler: () => new Promise(() => {}), // keep initial GET pending while Lexical mounts!
+  });
+  raceTab.sandbox.location.pathname = "/c/" + raceCid;
+  vm.runInNewContext(draftsSrc, raceTab.sandbox);
+  const raceApi = raceTab.sandbox.window.__MGY_DESKTOP_DRAFTS__;
+  // Simulate React/Lexical mounting stale 299B text AND empty "" BEFORE initial pull returns:
+  raceTab.mockLexical._emitUserEdit("Old stale 299B text from 10 minutes ago");
+  raceTab.mockLexical._emitUserEdit("");
+  const raceSt = raceApi.getScopeState(raceSk);
+  assert.strictEqual(raceSt.dirty, false, "Pre-boot Lexical mount emissions must NEVER mark scope dirty");
+  assert.strictEqual(raceTab.fetchCalls.filter((c) => c.init && c.init.method === "PUT").length, 0, "Pre-boot Lexical mount must NEVER schedule/send PUT");
+  // Now initial boot pull completes with authoritative rev=56 (fullText + 2 images) from SAME deviceId:
+  const raceAtt1 = { attachmentId: "1111222233334444", kind: "image", filename: "a.png", mimeType: "image/png", sizeBytes: 100, sha256: "b".repeat(64) };
+  const raceAtt2 = { attachmentId: "5555666677778888", kind: "image", filename: "b.png", mimeType: "image/png", sizeBytes: 200, sha256: "c".repeat(64) };
+  raceApi.applyRemoteDraft({
+    scopeKey: raceSk,
+    rev: 56,
+    text: fullText,
+    textHash: raceApi.sha256TextPrefix(fullText),
+    attachments: [raceAtt1, raceAtt2],
+    updatedByDeviceId: "desk-f5-race-device",
+    deleted: false,
+  }, { isInitialBoot: true });
+  assert.strictEqual(raceSt.text, fullText, "Initial boot pull must hydrate full 557B text even with same deviceId");
+  assert.strictEqual(raceSt.attachments.length, 2, "Initial boot pull must hydrate both images");
+  assert.strictEqual(raceTab.getEditorText(), fullText, "Live editor must show full 557B text after F5");
+
+  // Also verify: after boot, an empty Lexical update on an unhydrated empty scope (st.text === "")
+  // must NEVER emit clear:true even if persistedRevs has a non-empty lastSyncedTextHash!
+  const emptyCid = "55555555-5555-5555-5555-555555555555";
+  const emptySk = "conv:" + emptyCid;
+  raceTab.sandbox.location.pathname = "/c/" + emptyCid;
+  const emptySt = raceApi.getScopeState(emptySk);
+  emptySt.rev = 10;
+  emptySt.text = "";
+  emptySt.lastSyncedTextHash = raceApi.sha256TextPrefix("Non-empty on server");
+  raceTab.mockLexical._emitUserEdit("");
+  assert.strictEqual(emptySt.dirty, false, "Empty Lexical emission on unhydrated empty RAM scope must NEVER mark dirty/clear");
+
+  process.stdout.write("OK");
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+`
+	cmd := exec.Command(nodeBin, "-e", js)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node behavioral test failed: %v\nOutput:\n%s", err, string(out))
+	}
+	if strings.TrimSpace(string(out)) != "OK" {
+		t.Fatalf("unexpected node output: %q", string(out))
+	}
+}
+
