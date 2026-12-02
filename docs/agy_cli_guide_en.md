@@ -1,6 +1,6 @@
 # Antigravity CLI (`agy`) Integration & Troubleshooting Guide
 
-> 🌐 [简体中文](agy_cli_guide.md) | [繁體中文](agy_cli_guide_zh_hant.md) | **English** | [日本語](agy_cli_guide_ja.md)
+> 🌐 [简体中文](agy_cli_guide.md) | [繁體中文](agy_cli_guide_zh_hant.md) | **English** | [日本語](agy_cli_guide_ja.md) | [Türkçe](agy_cli_guide_tr.md)
 
 **Multigravity (`mgy`)** works not only with **Antigravity App** and **Antigravity IDE**, but also with the terminal-first / headless **Antigravity CLI (`agy`)** on Windows, macOS, and Linux.
 

@@ -1,6 +1,6 @@
 # Multigravity Hub (`mgy hub`) Multi-Host Aggregation Guide
 
-> 🌐 [简体中文](hub_guide.md) | [繁體中文](hub_guide_zh_hant.md) | **English** | [日本語](hub_guide_ja.md)
+> 🌐 [简体中文](hub_guide.md) | [繁體中文](hub_guide_zh_hant.md) | **English** | [日本語](hub_guide_ja.md) | [Türkçe](hub_guide_tr.md)
 
 **Multigravity Hub (`mgy hub`)** aggregates multiple computers on the same LAN (for example your primary MacBook, Mac Mini, Windows desktop, and Linux workstation) behind **one unified gateway entry point**—so your phone only pairs once with the Hub to manage conversations, projects, approvals, and Live Activities across every machine, sharing the Hub's single permanent subdomain (`https://<8hex>.multigravity.app`), E2EE relay tunnel, and push notification channel.
 

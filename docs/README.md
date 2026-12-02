@@ -1,26 +1,27 @@
-# Multigravity Documentation Hub / 文档中心 / 文件中心 / ドキュメント一覧
+# Multigravity Documentation Hub / 文档中心 / 文件中心 / ドキュメント一覧 / Dokümantasyon Merkezi
 
 <p align="center">
   <a href="../README.md">简体中文 README</a> &nbsp;|&nbsp;
   <a href="../README_ZH_HANT.md">繁體中文 README</a> &nbsp;|&nbsp;
   <a href="../README_EN.md">English README</a> &nbsp;|&nbsp;
-  <a href="../README_JA.md">日本語 README</a>
+  <a href="../README_JA.md">日本語 README</a> &nbsp;|&nbsp;
+  <a href="../README_TR.md">Türkçe README</a>
 </p>
 
-> Current stable release / 当前稳定版本 / 目前穩定版本 / 現行安定版：**`v1.3.0`** (Antigravity `2.36.0` baseline)
+> Current stable release / 当前稳定版本 / 目前穩定版本 / 現行安定版 / Güncel kararlı sürüm：**`v1.3.0`** (Antigravity `2.36.0` baseline)
 
 ---
 
-## 📚 User & Deployment Guides / 使用与部署指南（4 语种全覆盖）
+## 📚 User & Deployment Guides / 使用与部署指南（5 语种全覆盖）
 
-| Guide / 指南 | 简体中文 | 繁體中文 | English | 日本語 |
-| :--- | :--- | :--- | :--- | :--- |
-| **Installation, Testing & Operations**<br/>全平台安装、自测与运维 | [installation_and_testing_guide.md](installation_and_testing_guide.md) | [installation_and_testing_guide_zh_hant.md](installation_and_testing_guide_zh_hant.md) | [installation_and_testing_guide_en.md](installation_and_testing_guide_en.md) | [installation_and_testing_guide_ja.md](installation_and_testing_guide_ja.md) |
-| **Self-Hosted Relay (BYO-Relay)**<br/>自建零知识中继节点 | [self_hosted_relay_guide.md](self_hosted_relay_guide.md) | [self_hosted_relay_guide_zh_hant.md](self_hosted_relay_guide_zh_hant.md) | [self_hosted_relay_guide_en.md](self_hosted_relay_guide_en.md) | [self_hosted_relay_guide_ja.md](self_hosted_relay_guide_ja.md) |
-| **IPv6 Direct Connection**<br/>IPv6 双栈与原生 HTTPS 直连 | [ipv6_direct_guide.md](ipv6_direct_guide.md) | [ipv6_direct_guide_zh_hant.md](ipv6_direct_guide_zh_hant.md) | [ipv6_direct_guide_en.md](ipv6_direct_guide_en.md) | [ipv6_direct_guide_ja.md](ipv6_direct_guide_ja.md) |
-| **Multi-Host Aggregation (`mgy hub`)**<br/>多机局域网聚合 Hub | [hub_guide.md](hub_guide.md) | [hub_guide_zh_hant.md](hub_guide_zh_hant.md) | [hub_guide_en.md](hub_guide_en.md) | [hub_guide_ja.md](hub_guide_ja.md) |
-| **Antigravity CLI (`agy`) Integration**<br/>Antigravity CLI (`agy`) 接入与排查 | [agy_cli_guide.md](agy_cli_guide.md) | [agy_cli_guide_zh_hant.md](agy_cli_guide_zh_hant.md) | [agy_cli_guide_en.md](agy_cli_guide_en.md) | [agy_cli_guide_ja.md](agy_cli_guide_ja.md) |
-| **iOS Local Build & Device Debugging**<br/>iOS 本地构建与真机调试 | [ios_build_guide.md](ios_build_guide.md) | [ios_build_guide_zh_hant.md](ios_build_guide_zh_hant.md) | [ios_build_guide_en.md](ios_build_guide_en.md) | [ios_build_guide_ja.md](ios_build_guide_ja.md) |
+| Guide / 指南 | 简体中文 | 繁體中文 | English | 日本語 | Türkçe |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Installation, Testing & Operations**<br/>全平台安装、自测与运维 | [installation_and_testing_guide.md](installation_and_testing_guide.md) | [installation_and_testing_guide_zh_hant.md](installation_and_testing_guide_zh_hant.md) | [installation_and_testing_guide_en.md](installation_and_testing_guide_en.md) | [installation_and_testing_guide_ja.md](installation_and_testing_guide_ja.md) | [installation_and_testing_guide_tr.md](installation_and_testing_guide_tr.md) |
+| **Self-Hosted Relay (BYO-Relay)**<br/>自建零知识中继节点 | [self_hosted_relay_guide.md](self_hosted_relay_guide.md) | [self_hosted_relay_guide_zh_hant.md](self_hosted_relay_guide_zh_hant.md) | [self_hosted_relay_guide_en.md](self_hosted_relay_guide_en.md) | [self_hosted_relay_guide_ja.md](self_hosted_relay_guide_ja.md) | [self_hosted_relay_guide_tr.md](self_hosted_relay_guide_tr.md) |
+| **IPv6 Direct Connection**<br/>IPv6 双栈与原生 HTTPS 直连 | [ipv6_direct_guide.md](ipv6_direct_guide.md) | [ipv6_direct_guide_zh_hant.md](ipv6_direct_guide_zh_hant.md) | [ipv6_direct_guide_en.md](ipv6_direct_guide_en.md) | [ipv6_direct_guide_ja.md](ipv6_direct_guide_ja.md) | [ipv6_direct_guide_tr.md](ipv6_direct_guide_tr.md) |
+| **Multi-Host Aggregation (`mgy hub`)**<br/>多机局域网聚合 Hub | [hub_guide.md](hub_guide.md) | [hub_guide_zh_hant.md](hub_guide_zh_hant.md) | [hub_guide_en.md](hub_guide_en.md) | [hub_guide_ja.md](hub_guide_ja.md) | [hub_guide_tr.md](hub_guide_tr.md) |
+| **Antigravity CLI (`agy`) Integration**<br/>Antigravity CLI (`agy`) 接入与排查 | [agy_cli_guide.md](agy_cli_guide.md) | [agy_cli_guide_zh_hant.md](agy_cli_guide_zh_hant.md) | [agy_cli_guide_en.md](agy_cli_guide_en.md) | [agy_cli_guide_ja.md](agy_cli_guide_ja.md) | [agy_cli_guide_tr.md](agy_cli_guide_tr.md) |
+| **iOS Local Build & Device Debugging**<br/>iOS 本地构建与真机调试 | [ios_build_guide.md](ios_build_guide.md) | [ios_build_guide_zh_hant.md](ios_build_guide_zh_hant.md) | [ios_build_guide_en.md](ios_build_guide_en.md) | [ios_build_guide_ja.md](ios_build_guide_ja.md) | [ios_build_guide_tr.md](ios_build_guide_tr.md) |
 
 ---
 

@@ -1,6 +1,6 @@
 # Multigravity Hub (`mgy hub`) マルチホスト集約ガイド
 
-> 🌐 [简体中文](hub_guide.md) | [繁體中文](hub_guide_zh_hant.md) | [English](hub_guide_en.md) | **日本語**
+> 🌐 [简体中文](hub_guide.md) | [繁體中文](hub_guide_zh_hant.md) | [English](hub_guide_en.md) | **日本語** | [Türkçe](hub_guide_tr.md)
 
 **Multigravity Hub（`mgy hub`）** は、同一 LAN 内の複数台の PC（メインの MacBook、Mac Mini、Windows デスクトップ、Linux 開発機など）を**ひとつの統合ゲートウェイ入口**に束ねる機能です。スマホは Hub 1 台と QR ペアリングするだけで、全マシンの Antigravity 会話・プロジェクト・承認・Dynamic Island 進捗を一画面で操作でき、Hub の固定専用サブドメイン（`https://<8桁ID>.multigravity.app`）・E2EE リレー・プッシュ通知経路を共有できます。
 

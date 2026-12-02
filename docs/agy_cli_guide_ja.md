@@ -1,6 +1,6 @@
 # Antigravity CLI (`agy`) 連携・トラブルシューティングガイド
 
-> 🌐 [简体中文](agy_cli_guide.md) | [繁體中文](agy_cli_guide_zh_hant.md) | [English](agy_cli_guide_en.md) | **日本語**
+> 🌐 [简体中文](agy_cli_guide.md) | [繁體中文](agy_cli_guide_zh_hant.md) | [English](agy_cli_guide_en.md) | **日本語** | [Türkçe](agy_cli_guide_tr.md)
 
 **Multigravity (`mgy`)** はデスクトップ版 **Antigravity App** や **Antigravity IDE** だけでなく、ターミナル中心・ヘッドレス運用向けの **Antigravity CLI (`agy`)**（Windows / macOS / Linux）にも対応しています。
 

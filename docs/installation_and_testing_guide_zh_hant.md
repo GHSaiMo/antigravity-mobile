@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) 全平台安裝、本機測試與維運指南
 
-> 🌐 [简体中文](installation_and_testing_guide.md) | **繁體中文** | [English](installation_and_testing_guide_en.md) | [日本語](installation_and_testing_guide_ja.md)
+> 🌐 [简体中文](installation_and_testing_guide.md) | **繁體中文** | [English](installation_and_testing_guide_en.md) | [日本語](installation_and_testing_guide_ja.md) | [Türkçe](installation_and_testing_guide_tr.md)
 
 本文件系統性介紹 **Multigravity (`mgy`)** 閘道（目前穩定版本 **`v1.3.0`**）於 **macOS / Linux / Windows** 的完整生命週期管理，涵蓋**一鍵安裝與升級、設定與資料目錄規範、本機自測方案、背景自啟服務、乾淨解除安裝與常見問題排查**。
 
@@ -110,7 +110,7 @@ flowchart TD
 | :--- | :--- | :--- |
 | `MULTIGRAVITY_PORT` | `58900` | 主 HTTP / WebSocket 監聽連接埠 |
 | `MULTIGRAVITY_HOST` | `""` | 監聽位址（預設全 IPv4 介面；`127.0.0.1` 僅限本機） |
-| `MGY_LANG` | 自動偵測 | 終端機與日誌語系（`zh` / `zh-Hant` / `en` / `ja`） |
+| `MGY_LANG` | 自動偵測 | 終端機與日誌語系（`zh` / `zh-Hant` / `en` / `ja` / `tr`） |
 | `CF_TUNNEL_ENABLED` | `1` | 啟用遠端公網中繼通道（設 `0` 僅保留區網／自建直連） |
 | `APNS_ENABLED` | `1` | 啟用 iOS 原生 APNs 推播與遠端動態島更新 |
 | `MGY_PUSH_REDACT` | `0` | 設為 `1` 強脫敏推播正文（擦除標題、指令與路徑） |

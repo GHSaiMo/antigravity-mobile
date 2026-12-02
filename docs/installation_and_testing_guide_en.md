@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) Installation, Testing & Operations Guide
 
-> 🌐 [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | **English** | [日本語](installation_and_testing_guide_ja.md)
+> 🌐 [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | **English** | [日本語](installation_and_testing_guide_ja.md) | [Türkçe](installation_and_testing_guide_tr.md)
 
 This guide covers the full lifecycle of the **Multigravity (`mgy`)** desktop/server gateway (current stable release: **`v1.3.0`**) across **macOS, Linux, and Windows**, including one-line installation and self-updates, configuration layout, local verification workflows, background daemons, clean uninstallation, and troubleshooting.
 
@@ -110,7 +110,7 @@ All gateway configuration, credentials, and logs reside in `~/.multigravity/` (`
 | :--- | :--- | :--- |
 | `MULTIGRAVITY_PORT` | `58900` | Primary HTTP / WebSocket listen port |
 | `MULTIGRAVITY_HOST` | `""` | Bind address (empty = all IPv4 interfaces; `127.0.0.1` = loopback only) |
-| `MGY_LANG` | auto | CLI & log language (`en` / `zh` / `zh-Hant` / `ja`) |
+| `MGY_LANG` | auto | CLI & log language (`en` / `zh` / `zh-Hant` / `ja` / `tr`) |
 | `CF_TUNNEL_ENABLED` | `1` | Enable remote public relay (`0` disables cloud relay for LAN/direct-only setups) |
 | `APNS_ENABLED` | `1` | Enable iOS native APNs push & remote Live Activity updates |
 | `MGY_PUSH_REDACT` | `0` | Set to `1` to redact titles, commands, and paths from push payloads |

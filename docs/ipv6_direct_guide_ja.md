@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) IPv6 直結設定ガイド
 
-> 🌐 [简体中文](ipv6_direct_guide.md) | [繁體中文](ipv6_direct_guide_zh_hant.md) | [English](ipv6_direct_guide_en.md) | **日本語**
+> 🌐 [简体中文](ipv6_direct_guide.md) | [繁體中文](ipv6_direct_guide_zh_hant.md) | [English](ipv6_direct_guide_en.md) | **日本語** | [Türkçe](ipv6_direct_guide_tr.md)
 
 自宅の光回線・学内ネットワーク・社内網・クラウドサーバーで **IPv6** が利用できる場合、Multigravity ゲートウェイの **IPv4/IPv6 デュアルスタック待受**（および任意のリバースプロキシ不要の**ネイティブ HTTPS ポート**）を有効にできます。5G/4G や IPv6 対応ネットワークからは低遅延・高帯域で PC へ直接接続でき、IPv6 非対応の社内 Wi-Fi などでは自動的に公式のゼロ知識 E2EE リレーへフォールバックして接続を維持します。
 

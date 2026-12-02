@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) IPv6 直連設定指南
 
-> 🌐 [简体中文](ipv6_direct_guide.md) | **繁體中文** | [English](ipv6_direct_guide_en.md) | [日本語](ipv6_direct_guide_ja.md)
+> 🌐 [简体中文](ipv6_direct_guide.md) | **繁體中文** | [English](ipv6_direct_guide_en.md) | [日本語](ipv6_direct_guide_ja.md) | [Türkçe](ipv6_direct_guide_tr.md)
 
 如果你所在的家用寬頻、校園網路、企業內網或雲端主機具備 **IPv6**，可以透過本指南為 Multigravity 閘道開啟 **IPv4/IPv6 雙堆疊監聽**（以及選配的**免反向代理原生 HTTPS 連接埠**），讓手機在 5G/4G 或其他支援 IPv6 的網路下直接連線至你的電腦，獲得更低延遲與更高頻寬；當手機切換至無 IPv6 的 Wi-Fi 環境時，仍會自動退回官方零知識 E2EE 中繼，無縫不中斷。
 

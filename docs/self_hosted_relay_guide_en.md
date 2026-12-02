@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) Self-Hosted Relay (BYO-Relay) Guide
 
-> 🌐 [简体中文](self_hosted_relay_guide.md) | [繁體中文](self_hosted_relay_guide_zh_hant.md) | **English** | [日本語](self_hosted_relay_guide_ja.md)
+> 🌐 [简体中文](self_hosted_relay_guide.md) | [繁體中文](self_hosted_relay_guide_zh_hant.md) | **English** | [日本語](self_hosted_relay_guide_ja.md) | [Türkçe](self_hosted_relay_guide_tr.md)
 
 If you want all remote Multigravity traffic to route **exclusively through your own server (VPS / cloud host)**, use the built-in **BYO-Relay (Bring Your Own Relay)** mode described in this guide.
 

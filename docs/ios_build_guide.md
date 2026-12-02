@@ -1,6 +1,6 @@
 # Multigravity iOS 原生应用本地构建与真机调试指南 🍎📱
 
-> 🌐 **简体中文** | [繁體中文](ios_build_guide_zh_hant.md) | [English](ios_build_guide_en.md) | [日本語](ios_build_guide_ja.md)
+> 🌐 **简体中文** | [繁體中文](ios_build_guide_zh_hant.md) | [English](ios_build_guide_en.md) | [日本語](ios_build_guide_ja.md) | [Türkçe](ios_build_guide_tr.md)
 
 > 💡 **普通用户无需自行编译**：iOS 版已正式上架 **[Apple App Store](https://apps.apple.com/app/id6835508934)**（同时提供 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)** 与 GitHub Releases 中的 `Multigravity-v1.3.0-unsigned.ipa`）。本指南面向希望从源码编译、二次开发或自行重签真机调试的开发者。
 
@@ -38,7 +38,7 @@ ios/
     ├── AgentActivityView.swift     # 灵动岛 & 锁屏实时活动视图（含三档摘要隐私控制）
     ├── AgentStatusWidgetView.swift # 活跃对话监控小组件
     ├── QuotaWidgetView.swift       # 全尺寸 5h/7d 额度小组件（含 CarPlay / StandBy）
-    └── Localizable.xcstrings       # 四语本地化字符串
+    └── Localizable.xcstrings       # 五语本地化字符串
 ```
 
 ---

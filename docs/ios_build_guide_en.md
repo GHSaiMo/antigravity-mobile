@@ -1,6 +1,6 @@
 # Multigravity iOS Local Build & Device Debugging Guide 🍎📱
 
-> 🌐 [简体中文](ios_build_guide.md) | [繁體中文](ios_build_guide_zh_hant.md) | **English** | [日本語](ios_build_guide_ja.md)
+> 🌐 [简体中文](ios_build_guide.md) | [繁體中文](ios_build_guide_zh_hant.md) | **English** | [日本語](ios_build_guide_ja.md) | [Türkçe](ios_build_guide_tr.md)
 
 > 💡 **End users do not need to build from source**: Multigravity for iOS is officially live on the **[Apple App Store](https://apps.apple.com/app/id6835508934)** (with **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** and `Multigravity-v1.3.0-unsigned.ipa` in GitHub Releases). Follow this guide if you want to compile from source, customize the app, or debug on a physical device.
 
@@ -38,7 +38,7 @@ ios/
     ├── AgentActivityView.swift     # Dynamic Island & Lock Screen Live Activity (with 3-mode privacy)
     ├── AgentStatusWidgetView.swift # Active Chats Home Screen widget
     ├── QuotaWidgetView.swift       # Full-size 5h/7d Quota widgets (incl. CarPlay & StandBy)
-    └── Localizable.xcstrings       # 4-language String Catalog
+    └── Localizable.xcstrings       # 5-language String Catalog
 ```
 
 ---

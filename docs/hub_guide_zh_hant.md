@@ -1,6 +1,6 @@
 # Multigravity Hub (`mgy hub`) 多機聚合接入指南
 
-> 🌐 [简体中文](hub_guide.md) | **繁體中文** | [English](hub_guide_en.md) | [日本語](hub_guide_ja.md)
+> 🌐 [简体中文](hub_guide.md) | **繁體中文** | [English](hub_guide_en.md) | [日本語](hub_guide_ja.md) | [Türkçe](hub_guide_tr.md)
 
 **Multigravity Hub（`mgy hub`）** 可將同一區域網路內的多台電腦（例如主力 MacBook、Mac Mini、Windows 桌機、Linux 開發機）聚合為**單一統一閘道入口**——手機只需掃碼配對 Hub 一台，即可同畫面管理所有機器上的 Antigravity 對話、專案、審批與動態島進度，並共用 Hub 的單一永久專屬子網域（`https://<8位ID>.multigravity.app`）、E2EE 公網中繼與推播通道。
 

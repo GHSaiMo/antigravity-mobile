@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) インストール・動作確認・運用ガイド
 
-> 🌐 [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | [English](installation_and_testing_guide_en.md) | **日本語**
+> 🌐 [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | [English](installation_and_testing_guide_en.md) | **日本語** | [Türkçe](installation_and_testing_guide_tr.md)
 
 本ガイドでは、**Multigravity (`mgy`)** ゲートウェイ（現行安定版：**`v1.3.0`**）の **macOS / Linux / Windows** におけるインストール、自動アップデート、設定ディレクトリ構造、動作確認手順、常駐サービス化、アンインストールおよびトラブルシューティングをまとめています。
 
@@ -110,7 +110,7 @@ flowchart TD
 | :--- | :--- | :--- |
 | `MULTIGRAVITY_PORT` | `58900` | メイン HTTP / WebSocket 待受ポート |
 | `MULTIGRAVITY_HOST` | `""` | バインドアドレス（空＝全 IPv4 インターフェース、`127.0.0.1`＝ローカル限定） |
-| `MGY_LANG` | 自動判定 | CLI・ログ表示言語（`ja` / `en` / `zh` / `zh-Hant`） |
+| `MGY_LANG` | 自動判定 | CLI・ログ表示言語（`ja` / `en` / `zh` / `zh-Hant` / `tr`） |
 | `CF_TUNNEL_ENABLED` | `1` | リモート公開リレーを有効化（`0` で LAN／直結専用） |
 | `APNS_ENABLED` | `1` | iOS ネイティブ APNs 通知・Dynamic Island リモート更新を有効化 |
 | `MGY_PUSH_REDACT` | `0` | `1` で通知本文を秘匿化（タイトル・コマンド・パスを伏せ字化） |

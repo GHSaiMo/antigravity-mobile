@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) IPv6 Direct Connection Guide
 
-> 🌐 [简体中文](ipv6_direct_guide.md) | [繁體中文](ipv6_direct_guide_zh_hant.md) | **English** | [日本語](ipv6_direct_guide_ja.md)
+> 🌐 [简体中文](ipv6_direct_guide.md) | [繁體中文](ipv6_direct_guide_zh_hant.md) | **English** | [日本語](ipv6_direct_guide_ja.md) | [Türkçe](ipv6_direct_guide_tr.md)
 
 If your home broadband, campus network, office intranet, or cloud host has **IPv6**, you can enable **IPv4/IPv6 dual-stack listening** (and an optional **reverse-proxy-free native HTTPS port**) on the Multigravity gateway. Your phone can then connect directly to your computer over 5G/4G or any IPv6-capable network with lower latency and higher throughput—while automatically falling back to the official zero-knowledge E2EE relay whenever you are on an IPv4-only Wi-Fi network.
 

@@ -1,6 +1,6 @@
 # Multigravity iOS ローカルビルド＆実機デバッグガイド 🍎📱
 
-> 🌐 [简体中文](ios_build_guide.md) | [繁體中文](ios_build_guide_zh_hant.md) | [English](ios_build_guide_en.md) | **日本語**
+> 🌐 [简体中文](ios_build_guide.md) | [繁體中文](ios_build_guide_zh_hant.md) | [English](ios_build_guide_en.md) | **日本語** | [Türkçe](ios_build_guide_tr.md)
 
 > 💡 **一般ユーザーの方はビルド不要です**：iOS 版は **[Apple App Store](https://apps.apple.com/app/id6835508934)** にて正式配信中です（**[TestFlight パブリックベータ](https://testflight.apple.com/join/YM7f4aSK)** および GitHub Releases の `Multigravity-v1.3.0-unsigned.ipa` も提供）。本ガイドはソースコードからのビルド・カスタマイズ・実機デバッグを行う開発者向けです。
 
@@ -38,7 +38,7 @@ ios/
     ├── AgentActivityView.swift     # Dynamic Island＆ロック画面ライブアクティビティ（3 段階プライバシー対応）
     ├── AgentStatusWidgetView.swift # アクティブチャット監視ウィジェット
     ├── QuotaWidgetView.swift       # 全サイズ 5h/7d クォータウィジェット（CarPlay / StandBy 対応）
-    └── Localizable.xcstrings       # 4 言語ローカライズカタログ
+    └── Localizable.xcstrings       # 5 言語ローカライズカタログ
 ```
 
 ---

@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) セルフホストリレー（BYO-Relay）構築ガイド
 
-> 🌐 [简体中文](self_hosted_relay_guide.md) | [繁體中文](self_hosted_relay_guide_zh_hant.md) | [English](self_hosted_relay_guide_en.md) | **日本語**
+> 🌐 [简体中文](self_hosted_relay_guide.md) | [繁體中文](self_hosted_relay_guide_zh_hant.md) | [English](self_hosted_relay_guide_en.md) | **日本語** | [Türkçe](self_hosted_relay_guide_tr.md)
 
 Multigravity の外出先リモート通信を**すべてご自身のサーバー（VPS / クラウドサーバー）経由**で運用したい場合、内蔵の **BYO-Relay（Bring Your Own Relay）モード**を利用できます。
 

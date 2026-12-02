@@ -1,6 +1,6 @@
 # Antigravity CLI (`agy`) 接入與排查指南
 
-> 🌐 [简体中文](agy_cli_guide.md) | **繁體中文** | [English](agy_cli_guide_en.md) | [日本語](agy_cli_guide_ja.md)
+> 🌐 [简体中文](agy_cli_guide.md) | **繁體中文** | [English](agy_cli_guide_en.md) | [日本語](agy_cli_guide_ja.md) | [Türkçe](agy_cli_guide_tr.md)
 
 **Multigravity (`mgy`)** 不僅支援桌面端 **Antigravity App** 與 **Antigravity IDE**，同樣支援接入無介面／終端優先的 **Antigravity CLI (`agy`)**（涵蓋 Windows、macOS 與 Linux）。
 

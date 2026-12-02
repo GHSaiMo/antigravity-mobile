@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) IPv6 直连配置指南
 
-> 🌐 **简体中文** | [繁體中文](ipv6_direct_guide_zh_hant.md) | [English](ipv6_direct_guide_en.md) | [日本語](ipv6_direct_guide_ja.md)
+> 🌐 **简体中文** | [繁體中文](ipv6_direct_guide_zh_hant.md) | [English](ipv6_direct_guide_en.md) | [日本語](ipv6_direct_guide_ja.md) | [Türkçe](ipv6_direct_guide_tr.md)
 
 如果你所在的家庭宽带、校园网、公司内网或云主机具备 **IPv6**，可以通过本指南为 Multigravity 网关开启 **IPv4/IPv6 双栈监听**（以及可选的**免反代原生 HTTPS 端口**），让手机在 5G/4G 或其他支持 IPv6 的网络下直接连接你的电脑，获得更低延迟和更高带宽；当手机处于无 IPv6 的 Wi-Fi 环境时，仍会自动回退到官方 E2EE 加密中继，无缝不断联。
 

@@ -1,6 +1,6 @@
 # Multigravity (`mgy`) 自建中继节点（BYO-Relay）配置指南
 
-> 🌐 **简体中文** | [繁體中文](self_hosted_relay_guide_zh_hant.md) | [English](self_hosted_relay_guide_en.md) | [日本語](self_hosted_relay_guide_ja.md)
+> 🌐 **简体中文** | [繁體中文](self_hosted_relay_guide_zh_hant.md) | [English](self_hosted_relay_guide_en.md) | [日本語](self_hosted_relay_guide_ja.md) | [Türkçe](self_hosted_relay_guide_tr.md)
 
 如果你想让 Multigravity 的公网中继流量**完全走自己的服务器（VPS / 云主机）**，可以通过本指南启用内置的 **BYO-Relay（Bring Your Own Relay）自托管中继模式**。
 
