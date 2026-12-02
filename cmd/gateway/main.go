@@ -1786,7 +1786,7 @@ func runHelpCmd() {
   run (默认)        启动网关服务 (局域网直连 + Cloudflare 专属 HTTPS 隧道)
   hub               以统一 Hub 模式启动或管理多机集群 (支持 scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              以局域网节点模式启动 mgy 并接入 Hub (支持 -hub/-code/-secret/-name)
-  pair              向正在运行的网关申请配对二维码/链接 (支持 -copy / -uri / -hub 6位Hub接入码)
+  pair              向正在运行的网关申请配对二维码/链接 (支持 -open / -png / -copy / -uri / -hub 6位Hub接入码)
   cockpit           交互式配置 Cockpit 报表服务与安全 Token (支持 status/token/restart)
   cloudflare (cf)   交互式配置 Cloudflare 专属穿透隧道与域名 (支持 status/reset/enable)
   lan               交互式配置局域网安全配对策略 (支持 status/trust/pair)
@@ -1823,7 +1823,7 @@ func runHelpCmd() {
   run (預設)        啟動閘道服務 (區域網路直連 + Cloudflare 專屬 HTTPS 通道)
   hub               以統一 Hub 模式啟動或管理多機叢集 (支援 scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              以區域網路節點模式啟動 mgy 並接入 Hub (支援 -hub/-code/-secret/-name)
-  pair              向執行中的閘道申請配對 QR Code / 連結 (支援 -copy / -uri / -hub 6 位 Hub 接入碼)
+  pair              向執行中的閘道申請配對 QR Code / 連結 (支援 -open / -png / -copy / -uri / -hub 6 位 Hub 接入碼)
   cockpit           互動式設定 Cockpit 報表服務與安全 Token (支援 status/token/restart)
   cloudflare (cf)   互動式設定 Cloudflare 專屬穿透通道與網域 (支援 status/reset/enable)
   lan               互動式設定區域網路安全配對原則 (支援 status/trust/pair)
@@ -1860,7 +1860,7 @@ func runHelpCmd() {
   run (既定)        ゲートウェイを起動 (LAN 直結 + Cloudflare 専用 HTTPS トンネル)
   hub               統合 Hub モードでマルチホストを管理 (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              LAN ノードとして起動し Hub に接続 (-hub/-code/-secret/-name)
-  pair              ペアリング QR コード/リンクまたは 6 桁 Hub 確認コードを発行 (-copy / -uri / -hub)
+  pair              ペアリング QR コード/リンクまたは 6 桁 Hub 確認コードを発行 (-open / -png / -copy / -uri / -hub)
   cockpit           Cockpit レポートサービスとトークンを設定 (status/token/restart)
   cloudflare (cf)   Cloudflare トンネルとドメインを設定 (status/reset/enable)
   lan               LAN ペアリングセキュリティポリシーを設定 (status/trust/pair)
@@ -1897,7 +1897,7 @@ Common Subcommands:
   run (default)     Start gateway service (Direct LAN + Cloudflare exclusive HTTPS tunnel)
   hub               Start or manage unified Hub multi-host cluster (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Start mgy as a LAN node and join a Hub (-hub/-code/-secret/-name)
-  pair              Request a new pairing QR/link or 6-char Hub confirmation code (-copy / -uri / -hub)
+  pair              Request a new pairing QR/link or 6-char Hub confirmation code (-open / -png / -copy / -uri / -hub)
   cockpit           Interactively configure Cockpit report service & token (supports status/token/restart)
   cloudflare (cf)   Interactively configure Cloudflare tunnel & domain (supports status/reset/enable)
   lan               Interactively configure LAN pairing security policy (supports status/trust/pair)
@@ -1934,12 +1934,16 @@ func runPairCmd(args []string) {
 	copyFlag := fs.Bool("copy", false, i18n.T("将生成的配对链接复制到系统剪贴板", "Copy the generated pairing URI to the system clipboard"))
 	copyShortFlag := fs.Bool("c", false, i18n.T("-copy 的简写", "Shorthand for -copy"))
 	uriOnlyFlag := fs.Bool("uri", false, i18n.T("仅输出纯净单行配对 URI（不打印二维码）", "Print only the raw single-line pairing URI without the QR code"))
+	openFlag := fs.Bool("open", false, i18n.T("在本地默认浏览器打开离线高清矢量配对二维码页（免疫终端字体与行高失真）", "Generate a local offline vector QR card and open it in the default browser"))
+	pngFlag := fs.String("png", "", i18n.T("将高清配对二维码保存为本地 PNG 图片文件（如 ~/.multigravity/pair-qr.png）", "Save a crisp pairing QR code PNG image to the specified local path"))
 	hubFlag := fs.Bool("hub", false, i18n.T("签发 6 位局域网 Hub 二次确认码（用于将本机接入 mgy hub）", "Issue a 6-char LAN Hub confirmation code to pair this host with mgy hub"))
 	_ = fs.Parse(args)
 
 	targetPort := *portFlag
 	shouldCopy := *copyFlag || *copyShortFlag
 	uriOnly := *uriOnlyFlag
+	shouldOpen := *openFlag
+	pngPath := strings.TrimSpace(*pngFlag)
 
 	adminToken := auth.GetAdminToken()
 	if adminToken == "" {
@@ -2049,15 +2053,28 @@ func runPairCmd(args []string) {
 	}
 
 	var sessionResp struct {
-		Code string `json:"code"`
-		URI  string `json:"uri"`
+		Code      string    `json:"code"`
+		URI       string    `json:"uri"`
+		ExpiresAt time.Time `json:"expires_at"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&sessionResp); err != nil {
 		fmt.Fprint(os.Stderr, i18n.Sprintf("❌ 解析网关返回失败: %v\n", "❌ Failed to parse gateway response: %v\n", err))
 		os.Exit(1)
 	}
 
-	outputPairingSession(os.Stdout, os.Stderr, sessionResp.Code, sessionResp.URI, uriOnly, shouldCopy, copyTextToClipboard)
+	outputPairingSessionWithOptions(os.Stdout, os.Stderr, pairingOutputOptions{
+		Code:        sessionResp.Code,
+		URI:         sessionResp.URI,
+		ExpiresAt:   sessionResp.ExpiresAt,
+		URIOnly:     uriOnly,
+		CopyClip:    shouldCopy,
+		OpenBrowser: shouldOpen,
+		PNGPath:     pngPath,
+		DataDir:     config.GetDataDir(),
+		IsTTY:       isInteractiveFile(os.Stdout),
+		CopyFn:      copyTextToClipboard,
+		OpenFn:      openLocalFileInBrowser,
+	})
 }
 
 func outputPairingSession(
@@ -2069,40 +2086,14 @@ func outputPairingSession(
 	copyClip bool,
 	copyFn func(string) error,
 ) {
-	if uriOnly {
-		fmt.Fprintln(out, uri)
-	} else if out == os.Stdout {
-		auth.PrintRawPairingQRCode(code, uri)
-	} else {
-		fmt.Fprintf(out, "code=%s\nuri=%s\n", code, uri)
-	}
-
-	if !copyClip {
-		return
-	}
-	if copyFn == nil {
-		copyFn = copyTextToClipboard
-	}
-	statusWriter := out
-	if uriOnly {
-		// Keep stdout strictly pure single-line URI when -uri is requested.
-		statusWriter = errOut
-	}
-	if err := copyFn(uri); err != nil {
-		fmt.Fprintf(errOut, i18n.T4(
-			"  ⚠️  未能写入剪贴板: %v（请手动复制上方配对 URI）\n\n",
-			"  ⚠️  無法寫入剪貼簿: %v（請手動複製上方配對 URI）\n\n",
-			"  ⚠️  Could not copy to clipboard: %v (please copy the Pairing URI manually)\n\n",
-			"  ⚠️  クリップボードにコピーできませんでした: %v（上のペアリング URI を手動でコピーしてください）\n\n",
-		), err)
-		return
-	}
-	fmt.Fprint(statusWriter, i18n.T4(
-		"  ✅ 配对链接已复制到剪贴板（5分钟内有效，一次性使用）\n\n",
-		"  ✅ 配對連結已複製到剪貼簿（5 分鐘內有效，一次性使用）\n\n",
-		"  ✅ Pairing URI copied to clipboard (valid for 5 mins, single-use)\n\n",
-		"  ✅ ペアリング URI をクリップボードにコピーしました（5分間有効・1回限り）\n\n",
-	))
+	outputPairingSessionWithOptions(out, errOut, pairingOutputOptions{
+		Code:     code,
+		URI:      uri,
+		URIOnly:  uriOnly,
+		CopyClip: copyClip,
+		IsTTY:    out == os.Stdout && isInteractiveFile(os.Stdout),
+		CopyFn:   copyFn,
+	})
 }
 
 func runListCmd(args []string) {

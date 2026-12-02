@@ -1,0 +1,513 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"antigravity-mobile/internal/auth"
+	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/procutil"
+)
+
+const (
+	pairQRHTMLFilename     = "pair-qr.html"
+	pairQRPNGFilename      = "pair-qr.png"
+	openBrowserConfirmWait = 1500 * time.Millisecond
+	wslPathTimeout         = 2 * time.Second
+)
+
+type openCmdSpec struct {
+	name string
+	args []string
+}
+
+func isInteractiveFile(f *os.File) bool {
+	if f == nil {
+		return false
+	}
+	return isInteractiveFileWithEnv(f, runtime.GOOS, os.Getenv)
+}
+
+func isInteractiveFileWithEnv(f *os.File, goos string, getenv func(string) string) bool {
+	if f == nil {
+		return false
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	if fi.Mode()&os.ModeCharDevice != 0 {
+		return true
+	}
+	// On Windows, MSYS2 / Git Bash (mintty) exposes stdout as a named pipe rather than a console handle.
+	if goos == "windows" && getenv != nil {
+		msys := strings.TrimSpace(getenv("MSYSTEM"))
+		term := strings.TrimSpace(getenv("TERM"))
+		if msys != "" && term != "" && !strings.EqualFold(term, "dumb") {
+			return true
+		}
+	}
+	return false
+}
+
+func expandHomePath(p string) string {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "~" || strings.HasPrefix(trimmed, "~/") || strings.HasPrefix(trimmed, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+			if trimmed == "~" {
+				return home
+			}
+			return filepath.Join(home, trimmed[2:])
+		}
+	}
+	return trimmed
+}
+
+func resolvePairingOutputPath(rawPath, defaultFilename string) (string, error) {
+	cleaned := expandHomePath(rawPath)
+	if cleaned == "" {
+		return "", errors.New("output path is empty")
+	}
+	if strings.HasSuffix(rawPath, "/") || strings.HasSuffix(rawPath, `\`) {
+		cleaned = filepath.Join(cleaned, defaultFilename)
+	} else if fi, err := os.Stat(cleaned); err == nil && fi.IsDir() {
+		cleaned = filepath.Join(cleaned, defaultFilename)
+	}
+	absPath, err := filepath.Abs(cleaned)
+	if err != nil {
+		return filepath.Clean(cleaned), nil
+	}
+	return absPath, nil
+}
+
+// writePrivateFile atomically writes data to targetPath with 0600 permissions inside a 0700
+// directory, refusing to overwrite symlinks.
+func writePrivateFile(targetPath string, data []byte) error {
+	cleanPath := filepath.Clean(targetPath)
+	dir := filepath.Dir(cleanPath)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return fmt.Errorf("create directory %s: %w", dir, err)
+	}
+	if fi, err := os.Lstat(cleanPath); err == nil {
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing to overwrite symlink: %s", cleanPath)
+		}
+		if fi.IsDir() {
+			return fmt.Errorf("target path is a directory: %s", cleanPath)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+
+	tmp, err := os.CreateTemp(dir, ".mgy-qr-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+
+	if runtime.GOOS == "windows" {
+		// Windows os.Rename fails if the destination file already exists.
+		_ = os.Remove(cleanPath)
+	}
+	if err := os.Rename(tmpPath, cleanPath); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func isRemoteSSHSession(getenv func(string) string) bool {
+	if getenv == nil {
+		return false
+	}
+	return strings.TrimSpace(getenv("SSH_CONNECTION")) != "" ||
+		strings.TrimSpace(getenv("SSH_TTY")) != ""
+}
+
+func isWSLSession(getenv func(string) string) bool {
+	if getenv == nil {
+		return false
+	}
+	return strings.TrimSpace(getenv("WSL_DISTRO_NAME")) != "" ||
+		strings.TrimSpace(getenv("WSL_INTEROP")) != ""
+}
+
+func convertToWSLWindowsPath(linuxPath string) (string, error) {
+	wslpathBin, err := exec.LookPath("wslpath")
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wslPathTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, wslpathBin, "-w", linuxPath).Output()
+	if err != nil {
+		return "", err
+	}
+	winPath := strings.TrimSpace(string(out))
+	if winPath == "" {
+		return "", errors.New("wslpath returned empty path")
+	}
+	return winPath, nil
+}
+
+func selectOpenFileCommand(
+	goos string,
+	targetPath string,
+	getenv func(string) string,
+	lookPath func(string) (string, error),
+	wslPathFn func(string) (string, error),
+) (openCmdSpec, error) {
+	has := func(bin string) (string, bool) {
+		p, err := lookPath(bin)
+		if err != nil || strings.TrimSpace(p) == "" {
+			return "", false
+		}
+		return p, true
+	}
+
+	switch goos {
+	case "darwin":
+		if isRemoteSSHSession(getenv) {
+			return openCmdSpec{}, errors.New("remote SSH session detected; cannot open local browser")
+		}
+		if p, ok := has("open"); ok {
+			return openCmdSpec{name: p, args: []string{targetPath}}, nil
+		}
+		return openCmdSpec{}, errors.New("macOS 'open' command not found")
+
+	case "windows":
+		if isRemoteSSHSession(getenv) {
+			return openCmdSpec{}, errors.New("remote SSH session detected; cannot open local browser")
+		}
+		if p, ok := has("rundll32.exe"); ok {
+			return openCmdSpec{name: p, args: []string{"url.dll,FileProtocolHandler", targetPath}}, nil
+		}
+		if p, ok := has("cmd.exe"); ok {
+			return openCmdSpec{name: p, args: []string{"/c", "start", "", targetPath}}, nil
+		}
+		return openCmdSpec{}, errors.New("no Windows shell opener available")
+
+	default:
+		// WSL2 can hand off local HTML files directly to the host Windows browser.
+		if isWSLSession(getenv) && !isRemoteSSHSession(getenv) {
+			winPath := targetPath
+			if wslPathFn != nil {
+				if converted, err := wslPathFn(targetPath); err == nil && strings.TrimSpace(converted) != "" {
+					winPath = converted
+				}
+			}
+			if p, ok := has("rundll32.exe"); ok {
+				return openCmdSpec{name: p, args: []string{"url.dll,FileProtocolHandler", winPath}}, nil
+			}
+			if p, ok := has("explorer.exe"); ok {
+				return openCmdSpec{name: p, args: []string{winPath}}, nil
+			}
+		}
+
+		hasGUI := getenv != nil && (strings.TrimSpace(getenv("WAYLAND_DISPLAY")) != "" || strings.TrimSpace(getenv("DISPLAY")) != "")
+		if !hasGUI {
+			return openCmdSpec{}, errors.New("headless session (no DISPLAY/WAYLAND_DISPLAY); cannot open local browser")
+		}
+		if p, ok := has("xdg-open"); ok {
+			return openCmdSpec{name: p, args: []string{targetPath}}, nil
+		}
+		if p, ok := has("gio"); ok {
+			return openCmdSpec{name: p, args: []string{"open", targetPath}}, nil
+		}
+		return openCmdSpec{}, errors.New("neither xdg-open nor gio found")
+	}
+}
+
+func openLocalFileInBrowser(targetPath string) error {
+	spec, err := selectOpenFileCommand(runtime.GOOS, targetPath, os.Getenv, exec.LookPath, convertToWSLWindowsPath)
+	if err != nil {
+		return err
+	}
+
+	cmd := procutil.HideWindow(exec.Command(spec.name, spec.args...))
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("%s: %w", spec.name, err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- cmd.Wait()
+	}()
+
+	timer := time.NewTimer(openBrowserConfirmWait)
+	defer timer.Stop()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			msg := strings.TrimSpace(stderr.String())
+			if msg != "" {
+				return fmt.Errorf("%s: %w (%s)", spec.name, err, msg)
+			}
+			return fmt.Errorf("%s: %w", spec.name, err)
+		}
+		return nil
+	case <-timer.C:
+		// Opener (e.g. xdg-open) stayed running to host the launched browser; treat as launched.
+		return nil
+	}
+}
+
+type pairingOutputOptions struct {
+	Code        string
+	URI         string
+	ExpiresAt   time.Time
+	URIOnly     bool
+	CopyClip    bool
+	OpenBrowser bool
+	PNGPath     string
+	DataDir     string
+	IsTTY       bool
+	CopyFn      func(string) error
+	OpenFn      func(string) error
+}
+
+func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairingOutputOptions) {
+	statusWriter := out
+	if opts.URIOnly {
+		// Keep stdout strictly pure single-line URI when -uri is requested.
+		statusWriter = errOut
+	}
+
+	var savedPNGPath string
+	if strings.TrimSpace(opts.PNGPath) != "" {
+		resolvedPNG, err := resolvePairingOutputPath(opts.PNGPath, pairQRPNGFilename)
+		if err != nil {
+			fmt.Fprintf(errOut, i18n.T4(
+				"  ⚠️  无法解析 PNG 输出路径: %v\n",
+				"  ⚠️  無法解析 PNG 輸出路徑: %v\n",
+				"  ⚠️  Invalid PNG output path: %v\n",
+				"  ⚠️  PNG 出力パスが無効です: %v\n",
+			), err)
+		} else if pngBytes, err := auth.EncodePairingQRCodePNG(opts.URI, auth.DefaultPairingQRPNGSize); err != nil {
+			fmt.Fprintf(errOut, i18n.T4(
+				"  ⚠️  生成 PNG 二维码失败: %v\n",
+				"  ⚠️  產生 PNG QR Code 失敗: %v\n",
+				"  ⚠️  Failed to generate PNG QR code: %v\n",
+				"  ⚠️  PNG QR コードの生成に失敗しました: %v\n",
+			), err)
+		} else if err := writePrivateFile(resolvedPNG, pngBytes); err != nil {
+			fmt.Fprintf(errOut, i18n.T4(
+				"  ⚠️  写入 PNG 二维码失败 (%s): %v\n",
+				"  ⚠️  寫入 PNG QR Code 失敗 (%s): %v\n",
+				"  ⚠️  Failed to write PNG QR code (%s): %v\n",
+				"  ⚠️  PNG QR コードの書き込みに失敗しました (%s): %v\n",
+			), resolvedPNG, err)
+		} else {
+			savedPNGPath = resolvedPNG
+		}
+	}
+
+	var savedHTMLPath string
+	var openedBrowser bool
+	if opts.OpenBrowser {
+		dataDir := strings.TrimSpace(opts.DataDir)
+		if dataDir == "" {
+			dataDir = config.GetDataDir()
+		}
+		htmlPath := filepath.Join(dataDir, pairQRHTMLFilename)
+		if htmlDoc, err := auth.RenderPairingCardHTML(opts.Code, opts.URI, opts.ExpiresAt); err != nil {
+			fmt.Fprintf(errOut, i18n.T4(
+				"  ⚠️  生成本地配对卡片失败: %v\n",
+				"  ⚠️  產生本機配對卡片失敗: %v\n",
+				"  ⚠️  Failed to render local pairing card: %v\n",
+				"  ⚠️  ローカルペアリングカードの生成に失敗しました: %v\n",
+			), err)
+		} else if err := writePrivateFile(htmlPath, []byte(htmlDoc)); err != nil {
+			fmt.Fprintf(errOut, i18n.T4(
+				"  ⚠️  写入本地配对卡片失败 (%s): %v\n",
+				"  ⚠️  寫入本機配對卡片失敗 (%s): %v\n",
+				"  ⚠️  Failed to write local pairing card (%s): %v\n",
+				"  ⚠️  ローカルペアリングカードの書き込みに失敗しました (%s): %v\n",
+			), htmlPath, err)
+		} else {
+			savedHTMLPath = htmlPath
+			openFn := opts.OpenFn
+			if openFn == nil {
+				openFn = openLocalFileInBrowser
+			}
+			if err := openFn(htmlPath); err != nil {
+				fmt.Fprintf(errOut, i18n.T4(
+					"  ⚠️  未能自动打开浏览器 (%v)。可手动打开 %s，或直接复制下方配对 URI 粘贴到手机 App。\n",
+					"  ⚠️  未能自動開啟瀏覽器 (%v)。可手動開啟 %s，或直接複製下方配對 URI 貼上至手機 App。\n",
+					"  ⚠️  Could not open browser automatically (%v). Open %s manually or paste the Pairing URI below in the mobile app.\n",
+					"  ⚠️  ブラウザを自動で開けませんでした (%v)。%s を手動で開くか、下のペアリング URI をアプリに貼り付けてください。\n",
+				), err, htmlPath)
+			} else {
+				openedBrowser = true
+			}
+		}
+	}
+
+	portalURL := auth.PortalURLFromPairingURI(opts.URI)
+
+	switch {
+	case opts.URIOnly:
+		fmt.Fprintln(out, opts.URI)
+		if openedBrowser && savedHTMLPath != "" {
+			fmt.Fprintf(statusWriter, i18n.T4(
+				"  ✅ 已在浏览器打开高清配对二维码: %s\n",
+				"  ✅ 已在瀏覽器開啟高解析度配對 QR Code: %s\n",
+				"  ✅ Opened crisp pairing QR code in browser: %s\n",
+				"  ✅ ブラウザで高精細ペアリング QR コードを開きました: %s\n",
+			), savedHTMLPath)
+		}
+		if savedPNGPath != "" {
+			fmt.Fprintf(statusWriter, i18n.T4(
+				"  🖼️  高清配对二维码 PNG 已保存: %s\n",
+				"  🖼️  高解析度配對 QR Code PNG 已儲存: %s\n",
+				"  🖼️  Crisp pairing QR PNG saved: %s\n",
+				"  🖼️  高精細ペアリング QR PNG を保存しました: %s\n",
+			), savedPNGPath)
+		}
+
+	case opts.OpenBrowser || strings.TrimSpace(opts.PNGPath) != "":
+		fmt.Fprintln(out)
+		if openedBrowser && savedHTMLPath != "" {
+			fmt.Fprintf(out, i18n.T4(
+				"  ✅ 已在浏览器打开高清配对二维码 (5分钟内有效): %s\n",
+				"  ✅ 已在瀏覽器開啟高解析度配對 QR Code (5 分鐘內有效): %s\n",
+				"  ✅ Opened crisp pairing QR code in browser (valid for 5 mins): %s\n",
+				"  ✅ ブラウザで高精細ペアリング QR コードを開きました (5分間有効): %s\n",
+			), savedHTMLPath)
+		} else if savedHTMLPath != "" {
+			fmt.Fprintf(out, i18n.T4(
+				"  📄 本地高清配对卡片已生成 (5分钟内有效): %s\n",
+				"  📄 本機高解析度配對卡片已產生 (5 分鐘內有效): %s\n",
+				"  📄 Local crisp pairing card generated (valid for 5 mins): %s\n",
+				"  📄 ローカル高精細ペアリングカードを生成しました (5分間有効): %s\n",
+			), savedHTMLPath)
+		}
+		if savedPNGPath != "" {
+			fmt.Fprintf(out, i18n.T4(
+				"  🖼️  高清配对二维码 PNG 已保存: %s\n",
+				"  🖼️  高解析度配對 QR Code PNG 已儲存: %s\n",
+				"  🖼️  Crisp pairing QR PNG saved: %s\n",
+				"  🖼️  高精細ペアリング QR PNG を保存しました: %s\n",
+			), savedPNGPath)
+		}
+		if strings.TrimSpace(opts.Code) != "" {
+			fmt.Fprintf(out, i18n.T4(
+				"  🔑 配对码: %s\n",
+				"  🔑 配對碼: %s\n",
+				"  🔑 Pairing Code: %s\n",
+				"  🔑 ペアリングコード: %s\n",
+			), opts.Code)
+		}
+		if portalURL != "" {
+			fmt.Fprintf(out, i18n.T4(
+				"  🌐 专属公网域名: %s (PC/手机浏览器直达，切节点免重配)\n",
+				"  🌐 專屬公網網域: %s (PC/手機瀏覽器直達，切節點免重配)\n",
+				"  🌐 Dedicated Web URL: %s (PC/Mobile browser, survives node switches)\n",
+				"  🌐 専用 Web URL: %s (PC/スマホブラウザ直通・ノード切替時も再ペアリング不要)\n",
+			), portalURL)
+		}
+		fmt.Fprintf(out, i18n.T4(
+			"  🔗 配对 URI: %s\n\n",
+			"  🔗 配對 URI: %s\n\n",
+			"  🔗 Pairing URI: %s\n\n",
+			"  🔗 ペアリング URI: %s\n\n",
+		), opts.URI)
+
+	case out == os.Stdout && opts.IsTTY:
+		auth.PrintRawPairingQRCode(opts.Code, opts.URI)
+
+	case out == os.Stdout && !opts.IsTTY:
+		fmt.Fprintln(out)
+		fmt.Fprint(out, i18n.T4(
+			"  📱 Multigravity 配对会话已生成 (5分钟内有效)\n",
+			"  📱 Multigravity 配對工作階段已產生 (5 分鐘內有效)\n",
+			"  📱 Multigravity pairing session ready (valid for 5 mins)\n",
+			"  📱 Multigravity ペアリングセッションを発行しました (5分間有効)\n",
+		))
+		if strings.TrimSpace(opts.Code) != "" {
+			fmt.Fprintf(out, i18n.T4(
+				"  🔑 配对码: %s\n",
+				"  🔑 配對碼: %s\n",
+				"  🔑 Pairing Code: %s\n",
+				"  🔑 ペアリングコード: %s\n",
+			), opts.Code)
+		}
+		if portalURL != "" {
+			fmt.Fprintf(out, i18n.T4(
+				"  🌐 专属公网域名: %s\n",
+				"  🌐 專屬公網網域: %s\n",
+				"  🌐 Dedicated Web URL: %s\n",
+				"  🌐 専用 Web URL: %s\n",
+			), portalURL)
+		}
+		fmt.Fprintf(out, i18n.T4(
+			"  🔗 配对 URI: %s\n",
+			"  🔗 配對 URI: %s\n",
+			"  🔗 Pairing URI: %s\n",
+			"  🔗 ペアリング URI: %s\n",
+		), opts.URI)
+		fmt.Fprint(out, i18n.T4(
+			"  💡 检测到非交互终端，已省略易失真的字符二维码；桌面端请运行 `mgy pair -open` 在浏览器打开高清二维码，或 `mgy pair -png <路径>` 导出 PNG。\n\n",
+			"  💡 偵測到非互動式終端，已省略易失真的字元 QR Code；桌面端請執行 `mgy pair -open` 在瀏覽器開啟高解析度 QR Code，或 `mgy pair -png <路徑>` 匯出 PNG。\n\n",
+			"  💡 Non-interactive terminal detected (omitted ASCII QR to avoid distortion). Run `mgy pair -open` to open a crisp QR in browser or `mgy pair -png <path>` to export PNG.\n\n",
+			"  💡 非対話端末のため歪みやすいテキスト QR を省略しました。デスクトップでは `mgy pair -open` でブラウザ表示、または `mgy pair -png <パス>` で PNG 保存してください。\n\n",
+		))
+
+	default:
+		fmt.Fprintf(out, "code=%s\nuri=%s\n", opts.Code, opts.URI)
+	}
+
+	if !opts.CopyClip {
+		return
+	}
+	copyFn := opts.CopyFn
+	if copyFn == nil {
+		copyFn = copyTextToClipboard
+	}
+	if err := copyFn(opts.URI); err != nil {
+		fmt.Fprintf(errOut, i18n.T4(
+			"  ⚠️  未能写入剪贴板: %v（请手动复制上方配对 URI）\n\n",
+			"  ⚠️  無法寫入剪貼簿: %v（請手動複製上方配對 URI）\n\n",
+			"  ⚠️  Could not copy to clipboard: %v (please copy the Pairing URI manually)\n\n",
+			"  ⚠️  クリップボードにコピーできませんでした: %v（上のペアリング URI を手動でコピーしてください）\n\n",
+		), err)
+		return
+	}
+	fmt.Fprint(statusWriter, i18n.T4(
+		"  ✅ 配对链接已复制到剪贴板（5分钟内有效，一次性使用）\n\n",
+		"  ✅ 配對連結已複製到剪貼簿（5 分鐘內有效，一次性使用）\n\n",
+		"  ✅ Pairing URI copied to clipboard (valid for 5 mins, single-use)\n\n",
+		"  ✅ ペアリング URI をクリップボードにコピーしました（5分間有効・1回限り）\n\n",
+	))
+}

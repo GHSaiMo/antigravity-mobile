@@ -111,9 +111,15 @@ mgy --version
    ```bash
    mgy service install   # Registers & starts zero-admin auto-start background daemon
    mgy service status    # Verify the gateway is healthy and connected to the E2EE relay
-   mgy pair              # Generates a fresh 5-minute pairing QR code & agy://pair link
+   mgy pair -open        # Opens a 100% local crisp vector QR pairing card in default browser (valid 5 mins)
    ```
-   - **Agent UX & Pairing Tip:** ASCII QR codes can distort inside narrow or wrapped agent chat panels. After confirming `mgy service status` is healthy, either run `mgy pair` in a visible user terminal or share the generated local pairing URI (`agy://pair?...`) / permanent subdomain (`https://<8hex>.multigravity.app`) directly with the user so they can tap **"Paste pairing link"** in the mobile app. Never post private pairing tokens or QR payloads to external chats or public logs. Let the user know they can stop or remove auto-start anytime with `mgy service uninstall`.
+   - **Agent QR & Pairing Delivery Rules (Strictly Required):**
+     - **NEVER paste terminal ASCII / Unicode block QR codes (`█`, `▄`, `▀`) into Markdown chat code blocks:** chat UI `line-height`, font ratios, and light-theme color inversion almost always render them unscannable.
+     - **NEVER pass `agy://pair?...` URIs or pairing codes to any third-party QR web API:** keep all QR generation 100% local on the user's machine.
+     - **Local desktop hosts (macOS / Windows / Linux Desktop / WSL, no `SSH_CONNECTION`):** Run **`mgy pair -open`**. It writes a private offline vector SVG pairing card (`~/.multigravity/pair-qr.html`, mode `0600`, with a live 5-minute countdown and one-click copy button) and opens it directly in the default browser — completely immune to terminal fonts, line-height, and IDE chat Webview limits. *(If an older `mgy` binary does not yet support `-open`, fall back to `mgy pair -uri -c` or `mgy pair -uri` instead of printing ASCII QR art.)*
+     - **Image-capable chat UIs / IM bridges (Artifact viewers, WeChat / Telegram / Feishu / Slack bots):** You may also export a crisp local `512×512` PNG via **`mgy pair -png ~/.multigravity/pair-qr.png`** (or combine `mgy pair -open -png ~/.multigravity/pair-qr.png`) and display/send that local PNG image directly.
+     - **Headless / Remote SSH / NAS / Docker hosts (no local GUI):** Run **`mgy pair -uri`** (or `-png <path>` if your chat channel supports sending local images) and share the single-line `agy://pair?...` URI directly so the user can tap **"Paste pairing link"** in the mobile app.
+     - Always include the clean single-line `agy://pair?...` URI and permanent subdomain (`https://<8hex>.multigravity.app`) in your reply as a reliable fallback, never post private pairing tokens or QR payloads to external chats or public logs, and let the user know they can stop or remove auto-start anytime with `mgy service uninstall`.
 
 3. **Alternative — Foreground-only run (only if the user explicitly prefers not to install a background service):**
    - Ask the user to run `mgy` in their own terminal window (or a persistent `tmux` session). Note that closing that terminal stops the gateway until restarted.
@@ -134,7 +140,7 @@ mgy --version
 | Task | Command | Notes |
 | :--- | :--- | :--- |
 | Start gateway interactively | `mgy` | Auto-connects E2EE relay pool + prints pairing QR |
-| Generate new pairing QR | `mgy pair` | Valid for 5 minutes while gateway is running |
+| Generate new pairing QR | `mgy pair -open` / `mgy pair` | Opens offline crisp browser QR card (`-png <path>` for PNG, `-uri` / `-c` for link-only / clipboard; valid 5m) |
 | List paired devices | `mgy list` | Inspect paired mobile device IDs |
 | Revoke all devices (e.g. lost phone) | `mgy clear all` | Invalidates all pairing tokens & E2EE keys immediately |
 | Upgrade standalone install | `mgy update` | Use `brew upgrade mgy` for Homebrew installs |

@@ -435,14 +435,7 @@ func FormatPairingQRCode(primaryHost string, port int, code string, ssl bool, ex
 		"  Scan the QR code above using Multigravity mobile app\n",
 		"  Multigravity モバイルアプリで上の QR コードをスキャンしてください\n",
 	))
-	if consoleHasLegacyCJKFont() {
-		b.WriteString(i18n.T4(
-			"  💡 若旧版控制台扫码困难，可执行 `mgy pair -c` 复制链接到手机，或改用 Windows Terminal\n",
-			"  💡 若舊版主控台掃碼困難，可執行 `mgy pair -c` 複製連結至手機，或改用 Windows Terminal\n",
-			"  💡 Tip: if scanning fails in legacy console, run `mgy pair -c` to copy the link or use Windows Terminal\n",
-			"  💡 ヒント: 従来のコンソールで読み取りにくい場合は `mgy pair -c` でリンクをコピーするか Windows Terminal をご利用ください\n",
-		))
-	}
+	b.WriteString(terminalQRRescueTip())
 
 	if ssl || (strings.Contains(primaryHost, ".") && strings.ContainsAny(primaryHost, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")) {
 		if isRelayDomainLabel(primaryHost) {
@@ -545,14 +538,7 @@ func formatRawPairingQRCode(code string, uri string) string {
 			"  Scan the QR code above using Multigravity mobile app\n",
 			"  Multigravity モバイルアプリで上の QR コードをスキャンしてください\n",
 		))
-		if consoleHasLegacyCJKFont() {
-			b.WriteString(i18n.T4(
-				"  💡 若旧版控制台扫码困难，可执行 `mgy pair -c` 复制链接到手机，或改用 Windows Terminal\n",
-				"  💡 若舊版主控台掃碼困難，可執行 `mgy pair -c` 複製連結至手機，或改用 Windows Terminal\n",
-				"  💡 Tip: if scanning fails in legacy console, run `mgy pair -c` to copy the link or use Windows Terminal\n",
-				"  💡 ヒント: 従来のコンソールで読み取りにくい場合は `mgy pair -c` でリンクをコピーするか Windows Terminal をご利用ください\n",
-			))
-		}
+		b.WriteString(terminalQRRescueTip())
 
 		if u, err := url.Parse(uri); err == nil {
 			q := u.Query()
@@ -655,5 +641,22 @@ func officialRelayPortalURLFromHost(host string) string {
 		}
 	}
 	return "https://" + sid + ".multigravity.app"
+}
+
+func terminalQRRescueTip() string {
+	if consoleHasLegacyCJKFont() {
+		return i18n.T4(
+			"  💡 扫码困难？执行 `mgy pair -open` 在浏览器打开高清二维码，或 `mgy pair -c` 复制链接（也建议改用 Windows Terminal）\n",
+			"  💡 掃碼困難？執行 `mgy pair -open` 在瀏覽器開啟高解析度 QR Code，或 `mgy pair -c` 複製連結（亦建議改用 Windows Terminal）\n",
+			"  💡 Hard to scan? Run `mgy pair -open` to open a crisp QR in browser, or `mgy pair -c` to copy the link (Windows Terminal recommended)\n",
+			"  💡 読み取りにくい場合は `mgy pair -open` でブラウザに高精細 QR を表示、または `mgy pair -c` でコピーしてください（Windows Terminal 推奨）\n",
+		)
+	}
+	return i18n.T4(
+		"  💡 扫码困难？执行 `mgy pair -open` 在浏览器打开高清二维码，或 `mgy pair -c` 复制链接\n",
+		"  💡 掃碼困難？執行 `mgy pair -open` 在瀏覽器開啟高解析度 QR Code，或 `mgy pair -c` 複製連結\n",
+		"  💡 Hard to scan? Run `mgy pair -open` to open a crisp QR in browser, or `mgy pair -c` to copy the link\n",
+		"  💡 読み取りにくい場合は `mgy pair -open` でブラウザに高精細 QR を表示、または `mgy pair -c` でコピーしてください\n",
+	)
 }
 
