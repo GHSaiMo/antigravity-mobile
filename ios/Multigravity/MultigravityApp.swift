@@ -17,6 +17,7 @@ struct MultigravityApp: App {
             DocumentCacheManager.shared.switchStorageNamespace(active.storageNamespace)
             WeChatArchiveCacheManager.shared.switchStorageNamespace(active.storageNamespace)
             DraftFileStore.shared.switchStorageNamespace(active.storageNamespace)
+            RoamingDraftSyncManager.shared.switchStorageNamespace(active.storageNamespace)
             E2EECrypto.shared.resetForGatewaySwitch(requiredHosts: active.e2eeRequiredHosts)
         }
         let appSettings = AppSettings.shared
@@ -50,6 +51,9 @@ struct MultigravityApp: App {
                         settings.applyAppearance()
                         AppReviewManager.shared.recordActiveDayIfEligible()
                         Task { await AIAssistManager.shared.fetchStatus() }
+                        Task { await RoamingDraftSyncManager.shared.pullIncrementalIfPaired() }
+                    } else if newPhase == .background {
+                        RoamingDraftSyncManager.shared.flushAllDirtyDraftsForBackground()
                     }
                 }
         }

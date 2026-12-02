@@ -1,5 +1,6 @@
 package com.antigravity.mobile.data.service
 
+import com.antigravity.mobile.data.model.AttachmentFile
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assert.assertArrayEquals
@@ -40,6 +41,19 @@ class AttachmentRelayAndE2eeTest {
         // General non-media document remains capped at 50 MB in both modes
         assertTrue(
             AttachmentRules.checkFile("spec.pdf", 51L * mb, emptyList(), isRelay = false)
+                is AttachmentRules.ValidationOutcome.Rejected
+        )
+
+        // T3-008: Unified per-message attachment cap is 24 (matching Gateway maxAttachmentsPerMsg = 24)
+        assertEquals(24, AttachmentRules.MAX_FILES_PER_MESSAGE)
+        val existing23 = (1..23).map { i -> AttachmentFile(name = "f$i.txt", size = 1024L, localPath = "") }
+        assertTrue(
+            AttachmentRules.checkFile("f24.txt", 1024L, existing23, isRelay = false)
+                is AttachmentRules.ValidationOutcome.Allowed
+        )
+        val existing24 = existing23 + AttachmentFile(name = "f24.txt", size = 1024L, localPath = "")
+        assertTrue(
+            AttachmentRules.checkFile("f25.txt", 1024L, existing24, isRelay = false)
                 is AttachmentRules.ValidationOutcome.Rejected
         )
     }

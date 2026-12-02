@@ -229,5 +229,71 @@ extension APIClient {
             }
         }
     }
-    
+
+    // MARK: - Cross-Device Conversation & Workspace Order Sync (/gateway/conversation-order)
+
+    public struct ConversationOrderSyncStatus: Codable, Sendable, Equatable {
+        public let orderMode: String
+        public let folderOrderAnchored: Bool?
+        public let pinnedFolderIds: [String]?
+        public let customFolderOrder: [String]?
+        public let customConversationOrder: [String: [String]]?
+        public let pinnedConversationOrder: [String]?
+        public let updatedAtMs: Int64?
+    }
+
+    public struct ConversationOrderSyncPatch: Encodable, Sendable {
+        public var orderMode: String?
+        public var folderOrderAnchored: Bool?
+        public var pinnedFolderIds: [String]?
+        public var customFolderOrder: [String]?
+        public var customConversationOrder: [String: [String]]?
+        public var pinnedConversationOrder: [String]?
+        public var ifUnsetOnly: Bool?
+
+        public init(
+            orderMode: String? = nil,
+            folderOrderAnchored: Bool? = nil,
+            pinnedFolderIds: [String]? = nil,
+            customFolderOrder: [String]? = nil,
+            customConversationOrder: [String: [String]]? = nil,
+            pinnedConversationOrder: [String]? = nil,
+            ifUnsetOnly: Bool? = nil
+        ) {
+            self.orderMode = orderMode
+            self.folderOrderAnchored = folderOrderAnchored
+            self.pinnedFolderIds = pinnedFolderIds
+            self.customFolderOrder = customFolderOrder
+            self.customConversationOrder = customConversationOrder
+            self.pinnedConversationOrder = pinnedConversationOrder
+            self.ifUnsetOnly = ifUnsetOnly
+        }
+    }
+
+    public func fetchConversationOrderPrefs(baseURL: URL) async throws -> ConversationOrderSyncStatus {
+        let endpoint = baseURL.appendingPathComponent("gateway/conversation-order")
+        var req = URLRequest(url: endpoint)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 4.0
+        let (data, resp) = try await transport.send(request: req)
+        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw APIError.serverError(statusCode: (resp as? HTTPURLResponse)?.statusCode ?? 500, message: "conversation-order GET failed")
+        }
+        return try JSONDecoder().decode(ConversationOrderSyncStatus.self, from: data)
+    }
+
+    @discardableResult
+    public func updateConversationOrderPrefs(_ patch: ConversationOrderSyncPatch, baseURL: URL) async throws -> ConversationOrderSyncStatus {
+        let endpoint = baseURL.appendingPathComponent("gateway/conversation-order")
+        var req = URLRequest(url: endpoint)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 5.0
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(patch)
+        let (data, resp) = try await transport.send(request: req)
+        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw APIError.serverError(statusCode: (resp as? HTTPURLResponse)?.statusCode ?? 500, message: "conversation-order POST failed")
+        }
+        return try JSONDecoder().decode(ConversationOrderSyncStatus.self, from: data)
+    }
 }

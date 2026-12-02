@@ -13,7 +13,7 @@ object AttachmentRules {
     const val MAX_FILE_BYTES: Long = 50L * 1024 * 1024
     const val MAX_MEDIA_FILE_BYTES: Long = 200L * 1024 * 1024
     const val MAX_RELAY_MEDIA_FILE_BYTES: Long = 64L * 1024 * 1024
-    const val MAX_FILES_PER_MESSAGE = 5
+    const val MAX_FILES_PER_MESSAGE = 24
     const val MAX_TOTAL_BYTES: Long = 100L * 1024 * 1024
     const val MAX_MEDIA_TOTAL_BYTES: Long = 400L * 1024 * 1024
     const val BLOCK_HEADER = "📎 附件（已上传到本机，可直接读取）："

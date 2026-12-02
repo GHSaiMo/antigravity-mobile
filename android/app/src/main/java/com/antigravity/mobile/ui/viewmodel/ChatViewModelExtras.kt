@@ -106,6 +106,7 @@ fun ChatViewModel.switchDraftProject(project: com.antigravity.mobile.data.model.
         }
         p.saveLocalDraftSession(updated)
     }
+    draftSyncManager?.onLocalAttachmentChanged(state.cascadeId)
     viewModelScope.launch {
         refreshActionAvailability(changesSupported = false)
         refreshProjectTrust()

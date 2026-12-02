@@ -200,7 +200,7 @@ public struct NewConversationSheet: View {
                 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text("Chat")
+                        Text("独立会话")
                             .font(.system(size: 15.5, weight: .semibold))
                             .foregroundColor(.primary)
                             .lineLimit(1)

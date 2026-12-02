@@ -614,4 +614,137 @@ extension APIClient {
             failurePrefix: String(localized: "保存常用模型配置失败")
         )
     }
+
+    // MARK: - 文件传输限额 (/gateway/file-limits)
+
+    public struct FileTransferLimits: Codable, Equatable, Sendable {
+        public let maxPreviewMB: Int
+        public let maxDownloadMB: Int
+        public let updatedAtMs: Int64?
+
+        public init(maxPreviewMB: Int = 50, maxDownloadMB: Int = 0, updatedAtMs: Int64? = nil) {
+            self.maxPreviewMB = maxPreviewMB
+            self.maxDownloadMB = maxDownloadMB
+            self.updatedAtMs = updatedAtMs
+        }
+    }
+
+    private struct FileTransferLimitsPatch: Encodable {
+        let maxPreviewMB: Int?
+        let maxDownloadMB: Int?
+    }
+
+    /// 读取网关持久化的大文件在线预览/下载上限（GET /gateway/file-limits）。
+    public func fetchFileTransferLimits(baseURL: URL) async throws -> FileTransferLimits {
+        try await gatewayJSONRequest(
+            method: "GET",
+            path: "gateway/file-limits",
+            baseURL: baseURL,
+            failurePrefix: String(localized: "获取文件传输限额失败")
+        )
+    }
+
+    /// 更新网关持久化的大文件在线预览/下载上限（POST /gateway/file-limits）。
+    public func updateFileTransferLimits(
+        maxPreviewMB: Int? = nil,
+        maxDownloadMB: Int? = nil,
+        baseURL: URL
+    ) async throws -> FileTransferLimits {
+        let body = try JSONEncoder().encode(FileTransferLimitsPatch(maxPreviewMB: maxPreviewMB, maxDownloadMB: maxDownloadMB))
+        return try await gatewayJSONRequest(
+            method: "POST",
+            path: "gateway/file-limits",
+            bodyData: body,
+            baseURL: baseURL,
+            failurePrefix: String(localized: "保存文件传输限额失败")
+        )
+    }
+
+    // MARK: - Roaming UI Preferences (/gateway/ui-preferences)
+
+    public struct RoamingUIPreferences: Codable, Sendable, Equatable {
+        public let showToolDetails: Bool
+        public let showRunningTasksExpanded: Bool
+        public let showAlwaysContextMeter: Bool
+        public let newChatLaunchpadEnabled: Bool
+        public let weeklyPaceCursor: Bool
+        public let modelPickerQuotaEnabled: Bool
+        public let modelPickerQuotaWindow: String
+        public let showInputBarPermissionChip: Bool
+        public let groupByWorkspace: Bool
+        public let selectedQuotaBucket: String
+        public let cockpitEmailMasked: Bool
+        public let shareCardSkinId: String
+        public let appLanguage: String
+        public let updatedAtMs: Int64
+    }
+
+    public struct RoamingUIPreferencesPatch: Encodable, Sendable {
+        public var showToolDetails: Bool?
+        public var showRunningTasksExpanded: Bool?
+        public var showAlwaysContextMeter: Bool?
+        public var newChatLaunchpadEnabled: Bool?
+        public var weeklyPaceCursor: Bool?
+        public var modelPickerQuotaEnabled: Bool?
+        public var modelPickerQuotaWindow: String?
+        public var showInputBarPermissionChip: Bool?
+        public var groupByWorkspace: Bool?
+        public var selectedQuotaBucket: String?
+        public var cockpitEmailMasked: Bool?
+        public var shareCardSkinId: String?
+        public var appLanguage: String?
+        public var ifUnsetOnly: Bool?
+
+        public init(
+            showToolDetails: Bool? = nil,
+            showRunningTasksExpanded: Bool? = nil,
+            showAlwaysContextMeter: Bool? = nil,
+            newChatLaunchpadEnabled: Bool? = nil,
+            weeklyPaceCursor: Bool? = nil,
+            modelPickerQuotaEnabled: Bool? = nil,
+            modelPickerQuotaWindow: String? = nil,
+            showInputBarPermissionChip: Bool? = nil,
+            groupByWorkspace: Bool? = nil,
+            selectedQuotaBucket: String? = nil,
+            cockpitEmailMasked: Bool? = nil,
+            shareCardSkinId: String? = nil,
+            appLanguage: String? = nil,
+            ifUnsetOnly: Bool? = nil
+        ) {
+            self.showToolDetails = showToolDetails
+            self.showRunningTasksExpanded = showRunningTasksExpanded
+            self.showAlwaysContextMeter = showAlwaysContextMeter
+            self.newChatLaunchpadEnabled = newChatLaunchpadEnabled
+            self.weeklyPaceCursor = weeklyPaceCursor
+            self.modelPickerQuotaEnabled = modelPickerQuotaEnabled
+            self.modelPickerQuotaWindow = modelPickerQuotaWindow
+            self.showInputBarPermissionChip = showInputBarPermissionChip
+            self.groupByWorkspace = groupByWorkspace
+            self.selectedQuotaBucket = selectedQuotaBucket
+            self.cockpitEmailMasked = cockpitEmailMasked
+            self.shareCardSkinId = shareCardSkinId
+            self.appLanguage = appLanguage
+            self.ifUnsetOnly = ifUnsetOnly
+        }
+    }
+
+    public func fetchUIPreferences(baseURL: URL) async throws -> RoamingUIPreferences {
+        try await gatewayJSONRequest(
+            method: "GET",
+            path: "gateway/ui-preferences",
+            baseURL: baseURL,
+            failurePrefix: String(localized: "读取漫游偏好失败")
+        )
+    }
+
+    public func updateUIPreferences(_ patch: RoamingUIPreferencesPatch, baseURL: URL) async throws -> RoamingUIPreferences {
+        let body = try JSONEncoder().encode(patch)
+        return try await gatewayJSONRequest(
+            method: "POST",
+            path: "gateway/ui-preferences",
+            bodyData: body,
+            baseURL: baseURL,
+            failurePrefix: String(localized: "保存漫游偏好失败")
+        )
+    }
 }

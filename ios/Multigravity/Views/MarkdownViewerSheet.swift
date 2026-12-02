@@ -21,6 +21,9 @@ public struct MarkdownViewerSheet: View {
     @State private var artifactSnapshots: [ArtifactSnapshotItem] = []
     @State private var selectedSnapshot: ArtifactSnapshotItem? = nil
     @State private var showSnapshotsSheet: Bool = false
+    @State private var translatedMarkdown: String? = nil
+    @State private var isTranslatingMarkdown: Bool = false
+    @State private var showOriginalMarkdown: Bool = false
     
     public init(
         data: MarkdownFileViewerData,
@@ -38,6 +41,29 @@ public struct MarkdownViewerSheet: View {
         self.onRefresh = onRefresh
     }
     
+    private var activeRawMarkdown: String {
+        selectedSnapshot?.content ?? data.content
+    }
+
+    private var hasMarkdownTranslation: Bool {
+        guard AIAssistManager.shared.isAnyContentTranslateActive else { return false }
+        return translatedMarkdown != nil
+            || AIAssistManager.shared.cachedMarkdownProseTranslation(activeRawMarkdown) != nil
+    }
+
+    private var displayedMarkdown: String {
+        guard !showOriginalMarkdown, AIAssistManager.shared.isAnyContentTranslateActive else {
+            return activeRawMarkdown
+        }
+        if let tr = translatedMarkdown, !tr.isEmpty {
+            return tr
+        }
+        if let cached = AIAssistManager.shared.cachedMarkdownProseTranslation(activeRawMarkdown) {
+            return cached
+        }
+        return activeRawMarkdown
+    }
+
     private var shareURL: URL? {
         if let fileURL = data.cachedFileURL, FileManager.default.fileExists(atPath: fileURL.path) {
             return fileURL
@@ -113,7 +139,7 @@ public struct MarkdownViewerSheet: View {
                                 .background(Color.indigo.opacity(0.1))
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                             }
-                            MarkdownContentView(content: selectedSnapshot?.content ?? data.content, onImageTap: { url in
+                            MarkdownContentView(content: displayedMarkdown, onImageTap: { url in
                                 previewImage = IdentifiableImage(url: url)
                             })
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -146,7 +172,7 @@ public struct MarkdownViewerSheet: View {
                                 HStack(spacing: 6) {
                                     Image(systemName: "play.fill")
                                         .font(.system(size: 12, weight: .bold))
-                                    Text("确认执行 (Proceed)")
+                                    Text(AppUILanguage.current == .en ? "Proceed" : String(localized: "确认执行"))
                                         .font(.system(size: 13.5, weight: .semibold))
                                 }
                                 .foregroundColor(.white)
@@ -182,6 +208,20 @@ public struct MarkdownViewerSheet: View {
                     .accessibilityLabel("存储到“文件”")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    if isTranslatingMarkdown && !hasMarkdownTranslation {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else if hasMarkdownTranslation {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            showOriginalMarkdown.toggle()
+                        } label: {
+                            Image(systemName: showOriginalMarkdown ? "character.bubble" : "character.bubble.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(showOriginalMarkdown ? .primary : .indigo)
+                        }
+                        .accessibilityLabel(showOriginalMarkdown ? "查看译文" : "查看原文")
+                    }
                     if artifactSnapshots.count > 1 {
                         Button {
                             showSnapshotsSheet = true
@@ -198,6 +238,23 @@ public struct MarkdownViewerSheet: View {
                         }
                         .accessibilityLabel("分享")
                     }
+                }
+            }
+            .task(id: "\(data.uri)|\(selectedSnapshot?.index ?? -1)|\(activeRawMarkdown.count)|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
+                let raw = activeRawMarkdown
+                showOriginalMarkdown = false
+                translatedMarkdown = AIAssistManager.shared.cachedMarkdownProseTranslation(raw)
+                guard !data.isLoading,
+                      AIAssistManager.shared.isAnyContentTranslateActive,
+                      AIAssistManager.needsStepDetailTranslation(raw) else { return }
+                isTranslatingMarkdown = true
+                defer { isTranslatingMarkdown = false }
+                if let tr = await AIAssistManager.shared.translateMarkdownProseOnDemand(
+                    raw,
+                    sourceModule: "ios.markdown_viewer",
+                    cascadeId: cascadeId
+                ) {
+                    translatedMarkdown = tr
                 }
             }
             .task(id: data.uri) {

@@ -57,6 +57,10 @@ public struct DraftFile: Identifiable, Codable, Equatable, Sendable {
     public var line: String?
     public var error: String?
     public var estimatedTokens: Int64?
+    public var mimeType: String?
+    public var sha256: String?
+    public var gatewayPath: String?
+    public var kind: String?
     
     public init(
         id: String = UUID().uuidString,
@@ -68,7 +72,11 @@ public struct DraftFile: Identifiable, Codable, Equatable, Sendable {
         attachmentId: String? = nil,
         line: String? = nil,
         error: String? = nil,
-        estimatedTokens: Int64? = nil
+        estimatedTokens: Int64? = nil,
+        mimeType: String? = nil,
+        sha256: String? = nil,
+        gatewayPath: String? = nil,
+        kind: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -80,6 +88,10 @@ public struct DraftFile: Identifiable, Codable, Equatable, Sendable {
         self.line = line
         self.error = error
         self.estimatedTokens = estimatedTokens
+        self.mimeType = mimeType
+        self.sha256 = sha256
+        self.gatewayPath = gatewayPath
+        self.kind = kind
     }
     
     public var isUploaded: Bool { state == .done && attachmentId != nil }
@@ -116,7 +128,7 @@ public enum AttachmentRules {
     public static let maxFileBytes: Int64 = 50 * 1024 * 1024
     public static let maxMediaFileBytes: Int64 = 200 * 1024 * 1024
     public static let maxRelayMediaFileBytes: Int64 = 64 * 1024 * 1024
-    public static let maxFilesPerMessage = 5
+    public static let maxFilesPerMessage = 24
     public static let maxTotalBytes: Int64 = 100 * 1024 * 1024
     public static let maxMediaTotalBytes: Int64 = 400 * 1024 * 1024
     public static let blockHeader = "📎 附件（已上传到本机，可直接读取）："
@@ -159,7 +171,7 @@ public enum AttachmentRules {
             return max(250, min(size / 24, 500_000))
         case "docx", "doc", "pptx", "ppt", "xlsx", "xls", "xlsm", "odt", "rtf", "epub":
             return max(150, min(size / 10, 500_000))
-        case "png", "jpg", "jpeg", "gif", "webp", "heic":
+        case "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "avif":
             return max(258, min(size / 1500, 2048))
         case "mp3", "m4a", "wav", "aac", "ogg", "amr", "flac":
             return max(64, min(size / 512, 200_000))

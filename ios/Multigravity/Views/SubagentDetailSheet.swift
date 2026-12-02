@@ -96,7 +96,7 @@ public struct SubagentDetailSheet: View {
                     if let prompt = subagent.prompt, !prompt.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text("分配指令 (Initial Prompt)")
+                                Text("分配指令")
                                     .font(.system(size: 11.5, weight: .bold))
                                     .foregroundColor(.secondary)
                                 Spacer()

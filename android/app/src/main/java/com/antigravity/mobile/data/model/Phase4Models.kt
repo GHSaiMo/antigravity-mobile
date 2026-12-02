@@ -393,4 +393,40 @@ data class StarCascadeResponse(
     val error: String? = null
 )
 
+@Serializable
+data class FileTransferLimits(
+    val maxPreviewMB: Int = 50,
+    val maxDownloadMB: Int = 0,
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class ConversationOrderPrefs(
+    val orderMode: String = "activity",
+    val folderOrderAnchored: Boolean = false,
+    val pinnedFolderIds: List<String> = emptyList(),
+    val customFolderOrder: List<String> = emptyList(),
+    val customConversationOrder: Map<String, List<String>> = emptyMap(),
+    val pinnedConversationOrder: List<String> = emptyList(),
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
+data class RoamingUIPreferences(
+    val showToolDetails: Boolean = true,
+    val showRunningTasksExpanded: Boolean = true,
+    val showAlwaysContextMeter: Boolean = true,
+    val newChatLaunchpadEnabled: Boolean = true,
+    val weeklyPaceCursor: Boolean = true,
+    val modelPickerQuotaEnabled: Boolean = true,
+    val modelPickerQuotaWindow: String = "5h",
+    val showInputBarPermissionChip: Boolean = false,
+    val groupByWorkspace: Boolean = true,
+    val selectedQuotaBucket: String = "gemini_5h",
+    val cockpitEmailMasked: Boolean = false,
+    val shareCardSkinId: String = "auto",
+    val appLanguage: String = "system",
+    val updatedAtMs: Long = 0L
+)
+
 // endregion

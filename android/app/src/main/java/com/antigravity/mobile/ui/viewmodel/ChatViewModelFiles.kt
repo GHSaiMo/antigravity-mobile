@@ -162,6 +162,7 @@ internal fun ChatViewModel.addFilesFromUris(context: Context, uris: List<Uri>) {
 
         if (accepted.isNotEmpty()) {
             updateDraftFiles(cid, persist = true) { it + accepted }
+            touchLocalDraftSessionForFiles(cid)
             accepted.forEach { startUpload(cid, it.id) }
         }
         if (oversizedVideos.isNotEmpty()) {
@@ -394,10 +395,16 @@ internal fun ChatViewModel.startUpload(cid: String, fileId: String) {
                         attachmentId = up.id,
                         line = up.line,
                         estimatedTokens = up.estimatedTokens,
+                        sha256 = up.sha256,
+                        mimeType = up.mime,
+                        gatewayPath = up.path,
+                        kind = up.kind,
                         error = null
                     )
                 }
             }
+            touchLocalDraftSessionForFiles(cid)
+            draftSyncManager?.onLocalAttachmentChanged(cid)
         }.onFailure { e ->
             updateDraftFiles(cid, persist = true) {
                 it.mapById(fileId) { f ->
@@ -407,6 +414,16 @@ internal fun ChatViewModel.startUpload(cid: String, fileId: String) {
         }
         fileUploadJobs.remove(fileId)
     }
+}
+
+private fun ChatViewModel.touchLocalDraftSessionForFiles(cid: String) {
+    if (!cid.startsWith("local_draft_")) return
+    val existing = prefs?.getLocalDraftSession(cid)
+    val project = currentDraftProject ?: existing?.project ?: return
+    val session = existing ?: com.antigravity.mobile.data.model.LocalDraftSession(id = cid, project = project)
+    session.draftText = prefs?.getDraftText(cid).orEmpty().ifBlank { _inputText.value }
+    session.updatedAtEpochMs = System.currentTimeMillis()
+    prefs?.saveLocalDraftSession(session)
 }
 
 internal fun ChatViewModel.retryFileUpload(fileId: String) {
@@ -419,7 +436,13 @@ internal fun ChatViewModel.removeFile(fileId: String) {
     fileUploadJobs.remove(fileId)?.cancel()
     val file = _uiState.value.selectedFiles.firstOrNull { it.id == fileId }
     updateDraftFiles(cid, persist = true) { list -> list.filterNot { it.id == fileId } }
-    file?.let { runCatching { File(it.localPath).delete() } }
+    file?.let {
+        if (it.localPath.isNotBlank()) {
+            runCatching { File(it.localPath).delete() }
+        }
+    }
+    touchLocalDraftSessionForFiles(cid)
+    draftSyncManager?.onLocalAttachmentChanged(cid, removedAttachmentId = file?.attachmentId)
 }
 
 internal fun ChatViewModel.consumeAttachmentNotice() {

@@ -208,6 +208,7 @@ fun ConversationListScreen(
     val gatewayProfiles by (gwStore?.profilesFlow ?: emptyProfilesFlow).collectAsStateWithLifecycle()
     val activeGatewayId by (gwStore?.activeProfileIdFlow ?: emptyActiveIdFlow).collectAsStateWithLifecycle()
     val gatewaySummaries by (gwStore?.summariesFlow ?: emptySummariesFlow).collectAsStateWithLifecycle()
+    val draftSyncRevision by viewModel.draftSyncRevision.collectAsStateWithLifecycle()
     val switchBannerText by GatewaySwitcher.switchBannerText.collectAsStateWithLifecycle()
     var copyToastMessage by remember { mutableStateOf<String?>(null) }
     var copyToastToken by remember { mutableIntStateOf(0) }
@@ -693,7 +694,10 @@ fun ConversationListScreen(
                                 showBackgroundTasksSheet = true
                             },
                             onRefresh = { viewModel.loadConversations() },
-                            hasDraftFor = { viewModel.prefs.hasDraft(it) },
+                            hasDraftFor = { id ->
+                                // Read draftSyncRevision so Compose recomposes [Draft] badges on remote sync updates.
+                                if (draftSyncRevision >= 0L) viewModel.prefs.hasDraft(id) else viewModel.prefs.hasDraft(id)
+                            },
                             onSelect = onSelectConversation,
                             onRename = { item ->
                                 swipedConversationId = null

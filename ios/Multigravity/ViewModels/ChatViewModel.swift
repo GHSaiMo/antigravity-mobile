@@ -107,6 +107,7 @@ public final class ChatViewModel {
     @ObservationIgnored private var draftSaveTask: Task<Void, Never>? = nil
     @ObservationIgnored private var draftRestoreTask: Task<Void, Never>? = nil
     @ObservationIgnored private var draftMutationGeneration: UInt64 = 0
+    @ObservationIgnored var isApplyingRemoteOrRestoringDraft: Bool = false
     @ObservationIgnored var lastLocalSendAt: Date = .distantPast
     @ObservationIgnored var preSendMaxStepIndex: Int = -1
 
@@ -191,9 +192,13 @@ public final class ChatViewModel {
     public var pendingCursorUTF16Offset: Int? = nil
     public var inputText: String = "" {
         didSet {
-            guard !isInitializing else { return }
+            guard !isInitializing, !isApplyingRemoteOrRestoringDraft else { return }
             markDraftMutated()
             scheduleDebouncedDraftSave()
+            let key = draftKey
+            if !key.isEmpty {
+                RoamingDraftSyncManager.shared.noteLocalTextChanged(localKey: key, text: inputText)
+            }
         }
     }
     
@@ -256,6 +261,10 @@ public final class ChatViewModel {
             cacheManager.saveLocalDraftSession(updated)
         }
         saveCurrentDraft()
+        let key = draftKey
+        if !key.isEmpty && !isApplyingRemoteOrRestoringDraft {
+            RoamingDraftSyncManager.shared.noteLocalImagesChanged(localKey: key, images: selectedImageData)
+        }
     }
     
     public static let maxDraftImages = 10
@@ -276,6 +285,10 @@ public final class ChatViewModel {
             cacheManager.saveLocalDraftSession(updated)
         }
         saveCurrentDraft()
+        let key = draftKey
+        if !key.isEmpty && !isApplyingRemoteOrRestoringDraft {
+            RoamingDraftSyncManager.shared.noteLocalImagesChanged(localKey: key, images: selectedImageData)
+        }
     }
     
     public func removeDraftImage(at index: Int) {
@@ -289,6 +302,10 @@ public final class ChatViewModel {
             cacheManager.saveLocalDraftSession(updated)
         }
         saveCurrentDraft()
+        let key = draftKey
+        if !key.isEmpty && !isApplyingRemoteOrRestoringDraft {
+            RoamingDraftSyncManager.shared.noteLocalImagesChanged(localKey: key, images: selectedImageData)
+        }
     }
     
     private func scheduleDebouncedDraftSave() {
@@ -350,6 +367,8 @@ public final class ChatViewModel {
             }.value
             guard !Task.isCancelled, let self else { return }
             guard !self.isSending, self.draftKey == key, self.draftMutationGeneration == capturedGen else { return }
+            self.isApplyingRemoteOrRestoringDraft = true
+            defer { self.isApplyingRemoteOrRestoringDraft = false }
             if !restored.images.isEmpty && self.selectedImageData.isEmpty {
                 self.selectedImageData = restored.images
             }
@@ -359,6 +378,77 @@ public final class ChatViewModel {
             if !restored.draft.isEmpty && self.inputText.isEmpty {
                 self.inputText = restored.draft
             }
+        }
+    }
+
+    /// Seamlessly adopts a remote roaming draft update without echoing a local dirty edit back to the server.
+    @MainActor
+    public func applyRemoteDraft(
+        text: String,
+        images: [Data],
+        files: [DraftFile],
+        workspaceUri: String,
+        workspaceName: String
+    ) {
+        guard !isSending else { return }
+        draftSaveTask?.cancel()
+        draftSaveTask = nil
+        draftRestoreTask?.cancel()
+        draftRestoreTask = nil
+        isApplyingRemoteOrRestoringDraft = true
+        defer { isApplyingRemoteOrRestoringDraft = false }
+
+        if self.inputText != text {
+            self.inputText = text
+        }
+        if self.selectedImageData != images {
+            self.selectedImageData = images
+        }
+        if self.selectedFiles != files {
+            self.selectedFiles = files
+        }
+        if isDraftConversation {
+            let key = draftKey
+            if !key.isEmpty, let updatedSession = cacheManager.getLocalDraftSession(id: key) {
+                self.draftSession = updatedSession
+                self.draftProject = updatedSession.project
+                let isPure = updatedSession.project.isPureChat
+                self.workspaceName = isPure ? "Chat" : updatedSession.project.name
+                self.currentTitle = isPure ? String(localized: "新对话") : updatedSession.project.displayName
+            } else if !workspaceName.isEmpty && workspaceName != "Chat" {
+                self.workspaceName = workspaceName
+            }
+        }
+    }
+
+    /// Clears composer state immediately when an authoritative remote tombstone (`sent` / `deleted` / `cleared`) arrives.
+    @MainActor
+    public func clearFromRemoteTombstone() {
+        draftSaveTask?.cancel()
+        draftSaveTask = nil
+        draftRestoreTask?.cancel()
+        draftRestoreTask = nil
+        for task in fileUploadTasks.values {
+            task.cancel()
+        }
+        fileUploadTasks.removeAll()
+
+        isApplyingRemoteOrRestoringDraft = true
+        defer { isApplyingRemoteOrRestoringDraft = false }
+        if !self.inputText.isEmpty {
+            self.inputText = ""
+        }
+        if !self.selectedImageData.isEmpty {
+            self.selectedImageData = []
+        }
+        if !self.selectedFiles.isEmpty {
+            self.selectedFiles = []
+        }
+        if !self.selectedSlashCommands.isEmpty {
+            self.selectedSlashCommands = []
+        }
+        if !self.selectedContextItems.isEmpty {
+            self.selectedContextItems = []
         }
     }
     
@@ -526,7 +616,13 @@ public final class ChatViewModel {
     public var hasUncommittedFiles: Bool = false
     public var gitBranch: String? = nil
     public var uncommittedFileCount: Int = 0
-    public var gitChipLabel: String = "Commit"
+    public var gitChipLabel: String = {
+        switch AppUILanguage.current {
+        case .zhHans, .zhHant: return "提交"
+        case .ja: return "コミット"
+        case .en: return "Commit"
+        }
+    }()
     public var hasSessionChanges: Bool = false
     public var exportedMarkdownFile: ExportedMarkdownFile? = nil
     /// Antigravity 2.30.0 GetChapterTitles 生成的章节标题缓存（key: "start:end" 或 "start:s"）
@@ -848,6 +944,7 @@ public final class ChatViewModel {
         }
         self.inputText = resolvedCacheManager.getDraft(for: cascadeId)
         self.isInitializing = false
+        RoamingDraftSyncManager.shared.register(viewModel: self)
         self.restoreDraftsIfNeeded()
         
         // Instant restore from memory cache if warm; otherwise hydrate off-main-thread
@@ -976,6 +1073,7 @@ public final class ChatViewModel {
         
         self.setupStreamClient()
         self.isInitializing = false
+        RoamingDraftSyncManager.shared.register(viewModel: self)
         self.restoreDraftsIfNeeded()
     }
     
@@ -1023,6 +1121,7 @@ public final class ChatViewModel {
         
         self.setupStreamClient()
         self.isInitializing = false
+        RoamingDraftSyncManager.shared.register(viewModel: self)
         let isBrandNewEmptyDraft = draftSession.draftText.isEmpty
             && sessionImages.isEmpty
             && draftSession.draftSlashCommands.isEmpty

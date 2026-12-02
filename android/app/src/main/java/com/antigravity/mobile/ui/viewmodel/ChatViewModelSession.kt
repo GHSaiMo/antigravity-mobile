@@ -58,13 +58,17 @@ internal fun ChatViewModel.currentConversationItem(): ConversationItem? {
     if (state.cascadeId.startsWith("local_draft_")) {
         val draft = prefs?.getLocalDraftSession(state.cascadeId)
         val draftText = prefs?.getDraftText(state.cascadeId).orEmpty().ifBlank { _inputText.value }
-        val hasImages = prefs?.hasDraftImages(state.cascadeId) == true || state.selectedImages.isNotEmpty() ||
-            prefs?.hasDraftFiles(state.cascadeId) == true || state.selectedFiles.isNotEmpty()
-        if (draftText.isBlank() && !hasImages) return null
+        val hasImages = prefs?.hasDraftImages(state.cascadeId) == true || state.selectedImages.isNotEmpty()
+        val hasFiles = prefs?.hasDraftFiles(state.cascadeId) == true || state.selectedFiles.isNotEmpty()
+        if (draftText.isBlank() && !hasImages && !hasFiles) return null
         val sessionToUse = draft ?: currentDraftProject?.let {
             LocalDraftSession(id = state.cascadeId, project = it, draftText = draftText)
         }
-        return sessionToUse?.copy(draftText = draftText)?.toConversationItem(hasImages)
+        return sessionToUse?.copy(draftText = draftText)?.toConversationItem(
+            hasImages = hasImages,
+            isPinned = prefs?.isPinned(state.cascadeId) == true,
+            hasFiles = hasFiles
+        )
     }
     val status = when {
         state.pendingInteraction != null || state.canProceed -> ConversationStatus.ACTION
@@ -127,8 +131,32 @@ internal fun ChatViewModel.resetSession() {
     currentDraftProject = null
     currentLastModifiedTime = null
     hasUserManuallySelectedModel = false
+    draftSyncManager?.setActiveComposer(null)
     _inputText.value = ""
     _uiState.value = ChatUiState(activeModel = favoriteModel1)
+    refreshActiveDraftConflict()
+}
+
+private fun buildRestoredDraftImages(
+    bytesList: List<ByteArray>,
+    metas: List<PersistedDraftImageMeta>
+): List<AttachmentImage> = bytesList.mapIndexed { idx, bytes ->
+    val meta = metas.getOrNull(idx)
+    val attId = meta?.attachmentId?.trim()?.takeIf { it.isNotEmpty() }
+    AttachmentImage(
+        id = attId?.let { "remote_$it" } ?: java.util.UUID.randomUUID().toString(),
+        uri = Uri.EMPTY,
+        bitmap = null,
+        byteArray = bytes,
+        mimeType = meta?.mimeType?.takeIf { it.isNotBlank() } ?: "image/jpeg",
+        attachmentId = attId,
+        sha256 = meta?.sha256.orEmpty(),
+        filename = meta?.filename.orEmpty(),
+        gatewayPath = meta?.gatewayPath.orEmpty(),
+        sizeBytes = meta?.sizeBytes?.takeIf { it > 0L } ?: bytes.size.toLong(),
+        estimatedTokens = meta?.estimatedTokens ?: 0,
+        isThumbOnly = meta?.isThumbOnly ?: false
+    )
 }
 
 private fun ChatViewModel.buildStateFromCachedSession(
@@ -254,14 +282,9 @@ internal fun ChatViewModel.prepareSession(
     val initialSlashCommands = localDraftSession?.draftSlashCommands.orEmpty()
 
     val memDraftImages = prefs?.getMemoryDraftImages(cascadeId)
+    val savedImageMetas = prefs?.loadDraftImageMetas(cascadeId).orEmpty()
     val attachments = if (!memDraftImages.isNullOrEmpty()) {
-        memDraftImages.map { bytes ->
-            AttachmentImage(
-                uri = Uri.EMPTY,
-                bitmap = null,
-                byteArray = bytes
-            )
-        }
+        buildRestoredDraftImages(memDraftImages, savedImageMetas)
     } else emptyList()
 
     // Restore instant memory cache if warm; hydrate cold disk session/images on Dispatchers.IO
@@ -312,6 +335,8 @@ internal fun ChatViewModel.prepareSession(
 
     val needsColdSessionLoad = !isDraft && !isNewConversation && memCached == null
     val needsColdDraftImages = memDraftImages == null && cascadeId.isNotBlank()
+    draftSyncManager?.setActiveComposer(cascadeId)
+    refreshActiveDraftConflict()
     if (needsColdSessionLoad || needsColdDraftImages) {
         viewModelScope.launch {
             val (coldSession, coldDraftImgs) = withContext(Dispatchers.IO) {
@@ -321,9 +346,7 @@ internal fun ChatViewModel.prepareSession(
             }
             if (_uiState.value.cascadeId != cascadeId) return@launch
             val resolvedAttachments = if (coldDraftImgs.isNotEmpty() && _uiState.value.selectedImages.isEmpty()) {
-                coldDraftImgs.map { bytes ->
-                    AttachmentImage(uri = Uri.EMPTY, bitmap = null, byteArray = bytes)
-                }
+                buildRestoredDraftImages(coldDraftImgs, prefs?.loadDraftImageMetas(cascadeId).orEmpty())
             } else {
                 _uiState.value.selectedImages
             }
@@ -395,14 +418,9 @@ internal fun ChatViewModel.initSession(
         _inputText.value = savedDraftText
 
         val memDraftImages = prefs?.getMemoryDraftImages(cascadeId)
+        val savedImageMetas = prefs?.loadDraftImageMetas(cascadeId).orEmpty()
         val attachments = if (!memDraftImages.isNullOrEmpty()) {
-            memDraftImages.map { bytes ->
-                AttachmentImage(
-                    uri = Uri.EMPTY,
-                    bitmap = null,
-                    byteArray = bytes
-                )
-            }
+            buildRestoredDraftImages(memDraftImages, savedImageMetas)
         } else emptyList()
 
         val memCached = if (!isDraft) cacheManager?.getMemoryCachedSession(cascadeId) else null
@@ -469,6 +487,8 @@ internal fun ChatViewModel.initSession(
     }
 
     restoreDraftFiles(cascadeId)
+    draftSyncManager?.setActiveComposer(cascadeId)
+    refreshActiveDraftConflict()
 
     // Restore draft text synchronously (SharedPreferences memory map) and draft images off Main thread
     prefs?.let { p ->
@@ -480,19 +500,16 @@ internal fun ChatViewModel.initSession(
         if (memDraftImgs != null) {
             if (memDraftImgs.isNotEmpty() && _uiState.value.selectedImages.isEmpty()) {
                 _uiState.value = _uiState.value.copy(
-                    selectedImages = memDraftImgs.map { bytes ->
-                        AttachmentImage(uri = Uri.EMPTY, bitmap = null, byteArray = bytes)
-                    }
+                    selectedImages = buildRestoredDraftImages(memDraftImgs, p.loadDraftImageMetas(cascadeId))
                 )
             }
         } else if (cascadeId.isNotBlank()) {
             viewModelScope.launch {
                 val diskImgs = withContext(Dispatchers.IO) { p.loadDraftImages(cascadeId) }
+                val diskMetas = withContext(Dispatchers.IO) { p.loadDraftImageMetas(cascadeId) }
                 if (_uiState.value.cascadeId == cascadeId && diskImgs.isNotEmpty() && _uiState.value.selectedImages.isEmpty()) {
                     _uiState.value = _uiState.value.copy(
-                        selectedImages = diskImgs.map { bytes ->
-                            AttachmentImage(uri = Uri.EMPTY, bitmap = null, byteArray = bytes)
-                        }
+                        selectedImages = buildRestoredDraftImages(diskImgs, diskMetas)
                     )
                 }
             }
@@ -747,6 +764,7 @@ internal fun ChatViewModel.handleAppForegrounded() {
     isAppInBackground = false
     backgroundDisconnectJob?.cancel()
     backgroundDisconnectJob = null
+    draftSyncManager?.pullAllOrIncremental()
     val activeCid = _uiState.value.cascadeId
     if (activeCid.isNotBlank() && !activeCid.startsWith("local_draft_") && !activeCid.startsWith("draft_")) {
         liveActivityManager?.dismissAlert(activeCid)

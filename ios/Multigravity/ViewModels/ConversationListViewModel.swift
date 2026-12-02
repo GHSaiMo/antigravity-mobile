@@ -15,7 +15,7 @@ public final class ConversationListViewModel {
         public var displayName: String {
             switch self {
             case .chat:
-                return String(localized: "Chat")
+                return String(localized: "独立会话")
             case .starred:
                 return String(localized: "已星标")
             case .workspace(let name):
@@ -81,11 +81,52 @@ public final class ConversationListViewModel {
         }
     }
 
+    public enum StatusQuickFilter: String, CaseIterable, Equatable, Hashable, Sendable {
+        case all
+        case running
+        case needsAction
+        case completed
+        case draft
+
+        public var title: String {
+            switch self {
+            case .all:
+                return String(localized: "全部")
+            case .running:
+                return String(localized: "运行中")
+            case .needsAction:
+                return String(localized: "待处理")
+            case .completed:
+                return String(localized: "已完成")
+            case .draft:
+                return String(localized: "草稿")
+            }
+        }
+
+        public func matches(_ item: ConversationItem, hasLocalDraft: Bool) -> Bool {
+            switch self {
+            case .all:
+                return true
+            case .running:
+                return item.isWorking
+            case .needsAction:
+                return item.status.needsAction || item.status.isError
+            case .draft:
+                return item.isDraft || hasLocalDraft
+            case .completed:
+                return !item.isDraft && !hasLocalDraft && !item.isWorking && !item.status.needsAction && !item.status.isError
+            }
+        }
+    }
+
+    public var selectedStatusFilter: StatusQuickFilter = .all
+
     public var conversations: [ConversationItem] = []
     public var searchQuery: String = "" {
         didSet {
             if searchQuery != oldValue {
                 searchCollapsedBranchParentIDs.removeAll()
+                searchCollapsedFolderIDs.removeAll()
             }
         }
     }
@@ -95,6 +136,20 @@ public final class ConversationListViewModel {
     public var searchCollapsedBranchParentIDs: Set<String> = []
     /// 子旁路存在待审批（Action）自动展开后，用户显式手动折叠的父会话 ID 集合。
     public var manuallyCollapsedActionBranchParentIDs: Set<String> = []
+    /// 已手动折叠的工作区文件夹 ID 集合（按网关隔离持久化）。
+    public var collapsedFolderIDs: Set<String> = []
+    /// 搜索状态下用户临时手动折叠的工作区文件夹 ID 集合（搜索词变化时自动清空）。
+    public var searchCollapsedFolderIDs: Set<String> = []
+    /// 已置顶在首页顶部的工作区文件夹 ID 集合（按网关隔离持久化）。
+    public var pinnedFolderIDs: Set<String> = []
+    /// 用户自定义调整过的工作区文件夹顺序（按网关隔离持久化）。
+    public var customFolderOrder: [String] = []
+    /// 已置顶会话的跨端同步排序（按网关隔离持久化）。
+    public var pinnedConversationOrder: [String] = []
+    /// 标记现有文件夹顺序是否已完成首次锚定（锚定后原有顺序锁定，后续新文件夹自动排在最顶部）。
+    public var folderOrderAnchored: Bool = false
+    /// 会话较多的工作区文件夹中，用户已点击「展开其余会话」的文件夹 ID 集合。
+    public var expandedOverflowFolderIDs: Set<String> = []
     public var selectedWorkspaceFilter: WorkspaceFilter? = nil {
         didSet {
             if selectedWorkspaceFilter != .archived {
@@ -126,6 +181,8 @@ public final class ConversationListViewModel {
     private var recentlyArchivedStates: [String: (archived: Bool, settledAt: Date)] = [:]
     private let archiveSettlementWindow: TimeInterval = 5.0
     private var archiveAutoExitTask: Task<Void, Never>? = nil
+    // Optimistic pin overrides to prevent in-flight background polls from reverting local pin toggles before RPC settles
+    private var pendingPinStates: [String: (pinned: Bool, expiresAt: Date)] = [:]
     
     private var pollTask: Task<Void, Never>? = nil
     /// Gateway push hints for list changes; polling is the fallback and a slow safety net.
@@ -141,6 +198,9 @@ public final class ConversationListViewModel {
     private var lastCompatRefresh: Date = .distantPast
     private var lastResumeTime: Date = .distantPast
     private var lastNotifiedRouteURL: String? = nil
+    private var isApplyingRemoteOrderPrefs: Bool = false
+    private var lastRemoteOrderUpdatedAtMs: Int64 = 0
+    private var pendingOrderSyncTask: Task<Void, Never>? = nil
 
     private func normalizedCurrentRouteURL() -> String? {
         settings.serverURL?.absoluteString
@@ -161,6 +221,7 @@ public final class ConversationListViewModel {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             .lowercased()
+        self.loadWorkspaceFolderPreferences()
         
         // Immediate local cache restore (filtering out subagents, drafts from cached, and deduplicating)
         let drafts = self.cacheManager.loadLocalDraftConversations()
@@ -170,7 +231,7 @@ public final class ConversationListViewModel {
         if !nonDraftCached.isEmpty || !drafts.isEmpty {
             let pinnedIds = self.cacheManager.getPinnedConversationIDs()
             let all = (drafts + nonDraftCached).map { $0.withPinned(pinnedIds.contains($0.id)) }
-            self.conversations = Self.sortItems(all)
+            self.conversations = sortItems(all)
             self.lastReorderUptime = ProcessInfo.processInfo.systemUptime
             self.cacheManager.prewarmSessions(for: nonDraftCached.prefix(15).map(\.id))
         }
@@ -242,7 +303,7 @@ public final class ConversationListViewModel {
     @MainActor
     public func reapplyCurrentSortOrder() {
         guard !conversations.isEmpty else { return }
-        let sorted = Self.sortItems(conversations, sortOrder: settings.conversationSortOrder)
+        let sorted = sortItems(conversations)
         markReorderedNow()
         updateConversationsWithAnimation(sorted)
         cacheManager.saveConversations(sorted.filter { !$0.isDraft && !$0.isSubagent })
@@ -326,26 +387,34 @@ public final class ConversationListViewModel {
         }
     }
 
-    /// 供筛选条下拉菜单使用的工作区列表（含 Chat 与各项目，按最近活跃倒序排列）。
+    /// 供筛选条下拉菜单使用的工作区列表，按当前会话排序设置排列各项目。
     public var availableWorkspaceFilters: [WorkspaceFilterOption] {
         var chatCount = 0
         var chatLatest: Date = .distantPast
         var workspaces: [String: (count: Int, latest: Date, isScheduled: Bool)] = [:]
 
+        let order = settings.conversationListOrder
+        func orderingDate(_ item: ConversationItem) -> Date {
+            switch order {
+            case .recentActivity: item.effectiveLastModified
+            case .creationTime: item.createdAt ?? .distantPast
+            }
+        }
+
         for item in visibleConversations {
-            let modified = item.effectiveLastModified
+            let orderedAt = orderingDate(item)
             if item.isPureChat {
                 chatCount += 1
-                if modified > chatLatest { chatLatest = modified }
+                if orderedAt > chatLatest { chatLatest = orderedAt }
             } else {
                 let name = item.workspaceName
                 if var entry = workspaces[name] {
                     entry.count += 1
-                    if modified > entry.latest { entry.latest = modified }
+                    if orderedAt > entry.latest { entry.latest = orderedAt }
                     if item.isScheduledTask { entry.isScheduled = true }
                     workspaces[name] = entry
                 } else {
-                    workspaces[name] = (1, modified, item.isScheduledTask)
+                    workspaces[name] = (1, orderedAt, item.isScheduledTask)
                 }
             }
         }
@@ -365,7 +434,7 @@ public final class ConversationListViewModel {
         result.append(contentsOf: sortedProjects)
         let archived = archivedConversations
         if !archived.isEmpty {
-            let latestArchived = archived.map(\.effectiveLastModified).max() ?? .distantPast
+            let latestArchived = archived.map(orderingDate).max() ?? .distantPast
             result.append(WorkspaceFilterOption(filter: .archived, count: archived.count, latestModified: latestArchived))
         }
         return result
@@ -420,6 +489,9 @@ public final class ConversationListViewModel {
                                 status: existing.status,
                                 stepCount: existing.stepCount,
                                 workspaceName: existing.workspaceName,
+                                projectID: existing.projectID,
+                                workspaceURI: existing.workspaceURI,
+                                createdAt: existing.createdAt,
                                 lastModified: existing.lastModified,
                                 isSubagent: existing.isSubagent,
                                 isUnread: existing.isUnread,
@@ -473,34 +545,350 @@ public final class ConversationListViewModel {
         }
     }
 
+    public var isGroupedByWorkspace: Bool {
+        selectedWorkspaceFilter == nil && settings.groupConversationsByWorkspace
+    }
+
+    var canReorderConversations: Bool {
+        settings.conversationListOrder == .creationTime &&
+            selectedStatusFilter == .all &&
+            (selectedWorkspaceFilter != nil || settings.groupConversationsByWorkspace) &&
+            selectedWorkspaceFilter != .archived && selectedWorkspaceFilter != .starred &&
+            searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var canDragReorderConversations: Bool {
+        selectedStatusFilter == .all &&
+            (selectedWorkspaceFilter != nil || settings.groupConversationsByWorkspace) &&
+            selectedWorkspaceFilter != .archived && selectedWorkspaceFilter != .starred &&
+            searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var canDragReorderFolders: Bool {
+        selectedStatusFilter == .all &&
+            isGroupedByWorkspace &&
+            searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func reorderablePeers(of item: ConversationItem) -> [ConversationItem] {
+        Self.groupConversationsWithBranches(visibleConversations).map(\.root).filter {
+            !$0.isDraft && $0.manualFolderID == item.manualFolderID && $0.isPinned == item.isPinned
+        }
+    }
+
+    public func reorderablePeerCount(for item: ConversationItem) -> Int {
+        guard !item.isDraft else { return 0 }
+        return reorderablePeers(of: item).count
+    }
+
+    private var profileStorageSuffix: String {
+        let profile = GatewayRuntimeState.shared.activeProfileId ?? settings.deviceID ?? "legacy"
+        return settings.isDemoMode ? "demo" : profile
+    }
+
+    private var manualOrderStorageKey: String {
+        "antigravity.conversation_manual_order." + profileStorageSuffix
+    }
+
+    private var collapsedFoldersStorageKey: String {
+        "antigravity.collapsed_workspace_folders." + profileStorageSuffix
+    }
+
+    private var pinnedFoldersStorageKey: String {
+        "antigravity.pinned_workspace_folders." + profileStorageSuffix
+    }
+
+    private var customFolderOrderStorageKey: String {
+        "antigravity.workspace_folder_order." + profileStorageSuffix
+    }
+
+    private var folderOrderAnchoredStorageKey: String {
+        "antigravity.workspace_folder_anchored." + profileStorageSuffix
+    }
+
+    private var pinnedConversationOrderStorageKey: String {
+        "antigravity.pinned_conversation_order." + profileStorageSuffix
+    }
+
+    private var manualOrder: [String: [String]] {
+        UserDefaults.standard.dictionary(forKey: manualOrderStorageKey) as? [String: [String]] ?? [:]
+    }
+
+    private func loadWorkspaceFolderPreferences() {
+        let defaults = UserDefaults.standard
+        collapsedFolderIDs = Set(defaults.stringArray(forKey: collapsedFoldersStorageKey) ?? [])
+        pinnedFolderIDs = Set(defaults.stringArray(forKey: pinnedFoldersStorageKey) ?? [])
+        customFolderOrder = defaults.stringArray(forKey: customFolderOrderStorageKey) ?? []
+        pinnedConversationOrder = defaults.stringArray(forKey: pinnedConversationOrderStorageKey) ?? []
+        folderOrderAnchored = defaults.bool(forKey: folderOrderAnchoredStorageKey)
+        lastRemoteOrderUpdatedAtMs = 0
+        searchCollapsedFolderIDs.removeAll()
+        expandedOverflowFolderIDs.removeAll()
+    }
+
+    private func saveCollapsedFolders() {
+        UserDefaults.standard.set(Array(collapsedFolderIDs).sorted(), forKey: collapsedFoldersStorageKey)
+    }
+
+    private func orderedPinnedFolderIDs() -> [String] {
+        let rankByID = Dictionary(
+            customFolderOrder.enumerated().map { ($0.element, $0.offset) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return Array(pinnedFolderIDs).sorted { a, b in
+            let ra = rankByID[a] ?? -1
+            let rb = rankByID[b] ?? -1
+            if ra != rb { return ra < rb }
+            return a < b
+        }
+    }
+
+    private func savePinnedFolders(syncRemote: Bool = true) {
+        UserDefaults.standard.set(orderedPinnedFolderIDs(), forKey: pinnedFoldersStorageKey)
+        if syncRemote {
+            schedulePushConversationOrderPrefsToGateway()
+        }
+    }
+
+    private func savePinnedConversationOrder(syncRemote: Bool = true) {
+        UserDefaults.standard.set(pinnedConversationOrder, forKey: pinnedConversationOrderStorageKey)
+        if syncRemote {
+            schedulePushConversationOrderPrefsToGateway()
+        }
+    }
+
+    private func saveCustomFolderOrder(syncRemote: Bool = true) {
+        UserDefaults.standard.set(customFolderOrder, forKey: customFolderOrderStorageKey)
+        UserDefaults.standard.set(folderOrderAnchored, forKey: folderOrderAnchoredStorageKey)
+        if syncRemote {
+            schedulePushConversationOrderPrefsToGateway()
+        }
+    }
+
+    public func handleLocalOrderModeChanged() {
+        guard !isApplyingRemoteOrderPrefs else { return }
+        schedulePushConversationOrderPrefsToGateway()
+    }
+
+    private func schedulePushConversationOrderPrefsToGateway(ifUnsetOnly: Bool = false) {
+        guard !isApplyingRemoteOrderPrefs, !settings.isDemoMode, settings.isPaired, let baseURL = settings.serverURL else {
+            return
+        }
+        pendingOrderSyncTask?.cancel()
+        let modeStr = settings.conversationListOrder == .creationTime ? "creation" : "activity"
+        let pinned = orderedPinnedFolderIDs()
+        let folders = customFolderOrder
+        let pinnedConvos = pinnedConversationOrder
+        let anchored = folderOrderAnchored
+        var convoRanks = manualOrder
+        convoRanks.removeValue(forKey: "__flat__")
+        let startEpoch = GatewayRuntimeState.shared.epoch
+        pendingOrderSyncTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled, let self, GatewayRuntimeState.shared.epoch == startEpoch else { return }
+            let patch = APIClient.ConversationOrderSyncPatch(
+                orderMode: modeStr,
+                folderOrderAnchored: anchored,
+                pinnedFolderIds: pinned,
+                customFolderOrder: folders,
+                customConversationOrder: convoRanks,
+                pinnedConversationOrder: pinnedConvos,
+                ifUnsetOnly: ifUnsetOnly ? true : nil
+            )
+            if let resp = try? await self.apiClient.updateConversationOrderPrefs(patch, baseURL: baseURL),
+               GatewayRuntimeState.shared.epoch == startEpoch {
+                if let ts = resp.updatedAtMs, ts > self.lastRemoteOrderUpdatedAtMs {
+                    self.lastRemoteOrderUpdatedAtMs = ts
+                }
+                // Reconcile against returned server snapshot when seeding with ifUnsetOnly
+                // so losing a first-seed race converges immediately instead of dropping server state.
+                if ifUnsetOnly {
+                    self.applyRemoteConversationOrderPrefs(resp)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    public func syncConversationOrderPrefsFromGateway(baseURL: URL) async {
+        guard !settings.isDemoMode, settings.isPaired else { return }
+        await settings.syncUIPreferencesFromGateway(baseURL: baseURL)
+        let startEpoch = GatewayRuntimeState.shared.epoch
+        guard let remote = try? await apiClient.fetchConversationOrderPrefs(baseURL: baseURL),
+              GatewayRuntimeState.shared.epoch == startEpoch else {
+            return
+        }
+        let remoteUpdated = remote.updatedAtMs ?? 0
+        if remoteUpdated == 0 {
+            // Gateway has never persisted unified order yet; if iOS has custom preferences, seed gateway once
+            let localRanks = manualOrder.filter { $0.key != "__flat__" && !$0.value.isEmpty }
+            if settings.conversationListOrder == .creationTime || folderOrderAnchored || !pinnedFolderIDs.isEmpty || !customFolderOrder.isEmpty || !pinnedConversationOrder.isEmpty || !localRanks.isEmpty {
+                schedulePushConversationOrderPrefsToGateway(ifUnsetOnly: true)
+            }
+            return
+        }
+        guard remoteUpdated > lastRemoteOrderUpdatedAtMs else { return }
+        lastRemoteOrderUpdatedAtMs = remoteUpdated
+        applyRemoteConversationOrderPrefs(remote)
+    }
+
+    @MainActor
+    private func applyRemoteConversationOrderPrefs(_ remote: APIClient.ConversationOrderSyncStatus) {
+        isApplyingRemoteOrderPrefs = true
+        defer { isApplyingRemoteOrderPrefs = false }
+
+        var anyChanged = false
+        let targetOrder: AppSettings.ConversationListOrder = (remote.orderMode.lowercased() == "creation") ? .creationTime : .recentActivity
+        if settings.conversationListOrder != targetOrder {
+            settings.conversationListOrder = targetOrder
+            anyChanged = true
+        }
+        let remotePinned = Set(remote.pinnedFolderIds ?? [])
+        if pinnedFolderIDs != remotePinned {
+            pinnedFolderIDs = remotePinned
+            savePinnedFolders(syncRemote: false)
+            anyChanged = true
+        }
+        let remoteFolders = remote.customFolderOrder ?? []
+        let remoteAnchored = remote.folderOrderAnchored ?? false
+        if customFolderOrder != remoteFolders || folderOrderAnchored != remoteAnchored {
+            customFolderOrder = remoteFolders
+            folderOrderAnchored = remoteAnchored
+            saveCustomFolderOrder(syncRemote: false)
+            anyChanged = true
+        }
+        let remotePinnedConvos = remote.pinnedConversationOrder ?? []
+        if pinnedConversationOrder != remotePinnedConvos {
+            pinnedConversationOrder = remotePinnedConvos
+            savePinnedConversationOrder(syncRemote: false)
+            anyChanged = true
+        }
+        let remoteConvoRanks = remote.customConversationOrder ?? [:]
+        if manualOrder != remoteConvoRanks {
+            UserDefaults.standard.set(remoteConvoRanks, forKey: manualOrderStorageKey)
+            anyChanged = true
+        }
+        if anyChanged && !conversations.isEmpty {
+            markReorderedNow()
+            withAnimation(.snappy) {
+                conversations = sortItems(conversations)
+            }
+        }
+    }
+
+    public func canMoveConversation(_ item: ConversationItem, down: Bool) -> Bool {
+        guard canReorderConversations, !item.isDraft else { return false }
+        let peers = reorderablePeers(of: item)
+        guard let index = peers.firstIndex(where: { $0.id == item.id }) else { return false }
+        return peers.indices.contains(index + (down ? 1 : -1))
+    }
+
+    public func canMoveConversationToTop(_ item: ConversationItem) -> Bool {
+        guard canReorderConversations, !item.isDraft else { return false }
+        let peers = reorderablePeers(of: item)
+        guard let index = peers.firstIndex(where: { $0.id == item.id }) else { return false }
+        return index > 0
+    }
+
+    func moveConversation(_ item: ConversationItem, down: Bool) {
+        guard canReorderConversations else { return }
+        let peers = reorderablePeers(of: item)
+        guard let index = peers.firstIndex(where: { $0.id == item.id }) else { return }
+        let neighbor = index + (down ? 1 : -1)
+        guard peers.indices.contains(neighbor) else { return }
+        moveConversation(item.id, relativeTo: peers[neighbor], after: down, gatewayEpoch: GatewayRuntimeState.shared.epoch)
+    }
+
+    public func moveConversationToTop(_ item: ConversationItem) {
+        guard canReorderConversations, !item.isDraft else { return }
+        let peers = reorderablePeers(of: item)
+        guard let first = peers.first, first.id != item.id else { return }
+        moveConversation(item.id, relativeTo: first, after: false, gatewayEpoch: GatewayRuntimeState.shared.epoch)
+    }
+
+    public func hasCustomConversationOrder(forFolderID folderID: String, sample: ConversationItem?) -> Bool {
+        ConversationManualOrder.hasSavedOrder(for: folderID, sample: sample, in: manualOrder)
+    }
+
+    public func resetManualOrder(forFolderID folderID: String) {
+        var ranks = manualOrder
+        ConversationManualOrder.removingOrder(for: folderID, items: conversations, from: &ranks)
+        ranks.removeValue(forKey: "__flat__")
+        UserDefaults.standard.set(ranks, forKey: manualOrderStorageKey)
+        schedulePushConversationOrderPrefsToGateway()
+        withAnimation(.snappy) { refreshConversationOrder() }
+    }
+
+    @discardableResult
+    func moveConversation(_ sourceID: String, relativeTo target: ConversationItem, after: Bool, gatewayEpoch: UInt64) -> Bool {
+        guard canDragReorderConversations, GatewayRuntimeState.shared.epoch == gatewayEpoch, sourceID != target.id else { return false }
+        let original = reorderablePeers(of: target).map(\.id)
+        guard let from = original.firstIndex(of: sourceID), let anchor = original.firstIndex(of: target.id) else { return false }
+        var order = original
+        order.move(fromOffsets: IndexSet(integer: from), toOffset: anchor + (after ? 1 : 0))
+        guard order != original else { return false }
+
+        if target.isPinned {
+            pinnedConversationOrder = ConversationManualOrder.merging(order, into: pinnedConversationOrder)
+            savePinnedConversationOrder(syncRemote: false)
+        } else {
+            var ranks = manualOrder
+            ranks[target.manualFolderID] = ConversationManualOrder.merging(
+                order, into: ConversationManualOrder.savedOrder(for: target, in: ranks)
+            )
+            UserDefaults.standard.set(ranks, forKey: manualOrderStorageKey)
+        }
+        if settings.conversationListOrder != .creationTime {
+            settings.conversationListOrder = .creationTime
+        } else {
+            withAnimation(.snappy) { refreshConversationOrder() }
+        }
+        schedulePushConversationOrderPrefsToGateway()
+        return true
+    }
+
+    private func sortItems(_ items: [ConversationItem]) -> [ConversationItem] {
+        let order = settings.conversationListOrder
+        return Self.sortItems(
+            items,
+            order: order,
+            manualRanks: order == .creationTime ? manualOrder : [:],
+            pinnedOrder: pinnedConversationOrder
+        )
+    }
+
     public static func sortItems(
         _ items: [ConversationItem],
-        sortOrder: AppSettings.ConversationSortOrder = AppSettings.shared.conversationSortOrder
+        sortOrder: AppSettings.ConversationSortOrder
     ) -> [ConversationItem] {
+        sortItems(items, order: sortOrder == .created ? .creationTime : .recentActivity, manualRanks: [:], pinnedOrder: [])
+    }
+
+    public static func sortItems(
+        _ items: [ConversationItem],
+        order: AppSettings.ConversationListOrder = .recentActivity,
+        manualRanks: [String: [String]] = [:],
+        pinnedOrder: [String] = []
+    ) -> [ConversationItem] {
+        let pinnedRank = Dictionary(pinnedOrder.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
         let flat = items.sorted { a, b in
-            if a.status.needsAction != b.status.needsAction {
-                return a.status.needsAction && !b.status.needsAction
+            if a.isPinned != b.isPinned { return a.isPinned }
+            if a.isPinned && b.isPinned && !pinnedRank.isEmpty {
+                let ra = pinnedRank[a.id] ?? -1
+                let rb = pinnedRank[b.id] ?? -1
+                if ra != rb { return ra < rb }
             }
-            if a.isPinned != b.isPinned {
-                return a.isPinned && !b.isPinned
+            if a.isDraft != b.isDraft { return a.isDraft }
+            if order != .recentActivity {
+                let aCreated = a.serverCreatedAt
+                let bCreated = b.serverCreatedAt
+                return aCreated == bCreated ? a.id < b.id : aCreated > bCreated
             }
-            if sortOrder == .created {
-                let aCreated = a.effectiveCreatedAt
-                let bCreated = b.effectiveCreatedAt
-                if aCreated != bCreated {
-                    return aCreated > bCreated
-                }
-                return a.id > b.id
-            }
-            if a.status.isRunning != b.status.isRunning {
-                return a.status.isRunning && !b.status.isRunning
-            }
-            if a.effectiveLastModified != b.effectiveLastModified {
-                return a.effectiveLastModified > b.effectiveLastModified
-            }
-            return a.id > b.id
+            let aModified = a.serverLastModified
+            let bModified = b.serverLastModified
+            return aModified == bModified ? a.id < b.id : aModified > bModified
         }
-        return arrangeBranchTree(flat)
+        return arrangeBranchTree(order == .creationTime ? ConversationManualOrder.applying(manualRanks, to: flat) : flat)
     }
 
     /// 将旁路快问分支稳定挂载到其父会话正下方（保持父子视觉层级与树状缩进），
@@ -641,13 +1029,476 @@ public final class ConversationListViewModel {
         expandedBranchParentIDs.removeAll()
         searchCollapsedBranchParentIDs.removeAll()
         manuallyCollapsedActionBranchParentIDs.removeAll()
+        searchCollapsedFolderIDs.removeAll()
+        expandedOverflowFolderIDs.removeAll()
+    }
+
+    // MARK: - 工作区折叠文件夹分组 (对齐桌面 Web 工作台)
+
+    private static let folderPreviewLimit = 6
+    private static let folderOverflowThreshold = 8
+
+    public struct WorkspaceSection: Identifiable, Sendable {
+        public let id: String
+        public let title: String
+        public let subtitle: String?
+        public let workspaceName: String
+        public let workspaceURI: String?
+        public let projectID: String?
+        public let isPureChat: Bool
+        public let isScheduledTask: Bool
+        public let isPinned: Bool
+        public let isCollapsed: Bool
+        public let groups: [BranchGroup]
+        public let visibleGroups: [BranchGroup]
+        public let hiddenGroups: [BranchGroup]
+        public let isOverflowExpanded: Bool
+        public let hasCustomOrder: Bool
+
+        public var totalConversationCount: Int {
+            groups.count
+        }
+
+        public var hiddenOverflowCount: Int {
+            hiddenGroups.count
+        }
+    }
+
+    public func isFolderCollapsed(_ folderID: String) -> Bool {
+        let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if isSearching {
+            return searchCollapsedFolderIDs.contains(folderID)
+        }
+        return collapsedFolderIDs.contains(folderID)
+    }
+
+    public func expandFolderIfCollapsed(_ folderID: String) {
+        let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if isSearching {
+            searchCollapsedFolderIDs.remove(folderID)
+        } else if collapsedFolderIDs.remove(folderID) != nil {
+            saveCollapsedFolders()
+        }
+    }
+
+    public func toggleFolderCollapse(_ folderID: String) {
+        let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if isSearching {
+            if searchCollapsedFolderIDs.contains(folderID) {
+                searchCollapsedFolderIDs.remove(folderID)
+            } else {
+                searchCollapsedFolderIDs.insert(folderID)
+            }
+            return
+        }
+        if collapsedFolderIDs.contains(folderID) {
+            collapsedFolderIDs.remove(folderID)
+        } else {
+            collapsedFolderIDs.insert(folderID)
+        }
+        saveCollapsedFolders()
+    }
+
+    public func areAllFoldersCollapsed(in sections: [WorkspaceSection]) -> Bool {
+        guard !sections.isEmpty else { return false }
+        return sections.allSatisfy(\.isCollapsed)
+    }
+
+    public func toggleAllFoldersCollapse(in sections: [WorkspaceSection]) {
+        guard !sections.isEmpty else { return }
+        let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let allCollapsed = areAllFoldersCollapsed(in: sections)
+        let ids = Set(sections.map(\.id))
+        if isSearching {
+            if allCollapsed {
+                searchCollapsedFolderIDs.subtract(ids)
+            } else {
+                searchCollapsedFolderIDs.formUnion(ids)
+            }
+            return
+        }
+        if allCollapsed {
+            collapsedFolderIDs.subtract(ids)
+        } else {
+            collapsedFolderIDs.formUnion(ids)
+        }
+        saveCollapsedFolders()
+    }
+
+    public func toggleFolderOverflow(_ folderID: String) {
+        if expandedOverflowFolderIDs.contains(folderID) {
+            expandedOverflowFolderIDs.remove(folderID)
+        } else {
+            expandedOverflowFolderIDs.insert(folderID)
+        }
+    }
+
+    public func togglePinFolder(_ folderID: String) {
+        if pinnedFolderIDs.contains(folderID) {
+            pinnedFolderIDs.remove(folderID)
+        } else {
+            pinnedFolderIDs.insert(folderID)
+        }
+        savePinnedFolders()
+    }
+
+    public var hasCustomFolderOrder: Bool {
+        !customFolderOrder.isEmpty
+    }
+
+    public func resetCustomFolderOrder() {
+        var earliestByFolder: [String: Date] = [:]
+        var titleByFolder: [String: String] = [:]
+        for item in conversations where !item.isSubagent && !item.isSideQuestion && !item.isArchived {
+            let fid = item.manualFolderID
+            guard fid != ConversationItem.manualChatFolderID && !item.isPureChat else { continue }
+            let created = item.serverCreatedAt
+            if let prev = earliestByFolder[fid] {
+                if created < prev { earliestByFolder[fid] = created }
+            } else {
+                earliestByFolder[fid] = created
+                titleByFolder[fid] = item.workspaceName
+            }
+        }
+        customFolderOrder = earliestByFolder.keys.sorted { a, b in
+            let ta = earliestByFolder[a] ?? .distantPast
+            let tb = earliestByFolder[b] ?? .distantPast
+            if ta != tb { return ta > tb }
+            let cmp = (titleByFolder[a] ?? "").localizedCaseInsensitiveCompare(titleByFolder[b] ?? "")
+            if cmp != .orderedSame { return cmp == .orderedAscending }
+            return a < b
+        }
+        folderOrderAnchored = true
+        saveCustomFolderOrder()
+    }
+
+    private func anchorAndRegisterVisibleFolders(from items: [ConversationItem]) {
+        guard !items.isEmpty else { return }
+        var earliestByFolder: [String: Date] = [:]
+        var seenOrder: [String] = []
+        for item in items where !item.isSubagent && !item.isSideQuestion && !item.isArchived {
+            let fid = item.manualFolderID
+            guard fid != ConversationItem.manualChatFolderID && !item.isPureChat else { continue }
+            let created = item.serverCreatedAt
+            if let prev = earliestByFolder[fid] {
+                if created < prev { earliestByFolder[fid] = created }
+            } else {
+                earliestByFolder[fid] = created
+                seenOrder.append(fid)
+            }
+        }
+        guard !seenOrder.isEmpty else { return }
+
+        if !folderOrderAnchored {
+            let savedSet = Set(customFolderOrder)
+            let remaining = seenOrder
+                .filter { !savedSet.contains($0) }
+                .sorted { (earliestByFolder[$0] ?? .distantPast) > (earliestByFolder[$1] ?? .distantPast) }
+            customFolderOrder = customFolderOrder + remaining
+            folderOrderAnchored = true
+            saveCustomFolderOrder()
+        } else {
+            let savedSet = Set(customFolderOrder)
+            let brandNew = seenOrder
+                .filter { !savedSet.contains($0) }
+                .sorted { (earliestByFolder[$0] ?? .distantPast) > (earliestByFolder[$1] ?? .distantPast) }
+            if !brandNew.isEmpty {
+                customFolderOrder = brandNew + customFolderOrder
+                saveCustomFolderOrder()
+            }
+        }
+    }
+
+    public func reorderableFolderPeerCount(for folderID: String, in sections: [WorkspaceSection]) -> Int {
+        guard let target = sections.first(where: { $0.id == folderID }) else { return 0 }
+        return sections.filter { $0.isPinned == target.isPinned }.count
+    }
+
+    public func canMoveFolder(_ folderID: String, down: Bool, in sections: [WorkspaceSection]) -> Bool {
+        guard let target = sections.first(where: { $0.id == folderID }) else { return false }
+        let peers = sections.filter { $0.isPinned == target.isPinned }
+        guard let idx = peers.firstIndex(where: { $0.id == folderID }) else { return false }
+        return peers.indices.contains(idx + (down ? 1 : -1))
+    }
+
+    public func moveFolder(_ folderID: String, down: Bool, in sections: [WorkspaceSection]) {
+        guard let target = sections.first(where: { $0.id == folderID }) else { return }
+        let peers = sections.filter { $0.isPinned == target.isPinned }.map(\.id)
+        guard let from = peers.firstIndex(of: folderID) else { return }
+        let neighbor = from + (down ? 1 : -1)
+        guard peers.indices.contains(neighbor) else { return }
+        var reordered = peers
+        reordered.move(fromOffsets: IndexSet(integer: from), toOffset: neighbor + (down ? 1 : 0))
+        guard reordered != peers else { return }
+        customFolderOrder = ConversationManualOrder.merging(reordered, into: customFolderOrder)
+        saveCustomFolderOrder()
+    }
+
+    @discardableResult
+    public func moveFolder(
+        _ sourceFolderID: String,
+        relativeTo targetFolderID: String,
+        after: Bool,
+        in sections: [WorkspaceSection],
+        gatewayEpoch: UInt64
+    ) -> Bool {
+        guard canDragReorderFolders,
+              GatewayRuntimeState.shared.epoch == gatewayEpoch,
+              sourceFolderID != targetFolderID,
+              let source = sections.first(where: { $0.id == sourceFolderID }),
+              let target = sections.first(where: { $0.id == targetFolderID }),
+              source.isPinned == target.isPinned else {
+            return false
+        }
+        let peers = sections.filter { $0.isPinned == target.isPinned }.map(\.id)
+        guard let from = peers.firstIndex(of: sourceFolderID),
+              let anchor = peers.firstIndex(of: targetFolderID) else {
+            return false
+        }
+        var reordered = peers
+        reordered.move(fromOffsets: IndexSet(integer: from), toOffset: anchor + (after ? 1 : 0))
+        guard reordered != peers else { return false }
+        customFolderOrder = ConversationManualOrder.merging(reordered, into: customFolderOrder)
+        saveCustomFolderOrder()
+        return true
+    }
+
+    private static func shortenedFolderPath(_ uri: String?, fallbackID: String) -> String? {
+        if let uri, !uri.isEmpty {
+            let rawPath = URL(string: uri)?.path(percentEncoded: false)
+                ?? uri.replacingOccurrences(of: "file://", with: "")
+            let components = rawPath.split(separator: "/").map(String.init)
+            if components.count >= 2 {
+                return components.suffix(2).joined(separator: "/")
+            }
+            if !rawPath.isEmpty {
+                return rawPath
+            }
+        }
+        if let suffix = fallbackID.split(separator: ":").last, !suffix.isEmpty {
+            return String(suffix.prefix(8))
+        }
+        return nil
+    }
+
+    public func makeWorkspaceSections(from items: [ConversationItem]) -> [WorkspaceSection] {
+        let allGroups = Self.groupConversationsWithBranches(items)
+        guard !allGroups.isEmpty else { return [] }
+
+        struct RawBucket {
+            let id: String
+            let title: String
+            let workspaceName: String
+            var workspaceURI: String?
+            var projectID: String?
+            let isPureChat: Bool
+            var isScheduledTask: Bool
+            var firstGroupIndex: Int
+            var latestActivityAt: Date
+            var earliestCreatedAt: Date
+            var hasNeedsAction: Bool
+            var groups: [BranchGroup]
+        }
+
+        var bucketOrder: [String] = []
+        var buckets: [String: RawBucket] = [:]
+
+        for (idx, group) in allGroups.enumerated() {
+            let root = group.root
+            let folderID = root.manualFolderID
+            let isChat = folderID == ConversationItem.manualChatFolderID || root.isPureChat
+            let resolvedTitle = isChat
+                ? String(localized: "独立会话")
+                : (root.workspaceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? String(localized: "工作区")
+                    : root.workspaceName)
+            let activity = root.serverLastModified
+            let created = root.serverCreatedAt
+            let groupNeedsAction = root.status.needsAction || group.branches.contains(where: { $0.status.needsAction })
+
+            if var existing = buckets[folderID] {
+                if existing.workspaceURI == nil, let uri = root.workspaceURI, !uri.isEmpty {
+                    existing.workspaceURI = uri
+                }
+                if existing.projectID == nil, let pid = root.projectID, !pid.isEmpty {
+                    existing.projectID = pid
+                }
+                if root.isScheduledTask {
+                    existing.isScheduledTask = true
+                }
+                if activity > existing.latestActivityAt {
+                    existing.latestActivityAt = activity
+                }
+                if created < existing.earliestCreatedAt {
+                    existing.earliestCreatedAt = created
+                }
+                if groupNeedsAction {
+                    existing.hasNeedsAction = true
+                }
+                existing.groups.append(group)
+                buckets[folderID] = existing
+            } else {
+                bucketOrder.append(folderID)
+                buckets[folderID] = RawBucket(
+                    id: folderID,
+                    title: resolvedTitle,
+                    workspaceName: isChat ? "Chat" : root.workspaceName,
+                    workspaceURI: root.workspaceURI,
+                    projectID: root.projectID,
+                    isPureChat: isChat,
+                    isScheduledTask: !isChat && root.isScheduledTask,
+                    firstGroupIndex: idx,
+                    latestActivityAt: activity,
+                    earliestCreatedAt: created,
+                    hasNeedsAction: groupNeedsAction,
+                    groups: [group]
+                )
+            }
+        }
+
+        let rawList = bucketOrder.compactMap { buckets[$0] }
+        var titleCounts: [String: Int] = [:]
+        for b in rawList {
+            titleCounts[b.title, default: 0] += 1
+        }
+
+        let orderMode = settings.conversationListOrder
+        let pinnedSet = pinnedFolderIDs
+        let savedFolderOrder = customFolderOrder
+        let savedFolderSet = Set(savedFolderOrder)
+
+        func sortBaseline(_ list: [RawBucket], byCreation: Bool) -> [RawBucket] {
+            list.sorted { a, b in
+                // Keep standalone chat below project workspaces unless user explicitly custom-ordered or pinned it (matches Desktop/Web)
+                let aBottomChat = a.isPureChat && !pinnedSet.contains(a.id) && !savedFolderSet.contains(a.id)
+                let bBottomChat = b.isPureChat && !pinnedSet.contains(b.id) && !savedFolderSet.contains(b.id)
+                if aBottomChat != bBottomChat {
+                    return !aBottomChat
+                }
+                let aTime = byCreation ? a.earliestCreatedAt : a.latestActivityAt
+                let bTime = byCreation ? b.earliestCreatedAt : b.latestActivityAt
+                if aTime != bTime {
+                    return aTime > bTime
+                }
+                let cmp = a.title.localizedCaseInsensitiveCompare(b.title)
+                if cmp != .orderedSame {
+                    return cmp == .orderedAscending
+                }
+                return a.id < b.id
+            }
+        }
+
+        let pinnedBuckets: [RawBucket] = {
+            let base = rawList.filter { pinnedSet.contains($0.id) }
+            let baseline = sortBaseline(base, byCreation: orderMode == .creationTime)
+            return ConversationManualOrder.applyingOrderedIDs(savedFolderOrder, to: baseline, id: \.id)
+        }()
+
+        let unpinnedBuckets: [RawBucket] = {
+            let base = rawList.filter { !pinnedSet.contains($0.id) }
+            let baseline = sortBaseline(base, byCreation: orderMode == .creationTime)
+            let chatAtBottom = baseline.filter { $0.isPureChat && !savedFolderSet.contains($0.id) }
+            let regular = baseline.filter { !($0.isPureChat && !savedFolderSet.contains($0.id)) }
+            return ConversationManualOrder.applyingOrderedIDs(savedFolderOrder, to: regular, id: \.id) + chatAtBottom
+        }()
+
+        let orderedBuckets = pinnedBuckets + unpinnedBuckets
+        let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedStatusFilter != .all
+        let ranks = manualOrder
+        let multipleSections = orderedBuckets.count > 1
+
+        return orderedBuckets.map { bucket in
+            let collapsed = selectedStatusFilter != .all ? false : isFolderCollapsed(bucket.id)
+            let isOverflowExpanded = expandedOverflowFolderIDs.contains(bucket.id)
+            let shouldTruncate = !isSearching
+                && multipleSections
+                && !isOverflowExpanded
+                && bucket.groups.count >= Self.folderOverflowThreshold
+            let visible = shouldTruncate ? Array(bucket.groups.prefix(Self.folderPreviewLimit)) : bucket.groups
+            let hidden = shouldTruncate ? Array(bucket.groups.dropFirst(Self.folderPreviewLimit)) : []
+            let subtitle = (titleCounts[bucket.title] ?? 0) > 1
+                ? Self.shortenedFolderPath(bucket.workspaceURI, fallbackID: bucket.id)
+                : nil
+            let hasCustom = ConversationManualOrder.hasSavedOrder(
+                for: bucket.id,
+                sample: bucket.groups.first?.root,
+                in: ranks
+            )
+            return WorkspaceSection(
+                id: bucket.id,
+                title: bucket.title,
+                subtitle: subtitle,
+                workspaceName: bucket.workspaceName,
+                workspaceURI: bucket.workspaceURI,
+                projectID: bucket.projectID,
+                isPureChat: bucket.isPureChat,
+                isScheduledTask: bucket.isScheduledTask,
+                isPinned: pinnedSet.contains(bucket.id),
+                isCollapsed: collapsed,
+                groups: bucket.groups,
+                visibleGroups: visible,
+                hiddenGroups: hidden,
+                isOverflowExpanded: isOverflowExpanded && bucket.groups.count >= Self.folderOverflowThreshold,
+                hasCustomOrder: hasCustom
+            )
+        }
+    }
+
+    public struct StatusFilterCounts: Equatable, Sendable {
+        public var all: Int = 0
+        public var running: Int = 0
+        public var needsAction: Int = 0
+        public var completed: Int = 0
+        public var draft: Int = 0
+
+        public func count(for filter: StatusQuickFilter) -> Int {
+            switch filter {
+            case .all: return all
+            case .running: return running
+            case .needsAction: return needsAction
+            case .completed: return completed
+            case .draft: return draft
+            }
+        }
+    }
+
+    public func computeStatusFilterCounts() -> StatusFilterCounts {
+        let base = workspaceFilteredConversations
+        var counts = StatusFilterCounts()
+        counts.all = base.count
+        for item in base {
+            let hasLocalDraft = item.isDraft || cacheManager.hasDraft(for: item.id)
+            if item.isWorking {
+                counts.running += 1
+            }
+            if item.status.needsAction || item.status.isError {
+                counts.needsAction += 1
+            }
+            if hasLocalDraft {
+                counts.draft += 1
+            }
+            if !hasLocalDraft && !item.isWorking && !item.status.needsAction && !item.status.isError {
+                counts.completed += 1
+            }
+        }
+        return counts
     }
 
     public var filteredConversations: [ConversationItem] {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let scoped = workspaceFilteredConversations
-        if q.isEmpty { return Self.arrangeBranchTree(scoped) }
-        let matched = scoped.filter {
+        let baseScoped = workspaceFilteredConversations
+        let statusScoped: [ConversationItem]
+        if selectedStatusFilter == .all {
+            statusScoped = baseScoped
+        } else {
+            let filter = selectedStatusFilter
+            statusScoped = baseScoped.filter { item in
+                let hasLocalDraft = item.isDraft || cacheManager.hasDraft(for: item.id)
+                return filter.matches(item, hasLocalDraft: hasLocalDraft)
+            }
+        }
+        if q.isEmpty { return Self.arrangeBranchTree(statusScoped) }
+        let matched = statusScoped.filter {
             $0.title.lowercased().contains(q) ||
             $0.workspaceName.lowercased().contains(q) ||
             ($0.branchParentTitle?.lowercased().contains(q) ?? false) ||
@@ -667,8 +1518,10 @@ public final class ConversationListViewModel {
                 (drafts + nonDraftCached).map { $0.withPinned(pinnedIds.contains($0.id)) },
                 fetchedAt: .distantFuture
             )
-            self.conversations = Self.sortItems(all)
+            self.conversations = sortItems(all)
             self.markReorderedNow()
+        } else if self.conversations.contains(where: \.isDraft) {
+            self.conversations.removeAll(where: \.isDraft)
         }
     }
     
@@ -711,6 +1564,9 @@ public final class ConversationListViewModel {
         }
 
         await fetchConversations(isBackgroundPoll: !conversations.isEmpty)
+        Task {
+            await RoamingDraftSyncManager.shared.pullIncrementalIfPaired()
+        }
     }
 
     @MainActor
@@ -741,6 +1597,9 @@ public final class ConversationListViewModel {
             }
         }
         await fetchConversations(isBackgroundPoll: false)
+        Task {
+            await RoamingDraftSyncManager.shared.pullIncrementalIfPaired(force: true)
+        }
     }
     
     public func startAutoRefresh() {
@@ -750,6 +1609,14 @@ public final class ConversationListViewModel {
         eventsClient.onChange = { [weak self] in
             guard let self else { return }
             Task { await self.fetchConversations(isBackgroundPoll: true) }
+        }
+        eventsClient.onUIPreferencesChange = { [weak self] in
+            guard let self, let url = self.settings.serverURL else { return }
+            Task { await self.settings.syncUIPreferencesFromGateway(baseURL: url) }
+        }
+        eventsClient.onConversationOrderChange = { [weak self] in
+            guard let self, let url = self.settings.serverURL else { return }
+            Task { await self.syncConversationOrderPrefsFromGateway(baseURL: url) }
         }
         eventsClient.onConnectionStateChange = { [weak self] _ in
             guard let self, self.pollTask != nil else { return }
@@ -788,6 +1655,8 @@ public final class ConversationListViewModel {
         pendingReorderTask = nil
         eventsClient.onConnectionStateChange = nil
         eventsClient.onNeedRouteProbe = nil
+        eventsClient.onUIPreferencesChange = nil
+        eventsClient.onConversationOrderChange = nil
         eventsClient.stop()
         eventsClient.onChange = nil
     }
@@ -807,10 +1676,12 @@ public final class ConversationListViewModel {
         expandedBranchParentIDs.removeAll()
         searchCollapsedBranchParentIDs.removeAll()
         manuallyCollapsedActionBranchParentIDs.removeAll()
+        loadWorkspaceFolderPreferences()
         pendingDeleteCascadeIDs.removeAll()
         recentlyDeletedIDs.removeAll()
         pendingArchiveStates.removeAll()
         recentlyArchivedStates.removeAll()
+        pendingPinStates.removeAll()
 
         errorMessage = nil
         isLoading = false
@@ -851,7 +1722,7 @@ public final class ConversationListViewModel {
             let draftIds = Set(drafts.map(\.id))
             let nonDraftCached = cached.filter { !draftIds.contains($0.id) }
             if !nonDraftCached.isEmpty || !drafts.isEmpty {
-                self.conversations = drafts + nonDraftCached
+                self.conversations = sortItems(drafts + nonDraftCached)
                 self.cacheManager.prewarmSessions(for: nonDraftCached.prefix(15).map(\.id))
             }
         }
@@ -883,7 +1754,9 @@ public final class ConversationListViewModel {
         let startEpoch = GatewayRuntimeState.shared.epoch
         let fetchStartedAt = Date()
         do {
+            async let orderSync: Void = syncConversationOrderPrefsFromGateway(baseURL: url)
             let items = try await apiClient.fetchConversations(baseURL: url)
+            _ = await orderSync
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
             purgeExpiredTombstones()
             let cleaned = items.filter { item in
@@ -893,11 +1766,13 @@ public final class ConversationListViewModel {
                 (self.recentlyDeletedIDs[item.id] == nil) &&
                 !self.cacheManager.isDeletedConversation(cascadeId: item.id)
             }
-            let existingMap = Dictionary(self.conversations.map { ($0.id, $0.title) }, uniquingKeysWith: { _, new in new })
-            let enriched = cleaned.map { item -> ConversationItem in
+            let existingMap = Dictionary(self.conversations.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
+            let enriched = cleaned.map { summary -> ConversationItem in
+                let existing = existingMap[summary.id]
+                let item = summary.withFallbackOrderingMetadata(from: existing)
                 let currentT = item.title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
                 if currentT.isEmpty || currentT == "未命名会话" {
-                    if let knownTitle = existingMap[item.id], !knownTitle.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty, knownTitle != "未命名会话" {
+                    if let knownTitle = existing?.title, !knownTitle.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty, knownTitle != "未命名会话" {
                         return item.withTitle(knownTitle)
                     }
                     if let cachedTitle = self.cacheManager.cachedSessionTitle(for: item.id), !cachedTitle.isEmpty {
@@ -908,11 +1783,14 @@ public final class ConversationListViewModel {
             }
             let drafts = cacheManager.loadLocalDraftConversations()
             let draftIds = Set(drafts.map(\.id))
-            let nonDraftEnriched = applyArchiveOverrides(
-                enriched.filter { !draftIds.contains($0.id) && !$0.isDraft },
-                fetchedAt: fetchStartedAt
+            let nonDraftEnriched = applyPinOverrides(
+                applyArchiveOverrides(
+                    enriched.filter { !draftIds.contains($0.id) && !$0.isDraft },
+                    fetchedAt: fetchStartedAt
+                )
             )
-            let sorted = Self.sortItems(drafts + nonDraftEnriched)
+            anchorAndRegisterVisibleFolders(from: nonDraftEnriched)
+            let sorted = sortItems(drafts + nonDraftEnriched)
             let all = applyReorderBuffer(sorted: sorted, forceReorder: !isBackgroundPoll)
             updateConversationsWithAnimation(all)
             cacheManager.saveConversations(nonDraftEnriched)
@@ -939,11 +1817,13 @@ public final class ConversationListViewModel {
                         (self.recentlyDeletedIDs[item.id] == nil) &&
                         !self.cacheManager.isDeletedConversation(cascadeId: item.id)
                     }
-                    let existingMap = Dictionary(self.conversations.map { ($0.id, $0.title) }, uniquingKeysWith: { _, new in new })
-                    let enriched = cleaned.map { item -> ConversationItem in
+                    let existingMap = Dictionary(self.conversations.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
+                    let enriched = cleaned.map { summary -> ConversationItem in
+                        let existing = existingMap[summary.id]
+                        let item = summary.withFallbackOrderingMetadata(from: existing)
                         let currentT = item.title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
                         if currentT.isEmpty || currentT == "未命名会话" {
-                            if let knownTitle = existingMap[item.id], !knownTitle.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty, knownTitle != "未命名会话" {
+                            if let knownTitle = existing?.title, !knownTitle.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty, knownTitle != "未命名会话" {
                                 return item.withTitle(knownTitle)
                             }
                             if let cachedTitle = self.cacheManager.cachedSessionTitle(for: item.id), !cachedTitle.isEmpty {
@@ -954,13 +1834,15 @@ public final class ConversationListViewModel {
                     }
                     let drafts = cacheManager.loadLocalDraftConversations()
                     let draftIds = Set(drafts.map(\.id))
-                    let nonDraftEnriched = applyArchiveOverrides(
-                        enriched.filter { !draftIds.contains($0.id) && !$0.isDraft },
-                        fetchedAt: retryStartedAt
+                    let nonDraftEnriched = applyPinOverrides(
+                        applyArchiveOverrides(
+                            enriched.filter { !draftIds.contains($0.id) && !$0.isDraft },
+                            fetchedAt: retryStartedAt
+                        )
                     )
-                    let pinnedIds = cacheManager.getPinnedConversationIDs()
-                    let all = (drafts + nonDraftEnriched).map { $0.withPinned(pinnedIds.contains($0.id)) }
-                    let buffered = applyReorderBuffer(sorted: Self.sortItems(all), forceReorder: !isBackgroundPoll)
+                    anchorAndRegisterVisibleFolders(from: nonDraftEnriched)
+                    let all = drafts + nonDraftEnriched
+                    let buffered = applyReorderBuffer(sorted: sortItems(all), forceReorder: !isBackgroundPoll)
                     updateConversationsWithAnimation(buffered)
                     cacheManager.saveConversations(nonDraftEnriched)
                     cacheManager.prewarmSessions(for: all.prefix(15).map(\.id))
@@ -1178,6 +2060,10 @@ public final class ConversationListViewModel {
     }
 
     private func applyReorderBuffer(sorted: [ConversationItem], forceReorder: Bool) -> [ConversationItem] {
+        if settings.conversationListOrder != .recentActivity {
+            markReorderedNow()
+            return sorted
+        }
         let now = ProcessInfo.processInfo.systemUptime
         let sortOrder = settings.conversationSortOrder
         let prevActionIDs = Set(conversations.filter { $0.status.needsAction }.map(\.id))
@@ -1224,10 +2110,15 @@ public final class ConversationListViewModel {
         return buffered
     }
 
+    public func refreshConversationOrder() {
+        pendingReorderTask?.cancel()
+        flushPendingReorder()
+    }
+
     private func flushPendingReorder() {
         pendingReorderTask = nil
         guard !conversations.isEmpty else { return }
-        let sorted = Self.sortItems(conversations)
+        let sorted = sortItems(conversations)
         lastReorderUptime = ProcessInfo.processInfo.systemUptime
         if sorted.map(\.id) != conversations.map(\.id) {
             updateConversationsWithAnimation(sorted)
@@ -1260,19 +2151,42 @@ public final class ConversationListViewModel {
         } else {
             updated.append(resolved)
         }
-        let sorted = Self.sortItems(updated)
+        let sorted = sortItems(updated)
         markReorderedNow()
         updateConversationsWithAnimation(sorted)
     }
     
+    private func applyPinOverrides(_ items: [ConversationItem]) -> [ConversationItem] {
+        guard !pendingPinStates.isEmpty else { return items }
+        let now = Date()
+        pendingPinStates = pendingPinStates.filter { $0.value.expiresAt > now }
+        guard !pendingPinStates.isEmpty else { return items }
+        return items.map { item in
+            if let override = pendingPinStates[item.id] {
+                if item.isPinned == override.pinned {
+                    return item
+                }
+                cacheManager.setPinned(cascadeId: item.id, pinned: override.pinned)
+                return item.withPinned(override.pinned)
+            }
+            return item
+        }
+    }
+
     @MainActor
     public func togglePin(item: ConversationItem) {
         guard !item.isSideQuestion else { return }
         let newPinned = cacheManager.togglePin(cascadeId: item.id)
+        pendingPinStates[item.id] = (pinned: newPinned, expiresAt: Date().addingTimeInterval(4.0))
+        pinnedConversationOrder.removeAll { $0 == item.id }
+        if newPinned {
+            pinnedConversationOrder.insert(item.id, at: 0)
+        }
+        savePinnedConversationOrder(syncRemote: true)
         if let idx = conversations.firstIndex(where: { $0.id == item.id }) {
             var updated = conversations
             updated[idx] = updated[idx].withPinned(newPinned)
-            let sorted = Self.sortItems(updated)
+            let sorted = sortItems(updated)
             markReorderedNow()
             withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
                 self.conversations = sorted
@@ -1319,7 +2233,7 @@ public final class ConversationListViewModel {
         if let idx = conversations.firstIndex(where: { $0.id == item.id }) {
             var updated = conversations
             updated[idx] = updated[idx].withArchived(willArchive)
-            let sorted = Self.sortItems(updated)
+            let sorted = sortItems(updated)
             markReorderedNow()
 
             // When unarchiving the last item in `.archived`, remove the swiped row cleanly first
@@ -1384,7 +2298,7 @@ public final class ConversationListViewModel {
                     if let idx = self.conversations.firstIndex(where: { $0.id == item.id }) {
                         var reverted = self.conversations
                         reverted[idx] = reverted[idx].withArchived(!willArchive)
-                        let sorted = Self.sortItems(reverted)
+                        let sorted = self.sortItems(reverted)
                         withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
                             self.conversations = sorted
                         }
@@ -1398,12 +2312,14 @@ public final class ConversationListViewModel {
     @MainActor
     public func deleteConversation(item: ConversationItem) async {
         if item.isDraft {
+            RoamingDraftSyncManager.shared.deleteRemoteDraft(localKey: item.id, reason: "deleted")
             cacheManager.deleteLocalDraftSession(id: item.id)
             cacheManager.clearDraft(key: item.id)
             self.conversations.removeAll(where: { $0.id == item.id })
             NotificationCenter.default.post(name: .conversationDraftDeleted, object: item.id)
             return
         }
+        let hadConversationDraft = cacheManager.hasDraft(for: item.id)
         
         guard let url = settings.serverURL else {
             self.errorMessage = String(localized: "请在设置中配置有效的服务器地址")
@@ -1426,12 +2342,16 @@ public final class ConversationListViewModel {
             try await apiClient.deleteConversation(cascadeId: item.id, baseURL: url)
             // Succeeded: remove from active pending, but retain in recentlyDeletedIDs for tombstoneTTL
             self.pendingDeleteCascadeIDs.remove(item.id)
+            if hadConversationDraft {
+                RoamingDraftSyncManager.shared.deleteRemoteDraft(localKey: item.id, reason: "deleted")
+            }
         } catch {
             // Revert on failure
             self.pendingDeleteCascadeIDs.remove(item.id)
             self.recentlyDeletedIDs.removeValue(forKey: item.id)
-            self.conversations = originalConversations
-            self.cacheManager.saveConversations(originalConversations)
+            let restored = sortItems(originalConversations)
+            self.conversations = restored
+            self.cacheManager.saveConversations(restored)
             self.errorMessage = String(localized: "删除会话失败: \(error.localizedDescription)")
         }
     }

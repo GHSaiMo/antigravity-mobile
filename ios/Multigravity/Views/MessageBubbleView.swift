@@ -23,6 +23,10 @@ public struct MessageBubbleView: View {
     @State var showShareCard: Bool = false
     @State var isThinkingExpanded: Bool = false
     @State var isScheduledPromptExpanded: Bool = false
+    @State var translatedAgentContent: String? = nil
+    @State var showOriginalAgentContent: Bool = false
+    @State var translatedInlineThinking: String? = nil
+    @State var showOriginalInlineThinking: Bool = false
     
     @State var previewGallery: ImageGalleryData? = nil
     @State var showTextSelectionSheet: Bool = false
@@ -184,8 +188,9 @@ extension MessageBubbleView {
     }
     
     var agentPlainText: String {
-        let converted = MarkdownPlainText.convert(message.content)
-        return converted.isEmpty ? message.content : converted
+        let activeContent = displayedAgentContent
+        let converted = MarkdownPlainText.convert(activeContent)
+        return converted.isEmpty ? activeContent : converted
     }
     
     func copyWholeText(_ text: String) {

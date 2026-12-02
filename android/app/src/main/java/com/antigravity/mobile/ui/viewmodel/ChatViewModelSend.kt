@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -91,21 +92,37 @@ internal fun ChatViewModel.addImagesFromUris(context: Context, uris: List<Uri>) 
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: continue
                 val processed = compressAndResizeImage(bytes)
                 if (processed != null) {
+                    val sha = DraftSyncHelpers.sha256Hex(processed)
                     newAttachments.add(
                         AttachmentImage(
                             uri = uri,
                             bitmap = null,
                             byteArray = processed,
-                            mimeType = "image/jpeg"
+                            mimeType = "image/jpeg",
+                            sha256 = sha,
+                            filename = "image_${sha.take(10)}.jpg",
+                            sizeBytes = processed.size.toLong()
                         )
                     )
                 } else {
+                    val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                    val sha = DraftSyncHelpers.sha256Hex(bytes)
+                    val ext = when {
+                        mime.contains("png", ignoreCase = true) -> "png"
+                        mime.contains("webp", ignoreCase = true) -> "webp"
+                        mime.contains("avif", ignoreCase = true) -> "avif"
+                        mime.contains("gif", ignoreCase = true) -> "gif"
+                        else -> "jpg"
+                    }
                     newAttachments.add(
                         AttachmentImage(
                             uri = uri,
                             bitmap = null,
                             byteArray = bytes,
-                            mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
+                            mimeType = mime,
+                            sha256 = sha,
+                            filename = "image_${sha.take(10)}.$ext",
+                            sizeBytes = bytes.size.toLong()
                         )
                     )
                 }
@@ -122,6 +139,7 @@ internal fun ChatViewModel.addImagesFromUris(context: Context, uris: List<Uri>) 
             val cid = _uiState.value.cascadeId
             if (cid.isNotBlank()) {
                 prefs?.saveDraftImages(cid, updatedImages.map { it.byteArray })
+                prefs?.saveDraftImageMetas(cid, updatedImages.map { it.toPersistedMeta() })
                 if (cid.startsWith("local_draft_")) {
                     val existing = prefs?.getLocalDraftSession(cid)
                     val project = currentDraftProject ?: existing?.project
@@ -132,6 +150,14 @@ internal fun ChatViewModel.addImagesFromUris(context: Context, uris: List<Uri>) 
                         prefs?.saveLocalDraftSession(session)
                     }
                 }
+                newAttachments.forEach { att ->
+                    draftSyncManager?.uploadDraftImageEagerly(
+                        localId = cid,
+                        bytes = att.byteArray,
+                        mimeType = att.mimeType,
+                        filename = att.filename
+                    )
+                }
             }
         }
     }
@@ -140,11 +166,12 @@ internal fun ChatViewModel.addImagesFromUris(context: Context, uris: List<Uri>) 
 internal fun ChatViewModel.removeImage(index: Int) {
     val current = _uiState.value.selectedImages.toMutableList()
     if (index in current.indices) {
-        current.removeAt(index)
+        val removed = current.removeAt(index)
         _uiState.value = _uiState.value.copy(selectedImages = current)
         val cid = _uiState.value.cascadeId
         if (cid.isNotBlank()) {
             prefs?.saveDraftImages(cid, current.map { it.byteArray })
+            prefs?.saveDraftImageMetas(cid, current.map { it.toPersistedMeta() })
             if (cid.startsWith("local_draft_")) {
                 val existing = prefs?.getLocalDraftSession(cid)
                 val project = currentDraftProject ?: existing?.project
@@ -155,16 +182,26 @@ internal fun ChatViewModel.removeImage(index: Int) {
                     prefs?.saveLocalDraftSession(session)
                 }
             }
+            draftSyncManager?.onLocalAttachmentChanged(cid, removedAttachmentId = removed.attachmentId)
         }
     }
 }
 
-internal fun ChatViewModel.saveDraftFor(targetCid: String, text: String, imageBytes: List<ByteArray>? = null) {
+internal fun ChatViewModel.saveDraftFor(
+    targetCid: String,
+    text: String,
+    imageBytes: List<ByteArray>? = null,
+    imageMetas: List<PersistedDraftImageMeta>? = null,
+    flushRemote: Boolean = false
+) {
     if (targetCid.isBlank()) return
     prefs?.let { p ->
         p.setDraftText(targetCid, text)
         if (imageBytes != null) {
             p.saveDraftImages(targetCid, imageBytes)
+            if (imageMetas != null) {
+                p.saveDraftImageMetas(targetCid, imageMetas)
+            }
         }
         if (targetCid.startsWith("local_draft_")) {
             val session = p.getLocalDraftSession(targetCid)
@@ -187,8 +224,32 @@ internal fun ChatViewModel.saveDraftFor(targetCid: String, text: String, imageBy
             }
         }
     }
+    if (flushRemote) {
+        draftSyncManager?.flushScopeNow(targetCid)
+    }
     if (!targetCid.startsWith("local_draft_") && targetCid == _uiState.value.cascadeId) {
         saveSessionToCache()
+    }
+}
+
+/**
+ * Resolves full-resolution bytes for draft images before sending.
+ * Locally picked images already hold full bytes; roamed remote images (`isThumbOnly == true`)
+ * fetch their original bytes from `GET /api/v1/attachments/{id}` transparently.
+ */
+internal suspend fun ChatViewModel.resolveImagePayloadsForSend(
+    attachments: List<AttachmentImage>
+): List<Pair<ByteArray, String>> = withContext(Dispatchers.IO) {
+    attachments.mapNotNull { img ->
+        val resolvedBytes = if (img.isThumbOnly && !img.attachmentId.isNullOrBlank()) {
+            apiClient.fetchAttachmentBytes(img.attachmentId, previewThumb = false)
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+                ?: img.byteArray
+        } else {
+            img.byteArray
+        }
+        if (resolvedBytes.isEmpty()) null else Pair(resolvedBytes, img.mimeType.ifBlank { "image/jpeg" })
     }
 }
 
@@ -201,7 +262,8 @@ internal fun ChatViewModel.sendMessage(
     slashOptions: List<SlashCommandOption> = emptyList(),
     consumeDraftContextItems: Boolean = true,
     supersedesClientMessageId: String? = null,
-    supersedesMessageId: String? = null
+    supersedesMessageId: String? = null,
+    draftScopeKey: String? = null
 ) {
     val cascadeId = _uiState.value.cascadeId
     if (!_uiState.value.isPostSendStopGuarded) {
@@ -265,12 +327,13 @@ internal fun ChatViewModel.sendMessage(
         saveSessionToCache()
         notifyConversationUpdated()
 
-        val imagePayloads = attachments.map { Pair(it.byteArray, it.mimeType) }
         val targetCascadeId = cascadeId
         val uploadJob = viewModelScope.launch {
             fun isSupersededOrCancelled(): Boolean =
                 !isActive || cancelledQueueClientIds.contains(queueClientMsgId)
 
+            if (isSupersededOrCancelled()) return@launch
+            val imagePayloads = resolveImagePayloadsForSend(attachments)
             if (isSupersededOrCancelled()) return@launch
 
             suspend fun attemptSend(): Result<Unit> = runCatching {
@@ -283,7 +346,8 @@ internal fun ChatViewModel.sendMessage(
                     clientMessageId = queueClientMsgId,
                     attachmentIds = attachmentIds,
                     slashCommands = cleanSlashes,
-                    contextItems = ctxItems
+                    contextItems = ctxItems,
+                    draftScopeKey = draftScopeKey
                 )
             }.fold(
                 onSuccess = { it },
@@ -477,6 +541,7 @@ internal fun ChatViewModel.sendMessage(
                 }
 
                 val oldDraftId = cascadeId
+                val effectiveDraftScopeKey = draftScopeKey ?: draftSyncManager?.scopeKeyFor(oldDraftId)
                 currentDraftProject = null
                 prefs?.let { p ->
                     p.deleteLocalDraftSession(oldDraftId)
@@ -485,6 +550,7 @@ internal fun ChatViewModel.sendMessage(
                     p.clearDraftFiles(oldDraftId)
                     p.clearDraftText(newCascadeId)
                     p.clearDraftImages(newCascadeId)
+                    p.clearDraftFiles(newCascadeId)
                     p.setLastViewTime(newCascadeId, System.currentTimeMillis())
                 }
                 ChatScrollBookmarkStore.clear(newCascadeId)
@@ -497,6 +563,8 @@ internal fun ChatViewModel.sendMessage(
                     workspaceName = wsName,
                     isNewConversation = false
                 )
+                draftSyncManager?.setActiveComposer(newCascadeId)
+                refreshActiveDraftConflict()
 
                 val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("UTC")
@@ -529,13 +597,19 @@ internal fun ChatViewModel.sendMessage(
                 ensureRunningFallbackPolling()
 
                 if (needsSeparateSend) {
-                    val imagePayloads = attachments.map { Pair(it.byteArray, it.mimeType) }
+                    val imagePayloads = resolveImagePayloadsForSend(attachments)
                     val sendResult = apiClient.sendMessage(
                         newCascadeId, text, model, imagePayloads,
                         clientMessageId = optId,
                         attachmentIds = attachmentIds,
                         slashCommands = cleanSlashes,
-                        contextItems = ctxItems
+                        contextItems = ctxItems,
+                        draftScopeKey = effectiveDraftScopeKey
+                    )
+                    draftSyncManager?.onLocalDraftSent(
+                        scopeKey = effectiveDraftScopeKey,
+                        newCascadeId = newCascadeId,
+                        sendRemoteTombstone = false
                     )
                     sendResult.onFailure { err ->
                         clearPostSendStopGuard()
@@ -552,6 +626,13 @@ internal fun ChatViewModel.sendMessage(
                         notifyConversationUpdated()
                         saveSessionToCache()
                     }
+                } else {
+                    // Plain-text createCascade bypassed SendUserCascadeMessage; mark source draft scope sent authoritatively.
+                    draftSyncManager?.onLocalDraftSent(
+                        scopeKey = effectiveDraftScopeKey,
+                        newCascadeId = newCascadeId,
+                        sendRemoteTombstone = true
+                    )
                 }
 
                 delay(250)
@@ -635,10 +716,10 @@ internal fun ChatViewModel.sendMessage(
     )
     ensureRunningFallbackPolling()
 
-    val imagePayloads = attachments.map { Pair(it.byteArray, it.mimeType) }
     val deliveryStrategy = if (forceImmediate) 1 else null
 
     viewModelScope.launch {
+        val imagePayloads = resolveImagePayloadsForSend(attachments)
         val result = apiClient.sendMessage(
             cascadeId = cascadeId,
             text = text,
@@ -650,7 +731,8 @@ internal fun ChatViewModel.sendMessage(
             supersedesMessageId = supersedesMessageId,
             attachmentIds = attachmentIds,
             slashCommands = cleanSlashes,
-            contextItems = ctxItems
+            contextItems = ctxItems,
+            draftScopeKey = draftScopeKey
         )
         result.onFailure { err ->
             clearPostSendStopGuard()
@@ -777,6 +859,7 @@ internal fun ChatViewModel.ensureCascadeForVoiceCall(onReady: (String, String?, 
 internal fun ChatViewModel.bindVoiceCascadeId(newCascadeId: String, projectOverride: ProjectItem? = null) {
     if (newCascadeId.isBlank() || _uiState.value.cascadeId == newCascadeId) return
     val oldDraftId = _uiState.value.cascadeId
+    val oldDraftScopeKey = draftSyncManager?.scopeKeyFor(oldDraftId)
     val draftSession = prefs?.getLocalDraftSession(oldDraftId)
     val project = projectOverride ?: currentDraftProject ?: draftSession?.project ?: ProjectItem.PURE_CHAT
     val isPure = project.isPureChat
@@ -788,6 +871,7 @@ internal fun ChatViewModel.bindVoiceCascadeId(newCascadeId: String, projectOverr
         p.clearDraftFiles(oldDraftId)
         p.setLastViewTime(newCascadeId, System.currentTimeMillis())
     }
+    draftSyncManager?.onLocalDraftSent(oldDraftScopeKey, newCascadeId = newCascadeId, sendRemoteTombstone = oldDraftId.startsWith("local_draft_"))
     ChatScrollBookmarkStore.clear(newCascadeId)
     val title = if (isPure) "新对话".loc else project.name
     val wsName = if (isPure) "Chat" else project.name
@@ -797,6 +881,8 @@ internal fun ChatViewModel.bindVoiceCascadeId(newCascadeId: String, projectOverr
         workspaceName = wsName,
         isNewConversation = false
     )
+    draftSyncManager?.setActiveComposer(newCascadeId)
+    refreshActiveDraftConflict()
     wsClient.connect(newCascadeId)
     ensureWebSocketObserving()
 }

@@ -15,6 +15,7 @@ extension APIClient {
         attachmentIds: [String]? = nil,
         slashCommands: [String]? = nil,
         contextItems: [ContextMentionItem]? = nil,
+        draftScopeKey: String? = nil,
         baseURL: URL
     ) async throws {
         // Only media[] is stored by language_server (and read by the model); sending the legacy
@@ -30,7 +31,8 @@ extension APIClient {
             cascadeConfigRaw: cascadeConfigRaw,
             attachments: attachmentIds?.isEmpty == false ? attachmentIds?.map { AttachmentRef(id: $0) } : nil,
             slashCommands: slashCommands,
-            contextItems: contextItems
+            contextItems: contextItems,
+            draftScopeKey: draftScopeKey
         )
         var headers: [String: String] = [:]
         if let cmid = clientMessageId, !cmid.isEmpty {

@@ -877,7 +877,7 @@ public struct BtwSideQuestionSheet: View {
                                         .lineLimit(2)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 } else {
-                                    Text("将从 Step #\(stepIdx) 处分叉，不携带后续消息。")
+                                    Text("将从第 \(stepIdx) 步处分叉，不携带后续消息。")
                                         .font(.system(size: 12))
                                         .foregroundColor(.secondary)
                                 }

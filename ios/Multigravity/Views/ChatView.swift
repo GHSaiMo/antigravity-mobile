@@ -35,6 +35,7 @@ public struct ChatView: View {
     @State var previewDraftGallery: ImageGalleryData? = nil
     @State var showAttachmentSheet = false
     @State var showNavigatorSheet = false
+    @State var isOverviewHubExpanded = false
     @State var showMcpSkillsSheet = false
     @State var mcpSkillsInitialTabOverride: McpSkillsSheet.Tab? = nil
     @State var showSwarmSheet = false
@@ -299,7 +300,6 @@ public struct ChatView: View {
                             .readableChatWidth(horizontalSizeClass == .regular)
                             .layoutPriority(showVoiceTroubleshootBubble && !voiceCall.isInCall ? 1 : 0)
                     }
-                    .clipped()
                     
                     if !isInputExpanded {
                         floatingSlashCommandPopup
@@ -308,6 +308,9 @@ public struct ChatView: View {
                         floatingMentionPopup
                             .readableChatWidth(horizontalSizeClass == .regular)
                     }
+                }
+                .overlay(alignment: .topTrailing) {
+                    floatingActivityHub
                 }
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
@@ -329,8 +332,10 @@ public struct ChatView: View {
                     )
                 } else {
                     inputBar
+                        .zIndex(20)
                 }
             }
+            .clipped()
             .ignoresSafeArea(.container, edges: .bottom)
             .coordinateSpace(name: "chatRoot")
             .onGeometryChange(for: CGSize.self) { proxy in
@@ -435,6 +440,40 @@ public struct ChatView: View {
                 expandedComposerOverlay
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                     .zIndex(420)
+            }
+
+            if showAttachmentSheet {
+                ChatAttachmentGlassPopover(
+                    isPresented: $showAttachmentSheet,
+                    bottomOffset: isInputExpanded ? max(chatBottomPadding + 56, 72) : max(chatBottomPadding + 58, 66),
+                    remainingImageSlots: max(0, ChatViewModel.maxDraftImages - viewModel.selectedImageData.count),
+                    remainingFileSlots: max(0, AttachmentRules.maxFilesPerMessage - viewModel.selectedFiles.count),
+                    onPhotosPicked: { images in handlePickedImages(images) },
+                    onVideosPicked: { urls in handlePickedVideoURLs(urls) },
+                    onOpenAudioRecorder: {
+                        isInputFocused = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { handleAudioRecordAction() }
+                    },
+                    onOpenCamera: {
+                        isInputFocused = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { handleCameraAction() }
+                    },
+                    onOpenDocumentScanner: {
+                        isInputFocused = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { handleDocumentScannerAction() }
+                    },
+                    onOpenContextMention: {
+                        viewModel.openMentionPicker(manual: true)
+                    },
+                    onFilesPicked: { urls in viewModel.addFiles(from: urls) }
+                )
+                .transition(
+                    .asymmetric(
+                        insertion: .scale(scale: 0.86, anchor: .bottomLeading).combined(with: .opacity),
+                        removal: .scale(scale: 0.90, anchor: .bottomLeading).combined(with: .opacity)
+                    )
+                )
+                .zIndex(480)
             }
 
             if let toastText = copyToastMessage {
@@ -603,24 +642,39 @@ public struct ChatView: View {
                     markChatToolsPermissionTipSeen()
                     showMcpSkillsSheet = true
                 } label: {
-                    Label("打开工具与任务看板", systemImage: "wrench.and.screwdriver")
+                    Label("打开插件与任务中心", systemImage: "puzzlepiece.extension")
                 }
             } label: {
-                let iconName: String = {
-                    if viewModel.hasAnyBackgroundTasks { return "terminal" }
-                    return isTurboPermission ? "bolt.shield.fill" : "wrench.and.screwdriver"
-                }()
-                Image(systemName: iconName)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(isTurboPermission ? .orange : .indigo)
+                let hasLiveHubActivity = !viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning) || viewModel.isSwarmActive
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: isOverviewHubExpanded ? "sidebar.trailing" : (isTurboPermission ? "bolt.shield.fill" : "sidebar.trailing"))
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(isOverviewHubExpanded ? .accentColor : (isTurboPermission ? .orange : .primary))
+                        .frame(width: 28, height: 28)
+                    if hasLiveHubActivity && !isOverviewHubExpanded {
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 7, height: 7)
+                            .overlay(
+                                Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.4)
+                            )
+                            .offset(x: 1, y: 2)
+                    }
+                }
             } primaryAction: {
                 dismissToolsPermissionTip()
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                showMcpSkillsSheet = true
+                if isInputFocused {
+                    isInputFocused = false
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    isOverviewHubExpanded.toggle()
+                }
             }
-            .accessibilityLabel(viewModel.hasAnyBackgroundTasks ? String(localized: "打开后台任务与工具看板") : String(localized: "打开已连接工具与技能看板"))
+            .accessibilityLabel(String(localized: "打开会话概览"))
             .accessibilityValue(viewModel.conversationPermissionLabel)
-            .accessibilityHint(String(localized: "短按打开工具与任务看板，长按切换当前对话审核模式"))
+            .accessibilityHint(String(localized: "轻点展开或收起会话概览浮窗，长按快捷切换审核模式"))
         }
     }
 
@@ -757,10 +811,23 @@ public struct ChatView: View {
                 viewModel.inputText = merged
                 viewModel.focusInputTrigger &+= 1
             }
-            .onChange(of: viewModel.cascadeId) { _, _ in
+            .onChange(of: viewModel.cascadeId) { oldId, _ in
                 showSharedBranchContext = false
                 if isInputExpanded {
                     isInputExpanded = false
+                }
+                if !oldId.isEmpty {
+                    RoamingDraftSyncManager.shared.flushDraftNow(localKey: oldId)
+                }
+                if isInputFocused {
+                    RoamingDraftSyncManager.shared.setFocused(localKey: viewModel.draftKey)
+                }
+            }
+            .onChange(of: isInputFocused) { _, focused in
+                if focused {
+                    RoamingDraftSyncManager.shared.setFocused(localKey: viewModel.draftKey)
+                } else {
+                    RoamingDraftSyncManager.shared.clearFocus(localKey: viewModel.draftKey)
                 }
             }
             .onChange(of: viewModel.pendingInteraction != nil) { _, hasPending in
@@ -867,24 +934,6 @@ public struct ChatView: View {
     @ViewBuilder
     private func applyPrimarySheets<Content: View>(_ content: Content) -> some View {
         content
-            .sheet(isPresented: $showAttachmentSheet) {
-                AttachmentPickerSheet(
-                    remainingImageSlots: max(0, ChatViewModel.maxDraftImages - viewModel.selectedImageData.count),
-                    remainingFileSlots: max(0, AttachmentRules.maxFilesPerMessage - viewModel.selectedFiles.count),
-                    onPhotosPicked: { assets in handlePickedAssets(assets) },
-                    onOpenAudioRecorder: {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { handleAudioRecordAction() }
-                    },
-                    onOpenCamera: {
-                        // Wait for the sheet to finish dismissing before presenting the camera.
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { handleCameraAction() }
-                    },
-                    onOpenDocumentScanner: {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { handleDocumentScannerAction() }
-                    },
-                    onFilesPicked: { urls in viewModel.addFiles(from: urls) }
-                )
-            }
             .alert("无法添加文件", isPresented: isAttachmentNoticePresented) {
                 Button("好", role: .cancel) {}
             } message: {
@@ -1228,6 +1277,7 @@ public struct ChatView: View {
         } else if newPhase == .background || newPhase == .inactive {
             viewModel.saveCurrentDraft()
             if newPhase == .background {
+                RoamingDraftSyncManager.shared.flushAllDirtyDraftsForBackground()
                 viewModel.handleAppBackground()
             }
         }
@@ -1245,6 +1295,7 @@ public struct ChatView: View {
 
     private func handleAppDidEnterBackground() {
         viewModel.saveCurrentDraft()
+        RoamingDraftSyncManager.shared.flushAllDirtyDraftsForBackground()
         viewModel.handleAppBackground()
     }
 
@@ -1341,6 +1392,15 @@ public struct ChatView: View {
             && viewModel.draftSession.map { Date().timeIntervalSince($0.createdAt) < 2.0 } ?? false
         if !isFreshEmptyDraft {
             viewModel.restoreDraftsIfNeeded()
+        }
+        let appearDraftKey = viewModel.draftKey
+        if !appearDraftKey.isEmpty {
+            if isInputFocused {
+                RoamingDraftSyncManager.shared.setFocused(localKey: appearDraftKey)
+            }
+            Task {
+                await RoamingDraftSyncManager.shared.refreshScopeIfNeeded(localKey: appearDraftKey)
+            }
         }
         consumeSharedFiles()
         checkPendingLiveRecording()
@@ -1569,7 +1629,14 @@ public struct ChatView: View {
         toolsPermissionTipTask?.cancel()
         toolsPermissionTipTask = nil
         showToolsPermissionTip = false
+        let disappearDraftKey = viewModel.draftKey
+        if !disappearDraftKey.isEmpty {
+            RoamingDraftSyncManager.shared.clearFocus(localKey: disappearDraftKey)
+        }
         viewModel.saveCurrentDraft()
+        if !disappearDraftKey.isEmpty {
+            RoamingDraftSyncManager.shared.flushDraftNow(localKey: disappearDraftKey)
+        }
 
         let activeVM = viewModel
         let activeHUD = scrollHUD
@@ -2064,6 +2131,35 @@ struct ContextAuditSheetView: View {
                             Spacer()
                             auditCell(String(localized: "Thinking"), AccountQuotaSheet.formatTokensCompact(meter.sessionThinkingTokens ?? 0))
                         }
+                        if (meter.subagentCount ?? 0) > 0 || (meter.subagentTotalTokens ?? 0) > 0 {
+                            let subCnt = max(1, meter.subagentCount ?? 1)
+                            let subTok = meter.subagentTotalTokens ?? 0
+                            let mainTok = meter.mainSessionTotalTokens ?? max(0, (meter.sessionTotalTokens ?? 0) - subTok)
+                            let mainSteps = meter.mainSessionSteps ?? 0
+                            let subSteps = meter.subagentSteps ?? 0
+                            VStack(spacing: 4) {
+                                Divider()
+                                    .padding(.vertical, 2)
+                                HStack {
+                                    Text(mainSteps > 0 ? String(localized: "主对话（\(mainSteps) 步）") : String(localized: "主对话"))
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(.secondary)
+                                    Spacer()
+                                    Text(AccountQuotaSheet.formatTokensCompact(mainTok))
+                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                        .monospacedDigit()
+                                }
+                                HStack {
+                                    Text(subSteps > 0 ? String(localized: "子智能体 ×\(subCnt)（\(subSteps) 步）") : String(localized: "子智能体 ×\(subCnt)"))
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(.secondary)
+                                    Spacer()
+                                    Text(AccountQuotaSheet.formatTokensCompact(subTok))
+                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                        .monospacedDigit()
+                                }
+                            }
+                        }
                     }
                 }
                 .padding(14)
@@ -2171,7 +2267,7 @@ struct ContextAuditSheetView: View {
 
                             if let top = breakdown.topConsumers, !top.isEmpty {
                                 Divider()
-                                Text("占用最高步骤 (Top \(top.count))")
+                                Text("占用最高步骤（前 \(top.count) 项）")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(.secondary)
                                 ForEach(top) { item in

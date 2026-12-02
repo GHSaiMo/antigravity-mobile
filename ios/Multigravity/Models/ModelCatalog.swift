@@ -32,7 +32,7 @@ public enum ModelEffortRank: Int, Comparable, Sendable {
         lhs.rawValue < rhs.rawValue
     }
 
-    public var displayLabel: String {
+    public var englishLabel: String {
         switch self {
         case .low: return "Low"
         case .medium: return "Medium"
@@ -41,13 +41,33 @@ public enum ModelEffortRank: Int, Comparable, Sendable {
         }
     }
 
-    public var shortLabel: String {
+    public var displayLabel: String {
+        let lang = AppUILanguage.current
+        guard lang != .en else { return englishLabel }
         switch self {
-        case .low: return "Low"
-        case .medium: return "Med"
-        case .high: return "High"
-        case .extra: return "XHigh"
+        case .low: return "低"
+        case .medium: return "中"
+        case .high: return "高"
+        case .extra:
+            switch lang {
+            case .zhHant: return "極高"
+            case .ja: return "最高"
+            default: return "极高"
+            }
         }
+    }
+
+    public var shortLabel: String {
+        let lang = AppUILanguage.current
+        guard lang != .en else {
+            switch self {
+            case .low: return "Low"
+            case .medium: return "Med"
+            case .high: return "High"
+            case .extra: return "XHigh"
+            }
+        }
+        return displayLabel
     }
 
     public static func parsePure(_ raw: String) -> ModelEffortRank? {
@@ -135,7 +155,14 @@ public struct ModelVariant: Identifiable, Hashable, Sendable {
     }
 
     public var effortDisplayLabel: String {
-        effortRank?.displayLabel ?? label
+        if let rank = effortRank {
+            return rank.displayLabel
+        }
+        let clean = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        if AppUILanguage.current != .en && (clean.caseInsensitiveCompare("thinking") == .orderedSame || clean.caseInsensitiveCompare("think") == .orderedSame) {
+            return "思考"
+        }
+        return label
     }
 }
 
@@ -662,7 +689,19 @@ public enum ModelDefaultsLogic {
 
     /// 格式化模型选择器选项展示名：过滤掉 "New" / "Fast" / "Notice" 等冗余特性标签及前导的点符号，保持手机端菜单简洁。
     public static func formatPickerLabel(name: String, tag: String?) -> String {
-        let normalizedName = normalizeDisplayName(name)
+        var normalizedName = normalizeDisplayName(name)
+        if AppUILanguage.current != .en,
+           let openParen = normalizedName.lastIndex(of: "("),
+           normalizedName.hasSuffix(")"),
+           openParen > normalizedName.startIndex {
+            let prefix = String(normalizedName[..<openParen]).trimmingCharacters(in: .whitespaces)
+            let inside = String(normalizedName[normalizedName.index(after: openParen)..<normalizedName.index(before: normalizedName.endIndex)]).trimmingCharacters(in: .whitespaces)
+            if let rank = ModelEffortRank.parsePure(inside) {
+                normalizedName = "\(prefix) (\(rank.displayLabel))"
+            } else if inside.caseInsensitiveCompare("thinking") == .orderedSame || inside.caseInsensitiveCompare("think") == .orderedSame {
+                normalizedName = "\(prefix) (思考)"
+            }
+        }
         guard let tag = tag?.trimmingCharacters(in: .whitespacesAndNewlines),
               !tag.isEmpty,
               !ignoredPickerTags.contains(tag.lowercased()) else {
@@ -694,15 +733,45 @@ public enum ModelDefaultsLogic {
         return .gemini
     }
 
-    /// 顶栏芯片紧凑展示名（优先查预设表，再对全名进行自然紧凑格式化）
+    /// 顶栏与输入栏芯片紧凑展示名（优先查预设表，并在中文/日文环境下将思考强度缩写为「高 / 中 / 低 / 极高 / 思考」）
     public static func compactDisplayName(forID id: String, options: [ModelOption] = []) -> String {
         let key = id.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return "" }
         if let known = staticCompactDisplayNameByID[key.lowercased()] {
-            return known
+            return localizeCompactEffortSuffix(known)
         }
         let full = displayName(forID: key, options: options)
-        return formatFullNameToCompact(full)
+        return localizeCompactEffortSuffix(formatFullNameToCompact(full))
+    }
+
+    private static func localizeCompactEffortSuffix(_ compact: String) -> String {
+        let lang = AppUILanguage.current
+        guard lang != .en else { return compact }
+        guard let sepRange = compact.range(of: " · ", options: .backwards) else { return compact }
+        let base = String(compact[..<sepRange.lowerBound])
+        let suffix = String(compact[sepRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let mapped: String?
+        switch suffix.lowercased() {
+        case "high":
+            mapped = "高"
+        case "med", "medium":
+            mapped = "中"
+        case "low":
+            mapped = "低"
+        case "xhigh", "extra", "extra high", "extra-high":
+            switch lang {
+            case .zhHans: mapped = "极高"
+            case .zhHant: mapped = "極高"
+            case .ja: mapped = "最高"
+            case .en: mapped = nil
+            }
+        case "think", "thinking":
+            mapped = "思考"
+        default:
+            mapped = nil
+        }
+        guard let localizedSuffix = mapped else { return compact }
+        return "\(base) · \(localizedSuffix)"
     }
 
     public static func formatFullNameToCompact(_ full: String) -> String {

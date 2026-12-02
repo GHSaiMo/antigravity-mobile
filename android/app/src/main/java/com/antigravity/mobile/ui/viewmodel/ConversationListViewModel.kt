@@ -19,7 +19,9 @@ import com.antigravity.mobile.data.service.CacheManager
 import com.antigravity.mobile.data.service.ConnectionManager
 import com.antigravity.mobile.data.service.ConversationEventsClient
 import com.antigravity.mobile.data.service.PreferencesManager
+import com.antigravity.mobile.data.service.fetchConversationOrder
 import com.antigravity.mobile.data.service.setCascadeStarred
+import com.antigravity.mobile.data.service.updateConversationOrder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -98,8 +100,12 @@ class ConversationListViewModel(
     val prefs: PreferencesManager,
     val cacheManager: CacheManager? = null,
     private val liveActivityManager: com.antigravity.mobile.data.service.LiveActivityNotificationManager? = null,
-    val connectionManager: ConnectionManager? = null
+    val connectionManager: ConnectionManager? = null,
+    private val draftSyncManager: com.antigravity.mobile.data.service.DraftSyncManager? = null
 ) : ViewModel() {
+
+    val draftSyncRevision: StateFlow<Long> =
+        draftSyncManager?.draftRevision ?: MutableStateFlow(0L).asStateFlow()
 
     private val _uiState = MutableStateFlow<ConversationListUiState>(ConversationListUiState.Loading)
     val uiState: StateFlow<ConversationListUiState> = _uiState.asStateFlow()
@@ -187,6 +193,10 @@ class ConversationListViewModel(
     private var rawConversations = emptyList<ConversationItem>()
     private var pollJob: kotlinx.coroutines.Job? = null
     private var eventsJob: kotlinx.coroutines.Job? = null
+    private var draftEventsJob: kotlinx.coroutines.Job? = null
+    private var draftConnectJob: kotlinx.coroutines.Job? = null
+    private var uiPrefsEventsJob: kotlinx.coroutines.Job? = null
+    private var orderEventsJob: kotlinx.coroutines.Job? = null
     private var lastReorderAtMs: Long = 0L
     private var pendingReorderJob: kotlinx.coroutines.Job? = null
 
@@ -214,12 +224,20 @@ class ConversationListViewModel(
             Log.d("ConvListVM", "Route changed to $newUrl; reconnecting events and refreshing list/quota")
             eventsClient.reconnect()
             loadConversations()
+            draftSyncManager?.pullAllOrIncremental()
             loadQuotas()
             refreshModelCatalogIfNeeded(force = false)
         }
     }
 
     init {
+        draftSyncManager?.let { mgr ->
+            viewModelScope.launch {
+                mgr.draftListChanges.collect {
+                    reloadFromCache()
+                }
+            }
+        }
         viewModelScope.launch {
             _quotaData.collect { resp ->
                 com.antigravity.mobile.data.service.ModelPickerQuotaCache.account.value = resp?.currentAccount
@@ -235,9 +253,15 @@ class ConversationListViewModel(
         }
         viewModelScope.launch {
             var initialized = false
-            prefs.conversationSortOrderFlow.collect {
+            prefs.conversationSortOrderFlow.collect { newOrder ->
                 if (initialized) {
                     reapplyCurrentSortOrder()
+                    if (prefs.isPaired() && !suppressOrderSyncPush) {
+                        val gatewayMode = if (newOrder == PreferencesManager.SORT_ORDER_CREATED) "creation" else "activity"
+                        viewModelScope.launch {
+                            apiClient.updateConversationOrder(orderMode = gatewayMode)
+                        }
+                    }
                 } else {
                     initialized = true
                 }
@@ -247,12 +271,119 @@ class ConversationListViewModel(
         connectionManager?.addOnRouteChangedListener(routeChangeListener)
         if (prefs.isPaired()) {
             loadConversations()
+            draftSyncManager?.pullAllOrIncremental()
+            syncConversationOrderFromGateway()
             loadQuotas()
             loadProjects()
             refreshModelCatalogIfNeeded(force = false)
             prewarmMcpAndSkillsCache()
         } else {
             _uiState.value = ConversationListUiState.Success(emptyList())
+        }
+    }
+
+    @Volatile
+    private var suppressOrderSyncPush = false
+
+    @Volatile
+    private var lastRemoteOrderUpdatedAtMs: Long = 0L
+
+    @Volatile
+    private var gatewayFolderOrderAnchored: Boolean = false
+
+    @Volatile
+    private var gatewayCustomConvOrder: Map<String, List<String>> = emptyMap()
+
+    @Volatile
+    private var gatewayCustomFolderOrder: List<String> = emptyList()
+
+    @Volatile
+    private var gatewayPinnedFolderIds: List<String> = emptyList()
+
+    @Volatile
+    private var gatewayPinnedConvOrder: List<String> = emptyList()
+
+    fun syncConversationOrderFromGateway() {
+        if (!prefs.isPaired()) return
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        viewModelScope.launch {
+            prefs.syncUIPreferencesFromGateway()
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+            apiClient.fetchConversationOrder().onSuccess { remote ->
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                if (remote.updatedAtMs == 0L) {
+                    val hasLocalCustomOrder =
+                        prefs.conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED ||
+                            gatewayFolderOrderAnchored ||
+                            gatewayPinnedFolderIds.isNotEmpty() ||
+                            gatewayCustomFolderOrder.isNotEmpty() ||
+                            gatewayPinnedConvOrder.isNotEmpty() ||
+                            gatewayCustomConvOrder.any { it.key != "__flat__" && it.value.isNotEmpty() }
+                    if (hasLocalCustomOrder) {
+                        val gatewayMode = if (prefs.conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED) "creation" else "activity"
+                        apiClient.updateConversationOrder(
+                            orderMode = gatewayMode,
+                            folderOrderAnchored = gatewayFolderOrderAnchored,
+                            customConversationOrder = gatewayCustomConvOrder.filterKeys { it != "__flat__" }.takeIf { it.isNotEmpty() },
+                            customFolderOrder = gatewayCustomFolderOrder.takeIf { it.isNotEmpty() },
+                            pinnedFolderIds = gatewayPinnedFolderIds.takeIf { it.isNotEmpty() },
+                            pinnedConversationOrder = gatewayPinnedConvOrder.takeIf { it.isNotEmpty() },
+                            ifUnsetOnly = true
+                        ).onSuccess { seeded ->
+                            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                            if (seeded.updatedAtMs > lastRemoteOrderUpdatedAtMs) {
+                                lastRemoteOrderUpdatedAtMs = seeded.updatedAtMs
+                            }
+                            // Reconcile against returned server snapshot so losing a first-seed race converges immediately.
+                            applyRemoteConversationOrder(seeded)
+                        }
+                    }
+                    return@onSuccess
+                }
+                if (remote.updatedAtMs <= lastRemoteOrderUpdatedAtMs) return@onSuccess
+                lastRemoteOrderUpdatedAtMs = remote.updatedAtMs
+                applyRemoteConversationOrder(remote)
+            }
+        }
+    }
+
+    private fun applyRemoteConversationOrder(remote: com.antigravity.mobile.data.model.ConversationOrderPrefs) {
+        gatewayFolderOrderAnchored = remote.folderOrderAnchored
+        gatewayCustomConvOrder = remote.customConversationOrder
+        gatewayCustomFolderOrder = remote.customFolderOrder
+        gatewayPinnedFolderIds = remote.pinnedFolderIds
+        gatewayPinnedConvOrder = remote.pinnedConversationOrder
+        val mappedOrder = if (remote.orderMode == "creation") {
+            PreferencesManager.SORT_ORDER_CREATED
+        } else {
+            PreferencesManager.SORT_ORDER_RECENT
+        }
+        if (prefs.conversationSortOrder != mappedOrder) {
+            suppressOrderSyncPush = true
+            prefs.conversationSortOrder = mappedOrder
+            suppressOrderSyncPush = false
+        }
+        reapplyCurrentSortOrder()
+    }
+
+    fun moveConversationInManualOrder(folderKey: String, conversationId: String, delta: Int) {
+        val currentMap = gatewayCustomConvOrder.toMutableMap()
+        val key = folderKey.ifBlank { "__flat__" }
+        val baseIds = currentMap[key]?.toMutableList()
+            ?: rawConversations.filter { !it.isSideQuestion }.map { it.id }.toMutableList()
+        val idx = baseIds.indexOf(conversationId)
+        if (idx < 0) return
+        val target = (idx + delta).coerceIn(0, baseIds.lastIndex)
+        if (target == idx) return
+        val item = baseIds.removeAt(idx)
+        baseIds.add(target, item)
+        currentMap[key] = baseIds
+        gatewayCustomConvOrder = currentMap
+        reapplyCurrentSortOrder()
+        if (prefs.isPaired()) {
+            viewModelScope.launch {
+                apiClient.updateConversationOrder(customConversationOrder = currentMap)
+            }
         }
     }
 
@@ -274,15 +405,24 @@ class ConversationListViewModel(
         items: List<ConversationItem>,
         sortOrder: String = prefs.conversationSortOrder
     ): List<ConversationItem> {
+        val pinnedRankMap = gatewayPinnedConvOrder.withIndex().associate { (i, id) -> id to i }
+        val manualFlat = gatewayCustomConvOrder["__flat__"].orEmpty()
+        val manualIndexMap = if (manualFlat.isNotEmpty() && sortOrder == PreferencesManager.SORT_ORDER_CREATED) {
+            manualFlat.withIndex().associate { (i, id) -> id to i }
+        } else {
+            emptyMap()
+        }
         val comparator = if (sortOrder == PreferencesManager.SORT_ORDER_CREATED) {
-            compareByDescending<ConversationItem> { it.status == ConversationStatus.ACTION }
-                .thenByDescending { it.isPinned }
+            compareByDescending<ConversationItem> { it.isPinned }
+                .thenBy { if (it.isPinned) (pinnedRankMap[it.id] ?: -1) else 0 }
+                .thenBy { if (!it.isPinned && manualIndexMap.isNotEmpty()) (manualIndexMap[it.id] ?: -1) else 0 }
                 .thenByDescending { it.createdAtEpochMs }
                 .thenByDescending { it.lastModifiedEpochMs }
                 .thenBy { it.id }
         } else {
-            compareByDescending<ConversationItem> { it.status == ConversationStatus.ACTION }
-                .thenByDescending { it.isPinned }
+            compareByDescending<ConversationItem> { it.isPinned }
+                .thenBy { if (it.isPinned) (pinnedRankMap[it.id] ?: -1) else 0 }
+                .thenByDescending { it.status == ConversationStatus.ACTION }
                 .thenByDescending { it.status == ConversationStatus.RUNNING }
                 .thenByDescending { it.lastModifiedEpochMs }
                 .thenBy { it.id }
@@ -409,7 +549,7 @@ class ConversationListViewModel(
             serverItems
         }
         val all = drafts + serverNonDrafts
-        if (all.isNotEmpty()) {
+        if (all.isNotEmpty() || rawConversations.any { it.isDraft }) {
             rawConversations = sortConversations(all)
             markReorderedNow()
             applyFilter()
@@ -433,6 +573,28 @@ class ConversationListViewModel(
         eventsClient.start()
         eventsJob = viewModelScope.launch {
             eventsClient.changes.collect { refreshConversationsFromServer() }
+        }
+        draftEventsJob = viewModelScope.launch {
+            eventsClient.draftChanges.collect { ev ->
+                draftSyncManager?.onWSEvent(ev)
+            }
+        }
+        draftConnectJob = viewModelScope.launch {
+            eventsClient.connected.collect { isConnected ->
+                if (isConnected) {
+                    draftSyncManager?.pullAllOrIncremental()
+                }
+            }
+        }
+        uiPrefsEventsJob = viewModelScope.launch {
+            eventsClient.uiPreferencesChanges.collect {
+                prefs.syncUIPreferencesFromGateway()
+            }
+        }
+        orderEventsJob = viewModelScope.launch {
+            eventsClient.conversationOrderChanges.collect {
+                syncConversationOrderFromGateway()
+            }
         }
         pollJob = viewModelScope.launch {
             while (true) {
@@ -492,6 +654,14 @@ class ConversationListViewModel(
         pollJob = null
         eventsJob?.cancel()
         eventsJob = null
+        draftEventsJob?.cancel()
+        draftEventsJob = null
+        draftConnectJob?.cancel()
+        draftConnectJob = null
+        uiPrefsEventsJob?.cancel()
+        uiPrefsEventsJob = null
+        orderEventsJob?.cancel()
+        orderEventsJob = null
         pendingReorderJob?.cancel()
         pendingReorderJob = null
         eventsClient.stop()
@@ -532,6 +702,12 @@ class ConversationListViewModel(
         modelPrefsSyncJob = null
         lastReorderAtMs = 0L
         lastNotifiedRouteUrl = apiClient.currentBaseUrl
+        lastRemoteOrderUpdatedAtMs = 0L
+        gatewayFolderOrderAnchored = false
+        gatewayCustomConvOrder = emptyMap()
+        gatewayCustomFolderOrder = emptyList()
+        gatewayPinnedFolderIds = emptyList()
+        gatewayPinnedConvOrder = emptyList()
 
         val restored = loadInitialConversations()
         if (restored.isEmpty()) {
@@ -547,6 +723,8 @@ class ConversationListViewModel(
                 connectionManager?.probeEndpoints(prefs)
                 if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                 loadConversations()
+                draftSyncManager?.pullAllOrIncremental()
+                syncConversationOrderFromGateway()
                 loadQuotas()
                 loadProjects()
                 refreshModelCatalogIfNeeded(force = true)
@@ -1060,6 +1238,7 @@ class ConversationListViewModel(
         prefs.recordDeletedConversation(cascadeId)
         cacheManager?.deleteSession(cascadeId)
         if (cascadeId.startsWith("local_draft_")) {
+            draftSyncManager?.deleteDraftRemotely(cascadeId, reason = "deleted", force = true)
             prefs.deleteLocalDraftSession(cascadeId)
             rawConversations = rawConversations.filter { it.id != cascadeId }
             persistConversationsToCache(rawConversations)
@@ -1081,6 +1260,11 @@ class ConversationListViewModel(
         val current = rawConversations.find { it.id == cascadeId }
         if (current?.isSideQuestion == true) return
         val willPin = prefs.togglePin(cascadeId)
+        val nextPinnedOrder = gatewayPinnedConvOrder.filter { it != cascadeId }.toMutableList()
+        if (willPin) {
+            nextPinnedOrder.add(0, cascadeId)
+        }
+        gatewayPinnedConvOrder = nextPinnedOrder
         rawConversations = rawConversations.map { item ->
             if (item.id == cascadeId) item.copy(isPinned = willPin) else item
         }
@@ -1091,6 +1275,9 @@ class ConversationListViewModel(
 
         viewModelScope.launch {
             apiClient.setConversationPinned(cascadeId, willPin)
+            if (prefs.isPaired()) {
+                apiClient.updateConversationOrder(pinnedConversationOrder = nextPinnedOrder)
+            }
         }
     }
 
