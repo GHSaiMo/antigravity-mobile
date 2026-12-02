@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -110,5 +111,86 @@ func TestHandleListBackgroundTasks_AndLogTail(t *testing.T) {
 	}
 	if !strings.Contains(logResp.Content, "listening on :8080") {
 		t.Errorf("expected log content to contain 'listening on :8080', got %q", logResp.Content)
+	}
+}
+
+func TestHandleListBackgroundTasks_CacheTruncationETagAndSignature(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	longCmd := strings.Repeat("x", 400)
+	var upstreamCalls atomic.Int32
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/exa.language_server_pb.LanguageServerService/ListBackgroundTasks":
+			upstreamCalls.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"tasks": []map[string]interface{}{
+					{
+						"conversationId": "conv-bg-1",
+						"task": map[string]interface{}{
+							"taskId":      "conv-bg-1/task-9",
+							"toolName":    "run_command",
+							"toolSummary": "Long command",
+							"description": longCmd,
+							"startTime":   "2026-12-01T10:00:00Z",
+							"stepIndex":   9,
+						},
+					},
+				},
+			})
+		case "/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories":
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	// 1. Default list view truncates CommandLine to 240 runes and returns weak ETag
+	rec1 := httptest.NewRecorder()
+	p.HandleListBackgroundTasks(rec1, httptest.NewRequest(http.MethodGet, "/gateway/tasks/background", nil))
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec1.Code, rec1.Body.String())
+	}
+	var resp1 struct {
+		Tasks []GlobalBackgroundTaskItem `json:"tasks"`
+	}
+	if err := json.Unmarshal(rec1.Body.Bytes(), &resp1); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp1.Tasks) != 1 || len([]rune(resp1.Tasks[0].CommandLine)) != 240 || !strings.HasSuffix(resp1.Tasks[0].CommandLine, "…") {
+		t.Fatalf("expected 240-rune truncated commandLine, got len=%d val=%q", len([]rune(resp1.Tasks[0].CommandLine)), resp1.Tasks[0].CommandLine)
+	}
+	etag := rec1.Header().Get("ETag")
+	if !strings.HasPrefix(etag, `W/"bgt-`) {
+		t.Fatalf("expected weak bgt ETag, got %q", etag)
+	}
+
+	// 2. Second request within 2s with If-None-Match returns 304 and hits snapshot cache (no extra upstream RPC)
+	req2 := httptest.NewRequest(http.MethodGet, "/gateway/tasks/background", nil)
+	req2.Header.Set("If-None-Match", etag)
+	rec2 := httptest.NewRecorder()
+	p.HandleListBackgroundTasks(rec2, req2)
+	if rec2.Code != http.StatusNotModified {
+		t.Fatalf("expected 304, got %d", rec2.Code)
+	}
+	if calls := upstreamCalls.Load(); calls != 1 {
+		t.Fatalf("expected 2s snapshot cache hit (1 upstream call), got %d", calls)
+	}
+
+	// 3. ?full=1 returns untruncated 400-char CommandLine from cache
+	recFull := httptest.NewRecorder()
+	p.HandleListBackgroundTasks(recFull, httptest.NewRequest(http.MethodGet, "/gateway/tasks/background?full=1", nil))
+	var respFull struct {
+		Tasks []GlobalBackgroundTaskItem `json:"tasks"`
+	}
+	_ = json.Unmarshal(recFull.Body.Bytes(), &respFull)
+	if len(respFull.Tasks) != 1 || respFull.Tasks[0].CommandLine != longCmd {
+		t.Fatalf("expected full 400-char commandLine on ?full=1, got len=%d", len(respFull.Tasks[0].CommandLine))
+	}
+
+	// 4. BackgroundTasksSignature returns non-empty short hash
+	if sig := p.BackgroundTasksSignature(); sig == "" {
+		t.Fatal("expected non-empty BackgroundTasksSignature")
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/procutil"
 )
 
@@ -459,6 +460,18 @@ func FetchLocalConversationSummaries(ctx context.Context) (map[string]map[string
 		}
 		localStoreMu.RUnlock()
 
+		if pureRes, pureErr := fetchSummariesViaPureGo(dbPath); pureErr == nil && pureRes != nil {
+			finalStamp := sqliteDBStamp(dbPath)
+			localStoreMu.Lock()
+			cachedSummariesMap = pureRes
+			cachedSummariesAt = time.Now()
+			cachedSummariesStamp = finalStamp
+			cachedSummariesDBPath = dbPath
+			localStoreMu.Unlock()
+			seedHierarchyCacheFromSummaries(pureRes)
+			return pureRes, nil
+		}
+
 		if sqliteRes, sqliteErr := fetchSummariesViaSQLiteCLI(ctx, dbPath); sqliteErr == nil && sqliteRes != nil {
 			finalStamp := sqliteDBStamp(dbPath)
 			localStoreMu.Lock()
@@ -690,6 +703,9 @@ func seedHierarchyCacheFromSummaries(summaries map[string]map[string]interface{}
 			depth = int(d)
 		}
 		hierarchyCache[cid] = hierarchyMeta{parentID: pid, depth: depth}
+		if pid != "" {
+			registerSubagentLink(pid, cid)
+		}
 	}
 }
 
@@ -739,6 +755,40 @@ func EnrichSummariesHierarchy(ctx context.Context, summaries map[string]map[stri
 		for _, id := range unknownIDs {
 			if _, exists := hierarchyCache[id]; !exists {
 				hierarchyCache[id] = hierarchyMeta{}
+			}
+		}
+		hierarchyMu.Unlock()
+		return
+	}
+
+	if pureRows, pureErr := cockpit.ReadConversationSummariesPureGo(dbPath); pureErr == nil {
+		found := make(map[string]hierarchyMeta, len(pureRows))
+		for _, r := range pureRows {
+			found[r.ConversationID] = hierarchyMeta{
+				parentID: r.ParentConversationID,
+				depth:    r.NestingDepth,
+			}
+			if r.ParentConversationID != "" {
+				registerSubagentLink(r.ParentConversationID, r.ConversationID)
+			}
+		}
+		hierarchyMu.Lock()
+		for cid, meta := range found {
+			hierarchyCache[cid] = meta
+		}
+		for _, id := range unknownIDs {
+			if _, exists := hierarchyCache[id]; !exists {
+				hierarchyCache[id] = hierarchyMeta{}
+			}
+			if h := hierarchyCache[id]; h.parentID != "" || h.depth > 0 {
+				if s := summaries[id]; s != nil {
+					if h.parentID != "" {
+						s["parentConversationId"] = h.parentID
+					}
+					if h.depth > 0 {
+						s["nestingDepth"] = h.depth
+					}
+				}
 			}
 		}
 		hierarchyMu.Unlock()
@@ -845,6 +895,45 @@ func fetchHierarchyViaSQLiteCLI(ctx context.Context, dbPath string) ([]sqliteHie
 		return nil, err
 	}
 	return rows, nil
+}
+
+func fetchSummariesViaPureGo(dbPath string) (map[string]map[string]interface{}, error) {
+	safeDB, err := safeSQLiteDBArg(dbPath)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := cockpit.ReadConversationSummariesPureGo(safeDB)
+	if err != nil {
+		return nil, err
+	}
+	res := make(map[string]map[string]interface{}, len(rows))
+	for _, r := range rows {
+		if r.ConversationID == "" {
+			continue
+		}
+		title := r.Title
+		if title == "" {
+			title = "未命名会话"
+		}
+		res[r.ConversationID] = map[string]interface{}{
+			"cascadeId":            r.ConversationID,
+			"status":               normalizeLocalSummaryStatus(r.Status),
+			"lastModifiedTime":     r.LastModifiedTime,
+			"stepCount":            r.StepCount,
+			"summary":              r.Preview,
+			"workspaceUris":        parseLocalWorkspaceURIs(r.WorkspaceURIs),
+			"parentConversationId": r.ParentConversationID,
+			"nestingDepth":         r.NestingDepth,
+			"trajectory": map[string]interface{}{
+				"cascadeId": r.ConversationID,
+				"summary":   r.Preview,
+				"annotations": map[string]interface{}{
+					"title": title,
+				},
+			},
+		}
+	}
+	return res, nil
 }
 
 func fetchSummariesViaSQLiteCLI(ctx context.Context, dbPath string) (map[string]map[string]interface{}, error) {

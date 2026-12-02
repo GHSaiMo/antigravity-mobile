@@ -60,6 +60,7 @@ type Notifier struct {
 	hubRelaySender   NotificationSender
 	hubLiveUpdate    func(details *proxy.TrajectoryDetails)
 	hubLiveEnd       func(cascadeID, title, state string, totalSteps int)
+	webAlertSink     func(kind, cascadeID, title, body string)
 }
 
 // NewNotifier creates an initialized Notifier instance with configured push senders (e.g. FCM).
@@ -514,6 +515,17 @@ func (n *Notifier) CanActivateDynamically() bool {
 	return n.apns != nil || n.pushStore != nil || n.hubRelaySender != nil
 }
 
+// SetWebAlertSink registers a callback invoked with verified non-silent task alerts
+// ("done", "action", "error") for real-time Desktop Web browser notifications.
+func (n *Notifier) SetWebAlertSink(fn func(kind, cascadeID, title, body string)) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	n.webAlertSink = fn
+	n.mu.Unlock()
+}
+
 // IsEnabled reports whether notifications are actively configured and ready to send.
 func (n *Notifier) IsEnabled() bool {
 	if n == nil {
@@ -521,7 +533,7 @@ func (n *Notifier) IsEnabled() bool {
 	}
 	n.mu.RLock()
 	defer n.mu.RUnlock()
-	if n.hubRelaySender != nil {
+	if n.hubRelaySender != nil || n.webAlertSink != nil {
 		return true
 	}
 	if n.cfg.Enabled && len(n.senders) > 0 {
@@ -557,6 +569,7 @@ func (n *Notifier) sendToAll(ctx context.Context, payload PushPayload) error {
 	gwID := n.gatewayID
 	gwName := n.gatewayName
 	redacted := n.cfg.PushRedact
+	webSink := n.webAlertSink
 	senders := make([]NotificationSender, 0, len(n.senders)+1)
 	if n.cfg.Enabled || (n.pushStore != nil && n.pushStore.HasFCMTargets()) {
 		senders = append(senders, n.senders...)
@@ -568,6 +581,21 @@ func (n *Notifier) sendToAll(ctx context.Context, payload PushPayload) error {
 		senders = append(senders, n.hubRelaySender)
 	}
 	n.mu.RUnlock()
+
+	if webSink != nil && !payload.Silent {
+		var webKind string
+		switch payload.Category {
+		case "antigravity_complete":
+			webKind = "done"
+		case "antigravity_action", "antigravity_action_high", "antigravity_proceed":
+			webKind = "action"
+		case "antigravity_error", "antigravity_stall":
+			webKind = "error"
+		}
+		if webKind != "" {
+			webSink(webKind, payload.CascadeID, payload.Title, payload.Body)
+		}
+	}
 
 	if payload.GatewayID == "" {
 		payload.GatewayID = gwID
@@ -582,6 +610,9 @@ func (n *Notifier) sendToAll(ctx context.Context, payload PushPayload) error {
 	}
 
 	if len(senders) == 0 {
+		if webSink != nil {
+			return nil
+		}
 		return fmt.Errorf("no notification senders configured")
 	}
 

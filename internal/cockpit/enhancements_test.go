@@ -7,8 +7,16 @@ import (
 	"time"
 )
 
+func isolateEnhancementTestEnv(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	t.Setenv("COCKPIT_DATA_DIR", "")
+}
+
 func TestPricingBuiltIn2026AndDynamicCatalog(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	isolateEnhancementTestEnv(t)
 	t.Setenv("MGY_DISABLE_PRICING_SYNC", "1")
 	ResetDynamicPricingCache()
 	t.Cleanup(ResetDynamicPricingCache)
@@ -82,7 +90,7 @@ func TestPricingBuiltIn2026AndDynamicCatalog(t *testing.T) {
 }
 
 func TestModelSpeedStatsMedianAndDedup(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	isolateEnhancementTestEnv(t)
 	ResetModelSpeedStats()
 	t.Cleanup(ResetModelSpeedStats)
 
@@ -113,7 +121,7 @@ func TestModelSpeedStatsMedianAndDedup(t *testing.T) {
 }
 
 func TestPoolKeyForModelAndQuotaTokenEstimates(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	isolateEnhancementTestEnv(t)
 	ResetQuotaEstimateCaches()
 	t.Cleanup(ResetQuotaEstimateCaches)
 
@@ -182,7 +190,7 @@ func TestPoolKeyForModelAndQuotaTokenEstimates(t *testing.T) {
 }
 
 func TestAutoSwitchStateMachineIdleSafe(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	isolateEnhancementTestEnv(t)
 	ResetAutoSwitchForTest()
 	t.Cleanup(ResetAutoSwitchForTest)
 

@@ -688,3 +688,134 @@ func readSummaryParentsPureGo(dbPath string) (map[string]string, error) {
 	readPairs("conversation_summaries", "conversation_id", "parent_conversation_id")
 	return result, nil
 }
+
+// PureConversationSummaryRow holds a single row from conversation_summaries.db read without SQLite locks or subprocesses.
+type PureConversationSummaryRow struct {
+	ConversationID       string
+	Title                string
+	Preview              string
+	StepCount            int
+	LastModifiedTime     string
+	WorkspaceURIs        string
+	Status               string
+	ParentConversationID string
+	NestingDepth         int
+}
+
+func sqliteValToString(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case []byte:
+		return string(x)
+	case int64:
+		return fmt.Sprintf("%d", x)
+	case float64:
+		return fmt.Sprintf("%v", x)
+	default:
+		return ""
+	}
+}
+
+func sqliteValToInt(v any) int {
+	switch x := v.(type) {
+	case int64:
+		return int(x)
+	case float64:
+		return int(x)
+	default:
+		return 0
+	}
+}
+
+// ReadConversationSummariesPureGo reads conversation_summaries (and overlays conversation_parents)
+// directly from SQLite B-tree + WAL pages in pure Go without acquiring file locks or spawning subprocesses.
+func ReadConversationSummariesPureGo(dbPath string) ([]PureConversationSummaryRow, error) {
+	db, err := openPureSQLiteDB(dbPath)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	rootPage, createSQL, found, err := db.findTableSchema("conversation_summaries")
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errors.New("conversation_summaries table not found")
+	}
+
+	colCid := parseSQLiteTableColumnIndex(createSQL, "conversation_id")
+	if colCid < 0 {
+		return nil, errors.New("conversation_id column not found")
+	}
+	colTitle := parseSQLiteTableColumnIndex(createSQL, "title")
+	colPreview := parseSQLiteTableColumnIndex(createSQL, "preview")
+	colSteps := parseSQLiteTableColumnIndex(createSQL, "step_count")
+	colMod := parseSQLiteTableColumnIndex(createSQL, "last_modified_time")
+	colWS := parseSQLiteTableColumnIndex(createSQL, "workspace_uris")
+	colStatus := parseSQLiteTableColumnIndex(createSQL, "status")
+	colParent := parseSQLiteTableColumnIndex(createSQL, "parent_conversation_id")
+	colDepth := parseSQLiteTableColumnIndex(createSQL, "nesting_depth")
+
+	parentOverrides := make(map[string]string)
+	if pRoot, pSQL, pFound, pErr := db.findTableSchema("conversation_parents"); pErr == nil && pFound {
+		pCid := parseSQLiteTableColumnIndex(pSQL, "conversation_id")
+		pPid := parseSQLiteTableColumnIndex(pSQL, "parent_id")
+		if pCid >= 0 && pPid >= 0 {
+			visitedP := make(map[uint32]bool)
+			_ = db.walkTableBTree(pRoot, visitedP, func(row sqliteRow) error {
+				if pCid < len(row.Values) && pPid < len(row.Values) {
+					cid := strings.TrimSpace(sqliteValToString(row.Values[pCid]))
+					pid := strings.TrimSpace(sqliteValToString(row.Values[pPid]))
+					if cid != "" && pid != "" && cid != pid {
+						parentOverrides[cid] = pid
+					}
+				}
+				return nil
+			})
+		}
+	}
+
+	getStr := func(vals []any, idx int) string {
+		if idx < 0 || idx >= len(vals) {
+			return ""
+		}
+		return sqliteValToString(vals[idx])
+	}
+	getInt := func(vals []any, idx int) int {
+		if idx < 0 || idx >= len(vals) {
+			return 0
+		}
+		return sqliteValToInt(vals[idx])
+	}
+
+	var rows []PureConversationSummaryRow
+	visited := make(map[uint32]bool)
+	err = db.walkTableBTree(rootPage, visited, func(row sqliteRow) error {
+		cid := strings.TrimSpace(getStr(row.Values, colCid))
+		if cid == "" {
+			return nil
+		}
+		pid := strings.TrimSpace(getStr(row.Values, colParent))
+		if ov, ok := parentOverrides[cid]; ok && ov != "" {
+			pid = ov
+		}
+		rows = append(rows, PureConversationSummaryRow{
+			ConversationID:       cid,
+			Title:                getStr(row.Values, colTitle),
+			Preview:              getStr(row.Values, colPreview),
+			StepCount:            getInt(row.Values, colSteps),
+			LastModifiedTime:     getStr(row.Values, colMod),
+			WorkspaceURIs:        getStr(row.Values, colWS),
+			Status:               getStr(row.Values, colStatus),
+			ParentConversationID: pid,
+			NestingDepth:         getInt(row.Values, colDepth),
+		})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return rows, nil
+}

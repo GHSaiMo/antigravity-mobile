@@ -26,6 +26,9 @@ func TestHandleModelPreferencesPerAccountAndLastWriteWins(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
 	t.Setenv("USERPROFILE", tmpHome)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	t.Setenv("COCKPIT_DATA_DIR", "")
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", "")
 
 	writeCockpitCurrentAccount(t, tmpHome, "Alice@Example.com")
 	p := &Proxy{}
@@ -137,6 +140,9 @@ func TestHandleModelPreferencesIfUnsetAndValidation(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
 	t.Setenv("USERPROFILE", tmpHome)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	t.Setenv("COCKPIT_DATA_DIR", "")
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", "")
 	writeCockpitCurrentAccount(t, tmpHome, "user@example.com")
 
 	p := &Proxy{}

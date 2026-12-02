@@ -420,4 +420,11 @@ func TestPhase4MarketplaceUpdateSearchSnapshotsStar(t *testing.T) {
 	if starred, found := readAnnotationStarred("cid-star-1"); !found || !starred {
 		t.Fatalf("expected starred=true in disk .pbtxt mirror, got found=%v starred=%v", found, starred)
 	}
+
+	// Regression: ServeHTTP must route /gateway/worktree/pr to HandleWorktreePR instead of HandleWorktree.
+	rec = httptest.NewRecorder()
+	p.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/gateway/worktree/pr", strings.NewReader(`{}`)))
+	if rec.Code == http.StatusNotFound {
+		t.Fatalf("expected /gateway/worktree/pr to reach HandleWorktreePR, got 404: %s", rec.Body.String())
+	}
 }

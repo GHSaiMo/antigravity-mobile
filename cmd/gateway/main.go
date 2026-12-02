@@ -744,6 +744,24 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 
 	var pushSummary string
+	if !hubCfg.Headless {
+		notif.SetWebAlertSink(func(kind, cascadeID, title, body string) {
+			enriched := p.EnrichAlert(kind, cascadeID, title, body)
+			p.BroadcastAlertEventWithMeta(enriched)
+			if hubMgr != nil {
+				hubMgr.BroadcastAlertEventWithMeta(
+					enriched.Kind,
+					enriched.CascadeID,
+					enriched.Title,
+					enriched.Body,
+					enriched.ConversationTitle,
+					enriched.WorkspaceName,
+					enriched.Summary,
+					enriched.StepCount,
+				)
+			}
+		})
+	}
 	if !hubCfg.Headless && (notif.IsEnabled() || notif.CanActivateDynamically()) {
 		ensureWatcherStarted()
 
@@ -2717,7 +2735,7 @@ func buildRouterWithOptions(
 	})
 
 	// Cockpit endpoints (using the same live quota snapshot helpers as the quota guardian)
-	rootMux.HandleFunc("GET /api/v1/cockpit/quotas", func(w http.ResponseWriter, r *http.Request) {
+	rootMux.Handle("GET /api/v1/cockpit/quotas", web.GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		quotas, liveEmail, hasLive, err := fetchQuotaPanelSnapshot(p, true)
 		if err != nil {
 			slog.Warn("[Cockpit] GetQuotas failed", "err", err)
@@ -2728,8 +2746,8 @@ func buildRouterWithOptions(
 		if hasLive && quotaAlerter != nil {
 			go quotaAlerter.ObserveSnapshot(quotas, liveEmail)
 		}
-	})
-	rootMux.HandleFunc("GET /api/v1/cockpit/tokens/history", func(w http.ResponseWriter, r *http.Request) {
+	})))
+	rootMux.Handle("GET /api/v1/cockpit/tokens/history", web.GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		force := r.URL.Query().Get("force") == "true"
 		history, err := cockpit.GetTokenHistory(force)
 		if err != nil {
@@ -2738,8 +2756,8 @@ func buildRouterWithOptions(
 			return
 		}
 		writeJSON(w, http.StatusOK, history)
-	})
-	rootMux.HandleFunc("POST /api/v1/cockpit/refresh", func(w http.ResponseWriter, r *http.Request) {
+	})))
+	rootMux.Handle("POST /api/v1/cockpit/refresh", web.GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setJSONDeadline(w)
 		mode := cockpit.ParseRefreshMode(r.URL.Query().Get("mode"))
 		live, liveEmail, upstreamProbed := fetchLiveQuota(p, true)
@@ -2770,7 +2788,7 @@ func buildRouterWithOptions(
 		if live != nil && quotaAlerter != nil {
 			go quotaAlerter.ObserveSnapshot(quotas, liveEmail)
 		}
-	})
+	})))
 	rootMux.HandleFunc("POST /api/v1/cockpit/switch", func(w http.ResponseWriter, r *http.Request) {
 		setJSONDeadline(w)
 		var req struct {
@@ -2844,11 +2862,20 @@ func buildRouterWithOptions(
 
 	// Proxy routes: APIs, WebSocket, Artifacts, Gateway status
 	rootMux.Handle("/api/", web.GzipHandler(p))
+	rootMux.Handle("GET /gateway/cascade/steps", web.GzipHandler(http.HandlerFunc(p.HandleCascadeSteps)))
+	// Standalone fallback for /gateway/hub/status (Hub mode intercepts this in hubMgr.WrapHandler before rootMux).
+	rootMux.HandleFunc("GET /gateway/hub/status", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"enabled": false,
+			"mode":    "standalone",
+			"nodes":   []any{},
+		})
+	})
 	rootMux.Handle("/gateway/", web.GzipHandler(p))
 	rootMux.Handle("/static/artifacts/", web.GzipHandler(p))
-	rootMux.Handle("/connect-websocket", p) // WebSocket: must NOT wrap with GzipHandler
-	rootMux.Handle("/voice/ws", p)          // Voice WebSocket: binary Protobuf PCM stream, must NOT wrap with GzipHandler
-	rootMux.Handle("/voice/health", p)      // Voice health probe
+	rootMux.Handle("/connect-websocket", p)       // WebSocket: must NOT wrap with GzipHandler
+	rootMux.Handle("/voice/ws", p)                // Voice WebSocket: binary Protobuf PCM stream, must NOT wrap with GzipHandler
+	rootMux.Handle("/voice/", web.GzipHandler(p)) // Voice REST routes (/voice/chats, /voice/health, etc.)
 	rootMux.Handle("/exa.language_server_pb.", web.GzipHandler(p))
 	rootMux.Handle("/exa.language_server_pb.LanguageServerService/", web.GzipHandler(p))
 
@@ -2920,6 +2947,7 @@ func buildRouterWithOptions(
 	rootMux.Handle("/symbols-icons/", http.HandlerFunc(p.HandleDesktopStatic))
 
 	// Dedicated direct endpoints for Desktop and PWA
+	desktopIndexGzipHandler := web.GzipHandler(http.HandlerFunc(p.HandleDesktopIndex))
 	rootMux.HandleFunc("GET /desktop", func(w http.ResponseWriter, r *http.Request) {
 		if e2ee.IsRelayTransport(r.Context()) && !e2ee.IsE2EEDecrypted(r.Context()) {
 			serveDesktopRelayShellPage(w, r)
@@ -2933,7 +2961,7 @@ func buildRouterWithOptions(
 			serveDesktopPairingPage(w, r)
 			return
 		}
-		p.HandleDesktopIndex(w, r)
+		desktopIndexGzipHandler.ServeHTTP(w, r)
 	})
 	rootMux.HandleFunc("GET /pwa", webHandler.ServeHTTP)
 
@@ -3000,7 +3028,7 @@ func buildRouterWithOptions(
 				serveDesktopPairingPage(w, r)
 				return
 			}
-			p.HandleDesktopIndex(w, r)
+			desktopIndexGzipHandler.ServeHTTP(w, r)
 			return
 		}
 

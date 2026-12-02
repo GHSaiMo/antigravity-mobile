@@ -33,8 +33,44 @@ var gzipPool = sync.Pool{
 type gzipResponseWriter struct {
 	http.ResponseWriter
 	writer      *gzip.Writer
+	status      int
 	wroteHeader bool
+	decided     bool
 	skipGzip    bool
+	hijacked    bool
+	buf         []byte
+}
+
+func shouldSkipGzipForHeaders(status int, h http.Header) bool {
+	ct := strings.ToLower(h.Get("Content-Type"))
+	return status == http.StatusNoContent || status == http.StatusNotModified ||
+		(status >= 100 && status < 200) ||
+		h.Get("Content-Encoding") != "" ||
+		strings.HasPrefix(ct, "application/connect+") ||
+		strings.HasPrefix(ct, "application/grpc") ||
+		strings.HasPrefix(ct, "text/event-stream") ||
+		alreadyCompressedType(ct) ||
+		knownSmallBody(h.Get("Content-Length"))
+}
+
+func (g *gzipResponseWriter) startGzip() {
+	g.decided = true
+	g.skipGzip = false
+	gz := gzipPool.Get().(*gzip.Writer)
+	gz.Reset(g.ResponseWriter)
+	g.writer = gz
+	g.ResponseWriter.Header().Del("Content-Length")
+	g.ResponseWriter.Header().Set("Content-Encoding", "gzip")
+	g.ResponseWriter.WriteHeader(g.status)
+}
+
+func (g *gzipResponseWriter) startPlain(finalLen int) {
+	g.decided = true
+	g.skipGzip = true
+	if finalLen >= 0 && g.ResponseWriter.Header().Get("Content-Length") == "" {
+		g.ResponseWriter.Header().Set("Content-Length", strconv.Itoa(finalLen))
+	}
+	g.ResponseWriter.WriteHeader(g.status)
 }
 
 func (g *gzipResponseWriter) WriteHeader(status int) {
@@ -42,21 +78,21 @@ func (g *gzipResponseWriter) WriteHeader(status int) {
 		return
 	}
 	g.wroteHeader = true
-	ct := strings.ToLower(g.ResponseWriter.Header().Get("Content-Type"))
-	if status == http.StatusNoContent || status == http.StatusNotModified ||
-		g.ResponseWriter.Header().Get("Content-Encoding") != "" ||
-		strings.HasPrefix(ct, "application/connect+") ||
-		strings.HasPrefix(ct, "application/grpc") ||
-		strings.HasPrefix(ct, "text/event-stream") ||
-		alreadyCompressedType(ct) ||
-		knownSmallBody(g.ResponseWriter.Header().Get("Content-Length")) {
-		g.skipGzip = true
-		g.ResponseWriter.WriteHeader(status)
+	g.status = status
+	h := g.ResponseWriter.Header()
+	if shouldSkipGzipForHeaders(status, h) {
+		g.startPlain(-1)
 		return
 	}
-	g.ResponseWriter.Header().Del("Content-Length")
-	g.ResponseWriter.Header().Set("Content-Encoding", "gzip")
-	g.ResponseWriter.WriteHeader(status)
+	// If Content-Length is already known >= gzipMinSize and Content-Type is already set,
+	// we can start streaming gzip immediately without buffering.
+	if cl := h.Get("Content-Length"); cl != "" && h.Get("Content-Type") != "" {
+		if n, err := strconv.Atoi(cl); err == nil && n >= gzipMinSize {
+			g.startGzip()
+			return
+		}
+	}
+	// Defer compression decision until >= gzipMinSize bytes are written or Close()/Flush().
 }
 
 // gzipMinSize is the smallest body worth compressing: below it the gzip header, trailer and chunked
@@ -90,13 +126,64 @@ func (g *gzipResponseWriter) Write(b []byte) (int, error) {
 	if !g.wroteHeader {
 		g.WriteHeader(http.StatusOK)
 	}
-	if g.skipGzip {
+	if g.decided {
+		if g.skipGzip {
+			return g.ResponseWriter.Write(b)
+		}
+		return g.writer.Write(b)
+	}
+	if len(g.buf)+len(b) < gzipMinSize {
+		g.buf = append(g.buf, b...)
+		return len(b), nil
+	}
+
+	h := g.ResponseWriter.Header()
+	if h.Get("Content-Type") == "" {
+		var sample [512]byte
+		n := copy(sample[:], g.buf)
+		if n < len(sample) {
+			n += copy(sample[n:], b)
+		}
+		h.Set("Content-Type", http.DetectContentType(sample[:n]))
+	}
+	if shouldSkipGzipForHeaders(g.status, h) {
+		g.startPlain(-1)
+		if len(g.buf) > 0 {
+			buffered := g.buf
+			g.buf = nil
+			if _, err := g.ResponseWriter.Write(buffered); err != nil {
+				return 0, err
+			}
+		}
 		return g.ResponseWriter.Write(b)
+	}
+
+	g.startGzip()
+	if len(g.buf) > 0 {
+		buffered := g.buf
+		g.buf = nil
+		if _, err := g.writer.Write(buffered); err != nil {
+			return 0, err
+		}
 	}
 	return g.writer.Write(b)
 }
 
 func (g *gzipResponseWriter) Flush() {
+	if !g.wroteHeader {
+		g.WriteHeader(http.StatusOK)
+	}
+	if !g.decided {
+		if len(g.buf) > 0 && g.ResponseWriter.Header().Get("Content-Type") == "" {
+			g.ResponseWriter.Header().Set("Content-Type", http.DetectContentType(g.buf))
+		}
+		g.startPlain(-1)
+		if len(g.buf) > 0 {
+			buffered := g.buf
+			g.buf = nil
+			_, _ = g.ResponseWriter.Write(buffered)
+		}
+	}
 	if !g.skipGzip && g.writer != nil {
 		_ = g.writer.Flush()
 	}
@@ -105,11 +192,39 @@ func (g *gzipResponseWriter) Flush() {
 	}
 }
 
+func (g *gzipResponseWriter) Close() {
+	if g.hijacked || !g.wroteHeader {
+		return
+	}
+	if !g.decided {
+		if len(g.buf) > 0 && g.ResponseWriter.Header().Get("Content-Type") == "" {
+			g.ResponseWriter.Header().Set("Content-Type", http.DetectContentType(g.buf))
+		}
+		g.startPlain(len(g.buf))
+		if len(g.buf) > 0 {
+			buffered := g.buf
+			g.buf = nil
+			_, _ = g.ResponseWriter.Write(buffered)
+		}
+		return
+	}
+	if !g.skipGzip && g.writer != nil {
+		_ = g.writer.Close()
+		gzipPool.Put(g.writer)
+		g.writer = nil
+	}
+}
+
 func (g *gzipResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if h, ok := g.ResponseWriter.(http.Hijacker); ok {
+		g.hijacked = true
 		return h.Hijack()
 	}
 	return nil, nil, fmt.Errorf("response writer does not support hijacking")
+}
+
+func (g *gzipResponseWriter) Unwrap() http.ResponseWriter {
+	return g.ResponseWriter
 }
 
 // staticAsset is one embedded file with its validator and (lazily built) gzip variant.
@@ -253,7 +368,8 @@ func Handler() http.Handler {
 // GzipHandler compresses HTTP responses with gzip if the client supports it.
 func GzipHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
+		if r.Method == http.MethodHead ||
+			!strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
 			r.Header.Get("Range") != "" || // a compressed body would not match the requested byte range
 			strings.Contains(strings.ToLower(r.Header.Get("Upgrade")), "websocket") ||
 			r.Header.Get("Sec-WebSocket-Key") != "" ||
@@ -265,17 +381,8 @@ func GzipHandler(next http.Handler) http.Handler {
 		}
 
 		w.Header().Add("Vary", "Accept-Encoding")
-		gz := gzipPool.Get().(*gzip.Writer)
-		defer gzipPool.Put(gz)
-
-		gz.Reset(w)
-
-		gzw := &gzipResponseWriter{ResponseWriter: w, writer: gz}
-		defer func() {
-			if !gzw.skipGzip {
-				_ = gz.Close()
-			}
-		}()
+		gzw := &gzipResponseWriter{ResponseWriter: w}
+		defer gzw.Close()
 
 		next.ServeHTTP(gzw, r)
 	})

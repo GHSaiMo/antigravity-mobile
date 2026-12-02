@@ -49,6 +49,7 @@ func (p *Proxy) ParseTrajectoryDetails(rawResp *upstreamTrajectoryResp) Trajecto
 	runningTasks := buildRunningTasks(steps)
 	subagents := p.buildSubagents(steps)
 	parentID, subagentRole := subagentIdentity(rawResp)
+	registerTrajectorySubagentLinks(rawResp.Trajectory.CascadeID, parentID, subagents, allMessages)
 	finalStatus, latestTurnErrorText := resolveFinalStatus(rawResp.Status, steps, lastUserInputIdx)
 	hasError := finalStatus == "CASCADE_RUN_STATUS_ERROR"
 	suggestedResponses := extractSuggestedResponses(steps, lastUserInputIdx, finalStatus)

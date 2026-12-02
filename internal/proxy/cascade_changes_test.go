@@ -1,6 +1,12 @@
 package proxy
 
-import "testing"
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
 
 func TestInvertRevertPreviewCreatedFile(t *testing.T) {
 	// 撤销时要删除整个文件 = Agent 新建了该文件
@@ -76,5 +82,89 @@ func TestDeletesBeforeInsertsKeepsSeparateBlocks(t *testing.T) {
 func TestInvertRevertPreviewEmpty(t *testing.T) {
 	if got := invertRevertPreview(nil); got == nil || len(got) != 0 {
 		t.Fatalf("empty input must give empty non-nil slice, got %#v", got)
+	}
+}
+
+func TestHandleCascadeChanges_SummaryOnlyAndWeakETag304(t *testing.T) {
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/GetRevertPreview") {
+			_, _ = w.Write([]byte(`{
+				"codeEditPreviews": [
+					{
+						"fileUri": "file:///w/a.go",
+						"actionType": "CODE_REVERT_ACTION_TYPE_MODIFY",
+						"diff": {
+							"lines": [
+								{"text": "added1", "type": "UNIFIED_DIFF_LINE_TYPE_DELETE"},
+								{"text": "added2", "type": "UNIFIED_DIFF_LINE_TYPE_DELETE"},
+								{"text": "old1", "type": "UNIFIED_DIFF_LINE_TYPE_INSERT"}
+							]
+						}
+					},
+					{
+						"fileUri": "file:///w/new.go",
+						"actionType": "CODE_REVERT_ACTION_TYPE_DELETE",
+						"diff": {
+							"lines": [
+								{"text": "pkg main", "type": "UNIFIED_DIFF_LINE_TYPE_DELETE"}
+							]
+						}
+					}
+				]
+			}`))
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	// 1. summaryOnly=true returns lightweight counts without files/diffLines + weak ETag
+	reqSummary := httptest.NewRequest(http.MethodPost, "/gateway/cascade/changes", strings.NewReader(`{"cascadeId":"cid-sum-1","summaryOnly":true}`))
+	recSummary := httptest.NewRecorder()
+	p.HandleCascadeChanges(recSummary, reqSummary)
+	if recSummary.Code != http.StatusOK {
+		t.Fatalf("summary status=%d body=%s", recSummary.Code, recSummary.Body.String())
+	}
+	if strings.Contains(recSummary.Body.String(), `"diffLines"`) || strings.Contains(recSummary.Body.String(), `"files"`) {
+		t.Fatalf("summaryOnly response must omit files and diffLines: %s", recSummary.Body.String())
+	}
+	var sumResp CascadeChangesSummaryResponse
+	if err := json.Unmarshal(recSummary.Body.Bytes(), &sumResp); err != nil {
+		t.Fatal(err)
+	}
+	if !sumResp.HasChanges || sumResp.FileCount != 2 || sumResp.Additions != 3 || sumResp.Deletions != 1 {
+		t.Fatalf("unexpected summary counts: %+v", sumResp)
+	}
+	sumETag := recSummary.Header().Get("ETag")
+	if !strings.HasPrefix(sumETag, `W/"chg-`) {
+		t.Fatalf("expected weak chg ETag, got %q", sumETag)
+	}
+
+	// 2. If-None-Match on summaryOnly returns 304 Not Modified
+	reqSummary304 := httptest.NewRequest(http.MethodPost, "/gateway/cascade/changes", strings.NewReader(`{"cascadeId":"cid-sum-1","summaryOnly":true}`))
+	reqSummary304.Header.Set("If-None-Match", sumETag)
+	recSummary304 := httptest.NewRecorder()
+	p.HandleCascadeChanges(recSummary304, reqSummary304)
+	if recSummary304.Code != http.StatusNotModified || recSummary304.Body.Len() != 0 {
+		t.Fatalf("expected 304 empty body on summary If-None-Match, got %d (%d bytes)", recSummary304.Code, recSummary304.Body.Len())
+	}
+
+	// 3. Full mode returns diffLines + distinct weak ETag + 304 support
+	reqFull := httptest.NewRequest(http.MethodPost, "/gateway/cascade/changes", strings.NewReader(`{"cascadeId":"cid-sum-1"}`))
+	recFull := httptest.NewRecorder()
+	p.HandleCascadeChanges(recFull, reqFull)
+	if recFull.Code != http.StatusOK {
+		t.Fatalf("full status=%d body=%s", recFull.Code, recFull.Body.String())
+	}
+	fullETag := recFull.Header().Get("ETag")
+	if !strings.HasPrefix(fullETag, `W/"chg-`) || fullETag == sumETag {
+		t.Fatalf("expected distinct weak full ETag, got %q vs summary %q", fullETag, sumETag)
+	}
+	reqFull304 := httptest.NewRequest(http.MethodPost, "/gateway/cascade/changes", strings.NewReader(`{"cascadeId":"cid-sum-1"}`))
+	reqFull304.Header.Set("If-None-Match", fullETag)
+	recFull304 := httptest.NewRecorder()
+	p.HandleCascadeChanges(recFull304, reqFull304)
+	if recFull304.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 on full mode If-None-Match, got %d", recFull304.Code)
 	}
 }

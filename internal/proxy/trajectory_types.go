@@ -325,14 +325,29 @@ type ContextMeterItem struct {
 	CacheStatus            string                   `json:"cacheStatus,omitempty"`
 	ModelName              string                   `json:"modelName,omitempty"`
 	LastActivityAt         string                   `json:"lastActivityAt,omitempty"`
-	SessionSteps           int                      `json:"sessionSteps,omitempty"`
-	SessionInputTokens     int64                    `json:"sessionInputTokens,omitempty"`
-	SessionOutputTokens    int64                    `json:"sessionOutputTokens,omitempty"`
-	SessionCacheReadTokens int64                    `json:"sessionCacheReadTokens,omitempty"`
-	SessionThinkingTokens  int64                    `json:"sessionThinkingTokens,omitempty"`
-	SessionTotalTokens     int64                    `json:"sessionTotalTokens,omitempty"`
-	SessionCacheHitRate    *float64                 `json:"sessionCacheHitRate,omitempty"`
-	SessionCostUSD         float64                  `json:"sessionCostUsd,omitempty"`
+	SessionSteps               int                      `json:"sessionSteps,omitempty"`
+	SessionInputTokens         int64                    `json:"sessionInputTokens,omitempty"`
+	SessionOutputTokens        int64                    `json:"sessionOutputTokens,omitempty"`
+	SessionCacheReadTokens     int64                    `json:"sessionCacheReadTokens,omitempty"`
+	SessionThinkingTokens      int64                    `json:"sessionThinkingTokens,omitempty"`
+	SessionTotalTokens         int64                    `json:"sessionTotalTokens,omitempty"`
+	SessionCacheHitRate        *float64                 `json:"sessionCacheHitRate,omitempty"`
+	SessionCostUSD             float64                  `json:"sessionCostUsd,omitempty"`
+	MainSessionSteps           int                      `json:"mainSessionSteps,omitempty"`
+	MainSessionInputTokens     int64                    `json:"mainSessionInputTokens,omitempty"`
+	MainSessionOutputTokens    int64                    `json:"mainSessionOutputTokens,omitempty"`
+	MainSessionCacheReadTokens int64                    `json:"mainSessionCacheReadTokens,omitempty"`
+	MainSessionThinkingTokens  int64                    `json:"mainSessionThinkingTokens,omitempty"`
+	MainSessionTotalTokens     int64                    `json:"mainSessionTotalTokens,omitempty"`
+	MainSessionCostUSD         float64                  `json:"mainSessionCostUsd,omitempty"`
+	SubagentCount              int                      `json:"subagentCount,omitempty"`
+	SubagentSteps              int                      `json:"subagentSteps,omitempty"`
+	SubagentInputTokens        int64                    `json:"subagentInputTokens,omitempty"`
+	SubagentOutputTokens       int64                    `json:"subagentOutputTokens,omitempty"`
+	SubagentCacheReadTokens    int64                    `json:"subagentCacheReadTokens,omitempty"`
+	SubagentThinkingTokens     int64                    `json:"subagentThinkingTokens,omitempty"`
+	SubagentTotalTokens        int64                    `json:"subagentTotalTokens,omitempty"`
+	SubagentCostUSD            float64                  `json:"subagentCostUsd,omitempty"`
 	Compacted              bool                     `json:"compacted,omitempty"`
 	CheckpointCount        int                      `json:"checkpointCount,omitempty"`
 	LastCheckpointStep     *int                     `json:"lastCheckpointStep,omitempty"`

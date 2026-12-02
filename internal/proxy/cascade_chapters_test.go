@@ -12,6 +12,9 @@ import (
 )
 
 func TestHandleCascadeChapters_AsyncPollConvergence(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
 	origInterval := chapterPollInterval
 	origMaxWait := chapterPollMaxWait
 	chapterPollInterval = 15 * time.Millisecond
@@ -143,11 +146,13 @@ func TestHandleCascadeChapters_SmartTranslationAndCache(t *testing.T) {
 		t.Fatalf("expected 0 model calls when OFF, got %d", atomic.LoadInt32(&modelCalls))
 	}
 
-	// 2. Enable ChapterTitleTranslateEnabled: translates English chapter (with fallback retry), skips already-Chinese chapter.
+	// 2. Enable ChapterTitleTranslateEnabled + explicit builtin engine: translates English chapter (with fallback retry), skips already-Chinese chapter.
 	on := true
 	lang := "zh-Hans"
 	langName := "Simplified Chinese"
+	builtin := AIAssistEngineBuiltin
 	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:                   &builtin,
 		ChapterTitleTranslateEnabled: &on,
 		TitleTranslateLang:           &lang,
 		TitleTranslateLangName:       &langName,

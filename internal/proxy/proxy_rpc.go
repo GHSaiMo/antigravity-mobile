@@ -661,6 +661,10 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 			subagentIDs[id] = true
 			if pid := extractSummaryParentID(s); pid != "" {
 				subagentParents[id] = pid
+				registerSubagentLink(pid, id)
+			}
+			if st, _ := s["status"].(string); st != "" {
+				noteSubagentRunStatus(id, st)
 			}
 			if rid := extractSummaryRootID(s); rid != "" {
 				subagentRoots[id] = rid
@@ -1131,47 +1135,7 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 			}
 			inspectedFresh[sn.cid] = true
 			details := p.ParseTrajectoryDetailsCached(sn.data)
-			if untitledIDs[sn.cid] && applyFallbackSummaryTitle(s, details.Title) {
-				delete(untitledIDs, sn.cid)
-			}
-			if !isSummaryArchived(s) && (details.PendingInteraction != nil || (details.CanProceed && !details.ProceedDismissed)) {
-				s["needsInput"] = true
-			}
-			if details.HasError {
-				s["hasError"] = true
-				s["errorMessage"] = details.ErrorMessage
-			}
-			if len(details.RunningTasks) > 0 {
-				s["runningTaskCount"] = len(details.RunningTasks)
-				// hasRunningTasks drives the "running" badge on native conversation lists, so it only
-				// counts turn-blocking tasks; standing daemons (IsDaemon=true) stay in runningTaskCount.
-				if HasActiveNonDaemonTasks(details.RunningTasks) {
-					s["hasRunningTasks"] = true
-					s["status"] = "CASCADE_RUN_STATUS_RUNNING"
-				}
-			}
-			if details.HasRunningSubagents {
-				s["hasRunningSubagents"] = true
-				s["status"] = "CASCADE_RUN_STATUS_RUNNING"
-			}
-			if details.BranchOrigin != nil {
-				if details.BranchOrigin.IsSideQuestion {
-					s["isSideQuestion"] = true
-				}
-				if details.BranchOrigin.ParentCascadeID != "" {
-					if cur, _ := s["branchParentId"].(string); cur == "" {
-						s["branchParentId"] = details.BranchOrigin.ParentCascadeID
-					}
-				}
-				if details.BranchOrigin.ParentTitle != "" {
-					if cur, _ := s["branchParentTitle"].(string); cur == "" {
-						s["branchParentTitle"] = details.BranchOrigin.ParentTitle
-					}
-				}
-				if details.BranchOrigin.ForkStepIndex >= 0 {
-					s["forkStepIndex"] = details.BranchOrigin.ForkStepIndex
-				}
-			}
+			applyTrajectoryDetailsToSummary(s, sn.cid, details, untitledIDs)
 		}
 	}
 
@@ -1318,90 +1282,24 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 	}
 
 	if len(candidates) > 0 {
-		var mu sync.Mutex
-		actionMap := make(map[string]bool)
-		errorMap := make(map[string]string)
-		clearedErrorMap := make(map[string]string)
-		titleMap := make(map[string]string)
-		sem := make(chan struct{}, 3)
-
-		// Responsive 500ms timeout budget with full context propagation
-		ctx, cancel := context.WithTimeout(r.Context(), 500*time.Millisecond)
-		defer cancel()
-
-		var wg sync.WaitGroup
-		for cid := range candidates {
-			wg.Add(1)
-			go func(cascadeID string) {
-				defer wg.Done()
-				select {
-				case sem <- struct{}{}:
-					defer func() { <-sem }()
-				case <-ctx.Done():
-					return
-				}
-				raw, err := p.fetchUpstreamTrajectoryWithContext(ctx, cascadeID, port, token)
-				if err == nil && raw != nil {
-					details := p.ParseTrajectoryDetailsCached(raw)
-					if details.Title != "" && !isUntitledPlaceholderTitle(details.Title) {
-						mu.Lock()
-						titleMap[cascadeID] = details.Title
-						mu.Unlock()
-					}
-					if details.PendingInteraction != nil || (details.CanProceed && !details.ProceedDismissed) {
-						mu.Lock()
-						actionMap[cascadeID] = true
-						mu.Unlock()
-					}
-					if details.HasError {
-						mu.Lock()
-						errorMap[cascadeID] = details.ErrorMessage
-						mu.Unlock()
-					} else {
-						mu.Lock()
-						clearedErrorMap[cascadeID] = details.Status
-						mu.Unlock()
+		// T4-004 (Option A): Never synchronously block the HTTP conversation-list response for 500ms
+		// waiting on upstream full-trajectory fetches. Launch a bounded, deduplicated background probe
+		// (singleflighted via trajFlights); if the local upstream completes within a tiny fast-path
+		// grace window (45ms), enrich summaries inline immediately, otherwise return Step 1 cached
+		// data immediately and let the background goroutine warm trajCache + notify /gateway/events.
+		if done, collect := p.probeTrajectoryCandidatesAsync(candidates, port, token); done != nil {
+			timer := time.NewTimer(trajBgProbeFastPathWait)
+			select {
+			case <-done:
+				timer.Stop()
+				for cid, details := range collect() {
+					if s := summaries[cid]; s != nil {
+						applyTrajectoryDetailsToSummary(s, cid, details, untitledIDs)
 					}
 				}
-			}(cid)
-		}
-
-		done := make(chan struct{})
-		go func() {
-			wg.Wait()
-			close(done)
-		}()
-		select {
-		case <-done:
-		case <-ctx.Done():
-		}
-
-		mu.Lock()
-		for cid, hasAction := range actionMap {
-			if hasAction && summaries[cid] != nil && !isSummaryArchived(summaries[cid]) {
-				summaries[cid]["needsInput"] = true
+			case <-timer.C:
 			}
 		}
-		for cid, errMsg := range errorMap {
-			if summaries[cid] != nil {
-				summaries[cid]["hasError"] = true
-				summaries[cid]["status"] = "CASCADE_RUN_STATUS_ERROR"
-				summaries[cid]["errorMessage"] = errMsg
-			}
-		}
-		for cid, cleanStatus := range clearedErrorMap {
-			if summaries[cid] != nil && summaries[cid]["status"] == "CASCADE_RUN_STATUS_ERROR" {
-				summaries[cid]["hasError"] = false
-				summaries[cid]["status"] = cleanStatus
-				delete(summaries[cid], "errorMessage")
-			}
-		}
-		for cid, t := range titleMap {
-			if untitledIDs[cid] && summaries[cid] != nil {
-				applyFallbackSummaryTitle(summaries[cid], t)
-			}
-		}
-		mu.Unlock()
 	}
 
 	if r.Header.Get("X-Widget-Lite") == "1" {
@@ -1420,6 +1318,177 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 	w.Header().Set("Content-Length", strconv.Itoa(len(respBytes)))
 	w.WriteHeader(http.StatusOK)
 	w.Write(respBytes)
+}
+
+func applyTrajectoryDetailsToSummary(s map[string]interface{}, cid string, details TrajectoryDetails, untitledIDs map[string]bool) {
+	if s == nil {
+		return
+	}
+	if untitledIDs[cid] && applyFallbackSummaryTitle(s, details.Title) {
+		delete(untitledIDs, cid)
+	}
+	if !isSummaryArchived(s) && (details.PendingInteraction != nil || (details.CanProceed && !details.ProceedDismissed)) {
+		s["needsInput"] = true
+	}
+	if details.HasError {
+		s["hasError"] = true
+		s["status"] = "CASCADE_RUN_STATUS_ERROR"
+		s["errorMessage"] = details.ErrorMessage
+	} else if s["status"] == "CASCADE_RUN_STATUS_ERROR" {
+		s["hasError"] = false
+		s["status"] = details.Status
+		delete(s, "errorMessage")
+	}
+	if len(details.RunningTasks) > 0 {
+		s["runningTaskCount"] = len(details.RunningTasks)
+		// hasRunningTasks drives the "running" badge on native conversation lists, so it only
+		// counts turn-blocking tasks; standing daemons (IsDaemon=true) stay in runningTaskCount.
+		if HasActiveNonDaemonTasks(details.RunningTasks) {
+			s["hasRunningTasks"] = true
+			s["status"] = "CASCADE_RUN_STATUS_RUNNING"
+		}
+	}
+	if details.HasRunningSubagents {
+		s["hasRunningSubagents"] = true
+		s["status"] = "CASCADE_RUN_STATUS_RUNNING"
+	}
+	if details.BranchOrigin != nil {
+		if details.BranchOrigin.IsSideQuestion {
+			s["isSideQuestion"] = true
+		}
+		if details.BranchOrigin.ParentCascadeID != "" {
+			if cur, _ := s["branchParentId"].(string); cur == "" {
+				s["branchParentId"] = details.BranchOrigin.ParentCascadeID
+			}
+		}
+		if details.BranchOrigin.ParentTitle != "" {
+			if cur, _ := s["branchParentTitle"].(string); cur == "" {
+				s["branchParentTitle"] = details.BranchOrigin.ParentTitle
+			}
+		}
+		if details.BranchOrigin.ForkStepIndex >= 0 {
+			s["forkStepIndex"] = details.BranchOrigin.ForkStepIndex
+		}
+	}
+}
+
+var (
+	trajBgProbeMu           sync.Mutex
+	trajBgProbeInFlight     = make(map[string]time.Time)
+	trajBgProbeSem          = make(chan struct{}, 3)
+	trajBgProbeFastPathWait = 120 * time.Millisecond
+)
+
+const (
+	trajBgProbeMaxBatch    = 8
+	trajBgProbeThrottleTTL = 1500 * time.Millisecond
+)
+
+// probeTrajectoryCandidatesAsync refreshes stale trajectory candidates off the HTTP request
+// critical path, deduplicated per cascadeId and singleflighted through trajFlights.
+// It returns a channel closed once the batch finishes and a thread-safe snapshot getter so
+// callers may optionally apply ultra-fast local completions within a short grace window.
+func (p *Proxy) probeTrajectoryCandidatesAsync(candidates map[string]bool, port int, token string) (<-chan struct{}, func() map[string]TrajectoryDetails) {
+	if p == nil || port <= 0 || len(candidates) == 0 {
+		return nil, nil
+	}
+	now := time.Now()
+	var batch []string
+	trajBgProbeMu.Lock()
+	for cid, ts := range trajBgProbeInFlight {
+		if now.Sub(ts) > 10*time.Second {
+			delete(trajBgProbeInFlight, cid)
+		}
+	}
+	for cid := range candidates {
+		if len(batch) >= trajBgProbeMaxBatch {
+			break
+		}
+		if last, busy := trajBgProbeInFlight[cid]; busy && now.Sub(last) < trajBgProbeThrottleTTL {
+			continue
+		}
+		trajBgProbeInFlight[cid] = now
+		batch = append(batch, cid)
+	}
+	trajBgProbeMu.Unlock()
+
+	if len(batch) == 0 {
+		return nil, nil
+	}
+
+	done := make(chan struct{})
+	var (
+		changedMu sync.Mutex
+		results   = make(map[string]TrajectoryDetails, len(batch))
+	)
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+
+		var (
+			wg        sync.WaitGroup
+			anyFresh  bool
+			anySignal bool
+		)
+
+		for _, cid := range batch {
+			wg.Add(1)
+			go func(cascadeID string) {
+				defer wg.Done()
+				select {
+				case trajBgProbeSem <- struct{}{}:
+					defer func() { <-trajBgProbeSem }()
+				case <-ctx.Done():
+					return
+				}
+
+				raw, err := p.fetchUpstreamTrajectoryWithContext(ctx, cascadeID, port, token)
+				if err != nil || raw == nil {
+					return
+				}
+				details := p.ParseTrajectoryDetailsCached(raw)
+				trajBgProbeMu.Lock()
+				delete(trajBgProbeInFlight, cascadeID)
+				trajBgProbeMu.Unlock()
+
+				hasSignal := details.PendingInteraction != nil ||
+					(details.CanProceed && !details.ProceedDismissed) ||
+					details.HasError ||
+					(details.Title != "" && !isUntitledPlaceholderTitle(details.Title)) ||
+					len(details.RunningTasks) > 0 ||
+					details.HasRunningSubagents
+
+				changedMu.Lock()
+				results[cascadeID] = details
+				anyFresh = true
+				if hasSignal {
+					anySignal = true
+				}
+				changedMu.Unlock()
+			}(cid)
+		}
+
+		wg.Wait()
+		close(done)
+		if anySignal {
+			p.events.notifyEnrichedChange()
+		}
+		if anyFresh {
+			p.events.requestCheck()
+		}
+	}()
+
+	collect := func() map[string]TrajectoryDetails {
+		changedMu.Lock()
+		defer changedMu.Unlock()
+		out := make(map[string]TrajectoryDetails, len(results))
+		for k, v := range results {
+			out[k] = v
+		}
+		return out
+	}
+	return done, collect
 }
 
 func applyFallbackSummaryTitle(s map[string]interface{}, rawTitle string) bool {

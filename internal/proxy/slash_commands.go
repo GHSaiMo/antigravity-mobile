@@ -266,19 +266,17 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 	out := make([]SlashCommandOption, len(options))
 	copy(out, options)
 	for i := range out {
-		switch out[i].Name {
-		case "workflow":
-			if out[i].Kind == "system" && out[i].DefinitionPath == "" {
-				out[i].Title = i18n.T4For(l, "Workflow", "Workflow", "Workflow", "Workflow")
+		if out[i].Kind == "system" && out[i].DefinitionPath == "" {
+			switch strings.ToLower(strings.TrimSpace(out[i].Name)) {
+			case "workflow":
+				out[i].Title = i18n.T4For(l, "工作流", "工作流", "Workflow", "ワークフロー")
 				out[i].Description = i18n.T4For(l,
 					"编排 Python 多智能体工作流，并行执行多阶段任务",
-					"編排 Python 多智能體工作流，並行執行多階段任務",
+					"編排 Python 多智慧體工作流，並行執行多階段任務",
 					"Orchestrate a Python multi-agent workflow for parallel staged tasks",
 					"Python マルチエージェントワークフローで複数タスクを並列実行",
 				)
-			}
-		case "btw":
-			if out[i].Kind == "system" && out[i].DefinitionPath == "" {
+			case "btw":
 				out[i].Title = i18n.T4For(l, "旁路快问", "旁路快問", "Side Question", "サイド質問")
 				out[i].Description = i18n.T4For(l,
 					"基于当前上下文分支快问，不打断主对话",
@@ -286,6 +284,22 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 					"Ask a quick side question from current context without interrupting the main chat",
 					"現在のコンテキストからメイン会話を止めずに分岐質問",
 				)
+			case "compact":
+				out[i].Title = i18n.T4For(l, "压缩上下文", "壓縮上下文", out[i].Title, "コンテキスト圧縮")
+			case "plan":
+				out[i].Title = i18n.T4For(l, "规划方案", "規劃方案", out[i].Title, "プラン作成")
+			case "goal":
+				out[i].Title = i18n.T4For(l, "持续目标", "持續目標", out[i].Title, "ゴール実行")
+			case "boost":
+				out[i].Title = i18n.T4For(l, "深度增强", "深度增強", out[i].Title, "ブースト")
+			case "teamwork":
+				out[i].Title = i18n.T4For(l, "团队协作", "團隊協作", out[i].Title, "チームワーク")
+			case "grill-me":
+				out[i].Title = i18n.T4For(l, "追问对齐", "追問對齊", out[i].Title, "要件ヒアリング")
+			case "learn":
+				out[i].Title = i18n.T4For(l, "沉淀经验", "沉澱經驗", out[i].Title, "学習ルール化")
+			case "swarm":
+				out[i].Title = i18n.T4For(l, "蜂群协作", "蜂群協作", out[i].Title, "スウォーム")
 			}
 		}
 	}

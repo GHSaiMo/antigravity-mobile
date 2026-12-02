@@ -123,11 +123,15 @@ type Proxy struct {
 	longClient   *http.Client // 60s timeout, for large data transfers
 	streamClient *http.Client // 0 timeout, for long-lived ConnectRPC streaming subscriptions
 
-	mu          sync.RWMutex
-	activeProxy *httputil.ReverseProxy
-	activePort  int
-	activeToken string
-	notifier        NotificationSink
+	mu                 sync.RWMutex
+	activeProxy        *httputil.ReverseProxy
+	activePort         int
+	activeToken        string
+	lastConnectedPID   int
+	lastConnectedPort  int
+	lastConnectedToken string
+	modelsWarmCancel   context.CancelFunc
+	notifier           NotificationSink
 	gatewayID       string
 	gatewayName     string
 	gatewayVersion  string
@@ -294,6 +298,32 @@ func (p *Proxy) ActiveUpstream() (int, string) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.activePort, p.activeToken
+}
+
+// IsActiveUpstream reports whether (port, token) still matches the currently connected upstream.
+func (p *Proxy) IsActiveUpstream(port int, token string) bool {
+	if port <= 0 {
+		return false
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.activePort == port && p.activeToken == token
+}
+
+// invalidateDesktopRPCCaches clears cached GetAuthStatus and GetCascadeNuxes responses
+// so upstream disconnects, restarts, or account switches never serve stale account data.
+func (p *Proxy) invalidateDesktopRPCCaches() {
+	p.authStatusCacheMu.Lock()
+	p.authStatusCacheBody = nil
+	p.authStatusCacheHeaders = nil
+	p.authStatusCachedAt = time.Time{}
+	p.authStatusCacheMu.Unlock()
+
+	p.nuxCacheMu.Lock()
+	p.nuxCacheBody = nil
+	p.nuxCacheHeaders = nil
+	p.nuxCachedAt = time.Time{}
+	p.nuxCacheMu.Unlock()
 }
 
 func (p *Proxy) triggerForceScan() *inspector.InstanceInfo {
@@ -687,6 +717,13 @@ func (p *Proxy) trajectoryHTTPClient() *http.Client {
 // Shutdown gracefully closes all tracked WebSocket connections and releases upstream resources.
 // Must be called before http.Server.Shutdown to allow hijacked connections to drain.
 func (p *Proxy) Shutdown() {
+	p.mu.Lock()
+	warmCancel := p.modelsWarmCancel
+	p.modelsWarmCancel = nil
+	p.mu.Unlock()
+	if warmCancel != nil {
+		warmCancel()
+	}
 	p.stopUpstreamLaunchProbes()
 	p.agentStateHub.StopAll()
 	p.summariesHub.StopAll()
@@ -718,10 +755,16 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	if !info.IsHealthy || info.Port <= 0 {
 		p.mu.Lock()
 		wasConnected := p.activePort != 0
+		prevWarmCancel := p.modelsWarmCancel
+		p.modelsWarmCancel = nil
 		p.activeProxy = nil
 		p.activePort = 0
 		p.activeToken = ""
 		p.mu.Unlock()
+		if prevWarmCancel != nil {
+			prevWarmCancel()
+		}
+		p.invalidateDesktopRPCCaches()
 		if wasConnected {
 			p.invalidateAllTrajectories()
 			p.invalidateProjectsCache()
@@ -734,7 +777,6 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	}
 
 	p.mu.Lock()
-	defer p.mu.Unlock()
 
 	targetURL, _ := url.Parse(fmt.Sprintf("https://127.0.0.1:%d", info.Port))
 	rp := httputil.NewSingleHostReverseProxy(targetURL)
@@ -811,24 +853,49 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	}
 
 	prevPort, prevToken := p.activePort, p.activeToken
+	sameProcessInstance := p.lastConnectedPort == port &&
+		p.lastConnectedToken == token &&
+		(info.PID == 0 || p.lastConnectedPID == 0 || p.lastConnectedPID == info.PID)
 	upstreamSwitched := prevPort != 0 && (prevPort != port || prevToken != token)
+	endpointChanged := prevPort != port || prevToken != token
 
 	p.activeProxy = rp
 	p.activePort = port
 	p.activeToken = token
+	p.lastConnectedPID = info.PID
+	p.lastConnectedPort = port
+	p.lastConnectedToken = token
+	var (
+		prevWarmCancel context.CancelFunc
+		warmCtx        context.Context
+	)
+	if upstreamSwitched || !sameProcessInstance {
+		prevWarmCancel = p.modelsWarmCancel
+		var warmCancel context.CancelFunc
+		warmCtx, warmCancel = context.WithCancel(context.Background())
+		p.modelsWarmCancel = warmCancel
+	}
+	p.mu.Unlock()
+
+	if prevWarmCancel != nil {
+		prevWarmCancel()
+	}
 	p.userStatusMu.Lock()
 	p.cachedUserEmail = ""
 	p.cachedUserName = ""
 	p.cachedUserPort = 0
 	p.cachedUserAt = time.Time{}
 	p.userStatusMu.Unlock()
+	if endpointChanged || !sameProcessInstance {
+		p.invalidateDesktopRPCCaches()
+	}
 	p.invalidateAllTrajectories()
 	p.invalidateProjectsCache()
 	p.onUpstreamConnectedResetLaunch()
-	if upstreamSwitched {
-		liveModels.invalidate()
+	if upstreamSwitched || !sameProcessInstance {
+		gen := liveModels.invalidate()
 		if p.mediumClient != nil {
-			go p.ensureLiveModels(context.Background())
+			go p.ensureLiveModelsForGen(warmCtx, gen)
 		}
 		go func(prt int) {
 			p.agentStateHub.OnUpstreamChanged(p, prt)
@@ -840,20 +907,27 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	}
 
 	// 升级自检：读取这个实例的二进制方法清单，判断哪些功能可用（后台执行，不阻塞切换）
-	go p.refreshCompatibility(info)
+	if !sameProcessInstance {
+		go p.refreshCompatibility(info)
+	}
 
-	// Reset historical sync state and asynchronously sync historical trajectories
-	ResetHistoricalSyncState()
-	if port > 0 && p.shortClient != nil {
+	// Only reset eager historical trajectory sync state & desktop bundle cache when connecting
+	// to a genuinely new language_server instance. Reconnecting to the exact same PID+Port+CSRFToken
+	// after a transient timeout must NOT re-blast 200 LoadTrajectory RPCs into an overloaded server.
+	if !sameProcessInstance {
+		ResetHistoricalSyncState()
+	}
+	if port > 0 && p.shortClient != nil && (!sameProcessInstance || !HasSyncedHistoricalTrajectories(port)) {
 		go func(prt int, tok string) {
 			_ = p.SyncHistoricalTrajectories(prt, tok)
 		}(port, token)
 	}
 
-	// Clear and warm up desktop static cache in background
-	ClearDesktopStaticCache()
-	if port > 0 && p.mediumClient != nil {
-		go p.WarmupDesktopStatic(port, token)
+	if !sameProcessInstance {
+		ClearDesktopStaticCache()
+		if port > 0 && p.mediumClient != nil {
+			go p.WarmupDesktopStatic(port, token)
+		}
 	}
 }
 
@@ -1048,6 +1122,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/gateway/cascade/fork":
 		p.HandleCascadeFork(w, r)
 		return
+	case r.URL.Path == "/gateway/worktree/pr":
+		p.HandleWorktreePR(w, r)
+		return
 	case strings.HasPrefix(r.URL.Path, "/gateway/worktree/"):
 		p.HandleWorktree(w, r)
 		return
@@ -1142,6 +1219,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/gateway/ai-assist/models":
 		p.HandleAIAssistModels(w, r)
 		return
+	case r.URL.Path == "/gateway/file-limits":
+		p.HandleFileLimits(w, r)
+		return
 	// Phase 4 native feature routes (BrowserViewer, Remoting/SSH, Marketplace, Plugin/MCP OAuth, Desktop Update, Code Search, Artifact Snapshots, Worktree PR, Star)
 	case strings.HasPrefix(r.URL.Path, "/gateway/browser/"):
 		p.HandleBrowserViewer(w, r)
@@ -1175,9 +1255,6 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/gateway/artifacts/snapshots":
 		p.HandleArtifactSnapshots(w, r)
 		return
-	case r.URL.Path == "/gateway/worktree/pr":
-		p.HandleWorktreePR(w, r)
-		return
 	case r.URL.Path == "/gateway/cascade/star":
 		p.HandleStarCascade(w, r)
 		return
@@ -1194,6 +1271,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/voice/health" {
 		p.handleVoiceHealth(w, r)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/voice/") {
+		p.handleVoiceHTTPProxy(w, r)
 		return
 	}
 
@@ -1220,6 +1301,22 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.NotFound(w, r)
+}
+
+// handleVoiceHTTPProxy proxies non-WebSocket /voice/* HTTP endpoints (such as /voice/chats)
+// directly to the active Antigravity language_server.
+func (p *Proxy) handleVoiceHTTPProxy(w http.ResponseWriter, r *http.Request) {
+	p.mu.RLock()
+	rp := p.activeProxy
+	p.mu.RUnlock()
+	if rp == nil {
+		_, _, rp = p.ensureActiveUpstream(r.Context())
+	}
+	if rp == nil {
+		p.writeUpstreamUnavailable(w)
+		return
+	}
+	rp.ServeHTTP(w, r)
 }
 
 // SetActiveStream records the currently connected active cascade stream on mobile.
@@ -1426,14 +1523,18 @@ func (p *Proxy) handleRescan(w http.ResponseWriter, r *http.Request) {
 		status = "connected"
 		p.mu.RLock()
 		curPort := p.activePort
+		sameInst := p.lastConnectedPort == info.Port &&
+			p.lastConnectedToken == info.CSRFToken &&
+			(info.PID == 0 || p.lastConnectedPID == 0 || p.lastConnectedPID == info.PID)
 		p.mu.RUnlock()
 		if curPort == 0 {
 			p.updateUpstream(*info)
+		} else if !sameInst {
+			ResetHistoricalSyncState()
+			go func(prt int, tok string) {
+				_ = p.SyncHistoricalTrajectories(prt, tok)
+			}(info.Port, info.CSRFToken)
 		}
-		ResetHistoricalSyncState()
-		go func(prt int, tok string) {
-			_ = p.SyncHistoricalTrajectories(prt, tok)
-		}(info.Port, info.CSRFToken)
 	} else {
 		upstreamReason = p.upstreamFailureReason()
 	}

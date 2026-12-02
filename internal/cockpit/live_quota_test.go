@@ -208,6 +208,8 @@ func TestBuildQuotaResponseNonLiveFallbackSkipsCalibrationWriteAndPromotesUnlist
 	homeDir := t.TempDir()
 	cockpitDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	t.Setenv("COCKPIT_DATA_DIR", "")
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
 	ResetQuotaEstimateCaches()
 	t.Cleanup(ResetQuotaEstimateCaches)
@@ -291,6 +293,8 @@ func TestBuildQuotaResponseMarksUnoverlaidCockpitBucketsAsCachedFallback(t *test
 	homeDir := t.TempDir()
 	cockpitDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	t.Setenv("COCKPIT_DATA_DIR", "")
 	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
 	InvalidateQuotaCache()
 	ResetQuotaEstimateCaches()
@@ -373,6 +377,9 @@ func TestBuildQuotaResponseMarksUnoverlaidCockpitBucketsAsCachedFallback(t *test
 func TestQuotaEstimateIgnoresTransientWeeklyShardFlapAndSelfHeals(t *testing.T) {
 	homeDir := t.TempDir()
 	t.Setenv("HOME", homeDir)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	t.Setenv("COCKPIT_DATA_DIR", "")
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", "")
 	ResetQuotaEstimateCaches()
 	t.Cleanup(ResetQuotaEstimateCaches)
 
