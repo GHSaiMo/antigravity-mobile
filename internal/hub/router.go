@@ -644,6 +644,9 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		case strings.HasPrefix(path, "/gateway/self/"):
 			local.ServeHTTP(w, r)
 			return
+		case path == "/gateway/desktop-bundle.js":
+			local.ServeHTTP(w, r)
+			return
 		case path == "/gateway/diagnostics/logs":
 			h.handleHubDiagnosticsLogs(w, r, local)
 			return

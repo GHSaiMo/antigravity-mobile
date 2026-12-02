@@ -238,3 +238,75 @@ func TestHandleEventsBeat(t *testing.T) {
 	}
 	t.Fatal("desktop flip to down was never reported")
 }
+
+func TestHandleEvents_UIPreferencesAndConversationOrderBroadcasts(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	ResetUIPreferencesCache()
+
+	p := &Proxy{wsConns: map[*websocket.Conn]struct{}{}}
+	gw := httptest.NewServer(http.HandlerFunc(p.HandleEvents))
+	defer gw.Close()
+
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gw.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	frames := make(chan eventsFrame, 16)
+	go func() {
+		defer close(frames)
+		for {
+			var f eventsFrame
+			if err := conn.ReadJSON(&f); err != nil {
+				return
+			}
+			frames <- f
+		}
+	}()
+
+	waitType := func(want string) eventsFrame {
+		t.Helper()
+		deadline := time.After(2 * time.Second)
+		for {
+			select {
+			case f, ok := <-frames:
+				if !ok {
+					t.Fatalf("stream closed before %q", want)
+				}
+				if f.Type == want {
+					return f
+				}
+			case <-deadline:
+				t.Fatalf("timed out waiting for %q frame", want)
+			}
+		}
+	}
+
+	waitType("hello")
+
+	// 1. POST /gateway/ui-preferences -> ui_preferences_changed broadcast
+	uiReq := httptest.NewRequest(http.MethodPost, "/gateway/ui-preferences", strings.NewReader(`{"showToolDetails":false}`))
+	uiRec := httptest.NewRecorder()
+	p.HandleUIPreferences(uiRec, uiReq)
+	if uiRec.Code != http.StatusOK {
+		t.Fatalf("HandleUIPreferences status=%d body=%s", uiRec.Code, uiRec.Body.String())
+	}
+	uiFrame := waitType("ui_preferences_changed")
+	if uiFrame.TS <= 0 {
+		t.Fatalf("expected non-zero ts in ui_preferences_changed frame: %+v", uiFrame)
+	}
+
+	// 2. POST /gateway/conversation-order -> conversation_order_changed broadcast
+	ordReq := httptest.NewRequest(http.MethodPost, "/gateway/conversation-order", strings.NewReader(`{"orderMode":"creation"}`))
+	ordRec := httptest.NewRecorder()
+	p.HandleConversationOrder(ordRec, ordReq)
+	if ordRec.Code != http.StatusOK {
+		t.Fatalf("HandleConversationOrder status=%d body=%s", ordRec.Code, ordRec.Body.String())
+	}
+	ordFrame := waitType("conversation_order_changed")
+	if ordFrame.TS <= 0 {
+		t.Fatalf("expected non-zero ts in conversation_order_changed frame: %+v", ordFrame)
+	}
+}
+

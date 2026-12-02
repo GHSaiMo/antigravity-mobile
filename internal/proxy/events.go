@@ -68,7 +68,9 @@ func (p *Proxy) desktopState() string {
 }
 
 type eventSub struct {
-	wake chan struct{} // capacity 1: bursts of changes coalesce into one frame
+	wake      chan struct{} // capacity 1: bursts of changes coalesce into one frame
+	uiPrefs   chan int64    // capacity 1: coalesced ui_preferences_changed timestamp
+	convOrder chan int64    // capacity 1: coalesced conversation_order_changed timestamp
 }
 
 // eventsHub fans change notifications out to subscribers. The zero value is ready to use.
@@ -98,7 +100,11 @@ func (h *eventsHub) currentRevAndHasSig() (uint64, bool) {
 
 // subscribe registers a subscriber; the first one starts the detector via start.
 func (h *eventsHub) subscribe(start func(ctx context.Context, nudge <-chan struct{})) (*eventSub, func()) {
-	s := &eventSub{wake: make(chan struct{}, 1)}
+	s := &eventSub{
+		wake:      make(chan struct{}, 1),
+		uiPrefs:   make(chan int64, 1),
+		convOrder: make(chan int64, 1),
+	}
 	h.mu.Lock()
 	if h.subs == nil {
 		h.subs = make(map[*eventSub]struct{})
@@ -164,6 +170,42 @@ func (h *eventsHub) requestCheck() {
 	select {
 	case n <- struct{}{}:
 	default:
+	}
+}
+
+
+func sendCoalescedTimestamp(ch chan int64, ts int64) {
+	select {
+	case ch <- ts:
+	default:
+		select {
+		case <-ch:
+		default:
+		}
+		select {
+		case ch <- ts:
+		default:
+		}
+	}
+}
+
+// NotifyUIPreferencesChanged broadcasts a ui_preferences_changed frame to all connected /gateway/events subscribers.
+func (h *eventsHub) NotifyUIPreferencesChanged() {
+	ts := time.Now().UnixMilli()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s := range h.subs {
+		sendCoalescedTimestamp(s.uiPrefs, ts)
+	}
+}
+
+// NotifyConversationOrderChanged broadcasts a conversation_order_changed frame to all connected /gateway/events subscribers.
+func (h *eventsHub) NotifyConversationOrderChanged() {
+	ts := time.Now().UnixMilli()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s := range h.subs {
+		sendCoalescedTimestamp(s.convOrder, ts)
 	}
 }
 
@@ -346,6 +388,14 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-sub.wake:
 			if err := write(eventsFrame{Type: "changed", Rev: p.events.currentRev()}); err != nil {
+				return
+			}
+		case ts := <-sub.uiPrefs:
+			if err := write(eventsFrame{Type: "ui_preferences_changed", Rev: p.events.currentRev(), TS: ts}); err != nil {
+				return
+			}
+		case ts := <-sub.convOrder:
+			if err := write(eventsFrame{Type: "conversation_order_changed", Rev: p.events.currentRev(), TS: ts}); err != nil {
 				return
 			}
 		case <-beatTick.C:

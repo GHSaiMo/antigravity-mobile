@@ -1154,6 +1154,8 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 					writeAnnotationPinned(cid, *payload.Annotations.Pinned)
 				}
 			}
+			p.SyncPinnedConversationFromAnnotation(activeIDs, *payload.Annotations.Pinned)
+			p.invalidateAllTrajectories()
 		}
 
 		if payload.Annotations.Archived != nil {

@@ -60,6 +60,9 @@ var (
 	desktopIndexCachePort  int
 	desktopIndexCacheToken string
 
+	desktopBundleOnce sync.Once
+	desktopBundleItem *desktopBundleCache
+
 	reDesktopCSRF           = regexp.MustCompile(`"csrfToken":"[^"]*"`)
 	reDesktopProduct        = regexp.MustCompile(`"productName":"[^"]*"`)
 	reDesktopTitle          = regexp.MustCompile(`(?i)<title>[^<]*</title>`)
@@ -67,6 +70,68 @@ var (
 	reDesktopFontPreconnect = regexp.MustCompile(`(?s)<link\s+rel="preconnect"\s+href="https?://fonts\.googleapis\.com[^"]*"\s*(?:crossorigin)?\s*/?>\s*`)
 	reDesktopFavicon        = regexp.MustCompile(`(?s)<link\s+(?:[^"'<>]|"[^"]*"|'[^']*')*rel=["'](?:shortcut\s+)?icon["'](?:[^"'<>]|"[^"]*"|'[^']*')*/?\s*>`)
 )
+
+
+type desktopBundleCache struct {
+	version  string
+	etag     string
+	rawBody  []byte
+	gzipBody []byte
+}
+
+func getDesktopBundle() *desktopBundleCache {
+	desktopBundleOnce.Do(func() {
+		raw := []byte(desktopPowerToolsScriptRaw + "\n")
+		sum := sha256.Sum256(raw)
+		ver := fmt.Sprintf("%x", sum[:4])
+		etag := fmt.Sprintf(`"%x"`, sum[:8])
+		var gzBuf bytes.Buffer
+		gw, err := gzip.NewWriterLevel(&gzBuf, gzip.BestCompression)
+		if err == nil {
+			_, _ = gw.Write(raw)
+			_ = gw.Close()
+		}
+		desktopBundleItem = &desktopBundleCache{version: ver, etag: etag, rawBody: raw, gzipBody: gzBuf.Bytes()}
+	})
+	return desktopBundleItem
+}
+
+func (p *Proxy) HandleDesktopBundle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	bundle := getDesktopBundle()
+	const cacheControl = "public, max-age=31536000, immutable"
+	if inm := strings.TrimSpace(r.Header.Get("If-None-Match")); inm != "" {
+		cleanINM := strings.TrimPrefix(inm, "W/")
+		if inm == "*" || inm == bundle.etag || cleanINM == bundle.etag {
+			w.Header().Set("ETag", bundle.etag)
+			w.Header().Set("Cache-Control", cacheControl)
+			w.Header().Set("Vary", "Accept-Encoding")
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("ETag", bundle.etag)
+	w.Header().Set("Cache-Control", cacheControl)
+	w.Header().Set("Vary", "Accept-Encoding")
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") && len(bundle.gzipBody) > 0 {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(len(bundle.gzipBody)))
+		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(bundle.gzipBody)
+		}
+		return
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(bundle.rawBody)))
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(bundle.rawBody)
+	}
+}
 
 func putDesktopStaticCache(key string, item *desktopStaticCacheItem) {
 	desktopStaticCacheMu.Lock()
@@ -98,7 +163,7 @@ func ClearDesktopStaticCache() {
 }
 
 func buildMainJSVariant(rawUpstream []byte, lang string) *desktopStaticCacheItem {
-	localized := localizeMainJSCheckedForLang(rawUpstream, lang)
+	localized := localizeMainJSCheckedForLang(patchDesktopConversationOrder(rawUpstream, lang), lang)
 	h := sha256.Sum256(localized)
 	etag := fmt.Sprintf(`W/"%x-%s"`, h[:8], lang)
 
@@ -920,7 +985,9 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
       })();
 ` + desktopTextInterceptorJS(lang) + "\n" + desktopLangSwitcherJS(lang, pref) + `
     </script>
-    <script>` + desktopThemePresetFixJS + desktopRPCMuxJS + `</script>`
+    <script>window.__MGY_DESKTOP_LANG__ = ` + strconv.Quote(lang) + `;</script>
+    <script>` + desktopThemePresetFixJS + desktopRPCMuxJS + `</script>
+    <script defer src="/gateway/desktop-bundle.js?v=` + getDesktopBundle().version + `"></script>`
 	if reDesktopFavicon.MatchString(htmlStr) {
 		htmlStr = reDesktopFavicon.ReplaceAllString(htmlStr, multigravityIconsMeta)
 	} else {

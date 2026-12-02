@@ -2844,6 +2844,7 @@ func buildRouterWithOptions(
 
 	// Proxy routes: APIs, WebSocket, Artifacts, Gateway status
 	rootMux.Handle("/api/", web.GzipHandler(p))
+	rootMux.Handle("/gateway/desktop-bundle.js", web.GzipHandler(http.HandlerFunc(p.HandleDesktopBundle)))
 	rootMux.Handle("/gateway/", web.GzipHandler(p))
 	rootMux.Handle("/static/artifacts/", web.GzipHandler(p))
 	rootMux.Handle("/connect-websocket", p) // WebSocket: must NOT wrap with GzipHandler
