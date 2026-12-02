@@ -1,15 +1,15 @@
-const CACHE_NAME = "antigravity-mobile-v110";
+const CACHE_NAME = "antigravity-mobile-v111";
 const ASSETS = [
   "/",
   "/index.html",
   "/js/vendor/katex/katex.min.css?v=1",
   "/js/vendor/katex/katex.min.js?v=1",
   "/js/vendor/katex/mhchem.min.js?v=1",
-  "/style.css?v=87",
-  "/js/i18n.js?v=25",
+  "/style.css?v=88",
+  "/js/i18n.js?v=26",
   "/js/e2ee.js?v=5",
-  "/js/error_diagnostics.js?v=2",
-  "/js/core.js?v=49",
+  "/js/error_diagnostics.js?v=3",
+  "/js/core.js?v=50",
   "/js/nav.js?v=64",
   "/js/wechat_archive.js?v=2",
   "/js/chat.js?v=55",
