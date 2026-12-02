@@ -18,6 +18,7 @@
       heightPx: 800,
       pollTimer: 0,
       renewTick: 0,
+      pullingBrowserFrame: false,
     },
     _sshPollTimer: 0,
     _activeSnapshots: [],
@@ -249,10 +250,14 @@
     },
 
     async pullBrowserFrame() {
-      if (!this._bv.sessionId || !this._bv.tabId) return;
+      if (!this._bv.sessionId || !this._bv.tabId || this._bv.pullingBrowserFrame) return;
+      const reqSessionId = this._bv.sessionId;
+      const reqTabId = this._bv.tabId;
+      this._bv.pullingBrowserFrame = true;
       try {
-        const res = await fetch(`/gateway/browser/frame?sessionId=${encodeURIComponent(this._bv.sessionId)}&tabId=${encodeURIComponent(this._bv.tabId)}`);
+        const res = await fetch(`/gateway/browser/frame?sessionId=${encodeURIComponent(reqSessionId)}&tabId=${encodeURIComponent(reqTabId)}`);
         const d = await res.json().catch(() => ({}));
+        if (!this._bv.open || this._bv.sessionId !== reqSessionId || this._bv.tabId !== reqTabId) return;
         if (d.widthPx > 0) this._bv.widthPx = d.widthPx;
         if (d.heightPx > 0) this._bv.heightPx = d.heightPx;
         if (d.imageData) {
@@ -269,7 +274,9 @@
           const urlEl = document.getElementById("p4-bv-url");
           if (urlEl && document.activeElement !== urlEl && !urlEl.value) urlEl.value = d.tab.url;
         }
-      } catch (_) {}
+      } catch (_) {} finally {
+        this._bv.pullingBrowserFrame = false;
+      }
     },
 
     async ensureBrowserControl() {
@@ -617,7 +624,7 @@
           ${mdHtml}` : ""}`;
 
         document.getElementById("p4-du-apply")?.addEventListener("click", async (e) => {
-          if (!confirm(_t("确认重启并更新桌面端？更新期间 Antigravity 将短暂重启。"))) return;
+          if (!(await window.MgyDialog.confirm(_t("确认重启并更新桌面端？更新期间 Antigravity 将短暂重启。"), { destructive: true }))) return;
           e.target.disabled = true;
           const r = await fetch("/gateway/desktop/update/apply", {
             method: "POST",
@@ -637,7 +644,7 @@
         });
 
         document.getElementById("p4-gw-apply")?.addEventListener("click", async (e) => {
-          if (!confirm(_t("确认更新并重启 mgy 网关？电脑端将下载校验最新版本并重启，期间会短暂断开重连。"))) return;
+          if (!(await window.MgyDialog.confirm(_t("确认更新并重启 mgy 网关？电脑端将下载校验最新版本并重启，期间会短暂断开重连。"), { destructive: true }))) return;
           e.target.disabled = true;
           state.gatewayErr = "";
           state.gatewayNotice = "";
@@ -744,48 +751,68 @@
       };
 
       const loadAll = async (forceRefresh) => {
+        if (this._hostUpdatesLoadingPromise && !forceRefresh) {
+          return this._hostUpdatesLoadingPromise;
+        }
         state.loading = true;
         state.desktopErr = "";
         state.gatewayErr = "";
         render();
 
-        await Promise.all([
-          fetch(forceRefresh ? "/gateway/desktop/update?refresh=1" : "/gateway/desktop/update")
-            .then(async (r) => {
-              const d = await r.json().catch(() => ({}));
-              if (r.ok && d.ok !== false) state.desktop = d;
-              else state.desktopErr = d.error || `HTTP ${r.status}`;
-            })
-            .catch((e) => { state.desktopErr = e.message; }),
-          fetch("/gateway/desktop/changelog")
-            .then((r) => (r.ok ? r.json() : {}))
-            .then((cl) => { if (cl.markdown) state.changelog = cl.markdown; })
-            .catch(() => {}),
-          fetch(forceRefresh ? "/gateway/self/update?refresh=1" : "/gateway/self/update")
-            .then(async (r) => {
-              if (r.status === 404) {
-                state.gatewayUnsupported = true;
-                return;
-              }
-              const g = await r.json().catch(() => ({}));
-              if (r.ok && g.ok !== false) {
-                state.gatewayUnsupported = false;
-                state.gateway = g;
-                if (g.state === "failed" && g.error) state.gatewayErr = g.error;
-                if (isGwBusy(g)) {
-                  startGwPoll(g.currentVersion || "", g.targetVersion || g.latestVersion || "");
+        const run = (async () => {
+          await Promise.all([
+            fetch(forceRefresh ? "/gateway/desktop/update?refresh=1" : "/gateway/desktop/update")
+              .then(async (r) => {
+                const d = await r.json().catch(() => ({}));
+                if (r.ok && d.ok !== false) state.desktop = d;
+                else state.desktopErr = d.error || `HTTP ${r.status}`;
+              })
+              .catch((e) => { state.desktopErr = e.message; })
+              .then(async () => {
+                const currentVer = String(state.desktop?.currentVersion || state.desktop?.latestVersion || "").trim();
+                const clUrl = currentVer
+                  ? `/gateway/desktop/changelog?version=${encodeURIComponent(currentVer)}`
+                  : "/gateway/desktop/changelog";
+                try {
+                  const r = await fetch(clUrl);
+                  if (r.ok) {
+                    const cl = await r.json().catch(() => ({}));
+                    if (cl && cl.markdown) state.changelog = cl.markdown;
+                  }
+                } catch (_) {}
+              }),
+            fetch(forceRefresh ? "/gateway/self/update?refresh=1" : "/gateway/self/update")
+              .then(async (r) => {
+                if (r.status === 404) {
+                  state.gatewayUnsupported = true;
+                  return;
                 }
-              } else {
-                state.gatewayErr = g.error || `HTTP ${r.status}`;
-              }
-            })
-            .catch((e) => { state.gatewayErr = e.message; }),
-        ]);
+                const g = await r.json().catch(() => ({}));
+                if (r.ok && g.ok !== false) {
+                  state.gatewayUnsupported = false;
+                  state.gateway = g;
+                  if (g.state === "failed" && g.error) state.gatewayErr = g.error;
+                  if (isGwBusy(g)) {
+                    startGwPoll(g.currentVersion || "", g.targetVersion || g.latestVersion || "");
+                  }
+                } else {
+                  state.gatewayErr = g.error || `HTTP ${r.status}`;
+                }
+              })
+              .catch((e) => { state.gatewayErr = e.message; }),
+          ]);
 
-        state.loading = false;
-        this._hostUpdatesCache = { desktop: state.desktop, gateway: state.gateway };
-        render();
-        this.refreshSettingsDesktopUpdateRow();
+          state.loading = false;
+          this._hostUpdatesCache = { desktop: state.desktop, gateway: state.gateway };
+          render();
+          this.refreshSettingsDesktopUpdateRow();
+        })();
+        this._hostUpdatesLoadingPromise = run;
+        try {
+          await run;
+        } finally {
+          if (this._hostUpdatesLoadingPromise === run) this._hostUpdatesLoadingPromise = null;
+        }
       };
 
       this._hostUpdatesReload = loadAll;
@@ -968,47 +995,89 @@
       }
     },
 
+    stopSshPoll() {
+      if (this._sshPollTimer) {
+        clearInterval(this._sshPollTimer);
+        this._sshPollTimer = 0;
+      }
+    },
+
     pollSshConnectJob(jobId, name, container) {
-      if (this._sshPollTimer) clearInterval(this._sshPollTimer);
+      this.stopSshPoll();
       let promptOpen = false;
+      let inFlight = false;
+      let consecutiveErrors = 0;
+      const startedAt = Date.now();
+      const MAX_SSH_POLL_MS = 120000;
       showToast?.(`${_t("正在连接 SSH")} ${name}…`);
       this._sshPollTimer = setInterval(async () => {
+        const sheetNew = document.getElementById("sheet-new");
+        const modalClosed = (sheetNew && sheetNew.classList.contains("hidden")) || (container && !container.isConnected);
+        if (modalClosed) {
+          this.stopSshPoll();
+          return;
+        }
+        if (Date.now() - startedAt > MAX_SSH_POLL_MS) {
+          this.stopSshPoll();
+          showToast?.(_t("SSH 连接超时，请重试"), 3000);
+          return;
+        }
+        if (promptOpen || inFlight) return;
+        inFlight = true;
         try {
           const r = await fetch(`/gateway/remotes/connect/status?jobId=${encodeURIComponent(jobId)}`);
+          if (!r.ok) {
+            consecutiveErrors++;
+            if (consecutiveErrors >= 10) {
+              this.stopSshPoll();
+              showToast?.(_t("SSH 连接状态查询失败"), 3000);
+            }
+            return;
+          }
+          consecutiveErrors = 0;
           const d = await r.json().catch(() => ({}));
           const job = d.job;
           if (!job) return;
           if (job.status === "prompt" && !promptOpen) {
             promptOpen = true;
-            const ans = prompt(job.prompt?.message || _t("请输入 SSH 认证信息 / 密码："));
-            if (ans !== null) {
-              await fetch("/gateway/remotes/prompt", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ jobId, response: ans }),
-              });
-            }
+            const ans = await window.MgyDialog.prompt(job.prompt?.message || _t("请输入 SSH 认证信息 / 密码："), "", { inputType: "password" });
             promptOpen = false;
+            if (ans === null) {
+              this.stopSshPoll();
+              showToast?.(_t("已取消 SSH 连接"));
+              return;
+            }
+            await fetch("/gateway/remotes/prompt", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ jobId, response: ans }),
+            });
           } else if (job.status === "connected") {
-            clearInterval(this._sshPollTimer);
-            this._sshPollTimer = 0;
+            this.stopSshPoll();
             showToast?.(`${_t("已连接远端主机")} ${name}`);
             this.renderRemoteSshSection(container);
             if (typeof openNewSheet === "function") openNewSheet();
           } else if (job.status === "error" || job.done) {
-            clearInterval(this._sshPollTimer);
-            this._sshPollTimer = 0;
+            this.stopSshPoll();
             if (job.error) showToast?.(job.error, 3000);
           }
-        } catch (_) {}
+        } catch (_) {
+          consecutiveErrors++;
+          if (consecutiveErrors >= 10) {
+            this.stopSshPoll();
+            showToast?.(_t("SSH 连接中断，请重试"), 3000);
+          }
+        } finally {
+          inFlight = false;
+        }
       }, 950);
     },
 
     // --- 6. Worktree PR Create / Update (Embedded in #sheet-git) ---
     async openWorktreePrDialog(cascadeId, onDone) {
-      const title = prompt(_t("输入 Worktree PR 标题（留空由桌面端自动生成）："), "");
+      const title = await window.MgyDialog.prompt(_t("输入 Worktree PR 标题（留空由桌面端自动生成）："), "", { title: _t("创建 Worktree PR") });
       if (title === null) return;
-      const draft = confirm(_t("是否创建为草稿 PR (Draft)？（点「取消」则创建正式 PR）"));
+      const draft = await window.MgyDialog.confirm(_t("是否创建为草稿 PR (Draft)？（点「取消」则创建正式 PR）"), { confirmText: _t("草稿 PR"), cancelText: _t("正式 PR") });
       try {
         const r = await fetch("/gateway/worktree/pr", {
           method: "POST",
@@ -1177,12 +1246,13 @@
       load("");
     },
 
-    // --- 9. Unified Long-Press Context ActionSheet (Rename / Pin / Archive / Delete) ---
+    // --- 9. Unified Long-Press Context ActionSheet (Rename / Star / Pin / Archive / Delete) ---
     openConvContextMenu(id, title) {
       if (!id) return;
       const item = typeof currentTrajectories === "object" ? currentTrajectories[id] : null;
       const isSideQuestion = Boolean(item?.isSideQuestion);
       const isPinned = !isSideQuestion && Boolean(item?.annotations?.pinned);
+      const isStarred = !isSideQuestion && Boolean(item?.annotations?.starred);
       const isArchived = !isSideQuestion && Boolean(item?.annotations?.archived);
 
       let overlay = document.getElementById("p4-conv-menu-overlay");
@@ -1196,6 +1266,7 @@
         ? ""
         : `
             <button type="button" class="ios-actionsheet-btn" id="p4-cm-rename">${_esc(_t("重命名会话"))}</button>
+            <button type="button" class="ios-actionsheet-btn" id="p4-cm-star">${_esc(isStarred ? _t("取消星标") : _t("星标会话"))}</button>
             <button type="button" class="ios-actionsheet-btn" id="p4-cm-pin">${_esc(isPinned ? _t("取消置顶") : _t("置顶会话"))}</button>
             <button type="button" class="ios-actionsheet-btn" id="p4-cm-archive">${_esc(isArchived ? _t("取消归档") : _t("归档会话"))}</button>`;
       overlay.innerHTML = `
@@ -1219,6 +1290,10 @@
         close();
         if (typeof openRenameAlert === "function") openRenameAlert(id, title);
       });
+      document.getElementById("p4-cm-star")?.addEventListener("click", () => {
+        close();
+        this.toggleStarConversation(id, !isStarred);
+      });
       document.getElementById("p4-cm-pin")?.addEventListener("click", () => {
         close();
         this.togglePinConversation(id, !isPinned);
@@ -1231,6 +1306,36 @@
         close();
         if (typeof openDeleteActionSheet === "function") openDeleteActionSheet(id);
       });
+    },
+
+    async toggleStarConversation(id, starred) {
+      if (!id || currentTrajectories?.[id]?.isSideQuestion) return;
+      const prev = currentTrajectories?.[id]?.annotations?.starred;
+      if (currentTrajectories && currentTrajectories[id]) {
+        if (!currentTrajectories[id].annotations) currentTrajectories[id].annotations = {};
+        currentTrajectories[id].annotations.starred = starred;
+        if (typeof renderConversationList === "function") {
+          renderConversationList(currentTrajectories, { forceReorder: true });
+        }
+      }
+      try {
+        const res = await fetch("/gateway/cascade/star", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cascadeId: id, starred: !!starred }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        showToast?.(starred ? _t("已添加星标") : _t("已取消星标"));
+      } catch (_) {
+        if (currentTrajectories && currentTrajectories[id]?.annotations) {
+          currentTrajectories[id].annotations.starred = prev;
+          if (typeof renderConversationList === "function") {
+            renderConversationList(currentTrajectories, { forceReorder: true });
+          }
+        }
+        showToast?.(_t("星标操作失败"));
+      }
     },
 
     async togglePinConversation(id, pinned) {
@@ -1249,6 +1354,16 @@
           annotations: { pinned },
           mergeAnnotations: true,
         });
+        if (window.gatewayOrderState) {
+          const cur = Array.isArray(window.gatewayOrderState.pinnedConversationOrder)
+            ? window.gatewayOrderState.pinnedConversationOrder.filter((x) => x !== id)
+            : [];
+          window.gatewayOrderState.pinnedConversationOrder = pinned ? [id, ...cur] : cur;
+          window.pushGatewayOrderPatch?.({ pinnedConversationOrder: window.gatewayOrderState.pinnedConversationOrder });
+          if (typeof renderConversationList === "function" && currentTrajectories) {
+            renderConversationList(currentTrajectories, { forceReorder: true });
+          }
+        }
         showToast?.(pinned ? _t("已置顶会话") : _t("已取消置顶"));
       } catch (_) {
         if (currentTrajectories && currentTrajectories[id]?.annotations) {

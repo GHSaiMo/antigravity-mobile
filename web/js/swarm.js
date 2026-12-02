@@ -198,6 +198,7 @@ const SwarmManager = (() => {
       fetchSnapshot(false).finally(() => scheduleNextPoll());
     } else {
       modal.classList.add("hidden");
+      stopReplayTimer();
       document.getElementById("swarm-board-scroll-bottom-btn")?.classList.add("hidden");
       if (pollTimer) {
         clearTimeout(pollTimer);
@@ -446,12 +447,12 @@ const SwarmManager = (() => {
           });
           if (res.ok) {
             inputEl.value = "";
-            alert(typeof t === "function" ? t("已成功向协调员同步反馈！") : "已成功向协调员同步反馈！");
+            window.showToast?.(typeof t === "function" ? t("已成功向协调员同步反馈！") : "已成功向协调员同步反馈！");
           } else {
-            alert(typeof t === "function" ? t("发送失败，请稍后再试") : "发送失败，请稍后再试");
+            window.MgyDialog?.alert(typeof t === "function" ? t("发送失败，请稍后再试") : "发送失败，请稍后再试");
           }
         } catch (err) {
-          alert(typeof t === "function" ? t("请求出错: " + err.message) : "请求出错: " + err.message);
+          window.MgyDialog?.alert(typeof t === "function" ? t("请求出错: " + err.message) : "请求出错: " + err.message);
         } finally {
           sendBtn.disabled = false;
           sendBtn.textContent = "发送";
@@ -631,34 +632,353 @@ const SwarmManager = (() => {
     });
   }
 
-  function renderGraphTab(container) {
-    const members = swarmSnapshot.members || [];
-    const msgs = swarmSnapshot.messages || [];
+  let graphMode = "hive"; // "hive" | "mentions"
+  let replayIndex = -1; // -1 = live (all messages)
+  let replayPlaying = false;
+  let replaySpeed = 1;
+  let replayTimer = null;
 
-    // Count mentions between agents
-    const mentionCounts = {};
-    msgs.forEach(m => {
-      if (m.mentions) {
-        m.mentions.forEach(target => {
-          const key = `${m.agent} -> ${target}`;
-          mentionCounts[key] = (mentionCounts[key] || 0) + 1;
-        })
+  function stopReplayTimer() {
+    if (replayTimer) {
+      clearInterval(replayTimer);
+      replayTimer = null;
+    }
+    replayPlaying = false;
+  }
+
+  function renderGraphTab(container) {
+    const members = Array.isArray(swarmSnapshot?.members) ? swarmSnapshot.members : [];
+    const msgs = Array.isArray(swarmSnapshot?.messages) ? swarmSnapshot.messages : [];
+    const totalSteps = msgs.length;
+
+    // Build node set combining roster members + any sender/target seen in messages
+    const nodeMap = new Map();
+    members.forEach((m) => {
+      if (!m || !m.name) return;
+      nodeMap.set(m.name, {
+        name: m.name,
+        role: m.role || "worker",
+        status: m.killed ? "killed" : m.status || "waiting",
+        isCoordinator: m.role === "coordinator" || m.name === "coordinator",
+        isCurrent: Boolean(m.isCurrent),
+        conversationId: m.conversationId || m.conversationID || "",
+        msgCount: 0,
+      });
+    });
+
+    const effectiveEnd = replayIndex >= 0 && replayIndex < totalSteps ? replayIndex + 1 : totalSteps;
+    const visibleMsgs = msgs.slice(0, effectiveEnd);
+    const activeMsg = replayIndex >= 0 && replayIndex < totalSteps ? msgs[replayIndex] : null;
+
+    const edgeMap = new Map();
+    const coordName =
+      members.find((m) => m.role === "coordinator" || m.name === "coordinator")?.name ||
+      members[0]?.name ||
+      "coordinator";
+
+    visibleMsgs.forEach((m) => {
+      const from = m.agent || "unknown";
+      if (!nodeMap.has(from)) {
+        nodeMap.set(from, {
+          name: from,
+          role: from === coordName ? "coordinator" : "worker",
+          status: "waiting",
+          isCoordinator: from === coordName,
+          isCurrent: false,
+          conversationId: "",
+          msgCount: 0,
+        });
+      }
+      nodeMap.get(from).msgCount += 1;
+
+      const targets = Array.isArray(m.mentions) && m.mentions.length ? m.mentions : [];
+      targets.forEach((target) => {
+        if (!target || target === from) return;
+        if (!nodeMap.has(target)) {
+          nodeMap.set(target, {
+            name: target,
+            role: "worker",
+            status: "waiting",
+            isCoordinator: false,
+            isCurrent: false,
+            conversationId: "",
+            msgCount: 0,
+          });
+        }
+        const key = `${from}::${target}`;
+        edgeMap.set(key, (edgeMap.get(key) || 0) + 1);
+      });
+      if (graphMode === "hive" && targets.length === 0 && from !== coordName && nodeMap.has(coordName)) {
+        const key = `${from}::${coordName}`;
+        edgeMap.set(key, (edgeMap.get(key) || 0) + 1);
       }
     });
 
+    const nodes = Array.from(nodeMap.values());
+    const W = 520;
+    const H = 310;
+    const cx = W / 2;
+    const cy = H / 2;
+    const pos = new Map();
+
+    if (graphMode === "hive" && nodes.length > 1) {
+      const centerNode = nodes.find((n) => n.isCoordinator) || nodes[0];
+      const satellites = nodes.filter((n) => n !== centerNode);
+      pos.set(centerNode.name, { x: cx, y: cy });
+      const rx = Math.min(185, 115 + satellites.length * 10);
+      const ry = Math.min(112, 84 + satellites.length * 4);
+      satellites.forEach((n, idx) => {
+        const angle = (Math.PI * 2 * idx) / satellites.length - Math.PI / 2;
+        pos.set(n.name, { x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) });
+      });
+    } else {
+      const r = nodes.length <= 2 ? 100 : 118;
+      nodes.forEach((n, idx) => {
+        const angle = (Math.PI * 2 * idx) / Math.max(1, nodes.length) - Math.PI / 2;
+        pos.set(n.name, {
+          x: nodes.length === 1 ? cx : cx + r * 1.35 * Math.cos(angle),
+          y: nodes.length === 1 ? cy : cy + r * 0.88 * Math.sin(angle),
+        });
+      });
+    }
+
+    const activeFrom = activeMsg?.agent || "";
+    const activeTargets = new Set(Array.isArray(activeMsg?.mentions) ? activeMsg.mentions : []);
+
+    // Build SVG edges
+    const edgesHtml = Array.from(edgeMap.entries())
+      .map(([key, count]) => {
+        const [from, to] = key.split("::");
+        const p1 = pos.get(from);
+        const p2 = pos.get(to);
+        if (!p1 || !p2) return "";
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        const rStart = 24;
+        const rEnd = 27;
+        const x1 = p1.x + ux * rStart;
+        const y1 = p1.y + uy * rStart;
+        const x2 = p2.x - ux * rEnd;
+        const y2 = p2.y - uy * rEnd;
+        // Slight quadratic curve so bidirectional edges don't overlap
+        const mx = (x1 + x2) / 2 - uy * 18;
+        const my = (y1 + y2) / 2 + ux * 18;
+        const isActiveEdge = activeMsg && activeFrom === from && (activeTargets.has(to) || (graphMode === "hive" && activeTargets.size === 0 && to === coordName));
+        const strokeColor = isActiveEdge ? "#0A84FF" : "rgba(148,163,184,0.48)";
+        const strokeW = isActiveEdge ? 2.8 : Math.min(2.6, 1.1 + count * 0.25);
+        return `
+          <path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}"
+                fill="none" stroke="${strokeColor}" stroke-width="${strokeW.toFixed(1)}"
+                marker-end="url(#${isActiveEdge ? "swarm-arrow-active" : "swarm-arrow"})" />
+          <g transform="translate(${((x1 + 2 * mx + x2) / 4).toFixed(1)}, ${((y1 + 2 * my + y2) / 4).toFixed(1)})">
+            <rect x="-11" y="-8" width="22" height="16" rx="8" fill="${isActiveEdge ? "#0A84FF" : "rgba(30,41,59,0.88)"}" stroke="${strokeColor}" stroke-width="1" />
+            <text x="0" y="3.5" text-anchor="middle" font-size="10" font-weight="600" fill="#fff">${count}</text>
+          </g>
+        `;
+      })
+      .join("");
+
+    const statusStroke = (st) =>
+      st === "working" ? "#30D158" : st === "error" ? "#FF453A" : st === "killed" ? "#64748B" : "#0A84FF";
+
+    const nodesHtml = nodes
+      .map((n) => {
+        const p = pos.get(n.name) || { x: cx, y: cy };
+        const isLit = activeMsg && (activeFrom === n.name || activeTargets.has(n.name));
+        const ringColor = isLit ? "#FF9F0A" : statusStroke(n.status);
+        const rad = n.isCoordinator ? 23 : 19;
+        const shortName = n.name.length > 13 ? n.name.slice(0, 12) + "…" : n.name;
+        const initials = n.isCoordinator ? "HQ" : n.name.slice(0, 2).toUpperCase();
+        return `
+          <g class="swarm-graph-node" data-conv="${escapeHtml(n.conversationId)}" data-name="${escapeHtml(n.name)}"
+             transform="translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)})" style="cursor:${n.conversationId ? "pointer" : "default"};">
+            ${n.status === "working" || isLit ? `<circle r="${rad + 6}" fill="none" stroke="${ringColor}" stroke-width="1.5" opacity="0.45" />` : ""}
+            <circle r="${rad}" fill="${n.isCoordinator ? "rgba(10,132,255,0.22)" : "rgba(30,41,59,0.92)"}" stroke="${ringColor}" stroke-width="${isLit ? 3 : 2}" />
+            <text x="0" y="4" text-anchor="middle" font-size="11" font-weight="700" fill="#F8FAFC">${escapeHtml(initials)}</text>
+            <text x="0" y="${rad + 14}" text-anchor="middle" font-size="11" font-weight="600" fill="currentColor">${escapeHtml(shortName)}</text>
+            <text x="0" y="${rad + 26}" text-anchor="middle" font-size="9.5" opacity="0.65" fill="currentColor">${n.msgCount} msg</text>
+          </g>
+        `;
+      })
+      .join("");
+
+    const replayLabel =
+      replayIndex < 0 ? `实时全景 (${totalSteps}/${totalSteps})` : `回放步 ${replayIndex + 1} / ${totalSteps}`;
+    const sliderVal = replayIndex < 0 ? totalSteps : replayIndex + 1;
+
     container.innerHTML = `
       <div class="swarm-graph-container">
-        <h4>协作提及关系拓扑</h4>
-        <div class="swarm-edges-list">
-          ${Object.entries(mentionCounts).length > 0 ? Object.entries(mentionCounts).map(([edge, count]) => `
-            <div class="swarm-edge-row">
-              <span class="swarm-edge-label">${escapeHtml(edge)}</span>
-              <span class="swarm-edge-count">${count} 次协作交流</span>
-            </div>
-          `).join("") : '<div class="swarm-empty">暂无提及记录</div>'}
+        <div class="swarm-graph-toolbar">
+          <div class="swarm-graph-seg" role="tablist">
+            <button type="button" class="swarm-graph-seg-btn${graphMode === "hive" ? " active" : ""}" data-gmode="hive">蜂巢总控</button>
+            <button type="button" class="swarm-graph-seg-btn${graphMode === "mentions" ? " active" : ""}" data-gmode="mentions">提及拓扑</button>
+          </div>
+          <span class="swarm-graph-stat">${nodes.length} 节点 · ${edgeMap.size} 链路</span>
+        </div>
+
+        <div class="swarm-svg-stage">
+          ${
+            nodes.length > 0
+              ? `<svg class="swarm-topology-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+                   <defs>
+                     <marker id="swarm-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                       <path d="M 0 1 L 10 5 L 0 9 z" fill="rgba(148,163,184,0.7)" />
+                     </marker>
+                     <marker id="swarm-arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                       <path d="M 0 1 L 10 5 L 0 9 z" fill="#0A84FF" />
+                     </marker>
+                   </defs>
+                   ${edgesHtml}
+                   ${nodesHtml}
+                 </svg>`
+              : '<div class="swarm-empty">暂无蜂群拓扑节点</div>'
+          }
+        </div>
+
+        ${
+          totalSteps > 0
+            ? `<div class="swarm-replay-bar">
+                 <div class="swarm-replay-controls">
+                   <button type="button" class="swarm-replay-btn primary" id="swarm-replay-play">${replayPlaying ? "暂停" : "回放"}</button>
+                   <button type="button" class="swarm-replay-btn" id="swarm-replay-speed">${replaySpeed}x</button>
+                   <button type="button" class="swarm-replay-btn" id="swarm-replay-live">${replayIndex < 0 ? "实时" : "回实时"}</button>
+                   <span class="swarm-replay-step-label">${replayLabel}</span>
+                 </div>
+                 <input type="range" id="swarm-replay-slider" class="swarm-replay-slider" min="1" max="${totalSteps}" value="${Math.max(1, sliderVal)}" />
+                 ${
+                   activeMsg
+                     ? `<div class="swarm-replay-callout">
+                          <div class="swarm-replay-callout-head">
+                            <strong>${escapeHtml(activeMsg.agent || "Agent")}</strong>
+                            ${activeMsg.mentions?.length ? `<span class="swarm-replay-mentions">→ @${escapeHtml(activeMsg.mentions.join(", @"))}</span>` : ""}
+                            <span class="swarm-replay-time">${formatTime(activeMsg.timestamp || activeMsg.createdAt || "")}</span>
+                          </div>
+                          <div class="swarm-replay-callout-text">${escapeHtml(String(activeMsg.text || activeMsg.body || activeMsg.message || "").slice(0, 200))}</div>
+                        </div>`
+                     : ""
+                 }
+               </div>`
+            : ""
+        }
+
+        <div class="swarm-edges-list" style="margin-top:10px;">
+          ${
+            edgeMap.size > 0
+              ? Array.from(edgeMap.entries())
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([key, count]) => {
+                    const [from, to] = key.split("::");
+                    return `<div class="swarm-edge-row">
+                      <span class="swarm-edge-label">${escapeHtml(from)} → ${escapeHtml(to)}</span>
+                      <span class="swarm-edge-count">${count} 次协作</span>
+                    </div>`;
+                  })
+                  .join("")
+              : '<div class="swarm-empty">暂无提及连线记录</div>'
+          }
         </div>
       </div>
     `;
+
+    // Bind mode toggle
+    container.querySelectorAll(".swarm-graph-seg-btn[data-gmode]").forEach((btn) => {
+      btn.onclick = () => {
+        graphMode = btn.getAttribute("data-gmode") || "hive";
+        renderGraphTab(container);
+      };
+    });
+
+    // Bind node click jump
+    container.querySelectorAll(".swarm-graph-node[data-conv]").forEach((nodeEl) => {
+      nodeEl.onclick = () => {
+        const cid = nodeEl.getAttribute("data-conv");
+        if (!cid) return;
+        stopReplayTimer();
+        toggleSwarmModal(false);
+        if (typeof navigateTo === "function") navigateTo("#c=" + cid);
+        else if (typeof window.selectCascadeConversation === "function") window.selectCascadeConversation(cid);
+      };
+    });
+
+    // Bind timeline replay controls
+    const playBtn = container.querySelector("#swarm-replay-play");
+    const speedBtn = container.querySelector("#swarm-replay-speed");
+    const liveBtn = container.querySelector("#swarm-replay-live");
+    const slider = container.querySelector("#swarm-replay-slider");
+
+    if (playBtn) {
+      playBtn.onclick = () => {
+        if (replayPlaying) {
+          stopReplayTimer();
+          renderGraphTab(container);
+          return;
+        }
+        if (replayIndex < 0 || replayIndex >= totalSteps - 1) {
+          replayIndex = 0;
+        }
+        replayPlaying = true;
+        renderGraphTab(container);
+        const intervalMs = Math.max(250, Math.round(1200 / replaySpeed));
+        replayTimer = setInterval(() => {
+          if (!replayPlaying || activeTab !== "graph") {
+            stopReplayTimer();
+            return;
+          }
+          if (replayIndex + 1 >= totalSteps) {
+            stopReplayTimer();
+            renderGraphTab(container);
+            return;
+          }
+          replayIndex += 1;
+          renderGraphTab(container);
+        }, intervalMs);
+      };
+    }
+
+    if (speedBtn) {
+      speedBtn.onclick = () => {
+        replaySpeed = replaySpeed === 1 ? 2 : replaySpeed === 2 ? 4 : 1;
+        if (replayPlaying) {
+          stopReplayTimer();
+          replayPlaying = true;
+          const intervalMs = Math.max(250, Math.round(1200 / replaySpeed));
+          replayTimer = setInterval(() => {
+            if (!replayPlaying || activeTab !== "graph") {
+              stopReplayTimer();
+              return;
+            }
+            if (replayIndex + 1 >= totalSteps) {
+              stopReplayTimer();
+              renderGraphTab(container);
+              return;
+            }
+            replayIndex += 1;
+            renderGraphTab(container);
+          }, intervalMs);
+        }
+        renderGraphTab(container);
+      };
+    }
+
+    if (liveBtn) {
+      liveBtn.onclick = () => {
+        stopReplayTimer();
+        replayIndex = -1;
+        renderGraphTab(container);
+      };
+    }
+
+    if (slider) {
+      slider.oninput = () => {
+        stopReplayTimer();
+        const v = Number(slider.value) || 1;
+        replayIndex = Math.max(0, Math.min(totalSteps - 1, v - 1));
+        renderGraphTab(container);
+      };
+    }
   }
 
   function formatTime(isoStr) {

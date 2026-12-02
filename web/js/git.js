@@ -93,7 +93,13 @@ function renderGitSheet() {
     : "";
 
   const worktreePrBtn = st.isWorktree
-    ? `<button type="button" class="git-btn" data-git="worktree-pr" style="margin-bottom:10px;">创建 / 更新 Worktree PR</button>`
+    ? `<div class="git-section-title">Worktree 生命周期管理</div>
+       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px;">
+         <button type="button" class="git-btn" data-git="worktree-pr" style="margin:0;">创建 / 更新 PR</button>
+         <button type="button" class="git-btn" data-git="worktree-diff" style="margin:0;">查看 Worktree 差异</button>
+         <button type="button" class="git-btn" data-git="worktree-checkout" style="margin:0;">合并回主分支</button>
+         <button type="button" class="git-btn" data-git="worktree-delete" style="margin:0;color:#ff453a;">删除 Worktree</button>
+       </div>`
     : "";
 
   if (st.clean) {
@@ -263,6 +269,9 @@ function initGitSheet() {
     else if (action === "branches") openGitBranchPicker();
     else if (action === "discard") discardGitFile(actionBtn?.getAttribute("data-discard-path"));
     else if (action === "worktree-pr") window.Phase4?.openWorktreePrDialog?.(activeCascadeId, refreshGitStatus);
+    else if (action === "worktree-diff") openWorktreeDiffViewer();
+    else if (action === "worktree-checkout") runWorktreeCheckout();
+    else if (action === "worktree-delete") runWorktreeDelete();
   });
   body?.addEventListener("input", (e) => {
     if (e.target.id !== "git-message") return;
@@ -279,6 +288,35 @@ function initGitSheet() {
 
 // 与 iOS 对齐：Commit / Changes 两个快捷按钮只在有内容时出现（探测失败一律当作没有）。
 let actionProbeSeq = 0;
+const changesSummaryEtagCache = new Map();
+
+async function fetchCascadeChangesSummary(id) {
+  const cached = changesSummaryEtagCache.get(id);
+  const headers = { "Content-Type": "application/json" };
+  if (cached && cached.etag) headers["If-None-Match"] = cached.etag;
+  const resp = await fetch("/gateway/cascade/changes", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ cascadeId: id, summaryOnly: true }),
+  });
+  if (resp.status === 304 && cached) {
+    return cached.data;
+  }
+  if (!resp.ok) return null;
+  const data = await resp.json().catch(() => null);
+  if (!data) return null;
+  const etag = resp.headers.get("ETag") || "";
+  if (etag) {
+    if (changesSummaryEtagCache.has(id)) changesSummaryEtagCache.delete(id);
+    changesSummaryEtagCache.set(id, { etag, data });
+    if (changesSummaryEtagCache.size > 32) {
+      const oldest = changesSummaryEtagCache.keys().next().value;
+      if (oldest) changesSummaryEtagCache.delete(oldest);
+    }
+  }
+  return data;
+}
+
 async function refreshActionAvailability() {
   const commitBtn = document.getElementById("btn-commit-push");
   const changesBtn = document.getElementById("btn-changes");
@@ -292,7 +330,7 @@ async function refreshActionAvailability() {
   }
   const [git, changes] = await Promise.all([
     postGatewayJson("/gateway/git/status", { cascadeId: id }).catch(() => null),
-    postGatewayJson("/gateway/cascade/changes", { cascadeId: id }).catch(() => null),
+    fetchCascadeChangesSummary(id).catch(() => null),
   ]);
   if (seq !== actionProbeSeq || id !== activeCascadeId) return;
   const hasGitFiles = !!(git && (git.files || []).length > 0);
@@ -323,7 +361,7 @@ async function openGitBranchPicker() {
           : (window.I18n?.isJa?.()
               ? `現在のブランチ: ${cur}\n\n選択可能なブランチ:\n${listText}\n\n番号またはブランチ名を入力して切替、+新ブランチ名 で作成して切替：`
               : `Current branch: ${cur}\n\nAvailable branches:\n${listText}\n\nEnter a number or branch name to switch, or +new-branch to create & switch:`));
-    const raw = prompt(branchPrompt);
+    const raw = await window.MgyDialog.prompt(branchPrompt, "");
     if (!raw || !raw.trim()) return;
     let trimmed = raw.trim();
     let create = false;
@@ -350,7 +388,7 @@ async function openGitBranchPicker() {
 
 async function discardGitFile(path) {
   if (!activeCascadeId || !path || gitState.working) return;
-  if (!confirm(typeof t === "function" ? t(`确定丢弃对「${path}」的所有未提交修改？此操作不可撤销。`) : `确定丢弃对「${path}」的所有未提交修改？此操作不可撤销。`)) return;
+  if (!(await window.MgyDialog.confirm(typeof t === "function" ? t(`确定丢弃对「${path}」的所有未提交修改？此操作不可撤销。`) : `确定丢弃对「${path}」的所有未提交修改？此操作不可撤销。`, { destructive: true }))) return;
   gitState.working = true;
   gitState.actionError = "";
   renderGitSheet();
@@ -364,5 +402,95 @@ async function discardGitFile(path) {
   } finally {
     gitState.working = false;
     await refreshGitStatus();
+  }
+}
+
+function resolveActiveWorktreeDirUri() {
+  const summary = typeof currentTrajectories !== "undefined" ? currentTrajectories?.[activeCascadeId] : null;
+  let uri =
+    summary?.workspaceUris?.[0] ||
+    summary?.workspaces?.[0]?.workspaceFolderAbsoluteUri ||
+    document.getElementById("chat-workspace-text")?.title ||
+    "";
+  uri = String(uri || "").trim();
+  if (uri && !uri.startsWith("file://") && uri.startsWith("/")) {
+    uri = "file://" + uri;
+  }
+  return uri;
+}
+
+async function openWorktreeDiffViewer() {
+  const worktreeDirUri = resolveActiveWorktreeDirUri();
+  if (!worktreeDirUri) {
+    showToast?.("无法解析当前 Worktree 目录路径");
+    return;
+  }
+  showToast?.("正在读取 Worktree 差异…");
+  try {
+    const data = await postGatewayJson("/gateway/worktree/diff", { worktreeDirUri });
+    const diffText =
+      typeof data === "string"
+        ? data
+        : data?.diff || data?.patch || data?.unifiedDiff || JSON.stringify(data, null, 2);
+    window.MgyDialog?.viewerModal?.({
+      title: `Worktree 差异 · ${gitState.status?.branch || ""}`,
+      content: diffText && String(diffText).trim() ? String(diffText) : "当前 Worktree 与主分支无差异。",
+      monospaced: true,
+    });
+  } catch (err) {
+    showToast?.("读取 Worktree 差异失败：" + (err?.message || ""), 3200);
+  }
+}
+
+async function runWorktreeCheckout() {
+  const worktreeDirUri = resolveActiveWorktreeDirUri();
+  if (!worktreeDirUri || gitState.working) return;
+  const ok = await window.MgyDialog.confirm(
+    `将当前 Worktree (${gitState.status?.branch || ""}) 检出合并回主工作区？`,
+    { title: "合并 Worktree 回主分支", confirmLabel: "合并检出" }
+  );
+  if (!ok) return;
+  const delAfter = await window.MgyDialog.confirm(
+    "合并完成后是否顺带清理删除此临时 Worktree 目录？",
+    { title: "合并后清理", confirmLabel: "合并并删除", cancelLabel: "保留 Worktree" }
+  );
+  gitState.working = true;
+  gitState.actionError = "";
+  renderGitSheet();
+  try {
+    await postGatewayJson("/gateway/worktree/checkout", {
+      worktreeDirUri,
+      deleteWorktreeAfterCheckout: Boolean(delAfter),
+    });
+    showToast?.("Worktree 已检出合并回主分支");
+    if (delAfter) closeGitSheet();
+  } catch (err) {
+    gitState.actionError = err?.message || "合并 Worktree 失败";
+  } finally {
+    gitState.working = false;
+    if (!delAfter) await refreshGitStatus();
+  }
+}
+
+async function runWorktreeDelete() {
+  const worktreeDirUri = resolveActiveWorktreeDirUri();
+  if (!worktreeDirUri || gitState.working) return;
+  const ok = await window.MgyDialog.confirm(
+    `确定永久删除当前 Worktree (${gitState.status?.branch || ""})？未提交的改动将丢失且不可撤销。`,
+    { title: "删除 Worktree", confirmLabel: "永久删除", destructive: true }
+  );
+  if (!ok) return;
+  gitState.working = true;
+  gitState.actionError = "";
+  renderGitSheet();
+  try {
+    await postGatewayJson("/gateway/worktree/delete", { worktreeDirUri });
+    showToast?.("Worktree 已删除");
+    closeGitSheet();
+  } catch (err) {
+    gitState.actionError = err?.message || "删除 Worktree 失败";
+  } finally {
+    gitState.working = false;
+    renderGitSheet();
   }
 }

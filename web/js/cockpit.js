@@ -236,6 +236,16 @@ function getQuotaResetDisplayText(bucket) {
   return friendly;
 }
 
+function maybeRefreshNewChatLaunchpadFromQuota() {
+  if (typeof window.refreshNewChatLaunchpad !== "function") return;
+  if (window.location.hash !== "#draft") return;
+  const chatInput = document.getElementById("chat-input");
+  if (chatInput && (chatInput.value.trim().length > 0 || document.activeElement === chatInput)) {
+    return;
+  }
+  window.refreshNewChatLaunchpad({ fromBackground: true });
+}
+
 function renderQuotaStatusBar(data) {
   if (!data) return;
   const current = data.current_account || (data.accounts && data.accounts[0]);
@@ -287,12 +297,30 @@ function renderQuotaStatusBar(data) {
     }
     descEl.textContent = displayText;
   }
-  if (typeof window.refreshNewChatLaunchpad === "function") {
-    window.refreshNewChatLaunchpad();
-  }
+  maybeRefreshNewChatLaunchpadFromQuota();
 }
 
 let isCockpitEmailMasked = localStorage.getItem("cockpit_email_masked") === "true";
+
+window.applyRemoteCockpitPrefs = function (prefs) {
+  if (!prefs || typeof prefs !== "object") return;
+  let changed = false;
+  if (typeof prefs.selectedQuotaBucket === "string" && QUOTA_BUCKET_TITLES[prefs.selectedQuotaBucket] && selectedQuotaBucket !== prefs.selectedQuotaBucket) {
+    selectedQuotaBucket = prefs.selectedQuotaBucket;
+    try { localStorage.setItem(QUOTA_BUCKET_KEY, selectedQuotaBucket); } catch (_) {}
+    changed = true;
+  }
+  if (typeof prefs.cockpitEmailMasked === "boolean" && isCockpitEmailMasked !== prefs.cockpitEmailMasked) {
+    isCockpitEmailMasked = prefs.cockpitEmailMasked;
+    try { localStorage.setItem("cockpit_email_masked", isCockpitEmailMasked ? "true" : "false"); } catch (_) {}
+    document.getElementById("btn-quota-mask")?.classList.toggle("active", isCockpitEmailMasked);
+    changed = true;
+  }
+  if (changed && currentCockpitQuotas) {
+    renderQuotaStatusBar(currentCockpitQuotas);
+    renderQuotaSheet(currentCockpitQuotas);
+  }
+};
 
 function maskEmail(email) {
   if (!email || typeof email !== "string") return email;
@@ -609,6 +637,7 @@ function buildAccountQuotaCard(acc, isCurrent) {
         if (!key || !QUOTA_BUCKET_TITLES[key] || selectedQuotaBucket === key) return;
         selectedQuotaBucket = key;
         localStorage.setItem(QUOTA_BUCKET_KEY, key);
+        window.MgyUIPrefsSync?.patch?.({ selectedQuotaBucket: key });
         if (currentCockpitQuotas) {
           renderQuotaStatusBar(currentCockpitQuotas);
           renderQuotaSheet(currentCockpitQuotas);
@@ -636,7 +665,7 @@ async function switchCockpitAccount(accountId, accountEmail, btn) {
   const switchConfirm = typeof t === "function"
     ? t("切换到 " + label + " 将关闭并重启电脑上的 Antigravity，是否继续？")
     : ("切换到 " + label + " 将关闭并重启电脑上的 Antigravity，是否继续？");
-  if (!confirm(switchConfirm)) {
+  if (!(await window.MgyDialog.confirm(switchConfirm, { destructive: true }))) {
     return;
   }
   const originalText = btn ? btn.textContent : "切换";
@@ -672,7 +701,7 @@ async function switchCockpitAccount(accountId, accountEmail, btn) {
     }
   } catch (err) {
     console.error("[Cockpit] Switch failed:", err);
-    alert(typeof t === "function" ? t("切换账号失败: " + err.message) : "切换账号失败: " + err.message);
+    window.MgyDialog?.alert(typeof t === "function" ? t("切换账号失败: " + err.message) : "切换账号失败: " + err.message);
     if (lastUpEl) {
       lastUpEl.textContent = prevSubtitle;
     }
@@ -759,24 +788,35 @@ function renderQuotaSheet(data) {
         </details>
       `;
 
+      const copyWithFeedback = async (btn, text, successLabel) => {
+        let ok = false;
+        if (typeof window.copyTextToClipboard === "function") {
+          ok = await window.copyTextToClipboard(text);
+        } else if (navigator.clipboard?.writeText) {
+          try {
+            await navigator.clipboard.writeText(text);
+            ok = true;
+          } catch (_) {}
+        }
+        if (ok) {
+          const originalText = btn.textContent;
+          btn.textContent = successLabel;
+          setTimeout(() => { btn.textContent = originalText; }, 2000);
+        } else {
+          window.showToast?.("复制失败，请手动长按复制");
+        }
+      };
+
       const linkBtn = hint.querySelector(".btn-copy-cockpit-link");
       if (linkBtn) {
         linkBtn.addEventListener("click", () => {
-          navigator.clipboard.writeText("https://github.com/jlcodes99/cockpit-tools").then(() => {
-            const originalText = linkBtn.textContent;
-            linkBtn.textContent = "已复制链接 ✓";
-            setTimeout(() => { linkBtn.textContent = originalText; }, 2000);
-          });
+          copyWithFeedback(linkBtn, "https://github.com/jlcodes99/cockpit-tools", "已复制链接 ✓");
         });
       }
       const cmdBtn = hint.querySelector(".btn-copy-cockpit-cmd");
       if (cmdBtn) {
         cmdBtn.addEventListener("click", () => {
-          navigator.clipboard.writeText("mgy cockpit").then(() => {
-            const originalText = cmdBtn.textContent;
-            cmdBtn.textContent = "已复制命令 ✓";
-            setTimeout(() => { cmdBtn.textContent = originalText; }, 2000);
-          });
+          copyWithFeedback(cmdBtn, "mgy cockpit", "已复制命令 ✓");
         });
       }
       otherContainer.appendChild(hint);
@@ -983,6 +1023,7 @@ function initQuotaModule() {
       isCockpitEmailMasked = !isCockpitEmailMasked;
       localStorage.setItem("cockpit_email_masked", isCockpitEmailMasked ? "true" : "false");
       maskBtn.classList.toggle("active", isCockpitEmailMasked);
+      window.MgyUIPrefsSync?.patch?.({ cockpitEmailMasked: isCockpitEmailMasked });
       if (currentCockpitQuotas) {
         renderQuotaSheet(currentCockpitQuotas);
       }
@@ -997,6 +1038,7 @@ function initQuotaModule() {
         ? (isFreeAccount(cur) ? "gemini_weekly" : "gemini_5h")
         : "auto";
       localStorage.setItem(QUOTA_BUCKET_KEY, selectedQuotaBucket);
+      window.MgyUIPrefsSync?.patch?.({ selectedQuotaBucket });
       if (currentCockpitQuotas) {
         renderQuotaStatusBar(currentCockpitQuotas);
         renderQuotaSheet(currentCockpitQuotas);
@@ -1020,30 +1062,62 @@ function initQuotaModule() {
   }, 5 * 60 * 1000);
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && isTokenHistoryTabVisible()) {
-      refreshTokenHistoryIfStale();
+    if (document.visibilityState === "visible") {
+      if (isTokenHistoryTabVisible()) {
+        refreshTokenHistoryIfStale();
+      }
+      if (bgTasksPendingFetch && (typeof isConversationListActive !== "function" || isConversationListActive())) {
+        bgTasksPendingFetch = false;
+        fetchGlobalBackgroundTasksBar({ force: true });
+      }
     }
   });
 
+  // Relaxed 60s fallback poll (primary updates are push-driven via WS /gateway/events bgTaskSig + ETag 304)
   setInterval(() => {
-    if (
-      document.visibilityState === "visible" &&
-      (typeof isConversationListActive !== "function" || isConversationListActive())
-    ) {
-      fetchGlobalBackgroundTasksBar();
-    }
-  }, 8000);
+    if (document.visibilityState !== "visible") return;
+    const tasksSheetOpen = !document.getElementById("sheet-chat-tools")?.classList.contains("hidden");
+    const listActive = typeof isConversationListActive !== "function" || isConversationListActive();
+    if (!tasksSheetOpen && !listActive) return;
+    fetchGlobalBackgroundTasksBar();
+  }, 60000);
 }
 
 let cachedGlobalBackgroundTasks = [];
+let lastBgTaskSig = null;
+let lastBgTasksEtag = "";
+let bgTasksPendingFetch = false;
+let bgTasksInFlight = false;
 
-async function fetchGlobalBackgroundTasksBar() {
+window.onGatewayBgTaskSig = function onGatewayBgTaskSig(sig) {
+  if (typeof sig !== "string") return;
+  if (lastBgTaskSig === null) {
+    lastBgTaskSig = sig;
+    return;
+  }
+  if (sig === lastBgTaskSig) return;
+  lastBgTaskSig = sig;
+  if (document.visibilityState !== "visible") {
+    bgTasksPendingFetch = true;
+    return;
+  }
+  fetchGlobalBackgroundTasksBar({ force: true });
+};
+
+async function fetchGlobalBackgroundTasksBar(opts = {}) {
   const bar = document.getElementById("global-tasks-bar");
   const label = document.getElementById("global-tasks-label");
   if (!bar || !label) return;
+  if (bgTasksInFlight && !opts.force) return;
+  bgTasksInFlight = true;
   try {
-    const res = await fetch("/gateway/tasks/background");
+    const headers = {};
+    if (lastBgTasksEtag) headers["If-None-Match"] = lastBgTasksEtag;
+    const res = await fetch("/gateway/tasks/background", { headers });
+    if (res.status === 304) return;
     if (!res.ok) return;
+    const etag = res.headers.get("ETag");
+    if (etag) lastBgTasksEtag = etag;
     const data = await res.json();
     const tasks = Array.isArray(data.tasks) ? data.tasks : [];
     cachedGlobalBackgroundTasks = tasks;
@@ -1070,6 +1144,9 @@ async function fetchGlobalBackgroundTasksBar() {
       }
     };
   } catch { /* ignore */ }
+  finally {
+    bgTasksInFlight = false;
+  }
 }
 
 // ==========================================================================
@@ -1363,10 +1440,88 @@ function renderTokenHistory(data) {
   if (desktopEl) desktopEl.textContent = `桌面端: ${formatTokensCompact(s.desktop_tokens)} (${deskPct}%)`;
   if (cliEl) cliEl.textContent = `CLI 端: ${formatTokensCompact(s.cli_tokens)} (${cliPct}%)`;
 
-  renderHeatmap(data.daily_matrix || []);
-  if (typeof window.refreshNewChatLaunchpad === "function") {
-    window.refreshNewChatLaunchpad();
+  const shareBtn = document.getElementById("btn-share-token-report");
+  if (shareBtn) {
+    shareBtn.onclick = () => {
+      const eq = resolveTokenBookEquivalent(data);
+      window.MgyShareCard?.openTokenHistoryShareCard?.(data, eq);
+    };
   }
+
+  renderToken14dBarChart(data);
+  renderTokenTopModels(data);
+
+  renderHeatmap(data.daily_matrix || []);
+  maybeRefreshNewChatLaunchpadFromQuota();
+}
+
+function renderToken14dBarChart(data) {
+  const sec = document.getElementById("token-14d-section");
+  const container = document.getElementById("token-14d-bars");
+  const cacheEl = document.getElementById("token-14d-cache-rate");
+  if (!sec || !container) return;
+  const matrix = Array.isArray(data?.daily_matrix) ? data.daily_matrix : [];
+  if (!matrix.length) {
+    sec.classList.add("hidden");
+    return;
+  }
+  const last14 = matrix.slice(-14);
+  const maxVal = Math.max(1, ...last14.map((d) => Number(d.total) || 0));
+  const hitRate = computeTokenCacheHitRate(data);
+  if (cacheEl) {
+    cacheEl.textContent = hitRate !== null ? `缓存命中率 ${hitRate}%` : "";
+  }
+  container.innerHTML = last14
+    .map((d, idx) => {
+      const total = Number(d.total) || 0;
+      const pct = Math.max(4, Math.round((total / maxVal) * 100));
+      const shortDate = String(d.date || "").slice(5);
+      const isToday = idx === last14.length - 1;
+      return `<button type="button" class="token-14d-col${isToday ? " is-today" : ""}" data-date="${escapeHtml(d.date || "")}" title="${escapeHtml(d.date || "")}: ${total.toLocaleString()} tokens">
+        <div class="token-14d-bar-track"><div class="token-14d-bar-fill" style="height:${pct}%"></div></div>
+        <span class="token-14d-date">${idx === 0 || idx === last14.length - 1 || idx % 4 === 0 ? escapeHtml(shortDate) : ""}</span>
+      </button>`;
+    })
+    .join("");
+  container.onclick = (e) => {
+    const col = e.target.closest(".token-14d-col[data-date]");
+    if (!col) return;
+    const dateStr = col.getAttribute("data-date");
+    const rec = last14.find((r) => r.date === dateStr);
+    if (rec) renderInspector(rec);
+  };
+  sec.classList.remove("hidden");
+}
+
+function renderTokenTopModels(data) {
+  const sec = document.getElementById("token-top-models-section");
+  const listEl = document.getElementById("token-top-models-list");
+  if (!sec || !listEl) return;
+  const models = Array.isArray(data?.model_summary) ? data.model_summary : [];
+  const sorted = [...models]
+    .filter((m) => m && (Number(m.total_tokens || m.tokens) || 0) > 0)
+    .sort((a, b) => (Number(b.total_tokens || b.tokens) || 0) - (Number(a.total_tokens || a.tokens) || 0))
+    .slice(0, 6);
+  if (!sorted.length) {
+    sec.classList.add("hidden");
+    return;
+  }
+  const maxTok = Math.max(1, Number(sorted[0].total_tokens || sorted[0].tokens) || 1);
+  listEl.innerHTML = sorted
+    .map((m) => {
+      const tok = Number(m.total_tokens || m.tokens) || 0;
+      const pct = Math.max(4, Math.round((tok / maxTok) * 100));
+      const speedBadge = m.median_tps > 0.1 ? `<span class="token-model-speed">${Math.round(m.median_tps)} t/s</span>` : "";
+      return `<div class="token-top-model-row">
+        <div class="token-top-model-head">
+          <span class="token-top-model-name">${escapeHtml(m.model || "Unknown")}</span>
+          <span class="token-top-model-meta">${formatTokensCompact(tok)}${speedBadge}</span>
+        </div>
+        <div class="token-top-model-track"><div class="token-top-model-fill" style="width:${pct}%"></div></div>
+      </div>`;
+    })
+    .join("");
+  sec.classList.remove("hidden");
 }
 
 function renderHeatmap(matrix) {

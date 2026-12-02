@@ -201,6 +201,42 @@ function renderChangesSheet() {
       .join("");
 }
 
+const changesFullCache = new Map();
+const MAX_CHANGES_FULL_CACHE = 16;
+
+async function fetchCascadeChangesFull(id) {
+  const cached = changesFullCache.get(id);
+  const headers = { "Content-Type": "application/json" };
+  if (cached && cached.etag) headers["If-None-Match"] = cached.etag;
+  const resp = await fetch("/gateway/cascade/changes", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ cascadeId: id }),
+  });
+  if (resp.status === 304 && cached && cached.data) {
+    return cached.data;
+  }
+  let data = null;
+  try { data = await resp.json(); } catch (_) {}
+  if (!resp.ok) {
+    if (window.ErrorDiagnostics && typeof window.ErrorDiagnostics.buildHttpError === "function") {
+      throw window.ErrorDiagnostics.buildHttpError(resp, data, "/gateway/cascade/changes");
+    }
+    throw new Error((data && (data.error || data.message)) || `请求失败 (HTTP ${resp.status})`);
+  }
+  const result = data || {};
+  const etag = resp.headers.get("ETag") || "";
+  if (etag) {
+    if (changesFullCache.has(id)) changesFullCache.delete(id);
+    changesFullCache.set(id, { etag, data: result });
+    if (changesFullCache.size > MAX_CHANGES_FULL_CACHE) {
+      const oldest = changesFullCache.keys().next().value;
+      if (oldest) changesFullCache.delete(oldest);
+    }
+  }
+  return result;
+}
+
 async function openChangesSheet() {
   if (!activeCascadeId) {
     showToast("新会话还没有任何改动");
@@ -217,7 +253,7 @@ async function openChangesSheet() {
   sheet.classList.remove("hidden");
   const id = activeCascadeId;
   try {
-    const data = await postGatewayJson("/gateway/cascade/changes", { cascadeId: id });
+    const data = await fetchCascadeChangesFull(id);
     if (id !== activeCascadeId) return;
     changesState.data = data;
   } catch (err) {

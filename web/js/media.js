@@ -1110,7 +1110,7 @@ function buildAgentEmbedCard(src) {
         </div>
       </div>
       <div class="agent-embed-viewport">
-        <iframe class="agent-embed-frame" sandbox="allow-scripts" src="about:blank"></iframe>
+        <iframe class="agent-embed-frame" sandbox="allow-scripts" allow="clipboard-write" src="about:blank"></iframe>
       </div>
     </div>
   `);
@@ -1244,6 +1244,210 @@ function applyHtmlRootThemeClass(html, isDark) {
   });
 }
 
+const SANDBOX_IFRAME_CLIPBOARD_BRIDGE_JS = `(function() {
+  if (window.__MGY_IFRAME_CLIPBOARD_BRIDGE__) return;
+  window.__MGY_IFRAME_CLIPBOARD_BRIDGE__ = true;
+  var seq = 0;
+  var pending = Object.create(null);
+  window.addEventListener('message', function(e) {
+    if (!e || e.source !== window.parent || !e.data || e.data.type !== 'mgy:clipboard-write:ack') return;
+    var entry = pending[e.data.id];
+    if (!entry) return;
+    delete pending[e.data.id];
+    clearTimeout(entry.timer);
+    if (e.data.ok !== false) entry.resolve();
+    else entry.reject(new Error(e.data.error || 'Clipboard write failed'));
+  });
+  function execCopySync(text) {
+    try {
+      var host = document.body || document.documentElement;
+      if (!host) return false;
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.setAttribute('aria-hidden', 'true');
+      ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;';
+      var prev = document.activeElement;
+      host.appendChild(ta);
+      try { ta.focus({ preventScroll: true }); } catch (_) { try { ta.focus(); } catch (__) {} }
+      ta.select();
+      try { ta.setSelectionRange(0, text.length); } catch (_) {}
+      var ok = false;
+      try { ok = !!document.execCommand('copy'); } catch (_) {}
+      ta.remove();
+      if (prev && prev !== ta && typeof prev.focus === 'function') {
+        try { prev.focus({ preventScroll: true }); } catch (_) {}
+      }
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+  var nav = window.navigator;
+  if (!nav) return;
+  var origClipboard = null;
+  try { origClipboard = nav.clipboard || null; } catch (_) {}
+  var origWriteText = origClipboard && typeof origClipboard.writeText === 'function'
+    ? origClipboard.writeText.bind(origClipboard)
+    : null;
+  function bridgeWriteText(rawText) {
+    var text = String(rawText == null ? '' : rawText);
+    var syncOk = execCopySync(text);
+    var nativePromise = null;
+    if (origWriteText) {
+      try { nativePromise = origWriteText(text); } catch (_) { nativePromise = null; }
+    }
+    function postToHost(alreadyCopied) {
+      if (!window.parent || window.parent === window || typeof window.parent.postMessage !== 'function') {
+        return alreadyCopied ? Promise.resolve() : Promise.reject(new Error('Clipboard unavailable'));
+      }
+      return new Promise(function(resolve, reject) {
+        var id = 'mgy_cb_' + (++seq) + '_' + Date.now();
+        var timer = setTimeout(function() {
+          if (!pending[id]) return;
+          delete pending[id];
+          resolve();
+        }, 300);
+        pending[id] = { resolve: resolve, reject: reject, timer: timer };
+        try {
+          window.parent.postMessage({
+            type: 'mgy:clipboard-write',
+            id: id,
+            text: text,
+            syncCopied: !!alreadyCopied
+          }, '*');
+        } catch (err) {
+          delete pending[id];
+          clearTimeout(timer);
+          if (alreadyCopied) resolve();
+          else reject(err);
+        }
+      });
+    }
+    if (nativePromise && typeof nativePromise.then === 'function') {
+      return nativePromise.then(
+        function() {
+          try {
+            if (window.parent && window.parent !== window) {
+              window.parent.postMessage({
+                type: 'mgy:clipboard-write',
+                id: 'mgy_cb_native_' + (++seq),
+                text: text,
+                syncCopied: true
+              }, '*');
+            }
+          } catch (_) {}
+        },
+        function() { return postToHost(syncOk); }
+      );
+    }
+    return postToHost(syncOk);
+  }
+  function fallbackWriteItems(items, fallbackErr) {
+    if (Array.isArray(items) && items.length > 0 && items[0] && typeof items[0].getType === 'function') {
+      return items[0].getType('text/plain')
+        .then(function(blob) { return blob.text(); })
+        .then(function(txt) { return bridgeWriteText(txt); });
+    }
+    return Promise.reject(fallbackErr);
+  }
+  function bridgeWrite(items) {
+    if (origClipboard && typeof origClipboard.write === 'function') {
+      try {
+        return origClipboard.write(items).catch(function(err) { return fallbackWriteItems(items, err); });
+      } catch (_) {}
+    }
+    return fallbackWriteItems(items, new Error('ClipboardItem write unavailable'));
+  }
+  try {
+    if (origClipboard) {
+      try {
+        Object.defineProperty(origClipboard, 'writeText', { configurable: true, writable: true, value: bridgeWriteText });
+        return;
+      } catch (_) {}
+      if (typeof Clipboard !== 'undefined' && Clipboard.prototype) {
+        try {
+          Object.defineProperty(Clipboard.prototype, 'writeText', { configurable: true, writable: true, value: bridgeWriteText });
+          return;
+        } catch (_) {}
+      }
+    }
+    var shim = { writeText: bridgeWriteText, write: bridgeWrite };
+    try {
+      Object.defineProperty(nav, 'clipboard', { configurable: true, get: function() { return shim; } });
+      return;
+    } catch (_) {}
+    if (typeof Navigator !== 'undefined' && Navigator.prototype) {
+      Object.defineProperty(Navigator.prototype, 'clipboard', { configurable: true, get: function() { return shim; } });
+    }
+  } catch (_) {}
+})();`;
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  const _embedClipboardTimestamps = [];
+  window.addEventListener("message", async (e) => {
+    if (!e || !e.data || typeof e.data !== "object" || e.data.type !== "mgy:clipboard-write") return;
+    if (!e.source || typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+
+    let sourceFrame = null;
+    const frames = document.querySelectorAll("iframe.html-artifact-preview-frame, iframe.agent-embed-frame");
+    for (const f of frames) {
+      if (f.isConnected && f.contentWindow === e.source) {
+        sourceFrame = f;
+        break;
+      }
+    }
+    if (!sourceFrame) return;
+
+    const text = typeof e.data.text === "string" ? e.data.text : "";
+    const reqId = e.data.id;
+    const reply = (ok, error) => {
+      try {
+        sourceFrame.contentWindow?.postMessage({
+          type: "mgy:clipboard-write:ack",
+          id: reqId,
+          ok: !!ok,
+          error: error || undefined
+        }, "*");
+      } catch (_) {}
+    };
+
+    if (!text || text.length > 1048576) {
+      reply(false, "Invalid clipboard payload");
+      return;
+    }
+
+    const now = Date.now();
+    while (_embedClipboardTimestamps.length > 0 && now - _embedClipboardTimestamps[0] > 2000) {
+      _embedClipboardTimestamps.shift();
+    }
+    if (_embedClipboardTimestamps.length >= 8) {
+      reply(false, "Rate limited");
+      return;
+    }
+    _embedClipboardTimestamps.push(now);
+
+    let copied = !!e.data.syncCopied;
+    if (window.isSecureContext && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch (_) {}
+    }
+    if (!copied && typeof window.copyTextToClipboard === "function") {
+      try {
+        copied = !!(await window.copyTextToClipboard(text));
+        try { sourceFrame.focus({ preventScroll: true }); } catch (_) {}
+      } catch (_) {}
+    }
+
+    reply(copied, copied ? undefined : "Clipboard write blocked");
+    if (copied && typeof window.showToast === "function") {
+      window.showToast(_mdT("已复制到剪贴板"));
+    }
+  });
+}
+
 window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
   const mode = options.mode === "standalone" ? "standalone" : "inline";
   let rawHtml = String(rawContent || "");
@@ -1262,6 +1466,7 @@ window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
     ? `<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">`
     : (hasViewport ? "" : `<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">`);
   const themeStyle = `<style id="antigravity-theme-vars">\n${window.buildAntigravityThemeCss(isDark, mode, isGenUi)}\n</style>`;
+  const clipboardBridgeScript = `<script id="mgy-iframe-clipboard-bridge">\n${SANDBOX_IFRAME_CLIPBOARD_BRIDGE_JS}\n</script>`;
 
   const liveSyncScript = isGenUi ? `<script id="antigravity-theme-sync">
     (function() {
@@ -1290,7 +1495,7 @@ window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
     })();
   </script>` : "";
 
-  const injections = "\n" + [cspMeta, viewportMeta, themeStyle, liveSyncScript].filter(Boolean).join("\n") + "\n";
+  const injections = "\n" + [cspMeta, viewportMeta, themeStyle, clipboardBridgeScript, liveSyncScript].filter(Boolean).join("\n") + "\n";
   if (/<head\b[^>]*>(?:\s*<meta\s+[^>]*charset[^>]*>)?/i.test(rawHtml)) {
     return rawHtml.replace(/<head\b[^>]*>(?:\s*<meta\s+[^>]*charset[^>]*>)?/i, (m) => m + injections);
   }
@@ -2990,7 +3195,11 @@ window.copyCode = function(btn) {
   const codeEl = card.querySelector("code");
   if (!codeEl) return;
   const text = codeEl.textContent || codeEl.innerText;
-  navigator.clipboard.writeText(text).then(() => {
+  const doCopy = typeof window.copyTextToClipboard === "function"
+    ? window.copyTextToClipboard(text)
+    : (navigator.clipboard?.writeText ? navigator.clipboard.writeText(text).then(() => true, () => false) : Promise.resolve(false));
+  Promise.resolve(doCopy).then((ok) => {
+    if (!ok) return;
     const span = btn.querySelector("span");
     if (span) {
       const orig = span.textContent;
@@ -3001,7 +3210,7 @@ window.copyCode = function(btn) {
         btn.classList.remove("copied");
       }, 1500);
     }
-  }).catch(() => {});
+  });
 };
 
 window.copyMermaidCode = function(btn) {
@@ -3010,7 +3219,11 @@ window.copyMermaidCode = function(btn) {
   const codeEl = card.querySelector(".mermaid-code-wrap code");
   if (!codeEl) return;
   const text = codeEl.textContent || codeEl.innerText;
-  navigator.clipboard.writeText(text).then(() => {
+  const doCopy = typeof window.copyTextToClipboard === "function"
+    ? window.copyTextToClipboard(text)
+    : (navigator.clipboard?.writeText ? navigator.clipboard.writeText(text).then(() => true, () => false) : Promise.resolve(false));
+  Promise.resolve(doCopy).then((ok) => {
+    if (!ok) return;
     const span = btn.querySelector("span");
     if (span) {
       const orig = span.textContent;
@@ -3021,7 +3234,7 @@ window.copyMermaidCode = function(btn) {
         btn.classList.remove("copied");
       }, 1500);
     }
-  }).catch(() => {});
+  });
 };
 
 window.toggleMermaidCard = function(btn, mode) {
@@ -3950,13 +4163,13 @@ window.installPluginFromCard = async function(pluginId) {
       body: JSON.stringify({ pluginId, cascadeId, autoResume: true })
     });
     if (res.ok) {
-      alert(typeof t === "function" ? t("插件已成功安装！已自动为您继续对话。") : "插件已成功安装！已自动为您继续对话。");
+      window.MgyDialog?.alert(typeof t === "function" ? t("插件已成功安装！已自动为您继续对话。") : "插件已成功安装！已自动为您继续对话。");
     } else {
       const err = await res.json().catch(() => ({}));
-      alert(typeof t === "function" ? t("安装失败: " + (err.error || t("未知错误"))) : "安装失败: " + (err.error || "未知错误"));
+      window.MgyDialog?.alert(typeof t === "function" ? t("安装失败: " + (err.error || t("未知错误"))) : "安装失败: " + (err.error || "未知错误"));
     }
   } catch (e) {
-    alert(typeof t === "function" ? t("请求出错: " + e.message) : "请求出错: " + e.message);
+    window.MgyDialog?.alert(typeof t === "function" ? t("请求出错: " + e.message) : "请求出错: " + e.message);
   }
 };
 

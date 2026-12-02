@@ -40,11 +40,66 @@
     }
   })();
 
+  const SUPPORTS_COMPRESS_DEFLATE_RAW = (() => {
+    try {
+      if (typeof CompressionStream === "undefined") return false;
+      new CompressionStream("deflate-raw");
+      return true;
+    } catch (_) {
+      return false;
+    }
+  })();
+
+  const REQ_COMPRESS_MIN_BYTES = 1024;
+  const REQ_COMPRESS_MAX_BYTES = 8 * 1024 * 1024;
+
   async function inflateRawBytes(u8) {
     if (!u8 || u8.length === 0) return new Uint8Array(0);
     const ds = new DecompressionStream("deflate-raw");
     const stream = new Blob([u8]).stream().pipeThrough(ds);
     return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  async function deflateRawBytes(u8) {
+    if (!u8 || u8.length === 0) return new Uint8Array(0);
+    const cs = new CompressionStream("deflate-raw");
+    const stream = new Blob([u8]).stream().pipeThrough(cs);
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  function isCompressibleRequestPayload(headersObj, bodyBytes) {
+    if (!bodyBytes || bodyBytes.length < REQ_COMPRESS_MIN_BYTES || bodyBytes.length > REQ_COMPRESS_MAX_BYTES) {
+      return false;
+    }
+    let contentType = "";
+    if (headersObj && typeof headersObj === "object") {
+      for (const [k, v] of Object.entries(headersObj)) {
+        const lk = k.toLowerCase();
+        const lv = String(v || "").trim().toLowerCase();
+        if (lk === "content-encoding" && lv && lv !== "identity") {
+          return false;
+        }
+        if (lk === "content-type") {
+          contentType = lv.split(";")[0].trim();
+        }
+      }
+    }
+    if (!contentType) {
+      const b0 = bodyBytes[0];
+      return b0 === 0x7b || b0 === 0x5b; // '{' or '[' JSON
+    }
+    if (
+      contentType === "application/json" ||
+      contentType.endsWith("+json") ||
+      contentType.startsWith("text/") ||
+      contentType === "application/javascript" ||
+      contentType === "application/xml" ||
+      contentType === "application/x-www-form-urlencoded" ||
+      contentType === "image/svg+xml"
+    ) {
+      return true;
+    }
+    return false;
   }
 
   const enc = new TextEncoder();
@@ -55,15 +110,50 @@
   let cachedAesKey = null;
   let cachedAesKeyB64 = null;
   const serverCaps = new Set();
+  const SS_SERVER_CAPS = "mgy_e2ee_server_caps";
   let clockOffsetMs = 0;
 
   function observeCapsFromHeader(raw) {
     if (!raw || typeof raw !== "string") return;
+    let added = false;
     raw.split(",").forEach((t) => {
       const clean = t.trim().toLowerCase();
-      if (clean) serverCaps.add(clean);
+      if (clean && !serverCaps.has(clean)) {
+        serverCaps.add(clean);
+        added = true;
+      }
     });
+    if (added) {
+      try {
+        sessionStorage.setItem(SS_SERVER_CAPS, Array.from(serverCaps).join(","));
+      } catch (_) {}
+    }
   }
+
+  // Seed server capabilities (e.g. req-bin2) early from bootstrap globals, meta tags, or sessionStorage.
+  (function seedInitialCaps() {
+    try {
+      const cached = sessionStorage.getItem(SS_SERVER_CAPS);
+      if (cached) observeCapsFromHeader(cached);
+    } catch (_) {}
+    try {
+      if (typeof window.__MGY_E2EE_CAPS__ === "string") {
+        observeCapsFromHeader(window.__MGY_E2EE_CAPS__);
+      } else if (Array.isArray(window.__MGY_E2EE_CAPS__)) {
+        observeCapsFromHeader(window.__MGY_E2EE_CAPS__.join(","));
+      }
+      const metaEl = typeof document !== "undefined"
+        ? document.querySelector('meta[name="mgy-e2ee-caps"]')
+        : null;
+      if (metaEl && metaEl.content) {
+        observeCapsFromHeader(metaEl.content);
+      }
+      const rootCaps = typeof document !== "undefined" && document.documentElement
+        ? document.documentElement.getAttribute("data-e2ee-caps")
+        : "";
+      if (rootCaps) observeCapsFromHeader(rootCaps);
+    } catch (_) {}
+  })();
 
   function observeCaps(resp) {
     try {
@@ -621,7 +711,9 @@
       headersObj["Authorization"] = "Bearer " + creds.bearer;
     }
 
-    const bodyBytes = reqNorm.bodyBytes instanceof Uint8Array ? reqNorm.bodyBytes : new Uint8Array(0);
+    const bodyBytes = reqNorm.bodyBytes && ArrayBuffer.isView(reqNorm.bodyBytes)
+      ? new Uint8Array(reqNorm.bodyBytes.buffer, reqNorm.bodyBytes.byteOffset, reqNorm.bodyBytes.byteLength)
+      : new Uint8Array(0);
     let plainReqBytes;
     if (serverCaps.has(CAP_REQ_BIN2) || bodyBytes.length > 1024 * 1024) {
       const metaBytes = enc.encode(
@@ -633,11 +725,29 @@
           id: generateRequestId(),
         })
       );
-      plainReqBytes = new Uint8Array(1 + 4 + metaBytes.length + bodyBytes.length);
-      plainReqBytes[0] = 0x01;
-      new DataView(plainReqBytes.buffer).setUint32(1, metaBytes.length, false);
-      plainReqBytes.set(metaBytes, 5);
-      if (bodyBytes.length > 0) plainReqBytes.set(bodyBytes, 5 + metaBytes.length);
+      const unpacked = new Uint8Array(4 + metaBytes.length + bodyBytes.length);
+      new DataView(unpacked.buffer).setUint32(0, metaBytes.length, false);
+      unpacked.set(metaBytes, 4);
+      if (bodyBytes.length > 0) unpacked.set(bodyBytes, 4 + metaBytes.length);
+
+      let compressed = null;
+      if (SUPPORTS_COMPRESS_DEFLATE_RAW && isCompressibleRequestPayload(headersObj, bodyBytes)) {
+        try {
+          const flated = await deflateRawBytes(unpacked);
+          if (flated && flated.length > 0 && flated.length < unpacked.length) {
+            compressed = flated;
+          }
+        } catch (_) {}
+      }
+      if (compressed) {
+        plainReqBytes = new Uint8Array(1 + compressed.length);
+        plainReqBytes[0] = 0x02; // FrameTypeBinFlate
+        plainReqBytes.set(compressed, 1);
+      } else {
+        plainReqBytes = new Uint8Array(1 + unpacked.length);
+        plainReqBytes[0] = 0x01; // FrameTypeBinRaw
+        plainReqBytes.set(unpacked, 1);
+      }
     } else {
       const inner = {
         m: method,
@@ -730,9 +840,28 @@
     }
     if (status === 401) {
       const innerPath = parsedUrl?.pathname || "";
-      const isUpstreamSubroute = /^\/gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self)(?:\/|$)/.test(innerPath) ||
-        /^\/api\/v1\/cockpit(?:\/|$)/.test(innerPath);
-      if (!isUpstreamSubroute) {
+      const isUpstreamSubroute =
+        /^\/(?:exa\.language_server_pb\.|gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self)(?:\/|$)|api\/v1\/cockpit(?:\/|$))/.test(innerPath);
+      let isGatewayAuthReject = false;
+      const authErrHdr = (respHeaders.get("X-Mgy-Auth-Error") || respHeaders.get("X-Mgy-Error") || "").trim();
+      if (authErrHdr && /^(?:unauthorized|invalid_auth|invalid_token|revoked|missing_token)/i.test(authErrHdr)) {
+        isGatewayAuthReject = true;
+      } else if (!isUpstreamSubroute && respBody && respBody.length > 0 && respBody.length <= 2048) {
+        try {
+          const errJson = JSON.parse(dec.decode(respBody));
+          const errStr = typeof errJson?.error === "string" ? errJson.error.trim().toLowerCase() : "";
+          if (
+            errStr === "unauthorized" ||
+            errStr === "unauthorized: missing authentication token" ||
+            errStr === "unauthorized: missing token" ||
+            errStr === "unauthorized: invalid token" ||
+            errStr === "invalid_auth"
+          ) {
+            isGatewayAuthReject = true;
+          }
+        } catch (_) {}
+      }
+      if (isGatewayAuthReject && !isUpstreamSubroute) {
         clearStoredCreds();
       }
     }
@@ -818,6 +947,7 @@
     const resp = await nativeFetch(input, init);
     if (resp.status === 426 && creds) {
       forceE2EEOrigin = true;
+      syncCredsToSW();
       const reqNorm = await normalizeFetchRequest(input, init);
       return await executeEncryptedRPC(parsedUrl, reqNorm, creds);
     }
@@ -997,13 +1127,20 @@
           const buf = new Uint8Array(1 + payload.length);
           buf[0] = msgType;
           buf.set(payload, 1);
-          const seq = this._c2sSeq++;
+          const seq = this._c2sSeq;
           const aad = this._useSeq
             ? frameSeqAad(this._creds.deviceId, "ws-c2s", seq)
             : frameAad(this._creds.deviceId, "ws-c2s");
           const frame = await aesEncrypt(aesKey, buf, aad);
+          this._c2sSeq = seq + 1;
           this._raw.send(frame);
-        } catch (_) {}
+        } catch (_) {
+          try {
+            if (this._raw && this._raw.readyState === NativeWebSocket.OPEN) {
+              this._raw.close(1011, "e2ee_send_failed");
+            }
+          } catch (__) {}
+        }
       });
     }
 
