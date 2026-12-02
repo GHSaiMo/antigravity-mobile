@@ -8,7 +8,7 @@ import UIKit
 public final class VoiceCallManager: ObservableObject {
     public static let shared = VoiceCallManager()
 
-    /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh-Hans / zh-Hant / en / ja，三端保持一致）。
+    /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh-Hans / zh-Hant / en / ja / tr，三端保持一致）。
     public static var troubleshootPrompt: String {
         troubleshootPrompt(forLanguage: AppUILanguage.current.rawValue)
     }
@@ -92,6 +92,32 @@ public final class VoiceCallManager: ObservableObject {
             - まず原因の特定結果と根拠（ログやコマンド出力）を示し、その後に修復手順を提示してください。
             - 安全に自動修復できる項目はそのまま対応し、設定変更・サービス再起動・再ログインが必要な場合は事前に説明してから実行してください。
             - 修復後、音声機能が正常に復旧したか確認してください。
+            """
+        case .tr:
+            return """
+            [Görev] Bu bilgisayarda gerçek zamanlı sesli görüşmenin (Gemini Live) neden bağlanamadığını veya beklenmedik şekilde kesildiğini tespit et.
+
+            [Belirtiler]
+            - Sesli görüşme bağlanamıyor veya aniden kopuyor (ör. "Couldn't connect / Try again").
+
+            [Sırayla Kontrol Adımları]
+            1. Oturum ve OAuth Yetkileri:
+               - Mevcut OAuth token'ının gerekli ses kapsamlarını (scope) içerip içermediğini kontrol et; eski oturumlarda ses izinleri eksik olabilir.
+               - Yeniden yetkilendirme gerekiyorsa Antigravity'yi tamamen kapat, `jetski-standalone-oauth-token` dosyasını yeniden adlandır veya taşı, ardından uygulamayı yeniden başlatıp giriş yaparak tüm yetkileri al.
+            2. Ağ, Güvenlik Duvarı, VPN ve gRPC Akışı:
+               - Gerçek zamanlı ses, `*.googleapis.com` adresine çift yönlü kalıcı HTTP/2 / gRPC akışı gerektirir.
+               - Ağın, VPN'in, güvenlik duvarının veya proxy aracının HTTP/2 / gRPC bağlantılarını engelleyip engellemediğini kontrol et.
+               - Günlüklerde `context canceled while waiting for connections` veya bağlantı zaman aşımı hataları olup olmadığına bak.
+            3. Sistem Mikrofonu:
+               - Masaüstü uygulamasına mikrofon izni verildiğini ve varsayılan giriş aygıtının çalışır durumda olup başka bir uygulama tarafından kilitlenmediğini doğrula.
+            4. Yerel Gateway Bağlantısı:
+               - Yerel Gateway `/voice/ws` WebSocket aktarımı ve `mgy` günlüklerindeki üst akış hatalarını incele.
+               - Üst akış `/voice/ws` HTTP 404 dönüyorsa bu arka uçta gerçek zamanlı ses aktarımı devre dışıdır (ör. `agy remote-control serve` modu).
+
+            [Çıktı Gereksinimleri]
+            - Önce somut kanıtlarla (günlük veya komut çıktısı) kök nedeni belirt, ardından çözüm adımlarını paylaş.
+            - Güvenle otomatik düzeltilebilecek sorunları doğrudan çöz; yapılandırma değişikliği, servis yeniden başlatma veya yeniden giriş gerekiyorsa önce açıkla.
+            - Düzeltmeden sonra ses bağlantısının çalıştığını doğrula.
             """
         case .en:
             return """

@@ -166,6 +166,7 @@
 				"zh-Hans",
 				"zh-Hant",
 				ja,
+				tr,
 				Base,
 			);
 			mainGroup = 3756FE0B2F42C00F00EDA5E9;

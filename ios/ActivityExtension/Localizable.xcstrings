@@ -15,6 +15,12 @@
             "value": "%@ %lld%%"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%%"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -43,6 +49,12 @@
             "value": "%@ %lld%% · "
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · "
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -66,6 +78,12 @@
           }
         },
         "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · %@"
+          }
+        },
+        "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "%@ %lld%% · %@"
@@ -111,6 +129,12 @@
             "value": "%lld件のタスク"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld görev"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -149,6 +173,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 件のバックグラウンドタスク実行中 · タップして表示"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld arka plan görevi çalışıyor · Görüntüle"
           }
         },
         "zh-Hans": {
@@ -191,6 +221,12 @@
             "value": "%lldタスク"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld görev"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -217,6 +253,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld件実行中"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Çalışıyor"
           }
         },
         "zh-Hans": {
@@ -247,6 +289,12 @@
             "value": "%lld件要確認"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Onay"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -273,6 +321,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld件実行中"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Çalışıyor"
           }
         },
         "zh-Hans": {
@@ -309,6 +363,12 @@
             "value": "+%lld件待機中"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%lld sırada"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -335,6 +395,12 @@
           }
         },
         "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "00:00"
+          }
+        },
+        "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "00:00"
@@ -368,6 +434,12 @@
             "value": "0:00:00"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0:00:00"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -396,6 +468,12 @@
             "value": "実行中"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışıyor"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -422,6 +500,12 @@
           }
         },
         "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude"
+          }
+        },
+        "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "Claude"
@@ -461,6 +545,12 @@
             "value": "Gemini"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -490,6 +580,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity 未接続"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity eşleştirilmedi"
           }
         },
         "zh-Hans": {
@@ -526,6 +622,12 @@
             "value": "·"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "·"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -554,6 +656,12 @@
             "value": "ローカルのMultigravityゲートウェイから最新の5h/7d枠を取得します。"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerel Multigravity Gateway'den en güncel 5 saatlik ve 7 günlük kotayı çeker."
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -580,6 +688,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ローカルのMultigravityゲートウェイから最新のアクティブ会話とAgent状態を取得します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerel Multigravity Gateway'den aktif sohbetleri ve Agent durumunu çeker."
           }
         },
         "zh-Hans": {
@@ -622,6 +736,12 @@
             "value": "完了・全%lldステップ"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamamlandı · %lld adım"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -648,6 +768,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "タスク完了 · タップして結果を表示"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev tamamlandı · Sonucu gör"
           }
         },
         "zh-Hans": {
@@ -678,6 +804,12 @@
             "value": "タスク実行中 · タップして進行状況を表示"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev çalışıyor · İlerlemeyi gör"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -704,6 +836,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "DBインデックスクエリ高速化"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DB indeks sorgu gecikmesini optimize et"
           }
         },
         "zh-Hans": {
@@ -734,6 +872,12 @@
             "value": "決済Webhookタイムアウト修正"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ödeme Webhook zaman aşımını düzelt"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -760,6 +904,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "消費速 %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hızlı %@"
           }
         },
         "zh-Hans": {
@@ -790,6 +940,12 @@
             "value": "停止"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durdur"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -816,6 +972,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "タスク停止"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görevi Durdur"
           }
         },
         "zh-Hans": {
@@ -846,6 +1008,12 @@
             "value": "許可"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İzin Ver"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -874,6 +1042,12 @@
             "value": "実行を許可"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşleme İzin Ver"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -900,6 +1074,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "余裕 %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bol %@"
           }
         },
         "zh-Hans": {
@@ -942,6 +1122,12 @@
             "value": "全 %lld 件の会話"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sohbet"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -969,6 +1155,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "たった今"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az önce"
           }
         },
         "zh-Hans": {
@@ -999,6 +1191,12 @@
             "value": "アクティブ会話を更新"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktif Sohbetleri Yenile"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1027,6 +1225,12 @@
             "value": "クォータを更新"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kotayı Yenile"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1053,6 +1257,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "適正 %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dengeli %@"
           }
         },
         "zh-Hans": {
@@ -1095,6 +1305,12 @@
             "value": "他 %lld 件のタスクが待機中..."
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sırada %lld görev daha..."
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1121,6 +1337,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "バックグラウンドタスク"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arka Plan Görevi"
           }
         },
         "zh-Hans": {
@@ -1151,6 +1373,12 @@
             "value": "バックグラウンドタスク実行中 · タップして表示"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arka plan görevi çalışıyor · Görüntüle"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1177,6 +1405,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "後にリセット"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sıfırlamaya"
           }
         },
         "zh-Hans": {
@@ -1207,6 +1441,12 @@
             "value": "ホーム画面やCarPlayで承認待ち・実行中のAgentタスクを確認し、タップで直接会話へ移動できます。"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana Ekran ve CarPlay'de bekleyen onayları ve çalışan Agent görevlerini takip edin, dokunarak sohbete gidin."
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1233,6 +1473,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ロック画面・ホーム画面・iPad・CarPlayで5時間/7日間のクォータ残量、リセット時刻、アクティブ会話を確認できます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kilit Ekranı, Ana Ekran, iPad ve CarPlay'de 5s/7g kota durumunu, sıfırlama sayacını ve aktif sohbetleri izleyin."
           }
         },
         "zh-Hans": {
@@ -1263,6 +1509,12 @@
             "value": "ロック画面・ホーム画面・CarPlayで5時間/7日間のクォータ残量とリセット時刻を確認できます。"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kilit Ekranı, Ana Ekran ve CarPlay'de 5 saatlik ve 7 günlük kota kalanı ile sıfırlama sayacını izleyin."
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1289,6 +1541,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "失敗"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başarısız"
           }
         },
         "zh-Hans": {
@@ -1319,6 +1577,12 @@
             "value": "承認内容が更新されました。再確認してください"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onay içeriği değişti — lütfen tekrar inceleyin"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1345,6 +1609,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "未ペアリング"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eşleştirilmedi"
           }
         },
         "zh-Hans": {
@@ -1375,6 +1645,12 @@
             "value": "停止済み"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durduruldu"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1401,6 +1677,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "許可済み、続行中..."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İzin verildi, devam ediyor..."
           }
         },
         "zh-Hans": {
@@ -1431,6 +1713,12 @@
             "value": "他のデバイスで処理済み、実行を継続中"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başka cihazda işlendi, devam ediyor..."
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1457,6 +1745,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "完了"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamamlandı"
           }
         },
         "zh-Hans": {
@@ -1487,6 +1781,12 @@
             "value": "準備完了"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hazır"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1513,6 +1813,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "操作を拒否しました"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşlem reddedildi"
           }
         },
         "zh-Hans": {
@@ -1543,6 +1849,12 @@
             "value": "エラー"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hata"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1569,6 +1881,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ステップ %lld"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld. adım"
           }
         },
         "zh-Hans": {
@@ -1599,6 +1917,12 @@
             "value": "録音中"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaydediliyor"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1625,6 +1949,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "録音中 · %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaydediliyor · %@"
           }
         },
         "zh-Hans": {
@@ -1655,6 +1985,12 @@
             "value": "要承認"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onay"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1681,6 +2017,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "要確認"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşlem"
           }
         },
         "zh-Hans": {
@@ -1711,6 +2053,12 @@
             "value": "アプリを開いて同期"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eşitlemek için açın"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1737,6 +2085,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "実行終了 · タップして詳細を表示"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma bitti · Detayları gör"
           }
         },
         "zh-Hans": {
@@ -1767,6 +2121,12 @@
             "value": "拒否"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reddet"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1793,6 +2153,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "操作を拒否"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşlemi Reddet"
           }
         },
         "zh-Hans": {
@@ -1823,6 +2189,12 @@
             "value": "操作に失敗しました。再試行してください"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İşlem başarısız, tekrar deneyin"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1849,6 +2221,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "週次アーキテクチャ会議の議事録整理"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haftalık mimari notlarını özetle"
           }
         },
         "zh-Hans": {
@@ -1879,6 +2257,12 @@
             "value": "アクティブな会話なし・タップして開く"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktif sohbet yok — Multigravity'yi açın"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1905,6 +2289,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "進行中のタスクなし"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktif görev yok"
           }
         },
         "zh-Hans": {
@@ -1935,6 +2325,12 @@
             "value": "確認待ちの操作 · アプリで確認"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onay bekleniyor · Uygulamada açın"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -1961,6 +2357,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "無題のセッション"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adsız"
           }
         },
         "zh-Hans": {
@@ -1991,6 +2393,12 @@
             "value": "不明"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilinmiyor"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2017,6 +2425,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "未読"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Okunmadı"
           }
         },
         "zh-Hans": {
@@ -2047,6 +2461,12 @@
             "value": "今週のリリースノートと翻訳を確認"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haftalık sürüm notları ve çevirileri kontrol et"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2073,6 +2493,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ステップ %lld を実行中"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld. adım çalışıyor"
           }
         },
         "zh-Hans": {
@@ -2103,6 +2529,12 @@
             "value": "アクティブ会話"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktif Sohbetler"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2129,6 +2561,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "タップして最新の会話とタスク状態を同期"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktif sohbet ve görev durumunu eşitlemek için dokunun"
           }
         },
         "zh-Hans": {
@@ -2159,6 +2597,12 @@
             "value": "タップしてローカルゲートウェイと接続"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerel Gateway ile eşleştirmek için dokunun"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2185,6 +2629,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "タップして最新の5h/7d枠を取得"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En güncel 5s/7g kotasını eşitlemek için dokunun"
           }
         },
         "zh-Hans": {
@@ -2215,6 +2665,12 @@
             "value": "本番カナリア配信とRedisキャッシュ掃除"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canary dağıtım ve Redis TTL temizliği"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2241,6 +2697,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "監視モデル"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model"
           }
         },
         "zh-Hans": {
@@ -2271,6 +2733,12 @@
             "value": "オフライン下書きの3-way競合マージ"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çevrimdışı taslak 3 yönlü çakışma birleştirme"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2297,6 +2765,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ステップ %lld"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld. adım"
           }
         },
         "zh-Hans": {
@@ -2327,6 +2801,12 @@
             "value": "待機"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekliyor"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2353,6 +2833,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "待機中"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekliyor"
           }
         },
         "zh-Hans": {
@@ -2383,6 +2869,12 @@
             "value": "会話の同期待ち"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet eşitleme bekleniyor"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2409,6 +2901,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "同期待ち"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eşitleme bekleniyor"
           }
         },
         "zh-Hans": {
@@ -2439,6 +2937,12 @@
             "value": "停止して送信"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durdur ve Gönder"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2465,6 +2969,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "録音停止"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durdur"
           }
         },
         "zh-Hans": {
@@ -2495,6 +3005,12 @@
             "value": "iOS全サイズウィジェット対応"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tam boy iOS widget desteği ekle"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2521,6 +3037,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "ordersテーブル無停止複合インデックス移行"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kesintisiz sipariş indeksi geçişi"
           }
         },
         "zh-Hans": {
@@ -2551,6 +3073,12 @@
             "value": "アプリでペアリング"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eşleştirmek için açın"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2577,6 +3105,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "iPhoneで承認してください"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone'da onaylayın"
           }
         },
         "zh-Hans": {
@@ -2607,6 +3141,12 @@
             "value": "アプリを開いて詳細を確認してください"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm detaylar için uygulamayı açın"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2633,6 +3173,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "アプリに合わせる"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulamayı İzle"
           }
         },
         "zh-Hans": {
@@ -2663,6 +3209,12 @@
             "value": "タップしてMultigravityで新しい会話を開始"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni sohbet başlatmak için Multigravity'yi açın"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2689,6 +3241,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "タップして履歴を表示または新しい会話を開始"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geçmişi görmek veya sohbet başlatmak için açın"
           }
         },
         "zh-Hans": {
@@ -2719,6 +3277,12 @@
             "value": "タップしてアプリで詳細を確認"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detayları inceleyip onaylamak için dokunun"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2745,6 +3309,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Edge SSR・カナリアキャッシュ刷新計画"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edge SSR ve canary önbellek planı"
           }
         },
         "zh-Hans": {
@@ -2775,6 +3345,12 @@
             "value": "実行中"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışıyor"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2801,6 +3377,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "アプリで確認"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulamada İncele"
           }
         },
         "zh-Hans": {
@@ -2831,6 +3413,12 @@
             "value": "ウィジェットで優先表示するモデル枠を選択します。"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu widget'ın öncelikli göstereceği model kotasını seçin."
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2857,6 +3445,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "残枠十分"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kota Yeterli"
           }
         },
         "zh-Hans": {
@@ -2887,6 +3481,12 @@
             "value": "添付ファイルのストリーム送信とSHA-256検証"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akışlı ek yükleme ve SHA-256 doğrulama"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2915,6 +3515,12 @@
             "value": "クォータ監視"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kota Monitörü"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -2941,6 +3547,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "クォータ監視設定"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kota Widget Ayarları"
           }
         },
         "zh-Hans": {

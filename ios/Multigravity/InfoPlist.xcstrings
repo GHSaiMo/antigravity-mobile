@@ -16,6 +16,12 @@
             "value": "Multigravity"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -40,6 +46,12 @@
           }
         },
         "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity"
@@ -74,6 +86,12 @@
             "value": "ペアリング用QRコードのスキャンや、Agentに送信する写真の撮影にカメラを使用します。"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity, eşleştirme QR kodlarını taramak ve Agent'a göndermek üzere fotoğraf çekmek için kamerayı kullanır."
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -101,6 +119,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "PC上のローカルゲートウェイへ直接接続し、会話を同期するためにローカルネットワークを使用します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity, bilgisayarınızdaki yerel Gateway'e doğrudan bağlanmak ve sohbetleri eşitlemek için yerel ağı kullanır."
           }
         },
         "zh-Hans": {
@@ -132,6 +156,12 @@
             "value": "音声メッセージの録音やAgentとのリアルタイム音声通話にマイクを使用します。"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity, sesli mesajlar ve Agent ile gerçek zamanlı sesli görüşmeler için mikrofonu kullanır."
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -159,6 +189,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "書き出した会話の画像やチャートを写真ライブラリに保存します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity, dışa aktarılan sohbet görsellerini ve grafikleri Fotoğraflar arşivinize kaydeder."
           }
         },
         "zh-Hans": {
@@ -190,6 +226,12 @@
             "value": "会話に画像を添付して送信するために写真ライブラリへアクセスします。"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity, sohbetlere görsel ekleyip gönderebilmeniz için Fotoğraflar arşivinize erişir."
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -217,6 +259,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "新規チャット"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni Sohbet"
           }
         },
         "zh-Hans": {
@@ -248,6 +296,12 @@
             "value": "ワークスペースで新規作成"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma Alanında Yeni Sohbet"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -277,6 +331,12 @@
             "value": "書類をスキャン"
           }
         },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belge Tara"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -304,6 +364,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "写真で質問"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotoğraf Çek"
           }
         },
         "zh-Hans": {

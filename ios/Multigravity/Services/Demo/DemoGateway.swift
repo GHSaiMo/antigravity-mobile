@@ -39,6 +39,10 @@ final class DemoGateway: @unchecked Sendable {
         uiLanguage == .ja
     }
 
+    static var isTR: Bool {
+        uiLanguage == .tr
+    }
+
     static func t(_ zh: String, _ en: String) -> String {
         isZH ? zh : en
     }
@@ -47,15 +51,26 @@ final class DemoGateway: @unchecked Sendable {
         switch uiLanguage {
         case .zhHans, .zhHant: return zh
         case .ja: return ja
+        case .tr: return en
         case .en: return en
         }
     }
 
-    static func t(_ zh: String, _ zhHant: String, _ en: String, _ ja: String) -> String {
+    static func t(_ zh: String, _ en: String, _ ja: String, tr: String) -> String {
+        switch uiLanguage {
+        case .zhHans, .zhHant: return zh
+        case .ja: return ja
+        case .tr: return tr
+        case .en: return en
+        }
+    }
+
+    static func t(_ zh: String, _ zhHant: String, _ en: String, _ ja: String, _ tr: String) -> String {
         switch uiLanguage {
         case .zhHans: return zh
         case .zhHant: return zhHant
         case .ja: return ja
+        case .tr: return tr
         case .en: return en
         }
     }
@@ -504,7 +519,7 @@ final class DemoGateway: @unchecked Sendable {
             "recommendedDirs": [
                 ["path": defaultDir, "name": "Projects", "displayPath": "~/Projects", "projectCount": existingPaths.count, "isDefault": true, "exists": true],
                 ["path": "/Users/demo/Websites", "name": "Websites", "displayPath": "~/Websites", "projectCount": 1, "isDefault": false, "exists": true],
-                ["path": home, "name": Self.t("主目录 (~)", "主目錄 (~)", "Home (~)", "ホーム (~)"), "displayPath": "~", "projectCount": 0, "isDefault": false, "exists": true]
+                ["path": home, "name": Self.t("主目录 (~)", "主目錄 (~)", "Home (~)", "ホーム (~)", "Ana Dizin (~)"), "displayPath": "~", "projectCount": 0, "isDefault": false, "exists": true]
             ],
             "entries": subEntries
         ]
@@ -551,7 +566,8 @@ final class DemoGateway: @unchecked Sendable {
                 "克隆完成，已加入 Antigravity 项目列表",
                 "複製完成，已加入 Antigravity 專案列表",
                 "Clone complete and added to Antigravity projects",
-                "クローンが完了し、Antigravity プロジェクト一覧に追加しました"
+                "クローンが完了し、Antigravity プロジェクト一覧に追加しました",
+                "Klonlama tamamlandı ve Antigravity projelerine eklendi"
             ),
             "targetPath": target,
             "path": target,
@@ -568,9 +584,9 @@ final class DemoGateway: @unchecked Sendable {
         var payload: [String: Any] = [
             "status": "connected",
             "os": "darwin",
-            "platform": Self.t("macOS (Apple M4 Max · 演示网关)", "macOS (Apple M4 Max · 展示閘道)", "macOS (Apple M4 Max · Demo Gateway)", "macOS (Apple M4 Max · デモゲートウェイ)"),
+            "platform": Self.t("macOS (Apple M4 Max · 演示网关)", "macOS (Apple M4 Max · 展示閘道)", "macOS (Apple M4 Max · Demo Gateway)", "macOS (Apple M4 Max · デモゲートウェイ)", "macOS (Apple M4 Max · Demo Gateway)"),
             "usedInterface": "DemoLoopback",
-            "connectionDescription": Self.t("本机演示模拟网关", "本機展示模擬閘道", "Local On-Device Demo Gateway", "ローカルデモ模擬ゲートウェイ"),
+            "connectionDescription": Self.t("本机演示模拟网关", "本機展示模擬閘道", "Local On-Device Demo Gateway", "ローカルデモ模擬ゲートウェイ", "Yerel Cihaz İçi Demo Gateway"),
             "upstream": [
                 "pid": 8341,
                 "port": 65020,
@@ -654,19 +670,19 @@ final class DemoGateway: @unchecked Sendable {
 
     func slashCommandsPayload() -> [String: Any] {
         let commands: [[String: Any]] = [
-            ["name": "compact", "title": Self.t("压缩上下文", "壓縮上下文", "Compact Context", "コンテキスト圧縮"), "description": Self.t("提炼当前对话关键事实并大幅释放上下文窗口占用", "提煉目前對話關鍵事實並大幅釋放上下文視窗佔用", "Summarize key facts and free context window capacity", "現在の会話の要点を抽出しコンテキスト枠を大きく解放"), "icon": "collapse_all", "kind": "system"],
-            ["name": "plan", "title": Self.t("制定实施计划", "制定實施計畫", "Create Plan", "実装計画の作成"), "description": Self.t("先拆解架构、关键路径与风险，确认后再动手改代码", "先拆解架構、關鍵路徑與風險，確認後再動手改程式碼", "Break down architecture, milestones, and risks before coding", "実装前に構成・マイルストーン・リスクを整理して合意形成"), "icon": "ballot", "kind": "system"],
-            ["name": "grill-me", "title": Self.t("深度追问对齐", "深度追問對齊", "Deep Clarify", "深掘りヒアリング"), "description": Self.t("通过多轮聚焦提问暴露隐含前提并消除设计歧义", "透過多輪聚焦提問暴露隱含前提並消除設計歧義", "Ask focused follow-up questions to resolve design ambiguity", "集中的な質問で暗黙の前提を洗い出し設計の曖昧さを解消"), "icon": "forum", "kind": "system"],
-            ["name": "workflow", "title": Self.t("动态多智能体工作流", "動態多代理工作流", "Multi-Agent Workflow", "マルチエージェントワークフロー"), "description": Self.t("编写并执行 Python 并发/流水线编排工作流脚本", "編寫並執行 Python 並行/管線編排工作流腳本", "Write and run a concurrent/pipelined multi-agent Python workflow", "並列・パイプライン構成の Python ワークフローを作成・実行"), "icon": "graph_2", "kind": "system"],
-            ["name": "teamwork", "title": Self.t("蜂群协同攻坚", "蜂群協同攻堅", "Swarm Teamwork", "スウォーム協調開発"), "description": Self.t("组建多角色 Swarm Agent 协作板并发推进大型任务", "組建多角色 Swarm Agent 協作板並行推進大型任務", "Coordinate multiple Swarm agents via a shared board", "共有ボード上で複数 Swarm エージェントを並列連携"), "icon": "graph_2", "kind": "system"],
-            ["name": "goal", "title": Self.t("长程目标模式", "長程目標模式", "Goal Mode", "自律ゴールモード"), "description": Self.t("持续自主验证与迭代直至完全达成验收目标", "持續自主驗證與迭代直至完全達成驗收目標", "Iterate and self-verify autonomously until acceptance criteria pass", "受け入れ基準を満たすまで自律的に検証と反復を継続"), "icon": "timer", "kind": "system"],
-            ["name": "boost", "title": Self.t("深度思考强化", "深度思考強化", "Deep Reasoning", "ディープ推論強化"), "description": Self.t("调用多视角严格验证与高算力推理链路", "呼叫多視角嚴格驗證與高算力推理鏈路", "Enable multi-perspective reasoning and rigorous verification", "多角的な検証と高精度推論パスを有効化"), "icon": "bolt", "kind": "system"],
-            ["name": "schedule", "title": Self.t("定时自动化", "排程自動化", "Schedule Automation", "スケジュール自動化"), "description": Self.t("创建 Cron 定时巡检或延时唤醒触发器", "建立 Cron 排程巡檢或延時喚醒觸發器", "Create a recurring cron job or delayed timer trigger", "定期実行 Cron または遅延タイマーのトリガーを作成"), "icon": "schedule", "kind": "system"],
-            ["name": "btw", "title": Self.t("旁路快问", "旁路快問", "Side Question", "サイド質問"), "description": Self.t("不打断主线上下文的轻量临时提问", "不中斷主線上下文的輕量臨時提問", "Ask a lightweight side question without altering main context", "メインの文脈を崩さず軽い確認質問を投げる"), "icon": "chat_add_on", "kind": "system"],
-            ["name": "chart-generator", "title": "chart-generator", "description": Self.t("自动化图表生成与多维度可视化分析", "自動化圖表產生與多維度視覺化分析", "Automated data visualization and chart generation", "データ可視化とインタラクティブグラフの自動生成"), "icon": "code_blocks", "kind": "skill"],
-            ["name": "sql-inspector", "title": "sql-inspector", "description": Self.t("SQL 查询调优与执行计划诊断", "SQL 查詢調校與執行計畫診斷", "SQL query tuning and execution-plan diagnostics", "SQL クエリ最適化と実行計画の診断"), "icon": "code_blocks", "kind": "skill"],
-            ["name": "swift-concurrency-audit", "title": "swift-concurrency-audit", "description": Self.t("Swift 6 并发模型与 Actor 隔离静态审查", "Swift 6 並行模型與 Actor 隔離靜態審查", "Swift 6 concurrency and actor-isolation static audit", "Swift 6 並行処理モデルと Actor 分離の静的監査"), "icon": "lightbulb_2", "kind": "skill"],
-            ["name": "swift-refactor", "title": "swift-refactor", "description": Self.t("SwiftUI / Swift 并发与视图拆分重构指南", "SwiftUI / Swift 並行與視圖拆分重構指南", "SwiftUI view decomposition and concurrency refactoring guide", "SwiftUI ビュー分割と並行処理リファクタリング指針"), "icon": "code", "kind": "skill"]
+            ["name": "compact", "title": Self.t("压缩上下文", "壓縮上下文", "Compact Context", "コンテキスト圧縮", "Bağlamı Sıkıştır"), "description": Self.t("提炼当前对话关键事实并大幅释放上下文窗口占用", "提煉目前對話關鍵事實並大幅釋放上下文視窗佔用", "Summarize key facts and free context window capacity", "現在の会話の要点を抽出しコンテキスト枠を大きく解放", "Temel bilgileri özetleyip bağlam penceresinde yer açar"), "icon": "collapse_all", "kind": "system"],
+            ["name": "plan", "title": Self.t("制定实施计划", "制定實施計畫", "Create Plan", "実装計画の作成", "Uygulama Planı Oluştur"), "description": Self.t("先拆解架构、关键路径与风险，确认后再动手改代码", "先拆解架構、關鍵路徑與風險，確認後再動手改程式碼", "Break down architecture, milestones, and risks before coding", "実装前に構成・マイルストーン・リスクを整理して合意形成", "Kodlamadan önce mimariyi, aşamaları ve riskleri planlar"), "icon": "ballot", "kind": "system"],
+            ["name": "grill-me", "title": Self.t("深度追问对齐", "深度追問對齊", "Deep Clarify", "深掘りヒアリング", "Derinlemesine Netleştir"), "description": Self.t("通过多轮聚焦提问暴露隐含前提并消除设计歧义", "透過多輪聚焦提問暴露隱含前提並消除設計歧義", "Ask focused follow-up questions to resolve design ambiguity", "集中的な質問で暗黙の前提を洗い出し設計の曖昧さを解消", "Odaklı takip soruları sorarak tasarım belirsizliklerini giderir"), "icon": "forum", "kind": "system"],
+            ["name": "workflow", "title": Self.t("动态多智能体工作流", "動態多代理工作流", "Multi-Agent Workflow", "マルチエージェントワークフロー", "Çoklu Agent İş Akışı"), "description": Self.t("编写并执行 Python 并发/流水线编排工作流脚本", "編寫並執行 Python 並行/管線編排工作流腳本", "Write and run a concurrent/pipelined multi-agent Python workflow", "並列・パイプライン構成の Python ワークフローを作成・実行", "Paralel veya ardışık çoklu agent Python iş akışı yazıp çalıştırır"), "icon": "graph_2", "kind": "system"],
+            ["name": "teamwork", "title": Self.t("蜂群协同攻坚", "蜂群協同攻堅", "Swarm Teamwork", "スウォーム協調開発", "Swarm Ekip Çalışması"), "description": Self.t("组建多角色 Swarm Agent 协作板并发推进大型任务", "組建多角色 Swarm Agent 協作板並行推進大型任務", "Coordinate multiple Swarm agents via a shared board", "共有ボード上で複数 Swarm エージェントを並列連携", "Paylaşımlı pano üzerinden birden fazla Swarm agent'ını koordine eder"), "icon": "graph_2", "kind": "system"],
+            ["name": "goal", "title": Self.t("长程目标模式", "長程目標模式", "Goal Mode", "自律ゴールモード", "Hedef Modu"), "description": Self.t("持续自主验证与迭代直至完全达成验收目标", "持續自主驗證與迭代直至完全達成驗收目標", "Iterate and self-verify autonomously until acceptance criteria pass", "受け入れ基準を満たすまで自律的に検証と反復を継続", "Kabul kriterleri sağlanana kadar otonom şekilde yineleyip doğrular"), "icon": "timer", "kind": "system"],
+            ["name": "boost", "title": Self.t("深度思考强化", "深度思考強化", "Deep Reasoning", "ディープ推論強化", "Derin Akıl Yürütme"), "description": Self.t("调用多视角严格验证与高算力推理链路", "呼叫多視角嚴格驗證與高算力推理鏈路", "Enable multi-perspective reasoning and rigorous verification", "多角的な検証と高精度推論パスを有効化", "Çok açılı akıl yürütme ve titiz doğrulama sürecini etkinleştirir"), "icon": "bolt", "kind": "system"],
+            ["name": "schedule", "title": Self.t("定时自动化", "排程自動化", "Schedule Automation", "スケジュール自動化", "Otomasyon Planla"), "description": Self.t("创建 Cron 定时巡检或延时唤醒触发器", "建立 Cron 排程巡檢或延時喚醒觸發器", "Create a recurring cron job or delayed timer trigger", "定期実行 Cron または遅延タイマーのトリガーを作成", "Yinelenen cron görevi veya gecikmeli zamanlayıcı tetikleyici oluşturur"), "icon": "schedule", "kind": "system"],
+            ["name": "btw", "title": Self.t("旁路快问", "旁路快問", "Side Question", "サイド質問", "Yan Soru"), "description": Self.t("不打断主线上下文的轻量临时提问", "不中斷主線上下文的輕量臨時提問", "Ask a lightweight side question without altering main context", "メインの文脈を崩さず軽い確認質問を投げる", "Ana bağlamı bozmadan hızlı bir yan soru sorar"), "icon": "chat_add_on", "kind": "system"],
+            ["name": "chart-generator", "title": "chart-generator", "description": Self.t("自动化图表生成与多维度可视化分析", "自動化圖表產生與多維度視覺化分析", "Automated data visualization and chart generation", "データ可視化とインタラクティブグラフの自動生成", "Otomatik veri görselleştirme ve grafik oluşturma"), "icon": "code_blocks", "kind": "skill"],
+            ["name": "sql-inspector", "title": "sql-inspector", "description": Self.t("SQL 查询调优与执行计划诊断", "SQL 查詢調校與執行計畫診斷", "SQL query tuning and execution-plan diagnostics", "SQL クエリ最適化と実行計画の診断", "SQL sorgu iyileştirme ve yürütme planı tanılama"), "icon": "code_blocks", "kind": "skill"],
+            ["name": "swift-concurrency-audit", "title": "swift-concurrency-audit", "description": Self.t("Swift 6 并发模型与 Actor 隔离静态审查", "Swift 6 並行模型與 Actor 隔離靜態審查", "Swift 6 concurrency and actor-isolation static audit", "Swift 6 並行処理モデルと Actor 分離の静的監査", "Swift 6 eşzamanlılık ve Actor izolasyonu statik denetimi"), "icon": "lightbulb_2", "kind": "skill"],
+            ["name": "swift-refactor", "title": "swift-refactor", "description": Self.t("SwiftUI / Swift 并发与视图拆分重构指南", "SwiftUI / Swift 並行與視圖拆分重構指南", "SwiftUI view decomposition and concurrency refactoring guide", "SwiftUI ビュー分割と並行処理リファクタリング指針", "SwiftUI görünüm ayrıştırma ve eşzamanlılık yeniden düzenleme rehberi"), "icon": "code", "kind": "skill"]
         ]
         return ["commands": commands]
     }
@@ -861,9 +877,9 @@ final class DemoGateway: @unchecked Sendable {
         let days = secs / 86400
         let hours = (secs % 86400) / 3600
         let mins = (secs % 3600) / 60
-        if days > 0 { return Self.t("\(days)天\(hours)小时", "\(days)天\(hours)小時", "\(days)d \(hours)h", "\(days)日\(hours)時間") }
-        if hours > 0 { return Self.t("\(hours)小时\(mins)分", "\(hours)小時\(mins)分", "\(hours)h \(mins)m", "\(hours)時間\(mins)分") }
-        return Self.t("\(mins)分钟", "\(mins)分鐘", "\(mins)m", "\(mins)分")
+        if days > 0 { return Self.t("\(days)天\(hours)小时", "\(days)天\(hours)小時", "\(days)d \(hours)h", "\(days)日\(hours)時間", "\(days)g \(hours)sa") }
+        if hours > 0 { return Self.t("\(hours)小时\(mins)分", "\(hours)小時\(mins)分", "\(hours)h \(mins)m", "\(hours)時間\(mins)分", "\(hours)sa \(mins)dk") }
+        return Self.t("\(mins)分钟", "\(mins)分鐘", "\(mins)m", "\(mins)分", "\(mins)dk")
     }
 
     func tokenHistoryPayload() -> Data {
@@ -1111,11 +1127,11 @@ final class DemoGateway: @unchecked Sendable {
         let chosenModel = (model?.isEmpty == false) ? model! : activeGlobalModelId
         let conv = Conversation(
             id: id,
-            title: Self.t("新对话", "新對話", "New Chat", "新規チャット"),
+            title: Self.t("新对话", "新對話", "New Chat", "新規チャット", "Yeni Sohbet"),
             workspaceName: wsName,
             workspaceUri: wsUri,
             status: "CASCADE_RUN_STATUS_IDLE",
-            duration: Self.t("0秒", "0秒", "0s", "0秒"),
+            duration: Self.t("0秒", "0秒", "0s", "0秒", "0 sn"),
             messages: [],
             pendingInteraction: nil,
             canProceed: false,
@@ -1207,7 +1223,7 @@ final class DemoGateway: @unchecked Sendable {
         for aid in attachmentIds {
             guard let f = files.values.first(where: { $0.id == aid }) else {
                 lock.unlock()
-                return Self.t("附件不存在或已过期", "附件不存在或已過期", "Attachment not found or expired", "添付ファイルが見つからないか有効期限切れです")
+                return Self.t("附件不存在或已过期", "附件不存在或已過期", "Attachment not found or expired", "添付ファイルが見つからないか有効期限切れです", "Ek bulunamadı veya süresi doldu")
             }
             attachmentLines.append(Self.attachmentLine(path: f.path, name: f.name, size: Int64(f.data.count)))
             attachmentNames.append(f.name)
@@ -1233,13 +1249,15 @@ final class DemoGateway: @unchecked Sendable {
                         "已按方案完成首页改版：\n\n- ✅ 抽出 `Hero`、`CaseStudies`、`Pricing` 三个组件\n- ✅ 首屏只保留「免费试用」主按钮\n- ✅ 客户案例上移到第二屏\n- ✅ 价格区块改为三档对比卡片\n- ✅ 接入转化埋点（`home_cta_click`）\n\n测试全部通过，改动已提交到 `feat/home-redesign` 分支。",
                         "已按方案完成首頁改版：\n\n- ✅ 抽出 `Hero`、`CaseStudies`、`Pricing` 三個元件\n- ✅ 首屏僅保留「免費試用」主按鈕\n- ✅ 客戶案例上移至第二屏\n- ✅ 價格區塊改為三檔對比卡片\n- ✅ 接入轉換埋點（`home_cta_click`）\n\n測試全部通過，變更已提交至 `feat/home-redesign` 分支。",
                         "Completed the homepage redesign as planned:\n\n- ✅ Extracted `Hero`, `CaseStudies`, and `Pricing` components\n- ✅ Kept a single primary \"Start Free Trial\" CTA above the fold\n- ✅ Moved Customer Case Studies into Section 2\n- ✅ Switched Pricing to a 3-tier comparison grid\n- ✅ Wired conversion telemetry (`home_cta_click`)\n\nAll tests passed and changes are committed to `feat/home-redesign`.",
-                        "計画どおりトップページの刷新を完了しました：\n\n- ✅ `Hero`・`CaseStudies`・`Pricing` の3コンポーネントを分離\n- ✅ ファーストビューの主ボタンを「無料で試す」に一本化\n- ✅ 導入事例を第2セクションへ引き上げ\n- ✅ 料金セクションを3プラン比較カードに変更\n- ✅ CV計測イベント（`home_cta_click`）を接続\n\n全テスト通過済み、`feat/home-redesign` ブランチへコミット済みです。"
+                        "計画どおりトップページの刷新を完了しました：\n\n- ✅ `Hero`・`CaseStudies`・`Pricing` の3コンポーネントを分離\n- ✅ ファーストビューの主ボタンを「無料で試す」に一本化\n- ✅ 導入事例を第2セクションへ引き上げ\n- ✅ 料金セクションを3プラン比較カードに変更\n- ✅ CV計測イベント（`home_cta_click`）を接続\n\n全テスト通過済み、`feat/home-redesign` ブランチへコミット済みです。",
+                        "Ana sayfa yenilemesi plana uygun şekilde tamamlandı:\n\n- ✅ `Hero`, `CaseStudies` ve `Pricing` bileşenleri ayrıştırıldı\n- ✅ Üst bölümde yalnızca tek bir ana \"Ücretsiz Dene\" CTA düğmesi bırakıldı\n- ✅ Müşteri Hikayeleri 2. bölüme taşındı\n- ✅ Fiyatlandırma 3 katmanlı karşılaştırma kartlarına geçirildi\n- ✅ Dönüşüm izleme olayları (`home_cta_click`) bağlandı\n\nTüm testler geçti ve değişiklikler `feat/home-redesign` branch'ine commit edildi."
                     )
                     : Self.t(
                         "已按审批通过的方案完成实施与本地验证：\n\n1. 更新核心模块化边界，保留旧接口向后兼容。\n2. 全部单元测试与编译校验均已通过 ✅。\n\n如需查看本次修改的增量 Diff 或直接 Commit，可点击顶部栏的 **Changes** / **Commit**。",
                         "已按審批通過的方案完成實施與本機驗證：\n\n1. 更新核心模組化邊界，保留舊介面向上相容。\n2. 全部單元測試與編譯校驗均已通過 ✅。\n\n如需查看本次修改的增量 Diff 或直接 Commit，可點擊頂部列的 **Changes** / **Commit**。",
                         "Implemented the approved plan and completed local verification:\n\n1. Updated core module boundaries while keeping legacy API compatibility.\n2. All unit tests and build checks passed ✅.\n\nTap **Changes** or **Commit** in the top bar to inspect the incremental diff.",
-                        "承認された計画に沿って実装とローカル検証を完了しました：\n\n1. 既存 API の後方互換を保ちつつコアモジュール境界を整理。\n2. 単体テストおよびビルド検証をすべてパス ✅。\n\n差分確認やコミットは上部バーの **Changes** / **Commit** から確認できます。"
+                        "承認された計画に沿って実装とローカル検証を完了しました：\n\n1. 既存 API の後方互換を保ちつつコアモジュール境界を整理。\n2. 単体テストおよびビルド検証をすべてパス ✅。\n\n差分確認やコミットは上部バーの **Changes** / **Commit** から確認できます。",
+                        "Onaylanan plan uygulandı ve yerel doğrulama tamamlandı:\n\n1. Eski API uyumluluğu korunarak temel modül sınırları güncellendi.\n2. Tüm birim testleri ve derleme kontrolleri başarıyla geçti ✅.\n\nArtımlı diff'i incelemek veya commit etmek için üst çubuktaki **Changes** / **Commit** düğmesine dokunun."
                     )
                 self.conversations[i].messages.append(Self.agentMsg(
                     id: "\(cascadeId)-agent-\(s2)",
@@ -1249,7 +1267,7 @@ final class DemoGateway: @unchecked Sendable {
                     text: replyText
                 ))
                 self.conversations[i].status = "CASCADE_RUN_STATUS_IDLE"
-                self.conversations[i].duration = Self.t("4秒", "4秒", "4s", "4秒")
+                self.conversations[i].duration = Self.t("4秒", "4秒", "4s", "4秒", "4 sn")
                 self.conversations[i].lastModified = Date()
                 self.bumpContextMeter(at: i, addInput: 3_200, addOutput: 410, speed: 54.6, ttft: 0.61)
             }
@@ -1287,7 +1305,7 @@ final class DemoGateway: @unchecked Sendable {
             return nil
         }
 
-        if conversations[idx].title == "新对话" || conversations[idx].title == "新對話" || conversations[idx].title == "New Chat" || conversations[idx].title == "新規チャット", !trimmed.isEmpty {
+        if conversations[idx].title == "新对话" || conversations[idx].title == "新對話" || conversations[idx].title == "New Chat" || conversations[idx].title == "新規チャット" || conversations[idx].title == "Yeni Sohbet", !trimmed.isEmpty {
             conversations[idx].title = String(trimmed.prefix(24))
         }
 
@@ -1380,7 +1398,8 @@ final class DemoGateway: @unchecked Sendable {
                             "已完成上下文压缩 **`/compact`** ✅\n\n- 上下文占用从 **%.1f%%** 降至 **%.1f%%**（124.6K / 512K tokens）\n- 保留了核心需求、文件路径、改动 Diff 与验收约束，移除了冗余中间工具输出\n\n现在可以继续畅通对话了。",
                             "已完成上下文壓縮 **`/compact`** ✅\n\n- 上下文佔用從 **%.1f%%** 降至 **%.1f%%**（124.6K / 512K tokens）\n- 保留了核心需求、檔案路徑、變更 Diff 與驗收約束，移除了冗餘中間工具輸出\n\n現在可以繼續暢通對話了。",
                             "Compacted conversation context via **`/compact`** ✅\n\n- Context usage dropped from **%.1f%%** to **%.1f%%** (124.6K / 512K tokens)\n- Preserved key requirements, file paths, code diffs, and constraints while trimming intermediate tool noise",
-                            "コンテキスト圧縮 **`/compact`** を完了しました ✅\n\n- コンテキスト使用率：**%.1f%%** → **%.1f%%**（124.6K / 512K tokens）\n- 主要要件・ファイルパス・差分・制約を保持し、冗長な中間ツール出力を整理\n\nこのままスムーズに会話を続けられます。"
+                            "コンテキスト圧縮 **`/compact`** を完了しました ✅\n\n- コンテキスト使用率：**%.1f%%** → **%.1f%%**（124.6K / 512K tokens）\n- 主要要件・ファイルパス・差分・制約を保持し、冗長な中間ツール出力を整理\n\nこのままスムーズに会話を続けられます。",
+                            "Sohbet bağlamı **`/compact`** ile sıkıştırıldı ✅\n\n- Bağlam kullanımı **%%%.1f** → **%%%.1f** seviyesine düştü (124.6K / 512K token)\n- Temel gereksinimler, dosya yolları, kod diff'leri ve kısıtlamalar korunurken ara araç çıktıları temizlendi\n\nSohbete sorunsuzca devam edebilirsiniz."
                         ),
                         prevPct, newPct
                     )
@@ -1434,19 +1453,29 @@ final class DemoGateway: @unchecked Sendable {
                         ```
 
                         プール上限を 100 に引き上げ、取得タイムアウト（3秒）を設定してハングせず HTTP 503 で即時フェイルするよう修正しました。リリース後は `pool_wait_ms` 指標の監視をおすすめします。
+                        """,
+                        """
+                        Kurtarma tamamlandı. Günlüklere göre 500 hataları, yoğun eşzamanlı giriş trafiğinde `session_store` bağlantı havuzunun tükenmesinden kaynaklanıyor (havuz limiti: 20).
+
+                        ```diff
+                        - pool = create_pool(max_size=20)
+                        + pool = create_pool(max_size=100, acquire_timeout=3)
+                        ```
+
+                        Havuz boyutunu 100'e çıkardım ve edinme zaman aşımı (3 sn) ekledim; böylece aşırı yükte takılmak yerine hızlıca HTTP 503 döner. Yayın sonrası `pool_wait_ms` metriğini izlemenizi öneririm.
                         """
                     )
                 ))
                 self.bumpContextMeter(at: i, addInput: 2_100, addOutput: 310, speed: 52.4, ttft: 0.58)
-            } else if lower.hasPrefix("/workflow") || lower.contains("run_workflow") || lower.contains("工作流") {
+            } else if lower.hasPrefix("/workflow") || lower.contains("run_workflow") || lower.contains("工作流") || lower.contains("iş akışı") {
                 let wfSubId = "demo-subagent-live-wf-\(self.nextIdCounter)"
                 self.nextIdCounter += 1
                 let wfObj: [String: Any] = [
-                    "description": Self.t("实时触发的多智能体并发工作流", "即時觸發的多代理並行工作流", "On-Demand Multi-Agent Parallel Workflow", "オンデマンド並列マルチエージェントワークフロー"),
+                    "description": Self.t("实时触发的多智能体并发工作流", "即時觸發的多代理並行工作流", "On-Demand Multi-Agent Parallel Workflow", "オンデマンド並列マルチエージェントワークフロー", "İsteğe Bağlı Çoklu Agent Paralel İş Akışı"),
                     "scriptPath": "workflows/live_pipeline.py",
                     "phases": [
                         [
-                            "name": Self.t("Phase 1 · 并发采集与静态检查", "Phase 1 · 並行採集與靜態檢查", "Phase 1 · Parallel Collection & Static Audit", "Phase 1 · 並列収集＆静的チェック"),
+                            "name": Self.t("Phase 1 · 并发采集与静态检查", "Phase 1 · 並行採集與靜態檢查", "Phase 1 · Parallel Collection & Static Audit", "Phase 1 · 並列収集＆静的チェック", "Aşama 1 · Paralel Toplama ve Statik Denetim"),
                             "status": "done",
                             "logs": [
                                 "[00:00.2] spawn parallel workers (n=2)",
@@ -1456,27 +1485,27 @@ final class DemoGateway: @unchecked Sendable {
                                 [
                                     "conversationId": "demo-subagent-audit-1",
                                     "typeName": "research",
-                                    "role": Self.t("依赖与静态审计官", "相依與靜態審計官", "Dependency & Static Auditor", "依存関係・静的監査担当"),
+                                    "role": Self.t("依赖与静态审计官", "相依與靜態審計官", "Dependency & Static Auditor", "依存関係・静的監査担当", "Bağımlılık ve Statik Denetçi"),
                                     "modelTier": "flash",
                                     "status": "done",
                                     "stepCount": 4,
-                                    "title": Self.t("依赖与静态审计官", "相依與靜態審計官", "Dependency & Static Auditor", "依存関係・静的監査担当")
+                                    "title": Self.t("依赖与静态审计官", "相依與靜態審計官", "Dependency & Static Auditor", "依存関係・静的監査担当", "Bağımlılık ve Statik Denetçi")
                                 ]
                             ]
                         ],
                         [
-                            "name": Self.t("Phase 2 · 方案综合与收敛", "Phase 2 · 方案綜合與收斂", "Phase 2 · Synthesis & Verification", "Phase 2 · 統合レビュー＆検証"),
+                            "name": Self.t("Phase 2 · 方案综合与收敛", "Phase 2 · 方案綜合與收斂", "Phase 2 · Synthesis & Verification", "Phase 2 · 統合レビュー＆検証", "Aşama 2 · Sentez ve Doğrulama"),
                             "status": "done",
                             "logs": ["[00:02.0] aggregated summary & emitted JSON finish contract"],
                             "subagents": [
                                 [
                                     "conversationId": wfSubId,
                                     "typeName": "research",
-                                    "role": Self.t("结论校验子代理", "結論校驗子代理", "Verification Subagent", "検証サブエージェント"),
+                                    "role": Self.t("结论校验子代理", "結論校驗子代理", "Verification Subagent", "検証サブエージェント", "Doğrulama Subagent'ı"),
                                     "modelTier": "pro",
                                     "status": "done",
                                     "stepCount": 3,
-                                    "title": Self.t("结论校验子代理", "結論校驗子代理", "Verification Subagent", "検証サブエージェント")
+                                    "title": Self.t("结论校验子代理", "結論校驗子代理", "Verification Subagent", "検証サブエージェント", "Doğrulama Subagent'ı")
                                 ]
                             ]
                         ]
@@ -1485,7 +1514,7 @@ final class DemoGateway: @unchecked Sendable {
                         "workflow engine initialized (max_parallel=4)",
                         "all phases converged cleanly in 2.3s"
                     ],
-                    "output": Self.t("全部 2 个阶段已完成，无阻断风险。", "全部 2 個階段已完成，無阻斷風險。", "All 2 phases completed with zero blocking findings.", "全 2 フェーズが完了し、ブロッキングリスクはありません。"),
+                    "output": Self.t("全部 2 个阶段已完成，无阻断风险。", "全部 2 個階段已完成，無阻斷風險。", "All 2 phases completed with zero blocking findings.", "全 2 フェーズが完了し、ブロッキングリスクはありません。", "2 aşamanın tamamı engelleyici bulgu olmadan tamamlandı."),
                     "resultJson": "{\"ok\":true,\"phases\":2,\"findings\":0,\"recommendedNextStep\":\"ready_to_commit\"}",
                     "status": "done",
                     "duration": "2.3s"
@@ -1506,7 +1535,7 @@ final class DemoGateway: @unchecked Sendable {
                     step: s2,
                     model: activeModelId,
                     modelName: activeModelName,
-                    text: Self.t("动态工作流已执行完毕，详见上方工作流编排卡片中的阶段日志与 JSON 产物。", "動態工作流已執行完畢，詳見上方工作流編排卡片中的階段日誌與 JSON 產物。", "Dynamic workflow completed. Inspect phase logs and JSON artifacts in the workflow card above.", "動的ワークフローの実行が完了しました。上のワークフローカードから各フェーズのログと JSON 成果物を確認できます。")
+                    text: Self.t("动态工作流已执行完毕，详见上方工作流编排卡片中的阶段日志与 JSON 产物。", "動態工作流已執行完畢，詳見上方工作流編排卡片中的階段日誌與 JSON 產物。", "Dynamic workflow completed. Inspect phase logs and JSON artifacts in the workflow card above.", "動的ワークフローの実行が完了しました。上のワークフローカードから各フェーズのログと JSON 成果物を確認できます。", "Dinamik iş akışı tamamlandı. Aşama günlüklerini ve JSON çıktılarını yukarıdaki iş akışı kartından inceleyebilirsiniz.")
                 ))
                 self.bumpContextMeter(at: i, addInput: 4_800, addOutput: 520, speed: 58.2, ttft: 0.55)
             } else {
@@ -1525,7 +1554,7 @@ final class DemoGateway: @unchecked Sendable {
             }
 
             self.conversations[i].status = "CASCADE_RUN_STATUS_IDLE"
-            self.conversations[i].duration = Self.t("2秒", "2秒", "2s", "2秒")
+            self.conversations[i].duration = Self.t("2秒", "2秒", "2s", "2秒", "2 sn")
             self.conversations[i].lastModified = Date()
         }
         return nil
@@ -1584,8 +1613,8 @@ final class DemoGateway: @unchecked Sendable {
             if skipped || allow == false {
                 let s = self.conversations[i].messages.count
                 let note = trimmedWriteIn.isEmpty
-                    ? Self.t("好的，已按你的选择取消/跳过该操作，工作区保持原状。", "好的，已按你的選擇取消/略過該操作，工作區保持原狀。", "Got it — operation skipped/cancelled. Workspace left unchanged.", "了解しました。この操作をキャンセル・スキップし、ワークスペースは変更していません。")
-                    : Self.t("已收到你的说明「\(trimmedWriteIn)」，暂不执行该操作，等待你的进一步指示。", "已收到你的說明「\(trimmedWriteIn)」，暫不執行該操作，等待你的進一步指示。", "Received your note \"\(trimmedWriteIn)\". Holding execution pending your next instruction.", "メモ「\(trimmedWriteIn)」を受け取りました。実行を保留し、次の指示をお待ちしています。")
+                    ? Self.t("好的，已按你的选择取消/跳过该操作，工作区保持原状。", "好的，已按你的選擇取消/略過該操作，工作區保持原狀。", "Got it — operation skipped/cancelled. Workspace left unchanged.", "了解しました。この操作をキャンセル・スキップし、ワークスペースは変更していません。", "Anlaşıldı — işlem atlandı/iptal edildi. Çalışma alanı değiştirilmedi.")
+                    : Self.t("已收到你的说明「\(trimmedWriteIn)」，暂不执行该操作，等待你的进一步指示。", "已收到你的說明「\(trimmedWriteIn)」，暫不執行該操作，等待你的進一步指示。", "Received your note \"\(trimmedWriteIn)\". Holding execution pending your next instruction.", "メモ「\(trimmedWriteIn)」を受け取りました。実行を保留し、次の指示をお待ちしています。", "Notunuz alındı: \"\(trimmedWriteIn)\". Bir sonraki talimatınıza kadar çalıştırma bekletiliyor.")
                 self.conversations[i].messages.append(Self.agentMsg(
                     id: "\(cascadeId)-a-\(s)",
                     step: s,
@@ -1599,7 +1628,7 @@ final class DemoGateway: @unchecked Sendable {
                     id: "\(cascadeId)-t-\(s1)",
                     step: s1,
                     tools: ["run_command"],
-                    thinking: Self.t("已获得批准，正在执行生产缓存清理与网关平滑重载，并核验健康检查端点。", "已獲得批准，正在執行正式環境快取清理與閘道平滑重載，並核驗健康檢查端點。", "Approval received. Running TTL cleanup, issuing zero-downtime SIGHUP reload, and verifying health probes.", "承認を確認しました。期限切れキー掃除と無停止 SIGHUP リロードを実行し、ヘルスチェックを検証します。"),
+                    thinking: Self.t("已获得批准，正在执行生产缓存清理与网关平滑重载，并核验健康检查端点。", "已獲得批准，正在執行正式環境快取清理與閘道平滑重載，並核驗健康檢查端點。", "Approval received. Running TTL cleanup, issuing zero-downtime SIGHUP reload, and verifying health probes.", "承認を確認しました。期限切れキー掃除と無停止 SIGHUP リロードを実行し、ヘルスチェックを検証します。", "Onay alındı. TTL temizliği çalıştırılıyor, kesintisiz SIGHUP yeniden yüklemesi yapılıyor ve sağlık kontrolleri doğrulanıyor."),
                     thinkingDuration: "2.1s",
                     toolDetails: [[
                         "name": "run_command",
@@ -1619,7 +1648,8 @@ final class DemoGateway: @unchecked Sendable {
                         "已获批并执行完毕 ✅\n\n- 清理 `v1:session:tmp:*` 过期键 **14,218** 条，释放 Redis 内存 **412 MB**\n- 网关已完成 `SIGHUP` 热重载，活跃 SSE / WebSocket 连接 **0 中断**\n- `/healthz` 探针返回 `200 OK`（P99 = **38ms**）",
                         "已獲批並執行完畢 ✅\n\n- 清理 `v1:session:tmp:*` 過期鍵 **14,218** 筆，釋放 Redis 記憶體 **412 MB**\n- 閘道已完成 `SIGHUP` 熱重載，活躍 SSE / WebSocket 連線 **0 中斷**\n- `/healthz` 探針回傳 `200 OK`（P99 = **38ms**）",
                         "Approved and executed cleanly ✅\n\n- Purged **14,218** expired `v1:session:tmp:*` keys (**412 MB** Redis memory reclaimed)\n- Completed zero-downtime `SIGHUP` reload (**0** dropped SSE / WebSocket streams)\n- `/healthz` check passed `200 OK` (P99 = **38ms**)",
-                        "承認を受けて実行完了しました ✅\n\n- `v1:session:tmp:*` の期限切れキー **14,218 件**を削除（Redis メモリ **412 MB** 解放）\n- `SIGHUP` ホットリロード完了（稼働中 SSE / WebSocket 切断 **0 件**）\n- `/healthz` 正常応答 `200 OK`（P99 = **38ms**）"
+                        "承認を受けて実行完了しました ✅\n\n- `v1:session:tmp:*` の期限切れキー **14,218 件**を削除（Redis メモリ **412 MB** 解放）\n- `SIGHUP` ホットリロード完了（稼働中 SSE / WebSocket 切断 **0 件**）\n- `/healthz` 正常応答 `200 OK`（P99 = **38ms**）",
+                        "Onaylandı ve sorunsuz şekilde çalıştırıldı ✅\n\n- Süresi dolan **14.218** `v1:session:tmp:*` anahtarı temizlendi (**412 MB** Redis belleği serbest bırakıldı)\n- Kesintisiz `SIGHUP` yeniden yüklemesi tamamlandı (**0** kopan SSE / WebSocket akışı)\n- `/healthz` kontrolü `200 OK` döndü (P99 = **38ms**)"
                     )
                 ))
             } else if interactionType == "workflow_approval" {
@@ -1632,30 +1662,30 @@ final class DemoGateway: @unchecked Sendable {
                     toolNames: ["run_workflow"],
                     stepIndex: s1,
                     workflow: [
-                        "description": Self.t("灰度发布与冒烟验证流水线", "灰度發佈與冒煙驗證管線", "Canary Rollout & Smoke Verification Pipeline", "カナリアリリース＆スモーク検証パイプライン"),
+                        "description": Self.t("灰度发布与冒烟验证流水线", "灰度發佈與冒煙驗證管線", "Canary Rollout & Smoke Verification Pipeline", "カナリアリリース＆スモーク検証パイプライン", "Canary Dağıtım ve Duman Testi Hattı"),
                         "scriptPath": "deploy/canary_rollout.py",
                         "phases": [
                             [
-                                "name": Self.t("构建镜像与推送", "建置映像與推送", "Build & Push Image", "イメージビルド＆プッシュ"),
+                                "name": Self.t("构建镜像与推送", "建置映像與推送", "Build & Push Image", "イメージビルド＆プッシュ", "İmaj Derle ve Gönder"),
                                 "status": "done",
                                 "logs": ["docker buildx ok", "pushed tag v2.35.0-canary"],
                                 "subagents": []
                             ],
                             [
-                                "name": Self.t("灰度发布 10% 流量", "灰度發佈 10% 流量", "Canary Rollout (10% Traffic)", "カナリア配信（10% トラフィック）"),
+                                "name": Self.t("灰度发布 10% 流量", "灰度發佈 10% 流量", "Canary Rollout (10% Traffic)", "カナリア配信（10% トラフィック）", "Canary Dağıtım (%10 Trafik)"),
                                 "status": "done",
                                 "logs": ["canary pods 2/2 ready", "error rate 0.00%"],
                                 "subagents": []
                             ],
                             [
-                                "name": Self.t("冒烟验证", "冒煙驗證", "Smoke Verification", "スモーク検証"),
+                                "name": Self.t("冒烟验证", "冒煙驗證", "Smoke Verification", "スモーク検証", "Duman Testi Doğrulaması"),
                                 "status": "done",
                                 "logs": ["18/18 smoke assertions passed"],
                                 "subagents": []
                             ]
                         ],
                         "logs": ["workflow completed after approval"],
-                        "output": Self.t("灰度实例健康检查通过，可随时全量切流。", "灰度執行個體健康檢查通過，可隨時全量切流。", "Canary health checks passed; ready for full traffic promotion.", "カナリア環境のヘルスチェック通過。いつでも全量切替可能です。"),
+                        "output": Self.t("灰度实例健康检查通过，可随时全量切流。", "灰度執行個體健康檢查通過，可隨時全量切流。", "Canary health checks passed; ready for full traffic promotion.", "カナリア環境のヘルスチェック通過。いつでも全量切替可能です。", "Canary sağlık kontrolleri geçti; tam trafik geçişine hazır."),
                         "resultJson": "{\"canary\":\"healthy\",\"smokePassed\":18,\"p99Ms\":42}",
                         "status": "done",
                         "duration": "6.4s"
@@ -1667,7 +1697,7 @@ final class DemoGateway: @unchecked Sendable {
                     step: s2,
                     model: activeModelId,
                     modelName: activeModelName,
-                    text: Self.t("已批准并完成灰度发布工作流！18 项冒烟断言全部通过（P99 = 42ms）。", "已批准並完成灰度發佈工作流！18 項冒煙斷言全部通過（P99 = 42ms）。", "Approved and completed canary rollout workflow! All 18 smoke assertions passed (P99 = 42ms).", "承認を受けカナリアリリースワークフローを完了しました！18 件のスモーク検証がすべて成功（P99 = 42ms）。")
+                    text: Self.t("已批准并完成灰度发布工作流！18 项冒烟断言全部通过（P99 = 42ms）。", "已批准並完成灰度發佈工作流！18 項冒煙斷言全部通過（P99 = 42ms）。", "Approved and completed canary rollout workflow! All 18 smoke assertions passed (P99 = 42ms).", "承認を受けカナリアリリースワークフローを完了しました！18 件のスモーク検証がすべて成功（P99 = 42ms）。", "Canary dağıtım iş akışı onaylandı ve tamamlandı! 18 duman testi doğrulamasının tamamı geçti (P99 = 42ms).")
                 ))
             } else {
                 let summary: String
@@ -1679,7 +1709,7 @@ final class DemoGateway: @unchecked Sendable {
                         let qWriteIn = (ans["writeInResponse"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                         let qSkipped = ans["skipped"] as? Bool ?? false
                         if qSkipped {
-                            parts.append(Self.t("- 第 \(qIdx + 1) 题：已跳过", "- 第 \(qIdx + 1) 題：已略過", "- Question \(qIdx + 1): Skipped", "- 質問 \(qIdx + 1)：スキップ"))
+                            parts.append(Self.t("- 第 \(qIdx + 1) 题：已跳过", "- 第 \(qIdx + 1) 題：已略過", "- Question \(qIdx + 1): Skipped", "- 質問 \(qIdx + 1)：スキップ", "- Soru \(qIdx + 1): Atlandı"))
                             continue
                         }
                         var chosenTexts: [String] = []
@@ -1695,13 +1725,14 @@ final class DemoGateway: @unchecked Sendable {
                         } else {
                             chosenTexts = ids
                         }
-                        if !qWriteIn.isEmpty { chosenTexts.append(Self.t("补充：\(qWriteIn)", "補充：\(qWriteIn)", "Note: \(qWriteIn)", "補足：\(qWriteIn)")) }
+                        if !qWriteIn.isEmpty { chosenTexts.append(Self.t("补充：\(qWriteIn)", "補充：\(qWriteIn)", "Note: \(qWriteIn)", "補足：\(qWriteIn)", "Not: \(qWriteIn)")) }
                         let sep = (Self.isZH || Self.isJA) ? "、" : ", "
                         parts.append(Self.t(
                             "- 第 \(qIdx + 1) 题：\(chosenTexts.isEmpty ? "已确认" : chosenTexts.joined(separator: sep))",
                             "- 第 \(qIdx + 1) 題：\(chosenTexts.isEmpty ? "已確認" : chosenTexts.joined(separator: sep))",
                             "- Question \(qIdx + 1): \(chosenTexts.isEmpty ? "Confirmed" : chosenTexts.joined(separator: sep))",
-                            "- 質問 \(qIdx + 1)：\(chosenTexts.isEmpty ? "確認済み" : chosenTexts.joined(separator: sep))"
+                            "- 質問 \(qIdx + 1)：\(chosenTexts.isEmpty ? "確認済み" : chosenTexts.joined(separator: sep))",
+                            "- Soru \(qIdx + 1): \(chosenTexts.isEmpty ? "Onaylandı" : chosenTexts.joined(separator: sep))"
                         ))
                     }
                     if cascadeId == "demo-0003-migration" {
@@ -1769,6 +1800,22 @@ final class DemoGateway: @unchecked Sendable {
                             ```
 
                             ✅ 推定ロック保持時間は `< 10ms`、本番注文の書き込みブロックなし。そのまま今回リリースに組み込めます。
+                            """,
+                            """
+                            Seçimlerinize göre nihai kilitsiz geçiş betiği ve geri alma planı oluşturuldu:
+
+                            \(parts.joined(separator: "\n"))
+
+                            ```sql
+                            -- 0019_orders_created_idx.sql (kilitsiz eşzamanlı indeks)
+                            CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_orders_created_status
+                            ON orders (created_at DESC, status)
+                            WHERE deleted_at IS NULL;
+
+                            -- Geri alma: DROP INDEX CONCURRENTLY IF EXISTS idx_orders_created_status;
+                            ```
+
+                            ✅ Tahmini kilit süresi `< 10ms`, üretim sipariş yazımlarında sıfır bloklama. Bu sürüme doğrudan dahil edilebilir.
                             """
                         )
                     } else {
@@ -1776,16 +1823,17 @@ final class DemoGateway: @unchecked Sendable {
                             "已收到你的确认选择：\n\n\(parts.joined(separator: "\n"))\n\n1. 已更新配置并生成变更摘要。\n2. 全部检查通过，随时可继续下一轮对话。",
                             "已收到你的確認選擇：\n\n\(parts.joined(separator: "\n"))\n\n1. 已更新設定並產生變更摘要。\n2. 全部檢查通過，隨時可繼續下一輪對話。",
                             "Confirmed your selections:\n\n\(parts.joined(separator: "\n"))\n\n1. Updated configuration and generated change summary.\n2. All checks passed; ready for your next instruction.",
-                            "選択内容を確認しました：\n\n\(parts.joined(separator: "\n"))\n\n1. 設定を更新し変更サマリーを生成しました。\n2. 全チェック通過済み。続けて次の指示をどうぞ。"
+                            "選択内容を確認しました：\n\n\(parts.joined(separator: "\n"))\n\n1. 設定を更新し変更サマリーを生成しました。\n2. 全チェック通過済み。続けて次の指示をどうぞ。",
+                            "Seçimleriniz onaylandı:\n\n\(parts.joined(separator: "\n"))\n\n1. Yapılandırma güncellendi ve değişiklik özeti oluşturuldu.\n2. Tüm kontroller geçti; bir sonraki talimatınız için hazır."
                         )
                     }
                 } else if !trimmedWriteIn.isEmpty {
-                    summary = Self.t("已收到你的自定义回复「\(trimmedWriteIn)」，并按新要求继续执行完成 ✅。", "已收到你的自訂回覆「\(trimmedWriteIn)」，並按新要求繼續執行完成 ✅。", "Received custom reply \"\(trimmedWriteIn)\" and completed execution ✅.", "カスタム指示「\(trimmedWriteIn)」を反映し、実行を完了しました ✅。")
+                    summary = Self.t("已收到你的自定义回复「\(trimmedWriteIn)」，并按新要求继续执行完成 ✅。", "已收到你的自訂回覆「\(trimmedWriteIn)」，並按新要求繼續執行完成 ✅。", "Received custom reply \"\(trimmedWriteIn)\" and completed execution ✅.", "カスタム指示「\(trimmedWriteIn)」を反映し、実行を完了しました ✅。", "Özel yanıtınız alındı (\"\(trimmedWriteIn)\") ve çalıştırma tamamlandı ✅.")
                 } else if let optionId, !optionId.isEmpty {
                     let chosenText = pendingOptions?.first(where: { ($0["id"] as? String) == optionId })?["text"] as? String ?? optionId
-                    summary = Self.t("已按所选方案（\(chosenText)）执行完毕 ✅。", "已按所選方案（\(chosenText)）執行完畢 ✅。", "Executed with selected option (\(chosenText)) ✅.", "選択された案（\(chosenText)）で実行を完了しました ✅。")
+                    summary = Self.t("已按所选方案（\(chosenText)）执行完毕 ✅。", "已按所選方案（\(chosenText)）執行完畢 ✅。", "Executed with selected option (\(chosenText)) ✅.", "選択された案（\(chosenText)）で実行を完了しました ✅。", "Seçilen seçenekle (\(chosenText)) çalıştırma tamamlandı ✅.")
                 } else {
-                    summary = Self.t("已获得执行权限并顺利完成命令运行 ✅。", "已獲得執行權限並順利完成指令執行 ✅。", "Permission granted and command completed ✅.", "実行許可を確認し、コマンドを正常終了しました ✅。")
+                    summary = Self.t("已获得执行权限并顺利完成命令运行 ✅。", "已獲得執行權限並順利完成指令執行 ✅。", "Permission granted and command completed ✅.", "実行許可を確認し、コマンドを正常終了しました ✅。", "Çalıştırma izni verildi ve komut başarıyla tamamlandı ✅.")
                 }
                 let s = self.conversations[i].messages.count
                 self.conversations[i].messages.append(Self.agentMsg(
@@ -1797,7 +1845,7 @@ final class DemoGateway: @unchecked Sendable {
                 ))
             }
             self.conversations[i].status = "CASCADE_RUN_STATUS_IDLE"
-            self.conversations[i].duration = Self.t("3秒", "3秒", "3s", "3秒")
+            self.conversations[i].duration = Self.t("3秒", "3秒", "3s", "3秒", "3 sn")
             self.conversations[i].lastModified = Date()
             self.bumpContextMeter(at: i, addInput: 1_900, addOutput: 260, speed: 53.1, ttft: 0.58)
         }
@@ -1975,12 +2023,12 @@ final class DemoGateway: @unchecked Sendable {
             if let preset = conv.chapters.first(where: { ($0["startStepIndex"] as? Int) == s }) {
                 out.append(preset)
             } else {
-                let firstUser = conv.messages.first(where: { $0.stepIndex >= s && $0.stepIndex < e && $0.type == "user" })?.text ?? Self.t("阶段 \(i + 1)", "階段 \(i + 1)", "Phase \(i + 1)", "フェーズ \(i + 1)")
+                let firstUser = conv.messages.first(where: { $0.stepIndex >= s && $0.stepIndex < e && $0.type == "user" })?.text ?? Self.t("阶段 \(i + 1)", "階段 \(i + 1)", "Phase \(i + 1)", "フェーズ \(i + 1)", "Aşama \(i + 1)")
                 let shortTitle = String(firstUser.replacingOccurrences(of: "\n", with: " ").prefix(22))
                 out.append([
                     "startStepIndex": s,
                     "endStepIndexExclusive": e,
-                    "title": shortTitle.isEmpty ? Self.t("第 \(i + 1) 轮对话", "第 \(i + 1) 輪對話", "Turn \(i + 1)", "ターン \(i + 1)") : shortTitle,
+                    "title": shortTitle.isEmpty ? Self.t("第 \(i + 1) 轮对话", "第 \(i + 1) 輪對話", "Turn \(i + 1)", "ターン \(i + 1)", "Tur \(i + 1)") : shortTitle,
                     "generatedAt": Self.iso(Date())
                 ])
             }
@@ -2043,14 +2091,14 @@ final class DemoGateway: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard let conv = conversations.first(where: { $0.id == cascadeId }) else {
-            return ["markdown": Self.t("# 会话导出\n\n（未找到会话内容）", "# 對話匯出\n\n（未找到對話內容）", "# Conversation Export\n\n(No content found)", "# 会話エクスポート\n\n（会話内容が見つかりません）")]
+            return ["markdown": Self.t("# 会话导出\n\n（未找到会话内容）", "# 對話匯出\n\n（未找到對話內容）", "# Conversation Export\n\n(No content found)", "# 会話エクスポート\n\n（会話内容が見つかりません）", "# Sohbet Dışa Aktarımı\n\n(Sohbet içeriği bulunamadı)")]
         }
         var lines: [String] = [
             "# \(conv.title)",
             "",
-            "- **\(Self.t("工作区", "工作區", "Workspace", "ワークスペース"))**: \(conv.workspaceName)",
-            "- **\(Self.t("模型", "模型", "Model", "モデル"))**: \(conv.modelName)",
-            "- **\(Self.t("发起时间", "發起時間", "Started At", "開始時刻"))**: \(conv.startedAt)",
+            "- **\(Self.t("工作区", "工作區", "Workspace", "ワークスペース", "Çalışma Alanı"))**: \(conv.workspaceName)",
+            "- **\(Self.t("模型", "模型", "Model", "モデル", "Model"))**: \(conv.modelName)",
+            "- **\(Self.t("发起时间", "發起時間", "Started At", "開始時刻", "Başlangıç Zamanı"))**: \(conv.startedAt)",
             ""
         ]
         for msg in conv.messages {
@@ -2067,7 +2115,7 @@ final class DemoGateway: @unchecked Sendable {
                 lines.append(msg.text)
                 lines.append("")
             case "workflow":
-                lines.append("> **[Workflow]** \((msg.workflow?["description"] as? String) ?? Self.t("动态工作流", "動態工作流", "Dynamic Workflow", "動的ワークフロー"))")
+                lines.append("> **[Workflow]** \((msg.workflow?["description"] as? String) ?? Self.t("动态工作流", "動態工作流", "Dynamic Workflow", "動的ワークフロー", "Dinamik İş Akışı"))")
                 lines.append("")
             case "tools":
                 let names = (msg.toolNames ?? []).joined(separator: ", ")
@@ -2094,8 +2142,8 @@ final class DemoGateway: @unchecked Sendable {
         return [
             "cascadeId": cascadeId,
             "coordinatorId": cascadeId,
-            "title": Self.t("蜂群协同", "蜂群協同", "Agent Swarm", "エージェントスウォーム"),
-            "brief": ["active": false, "coordinatorId": cascadeId, "title": Self.t("蜂群协同", "蜂群協同", "Agent Swarm", "エージェントスウォーム"), "phase": "", "headline": "", "workingCount": 0, "totalMembers": 0, "latestSeq": 0, "attentionCount": 0],
+            "title": Self.t("蜂群协同", "蜂群協同", "Agent Swarm", "エージェントスウォーム", "Swarm Ekibi"),
+            "brief": ["active": false, "coordinatorId": cascadeId, "title": Self.t("蜂群协同", "蜂群協同", "Agent Swarm", "エージェントスウォーム", "Swarm Ekibi"), "phase": "", "headline": "", "workingCount": 0, "totalMembers": 0, "latestSeq": 0, "attentionCount": 0],
             "members": [],
             "messages": []
         ]
@@ -2122,7 +2170,7 @@ final class DemoGateway: @unchecked Sendable {
             messages.append([
                 "seq": nextSwarmSeq,
                 "agent": "coordinator",
-                "text": Self.t("@reviewer @tester 已同步用户反馈「\(String(trimmed.prefix(36)))」，优先核查并汇总结果。", "@reviewer @tester 已同步使用者回饋「\(String(trimmed.prefix(36)))」，優先查核並彙整結果。", "@reviewer @tester Synced user feedback \"\(String(trimmed.prefix(36)))\" — please verify and report back.", "@reviewer @tester ユーザーフィードバック「\(String(trimmed.prefix(36)))」を共有しました。優先的に確認して報告してください。"),
+                "text": Self.t("@reviewer @tester 已同步用户反馈「\(String(trimmed.prefix(36)))」，优先核查并汇总结果。", "@reviewer @tester 已同步使用者回饋「\(String(trimmed.prefix(36)))」，優先查核並彙整結果。", "@reviewer @tester Synced user feedback \"\(String(trimmed.prefix(36)))\" — please verify and report back.", "@reviewer @tester ユーザーフィードバック「\(String(trimmed.prefix(36)))」を共有しました。優先的に確認して報告してください。", "@reviewer @tester Kullanıcı geri bildirimi paylaşıldı: \"\(String(trimmed.prefix(36)))\" — lütfen öncelikli olarak inceleyip raporlayın."),
                 "time": Self.iso(Date()),
                 "channel": "board",
                 "mentions": ["reviewer", "tester"]
@@ -2146,7 +2194,7 @@ final class DemoGateway: @unchecked Sendable {
             messages.append([
                 "seq": nextSwarmSeq,
                 "agent": "coordinator",
-                "text": Self.t("@\(workerName) 收到前端轻推（nudge），请回报当前阶段进展与阻塞项。", "@\(workerName) 收到前端輕推（nudge），請回報目前階段進展與阻塞項。", "@\(workerName) Nudge received from mobile — please report current progress and blockers.", "@\(workerName) モバイルからリマインド（nudge）を受信しました。現在の進捗とブロッカーを報告してください。"),
+                "text": Self.t("@\(workerName) 收到前端轻推（nudge），请回报当前阶段进展与阻塞项。", "@\(workerName) 收到前端輕推（nudge），請回報目前階段進展與阻塞項。", "@\(workerName) Nudge received from mobile — please report current progress and blockers.", "@\(workerName) モバイルからリマインド（nudge）を受信しました。現在の進捗とブロッカーを報告してください。", "@\(workerName) Mobilden dürtme (nudge) alındı — lütfen mevcut ilerlemeyi ve engelleyici noktaları bildirin."),
                 "time": Self.iso(Date()),
                 "channel": "nudge",
                 "mentions": [workerName]
@@ -2154,7 +2202,7 @@ final class DemoGateway: @unchecked Sendable {
             var members = (swarm["members"] as? [[String: Any]]) ?? []
             for mIdx in members.indices where (members[mIdx]["name"] as? String) == workerName {
                 members[mIdx]["lastNudgedSeq"] = nextSwarmSeq
-                members[mIdx]["lastActivity"] = Self.t("刚刚轻推唤醒", "剛剛輕推喚醒", "Nudged just now", "たった今リマインド送信")
+                members[mIdx]["lastActivity"] = Self.t("刚刚轻推唤醒", "剛剛輕推喚醒", "Nudged just now", "たった今リマインド送信", "Az önce dürtüldü")
                 if (members[mIdx]["status"] as? String) == "waiting" {
                     members[mIdx]["status"] = "working"
                 }
@@ -2207,7 +2255,7 @@ final class DemoGateway: @unchecked Sendable {
             "pluginId": pluginId,
             "installed": true,
             "resumed": true,
-            "message": Self.t("演示模式已模拟安装插件 \(pluginId)", "展示模式已模擬安裝外掛 \(pluginId)", "Simulated plugin install for \(pluginId) in Demo Mode", "デモモードでプラグイン \(pluginId) のインストールをシミュレートしました")
+            "message": Self.t("演示模式已模拟安装插件 \(pluginId)", "展示模式已模擬安裝外掛 \(pluginId)", "Simulated plugin install for \(pluginId) in Demo Mode", "デモモードでプラグイン \(pluginId) のインストールをシミュレートしました", "Demo Modu'nda \(pluginId) eklentisinin kurulumu simüle edildi")
         ]
     }
 
@@ -2239,7 +2287,7 @@ final class DemoGateway: @unchecked Sendable {
                     "conversationId": linkedConvId,
                     "timestamp": nowIso,
                     "status": "SUCCESS",
-                    "message": Self.t("手动触发执行完成：检查通过 4 项，生成简报摘要。", "手動觸發執行完成：檢查通過 4 項，產生簡報摘要。", "Manual trigger completed: 4 checks passed and summary generated.", "手動トリガー実行完了：4 項目のチェックを通過しサマリーを生成しました。")
+                    "message": Self.t("手动触发执行完成：检查通过 4 项，生成简报摘要。", "手動觸發執行完成：檢查通過 4 項，產生簡報摘要。", "Manual trigger completed: 4 checks passed and summary generated.", "手動トリガー実行完了：4 項目のチェックを通過しサマリーを生成しました。", "Manuel tetikleme tamamlandı: 4 kontrol geçti ve özet oluşturuldu.")
                 ], at: 0)
             default:
                 break
@@ -2492,15 +2540,16 @@ final class DemoGateway: @unchecked Sendable {
         list.insert(
             WorkflowTemplateRecord(
                 id: "fullstack_diagnose",
-                title: Self.t("全栈故障排查与修复", "全端故障排查與修復", "Full-Stack Incident Triage & Fix", "フルスタック障害切り分け＆修正"),
-                subtitle: Self.t("并发分析网关日志、前端请求链路与单测回归，给出最小修复补丁", "並行分析閘道日誌、前端請求鏈路與單元測試回歸，給出最小修復修補程式", "Concurrently inspect gateway logs, client request traces, and regressions to propose a minimal patch", "ゲートウェイログ・クライアント通信・単体テストを並列調査し最小修正パッチを提案"),
+                title: Self.t("全栈故障排查与修复", "全端故障排查與修復", "Full-Stack Incident Triage & Fix", "フルスタック障害切り分け＆修正", "Uçtan Uca Hata Analizi ve Düzeltme"),
+                subtitle: Self.t("并发分析网关日志、前端请求链路与单测回归，给出最小修复补丁", "並行分析閘道日誌、前端請求鏈路與單元測試回歸，給出最小修復修補程式", "Concurrently inspect gateway logs, client request traces, and regressions to propose a minimal patch", "ゲートウェイログ・クライアント通信・単体テストを並列調査し最小修正パッチを提案", "Gateway günlüklerini, istemci istek izlerini ve regresyonları paralel inceleyip en küçük düzeltme yamasını önerir"),
                 icon: "bolt",
                 color: "orange",
                 templatePrompt: Self.t(
                     "/workflow 请使用 run_workflow 编排并发排查：Worker-1 分析服务端日志与超时链路，Worker-2 验证接口契约与单测，汇总修复方案。",
                     "/workflow 請使用 run_workflow 編排並行排查：Worker-1 分析伺服器端日誌與逾時鏈路，Worker-2 驗證介面契約與單元測試，彙整修復方案。",
                     "/workflow Orchestrate parallel diagnostics with run_workflow: Worker-1 inspects server logs & timeout paths, Worker-2 verifies API contracts & unit tests, then synthesize a minimal fix.",
-                    "/workflow run_workflow で並列調査を実行：Worker-1 がサーバーログとタイムアウト経路を解析し、Worker-2 が API 契約と単体テストを検証して最小修正案をまとめて。"
+                    "/workflow run_workflow で並列調査を実行：Worker-1 がサーバーログとタイムアウト経路を解析し、Worker-2 が API 契約と単体テストを検証して最小修正案をまとめて。",
+                    "/workflow run_workflow ile paralel tanılama başlat: Worker-1 sunucu günlükleri ve zaman aşımı yollarını incelesin, Worker-2 API sözleşmelerini ve birim testlerini doğrulasın, ardından minimal düzeltme yamasını özetle."
                 ),
                 inQuickMenu: true
             ),
@@ -2561,15 +2610,15 @@ final class DemoGateway: @unchecked Sendable {
     private static func localizedPermissionLabel(forMode mode: String) -> String {
         switch mode {
         case "strict":
-            return Self.t("严格审批", "嚴格審批", "Strict Review", "厳格承認")
+            return Self.t("严格审批", "嚴格審批", "Strict Review", "厳格承認", "Sıkı Onay")
         case "default":
-            return Self.t("默认沙箱", "預設沙箱", "Default Sandbox", "デフォルトサンドボックス")
+            return Self.t("默认沙箱", "預設沙箱", "Default Sandbox", "デフォルトサンドボックス", "Varsayılan Sandbox")
         case "auto":
-            return Self.t("智能自动 (沙箱)", "智慧自動 (沙箱)", "Smart Auto (Sandbox)", "スマート自動 (サンドボックス)")
+            return Self.t("智能自动 (沙箱)", "智慧自動 (沙箱)", "Smart Auto (Sandbox)", "スマート自動 (サンドボックス)", "Akıllı Otomatik (Sandbox)")
         case "turbo":
-            return Self.t("全自动 (无沙箱)", "全自動 (無沙箱)", "Turbo (No Sandbox)", "フル自動 (サンドボックスなし)")
+            return Self.t("全自动 (无沙箱)", "全自動 (無沙箱)", "Turbo (No Sandbox)", "フル自動 (サンドボックスなし)", "Turbo (Sandbox Yok)")
         default:
-            return Self.t("严格审批", "嚴格審批", "Strict Review", "厳格承認")
+            return Self.t("严格审批", "嚴格審批", "Strict Review", "厳格承認", "Sıkı Onay")
         }
     }
 
@@ -2737,20 +2786,22 @@ final class DemoGateway: @unchecked Sendable {
         if hasMedia || !attachmentNames.isEmpty {
             let sep = (Self.isZH || Self.isJA) ? "、" : ", "
             let fileSummary = attachmentNames.isEmpty
-                ? Self.t("随消息发送的图片 / 文件", "隨訊息傳送的圖片 / 檔案", "attached image / file", "添付された画像 / ファイル")
+                ? Self.t("随消息发送的图片 / 文件", "隨訊息傳送的圖片 / 檔案", "attached image / file", "添付された画像 / ファイル", "ekli görsel / dosya")
                 : attachmentNames.map { "`\($0)`" }.joined(separator: sep)
             return Self.t(
                 "已收到你上传的附件（\(fileSummary)，演示模式模拟分析）：\n\n- 已完成格式解析、字节校验与内容结构提取\n- 如需继续分析或导出报告，可直接追问下一步要求",
                 "已收到你上傳的附件（\(fileSummary)，展示模式模擬分析）：\n\n- 已完成格式解析、位元組校驗與內容結構擷取\n- 如需繼續分析或匯出報告，可直接追問下一步要求",
                 "Received your attachment (\(fileSummary)) in Demo Mode:\n\n- Parsed format headers, validated byte integrity, and extracted structure\n- Ask a follow-up question to analyze further or export a report",
-                "添付ファイル（\(fileSummary)）を受信しました（デモモード模擬解析）：\n\n- フォーマット解析・整合性チェック・構造抽出を完了\n- 追加の分析やレポート出力が必要ならそのまま指示してください"
+                "添付ファイル（\(fileSummary)）を受信しました（デモモード模擬解析）：\n\n- フォーマット解析・整合性チェック・構造抽出を完了\n- 追加の分析やレポート出力が必要ならそのまま指示してください",
+                "Ekiniz (\(fileSummary)) Demo Modu'nda alındı:\n\n- Biçim başlıkları ayrıştırıldı, bayt bütünlüğü doğrulandı ve yapı çıkarıldı\n- Daha ayrıntılı analiz veya rapor dışa aktarımı için takip sorusu sorabilirsiniz"
             )
         }
         return Self.t(
             "这是**演示模式**下的本地模拟回复（未连接真实电脑网关）：\n\n已收到你的消息：「\(String(prompt.prefix(60)))」。\n\n你可以继续体验：\n- 左滑或长按消息触发 **撤回 / 导出 Markdown**\n- 在输入框键入 **`/`** 呼出斜杠命令与技能，或长按 **Workflow** 胶囊体验快捷模板\n- 点击右上角导轨切换 **章节 TOC / 轮次跳转**，或点顶部 **Changes / Commit** 查看代码与 PR",
             "這是**展示模式**下的本機模擬回覆（未連線真實電腦閘道）：\n\n已收到你的訊息：「\(String(prompt.prefix(60)))」。\n\n你可以繼續體驗：\n- 左滑或長按訊息觸發 **復原 / 匯出 Markdown**\n- 在輸入框鍵入 **`/`** 呼出斜線指令與技能，或長按 **Workflow** 膠囊體驗快捷範本\n- 點擊右上角導軌切換 **章節 TOC / 輪次跳轉**，或點頂部 **Changes / Commit** 查看程式碼與 PR",
             "This is an offline simulated reply in **Demo Mode** (no desktop gateway connected):\n\nReceived your prompt: \"\(String(prompt.prefix(60)))\".\n\nTry exploring:\n- Long-press messages to **Export Markdown** or **Copy**\n- Type **`/`** in the composer for slash commands & skills, or open **Workflow** templates\n- Tap the outline rail in the top-right to jump between **TOC Chapters / Turns**, or tap **Changes / Commit** to inspect diffs & PRs",
-            "これは **デモモード** のローカル模擬応答です（実機 PC ゲートウェイ未接続）：\n\n受信したプロンプト：「\(String(prompt.prefix(60)))」。\n\n以下の機能もお試しいただけます：\n- メッセージ長押しで **Markdown エクスポート / コピー**\n- 入力欄で **`/`** を打ってスラッシュコマンド・スキルを呼び出し、または **Workflow** テンプレートを実行\n- 右上ガイドから **目次（TOC）/ ターンジャンプ**、上部の **Changes / Commit** で差分・PR を確認"
+            "これは **デモモード** のローカル模擬応答です（実機 PC ゲートウェイ未接続）：\n\n受信したプロンプト：「\(String(prompt.prefix(60)))」。\n\n以下の機能もお試しいただけます：\n- メッセージ長押しで **Markdown エクスポート / コピー**\n- 入力欄で **`/`** を打ってスラッシュコマンド・スキルを呼び出し、または **Workflow** テンプレートを実行\n- 右上ガイドから **目次（TOC）/ ターンジャンプ**、上部の **Changes / Commit** で差分・PR を確認",
+            "Bu yanıt **Demo Modu** kapsamındaki çevrimdışı simülasyon yanıtıdır (masaüstü gateway bağlı değil):\n\nMesajınız alındı: \"\(String(prompt.prefix(60)))\".\n\nŞunları deneyebilirsiniz:\n- **Markdown Dışa Aktar** veya **Kopyala** için mesajlara uzun basın\n- Slash komutları ve skill'ler için giriş alanında **`/`** yazın veya **Workflow** şablonlarını açın\n- **Bölüm Anahattı / Turlar** arasında atlamak için sağ üstteki anahat çubuğuna, diff ve PR'ları incelemek için üstteki **Changes / Commit** düğmesine dokunun"
         )
     }
 

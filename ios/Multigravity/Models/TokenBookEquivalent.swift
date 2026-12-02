@@ -16,64 +16,67 @@ public struct TokenBookEquivalent: Sendable, Equatable {
         let titleZhHant: String
         let titleEn: String
         let titleJa: String
+        let titleTr: String
         let unitZh: String
         let unitZhHant: String
         let unitEnSingular: String
         let unitEnPlural: String
         let unitJa: String
+        let unitTr: String
         let originZh: String
         let originZhHant: String
         let originEn: String
         let originJa: String
+        let originTr: String
     }
 
     // 11 档人类经典名著与知识库阶梯（横跨短篇名著至百亿级全球科研文献，每档倍数收敛在 0.6~20×）
     private static let tiers: [(maxTokens: Int64, books: [BookEntry])] = [
         (200_000, [
-            BookEntry(tokensPerUnit: 25_000, titleZh: "《小王子》", titleZhHant: "《小王子》", titleEn: "The Little Prince", titleJa: "『星の王子さま』", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", originZh: "法国 · 圣埃克苏佩里", originZhHant: "法國 · 聖修伯里", originEn: "France · Antoine de Saint-Exupéry", originJa: "フランス · サン＝テグジュペリ"),
-            BookEntry(tokensPerUnit: 30_000, titleZh: "《变形记》", titleZhHant: "《變形記》", titleEn: "The Metamorphosis", titleJa: "『変身』", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", originZh: "捷克/奥地利 · 卡夫卡", originZhHant: "捷克/奧地利 · 卡夫卡", originEn: "Bohemia · Franz Kafka", originJa: "チェコ · フランツ・カフカ"),
-            BookEntry(tokensPerUnit: 35_000, titleZh: "《老人与海》", titleZhHant: "《老人與海》", titleEn: "The Old Man and the Sea", titleJa: "『老人と海』", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", originZh: "美国 · 海明威", originZhHant: "美國 · 海明威", originEn: "USA · Ernest Hemingway", originJa: "アメリカ · ヘミングウェイ")
+            BookEntry(tokensPerUnit: 25_000, titleZh: "《小王子》", titleZhHant: "《小王子》", titleEn: "The Little Prince", titleJa: "『星の王子さま』", titleTr: "Küçük Prens", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", unitTr: "adet", originZh: "法国 · 圣埃克苏佩里", originZhHant: "法國 · 聖修伯里", originEn: "France · Antoine de Saint-Exupéry", originJa: "フランス · サン＝テグジュペリ", originTr: "Fransa · Antoine de Saint-Exupéry"),
+            BookEntry(tokensPerUnit: 30_000, titleZh: "《变形记》", titleZhHant: "《變形記》", titleEn: "The Metamorphosis", titleJa: "『変身』", titleTr: "Dönüşüm", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", unitTr: "adet", originZh: "捷克/奥地利 · 卡夫卡", originZhHant: "捷克/奧地利 · 卡夫卡", originEn: "Bohemia · Franz Kafka", originJa: "チェコ · フランツ・カフカ", originTr: "Bohemya · Franz Kafka"),
+            BookEntry(tokensPerUnit: 35_000, titleZh: "《老人与海》", titleZhHant: "《老人與海》", titleEn: "The Old Man and the Sea", titleJa: "『老人と海』", titleTr: "Yaşlı Adam ve Deniz", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", unitTr: "adet", originZh: "美国 · 海明威", originZhHant: "美國 · 海明威", originEn: "USA · Ernest Hemingway", originJa: "アメリカ · ヘミングウェイ", originTr: "ABD · Ernest Hemingway")
         ]),
         (1_000_000, [
-            BookEntry(tokensPerUnit: 40_000, titleZh: "《动物农场》", titleZhHant: "《動物農莊》", titleEn: "Animal Farm", titleJa: "『動物農場』", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", originZh: "英国 · 乔治·奥威尔", originZhHant: "英國 · 喬治·歐威爾", originEn: "UK · George Orwell", originJa: "イギリス · ジョージ・オーウェル"),
-            BookEntry(tokensPerUnit: 55_000, titleZh: "《牧羊少年奇幻之旅》", titleZhHant: "《牧羊少年奇幻之旅》", titleEn: "The Alchemist", titleJa: "『アルケミスト』", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", originZh: "巴西 · 保罗·柯艾略", originZhHant: "巴西 · 保羅·科爾賀", originEn: "Brazil · Paulo Coelho", originJa: "ブラジル · パウロ・コエーリョ"),
-            BookEntry(tokensPerUnit: 65_000, titleZh: "《了不起的盖茨比》", titleZhHant: "《大亨小傳》", titleEn: "The Great Gatsby", titleJa: "『グレート・ギャツビー』", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", originZh: "美国 · 菲茨杰拉德", originZhHant: "美國 · 費茲傑羅", originEn: "USA · F. Scott Fitzgerald", originJa: "アメリカ · フィッツジェラルド")
+            BookEntry(tokensPerUnit: 40_000, titleZh: "《动物农场》", titleZhHant: "《動物農莊》", titleEn: "Animal Farm", titleJa: "『動物農場』", titleTr: "Hayvan Çiftliği", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", unitTr: "adet", originZh: "英国 · 乔治·奥威尔", originZhHant: "英國 · 喬治·歐威爾", originEn: "UK · George Orwell", originJa: "イギリス · ジョージ・オーウェル", originTr: "Birleşik Krallık · George Orwell"),
+            BookEntry(tokensPerUnit: 55_000, titleZh: "《牧羊少年奇幻之旅》", titleZhHant: "《牧羊少年奇幻之旅》", titleEn: "The Alchemist", titleJa: "『アルケミスト』", titleTr: "Simyacı", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", unitTr: "adet", originZh: "巴西 · 保罗·柯艾略", originZhHant: "巴西 · 保羅·科爾賀", originEn: "Brazil · Paulo Coelho", originJa: "ブラジル · パウロ・コエーリョ", originTr: "Brezilya · Paulo Coelho"),
+            BookEntry(tokensPerUnit: 65_000, titleZh: "《了不起的盖茨比》", titleZhHant: "《大亨小傳》", titleEn: "The Great Gatsby", titleJa: "『グレート・ギャツビー』", titleTr: "Muhteşem Gatsby", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", unitTr: "adet", originZh: "美国 · 菲茨杰拉德", originZhHant: "美國 · 費茲傑羅", originEn: "USA · F. Scott Fitzgerald", originJa: "アメリカ · フィッツジェラルド", originTr: "ABD · F. Scott Fitzgerald")
         ]),
         (4_000_000, [
-            BookEntry(tokensPerUnit: 130_000, titleZh: "《一九八四》", titleZhHant: "《一九八四》", titleEn: "1984", titleJa: "『1984年』", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", originZh: "英国 · 乔治·奥威尔", originZhHant: "英國 · 喬治·歐威爾", originEn: "UK · George Orwell", originJa: "イギリス · ジョージ・オーウェル"),
-            BookEntry(tokensPerUnit: 190_000, titleZh: "《百年孤独》", titleZhHant: "《百年孤寂》", titleEn: "One Hundred Years of Solitude", titleJa: "『百年の孤独』", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", originZh: "哥伦比亚 · 加西亚·马尔克斯", originZhHant: "哥倫比亞 · 馬奎斯", originEn: "Colombia · Gabriel García Márquez", originJa: "コロンビア · ガルシア＝マルケス"),
-            BookEntry(tokensPerUnit: 250_000, titleZh: "《沙丘》", titleZhHant: "《沙丘》", titleEn: "Dune", titleJa: "『デューン』", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", originZh: "美国 · 弗兰克·赫伯特", originZhHant: "美國 · 法蘭克·赫伯特", originEn: "USA · Frank Herbert", originJa: "アメリカ · フランク・ハーバート")
+            BookEntry(tokensPerUnit: 130_000, titleZh: "《一九八四》", titleZhHant: "《一九八四》", titleEn: "1984", titleJa: "『1984年』", titleTr: "1984", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", unitTr: "adet", originZh: "英国 · 乔治·奥威尔", originZhHant: "英國 · 喬治·歐威爾", originEn: "UK · George Orwell", originJa: "イギリス · ジョージ・オーウェル", originTr: "Birleşik Krallık · George Orwell"),
+            BookEntry(tokensPerUnit: 190_000, titleZh: "《百年孤独》", titleZhHant: "《百年孤寂》", titleEn: "One Hundred Years of Solitude", titleJa: "『百年の孤独』", titleTr: "Yüzyıllık Yalnızlık", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", unitTr: "adet", originZh: "哥伦比亚 · 加西亚·马尔克斯", originZhHant: "哥倫比亞 · 馬奎斯", originEn: "Colombia · Gabriel García Márquez", originJa: "コロンビア · ガルシア＝マルケス", originTr: "Kolombiya · Gabriel García Márquez"),
+            BookEntry(tokensPerUnit: 250_000, titleZh: "《沙丘》", titleZhHant: "《沙丘》", titleEn: "Dune", titleJa: "『デューン』", titleTr: "Dune", unitZh: "本", unitZhHant: "本", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "冊", unitTr: "adet", originZh: "美国 · 弗兰克·赫伯特", originZhHant: "美國 · 法蘭克·赫伯特", originEn: "USA · Frank Herbert", originJa: "アメリカ · フランク・ハーバート", originTr: "ABD · Frank Herbert")
         ]),
         (15_000_000, [
-            BookEntry(tokensPerUnit: 520_000, titleZh: "《堂吉诃德》", titleZhHant: "《唐吉訶德》", titleEn: "Don Quixote", titleJa: "『ドン・キホーテ』", unitZh: "部", unitZhHant: "部", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "部", originZh: "西班牙 · 塞万提斯", originZhHant: "西班牙 · 塞萬提斯", originEn: "Spain · Miguel de Cervantes", originJa: "スペイン · セルバンテス"),
-            BookEntry(tokensPerUnit: 620_000, titleZh: "《指环王》全套", titleZhHant: "《魔戒》全套", titleEn: "The Lord of the Rings", titleJa: "『指輪物語』全巻", unitZh: "套", unitZhHant: "套", unitEnSingular: "set of", unitEnPlural: "sets of", unitJa: "セット", originZh: "英国 · 托尔金", originZhHant: "英國 · 托爾金", originEn: "UK · J.R.R. Tolkien", originJa: "イギリス · トールキン"),
-            BookEntry(tokensPerUnit: 730_000, titleZh: "《悲惨世界》", titleZhHant: "《悲慘世界》", titleEn: "Les Misérables", titleJa: "『レ・ミゼラブル』", unitZh: "部", unitZhHant: "部", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "部", originZh: "法国 · 维克多·雨果", originZhHant: "法國 · 維克多·雨果", originEn: "France · Victor Hugo", originJa: "フランス · ヴィクトル・ユーゴー"),
-            BookEntry(tokensPerUnit: 780_000, titleZh: "《战争与和平》", titleZhHant: "《戰爭與和平》", titleEn: "War and Peace", titleJa: "『戦争と平和』", unitZh: "部", unitZhHant: "部", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "部", originZh: "俄国 · 列夫·托尔斯泰", originZhHant: "俄國 · 列夫·托爾斯泰", originEn: "Russia · Leo Tolstoy", originJa: "ロシア · レフ・トルストイ"),
-            BookEntry(tokensPerUnit: 850_000, titleZh: "《三体》全套", titleZhHant: "《三體》全套", titleEn: "The Three-Body Trilogy", titleJa: "『三体』三部作", unitZh: "套", unitZhHant: "套", unitEnSingular: "set of", unitEnPlural: "sets of", unitJa: "セット", originZh: "中国 · 刘慈欣", originZhHant: "中國 · 劉慈欣", originEn: "China · Liu Cixin", originJa: "中国 · 劉慈欣")
+            BookEntry(tokensPerUnit: 520_000, titleZh: "《堂吉诃德》", titleZhHant: "《唐吉訶德》", titleEn: "Don Quixote", titleJa: "『ドン・キホーテ』", titleTr: "Don Kişot", unitZh: "部", unitZhHant: "部", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "部", unitTr: "adet", originZh: "西班牙 · 塞万提斯", originZhHant: "西班牙 · 塞萬提斯", originEn: "Spain · Miguel de Cervantes", originJa: "スペイン · セルバンテス", originTr: "İspanya · Miguel de Cervantes"),
+            BookEntry(tokensPerUnit: 620_000, titleZh: "《指环王》全套", titleZhHant: "《魔戒》全套", titleEn: "The Lord of the Rings", titleJa: "『指輪物語』全巻", titleTr: "Yüzüklerin Efendisi", unitZh: "套", unitZhHant: "套", unitEnSingular: "set of", unitEnPlural: "sets of", unitJa: "セット", unitTr: "set", originZh: "英国 · 托尔金", originZhHant: "英國 · 托爾金", originEn: "UK · J.R.R. Tolkien", originJa: "イギリス · トールキン", originTr: "Birleşik Krallık · J.R.R. Tolkien"),
+            BookEntry(tokensPerUnit: 730_000, titleZh: "《悲惨世界》", titleZhHant: "《悲慘世界》", titleEn: "Les Misérables", titleJa: "『レ・ミゼラブル』", titleTr: "Sefiller", unitZh: "部", unitZhHant: "部", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "部", unitTr: "adet", originZh: "法国 · 维克多·雨果", originZhHant: "法國 · 維克多·雨果", originEn: "France · Victor Hugo", originJa: "フランス · ヴィクトル・ユーゴー", originTr: "Fransa · Victor Hugo"),
+            BookEntry(tokensPerUnit: 780_000, titleZh: "《战争与和平》", titleZhHant: "《戰爭與和平》", titleEn: "War and Peace", titleJa: "『戦争と平和』", titleTr: "Savaş ve Barış", unitZh: "部", unitZhHant: "部", unitEnSingular: "copy of", unitEnPlural: "copies of", unitJa: "部", unitTr: "adet", originZh: "俄国 · 列夫·托尔斯泰", originZhHant: "俄國 · 列夫·托爾斯泰", originEn: "Russia · Leo Tolstoy", originJa: "ロシア · レフ・トルストイ", originTr: "Rusya · Lev Tolstoy"),
+            BookEntry(tokensPerUnit: 850_000, titleZh: "《三体》全套", titleZhHant: "《三體》全套", titleEn: "The Three-Body Trilogy", titleJa: "『三体』三部作", titleTr: "Üç Cisim Problemi Üçlemesi", unitZh: "套", unitZhHant: "套", unitEnSingular: "set of", unitEnPlural: "sets of", unitJa: "セット", unitTr: "set", originZh: "中国 · 刘慈欣", originZhHant: "中國 · 劉慈欣", originEn: "China · Liu Cixin", originJa: "中国 · 劉慈欣", originTr: "Çin · Liu Cixin")
         ]),
         (45_000_000, [
-            BookEntry(tokensPerUnit: 1_700_000, titleZh: "《追忆似水年华》全套", titleZhHant: "《追憶似水年華》全套", titleEn: "In Search of Lost Time", titleJa: "『失われた時を求めて』全巻", unitZh: "套", unitZhHant: "套", unitEnSingular: "set of", unitEnPlural: "sets of", unitJa: "セット", originZh: "法国 · 马塞尔·普鲁斯特", originZhHant: "法國 · 馬塞爾·普魯斯特", originEn: "France · Marcel Proust", originJa: "フランス · マルセル・プルースト"),
-            BookEntry(tokensPerUnit: 2_300_000, titleZh: "《冰与火之歌》全套", titleZhHant: "《冰與火之歌》全套", titleEn: "A Song of Ice and Fire", titleJa: "『氷と炎の歌』全巻", unitZh: "套", unitZhHant: "套", unitEnSingular: "set of", unitEnPlural: "sets of", unitJa: "セット", originZh: "美国 · 乔治·R·R·马丁", originZhHant: "美國 · 喬治·R·R·馬丁", originEn: "USA · George R.R. Martin", originJa: "アメリカ · ジョージ・R・R・マーティン")
+            BookEntry(tokensPerUnit: 1_700_000, titleZh: "《追忆似水年华》全套", titleZhHant: "《追憶似水年華》全套", titleEn: "In Search of Lost Time", titleJa: "『失われた時を求めて』全巻", titleTr: "Kayıp Zamanın İzinde", unitZh: "套", unitZhHant: "套", unitEnSingular: "set of", unitEnPlural: "sets of", unitJa: "セット", unitTr: "set", originZh: "法国 · 马塞尔·普鲁斯特", originZhHant: "法國 · 馬塞爾·普魯斯特", originEn: "France · Marcel Proust", originJa: "フランス · マルセル・プルースト", originTr: "Fransa · Marcel Proust"),
+            BookEntry(tokensPerUnit: 2_300_000, titleZh: "《冰与火之歌》全套", titleZhHant: "《冰與火之歌》全套", titleEn: "A Song of Ice and Fire", titleJa: "『氷と炎の歌』全巻", titleTr: "Buz ve Ateşin Şarkısı", unitZh: "套", unitZhHant: "套", unitEnSingular: "set of", unitEnPlural: "sets of", unitJa: "セット", unitTr: "set", originZh: "美国 · 乔治·R·R·马丁", originZhHant: "美國 · 喬治·R·R·馬丁", originEn: "USA · George R.R. Martin", originJa: "アメリカ · ジョージ・R・R・マーティン", originTr: "ABD · George R.R. Martin")
         ]),
         (350_000_000, [
-            BookEntry(tokensPerUnit: 55_000_000, titleZh: "《大英百科全书》", titleZhHant: "《大英百科全書》", titleEn: "Encyclopædia Britannica", titleJa: "『ブリタニカ百科事典』", unitZh: "套", unitZhHant: "套", unitEnSingular: "set of", unitEnPlural: "sets of", unitJa: "セット", originZh: "全球经典参考全书 · 32 卷", originZhHant: "全球經典參考全書 · 32 卷", originEn: "Global Reference Classic · 32 Vols", originJa: "世界定番の百科事典 · 全32巻")
+            BookEntry(tokensPerUnit: 55_000_000, titleZh: "《大英百科全书》", titleZhHant: "《大英百科全書》", titleEn: "Encyclopædia Britannica", titleJa: "『ブリタニカ百科事典』", titleTr: "Encyclopædia Britannica", unitZh: "套", unitZhHant: "套", unitEnSingular: "set of", unitEnPlural: "sets of", unitJa: "セット", unitTr: "set", originZh: "全球经典参考全书 · 32 卷", originZhHant: "全球經典參考全書 · 32 卷", originEn: "Global Reference Classic · 32 Vols", originJa: "世界定番の百科事典 · 全32巻", originTr: "Küresel Başvuru Klasiği · 32 Cilt")
         ]),
         (1_200_000_000, [
-            BookEntry(tokensPerUnit: 400_000_000, titleZh: "《永乐大典》", titleZhHant: "《永樂大典》", titleEn: "Yongle Encyclopedia", titleJa: "『永楽大典』", unitZh: "部", unitZhHant: "部", unitEnSingular: "edition of", unitEnPlural: "editions of", unitJa: "部", originZh: "中国明代 · 22,877 卷巨型类书", originZhHant: "中國明代 · 22,877 卷巨型類書", originEn: "Ming Dynasty · 22,877-Volume Encyclopedia", originJa: "明代中国 · 全22,877巻の類書")
+            BookEntry(tokensPerUnit: 400_000_000, titleZh: "《永乐大典》", titleZhHant: "《永樂大典》", titleEn: "Yongle Encyclopedia", titleJa: "『永楽大典』", titleTr: "Yongle Ansiklopedisi", unitZh: "部", unitZhHant: "部", unitEnSingular: "edition of", unitEnPlural: "editions of", unitJa: "部", unitTr: "baskı", originZh: "中国明代 · 22,877 卷巨型类书", originZhHant: "中國明代 · 22,877 卷巨型類書", originEn: "Ming Dynasty · 22,877-Volume Encyclopedia", originJa: "明代中国 · 全22,877巻の類書", originTr: "Ming Hanedanı · 22.877 Ciltlik Ansiklopedi")
         ]),
         (4_000_000_000, [
-            BookEntry(tokensPerUnit: 1_000_000_000, titleZh: "《四库全书》", titleZhHant: "《四庫全書》", titleEn: "Siku Quanshu", titleJa: "『四庫全書』", unitZh: "套", unitZhHant: "套", unitEnSingular: "set of", unitEnPlural: "sets of", unitJa: "セット", originZh: "中国清代 · 79,338 卷官修丛书", originZhHant: "中國清代 · 79,338 卷官修叢書", originEn: "Qing Dynasty · 79,338-Volume Imperial Library", originJa: "清代中国 · 全79,338巻の叢書")
+            BookEntry(tokensPerUnit: 1_000_000_000, titleZh: "《四库全书》", titleZhHant: "《四庫全書》", titleEn: "Siku Quanshu", titleJa: "『四庫全書』", titleTr: "Siku Quanshu", unitZh: "套", unitZhHant: "套", unitEnSingular: "set of", unitEnPlural: "sets of", unitJa: "セット", unitTr: "set", originZh: "中国清代 · 79,338 卷官修丛书", originZhHant: "中國清代 · 79,338 卷官修叢書", originEn: "Qing Dynasty · 79,338-Volume Imperial Library", originJa: "清代中国 · 全79,338巻の叢書", originTr: "Qing Hanedanı · 79.338 Ciltlik İmparatorluk Külliyatı")
         ]),
         (20_000_000_000, [
-            BookEntry(tokensPerUnit: 4_500_000_000, titleZh: "《古登堡计划》全库", titleZhHant: "《古騰堡計畫》全庫", titleEn: "Project Gutenberg Archive", titleJa: "『プロジェクト・グーテンベルク』全書庫", unitZh: "座", unitZhHant: "座", unitEnSingular: "archive of", unitEnPlural: "archives of", unitJa: "個", originZh: "7 万+部人类公版名著全集", originZhHant: "7 萬+部人類公版名著全集", originEn: "70,000+ Public-Domain Classics", originJa: "7万冊超のパブリックドメイン書庫"),
-            BookEntry(tokensPerUnit: 7_000_000_000, titleZh: "《英文维基百科》全站", titleZhHant: "《英文維基百科》全站", titleEn: "English Wikipedia", titleJa: "英語版ウィキペディア", unitZh: "部", unitZhHant: "部", unitEnSingular: "edition of", unitEnPlural: "editions of", unitJa: "版", originZh: "全球开源百科 · 720 万+条目", originZhHant: "全球開源百科 · 720 萬+條目", originEn: "Global Open Encyclopedia · 7.2M+ Articles", originJa: "世界最大の百科事典 · 720万記事超")
+            BookEntry(tokensPerUnit: 4_500_000_000, titleZh: "《古登堡计划》全库", titleZhHant: "《古騰堡計畫》全庫", titleEn: "Project Gutenberg Archive", titleJa: "『プロジェクト・グーテンベルク』全書庫", titleTr: "Project Gutenberg Arşivi", unitZh: "座", unitZhHant: "座", unitEnSingular: "archive of", unitEnPlural: "archives of", unitJa: "個", unitTr: "arşiv", originZh: "7 万+部人类公版名著全集", originZhHant: "7 萬+部人類公版名著全集", originEn: "70,000+ Public-Domain Classics", originJa: "7万冊超のパブリックドメイン書庫", originTr: "70.000+ Kamu Malı Klasik Eser"),
+            BookEntry(tokensPerUnit: 7_000_000_000, titleZh: "《英文维基百科》全站", titleZhHant: "《英文維基百科》全站", titleEn: "English Wikipedia", titleJa: "英語版ウィキペディア", titleTr: "İngilizce Vikipedi", unitZh: "部", unitZhHant: "部", unitEnSingular: "edition of", unitEnPlural: "editions of", unitJa: "版", unitTr: "baskı", originZh: "全球开源百科 · 720 万+条目", originZhHant: "全球開源百科 · 720 萬+條目", originEn: "Global Open Encyclopedia · 7.2M+ Articles", originJa: "世界最大の百科事典 · 720万記事超", originTr: "Küresel Açık Ansiklopedi · 7,2M+ Madde")
         ]),
         (120_000_000_000, [
-            BookEntry(tokensPerUnit: 24_000_000_000, titleZh: "《全语种维基百科》", titleZhHant: "《全語種維基百科》", titleEn: "All-Language Wikipedia", titleJa: "全言語版ウィキペディア", unitZh: "部", unitZhHant: "部", unitEnSingular: "edition of", unitEnPlural: "editions of", unitJa: "版", originZh: "300+ 语言 · 6,600 万+条目知识库", originZhHant: "300+ 語言 · 6,600 萬+條目知識庫", originEn: "300+ Languages · 66M+ Articles", originJa: "300言語超 · 6,600万記事超の知識庫"),
-            BookEntry(tokensPerUnit: 28_000_000_000, titleZh: "《arXiv 学术论文全库》", titleZhHant: "《arXiv 學術論文全庫》", titleEn: "arXiv Scientific Archive", titleJa: "arXiv 学術論文全アーカイブ", unitZh: "座", unitZhHant: "座", unitEnSingular: "archive of", unitEnPlural: "archives of", unitJa: "基", originZh: "全球前沿科研预印本全库", originZhHant: "全球前沿科研預印本全庫", originEn: "Global Open Scientific Preprint Archive", originJa: "世界の最先端科学論文アーカイブ")
+            BookEntry(tokensPerUnit: 24_000_000_000, titleZh: "《全语种维基百科》", titleZhHant: "《全語種維基百科》", titleEn: "All-Language Wikipedia", titleJa: "全言語版ウィキペディア", titleTr: "Tüm Dillerde Vikipedi", unitZh: "部", unitZhHant: "部", unitEnSingular: "edition of", unitEnPlural: "editions of", unitJa: "版", unitTr: "baskı", originZh: "300+ 语言 · 6,600 万+条目知识库", originZhHant: "300+ 語言 · 6,600 萬+條目知識庫", originEn: "300+ Languages · 66M+ Articles", originJa: "300言語超 · 6,600万記事超の知識庫", originTr: "300+ Dil · 66M+ Madde Bilgi Tabanı"),
+            BookEntry(tokensPerUnit: 28_000_000_000, titleZh: "《arXiv 学术论文全库》", titleZhHant: "《arXiv 學術論文全庫》", titleEn: "arXiv Scientific Archive", titleJa: "arXiv 学術論文全アーカイブ", titleTr: "arXiv Bilimsel Arşivi", unitZh: "座", unitZhHant: "座", unitEnSingular: "archive of", unitEnPlural: "archives of", unitJa: "基", unitTr: "arşiv", originZh: "全球前沿科研预印本全库", originZhHant: "全球前沿科研預印本全庫", originEn: "Global Open Scientific Preprint Archive", originJa: "世界の最先端科学論文アーカイブ", originTr: "Küresel Açık Bilimsel Makale Arşivi")
         ]),
         (Int64.max, [
-            BookEntry(tokensPerUnit: 70_000_000_000, titleZh: "《Semantic Scholar 论文库》", titleZhHant: "《Semantic Scholar 論文庫》", titleEn: "Semantic Scholar Corpus", titleJa: "Semantic Scholar 論文コーパス", unitZh: "座", unitZhHant: "座", unitEnSingular: "archive of", unitEnPlural: "archives of", unitJa: "基", originZh: "3,880 万篇全球科研文献全集", originZhHant: "3,880 萬篇全球科研文獻全集", originEn: "38.8M Global Research Papers", originJa: "世界3,880万報の研究論文コーパス")
+            BookEntry(tokensPerUnit: 70_000_000_000, titleZh: "《Semantic Scholar 论文库》", titleZhHant: "《Semantic Scholar 論文庫》", titleEn: "Semantic Scholar Corpus", titleJa: "Semantic Scholar 論文コーパス", titleTr: "Semantic Scholar Külliyatı", unitZh: "座", unitZhHant: "座", unitEnSingular: "archive of", unitEnPlural: "archives of", unitJa: "基", unitTr: "arşiv", originZh: "3,880 万篇全球科研文献全集", originZhHant: "3,880 萬篇全球科研文獻全集", originEn: "38.8M Global Research Papers", originJa: "世界3,880万報の研究論文コーパス", originTr: "38,8M Küresel Araştırma Makalesi")
         ])
     ]
 
@@ -126,6 +129,17 @@ public struct TokenBookEquivalent: Sendable, Equatable {
                 unit: book.unitJa,
                 bookTitle: book.titleJa,
                 authorOrigin: book.originJa,
+                sentence: sentence
+            )
+        case .tr:
+            let period = useLast7d ? "Son 7 gün" : "Toplam"
+            let sentence = "\(period) token ≈ \(formattedCount) \(book.unitTr) \(book.titleTr)"
+            return TokenBookEquivalent(
+                periodLabel: period,
+                formattedCount: formattedCount,
+                unit: book.unitTr,
+                bookTitle: book.titleTr,
+                authorOrigin: book.originTr,
                 sentence: sentence
             )
         case .zhHant:

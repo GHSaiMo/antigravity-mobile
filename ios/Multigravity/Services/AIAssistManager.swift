@@ -201,7 +201,7 @@ public struct AIAssistStatusPayload: Codable, Equatable, Sendable {
 
 /// Resolves the device's true preferred OS/app language for adaptive Smart Translation UX:
 /// - English (`en*`): Smart Translation module is hidden.
-/// - Chinese (`zh-Hans` / `zh-Hant`) & Japanese (`ja`): native localized menu.
+/// - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`) & Turkish (`tr`): native localized menu.
 /// - All other non-English languages (e.g. `pt-BR`, `ko`, `es`, `fr`): English menu dynamically naming the user's language.
 public struct DeviceTitleTargetLanguage: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
@@ -209,6 +209,7 @@ public struct DeviceTitleTargetLanguage: Equatable, Sendable {
         case simplifiedChinese
         case traditionalChinese
         case japanese
+        case turkish
         case otherNonEnglish
     }
 
@@ -237,6 +238,9 @@ public struct DeviceTitleTargetLanguage: Equatable, Sendable {
         if lower == "ja" || lower.hasPrefix("ja-") {
             return DeviceTitleTargetLanguage(kind: .japanese, bcp47Tag: "ja", englishDisplayName: "Japanese")
         }
+        if lower == "tr" || lower.hasPrefix("tr-") {
+            return DeviceTitleTargetLanguage(kind: .turkish, bcp47Tag: "tr", englishDisplayName: "Turkish")
+        }
 
         let baseCode = lower.split(separator: "-").first.map(String.init) ?? lower
         let englishLocale = Locale(identifier: "en")
@@ -248,16 +252,18 @@ public struct DeviceTitleTargetLanguage: Equatable, Sendable {
     }
 }
 
-/// Canonical 4-language UI locale resolver aligned with the cross-platform wire contract:
+/// Canonical 5-language UI locale resolver aligned with the cross-platform wire contract:
 /// - `zh-Hant` / `zh-TW` / `zh-HK` / `zh-MO` -> `.zhHant`
 /// - `zh-Hans` / `zh-CN` / `zh-SG` / bare `zh` -> `.zhHans`
 /// - `ja*` -> `.ja`
+/// - `tr*` -> `.tr`
 /// - others -> `.en`
 public enum AppUILanguage: String, Equatable, Sendable {
     case zhHans = "zh-Hans"
     case zhHant = "zh-Hant"
     case en = "en"
     case ja = "ja"
+    case tr = "tr"
 
     public static func resolve(from rawCode: String) -> AppUILanguage {
         let lower = rawCode
@@ -276,6 +282,9 @@ public enum AppUILanguage: String, Equatable, Sendable {
         }
         if lower == "ja" || lower.hasPrefix("ja-") {
             return .ja
+        }
+        if lower == "tr" || lower.hasPrefix("tr-") {
+            return .tr
         }
         return .en
     }
@@ -791,7 +800,7 @@ public final class AIAssistManager {
                 return false
             }
             return latinCount >= 4 || hanCount >= 2
-        case .otherNonEnglish:
+        case .turkish, .otherNonEnglish:
             return latinCount >= 4 || hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || otherForeignCount >= 3
         }
     }

@@ -310,25 +310,28 @@ public enum ErrorDiagnostics {
             lower.contains("antigravity 未開啟") ||
             lower.contains("antigravity is not open") ||
             lower.contains("antigravity が起動") ||
+            lower.contains("antigravity açık değil") ||
             lower.contains("权限隔离") ||
             lower.contains("權限隔離") ||
             lower.contains("privilege") ||
             lower.contains("権限") ||
+            lower.contains("yetki izolasyonu") ||
             lower.contains("等待服务就绪") ||
             lower.contains("等待服務就緒") ||
+            lower.contains("servisin hazır olması bekleniyor") ||
             lower.contains("antigravity upstream not connected") ||
             lower.contains("language_server is not connected") ||
             lower.contains("language_server not connected") {
             let checks: [String]
             let resolvedReason: String
-            if reason == "ls_access_denied" || lower.contains("ls_access_denied") || lower.contains("权限隔离") || lower.contains("權限隔離") || lower.contains("privilege") || lower.contains("権限") {
+            if reason == "ls_access_denied" || lower.contains("ls_access_denied") || lower.contains("权限隔离") || lower.contains("權限隔離") || lower.contains("privilege") || lower.contains("権限") || lower.contains("yetki izolasyonu") {
                 resolvedReason = "ls_access_denied"
                 checks = [
                     String(localized: "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）"),
                     String(localized: "请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关"),
                     String(localized: "重启完成后点击下方「重试」即可恢复")
                 ]
-            } else if reason == "ls_not_ready" || lower.contains("ls_not_ready") || lower.contains("等待服务就绪") || lower.contains("等待服務就緒") || lower.contains("warming up") || lower.contains("waiting for service") || lower.contains("起動処理") {
+            } else if reason == "ls_not_ready" || lower.contains("ls_not_ready") || lower.contains("等待服务就绪") || lower.contains("等待服務就緒") || lower.contains("warming up") || lower.contains("waiting for service") || lower.contains("起動処理") || lower.contains("servisin hazır olması") {
                 resolvedReason = "ls_not_ready"
                 checks = [
                     String(localized: "已检测到电脑端 Antigravity 进程，服务仍在初始化中"),
@@ -645,9 +648,11 @@ public enum ErrorDiagnostics {
             lower.contains("握手失败") ||
             lower.contains("交握失敗") ||
             lower.contains("ハンドシェイク") ||
+            lower.contains("el sıkışma") ||
             lower.contains("证书") ||
             lower.contains("憑證") ||
-            lower.contains("証明書") {
+            lower.contains("証明書") ||
+            lower.contains("sertifika") {
             return FriendlyErrorGuide(
                 category: .networkUnavailable,
                 severity: .critical,
@@ -684,7 +689,10 @@ public enum ErrorDiagnostics {
             lower.contains("タイムアウト") ||
             lower.contains("オフライン") ||
             lower.contains("ネットワーク") ||
-            lower.contains("接続できません") {
+            lower.contains("接続できません") ||
+            lower.contains("zaman aşımı") ||
+            lower.contains("çevrimdışı") ||
+            lower.contains("bağlanılamadı") {
             return FriendlyErrorGuide(
                 category: .networkUnavailable,
                 severity: .critical,

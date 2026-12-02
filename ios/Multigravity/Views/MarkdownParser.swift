@@ -566,7 +566,7 @@ public enum MarkdownParser {
     )
 
     static func findPluginCards(in text: String) -> [(catalogId: String, range: NSRange)] {
-        guard text.localizedCaseInsensitiveContains("plugin-card"), let regex = pluginCardRegex else { return [] }
+        guard text.range(of: "plugin-card", options: .caseInsensitive) != nil, let regex = pluginCardRegex else { return [] }
         let ns = text as NSString
         let full = NSRange(location: 0, length: ns.length)
         let codeSpans = text.contains("`") ? codeSpanIndexSet(in: text) : IndexSet()

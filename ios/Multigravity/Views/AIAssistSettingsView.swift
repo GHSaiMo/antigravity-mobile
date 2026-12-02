@@ -15,6 +15,8 @@ struct AIAssistSettingsView: View {
             return "智慧翻譯"
         case .japanese:
             return "スマート翻訳"
+        case .turkish:
+            return "Akıllı Çeviri"
         default:
             return "Smart Translation"
         }
@@ -28,6 +30,8 @@ struct AIAssistSettingsView: View {
             return "對話標題翻譯"
         case .japanese:
             return "会話タイトルの翻訳"
+        case .turkish:
+            return "Sohbet Başlığı Çevirisi"
         default:
             return "Conversation Title Translation"
         }
@@ -41,6 +45,8 @@ struct AIAssistSettingsView: View {
             return "新對話產生英文標題後自動翻譯為繁體中文並覆寫"
         case .japanese:
             return "新しい会話の英語タイトルを日本語に自動翻訳して上書き"
+        case .turkish:
+            return "Yeni sohbetlerin İngilizce başlıklarını otomatik olarak Türkçeye çevirip günceller"
         default:
             return "Auto-translate new English titles into \(devLang.englishDisplayName)"
         }
@@ -54,6 +60,8 @@ struct AIAssistSettingsView: View {
             return "大綱標題翻譯"
         case .japanese:
             return "アウトライン見出しの翻訳"
+        case .turkish:
+            return "Anahat Başlık Çevirisi"
         default:
             return "Outline Chapter Translation"
         }
@@ -67,6 +75,8 @@ struct AIAssistSettingsView: View {
             return "開啟對話大綱時將英文章節標題翻譯為繁體中文"
         case .japanese:
             return "会話アウトラインを開いた時に英語の見出しを日本語に翻訳"
+        case .turkish:
+            return "Sohbet anahattı açıldığında İngilizce bölüm başlıklarını Türkçeye çevirir"
         default:
             return "Translate English chapter titles into \(devLang.englishDisplayName) when opening the outline"
         }
@@ -80,6 +90,8 @@ struct AIAssistSettingsView: View {
             return "即時狀態翻譯"
         case .japanese:
             return "リアルタイム状況の翻訳"
+        case .turkish:
+            return "Canlı Durum Çevirisi"
         default:
             return "Live Status Translation"
         }
@@ -93,6 +105,8 @@ struct AIAssistSettingsView: View {
             return "將執行中的英文狀態摘要與步驟清單翻譯為繁體中文（含動態島）"
         case .japanese:
             return "実行中の英語ステータスとステップ一覧を日本語に翻訳（Dynamic Island 含む）"
+        case .turkish:
+            return "Çalışan durum özetini ve adım listesini Türkçeye çevirir (Dynamic Island dahil)"
         default:
             return "Translate live working status and step checklists into \(devLang.englishDisplayName) (incl. Live Activity)"
         }
@@ -106,6 +120,8 @@ struct AIAssistSettingsView: View {
             return "執行步驟翻譯"
         case .japanese:
             return "実行ステップの翻訳"
+        case .turkish:
+            return "Çalışma Adımı Çevirisi"
         default:
             return "Execution Step Translation"
         }
@@ -119,6 +135,8 @@ struct AIAssistSettingsView: View {
             return "展開執行步驟與思考過程時將英文內容翻譯為繁體中文"
         case .japanese:
             return "実行ステップや思考プロセスを展開した時に英語内容を日本語に翻訳"
+        case .turkish:
+            return "Adımları ve düşünme sürecini genişletirken İngilizce detayları Türkçeye çevirir"
         default:
             return "Translate English details into \(devLang.englishDisplayName) when expanding steps and thoughts"
         }
@@ -132,6 +150,8 @@ struct AIAssistSettingsView: View {
             return "對話標題翻譯僅覆寫開啟後的新對話，不改動既有對話；其餘翻譯僅在用戶端與動態島顯示譯文，不修改電腦端原始記錄。"
         case .japanese:
             return "会話タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。その他の翻訳は表示のみで、元の記録は保持されます。"
+        case .turkish:
+            return "Başlık çevirisi yalnızca açıldıktan sonraki yeni sohbetleri günceller, mevcut sohbetlere dokunmaz. Diğer çeviriler yalnızca bu cihazda ve Dynamic Island'da gösterilir, masaüstü kayıtlarını değiştirmez."
         default:
             return "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only."
         }

@@ -595,13 +595,16 @@ extension ChatViewModel {
 
                 let isTimeoutError: (Error) -> Bool = { err in
                     let desc = err.localizedDescription
+                    let lower = desc.lowercased()
                     return desc.contains("超时")
                         || desc.contains("逾時")
-                        || desc.contains("timed out")
+                        || lower.contains("timed out")
                         || desc.contains("タイムアウト")
+                        || lower.contains("zaman aşımı")
                         || desc.contains("送达服务器")
                         || desc.contains("送達伺服器")
                         || desc.contains("サーバーに届き")
+                        || lower.contains("sunucuya ulaşmış olabilir")
                 }
                 let attemptSend: () async throws -> Void = {
                     try await self.apiClient.sendMessage(
@@ -864,13 +867,16 @@ extension ChatViewModel {
             let errorDesc = error.localizedDescription
             errorMessage = errorDesc
             
+            let errorLower = errorDesc.lowercased()
             let isTimeoutOrDispatched = errorDesc.contains("超时") ||
                                        errorDesc.contains("逾時") ||
-                                       errorDesc.contains("timed out") ||
+                                       errorLower.contains("timed out") ||
                                        errorDesc.contains("タイムアウト") ||
+                                       errorLower.contains("zaman aşımı") ||
                                        errorDesc.contains("送达服务器") ||
                                        errorDesc.contains("送達伺服器") ||
-                                       errorDesc.contains("サーバーに届き")
+                                       errorDesc.contains("サーバーに届き") ||
+                                       errorLower.contains("sunucuya ulaşmış olabilir")
             
             if isTimeoutOrDispatched {
                 // Keep the optimistic message in the chat list, but stop active loading spinners so user can see it
