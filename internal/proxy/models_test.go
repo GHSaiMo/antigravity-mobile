@@ -1462,3 +1462,208 @@ func TestHandleJetboxWriteState_SyntheticIDAndColdStartAnchor(t *testing.T) {
 		t.Fatalf("cold-start anchor cached config missing planExecuteConfig: %s", string(gotCfg2))
 	}
 }
+
+func TestIssue46_StripDeclarativeMixinAndRegularTurnPersistence(t *testing.T) {
+	resetLiveModels(t)
+	cid := "test-issue46-declarative-mixin"
+	pollutedOrchCfg := []byte(`{
+		"plannerConfig": {
+			"planModel": "MODEL_PLACEHOLDER_M532",
+			"modelName": "gemini-pro-orchestrator-neon-high",
+			"planExecuteConfig": {"executionModel": "MODEL_PLACEHOLDER_M525"},
+			"declarativeMixinConfig": {
+				"tools": ["enter_plan_mode", "exit_plan_mode"],
+				"preInvocationHooks": ["plan_mode_review"],
+				"preToolHooks": ["plan_mode_gate"],
+				"promptSections": ["plan_execute_protocol"],
+				"forceDisableFundamentalComponents": true
+			}
+		}
+	}`)
+
+	t.Cleanup(func() {
+		defaultTrajCache.cascadeModelsMu.Lock()
+		delete(defaultTrajCache.cascadeModels, cid)
+		delete(defaultTrajCache.cascadePlanExecute, cid)
+		defaultTrajCache.cascadeModelsMu.Unlock()
+		defaultTrajCache.cascadeConfigsMu.Lock()
+		delete(defaultTrajCache.cascadeConfigs, cid)
+		defaultTrajCache.cascadeConfigsMu.Unlock()
+	})
+
+	// 1. SetCascadeModel must strip declarativeMixinConfig before caching.
+	SetCascadeModel(cid, "gemini-pro-orchestrator-neon-high", pollutedOrchCfg)
+	SetCascadePlanExecute(cid, true)
+	_, cachedAfterSet := GetCascadeModel(cid)
+	if strings.Contains(string(cachedAfterSet), "declarativeMixinConfig") {
+		t.Fatalf("SetCascadeModel leaked declarativeMixinConfig into cache: %s", string(cachedAfterSet))
+	}
+
+	var eventsMu sync.Mutex
+	var annotationEvents []map[string]interface{}
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations") {
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			eventsMu.Lock()
+			annotationEvents = append(annotationEvents, body)
+			eventsMu.Unlock()
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	})
+	port, token := p.ActiveUpstream()
+
+	var forwardedSend map[string]interface{}
+	captureRP := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		forwardedSend = nil
+		_ = json.NewDecoder(r.Body).Decode(&forwardedSend)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	// 2. Turn 1: Client switches from Orchestrator to regular Gemini 4 Hydrogen while echoing
+	//    the historical polluted cascadeConfig (including declarativeMixinConfig).
+	req1Body := `{"cascadeId":"` + cid + `","text":"turn 1 regular","cascadeConfig":` + string(pollutedOrchCfg) + `}`
+	req1 := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", strings.NewReader(req1Body))
+	req1.Header.Set("X-Antigravity-Model", "gemini-4-hydrogen-high")
+	p.handleSendUserCascadeMessage(httptest.NewRecorder(), req1, captureRP, "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", port, token)
+
+	pCfg1 := forwardedSend["cascadeConfig"].(map[string]interface{})["plannerConfig"].(map[string]interface{})
+	if _, hasPEC := pCfg1["planExecuteConfig"]; hasPEC {
+		t.Fatalf("Turn 1 regular model still had planExecuteConfig: %+v", pCfg1)
+	}
+	if _, hasMixin := pCfg1["declarativeMixinConfig"]; hasMixin {
+		t.Fatalf("Turn 1 regular model still had declarativeMixinConfig: %+v", pCfg1)
+	}
+	defAgent1 := forwardedSend["customAgentSpec"].(map[string]interface{})["builtinAgent"].(map[string]interface{})["defaultAgent"].(map[string]interface{})
+	if defAgent1["planExecute"] != false {
+		t.Fatalf("Turn 1 expected customAgentSpec...planExecute=false, got %+v", defAgent1)
+	}
+	_, cachedAfterTurn1 := GetCascadeModel(cid)
+	if strings.Contains(string(cachedAfterTurn1), "declarativeMixinConfig") || strings.Contains(string(cachedAfterTurn1), "planExecuteConfig") {
+		t.Fatalf("Turn 1 polluted cascade cache: %s", string(cachedAfterTurn1))
+	}
+
+	// 3. Turn 2 (and simulated restart: in-memory cascadePlanExecute / cascadeModels cleared):
+	//    sending another regular-model message without customAgentSpec must STILL explicitly send
+	//    customAgentSpec.builtinAgent.defaultAgent.planExecute = false.
+	defaultTrajCache.cascadeModelsMu.Lock()
+	delete(defaultTrajCache.cascadeModels, cid)
+	delete(defaultTrajCache.cascadePlanExecute, cid)
+	defaultTrajCache.cascadeModelsMu.Unlock()
+	defaultTrajCache.cascadeConfigsMu.Lock()
+	delete(defaultTrajCache.cascadeConfigs, cid)
+	defaultTrajCache.cascadeConfigsMu.Unlock()
+
+	req2 := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+		strings.NewReader(`{"cascadeId":"`+cid+`","text":"turn 2 regular after restart"}`))
+	req2.Header.Set("X-Antigravity-Model", "gemini-4-hydrogen-high")
+	p.handleSendUserCascadeMessage(httptest.NewRecorder(), req2, captureRP, "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", port, token)
+
+	defAgent2 := forwardedSend["customAgentSpec"].(map[string]interface{})["builtinAgent"].(map[string]interface{})["defaultAgent"].(map[string]interface{})
+	if defAgent2["planExecute"] != false {
+		t.Fatalf("Turn 2 after restart must still explicitly set customAgentSpec...planExecute=false, got %+v", defAgent2)
+	}
+
+	// 4. Previously corrupted payload (planExecuteConfig already removed, only declarativeMixinConfig left)
+	//    must still self-heal by stripping declarativeMixinConfig AND clearing annotations.planExecute=false.
+	eventsMu.Lock()
+	annotationEvents = nil
+	eventsMu.Unlock()
+	corruptedOnlyMixin := `{"cascadeId":"` + cid + `","text":"self heal","cascadeConfig":{"plannerConfig":{"planModel":"MODEL_PLACEHOLDER_M525","declarativeMixinConfig":{"tools":["enter_plan_mode"],"promptSections":["plan_execute_protocol"]}}}}`
+	req3 := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", strings.NewReader(corruptedOnlyMixin))
+	req3.Header.Set("X-Antigravity-Model", "gemini-4-hydrogen-high")
+	p.handleSendUserCascadeMessage(httptest.NewRecorder(), req3, captureRP, "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", port, token)
+
+	pCfg3 := forwardedSend["cascadeConfig"].(map[string]interface{})["plannerConfig"].(map[string]interface{})
+	if _, hasMixin := pCfg3["declarativeMixinConfig"]; hasMixin {
+		t.Fatalf("self-heal turn still leaked declarativeMixinConfig: %+v", pCfg3)
+	}
+	eventsMu.Lock()
+	ann3Count := len(annotationEvents)
+	eventsMu.Unlock()
+	if ann3Count == 0 {
+		t.Fatalf("expected self-heal turn with residual plan_execute declarativeMixinConfig to clear annotations.planExecute=false")
+	}
+
+	// 5. Non-builtin customAgentSpec must be preserved untouched on non-Orchestrator turns.
+	nonBuiltinPayload := map[string]interface{}{
+		"customAgentSpec": map[string]interface{}{
+			"customAgent": map[string]interface{}{"name": "reviewer"},
+		},
+	}
+	clearOrchestratorAgentSpec(nonBuiltinPayload)
+	if _, hasBuiltin := nonBuiltinPayload["customAgentSpec"].(map[string]interface{})["builtinAgent"]; hasBuiltin {
+		t.Fatalf("clearOrchestratorAgentSpec clobbered non-builtin customAgentSpec: %+v", nonBuiltinPayload["customAgentSpec"])
+	}
+}
+
+func TestIssue46_ResolveActiveModel_RegularTurnAfterOrchestratorDoesNotRevert(t *testing.T) {
+	resetLiveModels(t)
+	cid := "test-issue46-resolve-regular-after-orch"
+	t.Cleanup(func() {
+		defaultTrajCache.cascadeModelsMu.Lock()
+		delete(defaultTrajCache.cascadeModels, cid)
+		delete(defaultTrajCache.cascadePlanExecute, cid)
+		defaultTrajCache.cascadeModelsMu.Unlock()
+		defaultTrajCache.cascadeConfigsMu.Lock()
+		delete(defaultTrajCache.cascadeConfigs, cid)
+		defaultTrajCache.cascadeConfigsMu.Unlock()
+	})
+
+	SetCascadePlanExecute(cid, true)
+
+	orchEntry := json.RawMessage(`{"plannerConfig":{"planModel":"MODEL_PLACEHOLDER_M532","planExecuteConfig":{"executionModel":"MODEL_PLACEHOLDER_M525"},"declarativeMixinConfig":{"tools":["enter_plan_mode","exit_plan_mode"],"promptSections":["plan_execute_protocol"]}}}`)
+	regularEntry := json.RawMessage(`{"plannerConfig":{"planModel":"MODEL_PLACEHOLDER_M525","modelName":"gemini-4-hydrogen-high"}}`)
+
+	for _, withNilAnnotations := range []bool{false, true} {
+		SetCascadePlanExecute(cid, true)
+		resp := &upstreamTrajectoryResp{}
+		resp.Trajectory.CascadeID = cid
+		if !withNilAnnotations {
+			resp.Trajectory.Annotations = &struct {
+				Title                  string            `json:"title"`
+				LastUserViewTime       string            `json:"lastUserViewTime"`
+				PlanExecute            bool              `json:"planExecute,omitempty"`
+				SideQuestionCascadeIDs []string          `json:"sideQuestionCascadeIds,omitempty"`
+				SideQuestionTitles     map[string]string `json:"sideQuestionTitles,omitempty"`
+			}{PlanExecute: false}
+		}
+		resp.Trajectory.ExecutorMetadatas = []struct {
+			CascadeConfig json.RawMessage `json:"cascadeConfig"`
+		}{
+			{CascadeConfig: orchEntry},
+			{CascadeConfig: regularEntry},
+		}
+
+		gotModel, gotCfg := resolveActiveModel(resp)
+		if gotModel != "gemini-4-hydrogen-high" {
+			t.Fatalf("withNilAnnotations=%v: resolveActiveModel model = %q, want gemini-4-hydrogen-high", withNilAnnotations, gotModel)
+		}
+		if strings.Contains(string(gotCfg), "planExecuteConfig") || strings.Contains(string(gotCfg), "declarativeMixinConfig") {
+			t.Fatalf("withNilAnnotations=%v: resolveActiveModel reverted to historical Orchestrator config: %s", withNilAnnotations, string(gotCfg))
+		}
+		if IsCascadePlanExecute(cid) {
+			t.Fatalf("withNilAnnotations=%v: expected IsCascadePlanExecute to be cleared when latest turn is regular", withNilAnnotations)
+		}
+	}
+
+	// Name-only recorded regular model must also pick newest regular config rather than historical Orchestrator config.
+	SetCascadeModel(cid, "gemini-4-hydrogen-high", nil)
+	resp2 := &upstreamTrajectoryResp{}
+	resp2.Trajectory.CascadeID = cid
+	resp2.Trajectory.ExecutorMetadatas = []struct {
+		CascadeConfig json.RawMessage `json:"cascadeConfig"`
+	}{
+		{CascadeConfig: orchEntry},
+		{CascadeConfig: regularEntry},
+	}
+	gotModel2, gotCfg2 := resolveActiveModel(resp2)
+	if gotModel2 != "gemini-4-hydrogen-high" {
+		t.Fatalf("name-only recorded model = %q, want gemini-4-hydrogen-high", gotModel2)
+	}
+	if strings.Contains(string(gotCfg2), "planExecuteConfig") || strings.Contains(string(gotCfg2), "declarativeMixinConfig") {
+		t.Fatalf("name-only recorded regular model picked historical Orchestrator config: %s", string(gotCfg2))
+	}
+}

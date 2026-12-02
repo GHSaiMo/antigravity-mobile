@@ -335,6 +335,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if cfgObj != nil {
+			cfgObj = stripPermissionFieldsFromCascadeConfig(cfgObj)
 			msgPayload["cascadeConfig"] = cfgObj
 			applyOrchestratorAgentSpec(msgPayload, cfgObj)
 		}
@@ -712,15 +713,19 @@ func applyModelToCascadeConfig(cfgObj interface{}, modelEnum string, modelName s
 		plannerConfig["planExecuteConfig"] = map[string]interface{}{
 			"executionModel": spec.ExecutionEnum,
 		}
+		// Always strip server-expanded declarativeMixinConfig so upstream re-derives
+		// Plan & Execute components cleanly from the current turn's config + customAgentSpec.
+		delete(plannerConfig, "declarativeMixinConfig")
 	} else if modelEnum != "" {
 		plannerConfig["planModel"] = modelEnum
 		plannerConfig["requestedModel"] = map[string]interface{}{
 			"model": modelEnum,
 		}
 		plannerConfig["modelName"] = modelName
-		// Switching away from a dynamic Orchestrator turn must clear planExecuteConfig
-		// (matching Antigravity Desktop's jKc).
+		// Switching away from a dynamic Orchestrator turn must clear both planExecuteConfig
+		// and any server-expanded declarativeMixinConfig (plan_mode_* tools/hooks/prompts).
 		delete(plannerConfig, "planExecuteConfig")
+		delete(plannerConfig, "declarativeMixinConfig")
 	} else {
 		return cfgObj
 	}
@@ -779,22 +784,17 @@ func cascadeConfigHasPlanExecute(cfgObj interface{}) bool {
 	return strings.TrimSpace(execModel) != "" && !strings.EqualFold(strings.TrimSpace(execModel), "MODEL_UNSPECIFIED")
 }
 
-// applyOrchestratorAgentSpec mirrors Antigravity Desktop's mob()+nob(): whenever
-// cascadeConfig carries plannerConfig.planExecuteConfig.executionModel, ensure
-// customAgentSpec.builtinAgent.defaultAgent.planExecute is true on SendUserCascadeMessage;
-// otherwise clear any stale planExecute=true already present in msgPayload.customAgentSpec.
+// applyOrchestratorAgentSpec mirrors Antigravity Desktop/Web: whenever cascadeConfig carries
+// plannerConfig.planExecuteConfig.executionModel, ensure customAgentSpec.builtinAgent.defaultAgent.planExecute
+// is true on SendUserCascadeMessage; otherwise explicitly set planExecute = false (without clobbering
+// a non-builtin customAgentSpec) so cascades created in Plan & Execute mode never inherit StartCascade's
+// planExecute=true on subsequent regular-model turns or after gateway restarts.
 func applyOrchestratorAgentSpec(msgPayload map[string]interface{}, cfgObj interface{}) {
 	if msgPayload == nil {
 		return
 	}
 	if !cascadeConfigHasPlanExecute(cfgObj) {
-		if specMap, ok := msgPayload["customAgentSpec"].(map[string]interface{}); ok && specMap != nil {
-			if builtin, ok := specMap["builtinAgent"].(map[string]interface{}); ok && builtin != nil {
-				if defaultAgent, ok := builtin["defaultAgent"].(map[string]interface{}); ok && defaultAgent != nil {
-					defaultAgent["planExecute"] = false
-				}
-			}
-		}
+		clearOrchestratorAgentSpec(msgPayload)
 		return
 	}
 	specMap, ok := msgPayload["customAgentSpec"].(map[string]interface{})
@@ -822,14 +822,14 @@ func applyOrchestratorAgentSpec(msgPayload map[string]interface{}, cfgObj interf
 }
 
 // clearOrchestratorAgentSpec explicitly sets customAgentSpec.builtinAgent.defaultAgent.planExecute = false
-// when switching an existing Plan & Execute cascade back to a regular non-Orchestrator model so upstream
-// does not keep constructing Plan & Execute tools/hooks without planExecuteConfig.executionModel.
+// on non-Orchestrator turns so upstream does not keep constructing Plan & Execute tools/hooks without
+// planExecuteConfig.executionModel. Any caller-provided non-builtin customAgentSpec is preserved intact.
 func clearOrchestratorAgentSpec(msgPayload map[string]interface{}) {
 	if msgPayload == nil {
 		return
 	}
 	specMap, ok := msgPayload["customAgentSpec"].(map[string]interface{})
-	if !ok || specMap == nil {
+	if !ok || specMap == nil || len(specMap) == 0 {
 		msgPayload["customAgentSpec"] = map[string]interface{}{
 			"builtinAgent": map[string]interface{}{
 				"defaultAgent": map[string]interface{}{
@@ -841,7 +841,12 @@ func clearOrchestratorAgentSpec(msgPayload map[string]interface{}) {
 		}
 		return
 	}
-	builtin, ok := specMap["builtinAgent"].(map[string]interface{})
+	rawBuiltin, hasBuiltin := specMap["builtinAgent"]
+	if !hasBuiltin {
+		// Preserve non-builtin customAgentSpec variants untouched.
+		return
+	}
+	builtin, ok := rawBuiltin.(map[string]interface{})
 	if !ok || builtin == nil {
 		specMap["builtinAgent"] = map[string]interface{}{
 			"defaultAgent": map[string]interface{}{

@@ -131,27 +131,83 @@ func buildPermissionStateFromMode(mode, source string) PermissionState {
 }
 
 // stripPermissionFieldsFromCascadeConfig removes stale per-turn toolConfig permission/runCommand
-// overrides from cached or historical cascadeConfigs so Antigravity language_server always resolves
-// authoritative permissions from ConversationAnnotations.permission_preset -> global settings.
+// overrides and server-expanded declarativeMixinConfig snapshots from cached or historical
+// cascadeConfigs so Antigravity language_server always resolves authoritative permissions from
+// ConversationAnnotations.permission_preset -> global settings and re-derives Plan & Execute
+// components from the current turn's model + customAgentSpec.
 func stripPermissionFieldsFromCascadeConfig(cfgObj interface{}) interface{} {
+	cleaned, _ := stripCascadeConfigServerSnapshots(cfgObj)
+	return cleaned
+}
+
+func stripCascadeConfigServerSnapshots(cfgObj interface{}) (interface{}, bool) {
 	cfgMap, ok := cfgObj.(map[string]interface{})
 	if !ok || cfgMap == nil {
-		return cfgObj
+		return cfgObj, false
 	}
 	pCfg, ok := cfgMap["plannerConfig"].(map[string]interface{})
 	if !ok || pCfg == nil {
-		return cfgObj
+		return cfgObj, false
 	}
-	toolCfg, ok := pCfg["toolConfig"].(map[string]interface{})
-	if !ok || toolCfg == nil {
-		return cfgObj
+	changed := false
+	if _, hasMixin := pCfg["declarativeMixinConfig"]; hasMixin {
+		delete(pCfg, "declarativeMixinConfig")
+		changed = true
 	}
-	delete(toolCfg, "permissionConfig")
-	delete(toolCfg, "runCommand")
-	if len(toolCfg) == 0 {
-		delete(pCfg, "toolConfig")
+	if toolCfg, ok := pCfg["toolConfig"].(map[string]interface{}); ok && toolCfg != nil {
+		if _, exists := toolCfg["permissionConfig"]; exists {
+			delete(toolCfg, "permissionConfig")
+			changed = true
+		}
+		if _, exists := toolCfg["runCommand"]; exists {
+			delete(toolCfg, "runCommand")
+			changed = true
+		}
+		if len(toolCfg) == 0 && changed {
+			delete(pCfg, "toolConfig")
+		}
 	}
-	return cfgObj
+	return cfgObj, changed
+}
+
+// cascadeConfigHasPlanExecuteMixin reports whether a historical cascadeConfig carries
+// server-expanded Plan & Execute tools/hooks/prompt sections in plannerConfig.declarativeMixinConfig.
+func cascadeConfigHasPlanExecuteMixin(cfgObj interface{}) bool {
+	cfgMap, ok := cfgObj.(map[string]interface{})
+	if !ok || cfgMap == nil {
+		return false
+	}
+	pCfg, ok := cfgMap["plannerConfig"].(map[string]interface{})
+	if !ok || pCfg == nil {
+		return false
+	}
+	mixin, ok := pCfg["declarativeMixinConfig"].(map[string]interface{})
+	if !ok || mixin == nil {
+		return false
+	}
+	matchList := func(key string, needles ...string) bool {
+		rawList, ok := mixin[key].([]interface{})
+		if !ok {
+			return false
+		}
+		for _, item := range rawList {
+			s, ok := item.(string)
+			if !ok {
+				continue
+			}
+			lower := strings.ToLower(strings.TrimSpace(s))
+			for _, needle := range needles {
+				if lower == needle {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return matchList("tools", "enter_plan_mode", "exit_plan_mode") ||
+		matchList("preInvocationHooks", "plan_mode_review") ||
+		matchList("preToolHooks", "plan_mode_gate") ||
+		matchList("promptSections", "plan_execute_protocol")
 }
 
 func stripPermissionFieldsFromCascadeConfigBytes(raw json.RawMessage) json.RawMessage {
@@ -162,7 +218,10 @@ func stripPermissionFieldsFromCascadeConfigBytes(raw json.RawMessage) json.RawMe
 	if err := json.Unmarshal(raw, &cfgObj); err != nil {
 		return raw
 	}
-	cleaned := stripPermissionFieldsFromCascadeConfig(cfgObj)
+	cleaned, changed := stripCascadeConfigServerSnapshots(cfgObj)
+	if !changed {
+		return raw
+	}
 	encoded, err := json.Marshal(cleaned)
 	if err != nil {
 		return raw

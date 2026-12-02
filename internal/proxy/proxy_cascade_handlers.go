@@ -600,7 +600,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			var preExistingCfgObj interface{}
 			if len(configToUse) > 0 {
 				if err := json.Unmarshal(configToUse, &preExistingCfgObj); err == nil {
-					if cascadeConfigHasPlanExecute(preExistingCfgObj) {
+					if cascadeConfigHasPlanExecute(preExistingCfgObj) || cascadeConfigHasPlanExecuteMixin(preExistingCfgObj) {
 						wasPlanExecute = true
 					}
 				}
@@ -671,13 +671,16 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 				if !wasPlanExecute && cascadeID != "" && port > 0 {
 					p.setCascadePlanExecuteAnnotation(cascadeID, port, token, true)
 				}
-			} else if wasPlanExecute {
-				// Explicitly disable Plan & Execute when transitioning a Plan & Execute cascade
-				// back to a non-Orchestrator model so upstream stops constructing plan_mode_* tools/hooks.
+			} else {
+				// Always explicitly disable Plan & Execute on non-Orchestrator turns so cascades
+				// created in Plan & Execute mode do not inherit StartCascade's planExecute=true
+				// on subsequent turns or after gateway restarts (matching official Web/Desktop).
 				clearOrchestratorAgentSpec(rawMap)
-				SetCascadePlanExecute(cascadeID, false)
-				if cascadeID != "" && port > 0 {
-					p.setCascadePlanExecuteAnnotation(cascadeID, port, token, false)
+				if wasPlanExecute {
+					SetCascadePlanExecute(cascadeID, false)
+					if cascadeID != "" && port > 0 {
+						p.setCascadePlanExecuteAnnotation(cascadeID, port, token, false)
+					}
 				}
 			}
 

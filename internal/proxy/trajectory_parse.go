@@ -1268,8 +1268,12 @@ func trajectoryDuration(steps []TrajectoryStep) string {
 func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessage) {
 	var activeConfig json.RawMessage
 	var activeModel string
+	recordedModel := false
+	recordedConfig := false
+	recordedPlanExec := false
 	if cid := rawResp.Trajectory.CascadeID; cid != "" {
 		if recModel, recCfg := GetCascadeModel(cid); recModel != "" {
+			recordedModel = true
 			if isBareOrchestratorAnchor(recModel) {
 				if spec, ok := resolveBareOrchestratorAnchorSpec(recModel); ok {
 					activeModel = spec.ID
@@ -1280,26 +1284,46 @@ func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessag
 				activeModel = canonicalModelName(recModel)
 			}
 			if len(recCfg) > 0 {
-				activeConfig = recCfg
+				activeConfig = stripPermissionFieldsFromCascadeConfigBytes(recCfg)
+				recordedConfig = true
+			}
+			recordedPlanExec = isSyntheticOrchestratorID(activeModel) || isBareOrchestratorAnchor(activeModel)
+			if !recordedPlanExec && len(activeConfig) > 0 {
+				var recCfgObj interface{}
+				if json.Unmarshal(activeConfig, &recCfgObj) == nil && cascadeConfigHasPlanExecute(recCfgObj) {
+					recordedPlanExec = true
+				}
 			}
 		}
 	}
 
 	annPlanExec := rawResp.Trajectory.Annotations != nil && rawResp.Trajectory.Annotations.PlanExecute
 	sawPlanExec := annPlanExec
+	if recordedModel {
+		sawPlanExec = recordedPlanExec
+	}
 	var fallbackRegularModel string
 	var fallbackPlanExecConfig json.RawMessage
 	var latestAnyConfig json.RawMessage
+	latestChecked := false
+	latestIsRegular := false
 
 	for i := len(rawResp.Trajectory.ExecutorMetadatas) - 1; i >= 0; i-- {
 		cfg := rawResp.Trajectory.ExecutorMetadatas[i].CascadeConfig
 		if len(cfg) == 0 || string(cfg) == "null" || string(cfg) == "{}" {
 			continue
 		}
+		cleanedCfg := stripPermissionFieldsFromCascadeConfigBytes(cfg)
 		if len(latestAnyConfig) == 0 {
-			latestAnyConfig = cfg
+			latestAnyConfig = cleanedCfg
 		}
 		if activeModel != "" && len(activeConfig) > 0 {
+			break
+		}
+		if recordedModel && !recordedPlanExec {
+			// Explicitly recorded non-Orchestrator model without cached config:
+			// take the newest sanitized config and stop before older Orchestrator turns.
+			activeConfig = latestAnyConfig
 			break
 		}
 		var cfgMap map[string]interface{}
@@ -1307,13 +1331,23 @@ func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessag
 			continue
 		}
 		hasPlanExec := cascadeConfigHasPlanExecute(cfgMap)
-		if hasPlanExec {
+		if !latestChecked {
+			latestChecked = true
+			if !annPlanExec && !hasPlanExec && !recordedPlanExec {
+				latestIsRegular = true
+			}
+		}
+		if hasPlanExec && !latestIsRegular {
 			sawPlanExec = true
 			if len(fallbackPlanExecConfig) == 0 {
-				fallbackPlanExecConfig = cfg
+				fallbackPlanExecConfig = cleanedCfg
 			}
 		}
 		if activeModel != "" {
+			if sawPlanExec && len(fallbackPlanExecConfig) > 0 {
+				activeConfig = fallbackPlanExecConfig
+				break
+			}
 			continue
 		}
 		p, ok := cfgMap["plannerConfig"].(map[string]interface{})
@@ -1327,7 +1361,7 @@ func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessag
 				pm, _ = rm["model"].(string)
 			}
 		}
-		if hasPlanExec || sawPlanExec {
+		if (hasPlanExec || sawPlanExec) && !latestIsRegular {
 			if mn != "" && isSyntheticOrchestratorID(mn) {
 				activeModel = canonicalModelName(mn)
 			} else if pm != "" {
@@ -1359,11 +1393,19 @@ func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessag
 				}
 			}
 			activeModel = fallbackRegularModel
+			if activeModel != "" {
+				activeConfig = latestAnyConfig
+				break
+			}
 		}
 	}
 
-	if sawPlanExec && rawResp.Trajectory.CascadeID != "" {
-		SetCascadePlanExecute(rawResp.Trajectory.CascadeID, true)
+	if rawResp.Trajectory.CascadeID != "" {
+		if sawPlanExec {
+			SetCascadePlanExecute(rawResp.Trajectory.CascadeID, true)
+		} else if latestIsRegular {
+			SetCascadePlanExecute(rawResp.Trajectory.CascadeID, false)
+		}
 	}
 	if activeModel == "" {
 		if sawPlanExec {
@@ -1378,9 +1420,9 @@ func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessag
 		} else if len(latestAnyConfig) > 0 {
 			activeConfig = latestAnyConfig
 		}
-		if len(activeConfig) > 0 {
-			SetLastKnownCascadeConfig(activeConfig)
-		}
+	}
+	if !recordedConfig && len(activeConfig) > 0 {
+		SetLastKnownCascadeConfig(activeConfig)
 	}
 	return activeModel, activeConfig
 }

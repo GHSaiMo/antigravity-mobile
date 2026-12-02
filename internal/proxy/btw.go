@@ -866,6 +866,7 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if cfgObj != nil {
+		cfgObj = stripPermissionFieldsFromCascadeConfig(cfgObj)
 		msgMap["cascadeConfig"] = cfgObj
 		applyOrchestratorAgentSpec(msgMap, cfgObj)
 	}
@@ -1058,6 +1059,7 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if cfgObj != nil {
+		cfgObj = stripPermissionFieldsFromCascadeConfig(cfgObj)
 		msgMap["cascadeConfig"] = cfgObj
 		applyOrchestratorAgentSpec(msgMap, cfgObj)
 	}
