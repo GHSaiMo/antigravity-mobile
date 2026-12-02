@@ -1582,6 +1582,7 @@ private fun SwarmMembersTabNative(
                                     L10n.AppLang.ZH -> "已退役"
                                     L10n.AppLang.ZH_HANT -> "已退役"
                                     L10n.AppLang.JA -> "終了済み"
+                                    L10n.AppLang.TR -> "SONLANDIRILDI"
                                     L10n.AppLang.EN -> "RETIRED"
                                 },
                                 fontSize = 11.sp,

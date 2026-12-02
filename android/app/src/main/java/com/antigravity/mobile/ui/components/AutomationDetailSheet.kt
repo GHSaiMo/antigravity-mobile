@@ -174,7 +174,7 @@ internal object AutomationCronHelper {
                                     .filter { it in 0..7 }
                                     .map { shortWeekday(if (it == 7) 0 else it) }
                                 if (days.isNotEmpty()) {
-                                    val sep = if (L10n.isEnglish) ", " else "、"
+                                    val sep = if (L10n.isEnglish || L10n.isTurkish) ", " else "、"
                                     base = "${days.joinToString(sep)} $hm"
                                 }
                             }

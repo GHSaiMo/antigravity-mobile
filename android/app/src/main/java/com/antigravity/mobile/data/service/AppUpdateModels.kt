@@ -305,7 +305,7 @@ object AppUpdateParser {
         )
     }
 
-    private enum class NoteLang { ZH, ZH_HANT, EN, JA }
+    private enum class NoteLang { ZH, ZH_HANT, EN, JA, TR }
 
     private fun detectSectionHeadingLang(
         trimmedLine: String,
@@ -313,12 +313,18 @@ object AppUpdateParser {
     ): NoteLang? {
         val headingMatch = headingRegex.matchEntire(trimmedLine) ?: return null
         val title = headingMatch.groupValues[1].trim()
-        val lower = title.lowercase()
+        val lower = title.lowercase(java.util.Locale.ROOT)
         return when {
             title.contains("🇯🇵") ||
                 title.contains("日本語") ||
                 title.contains("リリースノート") ||
                 lower.contains("japanese") -> NoteLang.JA
+            title.contains("🇹🇷") ||
+                title.contains("Türkçe") ||
+                title.contains("Sürüm Notları") ||
+                title.contains("Yenilikler") ||
+                lower.contains("turkish") ||
+                lower.contains("türkçe") -> NoteLang.TR
             title.contains("🇹🇼") ||
                 title.contains("🇭🇰") ||
                 title.contains("繁體中文") ||
@@ -411,7 +417,8 @@ object AppUpdateParser {
         preferChinese: Boolean,
         maxLines: Int = 60,
         preferJapanese: Boolean = false,
-        preferTraditionalChinese: Boolean = false
+        preferTraditionalChinese: Boolean = false,
+        preferTurkish: Boolean = false
     ): String {
         val normalized = raw.replace("\r\n", "\n").replace('\r', '\n').trim()
         if (normalized.isBlank()) return ""
@@ -435,7 +442,7 @@ object AppUpdateParser {
             preferTraditionalChinese -> {
                 nonEmptySections[NoteLang.ZH_HANT]
                     ?: nonEmptySections[NoteLang.ZH]
-                    ?: if (hasUsablePreamble && (NoteLang.EN in nonEmptySections || NoteLang.JA in nonEmptySections)) {
+                    ?: if (hasUsablePreamble && (NoteLang.EN in nonEmptySections || NoteLang.JA in nonEmptySections || NoteLang.TR in nonEmptySections)) {
                         preamble
                     } else {
                         nonEmptySections[NoteLang.EN]
@@ -446,7 +453,7 @@ object AppUpdateParser {
             preferChinese -> {
                 nonEmptySections[NoteLang.ZH]
                     ?: nonEmptySections[NoteLang.ZH_HANT]
-                    ?: if (hasUsablePreamble && (NoteLang.EN in nonEmptySections || NoteLang.JA in nonEmptySections)) {
+                    ?: if (hasUsablePreamble && (NoteLang.EN in nonEmptySections || NoteLang.JA in nonEmptySections || NoteLang.TR in nonEmptySections)) {
                         preamble
                     } else {
                         nonEmptySections[NoteLang.EN]
@@ -456,6 +463,12 @@ object AppUpdateParser {
             }
             preferJapanese -> {
                 nonEmptySections[NoteLang.JA]
+                    ?: nonEmptySections[NoteLang.EN]
+                    ?: nonEmptySections.values.firstOrNull()
+                    ?: allLines
+            }
+            preferTurkish -> {
+                nonEmptySections[NoteLang.TR]
                     ?: nonEmptySections[NoteLang.EN]
                     ?: nonEmptySections.values.firstOrNull()
                     ?: allLines

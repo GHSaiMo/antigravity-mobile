@@ -247,4 +247,34 @@ class AppUpdateParserTest {
         assertNull(AppUpdateParser.parseGitHubAssetDigest("sha256:short"))
         assertNull(AppUpdateParser.parseGitHubAssetDigest(null))
     }
+
+    @Test
+    fun `formatReleaseNotes selects Turkish section and falls back to English when absent`() {
+        val multiNotes = """
+            ## 🇨🇳 简体中文
+            - 新增土耳其语支持
+
+            ## 🇺🇸 English
+            - Added Turkish language support
+
+            ## 🇹🇷 Türkçe Sürüm Notları
+            - Türkçe dil desteği eklendi
+        """.trimIndent()
+
+        val tr = AppUpdateParser.formatReleaseNotes(multiNotes, preferChinese = false, preferTurkish = true)
+        assertTrue(tr.contains("Türkçe dil desteği eklendi"))
+        assertFalse(tr.contains("Added Turkish language support"))
+        assertFalse(tr.contains("新增土耳其语支持"))
+
+        val enOnlyNotes = """
+            ## 🇨🇳 简体中文
+            - 修复连接问题
+
+            ## 🇺🇸 English
+            - Fixed connection issue
+        """.trimIndent()
+        val trFallback = AppUpdateParser.formatReleaseNotes(enOnlyNotes, preferChinese = false, preferTurkish = true)
+        assertTrue(trFallback.contains("Fixed connection issue"))
+        assertFalse(trFallback.contains("修复连接问题"))
+    }
 }

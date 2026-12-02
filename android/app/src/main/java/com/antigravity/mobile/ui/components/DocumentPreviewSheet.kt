@@ -1306,7 +1306,7 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
                                 }
 
                                 Text(
-                                    text = String.format("%02d / %02d", slide.slideNumber, slides.size),
+                                    text = String.format(java.util.Locale.US, "%02d / %02d", slide.slideNumber, slides.size),
                                     color = colors.textMuted,
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,

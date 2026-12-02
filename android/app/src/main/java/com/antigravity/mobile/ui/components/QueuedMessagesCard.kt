@@ -62,7 +62,7 @@ fun QueuedMessagesCard(
             "当前任务完成后自动发送".loc
         } else {
             val cleaned = blockingWorkNames.map { it.trim() }.filter { it.isNotEmpty() }
-            val sep = if (currentLang == com.antigravity.mobile.ui.util.L10n.AppLang.EN) ", " else "、"
+            val sep = if (currentLang == com.antigravity.mobile.ui.util.L10n.AppLang.EN || currentLang == com.antigravity.mobile.ui.util.L10n.AppLang.TR) ", " else "、"
             when {
                 cleaned.isEmpty() -> "后台任务运行中，完成后出列".loc
                 cleaned.size > 2 -> "等待 %1\$s 等 %2\$d 项完成后出列".loc(cleaned.take(2).joinToString(sep), cleaned.size)

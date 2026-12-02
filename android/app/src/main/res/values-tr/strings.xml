@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Multigravity</string>
+    <string name="pair_title">Cihaz Eşleştirme</string>
+    <string name="conversations_title">Sohbetler</string>
+    <string name="chat_placeholder">Multigravity\'ye talimat gönderin...</string>
+    <string name="send">Gönder</string>
+    <string name="stop">Durdur</string>
+    <string name="proceed">Devam Et</string>
+    <string name="approve">Onayla</string>
+    <string name="reject">Reddet</string>
+    <string name="channel_task_status">Antigravity Görev Bildirimleri</string>
+    <string name="channel_task_status_desc">Agent görevleri için gerçek zamanlı durum güncellemeleri, araç çağrıları ve tamamlanma bildirimleri</string>
+    <string name="channel_live_activity">Canlı Etkinlik Bildirimleri</string>
+    <string name="channel_live_activity_desc">Dinamik kilit ekranı ve durum çubuğu ilerleme kartları</string>
+    <string name="channel_approval">Onaylar ve Manuel Doğrulamalar</string>
+    <string name="channel_approval_desc">Kullanıcı izni veya onayı gerektiren yüksek öncelikli uyarılar</string>
+</resources>

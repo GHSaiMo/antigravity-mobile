@@ -149,6 +149,32 @@ class VoiceCallManager(private val context: Context) {
                 |- 修復後、音声機能が正常に復旧したか確認してください。
             """.trimMargin()
 
+            L10n.AppLang.TR -> """
+                |[Görev] Bu bilgisayarda gerçek zamanlı ses (Gemini Live) bağlantısının neden kurulamadığını veya beklenmedik şekilde kesildiğini teşhis et.
+                |
+                |[Belirtiler]
+                |- Sesli aramalar bağlanamıyor veya beklenmedik şekilde kesiliyor (ör. "Couldn't connect / Try again").
+                |
+                |[Sırayla Kontrol Adımları]
+                |1. Oturum Açma ve OAuth Yetkileri (Scope):
+                |   - Mevcut OAuth token'ının ses özelliği için gereken tüm yetkileri (scope) içerip içermediğini kontrol et; eski oturumlarda ses izinleri eksik olabilir.
+                |   - Yeniden yetkilendirme gerekiyorsa Antigravity'yi tamamen kapat, `jetski-standalone-oauth-token` dosyasını yeniden adlandır veya taşı, ardından uygulamayı yeniden başlatıp giriş yaparak yetkileri yenile.
+                |2. Ağ, Güvenlik Duvarı, VPN ve gRPC Akışı:
+                |   - Gerçek zamanlı ses, `*.googleapis.com` adresine kesintisiz çift yönlü HTTP/2 / gRPC akışı gerektirir.
+                |   - Ağın, VPN'in, kurumsal güvenlik duvarının veya proxy'nin HTTP/2 / gRPC bağlantılarını kesip kesmediğini veya engelleyip engellemediğini kontrol et.
+                |   - Günlüklerde `context canceled while waiting for connections` gibi zaman aşımı veya akış hatalarını incele.
+                |3. Sistem Mikrofonu:
+                |   - Masaüstü istemcisine mikrofon erişim izninin verildiğini ve varsayılan giriş aygıtının etkin olup başka bir uygulama tarafından kilitlenmediğini doğrula.
+                |4. Yerel Gateway Bağlantısı:
+                |   - Yerel gateway `/voice/ws` WebSocket aktarımını ve `mgy` günlüklerini üst akış hataları açısından incele.
+                |   - Üst akış `/voice/ws` HTTP 404 döndürüyorsa bu arka uçta (ör. `agy remote-control serve`) gerçek zamanlı ses aktarımı devre dışıdır.
+                |
+                |[Çıktı Gereksinimleri]
+                |- Önce kök nedeni somut kanıtlarla (günlük veya komut çıktısı) bildir, ardından çözüm adımlarını ver.
+                |- Güvenli düzeltmeleri otomatik uygula; yapılandırma değişikliği, servis yeniden başlatma veya yeniden oturum açma gerekiyorsa önce açıklayıp sonra uygula.
+                |- Düzeltme sonrasında ses bağlantısının düzeldiğini doğrula.
+            """.trimMargin()
+
             L10n.AppLang.EN -> """
                 |[Task] Diagnose why real-time voice (Gemini Live) cannot connect or was unexpectedly interrupted on this computer.
                 |

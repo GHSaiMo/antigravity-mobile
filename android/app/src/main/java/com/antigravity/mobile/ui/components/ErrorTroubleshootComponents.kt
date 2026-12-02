@@ -912,7 +912,7 @@ fun GuidedBubbleErrorCard(
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = badgeText.uppercase(),
+                            text = com.antigravity.mobile.ui.util.L10n.uppercaseUi(badgeText),
                             color = accent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,

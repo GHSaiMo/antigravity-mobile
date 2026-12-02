@@ -126,6 +126,7 @@ fun StatusBadge(
                 L10n.AppLang.ZH -> "运行命令"
                 L10n.AppLang.ZH_HANT -> "執行指令"
                 L10n.AppLang.JA -> "コマンド実行中"
+                L10n.AppLang.TR -> "Komut çalışıyor"
                 L10n.AppLang.EN -> "Running command"
             },
             isTerminal = true

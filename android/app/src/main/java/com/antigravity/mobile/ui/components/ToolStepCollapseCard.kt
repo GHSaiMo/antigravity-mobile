@@ -120,6 +120,7 @@ internal object DesktopToolFormatter {
                 L10n.AppLang.ZH -> "思考中..."
                 L10n.AppLang.ZH_HANT -> "思考中..."
                 L10n.AppLang.JA -> "思考中..."
+                L10n.AppLang.TR -> "Düşünüyor..."
                 L10n.AppLang.EN -> "Thinking..."
             }
         }
@@ -129,6 +130,7 @@ internal object DesktopToolFormatter {
                 L10n.AppLang.ZH -> "已思考 $dur"
                 L10n.AppLang.ZH_HANT -> "已思考 $dur"
                 L10n.AppLang.JA -> "$dur 思考"
+                L10n.AppLang.TR -> "$dur düşündü"
                 L10n.AppLang.EN -> "Thought for $dur"
             }
         }
@@ -136,6 +138,7 @@ internal object DesktopToolFormatter {
             L10n.AppLang.ZH -> "思考过程"
             L10n.AppLang.ZH_HANT -> "思考過程"
             L10n.AppLang.JA -> "思考プロセス"
+            L10n.AppLang.TR -> "Düşünce Süreci"
             L10n.AppLang.EN -> "Thought Process"
         }
     }
@@ -143,37 +146,38 @@ internal object DesktopToolFormatter {
     fun localizedPrefix(raw: String?, lang: L10n.AppLang = L10n.currentLang): String {
         val p = raw?.trim().orEmpty()
         if (p.isEmpty() || lang == L10n.AppLang.EN) return p
-        fun pick(zh: String, zhHant: String, ja: String): String = when (lang) {
+        fun pick(zh: String, zhHant: String, ja: String, tr: String): String = when (lang) {
             L10n.AppLang.ZH -> zh
             L10n.AppLang.ZH_HANT -> zhHant
             L10n.AppLang.JA -> ja
+            L10n.AppLang.TR -> tr
             L10n.AppLang.EN -> p
         }
         return when (p.lowercase()) {
-            "analyzed" -> pick("已分析", "已分析", "分析済み")
-            "analyzing" -> pick("正在分析", "正在分析", "分析中")
-            "read" -> pick("已读取", "已讀取", "読み取り済み")
-            "reading" -> pick("正在读取", "正在讀取", "読み取り中")
-            "edited" -> pick("已编辑", "已編輯", "編集済み")
-            "editing" -> pick("正在编辑", "正在編輯", "編集中")
-            "created" -> pick("已创建", "已建立", "作成済み")
-            "creating" -> pick("正在创建", "正在建立", "作成中")
-            "deleted" -> pick("已删除", "已刪除", "削除済み")
-            "deleting" -> pick("正在删除", "正在刪除", "削除中")
-            "ran" -> pick("已运行", "已執行", "実行済み")
-            "running" -> pick("正在运行", "正在執行", "実行中")
-            "run" -> pick("运行", "執行", "実行")
-            "searched" -> pick("已搜索", "已搜尋", "検索済み")
-            "searching" -> pick("正在搜索", "正在搜尋", "検索中")
-            "listed" -> pick("已浏览", "已瀏覽", "一覧取得済み")
-            "listing" -> pick("正在浏览", "正在瀏覽", "一覧取得中")
-            "rejected" -> pick("已拒绝", "已拒絕", "拒否済み")
-            "canceled" -> pick("已取消", "已取消", "キャンセル済み")
-            "interrupted" -> pick("已中断", "已中斷", "中断")
-            "errored" -> pick("执行出错", "執行錯誤", "エラー")
-            "canceled edit to" -> pick("已取消编辑", "已取消編輯", "編集キャンセル")
-            "canceled creation of" -> pick("已取消创建", "已取消建立", "作成キャンセル")
-            "canceled deletion of" -> pick("已取消删除", "已取消刪除", "削除キャンセル")
+            "analyzed" -> pick("已分析", "已分析", "分析済み", "Analiz edildi")
+            "analyzing" -> pick("正在分析", "正在分析", "分析中", "Analiz ediliyor")
+            "read" -> pick("已读取", "已讀取", "読み取り済み", "Okundu")
+            "reading" -> pick("正在读取", "正在讀取", "読み取り中", "Okunuyor")
+            "edited" -> pick("已编辑", "已編輯", "編集済み", "Düzenlendi")
+            "editing" -> pick("正在编辑", "正在編輯", "編集中", "Düzenleniyor")
+            "created" -> pick("已创建", "已建立", "作成済み", "Oluşturuldu")
+            "creating" -> pick("正在创建", "正在建立", "作成中", "Oluşturuluyor")
+            "deleted" -> pick("已删除", "已刪除", "削除済み", "Silindi")
+            "deleting" -> pick("正在删除", "正在刪除", "削除中", "Siliniyor")
+            "ran" -> pick("已运行", "已執行", "実行済み", "Çalıştırıldı")
+            "running" -> pick("正在运行", "正在執行", "実行中", "Çalıştırılıyor")
+            "run" -> pick("运行", "執行", "実行", "Çalıştır")
+            "searched" -> pick("已搜索", "已搜尋", "検索済み", "Arandı")
+            "searching" -> pick("正在搜索", "正在搜尋", "検索中", "Aranıyor")
+            "listed" -> pick("已浏览", "已瀏覽", "一覧取得済み", "Listelendi")
+            "listing" -> pick("正在浏览", "正在瀏覽", "一覧取得中", "Listeleniyor")
+            "rejected" -> pick("已拒绝", "已拒絕", "拒否済み", "Reddedildi")
+            "canceled" -> pick("已取消", "已取消", "キャンセル済み", "İptal edildi")
+            "interrupted" -> pick("已中断", "已中斷", "中断", "Kesildi")
+            "errored" -> pick("执行出错", "執行錯誤", "エラー", "Hata oluştu")
+            "canceled edit to" -> pick("已取消编辑", "已取消編輯", "編集キャンセル", "Düzenleme iptal:")
+            "canceled creation of" -> pick("已取消创建", "已取消建立", "作成キャンセル", "Oluşturma iptal:")
+            "canceled deletion of" -> pick("已取消删除", "已取消刪除", "削除キャンセル", "Silme iptal:")
             else -> p
         }
     }
@@ -182,6 +186,7 @@ internal object DesktopToolFormatter {
         L10n.AppLang.ZH -> "$count 条结果"
         L10n.AppLang.ZH_HANT -> "$count 筆結果"
         L10n.AppLang.JA -> "$count 件"
+        L10n.AppLang.TR -> "$count sonuç"
         L10n.AppLang.EN -> if (count == 1) "1 result" else "$count results"
     }
 
@@ -189,6 +194,7 @@ internal object DesktopToolFormatter {
         L10n.AppLang.ZH -> "…（上方已省略 $count 行）"
         L10n.AppLang.ZH_HANT -> "…（上方已省略 $count 行）"
         L10n.AppLang.JA -> "…（上部の $count 行を省略）"
+        L10n.AppLang.TR -> "… (yukarıdaki $count satır gizlendi)"
         L10n.AppLang.EN -> "… ($count ${if (count == 1) "line" else "lines"} above hidden)"
     }
 
@@ -305,6 +311,7 @@ internal object DesktopToolFormatter {
                 L10n.AppLang.ZH -> "已完成"
                 L10n.AppLang.ZH_HANT -> "已完成"
                 L10n.AppLang.JA -> "完了"
+                L10n.AppLang.TR -> "Tamamlandı"
                 L10n.AppLang.EN -> "Done"
             }
         }
@@ -385,6 +392,11 @@ internal object DesktopToolFormatter {
                 artifacts > 0 -> "ドキュメント"
                 else -> ""
             }
+            L10n.AppLang.TR -> when {
+                files > 0 -> if (files + artifacts == 1) "dosya" else "dosyalar"
+                artifacts > 0 -> if (artifacts == 1) "çıktı" else "çıktılar"
+                else -> ""
+            }
             L10n.AppLang.EN -> when {
                 files > 0 -> if (files + artifacts == 1) "file" else "files"
                 artifacts > 0 -> if (artifacts == 1) "artifact" else "artifacts"
@@ -400,6 +412,7 @@ internal object DesktopToolFormatter {
                     L10n.AppLang.ZH -> if (noun.isEmpty()) "已探索" else "已浏览$noun"
                     L10n.AppLang.ZH_HANT -> if (noun.isEmpty()) "已探索" else "已瀏覽$noun"
                     L10n.AppLang.JA -> if (noun.isEmpty()) "調査済み" else "${noun}を調査"
+                    L10n.AppLang.TR -> if (noun.isEmpty()) "İncelendi" else "$noun incelendi"
                     L10n.AppLang.EN -> if (noun.isEmpty()) "Explored" else "Explored $noun"
                 }
             )
@@ -410,6 +423,7 @@ internal object DesktopToolFormatter {
                     L10n.AppLang.ZH -> if (parts.isEmpty()) "已运行命令" else "运行命令"
                     L10n.AppLang.ZH_HANT -> if (parts.isEmpty()) "已執行指令" else "執行指令"
                     L10n.AppLang.JA -> "コマンドを実行"
+                    L10n.AppLang.TR -> if (terminalCount == 1) "komut çalıştırıldı" else "komutlar çalıştırıldı"
                     L10n.AppLang.EN -> "${if (parts.isEmpty()) "Ran" else "ran"} ${if (terminalCount == 1) "command" else "commands"}"
                 }
             )
@@ -427,6 +441,7 @@ internal object DesktopToolFormatter {
                         if (noun.isEmpty()) "${verb}檔案" else "$verb$noun"
                     }
                     L10n.AppLang.JA -> if (noun.isEmpty()) "ファイルを編集" else "${noun}を編集"
+                    L10n.AppLang.TR -> if (noun.isEmpty()) "dosyalar düzenlendi" else "$noun düzenlendi"
                     L10n.AppLang.EN -> {
                         val verb = if (parts.isEmpty()) "Edited" else "edited"
                         if (noun.isEmpty()) "$verb files" else "$verb $noun"
@@ -440,15 +455,22 @@ internal object DesktopToolFormatter {
                 L10n.AppLang.ZH -> "、"
                 L10n.AppLang.ZH_HANT -> "、"
                 L10n.AppLang.JA -> "・"
+                L10n.AppLang.TR -> ", "
                 L10n.AppLang.EN -> ", "
             }
-            return parts.joinToString(sep)
+            val joined = parts.joinToString(sep)
+            return if (lang == L10n.AppLang.TR) {
+                joined.replaceFirstChar { it.uppercase(java.util.Locale.forLanguageTag("tr")) }
+            } else {
+                joined
+            }
         }
 
         return when (lang) {
             L10n.AppLang.ZH -> "已完成 $effectiveCount 项操作"
             L10n.AppLang.ZH_HANT -> "已完成 $effectiveCount 項操作"
             L10n.AppLang.JA -> "$effectiveCount 件の操作を完了"
+            L10n.AppLang.TR -> "$effectiveCount işlem tamamlandı"
             L10n.AppLang.EN -> if (effectiveCount == 1) "Completed 1 action" else "Completed $effectiveCount actions"
         }
     }
@@ -640,9 +662,10 @@ fun DesktopToolTimelineList(
     }
 }
 
-private fun stepDetailT4(zh: String, zhHant: String, en: String, ja: String): String = when (L10n.currentLang) {
+private fun stepDetailT5(zh: String, zhHant: String, en: String, ja: String, tr: String): String = when (L10n.currentLang) {
     L10n.AppLang.EN -> en
     L10n.AppLang.JA -> ja
+    L10n.AppLang.TR -> tr
     L10n.AppLang.ZH_HANT -> zhHant
     L10n.AppLang.ZH -> zh
 }
@@ -675,7 +698,7 @@ private fun StepDetailTranslatePill(
                 color = tint
             )
             Text(
-                text = stepDetailT4("翻译中", "翻譯中", "Translating", "翻訳中"),
+                text = stepDetailT5("翻译中", "翻譯中", "Translating", "翻訳中", "Çevriliyor"),
                 color = tint,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Medium
@@ -689,9 +712,9 @@ private fun StepDetailTranslatePill(
             )
             Text(
                 text = when {
-                    hasTranslation && showOriginal -> stepDetailT4("看译文", "看譯文", "Translated", "翻訳を見る")
-                    hasTranslation -> stepDetailT4("原文", "原文", "Original", "原文")
-                    else -> stepDetailT4("翻译", "翻譯", "Translate", "翻訳")
+                    hasTranslation && showOriginal -> stepDetailT5("看译文", "看譯文", "Translated", "翻訳を見る", "Çeviri")
+                    hasTranslation -> stepDetailT5("原文", "原文", "Original", "原文", "Orijinal")
+                    else -> stepDetailT5("翻译", "翻譯", "Translate", "翻訳", "Çevir")
                 },
                 color = tint,
                 fontSize = 10.5.sp,

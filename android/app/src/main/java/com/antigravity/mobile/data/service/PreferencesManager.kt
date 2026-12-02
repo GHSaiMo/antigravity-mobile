@@ -565,10 +565,11 @@ class PreferencesManager(context: Context) {
         }
 
     private fun normalizeAppLanguage(raw: String?): String {
-        val clean = raw?.trim()?.replace('_', '-')?.lowercase() ?: return "system"
+        val clean = raw?.trim()?.replace('_', '-')?.lowercase(java.util.Locale.ROOT) ?: return "system"
         return when (clean) {
             "en", "en-us", "en-gb" -> "en"
             "ja", "ja-jp" -> "ja"
+            "tr", "tr-tr", "tr-cy" -> "tr"
             "zh-hant", "zh-tw", "zh-hk", "zh-mo", "hant", "traditional" -> "zh-Hant"
             "zh", "zh-hans", "zh-cn", "zh-sg" -> "zh"
             else -> "system"

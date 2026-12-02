@@ -122,18 +122,21 @@ private enum class SettingsSubpage {
             NOTIFICATION_ALERTS -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Alert Types"
                 L10n.AppLang.JA -> "通知項目"
+                L10n.AppLang.TR -> "Bildirim Türleri"
                 L10n.AppLang.ZH_HANT -> "提醒內容"
                 L10n.AppLang.ZH -> "提醒内容"
             }
             AI_ASSIST -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "AI Assist"
                 L10n.AppLang.JA -> "AI アシスト"
+                L10n.AppLang.TR -> "AI Yardımcı"
                 L10n.AppLang.ZH_HANT -> "智慧輔助"
                 L10n.AppLang.ZH -> "智能辅助"
             }
             AI_ASSIST_ENGINE -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Inference Channel"
                 L10n.AppLang.JA -> "推論チャネル"
+                L10n.AppLang.TR -> "Çıkarım Kanalı"
                 L10n.AppLang.ZH_HANT -> "推論通道"
                 L10n.AppLang.ZH -> "推理通道"
             }
@@ -147,7 +150,7 @@ private fun resolveAppShareUrl(): String {
     return when (L10n.currentLang) {
         L10n.AppLang.ZH, L10n.AppLang.ZH_HANT -> "https://multigravity.app/zh.html"
         L10n.AppLang.JA -> "https://multigravity.app/ja.html"
-        L10n.AppLang.EN -> "https://multigravity.app/"
+        L10n.AppLang.EN, L10n.AppLang.TR -> "https://multigravity.app/"
     }
 }
 
@@ -562,6 +565,7 @@ fun SettingsSheet(
                                                         alertPrefsError = when (L10n.currentLang) {
                                                             L10n.AppLang.EN -> "Sync failed. Check gateway connection."
                                                             L10n.AppLang.JA -> "同期に失敗しました。接続を確認してください。"
+                                                            L10n.AppLang.TR -> "Eşitleme başarısız. Ağ geçidi bağlantısını kontrol edin."
                                                             L10n.AppLang.ZH_HANT -> "同步失敗，請檢查閘道連線"
                                                             L10n.AppLang.ZH -> "同步失败，请检查网关连接"
                                                         }
@@ -1436,48 +1440,56 @@ private fun MainSettingsContent(
                         enabledCount >= 2 -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "$enabledCount Enabled"
                             L10n.AppLang.JA -> "$enabledCount 件有効"
+                            L10n.AppLang.TR -> "$enabledCount Etkin"
                             L10n.AppLang.ZH_HANT -> "已開啟 $enabledCount 項"
                             L10n.AppLang.ZH -> "已开启 $enabledCount 项"
                         }
                         titleOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Title Translation"
                             L10n.AppLang.JA -> "タイトル翻訳"
+                            L10n.AppLang.TR -> "Başlık Çevirisi"
                             L10n.AppLang.ZH_HANT -> "標題翻譯"
                             L10n.AppLang.ZH -> "标题翻译"
                         }
                         chapterOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Outline Translation"
                             L10n.AppLang.JA -> "アウトライン翻訳"
+                            L10n.AppLang.TR -> "Anahat Çevirisi"
                             L10n.AppLang.ZH_HANT -> "大綱翻譯"
                             L10n.AppLang.ZH -> "导轨翻译"
                         }
                         liveStatusOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Status Translation"
                             L10n.AppLang.JA -> "ステータス翻訳"
+                            L10n.AppLang.TR -> "Durum Çevirisi"
                             L10n.AppLang.ZH_HANT -> "狀態翻譯"
                             L10n.AppLang.ZH -> "状态翻译"
                         }
                         detailOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Step Translation"
                             L10n.AppLang.JA -> "ステップ翻訳"
+                            L10n.AppLang.TR -> "Adım Çevirisi"
                             L10n.AppLang.ZH_HANT -> "步驟翻譯"
                             L10n.AppLang.ZH -> "步骤翻译"
                         }
                         nextOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Prompt Suggestions"
                             L10n.AppLang.JA -> "プロンプト提案"
+                            L10n.AppLang.TR -> "İstem Önerileri"
                             L10n.AppLang.ZH_HANT -> "提示詞建議"
                             L10n.AppLang.ZH -> "提示词建议"
                         }
                         rehydrateOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Context Rehydration"
                             L10n.AppLang.JA -> "圧縮後コンテキスト復元"
+                            L10n.AppLang.TR -> "Bağlam Geri Yükleme"
                             L10n.AppLang.ZH_HANT -> "壓縮後回填"
                             L10n.AppLang.ZH -> "压缩后回灌"
                         }
                         aiAssistStatus.usingCustomEngine -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Custom API"
                             L10n.AppLang.JA -> "カスタム API"
+                            L10n.AppLang.TR -> "Özel API"
                             L10n.AppLang.ZH_HANT -> "自訂 API"
                             L10n.AppLang.ZH -> "自有 API"
                         }
@@ -1495,6 +1507,7 @@ private fun MainSettingsContent(
                         text = when (L10n.currentLang) {
                             L10n.AppLang.EN -> "AI Assist"
                             L10n.AppLang.JA -> "AI アシスト"
+                            L10n.AppLang.TR -> "AI Yardımcı"
                             L10n.AppLang.ZH_HANT -> "智慧輔助"
                             L10n.AppLang.ZH -> "智能辅助"
                         },
@@ -1571,18 +1584,21 @@ private fun MainSettingsContent(
                         count == total -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "All On"
                             L10n.AppLang.JA -> "すべてオン"
+                            L10n.AppLang.TR -> "Tümü Açık"
                             L10n.AppLang.ZH_HANT -> "全部開啟"
                             L10n.AppLang.ZH -> "全部开启"
                         }
                         count == 0 -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "All Off"
                             L10n.AppLang.JA -> "すべてオフ"
+                            L10n.AppLang.TR -> "Tümü Kapalı"
                             L10n.AppLang.ZH_HANT -> "全部關閉"
                             L10n.AppLang.ZH -> "全部关闭"
                         }
                         else -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "$count/$total On"
                             L10n.AppLang.JA -> "$count/$total オン"
+                            L10n.AppLang.TR -> "$count/$total Açık"
                             L10n.AppLang.ZH_HANT -> "已開 $count/$total"
                             L10n.AppLang.ZH -> "已开 $count/$total"
                         }
@@ -1600,6 +1616,7 @@ private fun MainSettingsContent(
                         text = when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Alert Types"
                             L10n.AppLang.JA -> "通知項目"
+                            L10n.AppLang.TR -> "Bildirim Türleri"
                             L10n.AppLang.ZH_HANT -> "提醒內容"
                             L10n.AppLang.ZH -> "提醒内容"
                         },
@@ -1710,7 +1727,8 @@ private fun MainSettingsContent(
                 PickerMenuOption("zh", "简体中文"),
                 PickerMenuOption("zh-Hant", "繁體中文"),
                 PickerMenuOption("en", "English"),
-                PickerMenuOption("ja", "日本語")
+                PickerMenuOption("ja", "日本語"),
+                PickerMenuOption("tr", "Türkçe")
             )
         }
         val fontScaleOptions = remember(currentLang) {
@@ -2337,7 +2355,8 @@ private fun AppUpdateDialog(
             release.releaseNotes,
             preferChinese = currentLang == L10n.AppLang.ZH,
             preferJapanese = currentLang == L10n.AppLang.JA,
-            preferTraditionalChinese = currentLang == L10n.AppLang.ZH_HANT
+            preferTraditionalChinese = currentLang == L10n.AppLang.ZH_HANT,
+            preferTurkish = currentLang == L10n.AppLang.TR
         )
     }
 
@@ -2547,7 +2566,7 @@ private fun SettingsSection(
     val colors = AntigravityTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            text = title.uppercase(),
+            text = L10n.uppercaseUi(title),
             color = colors.textSecondary,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
@@ -2855,9 +2874,10 @@ private fun NotificationAlertsSubpageContent(
     val haptic = rememberHaptic()
     val stallMins = if (alertPrefs.stallMinutes > 0) alertPrefs.stallMinutes else 8
 
-    fun t4(zh: String, zhHant: String, en: String, ja: String): String = when (L10n.currentLang) {
+    fun t5(zh: String, zhHant: String, en: String, ja: String, tr: String): String = when (L10n.currentLang) {
         L10n.AppLang.EN -> en
         L10n.AppLang.JA -> ja
+        L10n.AppLang.TR -> tr
         L10n.AppLang.ZH_HANT -> zhHant
         L10n.AppLang.ZH -> zh
     }
@@ -2871,12 +2891,13 @@ private fun NotificationAlertsSubpageContent(
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         SettingsSection(
-            title = t4("任务与会话提醒", "任務與對話提醒", "Tasks & Sessions", "タスクとセッション"),
-            footer = t4(
+            title = t5("任务与会话提醒", "任務與對話提醒", "Tasks & Sessions", "タスクとセッション", "Görevler ve Oturumlar"),
+            footer = t5(
                 "审批请求与 Agent 提问在通知开启时始终提醒，确保离席不漏批。",
                 "審核請求與 Agent 提問在通知開啟時始終提醒，確保離席不漏審。",
                 "Approval requests and agent questions always notify while notifications are enabled.",
-                "承認リクエストと Agent からの質問は、通知がオンの間は常に通知されます。"
+                "承認リクエストと Agent からの質問は、通知がオンの間は常に通知されます。",
+                "Bildirimler açıkken onay istekleri ve agent soruları her zaman bildirilir."
             )
         ) {
             Column(
@@ -2887,12 +2908,13 @@ private fun NotificationAlertsSubpageContent(
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
                 CompactSubpageToggleRow(
-                    title = t4("任务完成与失败", "任務完成與失敗", "Task Completed & Failed", "タスク完了・失敗"),
-                    subtitle = t4(
+                    title = t5("任务完成与失败", "任務完成與失敗", "Task Completed & Failed", "タスク完了・失敗", "Görev Tamamlandı / Başarısız"),
+                    subtitle = t5(
                         "任务执行完毕或异常终止时提醒",
                         "任務執行完畢或異常終止時提醒",
                         "Notify when a run finishes or stops with an error",
-                        "タスク完了またはエラー停止時に通知"
+                        "タスク完了またはエラー停止時に通知",
+                        "Bir çalışma bittiğinde veya hatayla durduğunda bildir"
                     ),
                     checked = alertPrefs.taskCompletion,
                     enabled = true,
@@ -2907,12 +2929,13 @@ private fun NotificationAlertsSubpageContent(
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = t4("长任务疑似卡死", "長任務疑似卡住", "Stalled Long Task", "長時間タスクの停止検知"),
-                    subtitle = t4(
+                    title = t5("长任务疑似卡死", "長任務疑似卡住", "Stalled Long Task", "長時間タスクの停止検知", "Takılan Uzun Görev"),
+                    subtitle = t5(
                         "连续 $stallMins 分钟无新输出或步骤推进时提醒",
                         "連續 $stallMins 分鐘無新輸出或步驟推進時提醒",
                         "Notify after $stallMins min with no new output or step progress",
-                        "$stallMins 分間新しい出力や進行がない場合に通知"
+                        "$stallMins 分間新しい出力や進行がない場合に通知",
+                        "$stallMins dk boyunca yeni çıktı veya adım ilerlemesi olmazsa bildir"
                     ),
                     checked = alertPrefs.taskStall,
                     enabled = true,
@@ -2928,12 +2951,13 @@ private fun NotificationAlertsSubpageContent(
                         modifier = Modifier.padding(start = 16.dp)
                     )
                     CompactSubpageToggleRow(
-                        title = t4("缓存连续未命中", "快取連續未命中", "Repeated Cache Misses", "キャッシュ連続ミス"),
-                        subtitle = t4(
+                        title = t5("缓存连续未命中", "快取連續未命中", "Repeated Cache Misses", "キャッシュ連続ミス", "Ardışık Önbellek Iskaları"),
+                        subtitle = t5(
                             "长任务连续 3 步大上下文未命中缓存时提醒",
                             "長任務連續 3 步大上下文未命中快取時提醒",
                             "Notify after 3 consecutive large-context cache misses",
-                            "大コンテキストで3ステップ連続キャッシュ未命中時に通知"
+                            "大コンテキストで3ステップ連続キャッシュ未命中時に通知",
+                            "Art arda 3 büyük bağlam önbellek ıskasında bildir"
                         ),
                         checked = alertPrefs.cacheMiss,
                         enabled = true,
@@ -2947,20 +2971,22 @@ private fun NotificationAlertsSubpageContent(
         }
 
         SettingsSection(
-            title = t4("额度与配额提醒", "額度與用量提醒", "Quota & Usage Alerts", "クォータと使用量"),
+            title = t5("额度与配额提醒", "額度與用量提醒", "Quota & Usage Alerts", "クォータと使用量", "Kota ve Kullanım Uyarıları"),
             footer = syncError ?: if (!isPaired) {
-                t4(
+                t5(
                     "配对网关后修改的开关将实时同步并生效。",
                     "配對閘道後修改的開關將即時同步並生效。",
                     "Pair with a gateway to sync alert settings live.",
-                    "ペアリング後に設定がゲートウェイへ即時同期されます。"
+                    "ペアリング後に設定がゲートウェイへ即時同期されます。",
+                    "Uyarı ayarlarını canlı eşitlemek için bir ağ geçidiyle eşleştirin."
                 )
             } else {
-                t4(
+                t5(
                     "开关实时同步至本机网关并跨设备生效。",
                     "開關即時同步至本機閘道並跨裝置生效。",
                     "Toggles sync live to your local gateway across paired devices.",
-                    "設定はローカルゲートウェイへ即時同期され、全端末に反映されます。"
+                    "設定はローカルゲートウェイへ即時同期され、全端末に反映されます。",
+                    "Anahtarlar yerel ağ geçidinize anlık eşitlenir ve tüm cihazlarda geçerli olur."
                 )
             }
         ) {
@@ -2972,12 +2998,13 @@ private fun NotificationAlertsSubpageContent(
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
                 CompactSubpageToggleRow(
-                    title = t4("低额度预警", "低額度預警", "Low Quota Warning", "残量低下アラート"),
-                    subtitle = t4(
+                    title = t5("低额度预警", "低額度預警", "Low Quota Warning", "残量低下アラート", "Düşük Kota Uyarısı"),
+                    subtitle = t5(
                         "任一额度池降至 20% 或 5% 以下时提醒",
                         "任一額度池降至 20% 或 5% 以下時提醒",
                         "Notify when any quota bucket drops below 20% or 5%",
-                        "いずれかのクォータ残量が 20% または 5% 未満で通知"
+                        "いずれかのクォータ残量が 20% または 5% 未満で通知",
+                        "Herhangi bir kota havuzu %20 veya %5 altına düştüğünde bildir"
                     ),
                     checked = alertPrefs.quotaLow,
                     enabled = true,
@@ -2992,12 +3019,13 @@ private fun NotificationAlertsSubpageContent(
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = t4("额度提前重置提醒", "額度提前重設提醒", "Bonus Quota Reset", "クォータ早期リセット通知"),
-                    subtitle = t4(
+                    title = t5("额度提前重置提醒", "額度提前重設提醒", "Bonus Quota Reset", "クォータ早期リセット通知", "Erken Kota Yenileme"),
+                    subtitle = t5(
                         "检测到官方非周期提前回满额度时提醒",
                         "偵測到官方非週期提前回滿額度時提醒",
                         "Notify when an unexpected early quota refill is detected",
-                        "周期外の公式クォータ回復を検知した際に通知"
+                        "周期外の公式クォータ回復を検知した際に通知",
+                        "Dönem dışı erken kota yenilenmesi algılandığında bildir"
                     ),
                     checked = alertPrefs.quotaBonusReset,
                     enabled = true,
@@ -3012,12 +3040,13 @@ private fun NotificationAlertsSubpageContent(
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = t4("异常骤降与静默扣额", "異常驟降與靜默扣額", "Rapid Drop & Idle Drain", "急激な減少・アイドル消費"),
-                    subtitle = t4(
+                    title = t5("异常骤降与静默扣额", "異常驟降與靜默扣額", "Rapid Drop & Idle Drain", "急激な減少・アイドル消費", "Ani Düşüş ve Boşta Tüketim"),
+                    subtitle = t5(
                         "短时骤降或无活跃会话却发生扣额时提醒",
                         "短時驟降或無活躍對話卻發生扣額時提醒",
                         "Notify on sudden quota drops or drain while idle",
-                        "短時間の急減やアイドル中の消費を検知した際に通知"
+                        "短時間の急減やアイドル中の消費を検知した際に通知",
+                        "Ani kota düşüşünde veya boşta tüketim algılandığında bildir"
                     ),
                     checked = alertPrefs.quotaAnomaly,
                     enabled = true,
@@ -3281,60 +3310,70 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "智能翻译"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "智慧翻譯"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "スマート翻訳"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Akıllı Çeviri"
         else -> "Smart Translation"
     }
     val titleToggleLabel = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "会话标题翻译"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "對話標題翻譯"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "会話タイトルの翻訳"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Sohbet Başlığı Çevirisi"
         else -> "Conversation Title Translation"
     }
     val titleToggleSubtitle = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "新会话生成英文标题后自动翻译为简体中文并覆盖"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "新對話產生英文標題後自動翻譯為繁體中文並覆寫"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "新しい会話の英語タイトルを日本語に自動翻訳して上書き"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Yeni sohbetlerin İngilizce başlıklarını otomatik olarak Türkçeye çevirir"
         else -> "Auto-translate new English titles into ${devLang.englishDisplayName}"
     }
     val chapterToggleLabel = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "导轨标题翻译"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "大綱標題翻譯"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "アウトライン見出しの翻訳"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Anahat Bölüm Çevirisi"
         else -> "Outline Chapter Translation"
     }
     val chapterToggleSubtitle = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "打开对话大纲时将英文章节标题翻译为简体中文"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "開啟對話大綱時將英文章節標題翻譯為繁體中文"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "会話アウトラインを開いた時に英語の見出しを日本語に翻訳"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Sohbet anahattı açıldığında İngilizce bölüm başlıklarını Türkçeye çevirir"
         else -> "Translate English chapter titles into ${devLang.englishDisplayName} when opening the outline"
     }
     val liveStatusToggleLabel = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "实时状态翻译"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "即時狀態翻譯"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "リアルタイム状況の翻訳"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Canlı Durum Çevirisi"
         else -> "Live Status Translation"
     }
     val liveStatusToggleSubtitle = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "将执行中的英文状态摘要与步骤清单翻译为简体中文"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "將執行中的英文狀態摘要與步驟清單翻譯為繁體中文"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "実行中の英語ステータスとステップ一覧を日本語に翻訳"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Çalışan İngilizce durum özetini ve adım listelerini Türkçeye çevirir"
         else -> "Translate live working status and step checklists into ${devLang.englishDisplayName}"
     }
     val stepDetailToggleLabel = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "执行步骤翻译"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "執行步驟翻譯"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "実行ステップの翻訳"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Çalıştırma Adımı Çevirisi"
         else -> "Execution Step Translation"
     }
     val stepDetailToggleSubtitle = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "展开执行步骤与思考过程时将英文内容翻译为简体中文"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "展開執行步驟與思考過程時將英文內容翻譯為繁體中文"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "実行ステップや思考プロセスを展開した時に英語内容を日本語に翻訳"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Adımlar ve düşünce süreçleri açıldığında İngilizce detayları Türkçeye çevirir"
         else -> "Translate English details into ${devLang.englishDisplayName} when expanding steps and thoughts"
     }
     val translationSectionFooter = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端展示译文，不修改桌面端原始记录。"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "對話標題翻譯僅覆寫開啟後的新對話，不改動既有對話；其餘翻譯僅在用戶端顯示譯文，不修改電腦端原始記錄。"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "会話タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。その他の翻訳は表示のみで、元の記録は保持されます。"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Başlık çevirisi yalnızca açıldıktan sonraki yeni sohbetleri günceller, mevcut sohbetlere dokunmaz. Diğer çeviriler yalnızca görüntüleme amaçlıdır."
         else -> "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only."
     }
 
@@ -3353,6 +3392,7 @@ private fun AIAssistSubpageContent(
                     when (L10n.currentLang) {
                         L10n.AppLang.EN -> "Sync failed. Check gateway connection."
                         L10n.AppLang.JA -> "同期に失敗しました。接続を確認してください。"
+                        L10n.AppLang.TR -> "Eşitleme başarısız. Ağ geçidi bağlantısını kontrol edin."
                         L10n.AppLang.ZH_HANT -> "同步失敗，請檢查閘道連線"
                         L10n.AppLang.ZH -> "同步失败，请检查网关连接"
                     }
@@ -3508,12 +3548,14 @@ private fun AIAssistSubpageContent(
             title = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Prompt Suggestions"
                 L10n.AppLang.JA -> "プロンプト提案"
+                L10n.AppLang.TR -> "İstem Önerileri"
                 L10n.AppLang.ZH_HANT -> "提示詞建議"
                 L10n.AppLang.ZH -> "提示词建议"
             },
             footer = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Automatically hidden when approvals, Proceed/Continue buttons, or draft text are present."
                 L10n.AppLang.JA -> "承認カード・続行ボタン表示中や下書き入力中は自動で非表示になります。"
+                L10n.AppLang.TR -> "Onay kartları, Devam Et düğmeleri veya taslak metin varken otomatik olarak gizlenir."
                 L10n.AppLang.ZH_HANT -> "存在審核卡片、Proceed/Continue 按鈕或輸入框已有草稿時自動隱藏，避免打擾。"
                 L10n.AppLang.ZH -> "存在审批卡片、Proceed/Continue 按钮或输入框已有草稿时自动隐藏，避免打扰。"
             }
@@ -3529,12 +3571,14 @@ private fun AIAssistSubpageContent(
                     title = when (L10n.currentLang) {
                         L10n.AppLang.EN -> "Next-Prompt Suggestions"
                         L10n.AppLang.JA -> "次のプロンプト提案"
+                        L10n.AppLang.TR -> "Sonraki İstem Önerileri"
                         L10n.AppLang.ZH_HANT -> "下一步提示詞建議"
                         L10n.AppLang.ZH -> "下一步提示词建议"
                     },
                     subtitle = when (L10n.currentLang) {
                         L10n.AppLang.EN -> "Predict 1 concise follow-up suggestion after each turn"
                         L10n.AppLang.JA -> "各ターンの完了後に次の指示を1件軽量予測します"
+                        L10n.AppLang.TR -> "Her turdan sonra 1 kısa takip önerisi tahmin eder"
                         L10n.AppLang.ZH_HANT -> "每輪回覆完成後輕量預測 1 條建議膠囊"
                         L10n.AppLang.ZH -> "每轮回复完成后轻量预测 1 条建议胶囊"
                     },
@@ -3556,12 +3600,14 @@ private fun AIAssistSubpageContent(
             title = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Long-Session Continuity"
                 L10n.AppLang.JA -> "長尺セッション保護"
+                L10n.AppLang.TR -> "Uzun Oturum Sürekliliği"
                 L10n.AppLang.ZH_HANT -> "長對話防失憶"
                 L10n.AppLang.ZH -> "长会话防失忆"
             },
             footer = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Registers a local Antigravity PreInvocation hook in ~/.gemini/config/hooks.json. After /compact or auto-compaction, injects recent user turns and modified files once on the next turn."
                 L10n.AppLang.JA -> "ローカルの ~/.gemini/config/hooks.json に PreInvocation フックを登録します。圧縮後の次ターンで直近の会話と変更ファイル要点を1回だけ自動再注入します。"
+                L10n.AppLang.TR -> "~/.gemini/config/hooks.json içinde yerel bir Antigravity PreInvocation kancası kaydeder. /compact veya otomatik sıkıştırma sonrasında, sonraki turda son kullanıcı mesajlarını ve değişen dosyaları bir kez geri yükler."
                 L10n.AppLang.ZH_HANT -> "在本機 ~/.gemini/config/hooks.json 註冊輕量原生 Hook；觸發 /compact 或自動壓縮後，下一次呼叫前自動回填近期需求、變更檔案與未完成項（僅注入一次，不額外消耗模型呼叫）。"
                 L10n.AppLang.ZH -> "在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求、改动文件与未完成项（仅注入一次，不额外消耗模型调用）。"
             }
@@ -3577,6 +3623,7 @@ private fun AIAssistSubpageContent(
                     title = when (L10n.currentLang) {
                         L10n.AppLang.EN -> "Auto-Rehydrate After Compact"
                         L10n.AppLang.JA -> "圧縮後にコンテキストを自動復元"
+                        L10n.AppLang.TR -> "Sıkıştırma Sonrası Otomatik Geri Yükle"
                         L10n.AppLang.ZH_HANT -> "壓縮後自動回填上下文"
                         L10n.AppLang.ZH -> "压缩后自动回灌上下文"
                     },
@@ -3584,12 +3631,14 @@ private fun AIAssistSubpageContent(
                         prefs.postCompactRehydrateEnabled && status.rehydrateHookInstalled -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "PreInvocation hook installed in hooks.json"
                             L10n.AppLang.JA -> "hooks.json に登録済み"
+                            L10n.AppLang.TR -> "PreInvocation kancası hooks.json'da kurulu"
                             L10n.AppLang.ZH_HANT -> "已在本機 hooks.json 註冊生效"
                             L10n.AppLang.ZH -> "已在本机 hooks.json 注册生效"
                         }
                         else -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Preserve recent intent & edited files after compaction"
                             L10n.AppLang.JA -> "圧縮後の文脈欠落を防ぐネイティブフック"
+                            L10n.AppLang.TR -> "Sıkıştırma sonrası son amacı ve düzenlenen dosyaları korur"
                             L10n.AppLang.ZH_HANT -> "壓縮後保留近期上下文與編輯檔案要點"
                             L10n.AppLang.ZH -> "压缩后保留近期上下文与编辑文件要点"
                         }
@@ -3612,6 +3661,7 @@ private fun AIAssistSubpageContent(
             title = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Inference Channel"
                 L10n.AppLang.JA -> "推論チャネル"
+                L10n.AppLang.TR -> "Çıkarım Kanalı"
                 L10n.AppLang.ZH_HANT -> "推論通道"
                 L10n.AppLang.ZH -> "推理通道"
             },
@@ -3619,18 +3669,21 @@ private fun AIAssistSubpageContent(
                 status.usingCustomEngine -> when (L10n.currentLang) {
                     L10n.AppLang.EN -> "Using your custom API engine (${status.modelName.ifBlank { "Custom" }}). Runs through your local gateway without consuming Antigravity quota."
                     L10n.AppLang.JA -> "独自の API エンジン（${status.modelName.ifBlank { "カスタム" }}）を使用中です。Antigravity のクォータを消費せずにローカルゲートウェイ経由で実行されます。"
+                    L10n.AppLang.TR -> "Özel API motorunuz kullanılıyor (${status.modelName.ifBlank { "Özel" }}). Antigravity kotasını harcamadan yerel ağ geçidiniz üzerinden çalışır."
                     L10n.AppLang.ZH_HANT -> "目前已切換至自訂 API 通道（${status.modelName.ifBlank { "自訂引擎" }}），由本機閘道直連執行，不佔用 Antigravity 額度。"
                     L10n.AppLang.ZH -> "当前已切换至自有 API 通道（${status.modelName.ifBlank { "自定义引擎" }}），由本机网关直连执行，不占用 Antigravity 额度。"
                 }
                 !status.available -> when (L10n.currentLang) {
                     L10n.AppLang.EN -> "This Antigravity version does not support native GetModelResponse. Tap above to configure your own API key."
                     L10n.AppLang.JA -> "現在の Antigravity バージョンでは GetModelResponse に対応していません。上から独自の API キーを設定できます。"
+                    L10n.AppLang.TR -> "Bu Antigravity sürümü yerel GetModelResponse desteklemiyor. Kendi API anahtarınızı yapılandırmak için yukarı dokunun."
                     L10n.AppLang.ZH_HANT -> "目前 Antigravity 版本不支援原生 GetModelResponse，可點進上方切換自訂 API Key。"
                     L10n.AppLang.ZH -> "当前 Antigravity 版本不支持原生 GetModelResponse，可点进上方切换自有 API Key。"
                 }
                 else -> when (L10n.currentLang) {
                     L10n.AppLang.EN -> "Defaults to local Antigravity native RPC. Tap above to configure a custom Gemini / OpenAI / Anthropic API key."
                     L10n.AppLang.JA -> "既定ではローカルの Antigravity ネイティブ API を使用します。上から Gemini / OpenAI / Anthropic などの独自 API キーに切り替えられます。"
+                    L10n.AppLang.TR -> "Varsayılan olarak yerel Antigravity RPC kullanılır. Özel Gemini / OpenAI / Anthropic API anahtarı yapılandırmak için yukarı dokunun."
                     L10n.AppLang.ZH_HANT -> "預設透過本機 Antigravity 原生介面無狀態執行；如需獨立額度或自訂模型，可點進上方設定自訂 API Key。"
                     L10n.AppLang.ZH -> "默认通过本机 Antigravity 原生接口无状态执行；如需独立额度或自定义模型，可点进上方配置自有 API Key。"
                 }
@@ -3654,6 +3707,7 @@ private fun AIAssistSubpageContent(
                     text = when (L10n.currentLang) {
                         L10n.AppLang.EN -> "Engine & API Source"
                         L10n.AppLang.JA -> "エンジンと API ソース"
+                        L10n.AppLang.TR -> "Motor ve API Kaynağı"
                         L10n.AppLang.ZH_HANT -> "推論引擎與 API 來源"
                         L10n.AppLang.ZH -> "推理引擎与 API 来源"
                     },
@@ -3700,9 +3754,10 @@ private fun AIAssistEngineSubpageContent(
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()
 
-    fun t4(zh: String, zhHant: String, en: String, ja: String): String = when (L10n.currentLang) {
+    fun t5(zh: String, zhHant: String, en: String, ja: String, tr: String): String = when (L10n.currentLang) {
         L10n.AppLang.EN -> en
         L10n.AppLang.JA -> ja
+        L10n.AppLang.TR -> tr
         L10n.AppLang.ZH_HANT -> zhHant
         L10n.AppLang.ZH -> zh
     }
@@ -3811,19 +3866,19 @@ private fun AIAssistEngineSubpageContent(
                     feedbackOk = updated.testOk
                     feedbackLatencyMs = updated.testLatencyMs
                     feedbackMsg = updated.testMessage.ifBlank {
-                        if (updated.testOk) t4("连接测试成功", "連線測試成功", "Connection verified", "接続テストに成功しました")
-                        else t4("连接测试失败", "連線測試失敗", "Connection test failed", "接続テストに失敗しました")
+                        if (updated.testOk) t5("连接测试成功", "連線測試成功", "Connection verified", "接続テストに成功しました", "Bağlantı doğrulandı")
+                        else t5("连接测试失败", "連線測試失敗", "Connection test failed", "接続テストに失敗しました", "Bağlantı testi başarısız")
                     }
                 } else {
                     feedbackOk = true
                     feedbackLatencyMs = 0L
-                    feedbackMsg = t4("配置已保存到本机网关", "設定已儲存至本機閘道", "Saved to local gateway", "ローカルゲートウェイに保存しました")
+                    feedbackMsg = t5("配置已保存到本机网关", "設定已儲存至本機閘道", "Saved to local gateway", "ローカルゲートウェイに保存しました", "Yerel ağ geçidine kaydedildi")
                 }
             } else {
                 feedbackOk = false
                 feedbackLatencyMs = 0L
                 feedbackMsg = res?.exceptionOrNull()?.message
-                    ?: t4("保存失败，请检查网关连接", "儲存失敗，請檢查閘道連線", "Save failed. Check gateway connection.", "保存に失敗しました。ゲートウェイ接続を確認してください。")
+                    ?: t5("保存失败，请检查网关连接", "儲存失敗，請檢查閘道連線", "Save failed. Check gateway connection.", "保存に失敗しました。ゲートウェイ接続を確認してください。", "Kaydetme başarısız. Ağ geçidi bağlantısını kontrol edin.")
             }
         }
     }
@@ -3857,7 +3912,7 @@ private fun AIAssistEngineSubpageContent(
                     if (data.error.isNotBlank()) {
                         remoteModelsError = data.error
                     } else if (data.models.isEmpty()) {
-                        remoteModelsError = t4("未获取到可用模型", "未取得可用模型", "No models returned", "利用可能なモデルが見つかりませんでした")
+                        remoteModelsError = t5("未获取到可用模型", "未取得可用模型", "No models returned", "利用可能なモデルが見つかりませんでした", "Kullanılabilir model döndürülmedi")
                     } else if (openPickerOnSuccess) {
                         remoteModelSearch = ""
                         showRemoteModelsDialog = true
@@ -3865,7 +3920,7 @@ private fun AIAssistEngineSubpageContent(
                 }
             } else {
                 remoteModelsError = res?.exceptionOrNull()?.message
-                    ?: t4("拉取模型列表失败", "取得模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました")
+                    ?: t5("拉取模型列表失败", "取得模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました", "Model listesi alınamadı")
             }
         }
     }
@@ -3880,12 +3935,13 @@ private fun AIAssistEngineSubpageContent(
     ) {
         // Section 1: Provider protocol selection (draft-only on tap, zero auto-POST)
         SettingsSection(
-            title = t4("服务商协议", "服務商協定", "Provider Protocol", "プロバイダー方式"),
-            footer = t4(
+            title = t5("服务商协议", "服務商協定", "Provider Protocol", "プロバイダー方式", "Sağlayıcı Protokolü"),
+            footer = t5(
                 "切换服务商仅编辑草稿，不会自动覆盖网关配置；确认后点击下方按钮保存生效。",
                 "切換服務商僅編輯草稿，不會自動覆蓋閘道設定；確認後點擊下方按鈕儲存生效。",
                 "Switching providers only edits your local draft and never auto-saves. Tap Save below to apply.",
-                "プロバイダーの切り替えは下書きのみを変更し、自動保存しません。下のボタンで保存してください。"
+                "プロバイダーの切り替えは下書きのみを変更し、自動保存しません。下のボタンで保存してください。",
+                "Sağlayıcı değiştirmek yalnızca yerel taslağı düzenler ve otomatik kaydetmez. Uygulamak için aşağıdan Kaydet'e dokunun."
             )
         ) {
             Column(
@@ -3944,7 +4000,7 @@ private fun AIAssistEngineSubpageContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = t4("当前生效模型", "目前生效模型", "Active Model", "有効なモデル"),
+                        text = t5("当前生效模型", "目前生效模型", "Active Model", "有効なモデル", "Etkin Model"),
                         color = colors.textSecondary,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -3990,7 +4046,7 @@ private fun AIAssistEngineSubpageContent(
                     Spacer(modifier = Modifier.width(8.dp))
                 }
                 Text(
-                    text = t4("切换回内置通道", "切換回內建通道", "Switch Back to Built-in", "内蔵チャネルに戻す"),
+                    text = t5("切换回内置通道", "切換回內建通道", "Switch Back to Built-in", "内蔵チャネルに戻す", "Yerleşik Kanala Dön"),
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -4002,7 +4058,7 @@ private fun AIAssistEngineSubpageContent(
             if (currentProvider.endpointPresets.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = t4("常用接口预设", "常用端點預設", "Endpoint Presets", "エンドポイントプリセット"),
+                        text = t5("常用接口预设", "常用端點預設", "Endpoint Presets", "エンドポイントプリセット", "Uç Nokta Ön Ayarları"),
                         color = colors.textSecondary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -4053,12 +4109,13 @@ private fun AIAssistEngineSubpageContent(
             }
 
             SettingsSection(
-                title = t4("凭据与接口", "憑證與端點", "Credentials & Endpoint", "認証情報とエンドポイント"),
-                footer = t4(
+                title = t5("凭据与接口", "憑證與端點", "Credentials & Endpoint", "認証情報とエンドポイント", "Kimlik Bilgileri ve Uç Nokta"),
+                footer = t5(
                     "API Key 仅保存在本机网关配置文件（~/.multigravity/ai_assist_prefs.json，权限 0600），按服务商与域名隔离存储且不回传明文；切换服务商或地址后需重新配置对应凭据。",
                     "API Key 僅儲存在本機閘道設定檔（~/.multigravity/ai_assist_prefs.json，權限 0600），依服務商與網域隔離儲存且不回傳明文；切換服務商或位址後需重新設定對應憑證。",
                     "API keys are stored only in your local gateway file (~/.multigravity/ai_assist_prefs.json, chmod 0600), isolated per provider & host, and never echoed in cleartext.",
-                    "API キーはローカルゲートウェイの設定ファイル（~/.multigravity/ai_assist_prefs.json、権限 0600）にプロバイダー・ホスト別に分離保存され、平文では返却されません。"
+                    "API キーはローカルゲートウェイの設定ファイル（~/.multigravity/ai_assist_prefs.json、権限 0600）にプロバイダー・ホスト別に分離保存され、平文では返却されません。",
+                    "API anahtarları yalnızca yerel ağ geçidi dosyanızda (~/.multigravity/ai_assist_prefs.json, chmod 0600) sağlayıcı ve sunucu bazında izole saklanır; düz metin olarak geri döndürülmez."
                 )
             ) {
                 Column(
@@ -4093,7 +4150,7 @@ private fun AIAssistEngineSubpageContent(
                             ) {
                                 if (slotSavedMasked != null) {
                                     Text(
-                                        text = t4("已保存 $slotSavedMasked", "已儲存 $slotSavedMasked", "Saved $slotSavedMasked", "保存済み $slotSavedMasked"),
+                                        text = t5("已保存 $slotSavedMasked", "已儲存 $slotSavedMasked", "Saved $slotSavedMasked", "保存済み $slotSavedMasked", "Kayıtlı $slotSavedMasked"),
                                         color = colors.accentGreen,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Medium,
@@ -4102,7 +4159,7 @@ private fun AIAssistEngineSubpageContent(
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Text(
-                                        text = t4("清除", "清除", "Clear", "消去"),
+                                        text = t5("清除", "清除", "Clear", "消去", "Temizle"),
                                         color = colors.accentRed,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -4127,9 +4184,9 @@ private fun AIAssistEngineSubpageContent(
                                 } else {
                                     Text(
                                         text = if (currentProvider.requiresApiKey) {
-                                            t4("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存")
+                                            t5("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存", "Bu sunucu için kayıtlı değil")
                                         } else {
-                                            t4("可选", "選填", "Optional", "任意")
+                                            t5("可选", "選填", "Optional", "任意", "İsteğe bağlı")
                                         },
                                         color = colors.textMuted,
                                         fontSize = 11.5.sp,
@@ -4152,17 +4209,19 @@ private fun AIAssistEngineSubpageContent(
                             Box(modifier = Modifier.weight(1f)) {
                                 if (draftApiKey.isEmpty()) {
                                     val keyHint = when {
-                                        slotSavedMasked != null -> t4(
+                                        slotSavedMasked != null -> t5(
                                             "已保存在本机网关，留空仅在同域名复用",
                                             "已儲存在本機閘道，留空僅於同網域沿用",
                                             "Saved locally; leave blank for same host",
-                                            "保存済み（同一ホストは空欄で再利用）"
+                                            "保存済み（同一ホストは空欄で再利用）",
+                                            "Yerel kayıtlı; aynı sunucu için boş bırakın"
                                         )
-                                        !currentProvider.requiresApiKey -> t4(
+                                        !currentProvider.requiresApiKey -> t5(
                                             "可选（本地服务通常无需 Key）",
                                             "選填（本機服務通常無需 Key）",
                                             "Optional for local endpoints",
-                                            "任意（ローカルサービスでは通常不要）"
+                                            "任意（ローカルサービスでは通常不要）",
+                                            "Yerel uç noktalar için isteğe bağlı"
                                         )
                                         else -> currentProvider.keyPlaceholder.ifBlank { "sk-..." }
                                     }
@@ -4199,7 +4258,7 @@ private fun AIAssistEngineSubpageContent(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (showKeyPlaintext) t4("隐藏", "隱藏", "Hide", "隠す") else t4("显示", "顯示", "Show", "表示"),
+                                text = if (showKeyPlaintext) t5("隐藏", "隱藏", "Hide", "隠す", "Gizle") else t5("显示", "顯示", "Show", "表示", "Göster"),
                                 color = colors.accentBlue,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -4267,7 +4326,7 @@ private fun AIAssistEngineSubpageContent(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = t4("轻量模型 ID", "輕量模型 ID", "Lightweight Model ID", "軽量モデル ID"),
+                                text = t5("轻量模型 ID", "輕量模型 ID", "Lightweight Model ID", "軽量モデル ID", "Hafif Model ID"),
                                 color = colors.textPrimary,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Medium,
@@ -4302,14 +4361,15 @@ private fun AIAssistEngineSubpageContent(
                                     }
                                     Text(
                                         text = when {
-                                            isFetchingModels -> t4("拉取中...", "取得中...", "Fetching...", "取得中...")
-                                            hasCachedModelsForSlot -> t4(
+                                            isFetchingModels -> t5("拉取中...", "取得中...", "Fetching...", "取得中...", "Alınıyor...")
+                                            hasCachedModelsForSlot -> t5(
                                                 "选择模型 (${remoteModels.size})",
                                                 "選擇模型 (${remoteModels.size})",
                                                 "Pick Model (${remoteModels.size})",
-                                                "モデル選択 (${remoteModels.size})"
+                                                "モデル選択 (${remoteModels.size})",
+                                                "Model Seç (${remoteModels.size})"
                                             )
-                                            else -> t4("拉取可用模型", "取得可用模型", "Fetch Models", "モデル一覧を取得")
+                                            else -> t5("拉取可用模型", "取得可用模型", "Fetch Models", "モデル一覧を取得", "Modelleri Getir")
                                         },
                                         color = colors.accentIndigo,
                                         fontSize = 12.sp,
@@ -4436,7 +4496,7 @@ private fun AIAssistEngineSubpageContent(
                         .heightIn(min = 46.dp)
                 ) {
                     Text(
-                        text = t4("仅保存", "僅儲存", "Save", "保存のみ"),
+                        text = t5("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet"),
                         color = colors.textPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
@@ -4478,7 +4538,7 @@ private fun AIAssistEngineSubpageContent(
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     Text(
-                        text = t4("保存并测试", "儲存並測試", "Save & Test", "保存してテスト"),
+                        text = t5("保存并测试", "儲存並測試", "Save & Test", "保存してテスト", "Kaydet ve Test Et"),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -4552,7 +4612,7 @@ private fun AIAssistEngineSubpageContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = t4("选择可用模型", "選擇可用模型", "Select Model", "モデルを選択"),
+                        text = t5("选择可用模型", "選擇可用模型", "Select Model", "モデルを選択", "Model Seç"),
                         color = colors.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
@@ -4574,7 +4634,7 @@ private fun AIAssistEngineSubpageContent(
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = t4("刷新", "重新整理", "Refresh", "更新"),
+                                contentDescription = t5("刷新", "重新整理", "Refresh", "更新", "Yenile"),
                                 tint = colors.accentBlue,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -4603,7 +4663,7 @@ private fun AIAssistEngineSubpageContent(
                         Box(modifier = Modifier.weight(1f)) {
                             if (remoteModelSearch.isEmpty()) {
                                 Text(
-                                    text = t4("搜索模型 ID...", "搜尋模型 ID...", "Search model ID...", "モデル ID を検索..."),
+                                    text = t5("搜索模型 ID...", "搜尋模型 ID...", "Search model ID...", "モデル ID を検索...", "Model ID ara..."),
                                     color = colors.textMuted,
                                     fontSize = 13.sp
                                 )
@@ -4627,7 +4687,7 @@ private fun AIAssistEngineSubpageContent(
                     }
                     if (filtered.isEmpty()) {
                         Text(
-                            text = t4("无匹配模型", "無符合的模型", "No matching models", "一致するモデルがありません"),
+                            text = t5("无匹配模型", "無符合的模型", "No matching models", "一致するモデルがありません", "Eşleşen model yok"),
                             color = colors.textSecondary,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 16.dp)
@@ -4693,7 +4753,7 @@ private fun AIAssistEngineSubpageContent(
             confirmButton = {
                 TextButton(onClick = { showRemoteModelsDialog = false }) {
                     Text(
-                        text = t4("关闭", "關閉", "Close", "閉じる"),
+                        text = t5("关闭", "關閉", "Close", "閉じる", "Kapat"),
                         color = colors.accentBlue
                     )
                 }
@@ -4714,9 +4774,10 @@ private fun AgentPermissionsSubpageContent(
     val showInputBarChip by prefs.showInputBarPermissionChipFlow.collectAsState()
     var pendingTurboConfirm by remember { mutableStateOf(false) }
 
-    fun t4Perm(zh: String, zhHant: String, en: String, ja: String): String = when (L10n.currentLang) {
+    fun t5Perm(zh: String, zhHant: String, en: String, ja: String, tr: String): String = when (L10n.currentLang) {
         L10n.AppLang.EN -> en
         L10n.AppLang.JA -> ja
+        L10n.AppLang.TR -> tr
         L10n.AppLang.ZH_HANT -> zhHant
         L10n.AppLang.ZH -> zh
     }
@@ -4733,28 +4794,28 @@ private fun AgentPermissionsSubpageContent(
         PermOpt(
             id = "strict",
             title = "严格审批".loc,
-            subtitle = t4Perm("命令与文件修改前均需确认", "執行指令與修改檔案前均須確認", "Ask before running commands or editing files", "コマンド実行やファイル編集の前に確認する"),
+            subtitle = t5Perm("命令与文件修改前均需确认", "執行指令與修改檔案前均須確認", "Ask before running commands or editing files", "コマンド実行やファイル編集の前に確認する", "Komut çalıştırmadan veya dosya düzenlemeden önce sor"),
             icon = Icons.Default.Lock,
             tint = colors.textSecondary
         ),
         PermOpt(
             id = "default",
             title = "默认沙箱".loc,
-            subtitle = t4Perm("安全命令自动执行，其余需确认", "安全指令自動執行，其餘須確認", "Auto-run safe commands; confirm others", "安全なコマンドは自動実行、その他は確認"),
+            subtitle = t5Perm("安全命令自动执行，其余需确认", "安全指令自動執行，其餘須確認", "Auto-run safe commands; confirm others", "安全なコマンドは自動実行、その他は確認", "Güvenli komutları otomatik çalıştır; diğerlerini sor"),
             icon = Icons.Default.Shield,
             tint = colors.accentBlue
         ),
         PermOpt(
             id = "auto",
             title = "智能自动 (沙箱)".loc,
-            subtitle = t4Perm("在终端沙箱保护下自动推进", "在終端機沙盒保護下自動推進", "Proceed automatically inside terminal sandbox", "ターミナルサンドボックス内で自動進行"),
+            subtitle = t5Perm("在终端沙箱保护下自动推进", "在終端機沙盒保護下自動推進", "Proceed automatically inside terminal sandbox", "ターミナルサンドボックス内で自動進行", "Terminal sanal alanı içinde otomatik ilerle"),
             icon = Icons.Default.AutoAwesome,
             tint = colors.accentIndigo
         ),
         PermOpt(
             id = "turbo",
             title = "全自动 (无沙箱)".loc,
-            subtitle = t4Perm("关闭终端沙箱并自动放行命令与跨区写入", "關閉終端機沙盒並自動放行指令與跨區寫入", "Disable sandbox; auto-run commands & external writes", "サンドボックスを無効化し、コマンドと範囲外書込を自動許可"),
+            subtitle = t5Perm("关闭终端沙箱并自动放行命令与跨区写入", "關閉終端機沙盒並自動放行指令與跨區寫入", "Disable sandbox; auto-run commands & external writes", "サンドボックスを無効化し、コマンドと範囲外書込を自動許可", "Sanal alanı kapat; komutlara ve dış yazmalara izin ver"),
             icon = Icons.Default.Bolt,
             tint = colors.accentOrange
         )
@@ -4769,12 +4830,13 @@ private fun AgentPermissionsSubpageContent(
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         SettingsSection(
-            title = t4Perm("全局默认权限", "全域預設權限", "Global Default Permission", "グローバル既定権限"),
-            footer = syncError ?: t4Perm(
+            title = t5Perm("全局默认权限", "全域預設權限", "Global Default Permission", "グローバル既定権限", "Genel Varsayılan İzin"),
+            footer = syncError ?: t5Perm(
                 "同步作用于电脑端所有未单独覆盖权限的会话。进入单个对话后，长按右上角工具按钮可按需单独调整该对话权限。",
                 "同步套用於電腦端所有未單獨覆寫權限的對話。進入單一對話後，長按右上角工具按鈕可依需求單獨調整該對話權限。",
                 "Applies to all desktop conversations without a per-chat override. Long-press the top-right tools button inside any chat to adjust that conversation individually.",
-                "個別設定がないデスクトップ上の全会話に適用されます。会話内で右上のツールボタンを長押しすると、その会話だけの権限を個別に変更できます。"
+                "個別設定がないデスクトップ上の全会話に適用されます。会話内で右上のツールボタンを長押しすると、その会話だけの権限を個別に変更できます。",
+                "Özel izin atanmamış tüm masaüstü sohbetlere uygulanır. Tek bir sohbeti ayrı ayarlamak için sohbet içindeki sağ üst araçlar düğmesine uzun basın."
             )
         ) {
             Column(
@@ -4843,12 +4905,13 @@ private fun AgentPermissionsSubpageContent(
         }
 
         SettingsSection(
-            title = t4Perm("会话内快捷入口", "對話內快捷入口", "In-Chat Quick Control", "チャット内クイック切替"),
-            footer = t4Perm(
+            title = t5Perm("会话内快捷入口", "對話內快捷入口", "In-Chat Quick Control", "チャット内クイック切替", "Sohbet İçi Hızlı Kontrol"),
+            footer = t5Perm(
                 "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。",
                 "開啟後在聊天底邊欄模型膠囊旁顯示目前對話權限膠囊，輕點循環切換四種權限，長按上滑可快速直選；關閉時保持底邊欄簡潔，仍可長按右上角工具按鈕修改目前對話權限。",
                 "Shows a per-conversation permission chip next to the model selector in the input bar. Tap to cycle the 4 modes, or press and slide up to pick directly. Keep it off for a cleaner bar—you can always long-press the top-right tools button.",
-                "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。タップで4つの権限を循環切替、長押し上スワイプで直接選択できます。オフでも右上のツールボタン長押しでいつでも変更できます。"
+                "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。タップで4つの権限を循環切替、長押し上スワイプで直接選択できます。オフでも右上のツールボタン長押しでいつでも変更できます。",
+                "Giriş çubuğundaki model seçicinin yanında sohbete özel izin etiketi gösterir. 4 mod arasında geçmek için dokunun veya doğrudan seçmek için basılı tutup yukarı kaydırın. Daha sade bir çubuk için kapalı tutabilirsiniz; sağ üstteki araçlar düğmesine her zaman uzun basabilirsiniz."
             )
         ) {
             Column(
@@ -4859,12 +4922,13 @@ private fun AgentPermissionsSubpageContent(
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
                 CompactSubpageToggleRow(
-                    title = t4Perm("输入栏显示单会话权限胶囊", "輸入欄顯示單對話權限膠囊", "Show Per-Chat Permission Chip", "入力欄に会話別権限チップを表示"),
-                    subtitle = t4Perm(
+                    title = t5Perm("输入栏显示单会话权限胶囊", "輸入欄顯示單對話權限膠囊", "Show Per-Chat Permission Chip", "入力欄に会話別権限チップを表示", "Sohbet Başına İzin Etiketini Göster"),
+                    subtitle = t5Perm(
                         "在底边栏模型胶囊旁快捷切换当前会话权限",
                         "在底邊欄模型膠囊旁快捷切換目前對話權限",
                         "Quick-switch per-chat permission next to the model chip",
-                        "モデルチップ横で会話ごとの権限を素早く切替"
+                        "モデルチップ横で会話ごとの権限を素早く切替",
+                        "Model etiketinin yanında sohbet iznini hızla değiştirin"
                     ),
                     checked = showInputBarChip,
                     enabled = true,

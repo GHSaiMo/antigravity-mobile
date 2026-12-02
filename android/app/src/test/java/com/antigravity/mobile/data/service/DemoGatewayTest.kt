@@ -98,4 +98,33 @@ class DemoGatewayTest {
         assertTrue(switched.body.contains(""""id":"demo-pro-2","email":"ci.backup@example.com","name":"""))
         assertTrue(switched.body.contains(""""current_account":{"id":"demo-pro-2""""))
     }
+
+    @Test
+    fun `seeds idiomatic Turkish demo conversations and metadata when language is tr`() {
+        val prevPref = com.antigravity.mobile.ui.util.L10n.getLanguagePreference()
+        try {
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("tr")
+            DemoGateway.reset()
+
+            val status = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null)
+            assertTrue(status.body.contains("Demo Modu (Çevrimdışı)"))
+
+            val list = DemoGateway.handle(
+                "POST",
+                "${DemoGateway.BASE_URL}/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories".toHttpUrl(),
+                "{}"
+            )
+            assertTrue(list.body.contains("JWT çift anahtar rotasyonu"))
+            assertTrue(list.body.contains("Canary dağıtım stratejisi"))
+            assertTrue(list.body.contains("Vektörize Hash-Join"))
+            assertTrue(list.body.contains("E2EE Relay yük devretme"))
+
+            val quotas = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null)
+            assertTrue(quotas.body.contains("Ana Hesap (Demo)"))
+            assertTrue(quotas.body.contains("Yedek Pro (Demo)"))
+        } finally {
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference(prevPref)
+            DemoGateway.reset()
+        }
+    }
 }

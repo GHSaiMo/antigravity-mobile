@@ -107,7 +107,7 @@ data class AIAssistTranslateResponse(
 /**
  * Resolves the user's true device/app language for adaptive Smart Translation UI:
  * - English (`en*`): Smart Translation module is hidden.
- * - Chinese (`zh-Hans` / `zh-Hant`) & Japanese (`ja`): native localized menu.
+ * - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`), & Turkish (`tr`): native localized menu.
  * - Other non-English languages (`pt-BR`, `ko`, `es`, `fr`, ...): English UI dynamically naming the language.
  */
 data class DeviceTitleTargetLanguage(
@@ -120,6 +120,7 @@ data class DeviceTitleTargetLanguage(
         SIMPLIFIED_CHINESE,
         TRADITIONAL_CHINESE,
         JAPANESE,
+        TURKISH,
         OTHER_NON_ENGLISH
     }
 
@@ -136,6 +137,7 @@ data class DeviceTitleTargetLanguage(
                 "zh", "zh-hans", "zh-cn", "zh-sg" ->
                     return DeviceTitleTargetLanguage(Kind.SIMPLIFIED_CHINESE, "zh-Hans", "Simplified Chinese")
                 "ja", "ja-jp" -> return DeviceTitleTargetLanguage(Kind.JAPANESE, "ja", "Japanese")
+                "tr", "tr-tr", "tr-cy" -> return DeviceTitleTargetLanguage(Kind.TURKISH, "tr", "Turkish")
             }
 
             val locale = Locale.getDefault()
@@ -162,6 +164,9 @@ data class DeviceTitleTargetLanguage(
             }
             if (lang == "ja" || lower == "ja" || lower.startsWith("ja-")) {
                 return DeviceTitleTargetLanguage(Kind.JAPANESE, "ja", "Japanese")
+            }
+            if (lang == "tr" || lower == "tr" || lower.startsWith("tr-")) {
+                return DeviceTitleTargetLanguage(Kind.TURKISH, "tr", "Turkish")
             }
 
             val display = locale.getDisplayLanguage(Locale.ENGLISH).trim().ifEmpty { rawTag }
@@ -220,16 +225,18 @@ object AIAssistCache {
             "builtin" -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Antigravity Built-in (Default)"
                 L10n.AppLang.JA -> "Antigravity 内蔵（既定）"
+                L10n.AppLang.TR -> "Antigravity Yerleşik (Varsayılan)"
                 L10n.AppLang.ZH_HANT -> "Antigravity 內建（預設）"
                 L10n.AppLang.ZH -> "Antigravity 内置（默认）"
             }
             "gemini" -> when (L10n.currentLang) {
-                L10n.AppLang.EN, L10n.AppLang.JA -> "Google Gemini API"
+                L10n.AppLang.EN, L10n.AppLang.JA, L10n.AppLang.TR -> "Google Gemini API"
                 L10n.AppLang.ZH_HANT, L10n.AppLang.ZH -> "Gemini 官方 API"
             }
             "openai" -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "OpenAI-Compatible API"
                 L10n.AppLang.JA -> "OpenAI 互換 API"
+                L10n.AppLang.TR -> "OpenAI Uyumlu API"
                 L10n.AppLang.ZH_HANT -> "OpenAI 相容 API"
                 L10n.AppLang.ZH -> "OpenAI 兼容接口"
             }
@@ -331,6 +338,7 @@ object AIAssistCache {
                 when (L10n.currentLang) {
                     L10n.AppLang.EN -> "Custom API"
                     L10n.AppLang.JA -> "カスタム API"
+                    L10n.AppLang.TR -> "Özel API"
                     L10n.AppLang.ZH_HANT -> "自訂 API"
                     L10n.AppLang.ZH -> "自有 API"
                 }
@@ -339,6 +347,7 @@ object AIAssistCache {
         return when (L10n.currentLang) {
             L10n.AppLang.EN -> "Antigravity Built-in"
             L10n.AppLang.JA -> "Antigravity 内蔵"
+            L10n.AppLang.TR -> "Antigravity Yerleşik"
             L10n.AppLang.ZH_HANT -> "Antigravity 內建"
             L10n.AppLang.ZH -> "Antigravity 内置"
         }
@@ -414,6 +423,7 @@ object AIAssistCache {
                 if (kanaCount >= 2 && (kanaCount + hanCount) * 3 >= (kanaCount + hanCount + latinCount)) return false
                 latinCount >= 4 || hanCount >= 2
             }
+            DeviceTitleTargetLanguage.Kind.TURKISH,
             DeviceTitleTargetLanguage.Kind.OTHER_NON_ENGLISH ->
                 latinCount >= 4 || hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || otherForeignCount >= 3
         }

@@ -230,7 +230,7 @@ private fun GuideCategory(
     val colors = AntigravityTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            text = title.uppercase(),
+            text = com.antigravity.mobile.ui.util.L10n.uppercaseUi(title),
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textSecondary,

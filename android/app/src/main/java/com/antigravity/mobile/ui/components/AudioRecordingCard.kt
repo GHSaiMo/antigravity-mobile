@@ -47,7 +47,7 @@ fun AudioRecordingCard(
 
     val minutes = durationSeconds / 60
     val seconds = durationSeconds % 60
-    val durationText = String.format("%02d:%02d", minutes, seconds)
+    val durationText = String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
 
     Row(
         modifier = modifier
