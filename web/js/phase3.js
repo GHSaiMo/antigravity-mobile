@@ -2022,7 +2022,9 @@
               ? `工作区「${proj.name}」操作：\n1 = 在独立 Git Worktree 开启新会话\n2 = 设置工作区备注别名\n请输入序号 (1 或 2)：`
               : (window.I18n?.isJa?.()
                   ? `ワークスペース「${proj.name}」の操作：\n1 = 独立した Git Worktree で新規会話を開始\n2 = ワークスペースのメモ・別名を設定\n番号を入力 (1 または 2)：`
-                  : `Workspace "${proj.name}" actions:\n1 = Start new chat in an isolated Git Worktree\n2 = Set workspace alias / note\nEnter choice (1 or 2):`));
+                  : (window.I18n?.isTr?.()
+                      ? `"${proj.name}" çalışma alanı işlemleri:\n1 = İzole Git Worktree'de yeni sohbet başlat\n2 = Çalışma alanı takma adı / notu ayarla\nSeçiminizi girin (1 veya 2):`
+                      : `Workspace "${proj.name}" actions:\n1 = Start new chat in an isolated Git Worktree\n2 = Set workspace alias / note\nEnter choice (1 or 2):`)));
         const action = prompt(wsMenuPrompt);
         if (action === "1") {
           this.createWorktreeSession(proj);
@@ -3099,7 +3101,7 @@
             ? "zh-TW"
             : (window.I18n?.isZhHans?.()
                 ? "zh-CN"
-                : (window.I18n?.isJa?.() ? "ja-JP" : "en-US"));
+                : (window.I18n?.isJa?.() ? "ja-JP" : (window.I18n?.isTr?.() ? "tr-TR" : "en-US")));
           if (title) title.textContent = typeof t === "function" ? t("🔊 系统朗读中") : "🔊 系统朗读中";
           u.onend = () => this.stopNarration();
           speechSynthesis.speak(u);
@@ -3492,32 +3494,35 @@
       const isZhHantLang = window.I18n?.isZhHant?.();
       const isZhHansLang = window.I18n?.isZhHans?.();
       const isJapanese = window.I18n?.isJa?.();
+      const isTurkish = window.I18n?.isTr?.();
       const dayNames = isZhHantLang
         ? ["週日", "週一", "週二", "週三", "週四", "週五", "週六"]
         : (isZhHansLang
           ? ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
           : (isJapanese
             ? ["日曜", "月曜", "火曜", "水曜", "木曜", "金曜", "土曜"]
-            : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]));
+            : (isTurkish
+              ? ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"]
+              : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"])));
       let label = expr;
       if (d.preset === "hourly") {
-        label = isZhHantLang ? "每小時" : (isZhHansLang ? "每小时" : (isJapanese ? "毎時" : "Hourly"));
+        label = isZhHantLang ? "每小時" : (isZhHansLang ? "每小时" : (isJapanese ? "毎時" : (isTurkish ? "Saatlik" : "Hourly")));
       } else if (d.preset === "daily") {
-        label = (isZhHantLang || isZhHansLang) ? `每天 ${timeStr}` : (isJapanese ? `毎日 ${timeStr}` : `Daily ${timeStr}`);
+        label = (isZhHantLang || isZhHansLang) ? `每天 ${timeStr}` : (isJapanese ? `毎日 ${timeStr}` : (isTurkish ? `Her gün ${timeStr}` : `Daily ${timeStr}`));
       } else if (d.preset === "weekdays") {
-        label = (isZhHantLang || isZhHansLang) ? `工作日 ${timeStr}` : (isJapanese ? `平日 ${timeStr}` : `Weekdays ${timeStr}`);
+        label = (isZhHantLang || isZhHansLang) ? `工作日 ${timeStr}` : (isJapanese ? `平日 ${timeStr}` : (isTurkish ? `Hafta içi ${timeStr}` : `Weekdays ${timeStr}`));
       } else if (d.preset === "weekly") {
         label = (isZhHantLang || isZhHansLang)
           ? `每${dayNames[d.weekday % 7]} ${timeStr}`
-          : (isJapanese ? `毎週${dayNames[d.weekday % 7]} ${timeStr}` : `Every ${dayNames[d.weekday % 7]} ${timeStr}`);
+          : (isJapanese ? `毎週${dayNames[d.weekday % 7]} ${timeStr}` : (isTurkish ? `Her ${dayNames[d.weekday % 7]} ${timeStr}` : `Every ${dayNames[d.weekday % 7]} ${timeStr}`));
       } else if (d.customKind === "every_hours") {
-        label = isZhHantLang ? `每 ${d.everyHours} 小時` : (isZhHansLang ? `每 ${d.everyHours} 小时` : (isJapanese ? `${d.everyHours} 時間ごと` : `Every ${d.everyHours}h`));
+        label = isZhHantLang ? `每 ${d.everyHours} 小時` : (isZhHansLang ? `每 ${d.everyHours} 小时` : (isJapanese ? `${d.everyHours} 時間ごと` : (isTurkish ? `Her ${d.everyHours} sa` : `Every ${d.everyHours}h`)));
       } else if (d.customKind === "multi_days") {
         const sep = (isZhHantLang || isZhHansLang) ? "、" : (isJapanese ? "・" : ", ");
         const days = d.weekdays.map((x) => dayNames[x % 7]).join(sep);
         label = (isZhHantLang || isZhHansLang) ? `每${days} ${timeStr}` : (isJapanese ? `毎週${days} ${timeStr}` : `${days} ${timeStr}`);
       } else if (d.customKind === "monthly") {
-        label = (isZhHantLang || isZhHansLang) ? `每月 ${d.dayOfMonth} 日 ${timeStr}` : (isJapanese ? `毎月 ${d.dayOfMonth} 日 ${timeStr}` : `Monthly day ${d.dayOfMonth} ${timeStr}`);
+        label = (isZhHantLang || isZhHansLang) ? `每月 ${d.dayOfMonth} 日 ${timeStr}` : (isJapanese ? `毎月 ${d.dayOfMonth} 日 ${timeStr}` : (isTurkish ? `Her ayın ${d.dayOfMonth}. günü ${timeStr}` : `Monthly day ${d.dayOfMonth} ${timeStr}`));
       } else {
         label = d.rawCron || expr;
       }
@@ -3537,11 +3542,14 @@
       ];
       const isChinese = window.I18n?.isZh?.();
       const isJapanese = window.I18n?.isJa?.();
+      const isTurkish = window.I18n?.isTr?.();
       const dayLabels = isChinese
         ? ["日", "一", "二", "三", "四", "五", "六"]
         : (isJapanese
           ? ["日", "月", "火", "水", "木", "金", "土"]
-          : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]);
+          : (isTurkish
+            ? ["Pz", "Pt", "Sa", "Ça", "Pe", "Cu", "Ct"]
+            : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]));
       const rawCronPh = typeof t === "function" ? t("如 0 9 * * 1-5") : "如 0 9 * * 1-5";
       const tzPh = typeof t === "function" ? t("如 Asia/Shanghai") : "如 Asia/Shanghai";
       const needTime = draft.preset === "daily" || draft.preset === "weekdays" || draft.preset === "weekly" || (draft.preset === "custom" && (draft.customKind === "multi_days" || draft.customKind === "monthly"));

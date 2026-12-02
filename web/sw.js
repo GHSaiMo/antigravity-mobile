@@ -1,39 +1,40 @@
-const CACHE_NAME = "antigravity-mobile-v111";
+const CACHE_NAME = "antigravity-mobile-v112";
 const ASSETS = [
   "/",
   "/index.html",
   "/js/vendor/katex/katex.min.css?v=1",
   "/js/vendor/katex/katex.min.js?v=1",
   "/js/vendor/katex/mhchem.min.js?v=1",
-  "/style.css?v=88",
-  "/js/i18n.js?v=26",
+  "/style.css?v=89",
+  "/js/i18n.js?v=27",
   "/js/e2ee.js?v=5",
   "/js/error_diagnostics.js?v=3",
   "/js/core.js?v=50",
-  "/js/nav.js?v=64",
+  "/js/nav.js?v=65",
   "/js/wechat_archive.js?v=2",
-  "/js/chat.js?v=55",
+  "/js/chat.js?v=56",
   "/js/actions.js?v=48",
   "/js/media.js?v=44",
-  "/js/cockpit.js?v=45",
+  "/js/cockpit.js?v=46",
   "/js/scan.js?v=2",
   "/js/msgmenu.js?v=7",
   "/js/slash.js?v=7",
   "/js/workflows.js?v=4",
   "/js/changes.js?v=3",
-  "/js/git.js?v=8",
+  "/js/git.js?v=9",
   "/js/models.js?v=5",
   "/js/subagents.js?v=6",
   "/js/swarm.js?v=9",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=18",
+  "/js/phase3.js?v=19",
   "/js/v233.js?v=14",
   "/js/phase4.js?v=5",
-  "/js/init.js?v=61",
+  "/js/init.js?v=62",
   "/manifest.json",
   "/manifest-zh-hant.json",
   "/manifest-en.json",
   "/manifest-ja.json",
+  "/manifest-tr.json",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",
@@ -339,7 +340,9 @@ self.addEventListener("fetch", (event) => {
                 ? "离线模式：无法连接到网关"
                 : (navLang.startsWith("ja")
                     ? "オフラインモード：ゲートウェイに接続できません"
-                    : "Offline: unable to connect to gateway"));
+                    : (navLang.startsWith("tr")
+                        ? "Çevrimdışı: ağ geçidine bağlanılamıyor"
+                        : "Offline: unable to connect to gateway")));
           return new Response(offlineMsg, {
             status: 503,
             headers: { "Content-Type": "text/html; charset=utf-8" }

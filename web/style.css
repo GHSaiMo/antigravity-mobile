@@ -9134,7 +9134,8 @@ body.font-comfortable pre, body.font-comfortable code {
   border-radius: 8px;
   cursor: pointer;
 }
-:root[data-lang="ja"] .p3-tab {
+:root[data-lang="ja"] .p3-tab,
+:root[data-lang="tr"] .p3-tab {
   font-size: 10.5px;
   letter-spacing: -0.3px;
 }

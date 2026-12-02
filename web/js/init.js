@@ -568,7 +568,7 @@ function initApp() {
     });
   }
 
-  // Language Selector in Settings (supports system / zh-CN / zh-Hant / en / ja)
+  // Language Selector in Settings (supports system / zh-CN / zh-Hant / en / ja / tr)
   const langSelect = document.getElementById("settings-language-select");
   if (langSelect && window.I18n) {
     langSelect.value = window.I18n.getPreference ? window.I18n.getPreference() : "system";
@@ -666,9 +666,9 @@ function initApp() {
 
   const syncCompactUI = () => {
     const tr = (s) => (typeof t === "function" ? t(s) : s);
-    const pick4 = (zhHans, zhHant, en, ja) => window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : en)));
+    const pick4 = (zhHans, zhHant, en, ja, tr) => window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja, tr)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : en))));
     const showTools = window.CompactModePrefs.showToolDetails();
     const showTasks = window.CompactModePrefs.showRunningTasksExpanded();
     const showAlwaysCtx = window.CompactModePrefs.showAlwaysContextMeter();
@@ -700,7 +700,7 @@ function initApp() {
       } else if (count === 0) {
         kmSummary.textContent = tr("全部关闭");
       } else {
-        kmSummary.textContent = pick4(`已开 ${count}/6`, `已開 ${count}/6`, `${count}/6 On`, `${count}/6 オン`);
+        kmSummary.textContent = pick4(`已开 ${count}/6`, `已開 ${count}/6`, `${count}/6 On`, `${count}/6 オン`, `${count}/6 Açık`);
       }
     }
   };
@@ -844,9 +844,9 @@ function initApp() {
   };
 
   const syncAlertPrefsUI = (errorText = "") => {
-    const p4 = (zhHans, zhHant, en, ja) => window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : en)));
+    const p4 = (zhHans, zhHant, en, ja, tr) => window.I18n?.pick
+      ? window.I18n.pick(zhHans, zhHant, en, ja, tr)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : en))));
     const isCacheMissLive = String(currentAlertPrefs.cache_miss_mode || "shadow").toLowerCase() === "live";
     const cacheMissRow = document.getElementById("settings-alert-cache-miss-row");
     if (cacheMissRow) {
@@ -866,11 +866,11 @@ function initApp() {
     const summaryEl = document.getElementById("settings-alerts-summary");
     if (summaryEl) {
       if (enabled === visibleAlertKeys.length) {
-        summaryEl.textContent = p4("全部开启", "全部開啟", "All On", "すべてオン");
+        summaryEl.textContent = p4("全部开启", "全部開啟", "All On", "すべてオン", "Tümü Açık");
       } else if (enabled === 0) {
-        summaryEl.textContent = p4("全部关闭", "全部關閉", "All Off", "すべてオフ");
+        summaryEl.textContent = p4("全部关闭", "全部關閉", "All Off", "すべてオフ", "Tümü Kapalı");
       } else {
-        summaryEl.textContent = p4(`已开 ${enabled}/${visibleAlertKeys.length}`, `已開 ${enabled}/${visibleAlertKeys.length}`, `${enabled}/${visibleAlertKeys.length} On`, `${enabled}/${visibleAlertKeys.length} オン`);
+        summaryEl.textContent = p4(`已开 ${enabled}/${visibleAlertKeys.length}`, `已開 ${enabled}/${visibleAlertKeys.length}`, `${enabled}/${visibleAlertKeys.length} On`, `${enabled}/${visibleAlertKeys.length} オン`, `${enabled}/${visibleAlertKeys.length} Açık`);
       }
     }
     const stallDesc = document.getElementById("settings-alert-stall-desc");
@@ -880,7 +880,8 @@ function initApp() {
         `连续 ${mins} 分钟无新输出或步骤推进时提醒`,
         `連續 ${mins} 分鐘無新輸出或步驟推進時提醒`,
         `Notify after ${mins} min with no new output or step progress`,
-        `${mins} 分間新しい出力や進行がない場合に通知`
+        `${mins} 分間新しい出力や進行がない場合に通知`,
+        `${mins} dk boyunca yeni çıktı veya adım ilerlemesi olmazsa bildir`
       );
     }
     const cacheMissDesc = document.getElementById("settings-alert-cache-miss-desc");
@@ -889,7 +890,8 @@ function initApp() {
         "长任务连续 3 步大上下文未命中缓存时提醒",
         "長任務連續 3 步大上下文未命中快取時提醒",
         "Notify after 3 consecutive large-context cache misses",
-        "大コンテキストで3ステップ連続キャッシュ未命中時に通知"
+        "大コンテキストで3ステップ連続キャッシュ未命中時に通知",
+        "Büyük bağlamda art arda 3 adımda cache isabetsizliği olursa bildir"
       );
     }
     const footerEl = document.getElementById("settings-alerts-footer");
@@ -900,7 +902,8 @@ function initApp() {
           "开关实时同步至本机网关并跨设备生效。",
           "開關即時同步至本機閘道並跨裝置生效。",
           "Toggles sync live to your local gateway across paired devices.",
-          "設定はローカルゲートウェイへ即時同期され、全端末に反映されます。"
+          "設定はローカルゲートウェイへ即時同期され、全端末に反映されます。",
+          "Ayarlar yerel ağ geçidine anında senkronize edilir ve tüm eşleştirilmiş cihazlarda geçerli olur."
         );
     }
   };
@@ -931,7 +934,7 @@ function initApp() {
         if (!resp || !resp.ok) {
           currentAlertPrefs = prev;
           const errMsg = window.I18n?.pick
-            ? window.I18n.pick("同步失败，请检查网关连接", "同步失敗，請檢查閘道連線", "Sync failed. Check gateway connection.", "同期に失敗しました。接続を確認してください。")
+            ? window.I18n.pick("同步失败，请检查网关连接", "同步失敗，請檢查閘道連線", "Sync failed. Check gateway connection.", "同期に失敗しました。接続を確認してください。", "Senkronizasyon başarısız. Ağ geçidi bağlantısını kontrol edin.")
             : (typeof t === "function" ? t("同步失败，请检查网关连接") : "同步失败，请检查网关连接");
           syncAlertPrefsUI(errMsg);
           return;
@@ -1102,19 +1105,19 @@ function initApp() {
     return String(raw || "").split(/\n\n+/).map((s) => s.trim()).filter(Boolean);
   }
 
-  function stepDetailP4(zhHans, zhHant, en, ja) {
+  function stepDetailP4(zhHans, zhHant, en, ja, tr) {
     return window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : en)));
+      ? window.I18n.pick(zhHans, zhHant, en, ja, tr)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : en))));
   }
 
   function buildStepTrPillInnerHtml(isLoading, hasTr, showOrig) {
     if (isLoading) {
-      return `<span class="step-tr-spin" aria-hidden="true"></span><span>${stepDetailP4("翻译中", "翻譯中", "Translating", "翻訳中")}</span>`;
+      return `<span class="step-tr-spin" aria-hidden="true"></span><span>${stepDetailP4("翻译中", "翻譯中", "Translating", "翻訳中", "Çevriliyor")}</span>`;
     }
     const label = hasTr
-      ? (showOrig ? stepDetailP4("看译文", "看譯文", "Translated", "翻訳を見る") : stepDetailP4("原文", "原文", "Original", "原文"))
-      : stepDetailP4("翻译", "翻譯", "Translate", "翻訳");
+      ? (showOrig ? stepDetailP4("看译文", "看譯文", "Translated", "翻訳を見る", "Çeviri") : stepDetailP4("原文", "原文", "Original", "原文", "Orijinal"))
+      : stepDetailP4("翻译", "翻譯", "Translate", "翻訳", "Çevir");
     return `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg><span>${label}</span>`;
   }
 
@@ -1457,6 +1460,7 @@ function initApp() {
     if (pref === "zh-Hant") return { kind: "zh-Hant", bcp47: "zh-Hant", englishName: "Traditional Chinese", isEnglish: false };
     if (pref === "zh-CN") return { kind: "zh-Hans", bcp47: "zh-Hans", englishName: "Simplified Chinese", isEnglish: false };
     if (pref === "ja") return { kind: "ja", bcp47: "ja", englishName: "Japanese", isEnglish: false };
+    if (pref === "tr") return { kind: "tr", bcp47: "tr", englishName: "Turkish", isEnglish: false };
 
     const raw = (
       (navigator.languages && navigator.languages[0]) ||
@@ -1476,6 +1480,9 @@ function initApp() {
     if (lower === "ja" || lower.startsWith("ja-")) {
       return { kind: "ja", bcp47: "ja", englishName: "Japanese", isEnglish: false };
     }
+    if (lower === "tr" || lower.startsWith("tr-")) {
+      return { kind: "tr", bcp47: "tr", englishName: "Turkish", isEnglish: false };
+    }
     const base = lower.split("-")[0] || lower;
     let displayName = raw;
     try {
@@ -1490,22 +1497,22 @@ function initApp() {
     return { kind: "other", bcp47: raw || base, englishName: displayName || raw, isEnglish: false };
   }
 
-  function p4AI(zhHans, zhHant, en, ja) {
+  function p4AI(zhHans, zhHant, en, ja, tr) {
     return window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : en)));
+      ? window.I18n.pick(zhHans, zhHant, en, ja, tr)
+      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : en))));
   }
 
   function localizeAIAssistProviderNameWeb(spec) {
     const id = String(spec?.id || "").trim().toLowerCase();
     if (id === "builtin") {
-      return p4AI("Antigravity 内置（默认）", "Antigravity 內建（預設）", "Antigravity Built-in (Default)", "Antigravity 内蔵（既定）");
+      return p4AI("Antigravity 内置（默认）", "Antigravity 內建（預設）", "Antigravity Built-in (Default)", "Antigravity 内蔵（既定）", "Antigravity Yerleşik (Varsayılan)");
     }
     if (id === "gemini") {
-      return p4AI("Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API");
+      return p4AI("Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API", "Google Gemini API");
     }
     if (id === "openai") {
-      return p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API");
+      return p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API");
     }
     if (id === "anthropic") {
       return "Anthropic Claude API";
@@ -1520,7 +1527,7 @@ function initApp() {
     return [
       {
         id: "builtin",
-        name: p4AI("Antigravity 内置（默认）", "Antigravity 內建（預設）", "Antigravity Built-in (Default)", "Antigravity 内蔵（既定）"),
+        name: p4AI("Antigravity 内置（默认）", "Antigravity 內建（預設）", "Antigravity Built-in (Default)", "Antigravity 内蔵（既定）", "Antigravity Yerleşik (Varsayılan)"),
         defaultBaseUrl: "",
         defaultModel: "",
         keyPlaceholder: "",
@@ -1531,7 +1538,7 @@ function initApp() {
       },
       {
         id: "gemini",
-        name: p4AI("Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API"),
+        name: p4AI("Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API", "Google Gemini API"),
         defaultBaseUrl: "https://generativelanguage.googleapis.com",
         defaultModel: "gemini-flash-lite-latest",
         keyPlaceholder: "AIza...",
@@ -1542,7 +1549,7 @@ function initApp() {
       },
       {
         id: "openai",
-        name: p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API"),
+        name: p4AI("OpenAI 兼容接口", "OpenAI 相容 API", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API"),
         defaultBaseUrl: "https://api.openai.com/v1",
         defaultModel: "gpt-6-luna",
         keyPlaceholder: "sk-...",
@@ -1614,9 +1621,9 @@ function initApp() {
     if (aiAssistState.usingCustomEngine) {
       const m = String(aiAssistState.prefs.customModel || "").trim();
       if (m) return m;
-      return aiAssistState.modelName || p4AI("自有 API", "自訂 API", "Custom API", "カスタム API");
+      return aiAssistState.modelName || p4AI("自有 API", "自訂 API", "Custom API", "カスタム API", "Özel API");
     }
-    return p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵");
+    return p4AI("Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵", "Antigravity Yerleşik");
   }
 
   function applyAIAssistStatusResponse(data) {
@@ -1656,23 +1663,23 @@ function initApp() {
       const nextOn = Boolean(p.nextPromptEnabled);
       const rehydrateOn = Boolean(p.postCompactRehydrateEnabled);
       const count = [titleOn, chapterOn, liveStatusOn, detailOn, nextOn, rehydrateOn].filter(Boolean).length;
-      let label = p4("已关闭", "已關閉", "Off", "オフ");
+      let label = p4("已关闭", "已關閉", "Off", "オフ", "Kapalı");
       if (count >= 2) {
-        label = p4(`已开启 ${count} 项`, `已開啟 ${count} 項`, `${count} Enabled`, `${count} 件有効`);
+        label = p4(`已开启 ${count} 项`, `已開啟 ${count} 項`, `${count} Enabled`, `${count} 件有効`, `${count} Etkin`);
       } else if (titleOn) {
-        label = p4("标题翻译", "標題翻譯", "Title Translation", "タイトル翻訳");
+        label = p4("标题翻译", "標題翻譯", "Title Translation", "タイトル翻訳", "Başlık Çevirisi");
       } else if (chapterOn) {
-        label = p4("导轨翻译", "大綱翻譯", "Outline Translation", "アウトライン翻訳");
+        label = p4("导轨翻译", "大綱翻譯", "Outline Translation", "アウトライン翻訳", "Anahat Çevirisi");
       } else if (liveStatusOn) {
-        label = p4("状态翻译", "狀態翻譯", "Status Translation", "ステータス翻訳");
+        label = p4("状态翻译", "狀態翻譯", "Status Translation", "ステータス翻訳", "Durum Çevirisi");
       } else if (detailOn) {
-        label = p4("步骤翻译", "步驟翻譯", "Step Translation", "ステップ翻訳");
+        label = p4("步骤翻译", "步驟翻譯", "Step Translation", "ステップ翻訳", "Adım Çevirisi");
       } else if (nextOn) {
-        label = p4("提示词建议", "提示詞建議", "Prompt Suggestions", "プロンプト提案");
+        label = p4("提示词建议", "提示詞建議", "Prompt Suggestions", "プロンプト提案", "Prompt Önerileri");
       } else if (rehydrateOn) {
-        label = p4("压缩后回灌", "壓縮後回填", "Context Rehydration", "圧縮後コンテキスト復元");
+        label = p4("压缩后回灌", "壓縮後回填", "Context Rehydration", "圧縮後コンテキスト復元", "Bağlam Yenileme");
       } else if (aiAssistState.usingCustomEngine) {
-        label = p4("自有 API", "自訂 API", "Custom API", "カスタム API");
+        label = p4("自有 API", "自訂 API", "Custom API", "カスタム API", "Özel API");
       }
       summaryEl.textContent = label;
     }
@@ -1726,6 +1733,17 @@ function initApp() {
         if (detailLbl) detailLbl.textContent = "実行ステップの翻訳";
         if (detailDesc) detailDesc.textContent = "実行ステップや思考プロセスを展開した時に英語内容を日本語に翻訳";
         if (footer) footer.textContent = "会話タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。その他の翻訳は表示のみで、元の記録は保持されます。";
+      } else if (dev.kind === "tr") {
+        if (hdr) hdr.textContent = "Akıllı Çeviri";
+        if (titleLbl) titleLbl.textContent = "Sohbet Başlığı Çevirisi";
+        if (titleDesc) titleDesc.textContent = "Yeni sohbetlerin İngilizce başlıklarını otomatik olarak Türkçeye çevirip günceller";
+        if (chapterLbl) chapterLbl.textContent = "Anahat Başlığı Çevirisi";
+        if (chapterDesc) chapterDesc.textContent = "Sohbet anahattı açıldığında İngilizce bölüm başlıklarını Türkçeye çevirir";
+        if (liveStatusLbl) liveStatusLbl.textContent = "Canlı Durum Çevirisi";
+        if (liveStatusDesc) liveStatusDesc.textContent = "Çalışma sırasındaki İngilizce durum özetlerini ve adım listelerini Türkçeye çevirir";
+        if (detailLbl) detailLbl.textContent = "Yürütme Adımı Çevirisi";
+        if (detailDesc) detailDesc.textContent = "Adımlar ve düşünce süreci açıldığında İngilizce ayrıntıları Türkçeye çevirir";
+        if (footer) footer.textContent = "Başlık çevirisi yalnızca açıldıktan sonraki yeni sohbetleri günceller, mevcut sohbetlere dokunmaz. Diğer çeviriler yalnızca ekranda gösterilir.";
       } else {
         const targetName = dev.englishName;
         if (hdr) hdr.textContent = "Smart Translation";
@@ -1778,14 +1796,16 @@ function initApp() {
           "已在本机 hooks.json 注册生效",
           "已在本機 hooks.json 註冊生效",
           "PreInvocation hook installed in hooks.json",
-          "hooks.json に登録済み"
+          "hooks.json に登録済み",
+          "hooks.json içine PreInvocation kancası kuruldu"
         );
       } else {
         rehydrateDesc.textContent = p4(
           "压缩后保留近期上下文与编辑文件要点",
           "壓縮後保留近期上下文與編輯檔案要點",
           "Preserve recent intent & edited files after compaction",
-          "圧縮後の文脈欠落を防ぐネイティブフック"
+          "圧縮後の文脈欠落を防ぐネイティブフック",
+          "Sıkıştırma sonrası son bağlamı ve düzenlenen dosyaları koru"
         );
       }
     }
@@ -1801,26 +1821,29 @@ function initApp() {
       if (syncErrorText) {
         engFooter.textContent = syncErrorText;
       } else if (aiAssistState.usingCustomEngine) {
-        const activeName = aiAssistState.modelName || p4("自定义引擎", "自訂引擎", "Custom", "カスタム");
+        const activeName = aiAssistState.modelName || p4("自定义引擎", "自訂引擎", "Custom", "カスタム", "Özel");
         engFooter.textContent = p4(
           `当前已切换至自有 API 通道（${activeName}），由本机网关直连执行，不占用 Antigravity 额度。`,
           `目前已切換至自訂 API 通道（${activeName}），由本機閘道直連執行，不佔用 Antigravity 額度。`,
           `Using your custom API engine (${activeName}). Runs through your local gateway without consuming Antigravity quota.`,
-          `独自の API エンジン（${activeName}）を使用中です。Antigravity のクォータを消費せずローカルゲートウェイ経由で実行されます。`
+          `独自の API エンジン（${activeName}）を使用中です。Antigravity のクォータを消費せずローカルゲートウェイ経由で実行されます。`,
+          `Özel API motorunuz (${activeName}) kullanılıyor. Antigravity kotasını harcamadan yerel ağ geçidi üzerinden çalışır.`
         );
       } else if (!aiAssistState.available) {
         engFooter.textContent = p4(
           "当前 Antigravity 版本不支持原生 GetModelResponse，可点进上方切换自有 API Key。",
           "目前 Antigravity 版本不支援原生 GetModelResponse，可點進上方切換自訂 API Key。",
           "This Antigravity version does not support native GetModelResponse. Tap above to configure your own API key.",
-          "現在の Antigravity バージョンでは GetModelResponse に対応していません。上から独自の API キーを設定できます。"
+          "現在の Antigravity バージョンでは GetModelResponse に対応していません。上から独自の API キーを設定できます。",
+          "Bu Antigravity sürümü yerleşik GetModelResponse desteklemiyor. Kendi API anahtarınızı yapılandırmak için yukarı dokunun."
         );
       } else {
         engFooter.textContent = p4(
           "默认通过本机 Antigravity 原生接口无状态执行；如需独立额度或自定义模型，可点进上方配置自有 API Key。",
           "預設透過本機 Antigravity 原生 API 無狀態執行；如需獨立額度或自訂模型，可點進上方設定自訂 API Key。",
           "Defaults to local Antigravity native RPC. Tap above to configure a custom Gemini / OpenAI / Anthropic API key.",
-          "既定ではローカルの Antigravity ネイティブ API を使用します。上から Gemini / OpenAI / Anthropic などの独自 API キーに切り替えられます。"
+          "既定ではローカルの Antigravity ネイティブ API を使用します。上から Gemini / OpenAI / Anthropic などの独自 API キーに切り替えられます。",
+          "Varsayılan olarak yerel Antigravity yerleşik RPC kullanır. Özel Gemini / OpenAI / Anthropic API anahtarı için yukarı dokunun."
         );
       }
     }
@@ -1846,15 +1869,15 @@ function initApp() {
     const titleEl = document.getElementById("ai-models-dialog-title");
     const refreshBtn = document.getElementById("btn-ai-remote-models-refresh");
     const searchInput = document.getElementById("ai-remote-models-search");
-    if (titleEl) titleEl.textContent = p4AI("选择可用模型", "選擇可用模型", "Select Model", "モデルを選択");
+    if (titleEl) titleEl.textContent = p4AI("选择可用模型", "選擇可用模型", "Select Model", "モデルを選択", "Model Seç");
     if (refreshBtn) {
       refreshBtn.textContent = aiAssistState.isFetchingModels
-        ? p4AI("拉取中...", "取得中...", "Fetching...", "取得中...")
-        : p4AI("刷新", "重新整理", "Refresh", "更新");
+        ? p4AI("拉取中...", "取得中...", "Fetching...", "取得中...", "Getiriliyor...")
+        : p4AI("刷新", "重新整理", "Refresh", "更新", "Yenile");
       refreshBtn.disabled = aiAssistState.isFetchingModels;
     }
     if (searchInput) {
-      searchInput.placeholder = p4AI("搜索模型 ID...", "搜尋模型 ID...", "Search model ID...", "モデル ID を検索...");
+      searchInput.placeholder = p4AI("搜索模型 ID...", "搜尋模型 ID...", "Search model ID...", "モデル ID を検索...", "Model ID ara...");
     }
     if (statusEl) {
       statusEl.textContent = aiAssistState.remoteModelsError || "";
@@ -1872,8 +1895,8 @@ function initApp() {
       const empty = document.createElement("div");
       empty.className = "ai-models-empty";
       empty.textContent = aiAssistState.isFetchingModels
-        ? p4AI("正在拉取模型列表...", "正在取得模型清單...", "Fetching models...", "モデル一覧を取得中...")
-        : p4AI("无匹配模型", "無符合的模型", "No matching models", "一致するモデルがありません");
+        ? p4AI("正在拉取模型列表...", "正在取得模型清單...", "Fetching models...", "モデル一覧を取得中...", "Modeller getiriliyor...")
+        : p4AI("无匹配模型", "無符合的模型", "No matching models", "一致するモデルがありません", "Eşleşen model yok");
       listEl.appendChild(empty);
       return;
     }
@@ -1960,7 +1983,7 @@ function initApp() {
         aiAssistState.remoteModels = Array.isArray(data.models) ? data.models : [];
         aiAssistState.remoteModelsSlotKey = targetSlot;
         aiAssistState.remoteModelsError = data?.error || (aiAssistState.remoteModels.length === 0
-          ? p4AI("未获取到可用模型", "未取得可用模型", "No models returned", "利用可能なモデルが見つかりませんでした")
+          ? p4AI("未获取到可用模型", "未取得可用模型", "No models returned", "利用可能なモデルが見つかりませんでした", "Kullanılabilir model bulunamadı")
           : "");
         if (openDialogOnSuccess && aiAssistState.remoteModels.length > 0) {
           const dlg = document.getElementById("dialog-ai-remote-models");
@@ -1974,7 +1997,7 @@ function initApp() {
       if (controller.signal.aborted) return;
       aiAssistState.isFetchingModels = false;
       aiAssistState.fetchModelsController = null;
-      aiAssistState.remoteModelsError = err?.message || p4AI("拉取模型列表失败", "取得模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました");
+      aiAssistState.remoteModelsError = err?.message || p4AI("拉取模型列表失败", "取得模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました", "Modeller getirilemedi");
     }
     renderAIAssistEngineSubpage();
     renderRemoteModelsDialogList();
@@ -2019,7 +2042,7 @@ function initApp() {
     }
     if (switchBtn) {
       switchBtn.disabled = draft.busy;
-      switchBtn.textContent = p4AI("切换回内置通道", "切換回內建通道", "Switch Back to Built-in", "内蔵チャネルに戻す");
+      switchBtn.textContent = p4AI("切换回内置通道", "切換回內建通道", "Switch Back to Built-in", "内蔵チャネルに戻す", "Yerleşik Kanala Dön");
     }
 
     const draftNoteEl = document.getElementById("settings-ai-engine-draft-note");
@@ -2028,7 +2051,8 @@ function initApp() {
         "切换服务商仅编辑草稿，不会自动覆盖网关配置；确认后点击下方按钮保存生效。",
         "切換服務商僅編輯草稿，不會自動覆寫閘道設定；確認後點擊下方按鈕儲存生效。",
         "Switching providers only edits your local draft and never auto-saves. Click Save below to apply.",
-        "プロバイダーの切り替えは下書きのみを変更し、自動保存しません。下のボタンで保存してください。"
+        "プロバイダーの切り替えは下書きのみを変更し、自動保存しません。下のボタンで保存してください。",
+        "Sağlayıcı değiştirmek yalnızca yerel taslağı düzenler, otomatik kaydetmez. Uygulamak için aşağıdan Kaydet'e tıklayın."
       );
     }
 
@@ -2071,19 +2095,19 @@ function initApp() {
     const keyClearBtn = document.getElementById("btn-ai-engine-key-clear");
     if (keyBadge) {
       if (slotMasked) {
-        keyBadge.textContent = p4AI(`已保存 ${slotMasked}`, `已儲存 ${slotMasked}`, `Saved ${slotMasked}`, `保存済み ${slotMasked}`);
+        keyBadge.textContent = p4AI(`已保存 ${slotMasked}`, `已儲存 ${slotMasked}`, `Saved ${slotMasked}`, `保存済み ${slotMasked}`, `Kayıtlı ${slotMasked}`);
         keyBadge.classList.add("is-saved");
       } else {
         keyBadge.textContent = spec?.requiresApiKey === false
-          ? p4AI("可选", "選填", "Optional", "任意")
-          : p4AI("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存");
+          ? p4AI("可选", "選填", "Optional", "任意", "İsteğe bağlı")
+          : p4AI("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存", "Bu host için kayıtlı değil");
         keyBadge.classList.remove("is-saved");
       }
     }
     if (keyClearBtn) {
       keyClearBtn.classList.toggle("hidden", !slotMasked);
       keyClearBtn.disabled = draft.busy;
-      keyClearBtn.textContent = p4AI("清除", "清除", "Clear", "消去");
+      keyClearBtn.textContent = p4AI("清除", "清除", "Clear", "消去", "Temizle");
     }
 
     const keyInput = document.getElementById("settings-ai-api-key");
@@ -2093,16 +2117,16 @@ function initApp() {
         keyInput.value = draft.apiKey;
       }
       keyInput.placeholder = slotMasked
-        ? p4AI("已保存在本机网关，留空仅在同域名复用", "已儲存在本機閘道，留空僅於同網域沿用", "Saved locally; leave blank for same host", "保存済み（同一ホストは空欄で再利用）")
+        ? p4AI("已保存在本机网关，留空仅在同域名复用", "已儲存在本機閘道，留空僅於同網域沿用", "Saved locally; leave blank for same host", "保存済み（同一ホストは空欄で再利用）", "Yerelde kayıtlı; aynı host için boş bırakın")
         : (spec?.requiresApiKey === false
-          ? p4AI("可选（本地服务通常无需 Key）", "選填（本機服務通常無需 Key）", "Optional for local endpoints", "任意（ローカルサービスでは通常不要）")
+          ? p4AI("可选（本地服务通常无需 Key）", "選填（本機服務通常無需 Key）", "Optional for local endpoints", "任意（ローカルサービスでは通常不要）", "Yerel uç noktalar için isteğe bağlı")
           : (spec?.keyPlaceholder || "sk-..."));
     }
     const keyToggleBtn = document.getElementById("btn-ai-key-toggle");
     if (keyToggleBtn) {
       keyToggleBtn.textContent = draft.showKey
-        ? p4AI("隐藏", "隱藏", "Hide", "隠す")
-        : p4AI("显示", "顯示", "Show", "表示");
+        ? p4AI("隐藏", "隱藏", "Hide", "隠す", "Gizle")
+        : p4AI("显示", "顯示", "Show", "表示", "Göster");
     }
 
     const urlInput = document.getElementById("settings-ai-base-url");
@@ -2126,16 +2150,17 @@ function initApp() {
       fetchBtn.classList.toggle("hidden", !spec?.supportsModelFetch);
       fetchBtn.disabled = aiAssistState.isFetchingModels;
       if (aiAssistState.isFetchingModels) {
-        fetchBtn.textContent = p4AI("拉取中...", "取得中...", "Fetching...", "取得中...");
+        fetchBtn.textContent = p4AI("拉取中...", "取得中...", "Fetching...", "取得中...", "Getiriliyor...");
       } else if (hasCachedForSlot) {
         fetchBtn.textContent = p4AI(
           `选择模型 (${aiAssistState.remoteModels.length})`,
           `選擇模型 (${aiAssistState.remoteModels.length})`,
           `Pick Model (${aiAssistState.remoteModels.length})`,
-          `モデル選択 (${aiAssistState.remoteModels.length})`
+          `モデル選択 (${aiAssistState.remoteModels.length})`,
+          `Model Seç (${aiAssistState.remoteModels.length})`
         );
       } else {
-        fetchBtn.textContent = p4AI("拉取可用模型", "取得可用模型", "Fetch Models", "モデル一覧を取得");
+        fetchBtn.textContent = p4AI("拉取可用模型", "取得可用模型", "Fetch Models", "モデル一覧を取得", "Modelleri Getir");
       }
     }
 
@@ -2171,13 +2196,13 @@ function initApp() {
     const saveTestBtn = document.getElementById("btn-ai-engine-save-test");
     if (saveBtn) {
       saveBtn.disabled = draft.busy;
-      saveBtn.textContent = p4AI("仅保存", "僅儲存", "Save", "保存のみ");
+      saveBtn.textContent = p4AI("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet");
     }
     if (saveTestBtn) {
       saveTestBtn.disabled = draft.busy;
       saveTestBtn.textContent = draft.busy
-        ? p4AI("测试中...", "測試中...", "Testing...", "テスト中...")
-        : p4AI("保存并测试", "儲存並測試", "Save & Test", "保存してテスト");
+        ? p4AI("测试中...", "測試中...", "Testing...", "テスト中...", "Test ediliyor...")
+        : p4AI("保存并测试", "儲存並測試", "Save & Test", "保存してテスト", "Kaydet ve Test Et");
     }
 
     const subFooter = document.getElementById("settings-ai-engine-sub-footer");
@@ -2186,7 +2211,8 @@ function initApp() {
         "API Key 仅保存在本机网关配置文件（~/.multigravity/ai_assist_prefs.json，权限 0600），按服务商与域名隔离存储且不回传明文；切换服务商或地址后需重新配置对应凭据。",
         "API Key 僅儲存在本機閘道設定檔（~/.multigravity/ai_assist_prefs.json，權限 0600），依服務商與網域隔離儲存且不回傳明文；切換服務商或端點位址後需重新設定對應憑證。",
         "API keys are stored only in your local gateway file (~/.multigravity/ai_assist_prefs.json, chmod 0600), isolated per provider & host, and never echoed in cleartext.",
-        "API キーはローカルゲートウェイの設定ファイル（~/.multigravity/ai_assist_prefs.json、権限 0600）にプロバイダー・ホスト別に分離保存され、平文では返却されません。"
+        "API キーはローカルゲートウェイの設定ファイル（~/.multigravity/ai_assist_prefs.json、権限 0600）にプロバイダー・ホスト別に分離保存され、平文では返却されません。",
+        "API anahtarları yalnızca yerel ağ geçidi dosyasında (~/.multigravity/ai_assist_prefs.json, chmod 0600) sağlayıcı ve host bazında izole saklanır, açık metin olarak geri gönderilmez."
       );
     }
 
@@ -2227,16 +2253,16 @@ function initApp() {
         draft.feedbackLatencyMs = Number(res.data.testLatencyMs) || 0;
         draft.feedbackMsg = res.data.testMessage || (
           res.data.testOk
-            ? p4AI("连接测试成功", "連線測試成功", "Connection verified", "接続テストに成功しました")
-            : p4AI("连接测试失败", "連線測試失敗", "Connection test failed", "接続テストに失敗しました")
+            ? p4AI("连接测试成功", "連線測試成功", "Connection verified", "接続テストに成功しました", "Bağlantı doğrulandı")
+            : p4AI("连接测试失败", "連線測試失敗", "Connection test failed", "接続テストに失敗しました", "Bağlantı testi başarısız")
         );
       } else {
         draft.feedbackOk = true;
-        draft.feedbackMsg = p4AI("配置已保存到本机网关", "設定已儲存至本機閘道", "Saved to local gateway", "ローカルゲートウェイに保存しました");
+        draft.feedbackMsg = p4AI("配置已保存到本机网关", "設定已儲存至本機閘道", "Saved to local gateway", "ローカルゲートウェイに保存しました", "Yerel ağ geçidine kaydedildi");
       }
     } else {
       draft.feedbackOk = false;
-      draft.feedbackMsg = res.error || p4AI("保存失败，请检查网关连接", "儲存失敗，請檢查閘道連線", "Save failed. Check gateway connection.", "保存に失敗しました。ゲートウェイ接続を確認してください。");
+      draft.feedbackMsg = res.error || p4AI("保存失败，请检查网关连接", "儲存失敗，請檢查閘道連線", "Save failed. Check gateway connection.", "保存に失敗しました。ゲートウェイ接続を確認してください。", "Kaydetme başarısız. Ağ geçidi bağlantısını kontrol edin.");
     }
     renderAIAssistEngineSubpage();
   }
