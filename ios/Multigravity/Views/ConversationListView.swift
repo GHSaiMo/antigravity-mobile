@@ -3226,33 +3226,56 @@ private extension UIColor {
 
 private enum SwipeActionAdjuster {
     static let activateOnce: Void = {
-        // Center swipe action button in card's vacated area by shifting 16pt (compensating for 16pt card margin)
+        // Center swipe action button in card's vacated area by shifting 16pt (compensating for 16pt card margin).
+        // Always add/replace `layoutSubviews` strictly on the target private swipe-action class via `class_addMethod`
+        // so we NEVER mutate `UIButton.layoutSubviews` / `UIView.layoutSubviews` when the subclass inherits it
+        // (on iOS 18, `UISwipeActionButton` inherits `layoutSubviews` directly from `UIButton`).
         if let dynamicCls = NSClassFromString("_UISwipeActionDynamicButtonView") {
-            let orig = #selector(UIView.layoutSubviews)
-            let swiz = #selector(UIView.agy_swipeDynamicButtonViewLayoutSubviews)
-            if let m1 = class_getInstanceMethod(dynamicCls, orig),
-               let m2 = class_getInstanceMethod(UIView.self, swiz) {
-                method_exchangeImplementations(m1, m2)
-            }
+            swizzleLayoutSubviews(on: dynamicCls)
         } else if let actionBtnCls = NSClassFromString("UISwipeActionButton") {
-            let orig = #selector(UIView.layoutSubviews)
-            let swiz = #selector(UIView.agy_swipeActionButtonLayoutSubviews)
-            if let m1 = class_getInstanceMethod(actionBtnCls, orig),
-               let m2 = class_getInstanceMethod(UIView.self, swiz) {
-                method_exchangeImplementations(m1, m2)
-            }
+            swizzleLayoutSubviews(on: actionBtnCls)
         }
     }()
+
+    private static func swizzleLayoutSubviews(on targetClass: AnyClass) {
+        let selector = #selector(UIView.layoutSubviews)
+        guard let existingMethod = class_getInstanceMethod(targetClass, selector) else { return }
+        let originalIMP = method_getImplementation(existingMethod)
+        let typeEncoding = method_getTypeEncoding(existingMethod)
+
+        typealias LayoutSubviewsIMP = @convention(c) (AnyObject, Selector) -> Void
+        let originalFunc = unsafeBitCast(originalIMP, to: LayoutSubviewsIMP.self)
+
+        let block: @convention(block) (UIView) -> Void = { view in
+            originalFunc(view, selector)
+            MainActor.assumeIsolated {
+                guard view.isKind(of: targetClass) else { return }
+                let offset = view.agy_computeSwipeButtonOffset()
+                guard offset != 0 else { return }
+                let targetTransform = CGAffineTransform(translationX: offset, y: 0)
+                if view.transform != targetTransform {
+                    view.transform = targetTransform
+                }
+            }
+        }
+        let newIMP = imp_implementationWithBlock(block)
+
+        if !class_addMethod(targetClass, selector, newIMP, typeEncoding) {
+            method_setImplementation(existingMethod, newIMP)
+        }
+    }
 }
 
 private extension UIView {
-    private func agy_computeSwipeButtonOffset() -> CGFloat {
-        // Find ancestor PullView
+    func agy_computeSwipeButtonOffset() -> CGFloat {
+        // Find ancestor swipe PullView; never shift views outside a swipe-action container.
+        var sawSwipeContainer = false
         var current: UIView? = self.superview
         while let v = current {
             // Layer 1: Check cellEdge property on pull view
             // UIRectEdge.left (2) -> leading (+16), UIRectEdge.right (8) -> trailing (-16)
             if v.responds(to: NSSelectorFromString("cellEdge")) {
+                sawSwipeContainer = true
                 if let edge = v.value(forKey: "cellEdge") as? UInt {
                     if edge == 2 {
                         return 16
@@ -3264,7 +3287,8 @@ private extension UIView {
             
             // Layer 2: Check pull view frame relative to its superview / cell
             let className = String(describing: type(of: v))
-            if className.contains("PullView") {
+            if className.contains("PullView") || className.contains("SwipeAction") {
+                sawSwipeContainer = true
                 if let parent = v.superview {
                     let midX = v.frame.midX
                     let parentMidX = parent.bounds.midX
@@ -3277,8 +3301,8 @@ private extension UIView {
             current = v.superview
         }
         
-        // Layer 3: Check window coordinate
-        if let window = self.window {
+        // Layer 3: Window fallback only when confirmed inside a swipe-action container
+        if sawSwipeContainer, let window = self.window {
             let midX = self.convert(self.bounds, to: window).midX
             let winMidX = window.bounds.midX
             if winMidX > 0 {
@@ -3286,23 +3310,7 @@ private extension UIView {
             }
         }
         
-        return -16
-    }
-
-    @objc func agy_swipeDynamicButtonViewLayoutSubviews() {
-        agy_swipeDynamicButtonViewLayoutSubviews()
-        let targetTransform = CGAffineTransform(translationX: agy_computeSwipeButtonOffset(), y: 0)
-        if self.transform != targetTransform {
-            self.transform = targetTransform
-        }
-    }
-    
-    @objc func agy_swipeActionButtonLayoutSubviews() {
-        agy_swipeActionButtonLayoutSubviews()
-        let targetTransform = CGAffineTransform(translationX: agy_computeSwipeButtonOffset(), y: 0)
-        if self.transform != targetTransform {
-            self.transform = targetTransform
-        }
+        return 0
     }
     
     var nearestNavigationController: UINavigationController? {
@@ -3973,7 +3981,7 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
                     || clsName.contains("NavigationButtonBar")
                     || clsName.contains("UIKitBarItemHost")
                     || clsName.contains("UIPlatformGlassInteraction")
-                    || clsName.contains("NavigationBarPlatterRepresentable")
+                    || clsName.contains("NavigationBarPlatter")
                     || clsName.contains("Search") {
                     return false
                 }
