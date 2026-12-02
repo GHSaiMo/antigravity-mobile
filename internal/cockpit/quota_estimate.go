@@ -18,9 +18,10 @@ const (
 	poolUsageFlushDebounce  = 25 * time.Second
 	poolUsageEventsFilename = "quota_usage_events.json"
 	quotaCalFilename        = "quota_calibration.json"
-	quotaCalTTL5h           = 14 * 24 * time.Hour
-	quotaCalTTLWeekly       = 21 * 24 * time.Hour
-	quotaMinUsedFracForCal  = 0.05
+	quotaCalTTL5h                = 14 * 24 * time.Hour
+	quotaCalTTLWeekly            = 21 * 24 * time.Hour
+	quotaMinUsedFracForCal       = 0.05
+	quotaCalEarlyResetConfirmDur = 6 * time.Minute
 )
 
 type poolUsageEvent struct {
@@ -51,6 +52,11 @@ type quotaCalibrationDiskState struct {
 	Entries map[string]bucketCalibrationEntry `json:"entries"`
 }
 
+type pendingCalReset struct {
+	resetMs     int64
+	firstSeenMs int64
+}
+
 var (
 	poolUsageMu        sync.Mutex
 	poolUsageLoaded    bool
@@ -59,10 +65,11 @@ var (
 	poolUsageSeenRIDs  map[string]struct{}
 	poolUsageLastFlush time.Time
 
-	quotaCalMu        sync.Mutex
-	quotaCalLoaded    bool
-	quotaCalPath      string
-	quotaCalEntries   map[string]bucketCalibrationEntry
+	quotaCalMu            sync.Mutex
+	quotaCalLoaded        bool
+	quotaCalPath          string
+	quotaCalEntries       map[string]bucketCalibrationEntry
+	quotaCalPendingResets map[string]pendingCalReset
 )
 
 // ResetQuotaEstimateCaches clears in-memory usage events & calibration caches (used by tests).
@@ -79,6 +86,7 @@ func ResetQuotaEstimateCaches() {
 	quotaCalLoaded = false
 	quotaCalPath = ""
 	quotaCalEntries = nil
+	quotaCalPendingResets = nil
 	quotaCalMu.Unlock()
 }
 
@@ -376,14 +384,48 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 
 		calKey := acctKey + "|" + sp.key
 		prev, hasPrev := quotaCalEntries[calKey]
+		bucketAllowPersist := allowPersist && !m.IsCachedFallback
 
 		resetShifted := hasReset && hasPrev && prev.LastResetMs > 0 && (resetMs-prev.LastResetMs) > int64(10*time.Minute/time.Millisecond)
+		// Guard weekly calibration against transient upstream shard flaps (e.g. a 5m cached 100% + future resetTime
+		// that rolls back to the original cycle): require early forward weekly reset shifts to persist across the
+		// language_server cache TTL (~6m) before committing LastResetMs / FullStartResetMs.
+		earlyWeeklyShiftPending := false
+		if bucketAllowPersist && sp.windowDur >= 24*time.Hour && resetShifted && nowMs < prev.LastResetMs-int64(2*time.Hour/time.Millisecond) {
+			if quotaCalPendingResets == nil {
+				quotaCalPendingResets = make(map[string]pendingCalReset)
+			}
+			pend, hasPend := quotaCalPendingResets[calKey]
+			samePending := hasPend && math.Abs(float64(pend.resetMs-resetMs)) <= float64(2*time.Minute/time.Millisecond)
+			if !samePending {
+				quotaCalPendingResets[calKey] = pendingCalReset{resetMs: resetMs, firstSeenMs: nowMs}
+				earlyWeeklyShiftPending = true
+			} else if nowMs-pend.firstSeenMs < int64(quotaCalEarlyResetConfirmDur/time.Millisecond) {
+				earlyWeeklyShiftPending = true
+			} else {
+				delete(quotaCalPendingResets, calKey)
+			}
+		} else if quotaCalPendingResets != nil {
+			delete(quotaCalPendingResets, calKey)
+		}
+		if earlyWeeklyShiftPending {
+			bucketAllowPersist = false
+		}
+
 		jumpedUp := hasPrev && (frac-prev.LastFraction) >= 0.04
 		isNewCycle := resetShifted || jumpedUp
 
-		prevSameFullCycle := !isNewCycle && prev.ObservedFromStart &&
-			(!hasReset || prev.FullStartResetMs == resetMs)
-		curObservedFull := hasReset && ((isNewCycle) || (!hasPrev && frac >= 0.98) || prevSameFullCycle)
+		// Self-heal if a prior unconfirmed future resetTime polluted FullStartResetMs and later rolled back.
+		prevFullStart := prev.FullStartResetMs
+		prevObservedFromStart := prev.ObservedFromStart
+		if hasReset && prevFullStart > resetMs+int64(10*time.Minute/time.Millisecond) {
+			prevFullStart = 0
+			prevObservedFromStart = false
+		}
+
+		prevSameFullCycle := !isNewCycle && prevObservedFromStart &&
+			(!hasReset || prevFullStart == resetMs)
+		curObservedFull := hasReset && ((isNewCycle && !earlyWeeklyShiftPending) || (!hasPrev && frac >= 0.98) || prevSameFullCycle)
 		observedFromStart := prevSameFullCycle || curObservedFull
 
 		hasCollectorCoverage := hasReset && coverageStartMs > 0 && coverageStartMs <= cycleStartMs+int64(5*time.Minute/time.Millisecond)
@@ -398,6 +440,8 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 		cp.EstCycleUsedTokens = cycleUsed
 
 		nextEntry := prev
+		nextEntry.FullStartResetMs = prevFullStart
+		nextEntry.ObservedFromStart = prevObservedFromStart
 		nextEntry.LastFraction = frac
 		if hasReset {
 			nextEntry.LastResetMs = resetMs
@@ -408,7 +452,7 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 		}
 
 		usedFrac := 1.0 - frac
-		if allowPersist && hasFullCoverage && usedFrac >= quotaMinUsedFracForCal && cycleUsed > 0 {
+		if bucketAllowPersist && hasFullCoverage && usedFrac >= quotaMinUsedFracForCal && cycleUsed > 0 {
 			estTotal := int64(math.Round(float64(cycleUsed) / usedFrac))
 			if estTotal > 0 {
 				// Blend gently with prior calibration if available to dampen single-step jitter.
@@ -432,7 +476,7 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 			cp.EstReliable = true
 		}
 
-		if allowPersist && (nextEntry != prev || !hasPrev) {
+		if bucketAllowPersist && (nextEntry != prev || !hasPrev) {
 			quotaCalEntries[calKey] = nextEntry
 			calDirty = true
 		}

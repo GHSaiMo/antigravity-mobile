@@ -493,7 +493,7 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 	}
 
 	metric := quotaMetricForBucketKey(cur, cfg.TargetBucket)
-	if metric == nil {
+	if metric == nil || metric.IsPlaceholder || metric.IsCachedFallback {
 		defaultAutoSwitch.status.State = "watching"
 		defaultAutoSwitch.status.Reason = "target_bucket_missing"
 		defaultAutoSwitch.debounceKey = ""

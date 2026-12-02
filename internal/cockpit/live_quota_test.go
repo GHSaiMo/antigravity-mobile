@@ -282,3 +282,151 @@ func TestBuildQuotaResponseNonLiveFallbackSkipsCalibrationWriteAndPromotesUnlist
 		t.Fatalf("live quota merge should persist %s, got statErr=%v", calPath, statErr)
 	}
 }
+
+func TestBuildQuotaResponseMarksUnoverlaidCockpitBucketsAsCachedFallback(t *testing.T) {
+	if got := LiveQuotaClient().Timeout; got != 5*time.Second {
+		t.Fatalf("LiveQuotaClient().Timeout = %v, want 5s", got)
+	}
+
+	homeDir := t.TempDir()
+	cockpitDir := t.TempDir()
+	t.Setenv("HOME", homeDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
+	InvalidateQuotaCache()
+	ResetQuotaEstimateCaches()
+	t.Cleanup(func() {
+		InvalidateQuotaCache()
+		ResetQuotaEstimateCaches()
+	})
+
+	if err := os.WriteFile(filepath.Join(cockpitDir, legacyAccountsIndexName), []byte(`{
+		"current_account_id": "acc-1",
+		"accounts": [{"id": "acc-1", "email": "u@example.com", "name": "U"}]
+	}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cacheDir := filepath.Join(cockpitDir, "cache", "quota_api_v1_desktop", "authorized")
+	if err := os.MkdirAll(cacheDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	staleAt := time.Now().Add(-12 * time.Hour).UnixMilli()
+	if err := os.WriteFile(filepath.Join(cacheDir, quotaCacheFileName("u@example.com")), []byte(`{
+		"updatedAt": `+strconv.FormatInt(staleAt, 10)+`,
+		"payload": {
+			"subscription_tier": "ULTRA",
+			"quota_summary": {
+				"groups": [{
+					"buckets": [
+						{"bucketId": "gemini-5h", "remainingFraction": 0.88, "resetTime": "2030-01-01T00:00:00Z"},
+						{"bucketId": "gemini-weekly", "remainingFraction": 0.96, "resetTime": "2030-01-07T00:00:00Z"}
+					]
+				}]
+			}
+		}
+	}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate RetrieveUserQuotaSummary failing while GetUserStatus succeeded:
+	// Gemini5h is live (0.50), GeminiWeekly is nil.
+	partialLive := &AccountQuota{
+		ID:               "live:u@example.com",
+		Email:            "u@example.com",
+		SubscriptionTier: "ULTRA",
+		IsCurrent:        true,
+		UpdatedAt:        time.Now().UnixMilli(),
+		Gemini5h: &QuotaMetric{
+			RemainingFraction: 0.50,
+			RemainingPercent:  50,
+			ResetTime:         "2030-01-01T05:00:00Z",
+		},
+	}
+
+	resp, err := BuildQuotaResponse(partialLive, "u@example.com")
+	if err != nil {
+		t.Fatalf("BuildQuotaResponse(partialLive): %v", err)
+	}
+	cur := resp.CurrentAccount
+	if cur == nil || cur.Gemini5h == nil || cur.GeminiWeekly == nil {
+		t.Fatalf("expected overlaid Gemini5h and fallback GeminiWeekly, got %+v", cur)
+	}
+	if cur.Gemini5h.IsCachedFallback || cur.Gemini5h.RemainingPercent != 50 {
+		t.Fatalf("live Gemini5h must stay fresh (not cached fallback): %+v", cur.Gemini5h)
+	}
+	if !cur.GeminiWeekly.IsCachedFallback || cur.GeminiWeekly.RemainingPercent != 96 {
+		t.Fatalf("stale Cockpit GeminiWeekly must be tagged IsCachedFallback=true: %+v", cur.GeminiWeekly)
+	}
+
+	// Verify calibration did NOT persist an entry for the cached-fallback GeminiWeekly bucket.
+	quotaCalMu.Lock()
+	_, hasWeeklyCal := quotaCalEntries["u@example.com|gemini_weekly"]
+	_, has5hCal := quotaCalEntries["u@example.com|gemini_5h"]
+	quotaCalMu.Unlock()
+	if hasWeeklyCal {
+		t.Fatalf("cached-fallback GeminiWeekly must not mutate quota_calibration.json")
+	}
+	if !has5hCal {
+		t.Fatalf("live Gemini5h should still be tracked in quota_calibration")
+	}
+}
+
+func TestQuotaEstimateIgnoresTransientWeeklyShardFlapAndSelfHeals(t *testing.T) {
+	homeDir := t.TempDir()
+	t.Setenv("HOME", homeDir)
+	ResetQuotaEstimateCaches()
+	t.Cleanup(ResetQuotaEstimateCaches)
+
+	baseNow := time.Date(2026, 12, 2, 3, 25, 0, 0, time.UTC)
+	realReset := time.Date(2026, 12, 8, 6, 5, 12, 0, time.UTC)
+	fakeReset := time.Date(2026, 12, 8, 19, 30, 0, 0, time.UTC)
+
+	makeResp := func(frac float64, reset time.Time) *CockpitQuotaResponse {
+		acc := AccountQuota{
+			ID:               "acc-1",
+			Email:            "u@example.com",
+			SubscriptionTier: "ULTRA",
+			IsCurrent:        true,
+			GeminiWeekly: &QuotaMetric{
+				RemainingFraction: frac,
+				RemainingPercent:  frac * 100,
+				ResetTime:         reset.Format(time.RFC3339),
+			},
+		}
+		return &CockpitQuotaResponse{CurrentAccount: &acc, Accounts: []AccountQuota{acc}}
+	}
+
+	// 1. Seed normal live cycle at 75.3% with realReset.
+	ApplyQuotaTokenEstimates(makeResp(0.753, realReset), baseNow)
+
+	// 2. Transient 5-minute upstream shard flap to 100% + fakeReset (13.5h ahead, < 6m confirm window).
+	ApplyQuotaTokenEstimates(makeResp(1.00, fakeReset), baseNow.Add(5*time.Minute))
+	ApplyQuotaTokenEstimates(makeResp(1.00, fakeReset), baseNow.Add(9*time.Minute))
+
+	quotaCalMu.Lock()
+	ent := quotaCalEntries["u@example.com|gemini_weekly"]
+	quotaCalMu.Unlock()
+	if ent.LastResetMs != realReset.UnixMilli() {
+		t.Fatalf("transient 5m shard flap must not overwrite LastResetMs: got %d, want %d", ent.LastResetMs, realReset.UnixMilli())
+	}
+	if ent.FullStartResetMs == fakeReset.UnixMilli() {
+		t.Fatalf("transient 5m shard flap must not pollute FullStartResetMs with fakeReset")
+	}
+
+	// 3. Roll back to realReset: entry stays clean.
+	ApplyQuotaTokenEstimates(makeResp(0.753, realReset), baseNow.Add(10*time.Minute))
+
+	// 4. Self-heal check: if a prior disk entry had a polluted future FullStartResetMs, next real tick clears it.
+	quotaCalMu.Lock()
+	corrupt := quotaCalEntries["u@example.com|gemini_weekly"]
+	corrupt.FullStartResetMs = fakeReset.UnixMilli()
+	quotaCalEntries["u@example.com|gemini_weekly"] = corrupt
+	quotaCalMu.Unlock()
+
+	ApplyQuotaTokenEstimates(makeResp(0.74, realReset), baseNow.Add(15*time.Minute))
+	quotaCalMu.Lock()
+	healed := quotaCalEntries["u@example.com|gemini_weekly"]
+	quotaCalMu.Unlock()
+	if healed.FullStartResetMs == fakeReset.UnixMilli() {
+		t.Fatalf("polluted future FullStartResetMs should have been cleared on real cycle tick: %+v", healed)
+	}
+}

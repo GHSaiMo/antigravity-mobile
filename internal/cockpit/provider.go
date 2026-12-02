@@ -37,6 +37,11 @@ type QuotaMetric struct {
 	// IsPlaceholder marks synthetic UI fallback defaults ("100% 就绪") created when a cache
 	// snapshot omits a bucket; alert evaluation and calibration must ignore it.
 	IsPlaceholder bool `json:"-"`
+	// IsCachedFallback marks a metric retained from Cockpit's stale disk cache when the
+	// live language-server overlay only succeeded partially (e.g. RetrieveUserQuotaSummary
+	// failed so weekly buckets were not returned live). Alert evaluation, calibration, and
+	// auto-switch must ignore it so stale disk values never impersonate live readings.
+	IsCachedFallback bool `json:"-"`
 }
 
 // BankedQuotaReset represents a read-only banked quota reset card reported by

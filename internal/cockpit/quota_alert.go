@@ -19,13 +19,17 @@ import (
 //
 // 口径：
 //   - 低水位预警：两档阈值（默认 ≤20% 提醒、≤5% 紧急，可由 QUOTA_ALERT_*_PERCENT 覆盖）；
+//     需同周期连续确认（默认 ≥2 次观测且跨度 ≥60s，拒绝空 resetTime 的异常低值），
 //     每个「账号 × 额度池 × 重置周期」每档仅推一次并落盘；5h/Argon 池附带近 60 分钟耗尽 ETA（仅早于重置时显示），
 //     周池仅显示剩余与重置时间；同轮多池同时跌破时合并为一条通知；
 //   - 官方临时重置喜报（Bonus Reset）：仅按当前账号的 Gemini 周额度口径判断；明显早于原定重置时间（提前 ≥2h）
-//     且大幅跃升（≥25%）并接近回满（≥95%）时推送；最近一次周额度前值随当前账号落盘防重启丢失，切换账号时自动清零重锚绝不误报；
-//   - 异常骤降与空闲静默掉额（Anomaly）：本机确认空闲 ≥20m 且前后采样均在空闲后却明显掉额（5h/Argon ≥15%、周池 ≥5%），
-//     或活跃期 15m 内剧烈突降（周池 ≥15%、5h/Argon ≥45%）时推送，同池同类 4h 冷却；若同轮已触发低水位告警则不重复推；
-//   - 文案按网关原生语言（zh / en / ja）输出。
+//     且大幅跃升（≥25%）并接近回满（≥95%）后进入跨缓存确认窗（默认 ≥6 分钟，跨越 language_server 约 5 分钟本地缓存，
+//     防止上游副本闪切假 100% 误报），确认稳定（≥90% 且未回退旧重置时间）后推送；
+//     最近一次周额度前值随当前账号落盘防重启丢失，切换账号时自动清零重锚绝不误报；
+//   - 短时异常骤降（Rapid Anomaly）：仅在同一 resetTime 周期内检测 15 分钟内剧烈突降（周池 ≥15%、5h/Argon ≥45%），
+//     同样需连续确认（≥2 次观测且跨度 ≥60s），同池 4h 冷却；若同轮已触发低水位告警或发生 resetTime 回退则不推；
+//     空闲期掉额告警已移除，避免云端延迟结算与副本闪切造成夜间误打扰；
+//   - 文案按网关原生语言（zh / zh-Hant / en / ja）输出。
 
 const (
 	defaultWarnFraction     = 0.20
@@ -38,23 +42,24 @@ const (
 	predictMinDrop    = 0.005 // 窗口内至少掉了 0.5 个百分点
 
 	// 官方提前回满（Bonus Reset）防误报门槛。
-	bonusMinFinalFraction   = 0.95
-	bonusJumpMinShort       = 0.30
-	bonusJumpMinWeekly      = 0.25
-	bonusEarlyMarginShort   = 20 * time.Minute
-	bonusEarlyMarginWeekly  = 2 * time.Hour
-	bonusMaxPrevAgeShort    = 24 * time.Hour
-	bonusMaxPrevAgeWeekly   = 7 * 24 * time.Hour
+	bonusMinFinalFraction       = 0.95
+	bonusConfirmMinFraction     = 0.90
+	bonusJumpMinShort           = 0.30
+	bonusJumpMinWeekly          = 0.25
+	bonusEarlyMarginShort       = 20 * time.Minute
+	bonusEarlyMarginWeekly      = 2 * time.Hour
+	bonusMaxPrevAgeShort        = 24 * time.Hour
+	bonusMaxPrevAgeWeekly       = 7 * 24 * time.Hour
+	defaultBonusConfirmDuration = 6 * time.Minute
 
-	// 异常骤降 / 空闲期静默扣额防误报门槛。
-	anomalyRapidWindow = 15 * time.Minute
-	anomalyCooldown    = 4 * time.Hour
-	idleGraceDuration  = 20 * time.Minute
-	idleSampleMargin   = 2 * time.Minute
-	rapidDropMinShort  = 0.45
-	rapidDropMinWeekly = 0.15
-	idleDropMinShort   = 0.15
-	idleDropMinWeekly  = 0.05
+	// 异常骤降与低水位防毛刺确认门槛。
+	anomalyRapidWindow          = 15 * time.Minute
+	anomalyCooldown             = 4 * time.Hour
+	rapidDropMinShort           = 0.45
+	rapidDropMinWeekly          = 0.15
+	defaultLowConfirmDuration   = 60 * time.Second
+	defaultRapidConfirmDuration = 60 * time.Second
+	resetRollbackTolerance      = 2 * time.Minute
 
 	// 采样保留时长与默认轮询节奏。
 	sampleRetention = 3 * time.Hour
@@ -71,8 +76,8 @@ type QuotaAlert struct {
 	Level    string // "warn" | "critical" | "bonus_reset" | "anomaly"
 	Title    string
 	Body     string
-	StateKey string                                   // 唯一去重键，通知端可据此再去重
-	Localize func(lang string) (title, body string)   // 可选按目标设备语言重算文案
+	StateKey string                                 // 唯一去重键，通知端可据此再去重
+	Localize func(lang string) (title, body string) // 可选按目标设备语言重算文案
 }
 
 // QuotaAlertConfig configures the alerter.
@@ -81,6 +86,15 @@ type QuotaAlertConfig struct {
 	CriticalFraction  float64
 	DisableBonusReset bool
 	DisableAnomaly    bool
+	// BonusConfirmDuration is how long an early Gemini Weekly refill must remain confirmed
+	// across language_server's ~5m cache TTL before firing (0 = default 6m, <0 = immediate).
+	BonusConfirmDuration time.Duration
+	// LowConfirmDuration is the minimum span (>=2 consecutive readings) before firing a
+	// low-quota warn/critical alert (0 = default 60s, <0 = immediate).
+	LowConfirmDuration time.Duration
+	// RapidConfirmDuration is the minimum span (>=2 consecutive readings) before firing a
+	// rapid-drop anomaly alert (0 = default 60s, <0 = immediate).
+	RapidConfirmDuration time.Duration
 	// StatePath persists alert dedup state across gateway restarts ("" = memory only).
 	StatePath string
 	// LiveEmail returns the account the running language_server is really using ("" = trust Cockpit's current account).
@@ -88,9 +102,7 @@ type QuotaAlertConfig struct {
 	// FetchQuota optionally provides quota snapshots directly (e.g. live language_server + Cockpit overlay),
 	// enabling alerts even when Cockpit Tools is not installed.
 	FetchQuota func() (*CockpitQuotaResponse, string, error)
-	// HostIdleSince returns (idleSince, true) when no Antigravity session on this host is running.
-	HostIdleSince func() (time.Time, bool)
-	// Lang optionally overrides the active UI language ("zh", "en", "ja"); defaults to i18n.GetLang.
+	// Lang optionally overrides the active UI language ("zh", "zh-Hant", "en", "ja"); defaults to i18n.GetLang.
 	Lang         func() string
 	PollInterval time.Duration
 	Notify       func(QuotaAlert)
@@ -148,7 +160,6 @@ type bucketSpec struct {
 	bonusJumpMin float64
 	maxPrevAge   time.Duration
 	rapidDropMin float64
-	idleDropMin  float64
 	get          func(*AccountQuota) *QuotaMetric
 	label        func(lang string) string
 }
@@ -162,7 +173,6 @@ var monitoredBuckets = []bucketSpec{
 		bonusJumpMin: bonusJumpMinShort,
 		maxPrevAge:   bonusMaxPrevAgeShort,
 		rapidDropMin: rapidDropMinShort,
-		idleDropMin:  idleDropMinShort,
 		get:          func(a *AccountQuota) *QuotaMetric { return a.Gemini5h },
 		label:        func(lang string) string { return "Gemini 5h" },
 	},
@@ -174,7 +184,6 @@ var monitoredBuckets = []bucketSpec{
 		bonusJumpMin: bonusJumpMinWeekly,
 		maxPrevAge:   bonusMaxPrevAgeWeekly,
 		rapidDropMin: rapidDropMinWeekly,
-		idleDropMin:  idleDropMinWeekly,
 		get:          func(a *AccountQuota) *QuotaMetric { return a.GeminiWeekly },
 		label: func(lang string) string {
 			return i18n.T4For(lang, "Gemini 周额度", "Gemini 週額度", "Gemini Weekly", "Gemini 週間")
@@ -188,7 +197,6 @@ var monitoredBuckets = []bucketSpec{
 		bonusJumpMin: bonusJumpMinShort,
 		maxPrevAge:   bonusMaxPrevAgeShort,
 		rapidDropMin: rapidDropMinShort,
-		idleDropMin:  idleDropMinShort,
 		get:          func(a *AccountQuota) *QuotaMetric { return a.Claude5h },
 		label:        func(lang string) string { return "Claude 5h" },
 	},
@@ -200,7 +208,6 @@ var monitoredBuckets = []bucketSpec{
 		bonusJumpMin: bonusJumpMinWeekly,
 		maxPrevAge:   bonusMaxPrevAgeWeekly,
 		rapidDropMin: rapidDropMinWeekly,
-		idleDropMin:  idleDropMinWeekly,
 		get:          func(a *AccountQuota) *QuotaMetric { return a.ClaudeWeekly },
 		label: func(lang string) string {
 			return i18n.T4For(lang, "Claude 周额度", "Claude 週額度", "Claude Weekly", "Claude 週間")
@@ -214,7 +221,6 @@ var monitoredBuckets = []bucketSpec{
 		bonusJumpMin: bonusJumpMinShort,
 		maxPrevAge:   bonusMaxPrevAgeShort,
 		rapidDropMin: rapidDropMinShort,
-		idleDropMin:  idleDropMinShort,
 		get:          func(a *AccountQuota) *QuotaMetric { return a.Gemini4Argon },
 		label:        func(lang string) string { return "Gemini 4 Argon" },
 	},
@@ -225,14 +231,43 @@ type quotaSample struct {
 	fraction float64
 }
 
+type pendingBonusReset struct {
+	bonusKey    string
+	anchorFrac  float64
+	anchorReset time.Time
+	anchorRaw   string
+	candReset   time.Time
+	candRaw     string
+	peakFrac    float64
+	firstSeenAt time.Time
+}
+
+type pendingLowQuota struct {
+	level       string // "warn" | "critical"
+	cycleKey    string
+	firstSeenAt time.Time
+	samples     int
+}
+
+type pendingRapidDrop struct {
+	cycleKey    string
+	fromFrac    float64
+	fromAt      time.Time
+	firstSeenAt time.Time
+	samples     int
+}
+
 type bucketTracker struct {
-	samples   []quotaSample
-	sampleKey string // cycleKey the samples belong to
-	hasPrev   bool
-	prevFrac  float64
-	prevReset time.Time
-	prevRaw   string
-	prevAt    time.Time
+	samples      []quotaSample
+	sampleKey    string // cycleKey the samples belong to
+	hasPrev      bool
+	prevFrac     float64
+	prevReset    time.Time
+	prevRaw      string
+	prevAt       time.Time
+	pendingBonus *pendingBonusReset
+	pendingLow   *pendingLowQuota
+	pendingRapid *pendingRapidDrop
 }
 
 type alertState struct {
@@ -322,6 +357,36 @@ func (a *quotaAlerter) loadState() {
 	}
 }
 
+func (a *quotaAlerter) bonusConfirmDuration() time.Duration {
+	if a.cfg.BonusConfirmDuration < 0 {
+		return 0
+	}
+	if a.cfg.BonusConfirmDuration > 0 {
+		return a.cfg.BonusConfirmDuration
+	}
+	return defaultBonusConfirmDuration
+}
+
+func (a *quotaAlerter) lowConfirmDuration() time.Duration {
+	if a.cfg.LowConfirmDuration < 0 {
+		return 0
+	}
+	if a.cfg.LowConfirmDuration > 0 {
+		return a.cfg.LowConfirmDuration
+	}
+	return defaultLowConfirmDuration
+}
+
+func (a *quotaAlerter) rapidConfirmDuration() time.Duration {
+	if a.cfg.RapidConfirmDuration < 0 {
+		return 0
+	}
+	if a.cfg.RapidConfirmDuration > 0 {
+		return a.cfg.RapidConfirmDuration
+	}
+	return defaultRapidConfirmDuration
+}
+
 func (a *quotaAlerter) saveState() {
 	if a.cfg.StatePath == "" {
 		return
@@ -333,6 +398,12 @@ func (a *quotaAlerter) saveState() {
 	for k, v := range a.state {
 		if k == activeWeeklyBaselineStateKey || v.Level == "baseline" {
 			if v.FiredAt > 0 && time.Unix(v.FiredAt, 0).Before(baselineCutoff) {
+				delete(a.state, k)
+			}
+			continue
+		}
+		if v.Level == "anomaly" {
+			if v.FiredAt > 0 && time.Unix(v.FiredAt, 0).Before(cutoff) {
 				delete(a.state, k)
 			}
 			continue
@@ -414,7 +485,7 @@ type bonusResetHit struct {
 
 type anomalyHit struct {
 	spec       bucketSpec
-	kind       string // "idle" | "rapid"
+	kind       string // "rapid"
 	anomalyKey string
 	fromFrac   float64
 	toFrac     float64
@@ -445,12 +516,6 @@ func (a *quotaAlerter) Observe(q *CockpitQuotaResponse, liveEmail string) {
 		lang = i18n.LangEn
 	}
 
-	var hostIdleSince time.Time
-	var hostIdleOK bool
-	if a.cfg.HostIdleSince != nil {
-		hostIdleSince, hostIdleOK = a.cfg.HostIdleSince()
-	}
-
 	a.mu.Lock()
 
 	// 同一账号且快照未更新或时间戳倒退（如过期缓存 / 并发乱序到达）时跳过，避免重复入样或覆写前值
@@ -475,12 +540,12 @@ func (a *quotaAlerter) Observe(q *CockpitQuotaResponse, liveEmail string) {
 
 	var lowHits []lowQuotaHit
 	var bonusHits []bonusResetHit
-	var idleHits []anomalyHit
 	var rapidHits []anomalyHit
+	maskedEmail := maskEmailForAlert(acc.Email)
 
 	for _, spec := range monitoredBuckets {
 		m := spec.get(acc)
-		if m == nil || m.IsPlaceholder {
+		if m == nil || m.IsPlaceholder || m.IsCachedFallback {
 			continue
 		}
 		// Upstream folded the standalone Argon bucket into the main Gemini pool.
@@ -492,11 +557,12 @@ func (a *quotaAlerter) Observe(q *CockpitQuotaResponse, liveEmail string) {
 			continue
 		}
 		frac := effectiveQuotaFraction(m)
+		resetRaw := strings.TrimSpace(m.ResetTime)
 		var reset time.Time
-		if t, err := time.Parse(time.RFC3339, m.ResetTime); err == nil {
+		if t, err := time.Parse(time.RFC3339, resetRaw); err == nil {
 			reset = t
 		}
-		cycleKey := bucketCycleKey(acc.ID, spec, m.ResetTime)
+		cycleKey := bucketCycleKey(acc.ID, spec, resetRaw)
 
 		tr := a.buckets[spec.id]
 		if tr == nil {
@@ -504,50 +570,154 @@ func (a *quotaAlerter) Observe(q *CockpitQuotaResponse, liveEmail string) {
 			a.buckets[spec.id] = tr
 		}
 
-		// 1. 官方提前回满（Bonus Reset）检测：仅按当前账号 Gemini 周额度口径判断，必须在更新 prev 之前比对
+		// 0. 上游副本闪切回滚识别：resetTime 显著倒退（例如 12-09 03:30 退回 12-08 14:05）
+		// 在真实消费中不可能发生，直接清空该池待确认异常状态并记录审计日志。
+		rolledBackReset := tr.hasPrev && !tr.prevReset.IsZero() && !reset.IsZero() &&
+			reset.Before(tr.prevReset.Add(-resetRollbackTolerance))
+		if rolledBackReset {
+			slog.Info("[QuotaAlert] 检测到上游重置时间回退（疑似副本闪切回滚），跳过本轮异常判定",
+				"account", maskedEmail,
+				"bucket", spec.id,
+				"prev_pct", pctInt(tr.prevFrac),
+				"cur_pct", pctInt(frac),
+				"prev_reset", tr.prevRaw,
+				"cur_reset", resetRaw,
+			)
+			tr.pendingRapid = nil
+			tr.pendingLow = nil
+		}
+
+		// 1. 官方提前回满（Bonus Reset）检测：仅按当前账号 Gemini 周额度口径判断，必须在更新 prev 之前比对；
+		//    默认跨 language_server ~5 分钟本地缓存（≥6 分钟）二次确认，彻底过滤瞬态假 100% 副本闪切。
 		bonusTriggeredThisTick := false
-		if !a.cfg.DisableBonusReset && spec.id == "gemini_weekly" && tr.hasPrev {
-			jump := frac - tr.prevFrac
-			prevAge := capturedAt.Sub(tr.prevAt)
-			if jump >= spec.bonusJumpMin &&
-				frac >= bonusMinFinalFraction &&
-				!tr.prevReset.IsZero() &&
-				now.Before(tr.prevReset.Add(-spec.earlyMargin)) &&
-				prevAge >= 0 && prevAge <= spec.maxPrevAge {
-				bonusKey := acc.ID + "|bonus|" + spec.id + "|" + tr.prevRaw
-				if a.state[bonusKey].Level == "" {
-					bonusHits = append(bonusHits, bonusResetHit{
-						spec:      spec,
-						bonusKey:  bonusKey,
-						prevFrac:  tr.prevFrac,
-						curFrac:   frac,
-						prevReset: tr.prevReset,
-						prevRaw:   tr.prevRaw,
-					})
-					bonusTriggeredThisTick = true
+		if spec.id == "gemini_weekly" {
+			if tr.pendingBonus != nil {
+				pb := tr.pendingBonus
+				pbRolledBack := (!pb.candReset.IsZero() && !reset.IsZero() && reset.Before(pb.candReset.Add(-resetRollbackTolerance))) ||
+					(pb.anchorRaw != "" && pb.candRaw != pb.anchorRaw && resetRaw == pb.anchorRaw)
+				pbDropped := frac < bonusConfirmMinFraction || (frac-pb.anchorFrac) < spec.bonusJumpMin*0.8
+				if a.cfg.DisableBonusReset || pbRolledBack || pbDropped {
+					slog.Info("[QuotaAlert] 拦截疑似上游副本闪切，取消提前回满待确认",
+						"account", maskedEmail,
+						"bucket", spec.id,
+						"anchor_pct", pctInt(pb.anchorFrac),
+						"peak_pct", pctInt(pb.peakFrac),
+						"cur_pct", pctInt(frac),
+						"cand_reset", pb.candRaw,
+						"cur_reset", resetRaw,
+						"elapsed", capturedAt.Sub(pb.firstSeenAt).Round(time.Second).String(),
+					)
+					tr.pendingBonus = nil
+				} else {
+					if frac > pb.peakFrac {
+						pb.peakFrac = frac
+					}
+					if capturedAt.Sub(pb.firstSeenAt) >= a.bonusConfirmDuration() {
+						if a.state[pb.bonusKey].Level == "" {
+							bonusHits = append(bonusHits, bonusResetHit{
+								spec:      spec,
+								bonusKey:  pb.bonusKey,
+								prevFrac:  pb.anchorFrac,
+								curFrac:   pb.peakFrac,
+								prevReset: pb.anchorReset,
+								prevRaw:   pb.anchorRaw,
+							})
+							bonusTriggeredThisTick = true
+							slog.Info("[QuotaAlert] 确认官方提前回满",
+								"account", maskedEmail,
+								"bucket", spec.id,
+								"from_pct", pctInt(pb.anchorFrac),
+								"to_pct", pctInt(pb.peakFrac),
+								"prev_reset", pb.anchorRaw,
+								"cur_reset", resetRaw,
+								"confirmed_after", capturedAt.Sub(pb.firstSeenAt).Round(time.Second).String(),
+							)
+						}
+						tr.pendingBonus = nil
+					}
+				}
+			} else if !a.cfg.DisableBonusReset && tr.hasPrev {
+				jump := frac - tr.prevFrac
+				prevAge := capturedAt.Sub(tr.prevAt)
+				if jump >= spec.bonusJumpMin &&
+					frac >= bonusMinFinalFraction &&
+					!tr.prevReset.IsZero() &&
+					now.Before(tr.prevReset.Add(-spec.earlyMargin)) &&
+					prevAge >= 0 && prevAge <= spec.maxPrevAge {
+					bonusKey := acc.ID + "|bonus|" + spec.id + "|" + tr.prevRaw
+					if a.state[bonusKey].Level == "" {
+						confirmDur := a.bonusConfirmDuration()
+						if confirmDur <= 0 {
+							bonusHits = append(bonusHits, bonusResetHit{
+								spec:      spec,
+								bonusKey:  bonusKey,
+								prevFrac:  tr.prevFrac,
+								curFrac:   frac,
+								prevReset: tr.prevReset,
+								prevRaw:   tr.prevRaw,
+							})
+							bonusTriggeredThisTick = true
+							slog.Info("[QuotaAlert] 触发官方提前回满",
+								"account", maskedEmail,
+								"bucket", spec.id,
+								"from_pct", pctInt(tr.prevFrac),
+								"to_pct", pctInt(frac),
+								"prev_reset", tr.prevRaw,
+								"cur_reset", resetRaw,
+							)
+						} else {
+							tr.pendingBonus = &pendingBonusReset{
+								bonusKey:    bonusKey,
+								anchorFrac:  tr.prevFrac,
+								anchorReset: tr.prevReset,
+								anchorRaw:   tr.prevRaw,
+								candReset:   reset,
+								candRaw:     resetRaw,
+								peakFrac:    frac,
+								firstSeenAt: capturedAt,
+							}
+							slog.Info("[QuotaAlert] 检测到疑似提前回满，进入跨缓存确认窗口",
+								"account", maskedEmail,
+								"bucket", spec.id,
+								"from_pct", pctInt(tr.prevFrac),
+								"to_pct", pctInt(frac),
+								"prev_reset", tr.prevRaw,
+								"cur_reset", resetRaw,
+								"confirm_window", confirmDur.String(),
+							)
+						}
+					}
 				}
 			}
 		}
 
-		// 2. 更新本周期采样窗口（若发生提前回满，清空旧采样并重新布防低水位告警以兼容 resetTime 不变的原地回满）
+		// 2. 更新本周期采样窗口（未确认的提前回满尖峰不入样，避免原地毛刺回落后反向触发短时骤降；
+		//    确认回满时清空旧采样并重新布防低水位告警以兼容 resetTime 不变的原地回满）
 		if bonusTriggeredThisTick {
 			tr.samples = nil
+			tr.sampleKey = cycleKey
+			tr.pendingLow = nil
+			tr.pendingRapid = nil
 			delete(a.state, cycleKey)
 		}
-		if tr.sampleKey != cycleKey {
-			tr.samples, tr.sampleKey = nil, cycleKey
-		}
-		tr.samples = append(tr.samples, quotaSample{at: capturedAt, fraction: frac})
-		cutoff := now.Add(-sampleRetention)
-		kept := tr.samples[:0]
-		for _, s := range tr.samples {
-			if s.at.After(cutoff) {
-				kept = append(kept, s)
+		if tr.pendingBonus == nil {
+			if tr.sampleKey != cycleKey {
+				tr.samples, tr.sampleKey = nil, cycleKey
+				tr.pendingLow = nil
+				tr.pendingRapid = nil
 			}
+			tr.samples = append(tr.samples, quotaSample{at: capturedAt, fraction: frac})
+			cutoff := now.Add(-sampleRetention)
+			kept := tr.samples[:0]
+			for _, s := range tr.samples {
+				if s.at.After(cutoff) {
+					kept = append(kept, s)
+				}
+			}
+			tr.samples = kept
 		}
-		tr.samples = kept
 
-		// 3. 低水位阈值预警（每周期每档仅推一次）
+		// 3. 低水位阈值预警（每周期每档仅推一次，需连续确认且拒绝空 resetTime 的异常低值）
 		lowTriggeredThisTick := false
 		level := ""
 		switch {
@@ -556,91 +726,172 @@ func (a *quotaAlerter) Observe(q *CockpitQuotaResponse, liveEmail string) {
 		case frac <= a.cfg.WarnFraction:
 			level = "warn"
 		}
-		if level != "" {
+		if level != "" && resetRaw == "" {
+			slog.Info("[QuotaAlert] 忽略缺少 resetTime 的异常低水位读数",
+				"account", maskedEmail,
+				"bucket", spec.id,
+				"level", level,
+				"pct", pctInt(frac),
+			)
+			level = ""
+			tr.pendingLow = nil
+		}
+		if level == "" {
+			tr.pendingLow = nil
+		} else {
 			fired := a.state[cycleKey].Level
 			if fired != "critical" && fired != level {
-				var eta time.Time
-				var hasEta bool
-				if spec.predictETA {
-					eta, hasEta = predictExhaustion(tr.samples, now, reset)
+				confirmDur := a.lowConfirmDuration()
+				confirmed := false
+				if confirmDur <= 0 {
+					confirmed = true
+					tr.pendingLow = nil
+				} else if !rolledBackReset {
+					if tr.pendingLow != nil && tr.pendingLow.cycleKey == cycleKey && tr.pendingLow.level == level {
+						tr.pendingLow.samples++
+						if tr.pendingLow.samples >= 2 && capturedAt.Sub(tr.pendingLow.firstSeenAt) >= confirmDur {
+							confirmed = true
+							tr.pendingLow = nil
+						}
+					} else {
+						tr.pendingLow = &pendingLowQuota{
+							level:       level,
+							cycleKey:    cycleKey,
+							firstSeenAt: capturedAt,
+							samples:     1,
+						}
+					}
 				}
-				lowHits = append(lowHits, lowQuotaHit{
-					spec:     spec,
-					metric:   m,
-					level:    level,
-					cycleKey: cycleKey,
-					reset:    reset,
-					eta:      eta,
-					hasEta:   hasEta,
-				})
-				lowTriggeredThisTick = true
+				if confirmed {
+					var eta time.Time
+					var hasEta bool
+					if spec.predictETA {
+						eta, hasEta = predictExhaustion(tr.samples, now, reset)
+					}
+					lowHits = append(lowHits, lowQuotaHit{
+						spec:     spec,
+						metric:   m,
+						level:    level,
+						cycleKey: cycleKey,
+						reset:    reset,
+						eta:      eta,
+						hasEta:   hasEta,
+					})
+					lowTriggeredThisTick = true
+					slog.Info("[QuotaAlert] 触发低水位预警",
+						"account", maskedEmail,
+						"bucket", spec.id,
+						"level", level,
+						"pct", pctInt(frac),
+						"reset", resetRaw,
+						"has_eta", hasEta,
+					)
+				}
+			} else {
+				tr.pendingLow = nil
 			}
 		}
 
-		// 4. 异常骤降 / 空闲期静默掉额检测（同池本轮已触发低水位时不再重复叠加推送）
-		if !a.cfg.DisableAnomaly && tr.hasPrev && !lowTriggeredThisTick {
-			idleConfirmed := hostIdleOK &&
-				!hostIdleSince.IsZero() &&
-				now.Sub(hostIdleSince) >= idleGraceDuration &&
-				!tr.prevAt.Before(hostIdleSince.Add(idleSampleMargin))
-
-			if idleConfirmed && tr.prevFrac-frac >= spec.idleDropMin {
-				anomalyKey := acc.ID + "|anomaly|idle|" + spec.id
+		// 4. 短时异常骤降检测（仅限同 resetTime 周期内、非回滚、需连续确认；同池本轮已触发低水位时不重复叠加）
+		if !a.cfg.DisableAnomaly && tr.hasPrev && tr.pendingBonus == nil && !lowTriggeredThisTick && !rolledBackReset && resetRaw != "" && tr.prevRaw == resetRaw {
+			peak, ok := recentCyclePeak(tr.samples, capturedAt, anomalyRapidWindow)
+			confirmDur := a.rapidConfirmDuration()
+			if (!ok || peak.fraction-frac < spec.rapidDropMin) &&
+				tr.pendingRapid != nil && tr.pendingRapid.cycleKey == cycleKey &&
+				tr.pendingRapid.fromFrac-frac >= spec.rapidDropMin &&
+				capturedAt.Sub(tr.pendingRapid.fromAt) <= anomalyRapidWindow+confirmDur {
+				peak = quotaSample{at: tr.pendingRapid.fromAt, fraction: tr.pendingRapid.fromFrac}
+				ok = true
+			}
+			if ok && peak.fraction-frac >= spec.rapidDropMin {
+				anomalyKey := acc.ID + "|anomaly|rapid|" + spec.id
 				if !a.inCooldown(anomalyKey, now, anomalyCooldown) {
-					idleHits = append(idleHits, anomalyHit{
-						spec:       spec,
-						kind:       "idle",
-						anomalyKey: anomalyKey,
-						fromFrac:   tr.prevFrac,
-						toFrac:     frac,
-						span:       now.Sub(hostIdleSince),
-						resetRaw:   m.ResetTime,
-					})
-				}
-			} else if peak, ok := recentCyclePeak(tr.samples, capturedAt, anomalyRapidWindow); ok {
-				if peak.fraction-frac >= spec.rapidDropMin {
-					anomalyKey := acc.ID + "|anomaly|rapid|" + spec.id
-					if !a.inCooldown(anomalyKey, now, anomalyCooldown) {
+					confirmed := false
+					var hitFromFrac float64
+					var hitSpan time.Duration
+					if confirmDur <= 0 {
+						confirmed = true
+						hitFromFrac = peak.fraction
+						hitSpan = capturedAt.Sub(peak.at)
+						tr.pendingRapid = nil
+					} else if tr.pendingRapid != nil && tr.pendingRapid.cycleKey == cycleKey {
+						tr.pendingRapid.samples++
+						if peak.fraction > tr.pendingRapid.fromFrac {
+							tr.pendingRapid.fromFrac = peak.fraction
+							tr.pendingRapid.fromAt = peak.at
+						}
+						if tr.pendingRapid.samples >= 2 && capturedAt.Sub(tr.pendingRapid.firstSeenAt) >= confirmDur {
+							confirmed = true
+							hitFromFrac = tr.pendingRapid.fromFrac
+							hitSpan = capturedAt.Sub(tr.pendingRapid.fromAt)
+							tr.pendingRapid = nil
+						}
+					} else {
+						tr.pendingRapid = &pendingRapidDrop{
+							cycleKey:    cycleKey,
+							fromFrac:    peak.fraction,
+							fromAt:      peak.at,
+							firstSeenAt: capturedAt,
+							samples:     1,
+						}
+					}
+					if confirmed {
 						rapidHits = append(rapidHits, anomalyHit{
 							spec:       spec,
 							kind:       "rapid",
 							anomalyKey: anomalyKey,
-							fromFrac:   peak.fraction,
+							fromFrac:   hitFromFrac,
 							toFrac:     frac,
-							span:       capturedAt.Sub(peak.at),
-							resetRaw:   m.ResetTime,
+							span:       hitSpan,
+							resetRaw:   resetRaw,
 						})
+						slog.Info("[QuotaAlert] 触发短时骤降预警",
+							"account", maskedEmail,
+							"bucket", spec.id,
+							"from_pct", pctInt(hitFromFrac),
+							"to_pct", pctInt(frac),
+							"span", hitSpan.Round(time.Second).String(),
+							"reset", resetRaw,
+						)
 					}
+				} else {
+					tr.pendingRapid = nil
 				}
+			} else {
+				tr.pendingRapid = nil
 			}
+		} else if tr.pendingBonus == nil {
+			tr.pendingRapid = nil
 		}
 
-		// 5. 更新前值快照
-		tr.hasPrev = true
-		tr.prevFrac = frac
-		tr.prevReset = reset
-		tr.prevRaw = m.ResetTime
-		tr.prevAt = capturedAt
+		// 5. 更新前值快照与周额度基线（未确认的提前回满待确认期间保持旧锚点，防止毛刺污染内存与磁盘基线）
+		if tr.pendingBonus == nil {
+			tr.hasPrev = true
+			tr.prevFrac = frac
+			tr.prevReset = reset
+			tr.prevRaw = resetRaw
+			tr.prevAt = capturedAt
 
-		// 持久化当前账号的 Gemini 周额度前值基准：防网关重启丢失前值，且切号/周期变化/显著消耗时立刻落盘
-		if spec.id == "gemini_weekly" {
-			prevBase, hasBase := a.state[activeWeeklyBaselineStateKey]
-			needSave := !hasBase ||
-				prevBase.Level != "baseline" ||
-				prevBase.Account != accIdent ||
-				prevBase.ResetTime != m.ResetTime ||
-				math.Abs(prevBase.Fraction-frac) >= baselinePersistMinFractionDiff ||
-				(capturedAt.Unix()-prevBase.FiredAt) >= int64(baselinePersistRefreshInterval.Seconds())
-			if needSave {
-				a.state[activeWeeklyBaselineStateKey] = alertState{
-					Level:     "baseline",
-					Account:   accIdent,
-					Fraction:  frac,
-					ResetTime: m.ResetTime,
-					FiredAt:   capturedAt.Unix(),
-					UpdatedMs: capturedMs,
+			// 持久化当前账号的 Gemini 周额度前值基准：防网关重启丢失前值，且切号/周期变化/显著消耗时立刻落盘
+			if spec.id == "gemini_weekly" {
+				prevBase, hasBase := a.state[activeWeeklyBaselineStateKey]
+				needSave := !hasBase ||
+					prevBase.Level != "baseline" ||
+					prevBase.Account != accIdent ||
+					prevBase.ResetTime != resetRaw ||
+					math.Abs(prevBase.Fraction-frac) >= baselinePersistMinFractionDiff ||
+					(capturedAt.Unix()-prevBase.FiredAt) >= int64(baselinePersistRefreshInterval.Seconds())
+				if needSave {
+					a.state[activeWeeklyBaselineStateKey] = alertState{
+						Level:     "baseline",
+						Account:   accIdent,
+						Fraction:  frac,
+						ResetTime: resetRaw,
+						FiredAt:   capturedAt.Unix(),
+						UpdatedMs: capturedMs,
+					}
+					stateDirty = true
 				}
-				stateDirty = true
 			}
 		}
 	}
@@ -652,7 +903,7 @@ func (a *quotaAlerter) Observe(q *CockpitQuotaResponse, liveEmail string) {
 		for _, h := range lowHits {
 			a.state[h.cycleKey] = alertState{
 				Level:     h.level,
-				ResetTime: h.metric.ResetTime,
+				ResetTime: strings.TrimSpace(h.metric.ResetTime),
 				FiredAt:   now.Unix(),
 			}
 		}
@@ -685,25 +936,6 @@ func (a *quotaAlerter) Observe(q *CockpitQuotaResponse, liveEmail string) {
 		toSend = append(toSend, alert)
 	}
 
-	// 组装空闲期掉额告警（同轮多池聚合为 1 条）
-	if len(idleHits) > 0 {
-		for _, h := range idleHits {
-			a.state[h.anomalyKey] = alertState{
-				Level:     "anomaly",
-				ResetTime: h.resetRaw,
-				FiredAt:   now.Unix(),
-			}
-		}
-		stateDirty = true
-		hitsCopy := append([]anomalyHit(nil), idleHits...)
-		alert := buildAnomalyAlert(lang, acc, "idle", hitsCopy, now)
-		alert.Localize = func(targetLang string) (string, string) {
-			loc := buildAnomalyAlert(i18n.ResolveLang(targetLang), acc, "idle", hitsCopy, now)
-			return loc.Title, loc.Body
-		}
-		toSend = append(toSend, alert)
-	}
-
 	// 组装短时异常骤降告警（同轮多池聚合为 1 条）
 	if len(rapidHits) > 0 {
 		for _, h := range rapidHits {
@@ -715,9 +947,9 @@ func (a *quotaAlerter) Observe(q *CockpitQuotaResponse, liveEmail string) {
 		}
 		stateDirty = true
 		hitsCopy := append([]anomalyHit(nil), rapidHits...)
-		alert := buildAnomalyAlert(lang, acc, "rapid", hitsCopy, now)
+		alert := buildAnomalyAlert(lang, acc, hitsCopy, now)
 		alert.Localize = func(targetLang string) (string, string) {
-			loc := buildAnomalyAlert(i18n.ResolveLang(targetLang), acc, "rapid", hitsCopy, now)
+			loc := buildAnomalyAlert(i18n.ResolveLang(targetLang), acc, hitsCopy, now)
 			return loc.Title, loc.Body
 		}
 		toSend = append(toSend, alert)
@@ -750,11 +982,22 @@ func recentCyclePeak(samples []quotaSample, capturedAt time.Time, window time.Du
 	}
 	cutoff := capturedAt.Add(-window)
 	var peak quotaSample
+	var runningMin float64
 	found := false
+	hasMin := false
 	// Exclude the last sample (which is the current reading itself).
+	// Ignore unexplained same-cycle upward spikes (>=5% above an earlier sample in the window)
+	// so a transient mid-cycle glitch (e.g. 76% -> 100% -> 76%) never triggers a false rapid drop.
 	for _, s := range samples[:len(samples)-1] {
 		if s.at.Before(cutoff) || !s.at.Before(capturedAt) {
 			continue
+		}
+		if hasMin && s.fraction > runningMin+0.05 {
+			continue
+		}
+		if !hasMin || s.fraction < runningMin {
+			runningMin = s.fraction
+			hasMin = true
 		}
 		if !found || s.fraction > peak.fraction {
 			peak = s
@@ -949,63 +1192,12 @@ func buildBonusResetAlert(lang string, acc *AccountQuota, hits []bonusResetHit, 
 	}
 }
 
-func buildAnomalyAlert(lang string, acc *AccountQuota, kind string, hits []anomalyHit, now time.Time) QuotaAlert {
+func buildAnomalyAlert(lang string, acc *AccountQuota, hits []anomalyHit, now time.Time) QuotaAlert {
 	parts := accountPrefixParts(lang, acc)
 	cooldownBucket := now.Unix() / int64(anomalyCooldown.Seconds())
 	keys := make([]string, 0, len(hits))
 	for _, h := range hits {
 		keys = append(keys, fmt.Sprintf("%s|%d", h.anomalyKey, cooldownBucket))
-	}
-
-	if kind == "idle" {
-		idleDur := friendlyDuration(hits[0].span)
-		if len(hits) == 1 {
-			h := hits[0]
-			subj := quotaSubject(lang, h.spec)
-			title := fmt.Sprintf(
-				i18n.T4For(lang, "🔍 空闲期检测到 %s下降", "🔍 閒置期間偵測到 %s下降", "🔍 %s dropped while idle", "🔍 アイドル中に %sが減少"),
-				subj,
-			)
-			detail := fmt.Sprintf(
-				i18n.T4For(
-					lang,
-					"%d%% → %d%%（本机已空闲 %s，若无其他设备使用请检查后台任务）",
-					"%d%% → %d%%（本機已閒置 %s，若無其他裝置使用請檢查背景任務）",
-					"%d%% → %d%% (host idle %s; check background tasks if no other device is active)",
-					"%d%% → %d%%（%s アイドル中・他端末で利用中でなければバックグラウンドを確認）",
-				),
-				pctInt(h.fromFrac), pctInt(h.toFrac), idleDur,
-			)
-			parts = append(parts, detail)
-			return QuotaAlert{
-				Level:    "anomaly",
-				Title:    title,
-				Body:     strings.Join(parts, " · "),
-				StateKey: keys[0],
-			}
-		}
-
-		items := make([]string, 0, len(hits))
-		for _, h := range hits {
-			items = append(items, fmt.Sprintf("%s (%d%%→%d%%)", h.spec.label(lang), pctInt(h.fromFrac), pctInt(h.toFrac)))
-		}
-		sep := i18n.T4For(lang, "、", "、", ", ", "・")
-		parts = append(parts, fmt.Sprintf(
-			i18n.T4For(
-				lang,
-				"%s（本机已空闲 %s，若无其他设备使用请检查后台任务）",
-				"%s（本機已閒置 %s，若無其他裝置使用請檢查背景任務）",
-				"%s (host idle %s; check background tasks if no other device is active)",
-				"%s（%s アイドル中・他端末で利用中でなければバックグラウンドを確認）",
-			),
-			strings.Join(items, sep), idleDur,
-		))
-		return QuotaAlert{
-			Level:    "anomaly",
-			Title:    i18n.T4For(lang, "🔍 空闲期检测到多项额度下降", "🔍 閒置期間偵測到多項額度下降", "🔍 Multiple quotas dropped while idle", "🔍 アイドル中に複数のクォータが減少"),
-			Body:     strings.Join(parts, " · "),
-			StateKey: strings.Join(keys, "+"),
-		}
 	}
 
 	// rapid drop
@@ -1258,8 +1450,10 @@ func StartQuotaAlerter(ctx context.Context, cfg QuotaAlertConfig) *QuotaAlerterH
 		}
 	}()
 	slog.Info(fmt.Sprintf(
-		"[QuotaAlert] 全池额度守护已启用 (5 池)：低水位 ≤%.0f%%/≤%.0f%%，提前回满(Gemini 周)=%v，异常骤降=%v",
-		a.cfg.WarnFraction*100, a.cfg.CriticalFraction*100, !a.cfg.DisableBonusReset, !a.cfg.DisableAnomaly,
+		"[QuotaAlert] 全池额度守护已启用 (5 池)：低水位 ≤%.0f%%/≤%.0f%%（%s确认），提前回满(Gemini 周)=%v（%s跨缓存确认），短时骤降=%v",
+		a.cfg.WarnFraction*100, a.cfg.CriticalFraction*100, a.lowConfirmDuration(),
+		!a.cfg.DisableBonusReset, a.bonusConfirmDuration(),
+		!a.cfg.DisableAnomaly,
 	))
 	return handle
 }

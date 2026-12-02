@@ -112,8 +112,11 @@ func newHarness(t *testing.T, statePath string) *harness {
 	h := &harness{now: t0, reset: t0.Add(4 * time.Hour)}
 	h.a = newQuotaAlerter(QuotaAlertConfig{
 		WarnFraction: 0.20, CriticalFraction: 0.05, StatePath: statePath,
-		Now:    func() time.Time { return h.now },
-		Notify: func(a QuotaAlert) { h.sent = append(h.sent, a) },
+		LowConfirmDuration:   -1,
+		BonusConfirmDuration: -1,
+		RapidConfirmDuration: -1,
+		Now:                  func() time.Time { return h.now },
+		Notify:               func(a QuotaAlert) { h.sent = append(h.sent, a) },
 	})
 	return h
 }
@@ -397,9 +400,12 @@ func TestAlertAllFiveBucketsAndWeeklyOmitsETA(t *testing.T) {
 
 	a := newQuotaAlerter(QuotaAlertConfig{
 		WarnFraction: 0.20, CriticalFraction: 0.05,
-		Lang:   func() string { return "zh" },
-		Now:    func() time.Time { return now },
-		Notify: func(al QuotaAlert) { sent = append(sent, al) },
+		LowConfirmDuration:   -1,
+		BonusConfirmDuration: -1,
+		RapidConfirmDuration: -1,
+		Lang:                 func() string { return "zh" },
+		Now:                  func() time.Time { return now },
+		Notify:               func(al QuotaAlert) { sent = append(sent, al) },
 	})
 
 	// 1. Weekly bucket drops steadily (4 samples) down to 18% -> must alert WITHOUT 60m ETA prediction, with day countdown
@@ -465,10 +471,13 @@ func TestAlertLegacyStateFileCompatibility(t *testing.T) {
 	now := t0.Add(10 * time.Minute)
 	a := newQuotaAlerter(QuotaAlertConfig{
 		WarnFraction: 0.20, CriticalFraction: 0.05,
-		StatePath: statePath,
-		Lang:      func() string { return "zh" },
-		Now:       func() time.Time { return now },
-		Notify:    func(al QuotaAlert) { sent = append(sent, al) },
+		StatePath:            statePath,
+		LowConfirmDuration:   -1,
+		BonusConfirmDuration: -1,
+		RapidConfirmDuration: -1,
+		Lang:                 func() string { return "zh" },
+		Now:                  func() time.Time { return now },
+		Notify:               func(al QuotaAlert) { sent = append(sent, al) },
 	})
 	a.Observe(quotaFor("acc-1", "a@x.com", 0.15, now, reset), "")
 	if len(sent) != 0 {
@@ -485,10 +494,13 @@ func TestAlertBonusResetEarlyRefillAndGuards(t *testing.T) {
 
 	a := newQuotaAlerter(QuotaAlertConfig{
 		WarnFraction: 0.20, CriticalFraction: 0.05,
-		StatePath: statePath,
-		Lang:      func() string { return "zh" },
-		Now:       func() time.Time { return now },
-		Notify:    func(al QuotaAlert) { sent = append(sent, al) },
+		StatePath:            statePath,
+		LowConfirmDuration:   -1,
+		BonusConfirmDuration: -1,
+		RapidConfirmDuration: -1,
+		Lang:                 func() string { return "zh" },
+		Now:                  func() time.Time { return now },
+		Notify:               func(al QuotaAlert) { sent = append(sent, al) },
 	})
 
 	// Initial reading: 5h at 18% (fires warn), weekly at 12% (fires warn), claude weekly at 30%
@@ -576,23 +588,22 @@ func TestAlertBonusResetEarlyRefillAndGuards(t *testing.T) {
 	}
 }
 
-func TestAlertRapidDropAndIdleSilentBurn(t *testing.T) {
+func TestAlertRapidDropAndIdleRemoved(t *testing.T) {
 	now := t0
 	reset5h := t0.Add(4 * time.Hour)
 	resetWeekly := t0.Add(5 * 24 * time.Hour)
-	var idleSince time.Time
-	idleOK := false
 	var sent []QuotaAlert
 
+	// Uses real production defaults: 60s confirmation for low/rapid, 6m for bonus.
 	a := newQuotaAlerter(QuotaAlertConfig{
 		WarnFraction: 0.20, CriticalFraction: 0.05,
-		Lang:          func() string { return "zh" },
-		Now:           func() time.Time { return now },
-		HostIdleSince: func() (time.Time, bool) { return idleSince, idleOK },
-		Notify:        func(al QuotaAlert) { sent = append(sent, al) },
+		Lang:   func() string { return "zh" },
+		Now:    func() time.Time { return now },
+		Notify: func(al QuotaAlert) { sent = append(sent, al) },
 	})
 
-	// 1. Active mode: Weekly drops 18% in 10 minutes (82% -> 64%) -> fires rapid drop anomaly
+	// 1. Active mode: Weekly drops 18% in 10 minutes (82% -> 64%).
+	// First sample below peak enters pending confirmation (does not fire immediately).
 	now = now.Add(5 * time.Minute)
 	a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
 		acc.Gemini5h = metricAt(0.95, reset5h)
@@ -603,8 +614,17 @@ func TestAlertRapidDropAndIdleSilentBurn(t *testing.T) {
 		acc.Gemini5h = metricAt(0.65, reset5h) // 30% drop on 5h is below 45% rapid threshold -> silent
 		acc.GeminiWeekly = metricAt(0.64, resetWeekly)
 	}), "")
+	if len(sent) != 0 {
+		t.Fatalf("first rapid-drop sample must wait for 60s confirmation, got %+v", sent)
+	}
+	// Confirmed 60s later -> fires rapid drop anomaly.
+	now = now.Add(60 * time.Second)
+	a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
+		acc.Gemini5h = metricAt(0.65, reset5h)
+		acc.GeminiWeekly = metricAt(0.64, resetWeekly)
+	}), "")
 	if len(sent) != 1 || sent[0].Level != "anomaly" || !strings.Contains(sent[0].Title, "短时骤降") {
-		t.Fatalf("expected rapid drop anomaly for weekly -18%%, got %+v", sent)
+		t.Fatalf("expected confirmed rapid drop anomaly for weekly -18%%, got %+v", sent)
 	}
 
 	// Cooldown guard: another rapid weekly drop 10m later must be suppressed (4h cooldown)
@@ -613,96 +633,92 @@ func TestAlertRapidDropAndIdleSilentBurn(t *testing.T) {
 		acc.Gemini5h = metricAt(0.60, reset5h)
 		acc.GeminiWeekly = metricAt(0.45, resetWeekly)
 	}), "")
+	now = now.Add(60 * time.Second)
+	a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
+		acc.Gemini5h = metricAt(0.60, reset5h)
+		acc.GeminiWeekly = metricAt(0.45, resetWeekly)
+	}), "")
 	if len(sent) != 1 {
 		t.Fatalf("rapid drop must obey 4h cooldown, got %+v", sent)
 	}
 
-	// 2. Idle guard: task ended at `now`, prev reading was captured BEFORE idleSince+2m -> must NOT false-alarm as idle burn
-	idleSince = now
-	idleOK = true
-	now = now.Add(25 * time.Minute) // host idle 25m, but prev sample was taken right at idleSince (not after idleSince+2m)
+	// 2. Idle-drop alerts are permanently removed (Option A): a moderate 18% drop on 5h over 35m
+	// (below 45% rapid threshold) must NOT fire any idle alert.
+	now = now.Add(25 * time.Minute)
 	a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
-		acc.Gemini5h = metricAt(0.42, reset5h) // -18% from pre-idle sample
+		acc.Gemini5h = metricAt(0.42, reset5h)
 		acc.GeminiWeekly = metricAt(0.45, resetWeekly)
 	}), "")
-	if len(sent) != 1 {
-		t.Fatalf("drop from pre-idle sample must not false-alarm as idle burn, got %+v", sent)
-	}
-
-	// 3. Confirmed idle silent burn: prev sample was ALREADY captured at idleSince+25m, now another 10m later 5h drops 18% -> fires!
 	now = now.Add(10 * time.Minute)
 	a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
 		acc.Gemini5h = metricAt(0.24, reset5h)
 		acc.GeminiWeekly = metricAt(0.45, resetWeekly)
 	}), "")
-	if len(sent) != 2 || sent[1].Level != "anomaly" || !strings.Contains(sent[1].Title, "空闲期") {
-		t.Fatalf("expected confirmed idle burn alert, got %+v", sent)
+	if len(sent) != 1 {
+		t.Fatalf("idle drop alerts must stay removed, got %+v", sent)
 	}
 }
 
 func TestAlertTrilingualLocalization(t *testing.T) {
 	reset5h := t0.Add(3 * time.Hour)
 	for _, tc := range []struct {
-		lang       string
-		wantWarn   string
-		wantBonus  string
-		wantRapid  string
-		wantIdle   string
+		lang      string
+		wantWarn  string
+		wantBonus string
+		wantRapid string
 	}{
-		{"zh", "⚠️ Gemini 5h 额度仅剩 18%", "🎁 Gemini 周额度已提前回满", "⚡ Gemini 周额度短时骤降 20%", "🔍 空闲期检测到 Gemini 5h 额度下降"},
-		{"zh-Hant", "⚠️ Gemini 5h 額度僅剩 18%", "🎁 Gemini 週額度已提前回滿", "⚡ Gemini 週額度短時驟降 20%", "🔍 閒置期間偵測到 Gemini 5h 額度下降"},
-		{"en", "⚠️ Gemini 5h quota down to 18%", "🎁 Gemini Weekly refilled early", "⚡ Gemini Weekly quota dropped 20% rapidly", "🔍 Gemini 5h quota dropped while idle"},
-		{"ja", "⚠️ Gemini 5h クォータ残り 18%", "🎁 Gemini 週間枠が早期回復", "⚡ Gemini 週間クォータが短時間で 20% 急減", "🔍 アイドル中に Gemini 5h クォータが減少"},
+		{"zh", "⚠️ Gemini 5h 额度仅剩 18%", "🎁 Gemini 周额度已提前回满", "⚡ Gemini 周额度短时骤降 20%"},
+		{"zh-Hant", "⚠️ Gemini 5h 額度僅剩 18%", "🎁 Gemini 週額度已提前回滿", "⚡ Gemini 週額度短時驟降 20%"},
+		{"en", "⚠️ Gemini 5h quota down to 18%", "🎁 Gemini Weekly refilled early", "⚡ Gemini Weekly quota dropped 20% rapidly"},
+		{"ja", "⚠️ Gemini 5h クォータ残り 18%", "🎁 Gemini 週間枠が早期回復", "⚡ Gemini 週間クォータが短時間で 20% 急減"},
 	} {
 		now := t0
-		idleSince := time.Time{}
-		idleOK := false
 		var sent []QuotaAlert
 		a := newQuotaAlerter(QuotaAlertConfig{
 			WarnFraction: 0.20, CriticalFraction: 0.05,
-			Lang:          func() string { return tc.lang },
-			Now:           func() time.Time { return now },
-			HostIdleSince: func() (time.Time, bool) { return idleSince, idleOK },
-			Notify:        func(al QuotaAlert) { sent = append(sent, al) },
+			Lang:   func() string { return tc.lang },
+			Now:    func() time.Time { return now },
+			Notify: func(al QuotaAlert) { sent = append(sent, al) },
 		})
 
-		// Warn (Gemini 5h at 18%, Gemini Weekly at 40%)
+		// Warn (Gemini 5h at 18%, Gemini Weekly at 40%) -> confirmed after 60s
 		now = now.Add(5 * time.Minute)
 		a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
 			acc.Gemini5h = metricAt(0.18, reset5h)
 			acc.GeminiWeekly = metricAt(0.40, t0.Add(5*24*time.Hour))
 		}), "")
+		now = now.Add(60 * time.Second)
+		a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
+			acc.Gemini5h = metricAt(0.18, reset5h)
+			acc.GeminiWeekly = metricAt(0.40, t0.Add(5*24*time.Hour))
+		}), "")
 
-		// Bonus reset on Gemini Weekly (40% -> 100%)
+		// Bonus reset on Gemini Weekly (40% -> 100%) -> confirmed across 6m LS cache window
 		now = now.Add(5 * time.Minute)
 		a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
 			acc.Gemini5h = metricAt(1.00, reset5h.Add(5*time.Hour))
 			acc.GeminiWeekly = metricAt(1.00, t0.Add(7*24*time.Hour))
 		}), "")
+		now = now.Add(6 * time.Minute)
+		a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
+			acc.Gemini5h = metricAt(1.00, reset5h.Add(5*time.Hour))
+			acc.GeminiWeekly = metricAt(1.00, t0.Add(7*24*time.Hour))
+		}), "")
 
-		// Rapid drop on weekly (-20%: 100% -> 80%)
+		// Rapid drop on weekly (-20%: 100% -> 80%) -> confirmed after 60s
 		now = now.Add(5 * time.Minute)
 		a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
 			acc.Gemini5h = metricAt(0.90, reset5h.Add(5*time.Hour))
 			acc.GeminiWeekly = metricAt(0.80, t0.Add(7*24*time.Hour))
 		}), "")
-
-		// Idle burn on 5h (-20% after host idle 30m)
-		idleSince = now
-		idleOK = true
-		now = now.Add(25 * time.Minute)
+		now = now.Add(60 * time.Second)
 		a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
 			acc.Gemini5h = metricAt(0.90, reset5h.Add(5*time.Hour))
 			acc.GeminiWeekly = metricAt(0.80, t0.Add(7*24*time.Hour))
 		}), "")
-		now = now.Add(10 * time.Minute)
-		a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
-			acc.Gemini5h = metricAt(0.70, reset5h.Add(5*time.Hour))
-			acc.GeminiWeekly = metricAt(0.80, t0.Add(7*24*time.Hour))
-		}), "")
 
-		if len(sent) != 4 {
-			t.Fatalf("[%s] expected 4 alerts, got %d: %+v", tc.lang, len(sent), sent)
+		if len(sent) != 3 {
+			t.Fatalf("[%s] expected 3 alerts, got %d: %+v", tc.lang, len(sent), sent)
 		}
 		if sent[0].Title != tc.wantWarn {
 			t.Errorf("[%s] warn title = %q, want %q", tc.lang, sent[0].Title, tc.wantWarn)
@@ -712,9 +728,6 @@ func TestAlertTrilingualLocalization(t *testing.T) {
 		}
 		if sent[2].Title != tc.wantRapid {
 			t.Errorf("[%s] rapid title = %q, want %q", tc.lang, sent[2].Title, tc.wantRapid)
-		}
-		if sent[3].Title != tc.wantIdle {
-			t.Errorf("[%s] idle title = %q, want %q", tc.lang, sent[3].Title, tc.wantIdle)
 		}
 	}
 }
@@ -728,10 +741,11 @@ func TestStartQuotaAlerterUsesCustomFetchQuotaWithoutCockpit(t *testing.T) {
 	reset := time.Now().Add(3 * time.Hour)
 
 	StartQuotaAlerter(ctx, QuotaAlertConfig{
-		WarnFraction:     0.20,
-		CriticalFraction: 0.05,
-		PollInterval:     20 * time.Millisecond,
-		Lang:             func() string { return "en" },
+		WarnFraction:       0.20,
+		CriticalFraction:   0.05,
+		LowConfirmDuration: 40 * time.Millisecond,
+		PollInterval:       20 * time.Millisecond,
+		Lang:               func() string { return "en" },
 		FetchQuota: func() (*CockpitQuotaResponse, string, error) {
 			return makeMultiBucketQuota("live:u@example.com", "u@example.com", time.Now(), func(acc *AccountQuota) {
 				acc.Gemini5h = metricAt(0.12, reset)
@@ -802,11 +816,14 @@ func TestAlertSuppressesMirroredArgonAcrossAllAlertTypes(t *testing.T) {
 
 	var sent []QuotaAlert
 	a := newQuotaAlerter(QuotaAlertConfig{
-		WarnFraction:     0.20,
-		CriticalFraction: 0.05,
-		Lang:             func() string { return "zh" },
-		Now:              func() time.Time { return now },
-		Notify:           func(al QuotaAlert) { sent = append(sent, al) },
+		WarnFraction:         0.20,
+		CriticalFraction:     0.05,
+		LowConfirmDuration:   -1,
+		BonusConfirmDuration: -1,
+		RapidConfirmDuration: -1,
+		Lang:                 func() string { return "zh" },
+		Now:                  func() time.Time { return now },
+		Notify:               func(al QuotaAlert) { sent = append(sent, al) },
 	})
 
 	// 1. Steady drop to 18%: both Gemini5h and mirrored Gemini4Argon cross warn threshold.
@@ -826,13 +843,15 @@ func TestAlertSuppressesMirroredArgonAcrossAllAlertTypes(t *testing.T) {
 		t.Errorf("mirrored Argon must not appear in low-quota alert: title=%q body=%q", sent[0].Title, sent[0].Body)
 	}
 
-	// 2. Official early refill on GeminiWeekly (45% -> 100%) alongside Gemini5h & mirrored Argon:
+	// 2. Official early refill on GeminiWeekly (45% -> 100%) alongside Gemini5h & mirrored Argon (new 5h cycle):
 	// must emit single-bucket Gemini Weekly bonus reset without Argon.
+	reset5hNext := reset5h.Add(5 * time.Hour)
+	reset5hNextJitter := reset5hNext.Add(-1 * time.Second)
 	now = now.Add(10 * time.Minute)
 	a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
-		acc.Gemini5h = metricAt(1.0, reset5h)
+		acc.Gemini5h = metricAt(1.0, reset5hNext)
 		acc.GeminiWeekly = metricAt(1.0, resetWeekly.Add(24*time.Hour))
-		acc.Gemini4Argon = metricAt(1.0, reset5hJitter)
+		acc.Gemini4Argon = metricAt(1.0, reset5hNextJitter)
 	}), "")
 	if len(sent) != 2 || sent[1].Level != "bonus_reset" {
 		t.Fatalf("expected 1 bonus_reset alert, got %+v", sent)
@@ -845,9 +864,9 @@ func TestAlertSuppressesMirroredArgonAcrossAllAlertTypes(t *testing.T) {
 	// must emit single-bucket anomaly without Argon.
 	now = now.Add(5 * time.Minute)
 	a.Observe(makeMultiBucketQuota("acc-1", "dev@example.com", now, func(acc *AccountQuota) {
-		acc.Gemini5h = metricAt(0.50, reset5h)
+		acc.Gemini5h = metricAt(0.50, reset5hNext)
 		acc.GeminiWeekly = metricAt(0.95, resetWeekly.Add(24*time.Hour))
-		acc.Gemini4Argon = metricAt(0.50, reset5hJitter)
+		acc.Gemini4Argon = metricAt(0.50, reset5hNextJitter)
 	}), "")
 	if len(sent) != 3 || sent[2].Level != "anomaly" {
 		t.Fatalf("expected 1 rapid anomaly alert, got %+v", sent)
@@ -869,11 +888,14 @@ func TestAlertIgnoresPlaceholderAndNormalizesMissingFraction(t *testing.T) {
 
 	var sent []QuotaAlert
 	a := newQuotaAlerter(QuotaAlertConfig{
-		WarnFraction:     0.20,
-		CriticalFraction: 0.05,
-		Lang:             func() string { return "zh" },
-		Now:              func() time.Time { return now },
-		Notify:           func(al QuotaAlert) { sent = append(sent, al) },
+		WarnFraction:         0.20,
+		CriticalFraction:     0.05,
+		LowConfirmDuration:   -1,
+		BonusConfirmDuration: -1,
+		RapidConfirmDuration: -1,
+		Lang:                 func() string { return "zh" },
+		Now:                  func() time.Time { return now },
+		Notify:               func(al QuotaAlert) { sent = append(sent, al) },
 	})
 
 	// 1. Real reading at 40% weekly.
@@ -921,11 +943,14 @@ func TestAlertIgnoresOutOfOrderStaleSnapshot(t *testing.T) {
 
 	var sent []QuotaAlert
 	a := newQuotaAlerter(QuotaAlertConfig{
-		WarnFraction:     0.20,
-		CriticalFraction: 0.05,
-		Lang:             func() string { return "zh" },
-		Now:              func() time.Time { return now },
-		Notify:           func(al QuotaAlert) { sent = append(sent, al) },
+		WarnFraction:         0.20,
+		CriticalFraction:     0.05,
+		LowConfirmDuration:   -1,
+		BonusConfirmDuration: -1,
+		RapidConfirmDuration: -1,
+		Lang:                 func() string { return "zh" },
+		Now:                  func() time.Time { return now },
+		Notify:               func(al QuotaAlert) { sent = append(sent, al) },
 	})
 
 	// 1. Fresh live snapshot: Gemini Weekly is at 12% (fires warn).
@@ -969,7 +994,7 @@ func TestAlertPersistsWeeklyBaselineAcrossRestartAndResetsOnAccountSwitch(t *tes
 	resetWeeklyA := t0.Add(3 * 24 * time.Hour)
 	resetWeeklyB := t0.Add(4 * 24 * time.Hour)
 
-	// Phase 1: Account A observed at 12% Gemini Weekly before gateway restart.
+	// Phase 1: Account A observed at 12% Gemini Weekly before gateway restart (confirmed after 60s).
 	var sent1 []QuotaAlert
 	a1 := newQuotaAlerter(QuotaAlertConfig{
 		WarnFraction:     0.20,
@@ -982,12 +1007,16 @@ func TestAlertPersistsWeeklyBaselineAcrossRestartAndResetsOnAccountSwitch(t *tes
 	a1.Observe(makeMultiBucketQuota("acc-a", "a@example.com", now, func(acc *AccountQuota) {
 		acc.GeminiWeekly = metricAt(0.12, resetWeeklyA)
 	}), "a@example.com")
+	now = now.Add(60 * time.Second)
+	a1.Observe(makeMultiBucketQuota("acc-a", "a@example.com", now, func(acc *AccountQuota) {
+		acc.GeminiWeekly = metricAt(0.12, resetWeeklyA)
+	}), "a@example.com")
 	if len(sent1) != 1 || sent1[0].Level != "warn" {
 		t.Fatalf("phase 1 expected warn, got %+v", sent1)
 	}
 
 	// Phase 2: Gateway restarts on SAME account A; stale pre-restart snapshot is ignored,
-	// then fresh early reset (99%) triggers 12% -> 99% using persisted baseline!
+	// then fresh early reset (99%) stays stable across 6m LS cache window and triggers 12% -> 99%!
 	now = now.Add(5 * time.Minute)
 	var sent2 []QuotaAlert
 	a2 := newQuotaAlerter(QuotaAlertConfig{
@@ -1005,8 +1034,16 @@ func TestAlertPersistsWeeklyBaselineAcrossRestartAndResetsOnAccountSwitch(t *tes
 	if len(sent2) != 0 {
 		t.Fatalf("stale snapshot after restart must be ignored, got %+v", sent2)
 	}
+	newResetA := now.Add(7 * 24 * time.Hour)
 	a2.Observe(makeMultiBucketQuota("acc-a", "a@example.com", now, func(acc *AccountQuota) {
-		acc.GeminiWeekly = metricAt(0.99, now.Add(7*24*time.Hour))
+		acc.GeminiWeekly = metricAt(0.99, newResetA)
+	}), "a@example.com")
+	if len(sent2) != 0 {
+		t.Fatalf("bonus_reset must wait for 6m cross-cache confirmation, got %+v", sent2)
+	}
+	now = now.Add(6 * time.Minute)
+	a2.Observe(makeMultiBucketQuota("acc-a", "a@example.com", now, func(acc *AccountQuota) {
+		acc.GeminiWeekly = metricAt(0.99, newResetA)
 	}), "a@example.com")
 	if len(sent2) != 1 || sent2[0].Level != "bonus_reset" || !strings.Contains(sent2[0].Body, "12% → 99%") {
 		t.Fatalf("phase 2 expected 12%% -> 99%% bonus_reset across restart, got %+v", sent2)
@@ -1014,7 +1051,6 @@ func TestAlertPersistsWeeklyBaselineAcrossRestartAndResetsOnAccountSwitch(t *tes
 
 	// Phase 3: Account A drops to 15% (new cycle) -> persisted on disk; then gateway restarts
 	// while user switched to Account B (100% weekly) -> MUST NOT fire false bonus_reset!
-	newResetA := now.Add(7 * 24 * time.Hour)
 	now = now.Add(10 * time.Minute)
 	a2.Observe(makeMultiBucketQuota("acc-a", "a@example.com", now, func(acc *AccountQuota) {
 		acc.GeminiWeekly = metricAt(0.15, newResetA)
@@ -1033,11 +1069,15 @@ func TestAlertPersistsWeeklyBaselineAcrossRestartAndResetsOnAccountSwitch(t *tes
 	a3.Observe(makeMultiBucketQuota("acc-b", "b@example.com", now, func(acc *AccountQuota) {
 		acc.GeminiWeekly = metricAt(1.00, resetWeeklyB)
 	}), "b@example.com")
+	now = now.Add(6 * time.Minute)
+	a3.Observe(makeMultiBucketQuota("acc-b", "b@example.com", now, func(acc *AccountQuota) {
+		acc.GeminiWeekly = metricAt(1.00, resetWeeklyB)
+	}), "b@example.com")
 	if len(sent3) != 0 {
 		t.Fatalf("switching from account A (15%%) to account B (100%%) across restart must NOT false-alert, got %+v", sent3)
 	}
 
-	// Phase 4: Account B drops to 22%, restarts again, then B early-resets to 99% -> fires 22% -> 99% for B!
+	// Phase 4: Account B drops to 22%, restarts again, then B early-resets to 99% (confirmed after 6m) -> fires 22% -> 99% for B!
 	now = now.Add(10 * time.Minute)
 	a3.Observe(makeMultiBucketQuota("acc-b", "b@example.com", now, func(acc *AccountQuota) {
 		acc.GeminiWeekly = metricAt(0.22, resetWeeklyB)
@@ -1053,8 +1093,13 @@ func TestAlertPersistsWeeklyBaselineAcrossRestartAndResetsOnAccountSwitch(t *tes
 		Now:              func() time.Time { return now },
 		Notify:           func(al QuotaAlert) { sent4 = append(sent4, al) },
 	})
+	newResetB := now.Add(7 * 24 * time.Hour)
 	a4.Observe(makeMultiBucketQuota("acc-b", "b@example.com", now, func(acc *AccountQuota) {
-		acc.GeminiWeekly = metricAt(0.99, now.Add(7*24*time.Hour))
+		acc.GeminiWeekly = metricAt(0.99, newResetB)
+	}), "b@example.com")
+	now = now.Add(6 * time.Minute)
+	a4.Observe(makeMultiBucketQuota("acc-b", "b@example.com", now, func(acc *AccountQuota) {
+		acc.GeminiWeekly = metricAt(0.99, newResetB)
 	}), "b@example.com")
 	if len(sent4) != 1 || sent4[0].Level != "bonus_reset" ||
 		!strings.Contains(sent4[0].Body, "22% → 99%") || !strings.Contains(sent4[0].Body, "b***@example.com") {
@@ -1064,9 +1109,13 @@ func TestAlertPersistsWeeklyBaselineAcrossRestartAndResetsOnAccountSwitch(t *tes
 	// Phase 5: Switching back from B to A (100%) while running must NOT false-alert either.
 	now = now.Add(10 * time.Minute)
 	a4.Observe(makeMultiBucketQuota("acc-b", "b@example.com", now, func(acc *AccountQuota) {
-		acc.GeminiWeekly = metricAt(0.25, now.Add(7*24*time.Hour))
+		acc.GeminiWeekly = metricAt(0.25, newResetB)
 	}), "b@example.com")
 	now = now.Add(5 * time.Minute)
+	a4.Observe(makeMultiBucketQuota("acc-a", "a@example.com", now, func(acc *AccountQuota) {
+		acc.GeminiWeekly = metricAt(1.00, newResetA)
+	}), "a@example.com")
+	now = now.Add(6 * time.Minute)
 	a4.Observe(makeMultiBucketQuota("acc-a", "a@example.com", now, func(acc *AccountQuota) {
 		acc.GeminiWeekly = metricAt(1.00, newResetA)
 	}), "a@example.com")
@@ -1076,6 +1125,10 @@ func TestAlertPersistsWeeklyBaselineAcrossRestartAndResetsOnAccountSwitch(t *tes
 
 	// Phase 6: Mismatched liveEmail absent from snapshot must be ignored (never fall back to wrong account).
 	now = now.Add(5 * time.Minute)
+	a4.Observe(makeMultiBucketQuota("acc-a", "a@example.com", now, func(acc *AccountQuota) {
+		acc.GeminiWeekly = metricAt(0.02, newResetA)
+	}), "unlisted@example.com")
+	now = now.Add(60 * time.Second)
 	a4.Observe(makeMultiBucketQuota("acc-a", "a@example.com", now, func(acc *AccountQuota) {
 		acc.GeminiWeekly = metricAt(0.02, newResetA)
 	}), "unlisted@example.com")
@@ -1093,10 +1146,13 @@ func TestQuotaAlerterHandleObserveSnapshotImmediate(t *testing.T) {
 	resetWeekly := time.Now().Add(4 * 24 * time.Hour)
 
 	handle := StartQuotaAlerter(ctx, QuotaAlertConfig{
-		WarnFraction:     0.20,
-		CriticalFraction: 0.05,
-		PollInterval:     time.Hour, // long poll interval: verifies direct ObserveSnapshot acts immediately
-		Lang:             func() string { return "zh" },
+		WarnFraction:         0.20,
+		CriticalFraction:     0.05,
+		LowConfirmDuration:   -1,
+		BonusConfirmDuration: -1,
+		RapidConfirmDuration: -1,
+		PollInterval:         time.Hour, // long poll interval: verifies direct ObserveSnapshot acts immediately
+		Lang:                 func() string { return "zh" },
 		FetchQuota: func() (*CockpitQuotaResponse, string, error) {
 			return nil, "", nil
 		},
@@ -1133,5 +1189,198 @@ func TestQuotaAlerterHandleObserveSnapshotImmediate(t *testing.T) {
 	}
 	if onSnapCount.Load() != 2 {
 		t.Fatalf("expected OnSnapshot called 2 times, got %d", onSnapCount.Load())
+	}
+}
+
+func TestAlertSuppressesUpstreamShardFlap100To75RollbackAndInPlaceSpike(t *testing.T) {
+	statePath := filepath.Join(t.TempDir(), "quota_alert_state.json")
+	now := time.Date(2026, 12, 2, 2, 57, 0, 0, time.UTC)
+	realReset := time.Date(2026, 12, 8, 6, 5, 12, 0, time.UTC)
+	fakeReset := time.Date(2026, 12, 8, 19, 30, 0, 0, time.UTC)
+
+	var sent []QuotaAlert
+	a := newQuotaAlerter(QuotaAlertConfig{
+		WarnFraction:     0.20,
+		CriticalFraction: 0.05,
+		StatePath:        statePath,
+		Lang:             func() string { return "zh" },
+		Now:              func() time.Time { return now },
+		Notify:           func(al QuotaAlert) { sent = append(sent, al) },
+	})
+
+	// Case 1: Exact replay of 2026-12-02 03:30->03:35 incident:
+	// 75.3% (realReset) -> 100% (fakeReset, cached 5m across 10 polls) -> 75.3% (realReset).
+	a.Observe(makeMultiBucketQuota("acc-1", "taojiuzhen@gmail.com", now, func(acc *AccountQuota) {
+		acc.GeminiWeekly = metricAt(0.753, realReset)
+	}), "taojiuzhen@gmail.com")
+
+	now = now.Add(33 * time.Minute) // 03:30
+	for i := 0; i < 10; i++ {
+		now = now.Add(30 * time.Second)
+		a.Observe(makeMultiBucketQuota("acc-1", "taojiuzhen@gmail.com", now, func(acc *AccountQuota) {
+			acc.GeminiWeekly = metricAt(1.00, fakeReset)
+		}), "taojiuzhen@gmail.com")
+	}
+	// 03:35: upstream returns real replica (75.3% + realReset rolled back by 13.5h)
+	for i := 0; i < 4; i++ {
+		now = now.Add(30 * time.Second)
+		a.Observe(makeMultiBucketQuota("acc-1", "taojiuzhen@gmail.com", now, func(acc *AccountQuota) {
+			acc.GeminiWeekly = metricAt(0.753, realReset)
+		}), "taojiuzhen@gmail.com")
+	}
+	if len(sent) != 0 {
+		t.Fatalf("case 1 (75.3%%->100%%->75.3%% shard flap) must fire 0 alerts, got %+v", sent)
+	}
+
+	// Case 2: 74% (jump +26% >= 25% bonus threshold) -> 100% (fakeReset, cached 5m) -> 74% (realReset).
+	// Pending bonus_reset MUST be cancelled on rollback and persisted disk baseline must stay at 74%.
+	now = now.Add(10 * time.Minute)
+	a.Observe(makeMultiBucketQuota("acc-1", "taojiuzhen@gmail.com", now, func(acc *AccountQuota) {
+		acc.GeminiWeekly = metricAt(0.74, realReset)
+	}), "taojiuzhen@gmail.com")
+	for i := 0; i < 10; i++ { // 5m total (< 6m bonus confirmation window)
+		now = now.Add(30 * time.Second)
+		a.Observe(makeMultiBucketQuota("acc-1", "taojiuzhen@gmail.com", now, func(acc *AccountQuota) {
+			acc.GeminiWeekly = metricAt(1.00, fakeReset)
+		}), "taojiuzhen@gmail.com")
+	}
+	if gotBase := a.state[activeWeeklyBaselineStateKey]; gotBase.Fraction >= 0.90 {
+		t.Fatalf("unconfirmed pending bonus spike must not overwrite persisted baseline: %+v", gotBase)
+	}
+	for i := 0; i < 4; i++ {
+		now = now.Add(30 * time.Second)
+		a.Observe(makeMultiBucketQuota("acc-1", "taojiuzhen@gmail.com", now, func(acc *AccountQuota) {
+			acc.GeminiWeekly = metricAt(0.74, realReset)
+		}), "taojiuzhen@gmail.com")
+	}
+	if len(sent) != 0 {
+		t.Fatalf("case 2 (74%%->100%% 5m flap -> 74%%) must cancel pending bonus and fire 0 alerts, got %+v", sent)
+	}
+
+	// Case 3: In-place mid-cycle spike with IDENTICAL resetTime (76% -> 100% -> 76%) must NOT fire rapid drop.
+	now = now.Add(20 * time.Minute)
+	a.Observe(makeMultiBucketQuota("acc-1", "taojiuzhen@gmail.com", now, func(acc *AccountQuota) {
+		acc.GeminiWeekly = metricAt(0.76, realReset)
+	}), "taojiuzhen@gmail.com")
+	now = now.Add(2 * time.Minute)
+	a.Observe(makeMultiBucketQuota("acc-1", "taojiuzhen@gmail.com", now, func(acc *AccountQuota) {
+		acc.GeminiWeekly = metricAt(1.00, realReset)
+	}), "taojiuzhen@gmail.com")
+	for i := 0; i < 4; i++ {
+		now = now.Add(30 * time.Second)
+		a.Observe(makeMultiBucketQuota("acc-1", "taojiuzhen@gmail.com", now, func(acc *AccountQuota) {
+			acc.GeminiWeekly = metricAt(0.76, realReset)
+		}), "taojiuzhen@gmail.com")
+	}
+	if len(sent) != 0 {
+		t.Fatalf("case 3 (in-place 76%%->100%%->76%% spike) must not fire false rapid drop, got %+v", sent)
+	}
+}
+
+func TestAlertDebounceEmptyResetAndCachedFallbackGuards(t *testing.T) {
+	now := t0
+	reset5h := t0.Add(4 * time.Hour)
+	resetWeekly := t0.Add(5 * 24 * time.Hour)
+
+	var sent []QuotaAlert
+	a := newQuotaAlerter(QuotaAlertConfig{
+		WarnFraction:     0.20,
+		CriticalFraction: 0.05,
+		Lang:             func() string { return "zh" },
+		Now:              func() time.Time { return now },
+		Notify:           func(al QuotaAlert) { sent = append(sent, al) },
+	})
+
+	// 1. Live baseline: weekly = 65%, 5h = 80%.
+	a.Observe(makeMultiBucketQuota("acc-1", "u@example.com", now, func(acc *AccountQuota) {
+		acc.Gemini5h = metricAt(0.80, reset5h)
+		acc.GeminiWeekly = metricAt(0.65, resetWeekly)
+	}), "u@example.com")
+
+	// 2. Partial live failure: Cockpit stale cache (96% weekly) leaks with IsCachedFallback=true.
+	// Must be completely ignored (no bonus_reset, no baseline overwrite, no rapid drop on recovery).
+	for i := 0; i < 15; i++ { // even > 6m!
+		now = now.Add(30 * time.Second)
+		a.Observe(makeMultiBucketQuota("acc-1", "u@example.com", now, func(acc *AccountQuota) {
+			acc.Gemini5h = metricAt(0.79, reset5h)
+			stale := metricAt(0.96, resetWeekly)
+			stale.IsCachedFallback = true
+			acc.GeminiWeekly = stale
+		}), "u@example.com")
+	}
+	for i := 0; i < 4; i++ {
+		now = now.Add(30 * time.Second)
+		a.Observe(makeMultiBucketQuota("acc-1", "u@example.com", now, func(acc *AccountQuota) {
+			acc.Gemini5h = metricAt(0.78, reset5h)
+			acc.GeminiWeekly = metricAt(0.65, resetWeekly)
+		}), "u@example.com")
+	}
+	if len(sent) != 0 {
+		t.Fatalf("IsCachedFallback stale metric must never trigger bonus_reset or rapid drop, got %+v", sent)
+	}
+
+	// 3. Malformed 0% reading with empty resetTime must be rejected across multiple samples.
+	for i := 0; i < 4; i++ {
+		now = now.Add(30 * time.Second)
+		a.Observe(makeMultiBucketQuota("acc-1", "u@example.com", now, func(acc *AccountQuota) {
+			acc.Gemini5h = &QuotaMetric{RemainingFraction: 0, RemainingPercent: 0, ResetTime: ""}
+			acc.GeminiWeekly = metricAt(0.65, resetWeekly)
+		}), "u@example.com")
+	}
+	if len(sent) != 0 {
+		t.Fatalf("empty resetTime 0%% reading must be ignored, got %+v", sent)
+	}
+
+	// 4. Single-sample transient low-quota dip (15%) that recovers 30s later must NOT fire warn.
+	now = now.Add(30 * time.Second)
+	a.Observe(makeMultiBucketQuota("acc-1", "u@example.com", now, func(acc *AccountQuota) {
+		acc.Gemini5h = metricAt(0.15, reset5h)
+		acc.GeminiWeekly = metricAt(0.65, resetWeekly)
+	}), "u@example.com")
+	now = now.Add(30 * time.Second)
+	a.Observe(makeMultiBucketQuota("acc-1", "u@example.com", now, func(acc *AccountQuota) {
+		acc.Gemini5h = metricAt(0.75, reset5h)
+		acc.GeminiWeekly = metricAt(0.65, resetWeekly)
+	}), "u@example.com")
+	if len(sent) != 0 {
+		t.Fatalf("transient 1-sample low-quota dip must not fire, got %+v", sent)
+	}
+
+	// 5. Sustained low-quota (15% at 0s, 30s, 60s) must wait until 60s then fire once.
+	now = now.Add(30 * time.Second)
+	a.Observe(makeMultiBucketQuota("acc-1", "u@example.com", now, func(acc *AccountQuota) {
+		acc.Gemini5h = metricAt(0.15, reset5h)
+		acc.GeminiWeekly = metricAt(0.65, resetWeekly)
+	}), "u@example.com")
+	now = now.Add(30 * time.Second)
+	a.Observe(makeMultiBucketQuota("acc-1", "u@example.com", now, func(acc *AccountQuota) {
+		acc.Gemini5h = metricAt(0.15, reset5h)
+		acc.GeminiWeekly = metricAt(0.65, resetWeekly)
+	}), "u@example.com")
+	if len(sent) != 0 {
+		t.Fatalf("low-quota should not fire after only 30s, got %+v", sent)
+	}
+	now = now.Add(30 * time.Second)
+	a.Observe(makeMultiBucketQuota("acc-1", "u@example.com", now, func(acc *AccountQuota) {
+		acc.Gemini5h = metricAt(0.15, reset5h)
+		acc.GeminiWeekly = metricAt(0.65, resetWeekly)
+	}), "u@example.com")
+	if len(sent) != 1 || sent[0].Level != "warn" {
+		t.Fatalf("sustained 60s low-quota must fire warn, got %+v", sent)
+	}
+
+	// 6. Single-sample transient rapid-drop dip on weekly (65% -> 45% -> 65%) must NOT fire.
+	now = now.Add(30 * time.Second)
+	a.Observe(makeMultiBucketQuota("acc-1", "u@example.com", now, func(acc *AccountQuota) {
+		acc.Gemini5h = metricAt(0.15, reset5h)
+		acc.GeminiWeekly = metricAt(0.45, resetWeekly)
+	}), "u@example.com")
+	now = now.Add(30 * time.Second)
+	a.Observe(makeMultiBucketQuota("acc-1", "u@example.com", now, func(acc *AccountQuota) {
+		acc.Gemini5h = metricAt(0.15, reset5h)
+		acc.GeminiWeekly = metricAt(0.65, resetWeekly)
+	}), "u@example.com")
+	if len(sent) != 1 {
+		t.Fatalf("transient 1-sample rapid drop must not fire, got %+v", sent)
 	}
 }

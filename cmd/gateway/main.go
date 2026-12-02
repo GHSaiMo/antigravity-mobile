@@ -771,7 +771,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 
 	var quotaAlerter *cockpit.QuotaAlerterHandle
-	// Multi-bucket quota guardian: 5 buckets low-quota, Gemini Weekly official early bonus-reset, and rapid/idle anomaly alerts.
+	// Multi-bucket quota guardian: 5 buckets low-quota, Gemini Weekly official early bonus-reset, and rapid-drop anomaly alerts.
 	// Uses the exact same live quota-panel pipeline (FetchLiveQuota + BuildQuotaResponse) every 30s,
 	// skipping non-live Cockpit fallback snapshots so stale disk cache never overwrites live baselines.
 	if !hubCfg.Headless && notif != nil && !envDisabled("QUOTA_ALERT_ENABLED") {
@@ -787,9 +787,6 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 				return nil, "", err
 			}
 			return resp, liveEmail, nil
-		}
-		if watcher != nil {
-			alertCfg.HostIdleSince = watcher.IdleSince
 		}
 		alertCfg.Notify = func(a cockpit.QuotaAlert) {
 			if err := notif.NotifyQuotaAlertLocalized(a.Level, a.StateKey, a.Title, a.Body, a.Localize); err != nil {
