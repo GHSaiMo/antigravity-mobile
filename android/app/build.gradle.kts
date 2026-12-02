@@ -48,7 +48,7 @@ android {
         applicationId = "com.antigravity.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 58
+        versionCode = 59
         versionName = "1.3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -96,6 +96,7 @@ android {
             // - Distinct applicationId to avoid trademark collision & separate Play App Signing.
             // - Zero REQUEST_INSTALL_PACKAGES permission and zero self-update APK installer code.
             // - Zero READ_MEDIA_IMAGES / storage permissions (uses Android system Photo Picker).
+            // - Zero FOREGROUND_SERVICE / FOREGROUND_SERVICE_DATA_SYNC permissions (uses FCM + standard notifications).
             applicationId = "com.ghsaimo.multigravity"
             buildConfigField("boolean", "ENABLE_SELF_UPDATE", "false")
             buildConfigField("boolean", "ENABLE_INLINE_PHOTO_LIBRARY", "false")

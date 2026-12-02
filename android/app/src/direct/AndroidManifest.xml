@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Direct-distribution builds (GitHub Releases / Website / Obtainium) support in-app APK updates
-         and the WeChat-style inline recent-photos grid in the chat "+" sheet.
+    <!-- Direct-distribution builds (GitHub Releases / Website / Obtainium) support in-app APK updates,
+         the WeChat-style inline recent-photos grid in the chat "+" sheet, and background dataSync FGS.
          Strictly excluded from the `play` flavor to stay compliant with Google Play policies. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
@@ -10,4 +10,14 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <application>
+        <!-- Foreground Service to keep active Agent task status sync alive in background -->
+        <service
+            android:name=".data.service.AgentTaskForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+    </application>
 </manifest>

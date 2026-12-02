@@ -74,7 +74,7 @@ object AppReviewManager {
 
     private fun isRealPairedSession(prefs: PreferencesManager? = prefsManager): Boolean {
         val pm = prefs ?: return false
-        if (!pm.isPaired()) return false
+        if (!pm.isPaired() || pm.isDemoMode || DemoGateway.isEnabled) return false
         val token = pm.deviceToken?.trim().orEmpty()
         val url = pm.gatewayBaseUrl?.trim().orEmpty()
         if (token.equals("demo", ignoreCase = true) || url.startsWith("demo://", ignoreCase = true)) {

@@ -616,22 +616,27 @@ fun SettingsSheet(
     }
 
     if (showUnpairAlert) {
+        val isDemo = prefs.isDemoMode
         AlertDialog(
             onDismissRequest = { showUnpairAlert = false },
             title = {
                 Text(
-                    text = "确定解除设备配对？".loc,
+                    text = if (isDemo) "确定退出演示模式？".loc else "确定解除设备配对？".loc,
                     color = colors.textPrimary,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
-                val gwStore = com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()
-                val activeHostName = gwStore?.activeProfile?.resolvedDisplayName
-                val msg = if (gwStore?.hasMultipleGateways == true && !activeHostName.isNullOrBlank()) {
-                    "解除与「%s」的配对将通知该网关清理此设备绑定，并自动切换至其他已配对主机。".loc(activeHostName)
+                val msg = if (isDemo) {
+                    "将退出演示模式并回到欢迎页，演示数据会被清除。".loc
                 } else {
-                    "解除配对将通知网关清理此设备绑定，并清除本地访问令牌与网关配置。".loc
+                    val gwStore = com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()
+                    val activeHostName = gwStore?.activeProfile?.resolvedDisplayName
+                    if (gwStore?.hasMultipleGateways == true && !activeHostName.isNullOrBlank()) {
+                        "解除与「%s」的配对将通知该网关清理此设备绑定，并自动切换至其他已配对主机。".loc(activeHostName)
+                    } else {
+                        "解除配对将通知网关清理此设备绑定，并清除本地访问令牌与网关配置。".loc
+                    }
                 }
                 Text(
                     text = msg,
@@ -648,7 +653,7 @@ fun SettingsSheet(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentRed)
                 ) {
-                    Text("解除配对".loc)
+                    Text(if (isDemo) "退出演示模式".loc else "解除配对".loc)
                 }
             },
             dismissButton = {
@@ -910,6 +915,7 @@ private fun MainSettingsContent(
         }
     }
     val currentPlatform by prefs.gatewayPlatformFlow.collectAsState()
+    val isDemoMode by prefs.isDemoModeFlow.collectAsState()
     val gatewayDesc = when (currentPlatform?.lowercase()) {
         "windows", "win" -> "Windows 网关".loc
         "darwin", "macos", "mac" -> "Mac 网关".loc
@@ -941,10 +947,10 @@ private fun MainSettingsContent(
         // MARK: - 1. 设备配对与鉴权 (1:1 iOS 对齐)
         SettingsSection(
             title = "设备配对".loc,
-            footer = if (hasMultipleGateways) {
-                "管理当前设备与「%s」的配对状态。".loc(activeHostLabel)
-            } else {
-                "管理当前设备与 %s的配对状态。".loc(gatewayDesc)
+            footer = when {
+                isDemoMode -> "当前为演示模式，数据均为模拟，不会连接任何电脑。".loc
+                hasMultipleGateways -> "管理当前设备与「%s」的配对状态。".loc(activeHostLabel)
+                else -> "管理当前设备与 %s的配对状态。".loc(gatewayDesc)
             }
         ) {
             Column(
@@ -977,7 +983,11 @@ private fun MainSettingsContent(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = if (hasMultipleGateways) "已配对 · %s".loc(activeHostLabel) else "已配对".loc,
+                                text = when {
+                                    isDemoMode -> "演示模式".loc
+                                    hasMultipleGateways -> "已配对 · %s".loc(activeHostLabel)
+                                    else -> "已配对".loc
+                                },
                                 color = colors.textSecondary,
                                 fontSize = 14.sp,
                                 maxLines = 1,
@@ -989,7 +999,7 @@ private fun MainSettingsContent(
                     }
                 }
 
-                if (isPaired && deviceId.isNotBlank()) {
+                if (isPaired && !isDemoMode && deviceId.isNotBlank()) {
                     HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
                     Row(
                         modifier = Modifier
@@ -1017,7 +1027,7 @@ private fun MainSettingsContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "解除设备配对".loc,
+                        text = if (isDemoMode) "退出演示模式".loc else "解除设备配对".loc,
                         color = colors.accentRed,
                         fontSize = 15.sp
                     )
@@ -1056,6 +1066,7 @@ private fun MainSettingsContent(
             ""
         }
         val (statusDotColor, statusSummaryText, statusTextColor) = when {
+            isDemoMode -> Triple(colors.accentGreen, "演示模式".loc, colors.textSecondary)
             !isPaired -> Triple(colors.textMuted, "未配对".loc, colors.textSecondary)
             linkSnapshot != null -> {
                 when (LinkHealth.evaluate(linkSnapshot, nowMs)) {

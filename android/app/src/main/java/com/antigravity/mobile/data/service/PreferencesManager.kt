@@ -163,6 +163,11 @@ class PreferencesManager(context: Context) {
     ) {
         isApplyingGatewayProfile = true
         try {
+            if (isDemoMode) {
+                prefs.edit().putBoolean(KEY_IS_DEMO_MODE, false).apply()
+                _isDemoModeFlow.value = false
+                DemoGateway.isEnabled = false
+            }
             deviceToken = profileDeviceToken
             deviceId = profileDeviceId
             e2eeKeyB64 = profileE2eeKeyB64
@@ -279,6 +284,32 @@ class PreferencesManager(context: Context) {
 
     private val _gatewayBaseUrlFlow = MutableStateFlow(gatewayBaseUrl)
     val gatewayBaseUrlFlow: StateFlow<String?> = _gatewayBaseUrlFlow.asStateFlow()
+
+    var isDemoMode: Boolean
+        get() = prefs.getBoolean(KEY_IS_DEMO_MODE, false)
+        private set(value) {
+            prefs.edit().putBoolean(KEY_IS_DEMO_MODE, value).apply()
+            _isDemoModeFlow.value = value
+        }
+
+    private val _isDemoModeFlow = MutableStateFlow(prefs.getBoolean(KEY_IS_DEMO_MODE, false))
+    val isDemoModeFlow: StateFlow<Boolean> = _isDemoModeFlow.asStateFlow()
+
+    fun enterDemoMode() {
+        isDemoMode = true
+        DemoGateway.isEnabled = true
+        DemoGateway.reset()
+        _gatewayPlatformFlow.value = "macos"
+        _gatewayBaseUrlFlow.value = DemoGateway.BASE_URL
+    }
+
+    fun exitDemoMode() {
+        isDemoMode = false
+        DemoGateway.isEnabled = false
+        DemoGateway.reset()
+        _gatewayPlatformFlow.value = gatewayPlatform
+        _gatewayBaseUrlFlow.value = gatewayBaseUrl
+    }
 
     private val _enableVoiceModeFlow = MutableStateFlow(prefs.getBoolean(KEY_ENABLE_VOICE_MODE, false))
     val enableVoiceModeFlow: StateFlow<Boolean> = _enableVoiceModeFlow.asStateFlow()
@@ -456,9 +487,13 @@ class PreferencesManager(context: Context) {
         }
 
     var gatewayBaseUrl: String?
-        get() = prefs.getString(KEY_GATEWAY_URL, null)
+        get() = if (isDemoMode) DemoGateway.BASE_URL else prefs.getString(KEY_GATEWAY_URL, null)
         set(value) {
             val clean = value?.trimEnd('/')
+            if (!clean.isNullOrBlank() && !DemoGateway.isDemoBaseUrl(clean) && isDemoMode) {
+                isDemoMode = false
+                DemoGateway.isEnabled = false
+            }
             prefs.edit().putString(KEY_GATEWAY_URL, clean).apply()
             _gatewayBaseUrlFlow.value = clean
             notifyActiveProfileMutatedIfNeeded()
@@ -948,6 +983,7 @@ class PreferencesManager(context: Context) {
         ).distinct()
 
     fun getEffectiveGatewayUrl(isCellular: Boolean, connectionManager: ConnectionManager? = null): String? {
+        if (isDemoMode) return DemoGateway.BASE_URL
         val active = gatewayBaseUrl?.trim()?.trimEnd('/')
         val lan = lanServerUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
         val custom = customServerUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
@@ -1017,6 +1053,7 @@ class PreferencesManager(context: Context) {
     }
 
     fun isPaired(): Boolean {
+        if (isDemoMode) return true
         return (!gatewayBaseUrl.isNullOrBlank() || !primaryCloudUrl.isNullOrBlank()) && !deviceToken.isNullOrBlank()
     }
 
@@ -1376,6 +1413,8 @@ class PreferencesManager(context: Context) {
         _conversationSortOrderFlow.value = SORT_ORDER_RECENT
         _gatewayPlatformFlow.value = null
         _gatewayBaseUrlFlow.value = null
+        _isDemoModeFlow.value = false
+        DemoGateway.isEnabled = false
         _modelCatalogFlow.value = null
         _favoriteModel1Flow.value = ModelDefaults.FALLBACK_GEMINI
         _favoriteModel2Flow.value = ModelDefaults.FALLBACK_CLAUDE
@@ -1485,5 +1524,6 @@ class PreferencesManager(context: Context) {
         private const val KEY_WS_NOTE_PREFIX = "p3_ws_note_"
         private const val KEY_GATEWAY_PROFILES_V1 = "antigravity_gateway_profiles_v1"
         private const val KEY_ACTIVE_GATEWAY_PROFILE_ID_V1 = "antigravity_active_gateway_profile_id_v1"
+        private const val KEY_IS_DEMO_MODE = "is_demo_mode"
     }
 }

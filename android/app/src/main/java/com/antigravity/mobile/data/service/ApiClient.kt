@@ -146,6 +146,7 @@ class ApiClient(
          * gateway endpoints stored in [prefs], preventing Bearer/device-token leakage to third-party origins.
          */
         fun isConfiguredGatewayOrigin(url: HttpUrl, prefs: PreferencesManager?): Boolean {
+            if (DemoGateway.isEnabled && DemoGateway.isDemoUrl(url)) return true
             if (prefs == null) return false
             val endpoints = listOfNotNull(
                 prefs.gatewayBaseUrl,
@@ -189,6 +190,7 @@ class ApiClient(
         .connectionPool(connectionPool)
         .dns(CloudflareOptimizedDns)
         .cache(Cache(File(context.cacheDir, "http_cache"), 10L * 1024L * 1024L))
+        .addInterceptor(DemoModeInterceptor())
         .addInterceptor(RouteFailoverInterceptor(prefs, connectionManager))
         .addInterceptor(E2eeTransportInterceptor(prefs, connectionManager, context.cacheDir))
         .addInterceptor(CloudflareEdgeFallbackInterceptor(connectionPool))

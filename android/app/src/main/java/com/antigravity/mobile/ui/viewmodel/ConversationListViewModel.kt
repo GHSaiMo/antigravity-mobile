@@ -418,6 +418,15 @@ class ConversationListViewModel(
         }
     }
 
+    fun onDemoModeEntered() {
+        loadConversations()
+        loadQuotas()
+        loadProjects()
+        refreshModelCatalogIfNeeded(force = true)
+        prewarmMcpAndSkillsCache()
+        startAutoRefresh()
+    }
+
     fun startAutoRefresh() {
         if (!prefs.isPaired()) return
         if (pollJob?.isActive == true) return
@@ -1566,6 +1575,35 @@ class ConversationListViewModel(
      * If another paired host remains, switches smoothly to it; otherwise clears state and invokes [onAllRemoved].
      */
     fun unpairActiveGateway(onAllRemoved: () -> Unit = {}) {
+        if (prefs.isDemoMode) {
+            stopAutoRefresh()
+            prefs.exitDemoMode()
+            cacheManager?.clearAllSessions()
+            _uiState.value = ConversationListUiState.Success(emptyList())
+            rawConversations = emptyList()
+            _expandedBranchParentIds.value = emptySet()
+            _searchCollapsedBranchParentIds.value = emptySet()
+            _manuallyCollapsedActionBranchParentIds.value = emptySet()
+            _selectedWorkspaceFilter.value = null
+            _workspaceFilterOptions.value = emptyList()
+            _totalVisibleCount.value = 0
+            _workspaceTotalCount.value = 0
+            lastReorderAtMs = 0L
+            _projects.value = emptyList()
+            _projectsError.value = null
+            _quotaData.value = null
+            _tokenHistory.value = null
+            com.antigravity.mobile.data.model.TokenHistoryCache.history.value = null
+            lastTokenHistoryFetchAtMs = 0L
+            lastTokenHistorySessionKey = null
+            lastModelCatalogFetchAtMs = 0L
+            lastModelCatalogBaseUrl = null
+            lastObservedAccountEmail = null
+            modelPrefsSyncJob?.cancel()
+            modelPrefsSyncJob = null
+            onAllRemoved()
+            return
+        }
         val store = com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()
         val activeId = store?.activeProfileId
         if (store != null && activeId != null) {

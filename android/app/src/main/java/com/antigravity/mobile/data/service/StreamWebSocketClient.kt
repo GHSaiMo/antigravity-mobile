@@ -53,6 +53,24 @@ class StreamWebSocketClient(
     @Volatile private var revCascadeId: String? = null
     private val deltaReassembler = StreamDeltaReassembler()
 
+    private val demoConversationListener: (String) -> Unit = { mutatedId ->
+        val cid = activeCascadeId
+        if (DemoGateway.isEnabled && !isIntentionallyClosed && cid != null && cid == mutatedId) {
+            emitDemoSnapshot(cid)
+        }
+    }
+
+    private fun emitDemoSnapshot(cascadeId: String) {
+        runCatching {
+            val raw = DemoGateway.streamPayloadJson(cascadeId)
+            val payload = json.decodeFromString<StreamUpdatePayload>(raw)
+            lastFrameAtMs = System.currentTimeMillis()
+            _streamUpdates.value = payload
+        }.onFailure { e ->
+            Log.w("StreamWS", "Demo snapshot decode failed: ${e.message}")
+        }
+    }
+
     fun hasRecentFrame(withinMs: Long = 20_000L): Boolean {
         val last = lastFrameAtMs
         return _connectionStatus.value == ConnectionStatus.CONNECTED &&
@@ -96,6 +114,7 @@ class StreamWebSocketClient(
 
     fun disconnect(intentional: Boolean = true) {
         isIntentionallyClosed = intentional
+        DemoGateway.removeConversationListener(demoConversationListener)
         reconnectAttempt = 0
         connectionGeneration++
         reconnectJob?.cancel()
@@ -112,12 +131,19 @@ class StreamWebSocketClient(
     }
 
     private fun startConnection() {
+        val cascadeId = activeCascadeId ?: return
+        if (prefs.isDemoMode || DemoGateway.isEnabled) {
+            _connectionStatus.value = ConnectionStatus.CONNECTED
+            openedAtMs = System.currentTimeMillis()
+            DemoGateway.addConversationListener(demoConversationListener)
+            emitDemoSnapshot(cascadeId)
+            return
+        }
         val avoidLan = connectionManager?.let { !it.isDirectWifi } ?: false
         val baseUrl = prefs.getEffectiveGatewayUrl(avoidLan, connectionManager) ?: prefs.gatewayBaseUrl ?: run {
             _connectionStatus.value = ConnectionStatus.FAILED
             return
         }
-        val cascadeId = activeCascadeId ?: return
 
         val gen = ++connectionGeneration
         connectWatchdogJob?.cancel()

@@ -96,6 +96,12 @@ class ConversationEventsClient(
     /** Heartbeat facts for the connection dot in the home quota bar. */
     val snapshot: StateFlow<LinkSnapshot> = _snapshot.asStateFlow()
 
+    private val demoListListener: () -> Unit = {
+        if (DemoGateway.isEnabled) {
+            _changes.tryEmit(Unit)
+        }
+    }
+
     /** Drops the current socket (if any) and reconnects immediately. */
     fun reconnect() {
         if (!_snapshot.value.started) return
@@ -119,6 +125,29 @@ class ConversationEventsClient(
 
     @Synchronized
     fun start() {
+        if (prefs.isDemoMode || DemoGateway.isEnabled) {
+            runJob?.cancel()
+            runJob = null
+            val now = System.currentTimeMillis()
+            _connected.value = true
+            _snapshot.value = LinkSnapshot(
+                started = true,
+                connected = true,
+                hasEverConnected = true,
+                supportsBeat = false,
+                lastBeatAtMs = now,
+                startedAtMs = now,
+                desktop = "ok"
+            )
+            DemoGateway.addListListener(demoListListener)
+            scope.launch {
+                delay(50L)
+                if (DemoGateway.isEnabled) {
+                    _changes.tryEmit(Unit)
+                }
+            }
+            return
+        }
         if (runJob?.isActive == true) return
         _snapshot.update { it.copy(started = true, startedAtMs = System.currentTimeMillis()) }
         runJob = scope.launch {
@@ -147,6 +176,7 @@ class ConversationEventsClient(
 
     @Synchronized
     fun stop() {
+        DemoGateway.removeListListener(demoListListener)
         runJob?.cancel()
         runJob = null
         try { webSocket?.close(1000, "stop") } catch (_: Exception) {}

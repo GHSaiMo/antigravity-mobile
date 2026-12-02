@@ -33,6 +33,7 @@ import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.AppReviewManager
 import com.antigravity.mobile.data.service.CacheManager
 import com.antigravity.mobile.data.service.ConnectionManager
+import com.antigravity.mobile.data.service.DemoGateway
 import com.antigravity.mobile.data.service.GatewayProfileStore
 import com.antigravity.mobile.data.service.GatewaySwitcher
 import com.antigravity.mobile.data.service.NotificationActionReceiver
@@ -107,6 +108,10 @@ class MainActivity : ComponentActivity() {
 
         // Initialize Services
         prefs = PreferencesManager(applicationContext)
+        DemoGateway.isEnabled = prefs.isDemoMode
+        if (prefs.isDemoMode) {
+            DemoGateway.reset()
+        }
         gatewayProfileStore = GatewayProfileStore.getOrCreate(applicationContext, prefs)
         connectionManager = ConnectionManager(applicationContext)
         connectionManager.startMonitoring(prefs)
@@ -359,6 +364,13 @@ class MainActivity : ComponentActivity() {
                         PairingScreen(
                             viewModel = pairingViewModel,
                             onLaunchScanner = { launchScannerOrFallback() },
+                            onDemoTapped = {
+                                prefs.enterDemoMode()
+                                conversationListViewModel.onDemoModeEntered()
+                                navController.navigate("conversations") {
+                                    popUpTo("pair") { inclusive = true }
+                                }
+                            },
                             openManualInputSignal = openUnpairedManualSignal,
                             onPairedSuccess = {
                                 AppReviewManager.recordActiveDayIfEligible(this@MainActivity, prefs)

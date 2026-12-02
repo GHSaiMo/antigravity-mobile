@@ -50,6 +50,7 @@ import kotlinx.coroutines.launch
 fun OnboardingGuideView(
     onScanTapped: () -> Unit,
     onManualInputTapped: () -> Unit,
+    onDemoTapped: (() -> Unit)? = null,
     onEasterEggTap: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -143,6 +144,55 @@ fun OnboardingGuideView(
                 lineHeight = 17.sp,
                 modifier = Modifier.padding(horizontal = 12.dp)
             )
+        }
+
+        // Demo mode: understated entry above Step 1 for quick offline preview (1:1 parity with iOS OnboardingGuideView.swift)
+        if (onDemoTapped != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface.copy(alpha = 0.78f))
+                    .border(0.8.dp, colors.border.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                    .clickable {
+                        haptic.light()
+                        onDemoTapped()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayCircle,
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "体验演示模式（无需连接电脑）".loc,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textSecondary,
+                        lineHeight = 17.sp
+                    )
+                    Text(
+                        text = "离线预览完整会话、任务流、终端与项目切换".loc,
+                        fontSize = 11.sp,
+                        color = colors.textSecondary.copy(alpha = 0.8f),
+                        lineHeight = 15.sp
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                    contentDescription = null,
+                    tint = colors.textSecondary.copy(alpha = 0.7f),
+                    modifier = Modifier.size(12.dp)
+                )
+            }
         }
 
         // Step 1: Download & Run Gateway

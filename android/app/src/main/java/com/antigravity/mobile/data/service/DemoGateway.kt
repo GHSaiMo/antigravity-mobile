@@ -1,0 +1,1231 @@
+package com.antigravity.mobile.data.service
+
+import com.antigravity.mobile.ui.util.L10n
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * In-memory offline simulated gateway backing Android Demo Mode (1:1 architecture with iOS `DemoGateway`).
+ * All requests targeting [BASE_URL] (`http://127.0.0.1:9`) are answered locally by [DemoModeInterceptor]
+ * with zero network traffic leaving the device.
+ */
+object DemoGateway {
+    const val HOST = "127.0.0.1"
+    const val PORT = 9
+    const val BASE_URL = "http://$HOST:$PORT"
+    const val DEMO_DEVICE_ID = "demo-android-device"
+    const val DEMO_TOKEN = "demo"
+
+    @Volatile
+    var isEnabled: Boolean = false
+
+    fun isDemoUrl(url: HttpUrl): Boolean =
+        url.host == HOST && url.port == PORT
+
+    fun isDemoBaseUrl(raw: String?): Boolean {
+        val clean = raw?.trim()?.trimEnd('/') ?: return false
+        return clean.equals(BASE_URL, ignoreCase = true)
+    }
+
+    data class HttpResponseData(
+        val statusCode: Int = 200,
+        val contentType: String = "application/json; charset=utf-8",
+        val body: String
+    )
+
+    private val lock = Any()
+    private val revCounter = AtomicLong(100L)
+    private val msgSeq = AtomicInteger(100)
+    private val convSeq = AtomicInteger(10)
+
+    private val conversationListeners = CopyOnWriteArrayList<(String) -> Unit>()
+    private val listListeners = CopyOnWriteArrayList<() -> Unit>()
+
+    fun addConversationListener(listener: (String) -> Unit) {
+        conversationListeners.addIfAbsent(listener)
+    }
+
+    fun removeConversationListener(listener: (String) -> Unit) {
+        conversationListeners.remove(listener)
+    }
+
+    fun addListListener(listener: () -> Unit) {
+        listListeners.addIfAbsent(listener)
+    }
+
+    fun removeListListener(listener: () -> Unit) {
+        listListeners.remove(listener)
+    }
+
+    private fun notifyConversationMutated(cascadeId: String) {
+        conversationListeners.forEach { runCatching { it(cascadeId) } }
+    }
+
+    private fun notifyListMutated() {
+        listListeners.forEach { runCatching { it() } }
+    }
+
+    private data class DemoMessage(
+        val id: String,
+        val type: String, // "user", "agent", "tools"
+        val role: String,
+        val text: String,
+        val timestamp: String,
+        val modelName: String? = null,
+        val toolCount: Int? = null,
+        val toolNames: List<String>? = null,
+        val focusText: String? = null
+    )
+
+    private data class DemoConversation(
+        val id: String,
+        var title: String,
+        val workspaceName: String,
+        val workspaceUri: String,
+        var status: String, // "ACTION", "RUNNING", "IDLE"
+        val branch: String,
+        var pinned: Boolean,
+        var needsInput: Boolean,
+        val hasSwarm: Boolean = false,
+        val swarmWorkingCount: Int = 0,
+        val swarmTotalMembers: Int = 0,
+        val hasRunningTasks: Boolean = false,
+        val runningTaskCount: Int = 0,
+        val backgroundTaskCount: Int = 0,
+        var stepCount: Int,
+        var lastModifiedTime: String,
+        val createdTime: String,
+        val activeModel: String,
+        val activeModelName: String,
+        val usedTokens: Int,
+        val messages: MutableList<DemoMessage>,
+        var pendingInteraction: JsonObject? = null,
+        var activePlan: JsonObject? = null
+    )
+
+    private data class DemoProject(
+        val id: String,
+        val name: String,
+        var alias: String? = null,
+        val uri: String,
+        val path: String
+    )
+
+    private var initializedLang: String? = null
+    private val projects = mutableListOf<DemoProject>()
+    private val conversations = LinkedHashMap<String, DemoConversation>()
+    private var activeAccountId: String = "demo-ultra-1"
+    private var autoSwitchEnabled: Boolean = true
+    private var autoSwitchThreshold: Double = 15.0
+
+    private fun currentLangKey(): String =
+        when (L10n.currentLang) {
+            L10n.AppLang.ZH_HANT -> "zh-Hant"
+            L10n.AppLang.ZH -> "zh"
+            L10n.AppLang.JA -> "ja"
+            L10n.AppLang.EN -> "en"
+        }
+
+    private fun t(zh: String, en: String, ja: String = en, zhHant: String = zh): String =
+        when (currentLangKey()) {
+            "zh" -> zh
+            "zh-Hant" -> zhHant
+            "ja" -> ja
+            else -> en
+        }
+
+    private fun isoNowOffset(minutesOffset: Long): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+        sdf.timeZone = TimeZone.getTimeZone("UTC")
+        return sdf.format(Date(System.currentTimeMillis() + minutesOffset * 60_000L))
+    }
+
+    private fun dateOffsetDays(daysOffset: Int): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        return sdf.format(Date(System.currentTimeMillis() + daysOffset * 86_400_000L))
+    }
+
+    fun reset() {
+        synchronized(lock) {
+            initializedLang = null
+            projects.clear()
+            conversations.clear()
+            activeAccountId = "demo-ultra-1"
+            autoSwitchEnabled = true
+            autoSwitchThreshold = 15.0
+            ensureSeededLocked()
+        }
+        notifyListMutated()
+    }
+
+    private fun ensureSeededLocked() {
+        val lang = currentLangKey()
+        if (conversations.isNotEmpty() && initializedLang == lang) return
+        initializedLang = lang
+        projects.clear()
+        conversations.clear()
+
+        projects.addAll(
+            listOf(
+                DemoProject(
+                    id = "demo-proj-1",
+                    name = "edge-auth-proxy",
+                    uri = "file:///Users/dev/Projects/edge-auth-proxy",
+                    path = "/Users/dev/Projects/edge-auth-proxy"
+                ),
+                DemoProject(
+                    id = "demo-proj-2",
+                    name = "realtime-sql-engine",
+                    uri = "file:///Users/dev/Projects/realtime-sql-engine",
+                    path = "/Users/dev/Projects/realtime-sql-engine"
+                ),
+                DemoProject(
+                    id = "demo-proj-3",
+                    name = "multigravity",
+                    uri = "file:///Users/dev/Projects/multigravity",
+                    path = "/Users/dev/Projects/multigravity"
+                )
+            )
+        )
+
+        // 1. Pinned approval conversation (Code Diff + Step Plan + Command Approval Card)
+        conversations["demo-approval-01"] = DemoConversation(
+            id = "demo-approval-01",
+            title = t(
+                zh = "重构 JWT 双密钥轮换与零停机 JWKS 缓存",
+                zhHant = "重構 JWT 雙金鑰輪換與零停機 JWKS 快取",
+                en = "Migrate JWT key rotation & zero-downtime JWKS cache",
+                ja = "JWT 鍵ローテーションと無停止 JWKS キャッシュ移行"
+            ),
+            workspaceName = "edge-auth-proxy",
+            workspaceUri = "file:///Users/dev/Projects/edge-auth-proxy",
+            status = "ACTION",
+            branch = "feat/jwks-rotation",
+            pinned = true,
+            needsInput = true,
+            hasRunningTasks = true,
+            runningTaskCount = 1,
+            stepCount = 14,
+            lastModifiedTime = isoNowOffset(-1),
+            createdTime = isoNowOffset(-18),
+            activeModel = "gemini-4-neon",
+            activeModelName = "Gemini 4 Neon (High)",
+            usedTokens = 38400,
+            activePlan = buildJsonObject {
+                put("anchorStepIndex", 1)
+                put("doneCount", 3)
+                put("totalCount", 4)
+                put(
+                    "items",
+                    buildJsonArray {
+                        add(buildJsonObject {
+                            put("key", "1")
+                            put("title", t("实现双密钥 JWKS 环形缓存", "Implement dual-key JWKS ring buffer", "デュアル鍵 JWKS リングバッファ実装"))
+                            put("status", "done")
+                        })
+                        add(buildJsonObject {
+                            put("key", "2")
+                            put("title", t("接入 singleflight 防缓存击穿锁", "Add singleflight refresh lock", "singleflight 更新ロックを追加"))
+                            put("status", "done")
+                        })
+                        add(buildJsonObject {
+                            put("key", "3")
+                            put("title", t("运行单元测试与竞态检测", "Verify unit tests & race detector", "単体テストと競合検出を検証"))
+                            put("status", "done")
+                        })
+                        add(buildJsonObject {
+                            put("key", "4")
+                            put("title", t("执行预发环境密钥轮换冒烟测试", "Run staging migration smoke test", "ステージング移行スモークテスト実行"))
+                            put("status", "in_progress")
+                        })
+                    }
+                )
+            },
+            messages = mutableListOf(
+                DemoMessage(
+                    id = "m-a1",
+                    type = "user",
+                    role = "user",
+                    text = t(
+                        zh = "重构 `internal/jwks/cache.go` 支持双密钥平滑轮换，保证切换期间在途 Token 零报错，并跑一遍预发验证脚本。",
+                        zhHant = "重構 `internal/jwks/cache.go` 支援雙金鑰平滑輪換，確保切換期間在途 Token 零錯誤，並執行預發驗證腳本。",
+                        en = "Refactor `internal/jwks/cache.go` to support dual-key rotation without dropping in-flight tokens, then run the staging verification script.",
+                        ja = "`internal/jwks/cache.go` をリファクタして進行中トークンを落とさないデュアル鍵ローテーションに対応し、ステージング検証スクリプトを実行して。"
+                    ),
+                    timestamp = isoNowOffset(-16)
+                ),
+                DemoMessage(
+                    id = "m-a2",
+                    type = "tools",
+                    role = "assistant",
+                    text = "",
+                    toolCount = 4,
+                    toolNames = listOf("read_file", "edit_file", "run_command"),
+                    focusText = t(
+                        zh = "已更新 JWKS 缓存并通过 go test -race",
+                        en = "Updated JWKS ring buffer and passed go test -race",
+                        ja = "JWKS キャッシュ更新＆go test -race 合格"
+                    ),
+                    timestamp = isoNowOffset(-9)
+                ),
+                DemoMessage(
+                    id = "m-a3",
+                    type = "agent",
+                    role = "assistant",
+                    modelName = "Gemini 4 Neon (High)",
+                    text = t(
+                        zh = "已完成 `internal/jwks/cache.go` 改造：在 15 分钟宽限期内同时保留**当前密钥**与**上一代密钥**，并用 `singleflight.Group` 合并并发回源请求。\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\n全部 42 项单元测试在 `go test -race ./...` 下通过（0 数据竞争）。请在下方的安全审批卡片中确认是否执行预发冒烟脚本。",
+                        zhHant = "已完成 `internal/jwks/cache.go` 改造：在 15 分鐘寬限期內同時保留**目前金鑰**與**前一代金鑰**，並以 `singleflight.Group` 合併並行回源請求。\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\n全部 42 項單元測試已通過 `go test -race ./...`。請於下方安全審批卡片確認是否執行預發驗證腳本。",
+                        en = "I refactored `internal/jwks/cache.go` to keep both the **active** and **previous** signing keys valid during the 15-minute grace window and serialized upstream JWKS fetches with `singleflight.Group`.\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\nAll 42 unit tests pass under `go test -race ./...` (0 data races). Ready to run the staging smoke check once you approve below.",
+                        ja = "`internal/jwks/cache.go` を更新し、15 分間の猶予期間中は**現行鍵**と**旧鍵**の両方を検証対象に保持、`singleflight.Group` で上流取得を直列化しました。\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\n全 42 件の単体テストが `go test -race ./...` で通過済みです。下の承認カードからステージング検証を実行できます。"
+                    ),
+                    timestamp = isoNowOffset(-2)
+                )
+            ),
+            pendingInteraction = buildJsonObject {
+                put("type", "run_command")
+                put("trajectoryId", "demo-approval-01")
+                put("stepIndex", 14)
+                put("title", t("执行预发 JWKS 轮换校验", "Run Staging JWKS Rotation Check", "ステージング JWKS ローテーション検証を実行"))
+                put("target", "./scripts/verify-jwks-rotation.sh --env staging --grace-window 15m")
+                put("command", "./scripts/verify-jwks-rotation.sh --env staging --grace-window 15m")
+                put(
+                    "description",
+                    t(
+                        "向预发边缘节点发起无损密钥滚动探针，校验 1,000 并发请求 0 次 HTTP 401 报错。",
+                        "Triggers a non-destructive key rollover probe against staging edge nodes and verifies 0 HTTP 401 errors across 1,000 concurrent requests.",
+                        "ステージング環境に対して非破壊の鍵切替プローブを実行し、1,000 並列リクエストで HTTP 401 が 0 件であることを確認します。"
+                    )
+                )
+                put(
+                    "approvalPreview",
+                    buildJsonObject {
+                        put("riskLevel", "medium")
+                        put(
+                            "riskReasons",
+                            buildJsonArray {
+                                add(JsonPrimitive(t("连接预发环境节点", "Connects to staging environment", "ステージング環境に接続")))
+                                add(JsonPrimitive(t("执行本地 Shell 脚本", "Executes shell script", "シェルスクリプトを実行")))
+                            }
+                        )
+                        put("cwd", "/Users/dev/Projects/edge-auth-proxy")
+                    }
+                )
+                put("defaultOptionId", "1")
+                put(
+                    "options",
+                    buildJsonArray {
+                        add(buildJsonObject {
+                            put("id", "1")
+                            put("text", t("批准并执行", "Approve & Run", "承認して実行"))
+                            put("scope", 1)
+                            put("is_default", true)
+                        })
+                        add(buildJsonObject {
+                            put("id", "2")
+                            put("text", t("拒绝", "Reject", "拒否"))
+                            put("isDeny", true)
+                        })
+                    }
+                )
+            }
+        )
+
+        // 2. AskQuestion interactive structured decision card
+        conversations["demo-ask-02"] = DemoConversation(
+            id = "demo-ask-02",
+            title = t(
+                zh = "选择灰度发布策略与回滚阈值（AskQuestion）",
+                zhHant = "選擇灰度發布策略與回滾閾值（AskQuestion）",
+                en = "Choose canary rollout strategy & rollback thresholds",
+                ja = "カナリアリリース戦略とロールバック閾値の選定"
+            ),
+            workspaceName = "edge-auth-proxy",
+            workspaceUri = "file:///Users/dev/Projects/edge-auth-proxy",
+            status = "ACTION",
+            branch = "release/v2.4",
+            pinned = false,
+            needsInput = true,
+            stepCount = 8,
+            lastModifiedTime = isoNowOffset(-4),
+            createdTime = isoNowOffset(-25),
+            activeModel = "claude-opus-5.5",
+            activeModelName = "Claude Opus 5.5",
+            usedTokens = 21900,
+            messages = mutableListOf(
+                DemoMessage(
+                    id = "m-q1",
+                    type = "user",
+                    role = "user",
+                    text = t(
+                        "帮我生成 v2.4 边缘网关的灰度发布流水线配置。",
+                        "Generate the v2.4 canary rollout pipeline config for our edge gateway.",
+                        "エッジゲートウェイ v2.4 のカナリア配信パイプライン設定を作成して。"
+                    ),
+                    timestamp = isoNowOffset(-24)
+                ),
+                DemoMessage(
+                    id = "m-q2",
+                    type = "agent",
+                    role = "assistant",
+                    modelName = "Claude Opus 5.5",
+                    text = t(
+                        "在写入 `.github/workflows/deploy-canary.yml` 之前，请确认本次发布的流量切分方案。",
+                        "Before writing `.github/workflows/deploy-canary.yml`, please confirm your preferred canary traffic schedule below.",
+                        "`.github/workflows/deploy-canary.yml` を生成する前に、希望するトラフィック切替ステップを選択してください。"
+                    ),
+                    timestamp = isoNowOffset(-4)
+                )
+            ),
+            pendingInteraction = buildJsonObject {
+                put("type", "ask_question")
+                put("trajectoryId", "demo-ask-02")
+                put("stepIndex", 8)
+                put("title", t("灰度发布方案确认", "Confirm Rollout Strategy", "配信戦略の確認"))
+                put(
+                    "questions",
+                    buildJsonArray {
+                        add(buildJsonObject {
+                            put("question", t("请选择生产灰度切流节奏：", "Which canary traffic ramp should we configure?", "本番カナリア切替ステップを選択してください："))
+                            put("isMultiSelect", false)
+                            put("defaultOptionId", "A")
+                            put(
+                                "options",
+                                buildJsonArray {
+                                    add(buildJsonObject {
+                                        put("id", "A")
+                                        put("text", t("5% → 25% → 100%（推荐，自动监测 5xx）", "5% → 25% → 100% (Recommended, auto 5xx guard)", "5% → 25% → 100%（推奨・5xx 自動監視）"))
+                                        put("is_default", true)
+                                    })
+                                    add(buildJsonObject {
+                                        put("id", "B")
+                                        put("text", t("蓝绿一键全量切换 + 10 分钟热备回滚", "Blue/Green instant cutover with 10m warm rollback", "Blue/Green 一括切替＋10 分ウォームロールバック"))
+                                    })
+                                    add(buildJsonObject {
+                                        put("id", "C")
+                                        put("text", t("先跑 24h 镜像流量压测再切流", "24h shadow traffic replay before live cutover", "24 時間シャドウ流量検証後に切替"))
+                                    })
+                                }
+                            )
+                        })
+                    }
+                )
+            }
+        )
+
+        // 3. Rich rendering showcase: LaTeX math + Markdown Table + Mermaid Flowchart
+        conversations["demo-rich-03"] = DemoConversation(
+            id = "demo-rich-03",
+            title = t(
+                zh = "向量化 Hash-Join 溢写架构与内存代价模型",
+                zhHant = "向量化 Hash-Join 溢寫架構與記憶體代價模型",
+                en = "Vectorized hash-join spill architecture & cost model",
+                ja = "ベクトル化 Hash-Join スピル設計とコストモデル"
+            ),
+            workspaceName = "realtime-sql-engine",
+            workspaceUri = "file:///Users/dev/Projects/realtime-sql-engine",
+            status = "IDLE",
+            branch = "perf/hash-join-v2",
+            pinned = false,
+            needsInput = false,
+            stepCount = 22,
+            lastModifiedTime = isoNowOffset(-7),
+            createdTime = isoNowOffset(-42),
+            activeModel = "claude-opus-5.5",
+            activeModelName = "Claude Opus 5.5",
+            usedTokens = 61200,
+            messages = mutableListOf(
+                DemoMessage(
+                    id = "m-r1",
+                    type = "user",
+                    role = "user",
+                    text = t(
+                        "对比 128 MB 算子内存预算下的 Grace Hash Join 与自适应分区溢写方案，给出代价公式和流程图。",
+                        "Compare Grace Hash Join vs. Adaptive Partitioned Spill for our 128 MB operator budget and summarize the memory formula + pipeline diagram.",
+                        "128 MB オペレータ予算での Grace Hash Join と適応型スピルを比較し、コスト式とパイプライン図をまとめて。"
+                    ),
+                    timestamp = isoNowOffset(-40)
+                ),
+                DemoMessage(
+                    id = "m-r2",
+                    type = "agent",
+                    role = "assistant",
+                    modelName = "Claude Opus 5.5",
+                    text = t(
+                        zh = "### 自适应分区溢写代价模型\n\n当构建端基数超过 L3 友好预算 \$M = 128\\text{ MiB}\$ 时，\$P\$ 个基数分区的总 I/O 代价满足：\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| 策略 | 峰值内存 | P99 延迟 | 溢写放大 |\n| :--- | :---: | :---: | :---: |\n| 传统 Grace Join | 128 MiB | 412 ms | 2.00x |\n| **自适应混合分区** | **124 MiB** | **168 ms** | **1.18x** |\n\n```mermaid\nflowchart LR\n  A[Scan Build Side] --> B{Fits in 128 MiB?}\n  B -->|Yes| C[In-Memory SIMD Probe]\n  B -->|No| D[Radix Partition P=64]\n  D --> E[Keep Hot Partitions in RAM]\n  D --> F[Spill Cold Buckets to NVMe]\n```\n\n混合路径可将前 48 个热点分区常驻内存，P99 延迟降低 **59%**。",
+                        en = "### Adaptive Partitioned Spill Cost Model\n\nWhen build-side cardinality exceeds the L3-friendly budget \$M = 128\\text{ MiB}\$, total I/O cost across \$P\$ radix partitions satisfies:\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| Strategy | Peak RAM | P99 Latency | Spill Amp. |\n| :--- | :---: | :---: | :---: |\n| Naive Grace Join | 128 MiB | 412 ms | 2.00x |\n| **Adaptive Hybrid** | **124 MiB** | **168 ms** | **1.18x** |\n\n```mermaid\nflowchart LR\n  A[Scan Build Side] --> B{Fits in 128 MiB?}\n  B -->|Yes| C[In-Memory SIMD Probe]\n  B -->|No| D[Radix Partition P=64]\n  D --> E[Keep Hot Partitions in RAM]\n  D --> F[Spill Cold Buckets to NVMe]\n```\n\nThe hybrid path keeps the first 48 hot partitions resident in RAM, cutting P99 latency by **59%**.",
+                        ja = "### 適応型パーティションスピル・コストモデル\n\nビルド側が \$M = 128\\text{ MiB}\$ を超える場合、\$P\$ 分割の総 I/O コストは次式で表されます：\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| 方式 | 最大メモリ | P99 レイテンシ | スピル倍率 |\n| :--- | :---: | :---: | :---: |\n| 従来 Grace Join | 128 MiB | 412 ms | 2.00x |\n| **適応型ハイブリッド** | **124 MiB** | **168 ms** | **1.18x** |\n\n```mermaid\nflowchart LR\n  A[Scan Build Side] --> B{Fits in 128 MiB?}\n  B -->|Yes| C[In-Memory SIMD Probe]\n  B -->|No| D[Radix Partition P=64]\n  D --> E[Keep Hot Partitions in RAM]\n  D --> F[Spill Cold Buckets to NVMe]\n```\n\n上位 48 ホットパーティションをメモリに常駐させることで P99 レイテンシを **59%** 削減できました。"
+                    ),
+                    timestamp = isoNowOffset(-7)
+                )
+            )
+        )
+
+        // 4. Swarm multi-agent running session
+        conversations["demo-swarm-04"] = DemoConversation(
+            id = "demo-swarm-04",
+            title = t(
+                zh = "跨端 E2EE 中继容灾联调审计 (/swarm)",
+                zhHant = "跨端 E2EE 中繼容災聯調審計 (/swarm)",
+                en = "Cross-platform E2EE relay failover audit (/swarm)",
+                ja = "クロスプラットフォーム E2EE リレー障害切替監査 (/swarm)"
+            ),
+            workspaceName = "multigravity",
+            workspaceUri = "file:///Users/dev/Projects/multigravity",
+            status = "RUNNING",
+            branch = "main",
+            pinned = false,
+            needsInput = false,
+            hasSwarm = true,
+            swarmWorkingCount = 2,
+            swarmTotalMembers = 4,
+            hasRunningTasks = true,
+            runningTaskCount = 1,
+            backgroundTaskCount = 1,
+            stepCount = 31,
+            lastModifiedTime = isoNowOffset(-14),
+            createdTime = isoNowOffset(-55),
+            activeModel = "gemini-4-neon",
+            activeModelName = "Gemini 4 Neon (High)",
+            usedTokens = 48700,
+            messages = mutableListOf(
+                DemoMessage(
+                    id = "m-s1",
+                    type = "user",
+                    role = "user",
+                    text = t(
+                        "/swarm 并发检查 Go 网关、iOS 和 Android 在中继节点 503 时的自动降级切换逻辑。",
+                        "/swarm Audit automatic relay failover across the Go gateway, iOS, and Android clients on HTTP 503.",
+                        "/swarm HTTP 503 時のリレー自動フェイルオーバーを Go・iOS・Android で並列監査して。"
+                    ),
+                    timestamp = isoNowOffset(-52)
+                ),
+                DemoMessage(
+                    id = "m-s2",
+                    type = "agent",
+                    role = "assistant",
+                    modelName = "Gemini 4 Neon (High)",
+                    text = t(
+                        "已派出 3 个并发子代理分端审计：\n- **go-auditor**：验证 `relay_pool.go` 健康检查与熔断退避（已完成 ✅）\n- **ios-auditor**：检查 `NetworkTransport` 切换候选节点时 E2EE 密钥隔离（运行中…）\n- **android-auditor**：验证 `RelayPoolResolver` 单元测试覆盖率（运行中…）",
+                        "Dispatched 3 parallel sub-agents across the stack:\n- **go-auditor**: Verified `relay_pool.go` circuit breaker & jitter backoff (Done ✅)\n- **ios-auditor**: Checking E2EE key isolation during `NetworkTransport` node failover (Running…)\n- **android-auditor**: Verifying `RelayPoolResolver` unit test coverage (Running…)",
+                        "3 つの並列サブエージェントで監査を実行中：\n- **go-auditor**: `relay_pool.go` のサーキットブレーカー検証完了 ✅\n- **ios-auditor**: `NetworkTransport` ノード切替時の E2EE 鍵分離を確認中…\n- **android-auditor**: `RelayPoolResolver` テスト網羅率を確認中…"
+                    ),
+                    timestamp = isoNowOffset(-14)
+                )
+            )
+        )
+
+        // 5. Clean completed debugging session
+        conversations["demo-ws-05"] = DemoConversation(
+            id = "demo-ws-05",
+            title = t(
+                zh = "修复弱网丢包场景下 WebSocket 偶发重连抖动",
+                zhHant = "修復弱網丟包場景下 WebSocket 偶發重連抖動",
+                en = "Fix flaky WebSocket reconnect under packet loss",
+                ja = "パケットロス環境での WebSocket 再接続フラッピング修正"
+            ),
+            workspaceName = "edge-auth-proxy",
+            workspaceUri = "file:///Users/dev/Projects/edge-auth-proxy",
+            status = "IDLE",
+            branch = "fix/ws-backoff",
+            pinned = false,
+            needsInput = false,
+            stepCount = 9,
+            lastModifiedTime = isoNowOffset(-38),
+            createdTime = isoNowOffset(-80),
+            activeModel = "claude-sonnet-5.5",
+            activeModelName = "Claude Sonnet 5.5",
+            usedTokens = 14200,
+            messages = mutableListOf(
+                DemoMessage(
+                    id = "m-w1",
+                    type = "user",
+                    role = "user",
+                    text = t(
+                        "排查移动端切换 5G/Wi-Fi 时 WebSocket 偶发触发双连接的问题。",
+                        "Investigate duplicate WebSocket sockets occasionally spawning when switching between 5G and Wi-Fi.",
+                        "5G と Wi-Fi の切替時に WebSocket 接続が二重に張られる問題を調査して。"
+                    ),
+                    timestamp = isoNowOffset(-78)
+                ),
+                DemoMessage(
+                    id = "m-w2",
+                    type = "agent",
+                    role = "assistant",
+                    modelName = "Claude Sonnet 5.5",
+                    text = t(
+                        "已定位根因：旧连接 `onFailure` 回调晚于新连接建立，导致误触发额外重连。引入单调递增的 `connectionGeneration` 令牌后，过时回调已 100% 过滤，压测 500 次网络切换零重影连接。",
+                        "Root cause isolated: stale `onFailure` callbacks from the prior socket fired after the new socket connected. Guarding callbacks with a monotonic `connectionGeneration` counter eliminated duplicate sockets across 500 simulated handoffs.",
+                        "旧ソケットの遅延 `onFailure` コールバックが新規接続後に発火していたのが原因でした。単調増加する `connectionGeneration` ガードを導入し、500 回の切替テストで重複接続ゼロを確認済みです。"
+                    ),
+                    timestamp = isoNowOffset(-38)
+                )
+            )
+        )
+    }
+
+    fun handle(method: String, url: HttpUrl, requestBody: String?): HttpResponseData {
+        val path = url.encodedPath
+        synchronized(lock) {
+            ensureSeededLocked()
+        }
+
+        return when {
+            path == "/healthz" -> jsonOk(buildJsonObject {
+                put("status", "ok")
+                put("version", "1.3.1")
+                put("demo", true)
+            })
+
+            path == "/gateway/status" -> jsonOk(buildJsonObject {
+                put("ok", true)
+                put("connected", true)
+                put("demo", true)
+                put("version", "1.3.1")
+                put("gatewayVersion", "1.3.1")
+                put("os", "darwin")
+                put("platform", "macos")
+                put("hostname", t("演示模式（本地离线）", "Demo Mode (Offline)", "デモモード（オフライン）"))
+                put("upstream", "antigravity")
+                put("upstreamConnected", true)
+                put("capabilities", buildJsonArray {
+                    add(JsonPrimitive("e2ee"))
+                    add(JsonPrimitive("swarm"))
+                    add(JsonPrimitive("quota"))
+                    add(JsonPrimitive("background_tasks"))
+                })
+            })
+
+            path == "/gateway/projects" && method == "GET" -> {
+                val arr = synchronized(lock) {
+                    buildJsonArray {
+                        for (p in projects) {
+                            val count = conversations.values.count { it.workspaceUri == p.uri }
+                            add(buildJsonObject {
+                                put("id", p.id)
+                                put("name", p.name)
+                                p.alias?.let { put("alias", it) }
+                                put("uri", p.uri)
+                                put("path", p.path)
+                                put("isWorkspace", true)
+                                put("sessionCount", count)
+                                put("lastActive", isoNowOffset(-2))
+                            })
+                        }
+                    }
+                }
+                HttpResponseData(200, body = arr.toString())
+            }
+
+            path == "/gateway/projects/alias" -> {
+                val obj = parseBody(requestBody)
+                val targetPath = obj?.get("path")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val alias = obj?.get("alias")?.jsonPrimitive?.contentOrNull?.trim()
+                synchronized(lock) {
+                    projects.find { it.path == targetPath || it.uri == targetPath }?.alias =
+                        alias?.takeIf { it.isNotEmpty() }
+                }
+                notifyListMutated()
+                jsonOk(buildJsonObject { put("ok", true) })
+            }
+
+            path.endsWith("/GetAllCascadeTrajectories") -> {
+                val payload = synchronized(lock) { buildTrajectoriesJsonLocked() }
+                jsonOk(payload)
+            }
+
+            path == "/gateway/cascade/messages" -> {
+                val cid = url.queryParameter("cascadeId").orEmpty()
+                val payload = synchronized(lock) { buildMessagesJsonLocked(cid) }
+                jsonOk(payload)
+            }
+
+            path == "/gateway/cascade/new" -> {
+                val obj = parseBody(requestBody)
+                val wsUri = obj?.get("workspaceUri")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val newId = "demo-chat-${convSeq.incrementAndGet()}"
+                val proj = synchronized(lock) {
+                    val found = projects.find { it.uri == wsUri }
+                    val now = isoNowOffset(0)
+                    conversations[newId] = DemoConversation(
+                        id = newId,
+                        title = t("新演示对话", "New Demo Conversation", "新しいデモ会話"),
+                        workspaceName = found?.name ?: "Chat",
+                        workspaceUri = found?.uri ?: "",
+                        status = "IDLE",
+                        branch = "main",
+                        pinned = false,
+                        needsInput = false,
+                        stepCount = 0,
+                        lastModifiedTime = now,
+                        createdTime = now,
+                        activeModel = "gemini-4-neon",
+                        activeModelName = "Gemini 4 Neon (High)",
+                        usedTokens = 0,
+                        messages = mutableListOf()
+                    )
+                    found
+                }
+                notifyListMutated()
+                jsonOk(buildJsonObject {
+                    put("cascadeId", newId)
+                    put("trajectoryId", newId)
+                    put("workspaceName", proj?.name ?: "Chat")
+                })
+            }
+
+            path.endsWith("/SendUserCascadeMessage") -> {
+                val obj = parseBody(requestBody)
+                val cid = obj?.get("cascadeId")?.jsonPrimitive?.contentOrNull
+                    ?: obj?.get("trajectoryId")?.jsonPrimitive?.contentOrNull
+                    ?: "demo-approval-01"
+                val userText = extractUserMessageText(obj)
+                if (userText.isNotBlank()) {
+                    synchronized(lock) {
+                        val conv = conversations[cid] ?: conversations.values.firstOrNull()
+                        if (conv != null) {
+                            val now = isoNowOffset(0)
+                            if (conv.messages.isEmpty()) {
+                                conv.title = userText.take(42)
+                            }
+                            conv.messages.add(
+                                DemoMessage(
+                                    id = "m-u-${msgSeq.incrementAndGet()}",
+                                    type = "user",
+                                    role = "user",
+                                    text = userText,
+                                    timestamp = now
+                                )
+                            )
+                            conv.messages.add(
+                                DemoMessage(
+                                    id = "m-a-${msgSeq.incrementAndGet()}",
+                                    type = "agent",
+                                    role = "assistant",
+                                    modelName = conv.activeModelName,
+                                    text = t(
+                                        zh = "已收到你在离线演示模式下的指令：「$userText」。\n\n当前处于**本地离线演示模式**（零网络请求）。当你配对电脑端开源网关 `mgy` 后，你的消息会经零知识端到端加密（E2EE）实时下发到本机运行的 Google Antigravity 智能体并流式回传真实代码改动。",
+                                        zhHant = "已收到你在離線展示模式下的指令：「$userText」。\n\n目前處於**本機離線展示模式**（零網路請求）。配對電腦端開源閘道 `mgy` 後，訊息將透過零知識端對端加密（E2EE）即時傳送至本機 Google Antigravity 代理。",
+                                        en = "Received your prompt in Offline Demo Mode: \"$userText\".\n\nYou are exploring the **local offline sandbox** (zero network requests). Once paired with your desktop `mgy` gateway, prompts stream end-to-end encrypted directly to your local Google Antigravity agent.",
+                                        ja = "オフラインデモモードでメッセージを受信しました：「$userText」。\n\n現在は**ローカルオフライン環境**（通信なし）です。PC のオープンソースゲートウェイ `mgy` とペアリングすると、E2EE 暗号化でローカルの Google Antigravity エージェントとリアルタイム連携できます。"
+                                    ),
+                                    timestamp = now
+                                )
+                            )
+                            conv.stepCount += 2
+                            conv.lastModifiedTime = now
+                            conv.status = "IDLE"
+                        }
+                    }
+                    notifyConversationMutated(cid)
+                    notifyListMutated()
+                }
+                jsonOk(buildJsonObject { put("ok", true) })
+            }
+
+            path == "/gateway/cascade/interaction" -> {
+                val obj = parseBody(requestBody)
+                val cid = obj?.get("cascadeId")?.jsonPrimitive?.contentOrNull
+                    ?: obj?.get("trajectoryId")?.jsonPrimitive?.contentOrNull
+                    ?: "demo-approval-01"
+                val allow = obj?.get("allow")?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: true
+                val optionId = obj?.get("optionId")?.jsonPrimitive?.contentOrNull
+                val skipped = obj?.get("skipped")?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+                synchronized(lock) {
+                    val conv = conversations[cid]
+                    if (conv != null) {
+                        val wasAsk = conv.pendingInteraction?.get("type")?.jsonPrimitive?.contentOrNull == "ask_question"
+                        conv.pendingInteraction = null
+                        conv.needsInput = false
+                        conv.status = "IDLE"
+                        conv.lastModifiedTime = isoNowOffset(0)
+                        conv.stepCount += 1
+                        val replyText = when {
+                            skipped -> t("已跳过当前交互步骤。", "Skipped the pending interaction.", "保留中の操作をスキップしました。")
+                            wasAsk -> t(
+                                "已按你选择的灰度方案更新 `.github/workflows/deploy-canary.yml`（含自动 5xx 熔断回滚与健康探针），随时可以提交合并。",
+                                "Updated `.github/workflows/deploy-canary.yml` with your selected rollout schedule and automated 5xx rollback guards.",
+                                "選択された配信戦略で `.github/workflows/deploy-canary.yml`（5xx 自動ロールバック付き）を更新しました。"
+                            )
+                            allow && optionId != "deny" && optionId != "2" -> t(
+                                "已批准并完成执行 `./scripts/verify-jwks-rotation.sh --env staging`：\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\n全部步骤已完成 ✅",
+                                "Approved and completed `./scripts/verify-jwks-rotation.sh --env staging`:\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\nAll verification checks passed ✅",
+                                "`./scripts/verify-jwks-rotation.sh --env staging` の実行が完了しました：\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\nすべての検証項目に合格しました ✅"
+                            )
+                            else -> t(
+                                "已按要求拒绝执行该预发脚本，本地代码更改保持不动，等待你的下一步指示。",
+                                "Command rejected as requested. No staging script was executed; your local diff remains intact.",
+                                "コマンド実行を拒否しました。ステージングスクリプトは実行せず、ローカル差分を保持しています。"
+                            )
+                        }
+                        conv.messages.add(
+                            DemoMessage(
+                                id = "m-i-${msgSeq.incrementAndGet()}",
+                                type = "agent",
+                                role = "assistant",
+                                modelName = conv.activeModelName,
+                                text = replyText,
+                                timestamp = conv.lastModifiedTime
+                            )
+                        )
+                    }
+                }
+                notifyConversationMutated(cid)
+                notifyListMutated()
+                jsonOk(buildJsonObject { put("ok", true) })
+            }
+
+            path.endsWith("/DeleteCascadeTrajectory") -> {
+                val obj = parseBody(requestBody)
+                val cid = obj?.get("cascadeId")?.jsonPrimitive?.contentOrNull
+                    ?: obj?.get("trajectoryId")?.jsonPrimitive?.contentOrNull
+                if (!cid.isNullOrBlank()) {
+                    synchronized(lock) { conversations.remove(cid) }
+                    notifyListMutated()
+                }
+                jsonOk(buildJsonObject { put("ok", true) })
+            }
+
+            path.endsWith("/UpdateConversationAnnotations") -> {
+                val obj = parseBody(requestBody)
+                val cid = obj?.get("cascadeId")?.jsonPrimitive?.contentOrNull
+                val ann = obj?.get("annotations")?.jsonObject
+                if (!cid.isNullOrBlank() && ann != null) {
+                    synchronized(lock) {
+                        val conv = conversations[cid]
+                        if (conv != null) {
+                            ann["pinned"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()?.let { conv.pinned = it }
+                            ann["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { conv.title = it }
+                        }
+                    }
+                    notifyListMutated()
+                }
+                jsonOk(buildJsonObject { put("ok", true) })
+            }
+
+            path == "/api/v1/cockpit/quotas" || path == "/api/v1/cockpit/refresh" -> {
+                val payload = synchronized(lock) { buildQuotasJsonLocked() }
+                jsonOk(payload)
+            }
+
+            path == "/api/v1/cockpit/switch" -> {
+                val obj = parseBody(requestBody)
+                val targetId = obj?.get("account_id")?.jsonPrimitive?.contentOrNull
+                    ?: obj?.get("id")?.jsonPrimitive?.contentOrNull
+                    ?: obj?.get("email")?.jsonPrimitive?.contentOrNull
+                synchronized(lock) {
+                    if (targetId == "demo-pro-2" || targetId == "ci.backup@example.com") {
+                        activeAccountId = "demo-pro-2"
+                    } else if (targetId == "demo-ultra-1" || targetId == "alex.dev@example.com") {
+                        activeAccountId = "demo-ultra-1"
+                    }
+                }
+                notifyListMutated()
+                jsonOk(synchronized(lock) { buildQuotasJsonLocked() })
+            }
+
+            path == "/api/v1/cockpit/auto-switch" -> {
+                if (method == "POST" || method == "PUT") {
+                    val obj = parseBody(requestBody)
+                    synchronized(lock) {
+                        obj?.get("enabled")?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()?.let { autoSwitchEnabled = it }
+                        obj?.get("threshold_percent")?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.let { autoSwitchThreshold = it }
+                    }
+                }
+                jsonOk(buildJsonObject {
+                    put("cockpit_installed", true)
+                    put("config", buildJsonObject {
+                        put("enabled", autoSwitchEnabled)
+                        put("target_bucket", "gemini_5h")
+                        put("threshold_percent", autoSwitchThreshold)
+                        put("wait_until_idle", true)
+                        put("strategy", "highest_quota")
+                    })
+                    put("status", buildJsonObject {
+                        put("state", if (autoSwitchEnabled) "watching" else "disabled")
+                    })
+                })
+            }
+
+            path == "/api/v1/cockpit/tokens/history" -> jsonOk(buildTokenHistoryJson())
+
+            path == "/gateway/models" -> jsonOk(buildJsonObject {
+                put("models", buildJsonArray {
+                    add(buildJsonObject {
+                        put("id", "gemini-4-neon")
+                        put("name", "Gemini 4 Neon (High)")
+                        put("displayName", "Gemini 4 Neon (High)")
+                    })
+                    add(buildJsonObject {
+                        put("id", "claude-opus-5.5")
+                        put("name", "Claude Opus 5.5")
+                        put("displayName", "Claude Opus 5.5")
+                    })
+                    add(buildJsonObject {
+                        put("id", "claude-sonnet-5.5")
+                        put("name", "Claude Sonnet 5.5")
+                        put("displayName", "Claude Sonnet 5.5")
+                    })
+                })
+            })
+
+            path == "/gateway/tasks/background" -> jsonOk(buildJsonObject {
+                put("tasks", buildJsonArray {
+                    add(buildJsonObject {
+                        put("id", "demo-task-1")
+                        put("cascadeId", "demo-swarm-04")
+                        put("conversationTitle", conversations["demo-swarm-04"]?.title ?: "Swarm Audit")
+                        put("workspaceName", "multigravity")
+                        put("title", "go test -race ./internal/relay/...")
+                        put("command", "go test -race ./internal/relay/...")
+                        put("status", "running")
+                        put("startedAt", isoNowOffset(-3))
+                    })
+                })
+            })
+
+            path.endsWith("/GetMcpServerStates") -> jsonOk(buildJsonObject {
+                put("states", buildJsonArray {
+                    add(buildJsonObject {
+                        put("serverName", "github-mcp")
+                        put("status", "MCP_SERVER_STATUS_CONNECTED")
+                        put("tools", buildJsonArray {
+                            add(buildJsonObject { put("name", "search_issues") })
+                            add(buildJsonObject { put("name", "create_pull_request") })
+                        })
+                    })
+                    add(buildJsonObject {
+                        put("serverName", "postgres-readonly")
+                        put("status", "MCP_SERVER_STATUS_CONNECTED")
+                        put("tools", buildJsonArray {
+                            add(buildJsonObject { put("name", "explain_query") })
+                        })
+                    })
+                })
+            })
+
+            path.endsWith("/GetAllSkills") -> jsonOk(buildJsonObject {
+                put("skills", buildJsonArray {
+                    add(buildJsonObject {
+                        put("name", "code-review")
+                        put("description", t("安全与并发缺陷代码审查技能", "Security & concurrency code review skill", "セキュリティ・並行処理レビュー"))
+                    })
+                    add(buildJsonObject {
+                        put("name", "release-checklist")
+                        put("description", t("跨平台版本发布前检查清单", "Cross-platform pre-release audit checklist", "クロスプラットフォームリリース監査"))
+                    })
+                })
+            })
+
+            path == "/gateway/slash-commands" -> jsonOk(buildJsonObject {
+                put("commands", buildJsonArray {
+                    add(buildJsonObject {
+                        put("name", "plan")
+                        put("description", t("先制定分步计划再动手修改", "Plan step-by-step before editing", "編集前にステップ計画を作成"))
+                    })
+                    add(buildJsonObject {
+                        put("name", "swarm")
+                        put("description", t("启动多智能体并行协同审计", "Coordinate parallel sub-agents", "マルチエージェント並列監査"))
+                    })
+                    add(buildJsonObject {
+                        put("name", "compact")
+                        put("description", t("压缩当前会话上下文窗口", "Compact conversation context window", "コンテキストウィンドウを圧縮"))
+                    })
+                })
+            })
+
+            path == "/gateway/ai-assist/prefs" -> jsonOk(buildJsonObject {
+                put("enabled", false)
+                put("demo", true)
+            })
+
+            path == "/gateway/permissions" || path == "/gateway/cascade/permissions" -> jsonOk(buildJsonObject {
+                put("mode", "review")
+                put("effectiveMode", "review")
+            })
+
+            path == "/gateway/plugins" -> jsonOk(buildJsonObject { put("plugins", buildJsonArray {}) })
+            path == "/gateway/memories" -> jsonOk(buildJsonObject { put("memories", buildJsonArray {}) })
+            path == "/gateway/terminals" -> jsonOk(buildJsonObject { put("terminals", buildJsonArray {}) })
+            path == "/api/v1/auth/ws-ticket" -> jsonOk(buildJsonObject {
+                put("ticket", "demo-offline-ticket")
+                put("expires_in", 60)
+            })
+
+            else -> jsonOk(buildJsonObject { put("ok", true) })
+        }
+    }
+
+    /** Direct snapshot helper for [StreamWebSocketClient] in Demo Mode (zero socket I/O). */
+    fun streamPayloadJson(cascadeId: String): String {
+        synchronized(lock) {
+            ensureSeededLocked()
+            return buildMessagesJsonLocked(cascadeId).toString()
+        }
+    }
+
+    private fun buildTrajectoriesJsonLocked(): JsonObject {
+        return buildJsonObject {
+            put(
+                "trajectorySummaries",
+                buildJsonObject {
+                    for ((id, c) in conversations) {
+                        val rawStatus = when (c.status) {
+                            "ACTION" -> "CASCADE_RUN_STATUS_WAITING_FOR_USER"
+                            "RUNNING" -> "CASCADE_RUN_STATUS_RUNNING"
+                            else -> "CASCADE_RUN_STATUS_IDLE"
+                        }
+                        put(
+                            id,
+                            buildJsonObject {
+                                put("summary", c.title)
+                                put("stepCount", c.stepCount)
+                                put("lastModifiedTime", c.lastModifiedTime)
+                                put("createdTime", c.createdTime)
+                                put("trajectoryId", c.id)
+                                put("status", rawStatus)
+                                if (c.workspaceUri.isNotBlank()) {
+                                    put(
+                                        "workspaces",
+                                        buildJsonArray {
+                                            add(buildJsonObject {
+                                                put("workspaceFolderAbsoluteUri", c.workspaceUri)
+                                            })
+                                        }
+                                    )
+                                }
+                                put("annotations", buildJsonObject {
+                                    put("pinned", c.pinned)
+                                })
+                                put("needsInput", c.needsInput)
+                                put("workspaceName", c.workspaceName)
+                                put("currentBranch", c.branch)
+                                put("hasRunningTasks", c.hasRunningTasks)
+                                put("runningTaskCount", c.runningTaskCount)
+                                put("hasSwarm", c.hasSwarm)
+                                put("swarmWorkingCount", c.swarmWorkingCount)
+                                put("swarmTotalMembers", c.swarmTotalMembers)
+                                put("backgroundTaskCount", c.backgroundTaskCount)
+                            }
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    private fun buildMessagesJsonLocked(cascadeId: String): JsonObject {
+        val conv = conversations[cascadeId] ?: conversations.values.first()
+        val rev = revCounter.incrementAndGet()
+        return buildJsonObject {
+            put("type", "init")
+            put("rev", rev)
+            put("cascadeId", conv.id)
+            put("title", conv.title)
+            put("status", conv.status)
+            put("duration", "2m 14s")
+            put("totalSteps", conv.stepCount)
+            put("totalTools", 6)
+            put("totalMessages", conv.messages.size)
+            put("isFullSnapshot", true)
+            if (conv.workspaceUri.isNotBlank()) put("workspaceUri", conv.workspaceUri)
+            put("activeModel", conv.activeModel)
+            put("activeModelName", conv.activeModelName)
+            put("startedAt", conv.createdTime)
+            put("contextMeter", buildJsonObject {
+                put("usedTokens", conv.usedTokens)
+                put("maxTokens", 200000)
+                put("percentage", (conv.usedTokens * 100.0) / 200000.0)
+            })
+            conv.activePlan?.let { put("activePlan", it) }
+            conv.pendingInteraction?.let { put("pendingInteraction", it) }
+            put(
+                "messages",
+                buildJsonArray {
+                    for (m in conv.messages) {
+                        add(buildJsonObject {
+                            put("id", m.id)
+                            put("type", m.type)
+                            put("role", m.role)
+                            put("text", m.text)
+                            put("content", m.text)
+                            put("timestamp", m.timestamp)
+                            m.modelName?.let { put("modelName", it) }
+                            m.toolCount?.let { put("toolCount", it) }
+                            m.toolNames?.let { names ->
+                                put("toolNames", buildJsonArray { names.forEach { add(JsonPrimitive(it)) } })
+                            }
+                            m.focusText?.let { put("focusText", it) }
+                        })
+                    }
+                }
+            )
+        }
+    }
+
+    private fun buildQuotasJsonLocked(): JsonObject {
+        val nowSec = System.currentTimeMillis() / 1000L
+        val ultra = buildJsonObject {
+            put("id", "demo-ultra-1")
+            put("email", "alex.dev@example.com")
+            put("name", t("主力号 (演示)", "Alex (Demo)", "メイン (デモ)"))
+            put("subscription_tier", "ULTRA")
+            put("is_current", activeAccountId == "demo-ultra-1")
+            put("gemini_5h", buildJsonObject {
+                put("remaining_fraction", 0.86)
+                put("remaining_percent", 86.0)
+                put("reset_time", isoNowOffset(222))
+                put("reset_friendly", "3h 42m")
+            })
+            put("gemini_weekly", buildJsonObject {
+                put("remaining_fraction", 0.74)
+                put("remaining_percent", 74.0)
+                put("reset_time", isoNowOffset(5775))
+                put("reset_friendly", "4d 0h")
+            })
+            put("claude_5h", buildJsonObject {
+                put("remaining_fraction", 0.62)
+                put("remaining_percent", 62.0)
+                put("reset_time", isoNowOffset(138))
+                put("reset_friendly", "2h 18m")
+            })
+            put("claude_weekly", buildJsonObject {
+                put("remaining_fraction", 0.81)
+                put("remaining_percent", 81.0)
+                put("reset_time", isoNowOffset(6720))
+                put("reset_friendly", "4d 16h")
+            })
+            put("updated_at", nowSec)
+        }
+        val pro = buildJsonObject {
+            put("id", "demo-pro-2")
+            put("email", "ci.backup@example.com")
+            put("name", t("备用号 Pro (演示)", "Backup Pro (Demo)", "予備 Pro (デモ)"))
+            put("subscription_tier", "PRO")
+            put("is_current", activeAccountId == "demo-pro-2")
+            put("gemini_5h", buildJsonObject {
+                put("remaining_fraction", 1.0)
+                put("remaining_percent", 100.0)
+                put("reset_time", isoNowOffset(300))
+                put("reset_friendly", "Ready")
+            })
+            put("gemini_weekly", buildJsonObject {
+                put("remaining_fraction", 0.94)
+                put("remaining_percent", 94.0)
+                put("reset_time", isoNowOffset(8400))
+                put("reset_friendly", "5d 20h")
+            })
+            put("claude_5h", buildJsonObject {
+                put("remaining_fraction", 0.95)
+                put("remaining_percent", 95.0)
+                put("reset_time", isoNowOffset(290))
+                put("reset_friendly", "4h 50m")
+            })
+            put("claude_weekly", buildJsonObject {
+                put("remaining_fraction", 0.91)
+                put("remaining_percent", 91.0)
+                put("reset_time", isoNowOffset(8400))
+                put("reset_friendly", "5d 20h")
+            })
+            put("updated_at", nowSec)
+        }
+        val current = if (activeAccountId == "demo-pro-2") pro else ultra
+        return buildJsonObject {
+            put("updated_at", nowSec)
+            put("source", "demo_offline")
+            put("cockpit_installed", true)
+            put("current_account", current)
+            put("accounts", buildJsonArray {
+                add(ultra)
+                add(pro)
+            })
+        }
+    }
+
+    private fun buildTokenHistoryJson(): JsonObject {
+        val nowMs = System.currentTimeMillis()
+        val daily = buildJsonArray {
+            val weights = longArrayOf(420_000, 680_000, 510_000, 950_000, 1_120_000, 390_000, 840_000)
+            for (d in -13..0) {
+                val tot = weights[Math.floorMod(d, weights.size)]
+                add(buildJsonObject {
+                    put("date", dateOffsetDays(d))
+                    put("total", tot)
+                    put("input", (tot * 0.65).toLong())
+                    put("output", (tot * 0.15).toLong())
+                    put("cache_read", (tot * 0.20).toLong())
+                    put("steps", (tot / 18_000).toInt().coerceAtLeast(6))
+                    put("cost_usd", tot / 220_000.0)
+                    put("models", buildJsonObject {
+                        put("Gemini 4 Neon", (tot * 0.58).toLong())
+                        put("Claude Opus 5.5", (tot * 0.42).toLong())
+                    })
+                })
+            }
+        }
+        return buildJsonObject {
+            put("updated_at", nowMs)
+            put("summary", buildJsonObject {
+                put("total_tokens", 12_480_000L)
+                put("today_tokens", 840_000L)
+                put("last_7d_tokens", 4_910_000L)
+                put("this_month_tokens", 12_480_000L)
+                put("this_month_cost_usd", 56.8)
+                put("estimated_cost_usd", 56.8)
+                put("estimated_cost_cny", 412.0)
+                put("plan_tier", "ULTRA")
+                put("active_days", 14)
+                put("total_steps", 418)
+            })
+            put("daily_matrix", daily)
+            put("model_summary", buildJsonArray {
+                add(buildJsonObject {
+                    put("model", "Gemini 4 Neon")
+                    put("total", 7_240_000L)
+                    put("steps", 246)
+                    put("cost_usd", 28.4)
+                })
+                add(buildJsonObject {
+                    put("model", "Claude Opus 5.5")
+                    put("total", 5_240_000L)
+                    put("steps", 172)
+                    put("cost_usd", 28.4)
+                })
+            })
+        }
+    }
+
+    private fun extractUserMessageText(obj: JsonObject?): String {
+        if (obj == null) return ""
+        obj["text"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { return it }
+        val items = obj["items"] as? JsonArray ?: return ""
+        return items.mapNotNull { el ->
+            (el as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
+        }.joinToString("\n").trim()
+    }
+
+    private fun parseBody(raw: String?): JsonObject? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+    }
+
+    private fun jsonOk(obj: JsonElement): HttpResponseData =
+        HttpResponseData(statusCode = 200, body = obj.toString())
+}

@@ -50,6 +50,7 @@ fun PairingScreen(
     viewModel: PairingViewModel,
     onLaunchScanner: () -> Unit,
     onPairedSuccess: () -> Unit,
+    onDemoTapped: (() -> Unit)? = null,
     openManualInputSignal: Int = 0,
     modifier: Modifier = Modifier
 ) {
@@ -102,6 +103,7 @@ fun PairingScreen(
         OnboardingGuideView(
             onScanTapped = onLaunchScanner,
             onManualInputTapped = { showManualInput = true },
+            onDemoTapped = onDemoTapped,
             onEasterEggTap = handleEasterEggTap,
             modifier = Modifier
                 .fillMaxSize()

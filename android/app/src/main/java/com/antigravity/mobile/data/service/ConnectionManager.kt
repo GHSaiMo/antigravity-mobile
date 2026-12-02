@@ -595,7 +595,7 @@ class ConnectionManager(private val context: Context) {
      * Returns true if LAN answered HTTP 200 and `gatewayBaseUrl` switched to LAN.
      */
     suspend fun probeLanFastIfNeeded(prefs: PreferencesManager, force: Boolean = false): Boolean {
-        if (!prefs.isPaired()) return false
+        if (!prefs.isPaired() || prefs.isDemoMode || DemoGateway.isEnabled) return false
         if (!isDirectWifi) return false
         val lan = prefs.lanServerUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return false
         if (isSameEndpoint(prefs.gatewayBaseUrl, lan)) return false
@@ -676,6 +676,22 @@ class ConnectionManager(private val context: Context) {
     }
 
     suspend fun probeEndpoints(prefs: PreferencesManager, forceLanProbe: Boolean = false): String? {
+        if (prefs.isDemoMode || DemoGateway.isEnabled) {
+            val demoUrl = DemoGateway.BASE_URL
+            val key = normalizedEndpointKey(demoUrl)
+            if (key != null) {
+                _endpointStatuses.value = mapOf(
+                    key to EndpointHealthStatus(
+                        urlString = demoUrl,
+                        isReachable = true,
+                        latencyMs = 1L,
+                        platform = "macos"
+                    )
+                )
+            }
+            _lastProbeTime.value = System.currentTimeMillis()
+            return demoUrl
+        }
         if (forceLanProbe) {
             lastFailedLanProbeAtMs = 0L
         }
