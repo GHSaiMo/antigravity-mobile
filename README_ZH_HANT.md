@@ -207,7 +207,7 @@ mgy help             # 查看完整指令與啟動參數
 
 - **預設設定目錄**：`~/.multigravity/.env`（自動相容遷移舊版 `~/.antigravity-mobile/`）。
 - **核心環境變數**：`MULTIGRAVITY_PORT` (`58900`)、`CF_TUNNEL_ENABLED` (`1`)、`APNS_ENABLED` (`1`)、`MGY_PREVENT_SLEEP` (`1`)、`MGY_LANG` (`zh` / `zh-Hant` / `en` / `ja` 自動偵測)、`MULTIGRAVITY_LOG_LEVEL` (`info`)。
-- **進階文件**：完整索引見 [文件中心](docs/README.md)——含 [自建中繼節點（BYO-Relay）指南](docs/self_hosted_relay_guide_zh_hant.md) · [IPv6 直連設定指南](docs/ipv6_direct_guide_zh_hant.md) · [多機聚合 Hub 指南](docs/hub_guide_zh_hant.md) · [安裝與維運指南](docs/installation_and_testing_guide_zh_hant.md) · [iOS 本機建置指南](docs/ios_build_guide_zh_hant.md) · [language_server RPC 說明](docs/ls_rpc_integration_notes.md)。
+- **進階文件**：完整索引見 [文件中心](docs/README.md)——含 [Antigravity CLI (`agy`) 接入與排查指南](docs/agy_cli_guide_zh_hant.md) · [自建中繼節點（BYO-Relay）指南](docs/self_hosted_relay_guide_zh_hant.md) · [IPv6 直連設定指南](docs/ipv6_direct_guide_zh_hant.md) · [多機聚合 Hub 指南](docs/hub_guide_zh_hant.md) · [安裝與維運指南](docs/installation_and_testing_guide_zh_hant.md) · [iOS 本機建置指南](docs/ios_build_guide_zh_hant.md) · [language_server RPC 說明](docs/ls_rpc_integration_notes.md)。
 
 <details>
 <summary>🗑️ 徹底解除安裝閘道與清理設定</summary>

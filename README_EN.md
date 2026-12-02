@@ -207,7 +207,7 @@ mgy help             # Show full command list and startup options
 
 - **Default Config Path**: `~/.multigravity/.env` (automatically migrates legacy `~/.antigravity-mobile/`).
 - **Core Environment Variables**: `MULTIGRAVITY_PORT` (`58900`), `CF_TUNNEL_ENABLED` (`1`), `APNS_ENABLED` (`1`), `MGY_PREVENT_SLEEP` (`1` task-time idle-sleep guard), `MGY_LANG` (`zh` / `zh-Hant` / `en` / `ja` auto-detect), `MULTIGRAVITY_LOG_LEVEL` (`info`).
-- **Advanced Documentation**: Browse the [Documentation Hub](docs/README.md) — including [Self-Hosted Relay (BYO-Relay) Guide](docs/self_hosted_relay_guide_en.md), [IPv6 Direct Guide](docs/ipv6_direct_guide_en.md), [Multi-Host Hub Guide](docs/hub_guide_en.md), [Installation & Operations Guide](docs/installation_and_testing_guide_en.md), [iOS Build Guide](docs/ios_build_guide_en.md), and [language_server RPC Notes](docs/ls_rpc_integration_notes.md).
+- **Advanced Documentation**: Browse the [Documentation Hub](docs/README.md) — including [Antigravity CLI (`agy`) Integration & Troubleshooting Guide](docs/agy_cli_guide_en.md), [Self-Hosted Relay (BYO-Relay) Guide](docs/self_hosted_relay_guide_en.md), [IPv6 Direct Guide](docs/ipv6_direct_guide_en.md), [Multi-Host Hub Guide](docs/hub_guide_en.md), [Installation & Operations Guide](docs/installation_and_testing_guide_en.md), [iOS Build Guide](docs/ios_build_guide_en.md), and [language_server RPC Notes](docs/ls_rpc_integration_notes.md).
 
 <details>
 <summary>🗑️ Completely Uninstall Gateway & Clean Configurations</summary>

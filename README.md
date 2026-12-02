@@ -206,7 +206,7 @@ mgy help             # 查看完整命令与启动参数
 
 - **默认配置目录**：`~/.multigravity/.env`（自动兼容迁移旧版 `~/.antigravity-mobile/`）。
 - **核心环境变量**：`MULTIGRAVITY_PORT` (`58900`)、`CF_TUNNEL_ENABLED` (`1`)、`APNS_ENABLED` (`1`)、`MGY_PREVENT_SLEEP` (`1` 任务期按需防休眠)、`MGY_LANG` (`zh` / `zh-Hant` / `en` / `ja` 自适应)、`MULTIGRAVITY_LOG_LEVEL` (`info`)。
-- **进阶文档**：完整目录见 [文档中心](docs/README.md)——含 [自建中继节点（BYO-Relay）配置指南](docs/self_hosted_relay_guide.md)、[IPv6 直连配置指南](docs/ipv6_direct_guide.md)、[多机聚合 Hub 接入指南](docs/hub_guide.md)、[安装与运维指南](docs/installation_and_testing_guide.md)、[iOS 本地构建指南](docs/ios_build_guide.md) 与 [language_server RPC 说明](docs/ls_rpc_integration_notes.md)。
+- **进阶文档**：完整目录见 [文档中心](docs/README.md)——含 [Antigravity CLI (`agy`) 接入与排查指南](docs/agy_cli_guide.md)、[自建中继节点（BYO-Relay）配置指南](docs/self_hosted_relay_guide.md)、[IPv6 直连配置指南](docs/ipv6_direct_guide.md)、[多机聚合 Hub 接入指南](docs/hub_guide.md)、[安装与运维指南](docs/installation_and_testing_guide.md)、[iOS 本地构建指南](docs/ios_build_guide.md) 与 [language_server RPC 说明](docs/ls_rpc_integration_notes.md)。
 
 <details>
 <summary>🗑️ 彻底卸载网关与清理配置</summary>
