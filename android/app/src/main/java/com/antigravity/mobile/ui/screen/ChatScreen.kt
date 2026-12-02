@@ -2232,7 +2232,11 @@ fun ChatScreen(
                             errorMessage = uiState.errorMessage ?: "同步会话历史失败".loc,
                             onRetry = { viewModel.retryLoadMessages() },
                             onStartNewSession = onStartNewSession,
-                            onRunLinkProbe = { viewModel.runLinkProbe() }
+                            onRunLinkProbe = { viewModel.runLinkProbe() },
+                            onProbeUpstreamLaunch = { viewModel.probeUpstreamLaunchCapability() },
+                            onLaunchUpstream = { targetHint, onStatus ->
+                                viewModel.launchUpstreamAndWait(targetHint, onStatus)
+                            }
                         )
                     }
                     uiState.messages.isEmpty() && !shouldShowThinkingBubble -> {
@@ -4092,7 +4096,11 @@ fun ChatScreen(
                 viewModel.clearError()
                 onStartNewSession()
             },
-            onRunLinkProbe = { viewModel.runLinkProbe() }
+            onRunLinkProbe = { viewModel.runLinkProbe() },
+            onProbeUpstreamLaunch = { viewModel.probeUpstreamLaunchCapability() },
+            onLaunchUpstream = { targetHint, onStatus ->
+                viewModel.launchUpstreamAndWait(targetHint, onStatus)
+            }
         )
     }
 
@@ -4841,14 +4849,18 @@ private fun ChatErrorStateView(
     errorMessage: String,
     onRetry: () -> Unit,
     onStartNewSession: (() -> Unit)? = null,
-    onRunLinkProbe: (suspend () -> List<com.antigravity.mobile.data.service.DiagnosticHopResult>)? = null
+    onRunLinkProbe: (suspend () -> List<com.antigravity.mobile.data.service.DiagnosticHopResult>)? = null,
+    onProbeUpstreamLaunch: (suspend () -> com.antigravity.mobile.data.service.UpstreamLaunchCapability)? = null,
+    onLaunchUpstream: (suspend (targetHint: String?, onStatusUpdate: (String) -> Unit) -> com.antigravity.mobile.data.service.UpstreamLaunchOutcome)? = null
 ) {
     ErrorDiagnosticStateView(
         rawError = errorMessage,
         actionContext = "loadMessages",
         onRetry = onRetry,
         onStartNewSession = onStartNewSession,
-        onRunLinkProbe = onRunLinkProbe
+        onRunLinkProbe = onRunLinkProbe,
+        onProbeUpstreamLaunch = onProbeUpstreamLaunch,
+        onLaunchUpstream = onLaunchUpstream
     )
 }
 

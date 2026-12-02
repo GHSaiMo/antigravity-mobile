@@ -28,6 +28,7 @@ public struct FriendlyErrorGuide: Identifiable, Sendable, Equatable {
 
     public enum SuggestedAction: String, Sendable, Equatable {
         case retry
+        case launchUpstream
         case newSession
         case openSettings
         case dismiss
@@ -43,6 +44,9 @@ public struct FriendlyErrorGuide: Identifiable, Sendable, Equatable {
     public let secondaryAction: SuggestedAction?
     public let technicalDetail: String
     public let showsLinkDiagnostics: Bool
+    public let canLaunchUpstream: Bool
+    public let launchTarget: String?
+    public let upstreamReason: String?
 
     public init(
         category: Category,
@@ -53,7 +57,10 @@ public struct FriendlyErrorGuide: Identifiable, Sendable, Equatable {
         primaryAction: SuggestedAction,
         secondaryAction: SuggestedAction? = nil,
         technicalDetail: String,
-        showsLinkDiagnostics: Bool
+        showsLinkDiagnostics: Bool,
+        canLaunchUpstream: Bool = false,
+        launchTarget: String? = nil,
+        upstreamReason: String? = nil
     ) {
         self.id = "\(category.rawValue)|\(technicalDetail.prefix(96))"
         self.category = category
@@ -65,6 +72,9 @@ public struct FriendlyErrorGuide: Identifiable, Sendable, Equatable {
         self.secondaryAction = secondaryAction
         self.technicalDetail = technicalDetail
         self.showsLinkDiagnostics = showsLinkDiagnostics
+        self.canLaunchUpstream = canLaunchUpstream
+        self.launchTarget = launchTarget
+        self.upstreamReason = upstreamReason
     }
 
     /// Compact single-line summary suited for narrow banners or inline notices.
@@ -104,6 +114,8 @@ public struct StructuredErrorContext: Sendable {
     public let statusCode: Int?
     public let mgyError: String?
     public let upstreamReason: String?
+    public let canLaunchUpstream: Bool
+    public let launchTarget: String?
     public let isNetworkError: Bool
     public let rawDetail: String
 
@@ -111,12 +123,16 @@ public struct StructuredErrorContext: Sendable {
         statusCode: Int? = nil,
         mgyError: String? = nil,
         upstreamReason: String? = nil,
+        canLaunchUpstream: Bool = false,
+        launchTarget: String? = nil,
         isNetworkError: Bool = false,
         rawDetail: String
     ) {
         self.statusCode = statusCode
         self.mgyError = mgyError
         self.upstreamReason = upstreamReason
+        self.canLaunchUpstream = canLaunchUpstream
+        self.launchTarget = launchTarget
         self.isNetworkError = isNetworkError
         self.rawDetail = rawDetail
     }
@@ -242,6 +258,8 @@ public enum ErrorDiagnostics {
             rawMessage: rawDetail,
             action: action,
             upstreamReason: structured?.upstreamReason,
+            canLaunchUpstream: structured?.canLaunchUpstream ?? false,
+            launchTarget: structured?.launchTarget,
             isNetworkError: structured?.isNetworkError ?? false
         )
     }
@@ -253,6 +271,8 @@ public enum ErrorDiagnostics {
         rawMessage: String,
         action: String? = nil,
         upstreamReason: String? = nil,
+        canLaunchUpstream: Bool = false,
+        launchTarget: String? = nil,
         isNetworkError: Bool = false
     ) -> FriendlyErrorGuide {
         let code = (mgyError ?? extractKnownCode(from: rawMessage) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -285,6 +305,7 @@ public enum ErrorDiagnostics {
             !reason.isEmpty ||
             lower.contains("ls_access_denied") ||
             lower.contains("ls_not_ready") ||
+            lower.contains("cli_missing_csrf") ||
             lower.contains("antigravity 未打开") ||
             lower.contains("antigravity 未開啟") ||
             lower.contains("antigravity is not open") ||
@@ -299,35 +320,50 @@ public enum ErrorDiagnostics {
             lower.contains("language_server is not connected") ||
             lower.contains("language_server not connected") {
             let checks: [String]
+            let resolvedReason: String
             if reason == "ls_access_denied" || lower.contains("ls_access_denied") || lower.contains("权限隔离") || lower.contains("權限隔離") || lower.contains("privilege") || lower.contains("権限") {
+                resolvedReason = "ls_access_denied"
                 checks = [
                     String(localized: "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）"),
                     String(localized: "请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关"),
                     String(localized: "重启完成后点击下方「重试」即可恢复")
                 ]
             } else if reason == "ls_not_ready" || lower.contains("ls_not_ready") || lower.contains("等待服务就绪") || lower.contains("等待服務就緒") || lower.contains("warming up") || lower.contains("waiting for service") || lower.contains("起動処理") {
+                resolvedReason = "ls_not_ready"
                 checks = [
                     String(localized: "已检测到电脑端 Antigravity 进程，服务仍在初始化中"),
                     String(localized: "请确认电脑端 Antigravity 已登录账号并进入主工作区"),
                     String(localized: "等待几秒后点击「重试」")
                 ]
+            } else if reason == "cli_missing_csrf" || lower.contains("cli_missing_csrf") || lower.contains("--csrf_token") {
+                resolvedReason = "cli_missing_csrf"
+                checks = [
+                    String(localized: "检测到电脑端手动启动了 agy，但未传入 --csrf_token 参数"),
+                    String(localized: "推荐改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1 由网关自动托管"),
+                    String(localized: "启动完成后点击下方「重试」即可连接")
+                ]
             } else {
+                resolvedReason = "antigravity_not_running"
                 checks = [
                     String(localized: "电脑端 mgy 网关在线，但尚未检测到运行中的 Antigravity"),
                     String(localized: "请先在电脑上打开 Antigravity 并确认已登录进入主界面"),
                     String(localized: "如使用无头模式，请确认电脑端 agy 守护进程正在运行")
                 ]
             }
+            let allowLaunch = canLaunchUpstream && resolvedReason == "antigravity_not_running"
             return FriendlyErrorGuide(
                 category: .upstreamNotConnected,
                 severity: .warning,
                 title: String(localized: "电脑端 Antigravity 未就绪"),
                 summary: String(localized: "手机已连上电脑网关，但网关暂未连上电脑上的 Antigravity 服务。"),
                 checks: checks,
-                primaryAction: .retry,
-                secondaryAction: .openSettings,
+                primaryAction: allowLaunch ? .launchUpstream : .retry,
+                secondaryAction: allowLaunch ? .retry : .openSettings,
                 technicalDetail: techDetail,
-                showsLinkDiagnostics: true
+                showsLinkDiagnostics: true,
+                canLaunchUpstream: allowLaunch,
+                launchTarget: launchTarget,
+                upstreamReason: resolvedReason
             )
         }
 
@@ -1037,6 +1073,8 @@ public enum LinkDiagnosticRunner {
                     upstreamMsg = String(localized: "权限隔离：Antigravity 与 mgy 权限不一致，请统一用普通权限运行")
                 case "ls_not_ready":
                     upstreamMsg = String(localized: "已检测到 Antigravity，正在等待登录与主界面就绪")
+                case "cli_missing_csrf":
+                    upstreamMsg = String(localized: "手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli")
                 default:
                     upstreamMsg = String(localized: "未检测到运行中的 Antigravity，请先在电脑上打开并登录")
                 }
@@ -1113,5 +1151,103 @@ public enum LinkDiagnosticRunner {
             }
         }
         return lines.joined(separator: "\n")
+    }
+}
+
+public enum UpstreamLaunchOutcome: Sendable, Equatable {
+    case connected
+    case failed(String)
+    case timedOut(String)
+    case cancelled
+}
+
+public enum UpstreamLaunchRunner {
+    public struct CapabilityResult: Sendable {
+        public let canLaunch: Bool
+        public let target: String?
+        public let alreadyConnected: Bool
+    }
+
+    @MainActor
+    public static func probeCapability() async -> CapabilityResult {
+        guard !AppSettings.shared.isDemoMode, let activeURL = AppSettings.shared.serverURL else {
+            return CapabilityResult(canLaunch: false, target: nil, alreadyConnected: false)
+        }
+        do {
+            let status = try await APIClient.shared.testConnection(baseURL: activeURL)
+            if status.status == "connected" || status.upstream?.is_healthy == true {
+                return CapabilityResult(canLaunch: false, target: nil, alreadyConnected: true)
+            }
+            let reason = (status.upstreamReason ?? "").lowercased()
+            let allow = (status.canLaunchUpstream == true) && (reason.isEmpty || reason == "antigravity_not_running")
+            return CapabilityResult(canLaunch: allow, target: status.launchTarget, alreadyConnected: false)
+        } catch {
+            return CapabilityResult(canLaunch: false, target: nil, alreadyConnected: false)
+        }
+    }
+
+    @MainActor
+    public static func launchAndWait(
+        targetHint: String?,
+        onStatusUpdate: @escaping @MainActor (String) -> Void
+    ) async -> UpstreamLaunchOutcome {
+        guard let activeURL = AppSettings.shared.serverURL else {
+            return .failed(String(localized: "尚未配置有效的网关地址，请先扫码配对或在设置中填写"))
+        }
+
+        let initialMsg = (targetHint == "cli")
+            ? String(localized: "正在唤醒电脑端 Antigravity CLI...")
+            : String(localized: "正在启动电脑端 Antigravity...")
+        onStatusUpdate(initialMsg)
+
+        do {
+            let resp = try await APIClient.shared.launchUpstream(baseURL: activeURL)
+            if Task.isCancelled { return .cancelled }
+            if !resp.ok {
+                let msg = (resp.message?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                    ? resp.message!
+                    : String(localized: "启动电脑端 Antigravity 失败，请检查电脑状态后重试")
+                return .failed(msg)
+            }
+            if resp.status == "already_running" {
+                return .connected
+            }
+            if resp.status == "already_starting" {
+                onStatusUpdate(String(localized: "已启动，等待服务就绪..."))
+            }
+        } catch {
+            if Task.isCancelled { return .cancelled }
+            return .failed(error.localizedDescription)
+        }
+
+        let deadline = Date().addingTimeInterval(25.0)
+        var lastReason = ""
+        while Date() < deadline {
+            if Task.isCancelled { return .cancelled }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if Task.isCancelled { return .cancelled }
+
+            if let st = try? await APIClient.shared.testConnection(baseURL: activeURL) {
+                if st.status == "connected" || st.upstream?.is_healthy == true {
+                    return .connected
+                }
+                let reason = (st.upstreamReason ?? "").lowercased()
+                if !reason.isEmpty {
+                    lastReason = reason
+                }
+                if reason == "ls_not_ready" {
+                    onStatusUpdate(String(localized: "已启动，等待服务就绪..."))
+                } else if reason == "ls_access_denied" {
+                    return .failed(String(localized: "检测到电脑端 Antigravity 权限隔离（如管理员权限启动），请以相同权限运行 mgy 或用普通权限重启 Antigravity 后重试"))
+                } else if reason == "cli_missing_csrf" {
+                    return .failed(String(localized: "检测到手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1"))
+                }
+            }
+        }
+
+        if lastReason == "ls_not_ready" {
+            return .timedOut(String(localized: "电脑端可能停留在登录页或弹窗确认，请在电脑确认后点击重试"))
+        }
+        return .timedOut(String(localized: "等待电脑端启动超时，请确认电脑端已打开 Antigravity 后点击重试"))
     }
 }

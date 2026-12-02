@@ -670,6 +670,17 @@ class ChatViewModel(
         return apiClient.runLinkDiagnosticProbe()
     }
 
+    suspend fun probeUpstreamLaunchCapability(): com.antigravity.mobile.data.service.UpstreamLaunchCapability {
+        return apiClient.probeUpstreamLaunchCapability()
+    }
+
+    suspend fun launchUpstreamAndWait(
+        targetHint: String?,
+        onStatusUpdate: (String) -> Unit
+    ): com.antigravity.mobile.data.service.UpstreamLaunchOutcome {
+        return apiClient.launchUpstreamAndWait(targetHint, onStatusUpdate)
+    }
+
     override fun onCleared() {
         super.onCleared()
         liveActivityManager?.cancelActivity()

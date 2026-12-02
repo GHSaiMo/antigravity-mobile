@@ -72,5 +72,36 @@ extension APIClient {
             throw error
         }
     }
+
+    /// Triggers POST /gateway/upstream/launch to wake Antigravity Desktop (or managed CLI) on the host.
+    public func launchUpstream(baseURL: URL) async throws -> UpstreamLaunchResponse {
+        let endpoint = baseURL.appendingPathComponent("gateway/upstream/launch")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 12.0
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = "{}".data(using: .utf8)
+
+        let (data, response) = try await transport.send(request: request)
+        guard let httpResp = response as? HTTPURLResponse else {
+            throw APIError.networkError("Invalid response type")
+        }
+        if let decoded = try? JSONDecoder().decode(UpstreamLaunchResponse.self, from: data) {
+            return decoded
+        }
+        if (200...299).contains(httpResp.statusCode) {
+            return UpstreamLaunchResponse(
+                ok: true,
+                status: "launching",
+                target: nil,
+                code: nil,
+                error: nil,
+                message: nil,
+                cooldownRemainingSec: nil
+            )
+        }
+        let rawMsg = String(data: data.prefix(256), encoding: .utf8) ?? "HTTP \(httpResp.statusCode)"
+        throw APIError.serverError(statusCode: httpResp.statusCode, message: rawMsg)
+    }
     
 }

@@ -2,7 +2,7 @@ import Foundation
 
 public enum APIError: LocalizedError, Sendable {
     case invalidURL
-    case upstreamNotConnected(reason: String?)
+    case upstreamNotConnected(reason: String?, canLaunch: Bool = false, launchTarget: String? = nil)
     case serverError(statusCode: Int, message: String)
     case networkError(String)
     case decodingError(String)
@@ -19,11 +19,15 @@ public enum APIError: LocalizedError, Sendable {
 
         var code: String?
         var reason: String?
+        var canLaunch = false
+        var launchTarget: String?
         var textHint = ""
         if !data.isEmpty,
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             code = (obj["code"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             reason = (obj["reason"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            canLaunch = (obj["can_launch_upstream"] as? Bool) ?? false
+            launchTarget = (obj["launch_target"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let errStr = (obj["error"] as? String) ?? ""
             let msgStr = (obj["message"] as? String) ?? ""
             textHint = "\(errStr) \(msgStr)".lowercased()
@@ -39,7 +43,7 @@ public enum APIError: LocalizedError, Sendable {
             textHint.contains("language_server not connected") ||
             textHint.contains("upstream not connected")
         guard isUpstreamUnavailable else { return nil }
-        return .upstreamNotConnected(reason: reason)
+        return .upstreamNotConnected(reason: reason, canLaunch: canLaunch, launchTarget: launchTarget)
     }
 
     /// True when Cloudflare edge returns HTTP 530 for a disconnected Argo Tunnel (e.g. `error code: 1033`).
@@ -58,13 +62,15 @@ public enum APIError: LocalizedError, Sendable {
         switch self {
         case .invalidURL:
             return String(localized: "无效的服务器地址，请在设置中检查")
-        case .upstreamNotConnected(let reason):
+        case .upstreamNotConnected(let reason, let canLaunch, let launchTarget):
             let desc: String
             switch reason {
             case "ls_access_denied":
                 desc = String(localized: "检测到电脑端 Antigravity 权限隔离（如管理员权限启动），请以相同权限运行 mgy 或用普通权限重启 Antigravity 后重试")
             case "ls_not_ready":
                 desc = String(localized: "已检测到电脑端 Antigravity，正在等待服务就绪（请确认已登录并进入主界面），请稍后重试")
+            case "cli_missing_csrf":
+                desc = String(localized: "检测到手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1")
             default:
                 desc = String(localized: "电脑端 Antigravity 未打开或尚未连接，请先在电脑上启动 Antigravity 后重试")
             }
@@ -74,6 +80,8 @@ public enum APIError: LocalizedError, Sendable {
                     statusCode: 503,
                     mgyError: "upstream_not_connected",
                     upstreamReason: reason,
+                    canLaunchUpstream: canLaunch,
+                    launchTarget: launchTarget,
                     isNetworkError: false,
                     rawDetail: rawDetail
                 ),
@@ -147,6 +155,9 @@ public struct GatewayStatusResponse: Codable, Sendable {
     public let platform: String?
     public let upstream: UpstreamInfo?
     public let upstreamReason: String?
+    public let canLaunchUpstream: Bool?
+    public let launchTarget: String?
+    public let launchState: String?
     public var usedInterface: String?
     public var connectionDescription: String?
     public var unifiedCursor: UnifiedCursorInfo?
@@ -157,6 +168,9 @@ public struct GatewayStatusResponse: Codable, Sendable {
         case platform
         case upstream
         case upstreamReason = "upstream_reason"
+        case canLaunchUpstream = "can_launch_upstream"
+        case launchTarget = "launch_target"
+        case launchState = "launch_state"
         case usedInterface
         case connectionDescription
         case unifiedCursor = "unified_cursor"
@@ -184,6 +198,26 @@ public struct GatewayStatusResponse: Codable, Sendable {
             case isSticky = "is_sticky"
             case timeSkewMs = "time_skew_ms"
         }
+    }
+}
+
+public struct UpstreamLaunchResponse: Codable, Sendable {
+    public let ok: Bool
+    public let status: String?
+    public let target: String?
+    public let code: String?
+    public let error: String?
+    public let message: String?
+    public let cooldownRemainingSec: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case status
+        case target
+        case code
+        case error
+        case message
+        case cooldownRemainingSec = "cooldown_remaining_sec"
     }
 }
 

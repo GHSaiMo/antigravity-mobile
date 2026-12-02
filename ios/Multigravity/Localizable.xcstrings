@@ -61059,6 +61059,383 @@
         }
       }
     },
+    "启动电脑端 Antigravity": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch Antigravity on PC"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC側 Antigravity を起動"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动电脑端 Antigravity"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟動電腦端 Antigravity"
+          }
+        }
+      }
+    },
+    "启动电脑端 Antigravity CLI": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Antigravity CLI"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC側 Antigravity CLI を起動"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动电脑端 Antigravity CLI"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟動電腦端 Antigravity CLI"
+          }
+        }
+      }
+    },
+    "正在启动电脑端 Antigravity...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launching Antigravity on PC..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC側 Antigravity を起動中..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在启动电脑端 Antigravity..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在啟動電腦端 Antigravity..."
+          }
+        }
+      }
+    },
+    "正在唤醒电脑端 Antigravity CLI...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting Antigravity CLI..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC側 Antigravity CLI を起動中..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在唤醒电脑端 Antigravity CLI..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在喚醒電腦端 Antigravity CLI..."
+          }
+        }
+      }
+    },
+    "已启动，等待服务就绪...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launched, waiting for service..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動済み・サービスの準備を待機中..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已启动，等待服务就绪..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已啟動，等待服務就緒..."
+          }
+        }
+      }
+    },
+    "启动电脑端 Antigravity 失败，请检查电脑状态后重试": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to launch Antigravity on your computer. Check its status and retry."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC側の Antigravity 起動に失敗しました。状態を確認して再試行してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动电脑端 Antigravity 失败，请检查电脑状态后重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟動電腦端 Antigravity 失敗，請檢查電腦狀態後重試"
+          }
+        }
+      }
+    },
+    "电脑端可能停留在登录页或弹窗确认，请在电脑确认后点击重试": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity may be waiting on sign-in or a prompt on your computer. Confirm on desktop and tap Retry."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC側でログイン画面や確認ダイアログが待機中の可能性があります。確認後に再試行してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑端可能停留在登录页或弹窗确认，请在电脑确认后点击重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電腦端可能停留在登入頁或彈窗確認，請在電腦確認後點擊重試"
+          }
+        }
+      }
+    },
+    "等待电脑端启动超时，请确认电脑端已打开 Antigravity 后点击重试": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timed out waiting for Antigravity to start. Confirm it opened on your computer and tap Retry."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC側の起動待機がタイムアウトしました。Antigravity が起動しているか確認して再試行してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待电脑端启动超时，请确认电脑端已打开 Antigravity 后点击重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待電腦端啟動逾時，請確認電腦端已開啟 Antigravity 後點擊重試"
+          }
+        }
+      }
+    },
+    "检测到手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A manually started agy process is missing --csrf_token. Use `mgy -cli` or set MGY_AUTO_START_CLI=1 in .env."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手動起動された agy に --csrf_token がありません。`mgy -cli` または .env の MGY_AUTO_START_CLI=1 をご利用ください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测到手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "偵測到手動啟動的 agy 缺少 --csrf_token，請改用 mgy -cli 或在 .env 中設定 MGY_AUTO_START_CLI=1"
+          }
+        }
+      }
+    },
+    "检测到电脑端手动启动了 agy，但未传入 --csrf_token 参数": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A manually launched agy process was detected without the --csrf_token argument."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC側で --csrf_token なしで手動起動された agy を検出しました。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测到电脑端手动启动了 agy，但未传入 --csrf_token 参数"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "偵測到電腦端手動啟動了 agy，但未傳入 --csrf_token 參數"
+          }
+        }
+      }
+    },
+    "推荐改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1 由网关自动托管": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use `mgy -cli` or set MGY_AUTO_START_CLI=1 in .env so the gateway supervises agy automatically."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "`mgy -cli` または .env に MGY_AUTO_START_CLI=1 を設定してゲートウェイに自動管理させてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推荐改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1 由网关自动托管"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建議改用 mgy -cli 或在 .env 中設定 MGY_AUTO_START_CLI=1 由閘道自動託管"
+          }
+        }
+      }
+    },
+    "启动完成后点击下方「重试」即可连接": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Once started, tap Retry below to reconnect."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動後に下の「再試行」をタップして接続してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动完成后点击下方「重试」即可连接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟動完成後點擊下方「重試」即可連線"
+          }
+        }
+      }
+    },
+    "手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manually started agy is missing --csrf_token; use `mgy -cli` instead."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手動起動の agy に --csrf_token がありません。`mgy -cli` をご利用ください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手動啟動的 agy 缺少 --csrf_token，請改用 mgy -cli"
+          }
+        }
+      }
+    },
     "手机已连上电脑网关，但网关暂未连上电脑上的 Antigravity 服务。": {
       "extractionState": "manual",
       "localizations": {

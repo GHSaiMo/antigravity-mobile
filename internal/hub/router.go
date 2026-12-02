@@ -1397,8 +1397,16 @@ func (h *Hub) handleAggregatedStatus(w http.ResponseWriter, r *http.Request, loc
 
 	if anyConnected {
 		out.Status = "connected"
+		out.CanLaunchUpstream = false
+		out.LaunchTarget = ""
+		out.LaunchState = ""
 	} else {
 		out.Status = "disconnected"
+		if h.opts.Headless {
+			out.CanLaunchUpstream = false
+			out.LaunchTarget = ""
+			out.LaunchState = ""
+		}
 	}
 	if hasSummary || wantSummary {
 		out.Summary = aggSummary

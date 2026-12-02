@@ -1,0 +1,88 @@
+//go:build windows
+
+package inspector
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"syscall"
+	"unsafe"
+)
+
+const winCreateNewProcessGroup = 0x00000200
+
+var (
+	modKernel32Launch            = syscall.NewLazyDLL("kernel32.dll")
+	procGetCurrentProcessID      = modKernel32Launch.NewProc("GetCurrentProcessId")
+	procProcessIDToSessionID     = modKernel32Launch.NewProc("ProcessIdToSessionId")
+	windowsIsSessionZeroFn       = defaultWindowsIsSessionZero
+	windowsStartDesktopProcessFn = defaultWindowsStartDesktopProcess
+)
+
+func defaultWindowsIsSessionZero() bool {
+	if procGetCurrentProcessID.Find() != nil || procProcessIDToSessionID.Find() != nil {
+		return false
+	}
+	pid, _, _ := procGetCurrentProcessID.Call()
+	if pid == 0 {
+		return false
+	}
+	var sessionID uint32
+	r, _, _ := procProcessIDToSessionID.Call(pid, uintptr(unsafe.Pointer(&sessionID)))
+	if r == 0 {
+		return false
+	}
+	return sessionID == 0
+}
+
+func defaultWindowsStartDesktopProcess(exePath string, opts DesktopLaunchOptions) error {
+	cmd := exec.Command(exePath)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CreationFlags: winCreateNewProcessGroup,
+	}
+	cmd.Stdin = nil
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	if IsSafeDesktopProxyURL(opts.ProxyURL) {
+		cmd.Env = appendDesktopProxyEnv(os.Environ(), opts)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start Antigravity.exe: %w", err)
+	}
+	if cmd.Process != nil {
+		_ = cmd.Process.Release()
+	}
+	return nil
+}
+
+func probeDesktopLaunchCapabilityOS() DesktopLaunchCapability {
+	if windowsIsSessionZeroFn() {
+		return DesktopLaunchCapability{
+			CanLaunch: false,
+			Reason:    LaunchReasonNonInteractiveSession,
+		}
+	}
+	appPath := DetectDesktopAppPath()
+	if appPath == "" {
+		return DesktopLaunchCapability{
+			CanLaunch: false,
+			Reason:    LaunchReasonAppNotFound,
+		}
+	}
+	return DesktopLaunchCapability{
+		CanLaunch: true,
+		AppPath:   appPath,
+	}
+}
+
+func launchDesktopAppOS(opts DesktopLaunchOptions) error {
+	if windowsIsSessionZeroFn() {
+		return ErrDesktopNonInteractiveSession
+	}
+	appPath := DetectDesktopAppPath()
+	if appPath == "" {
+		return ErrDesktopAppNotFound
+	}
+	return windowsStartDesktopProcessFn(appPath, opts)
+}

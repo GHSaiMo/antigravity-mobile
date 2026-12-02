@@ -90,11 +90,12 @@
     return head ? `${head}\n${raw}` : raw;
   }
 
-  function diagnose({ statusCode = null, mgyError = "", rawMessage = "", action = "", upstreamReason = "" } = {}) {
+  function diagnose({ statusCode = null, mgyError = "", rawMessage = "", action = "", upstreamReason = "", canLaunchUpstream = false, launchTarget = "" } = {}) {
     const rawStr = String(rawMessage || "");
     const sc = statusCode || extractHttpStatus(rawStr);
     const code = String(mgyError || extractKnownCode(rawStr) || "").trim().toLowerCase();
     const reason = String(upstreamReason || "").trim().toLowerCase();
+    const target = String(launchTarget || "").trim().toLowerCase();
     const lower = rawStr.toLowerCase();
     const cleanRaw = sanitizeSnippet(rawStr);
     const techDetail = buildTechnicalDetail(sc, code, action, cleanRaw);
@@ -118,6 +119,8 @@
 
     if (
       code === "upstream_not_connected" ||
+      reason ||
+      lower.includes("cli_missing_csrf") ||
       lower.includes("antigravity 未打开") ||
       lower.includes("权限隔离") ||
       lower.includes("等待服务就绪") ||
@@ -126,34 +129,49 @@
       lower.includes("language_server not connected")
     ) {
       let checks;
+      let resolvedReason;
       if (reason === "ls_access_denied" || lower.includes("ls_access_denied") || lower.includes("权限隔离")) {
+        resolvedReason = "ls_access_denied";
         checks = [
           tr("检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）"),
           tr("请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关"),
           tr("重启完成后点击下方「重试」即可恢复")
         ];
       } else if (reason === "ls_not_ready" || lower.includes("ls_not_ready") || lower.includes("等待服务就绪")) {
+        resolvedReason = "ls_not_ready";
         checks = [
           tr("已检测到电脑端 Antigravity 进程，服务仍在初始化中"),
           tr("请确认电脑端 Antigravity 已登录账号并进入主工作区"),
           tr("等待几秒后点击「重试」")
         ];
+      } else if (reason === "cli_missing_csrf" || lower.includes("cli_missing_csrf") || lower.includes("--csrf_token")) {
+        resolvedReason = "cli_missing_csrf";
+        checks = [
+          tr("检测到电脑端手动启动了 agy，但未传入 --csrf_token 参数"),
+          tr("推荐改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1 由网关自动托管"),
+          tr("启动完成后点击下方「重试」即可连接")
+        ];
       } else {
+        resolvedReason = "antigravity_not_running";
         checks = [
           tr("电脑端 mgy 网关在线，但尚未检测到运行中的 Antigravity"),
           tr("请先在电脑上打开 Antigravity 并确认已登录进入主界面"),
           tr("如使用无头模式，请确认电脑端 agy 守护进程正在运行")
         ];
       }
+      const allowLaunch = Boolean(canLaunchUpstream) && resolvedReason === "antigravity_not_running";
       return {
         category: "upstream_not_connected",
         severity: "warning",
         title: tr("电脑端 Antigravity 未就绪"),
         summary: tr("手机已连上电脑网关，但网关暂未连上电脑上的 Antigravity 服务。"),
         checks,
-        primaryAction: "retry",
+        primaryAction: allowLaunch ? "launch_upstream" : "retry",
         technicalDetail: techDetail,
-        showsLinkDiagnostics: true
+        showsLinkDiagnostics: true,
+        canLaunchUpstream: allowLaunch,
+        launchTarget: target,
+        upstreamReason: resolvedReason
       };
     }
 
@@ -476,7 +494,9 @@
         mgyError: errOrMsg.mgyError || "",
         rawMessage: errOrMsg.rawMessage || errOrMsg.message || String(errOrMsg),
         action: action || errOrMsg.action || "",
-        upstreamReason: errOrMsg.upstreamReason || ""
+        upstreamReason: errOrMsg.upstreamReason || "",
+        canLaunchUpstream: Boolean(errOrMsg.canLaunchUpstream),
+        launchTarget: errOrMsg.launchTarget || ""
       });
     }
     return diagnose({ rawMessage: String(errOrMsg || ""), action });
@@ -489,6 +509,8 @@
     const jsonErr = String(errBody?.error || "").trim();
     const jsonMsg = String(errBody?.message || "").trim();
     const jsonReason = String(errBody?.reason || "").trim().toLowerCase();
+    const canLaunch = Boolean(errBody?.can_launch_upstream);
+    const launchTarget = String(errBody?.launch_target || "").trim().toLowerCase();
     let mgyError = headerCode || jsonCode;
     if (!mgyError && jsonErr && jsonErr.length <= 48 && !jsonErr.includes(" ")) {
       mgyError = jsonErr.toLowerCase();
@@ -497,7 +519,15 @@
     if (jsonReason && !rawMsg.toLowerCase().includes(jsonReason)) {
       rawMsg = `${rawMsg} (${jsonReason})`;
     }
-    const guide = diagnose({ statusCode, mgyError, rawMessage: rawMsg, action, upstreamReason: jsonReason });
+    const guide = diagnose({
+      statusCode,
+      mgyError,
+      rawMessage: rawMsg,
+      action,
+      upstreamReason: jsonReason,
+      canLaunchUpstream: canLaunch,
+      launchTarget
+    });
     const display = guide.category === "generic"
       ? `${sanitizeSnippet(rawMsg)} (HTTP ${statusCode})`
       : `${guide.title} (HTTP ${statusCode})`;
@@ -505,6 +535,8 @@
     err.statusCode = statusCode;
     err.mgyError = mgyError;
     err.upstreamReason = jsonReason;
+    err.canLaunchUpstream = canLaunch;
+    err.launchTarget = launchTarget;
     err.rawMessage = rawMsg;
     err.action = action;
     err.guide = guide;
@@ -713,6 +745,8 @@
             detail = tr("权限隔离：Antigravity 与 mgy 权限不一致，请统一用普通权限运行");
           } else if (reason === "ls_not_ready") {
             detail = tr("已检测到 Antigravity，正在等待登录与主界面就绪");
+          } else if (reason === "cli_missing_csrf") {
+            detail = tr("手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli");
           }
           hops.push({
             id: "upstream",
@@ -808,10 +842,20 @@
   let _stateCounter = 0;
   const _stateStore = new Map();
 
+  function launchLabelForTarget(target) {
+    return target === "cli" ? tr("启动电脑端 Antigravity CLI") : tr("启动电脑端 Antigravity");
+  }
+
+  function isLaunchableUpstreamGuide(guide) {
+    if (!guide || guide.category !== "upstream_not_connected") return false;
+    const reason = String(guide.upstreamReason || "").toLowerCase();
+    return !reason || reason === "antigravity_not_running";
+  }
+
   function renderErrorStateHtml(errOrMsg, opts = {}) {
     const guide = diagnoseError(errOrMsg, opts.action || "");
     const uid = `errdiag-${++_stateCounter}`;
-    _stateStore.set(uid, { guide, hops: [], opts });
+    _stateStore.set(uid, { guide, hops: [], opts, isDialog: false });
     if (_stateStore.size > 24) {
       const firstKey = _stateStore.keys().next().value;
       _stateStore.delete(firstKey);
@@ -825,20 +869,30 @@
       </div>
     `).join("");
 
+    const showLaunch = isLaunchableUpstreamGuide(guide) && Boolean(guide.canLaunchUpstream);
     const buttons = [];
-    if (guide.primaryAction === "new_session" && opts.showNewSession) {
+    if (showLaunch) {
+      buttons.push(`<button type="button" class="err-diag-btn primary" id="${uid}-launch" onclick="window.ErrorDiagnostics.launchUpstreamFromState('${uid}', this)">${esc(launchLabelForTarget(guide.launchTarget))}</button>`);
+      if (opts.retryFn) {
+        buttons.push(`<button type="button" class="err-diag-btn secondary" id="${uid}-retry" onclick="${esc(opts.retryFn)}">${esc(tr("重试"))}</button>`);
+      }
+    } else if (guide.primaryAction === "new_session" && opts.showNewSession) {
       buttons.push(`<button type="button" class="err-diag-btn primary" onclick="document.getElementById('btn-new')?.click()">${esc(tr("新建对话测试"))}</button>`);
       if (opts.retryFn) {
-        buttons.push(`<button type="button" class="err-diag-btn secondary" onclick="${esc(opts.retryFn)}">${esc(tr("重试"))}</button>`);
+        buttons.push(`<button type="button" class="err-diag-btn secondary" id="${uid}-retry" onclick="${esc(opts.retryFn)}">${esc(tr("重试"))}</button>`);
       }
     } else if (opts.retryFn) {
-      buttons.push(`<button type="button" class="err-diag-btn primary" onclick="${esc(opts.retryFn)}">${esc(tr("重试"))}</button>`);
+      buttons.push(`<button type="button" class="err-diag-btn primary" id="${uid}-retry" onclick="${esc(opts.retryFn)}">${esc(tr("重试"))}</button>`);
       if (opts.showNewSession && (guide.category === "request_rejected" || guide.category === "context_overflow" || guide.category === "not_found")) {
         buttons.push(`<button type="button" class="err-diag-btn secondary" onclick="document.getElementById('btn-new')?.click()">${esc(tr("新建对话"))}</button>`);
       }
     }
     if (guide.showsLinkDiagnostics) {
       buttons.push(`<button type="button" class="err-diag-btn ghost" onclick="window.ErrorDiagnostics.runStateProbe('${uid}', this)">${esc(tr("一键链路自检"))}</button>`);
+    }
+
+    if (isLaunchableUpstreamGuide(guide) && !showLaunch) {
+      setTimeout(() => probeAndUpgradeLaunchButton(uid), 0);
     }
 
     return `
@@ -854,7 +908,8 @@
         <div class="err-diag-summary">${esc(guide.summary)}</div>
         ${checksHtml ? `<div class="err-diag-checklist"><div class="err-diag-checklist-label">${esc(tr("建议排查步骤"))}</div>${checksHtml}</div>` : ""}
         <div class="err-diag-probe hidden" id="${uid}-probe"></div>
-        <div class="err-diag-actions">${buttons.join("")}</div>
+        <div class="err-diag-launch-feedback hidden" id="${uid}-launch-feedback"></div>
+        <div class="err-diag-actions" id="${uid}-actions">${buttons.join("")}</div>
         <div class="err-diag-tech-bar">
           <button type="button" class="err-diag-link" onclick="window.ErrorDiagnostics.toggleTech('${uid}', this)">${esc(tr("查看技术详情"))}</button>
           <button type="button" class="err-diag-link primary" onclick="window.ErrorDiagnostics.copyStateReport('${uid}', this)">${esc(tr("复制诊断信息"))}</button>
@@ -862,6 +917,154 @@
         <pre class="err-diag-tech hidden" id="${uid}-tech">${esc(guide.technicalDetail)}</pre>
       </div>
     `;
+  }
+
+  async function probeAndUpgradeLaunchButton(uid) {
+    const entry = _stateStore.get(uid);
+    const actionsEl = document.getElementById(`${uid}-actions`);
+    if (!entry || !actionsEl || !actionsEl.isConnected) return;
+    if (document.getElementById(`${uid}-launch`)) return;
+    try {
+      const resp = await fetch("/gateway/status", { cache: "no-store", _mgySkipGlobal401: true });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (!actionsEl.isConnected) return;
+      if (data?.status === "connected" || data?.upstream?.is_healthy) {
+        const retryBtn = document.getElementById(`${uid}-retry`);
+        if (retryBtn) retryBtn.click();
+        return;
+      }
+      const reason = String(data?.upstream_reason || "").toLowerCase();
+      if (!data?.can_launch_upstream || (reason && reason !== "antigravity_not_running")) return;
+      const target = String(data?.launch_target || "").toLowerCase();
+      entry.guide = { ...entry.guide, canLaunchUpstream: true, launchTarget: target };
+      const retryBtn = document.getElementById(`${uid}-retry`);
+      if (retryBtn) {
+        retryBtn.classList.remove("primary");
+        retryBtn.classList.add("secondary");
+      }
+      const launchBtn = document.createElement("button");
+      launchBtn.type = "button";
+      launchBtn.id = `${uid}-launch`;
+      launchBtn.className = "err-diag-btn primary";
+      launchBtn.textContent = launchLabelForTarget(target);
+      launchBtn.addEventListener("click", () => launchUpstreamFromState(uid, launchBtn));
+      actionsEl.insertBefore(launchBtn, actionsEl.firstChild);
+    } catch (_) {}
+  }
+
+  async function launchUpstreamFromState(uid, btnEl) {
+    const entry = _stateStore.get(uid);
+    if (!entry || !btnEl || btnEl.disabled) return;
+    const target = entry.guide?.launchTarget || "";
+    const feedbackEl = document.getElementById(`${uid}-launch-feedback`);
+    const retryBtn = document.getElementById(`${uid}-retry`);
+    const origLabel = launchLabelForTarget(target);
+
+    const setFeedback = (msg) => {
+      if (!feedbackEl) return;
+      if (msg) {
+        feedbackEl.textContent = msg;
+        feedbackEl.classList.remove("hidden");
+      } else {
+        feedbackEl.textContent = "";
+        feedbackEl.classList.add("hidden");
+      }
+    };
+
+    btnEl.disabled = true;
+    if (retryBtn) retryBtn.disabled = true;
+    setFeedback("");
+    btnEl.textContent = target === "cli" ? tr("正在唤醒电脑端 Antigravity CLI...") : tr("正在启动电脑端 Antigravity...");
+
+    const triggerRecoveredRetry = () => {
+      if (retryBtn) {
+        retryBtn.disabled = false;
+        retryBtn.click();
+      } else if (entry.isDialog) {
+        document.getElementById("dialog-error-troubleshoot")?.close();
+        hideChatErrorBanner();
+        if (typeof window.checkGatewayStatus === "function") window.checkGatewayStatus();
+      }
+    };
+
+    try {
+      const resp = await fetch("/gateway/upstream/launch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        _mgySkipGlobal401: true
+      });
+      const data = await resp.json().catch(() => ({}));
+      const ok = typeof data?.ok === "boolean" ? data.ok : resp.ok;
+      if (!ok) {
+        setFeedback(data?.message || tr("启动电脑端 Antigravity 失败，请检查电脑状态后重试"));
+        btnEl.disabled = false;
+        if (retryBtn) retryBtn.disabled = false;
+        btnEl.textContent = origLabel;
+        return;
+      }
+      if (data?.status === "already_running") {
+        triggerRecoveredRetry();
+        return;
+      }
+      if (data?.status === "already_starting") {
+        btnEl.textContent = tr("已启动，等待服务就绪...");
+      }
+    } catch (e) {
+      setFeedback(e?.message || tr("启动电脑端 Antigravity 失败，请检查电脑状态后重试"));
+      btnEl.disabled = false;
+      if (retryBtn) retryBtn.disabled = false;
+      btnEl.textContent = origLabel;
+      return;
+    }
+
+    const deadline = Date.now() + 25000;
+    let lastReason = "";
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 1500));
+      if (!btnEl.isConnected) return;
+      if (entry.isDialog) {
+        const dlg = document.getElementById("dialog-error-troubleshoot");
+        if (!dlg || !dlg.open) return;
+      }
+      try {
+        const stResp = await fetch("/gateway/status", { cache: "no-store", _mgySkipGlobal401: true });
+        if (!stResp.ok) continue;
+        const st = await stResp.json();
+        if (st?.status === "connected" || st?.upstream?.is_healthy) {
+          triggerRecoveredRetry();
+          return;
+        }
+        const reason = String(st?.upstream_reason || "").toLowerCase();
+        if (reason) lastReason = reason;
+        if (reason === "ls_not_ready") {
+          btnEl.textContent = tr("已启动，等待服务就绪...");
+        } else if (reason === "ls_access_denied") {
+          setFeedback(tr("检测到电脑端 Antigravity 权限隔离（如管理员权限启动），请以相同权限运行 mgy 或用普通权限重启 Antigravity 后重试"));
+          btnEl.disabled = false;
+          if (retryBtn) retryBtn.disabled = false;
+          btnEl.textContent = origLabel;
+          return;
+        } else if (reason === "cli_missing_csrf") {
+          setFeedback(tr("检测到手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1"));
+          btnEl.disabled = false;
+          if (retryBtn) retryBtn.disabled = false;
+          btnEl.textContent = origLabel;
+          return;
+        }
+      } catch (_) {}
+    }
+
+    if (!btnEl.isConnected) return;
+    setFeedback(
+      lastReason === "ls_not_ready"
+        ? tr("电脑端可能停留在登录页或弹窗确认，请在电脑确认后点击重试")
+        : tr("等待电脑端启动超时，请确认电脑端已打开 Antigravity 后点击重试")
+    );
+    btnEl.disabled = false;
+    if (retryBtn) retryBtn.disabled = false;
+    btnEl.textContent = origLabel;
   }
 
   async function runStateProbe(uid, btnEl) {
@@ -995,13 +1198,19 @@
     `).join("");
 
     const uid = `dlgerr-${++_stateCounter}`;
-    _stateStore.set(uid, state);
+    _stateStore.set(uid, { ...state, isDialog: true });
 
+    const showLaunch = isLaunchableUpstreamGuide(guide) && Boolean(guide.canLaunchUpstream);
     const actions = [];
-    if (guide.primaryAction === "new_session") {
+    if (showLaunch) {
+      actions.push(`<button type="button" class="err-diag-btn primary" id="${uid}-launch" onclick="window.ErrorDiagnostics.launchUpstreamFromState('${uid}', this)">${esc(launchLabelForTarget(guide.launchTarget))}</button>`);
+      if (opts.onRetryCode) {
+        actions.push(`<button type="button" class="err-diag-btn secondary" id="${uid}-retry" onclick="document.getElementById('dialog-error-troubleshoot')?.close(); window.ErrorDiagnostics.hideChatErrorBanner(); ${esc(opts.onRetryCode)}">${esc(tr("重试"))}</button>`);
+      }
+    } else if (guide.primaryAction === "new_session") {
       actions.push(`<button type="button" class="err-diag-btn primary" onclick="document.getElementById('dialog-error-troubleshoot')?.close(); window.ErrorDiagnostics.hideChatErrorBanner(); document.getElementById('btn-new')?.click()">${esc(tr("新建对话测试"))}</button>`);
     } else if (opts.onRetryCode) {
-      actions.push(`<button type="button" class="err-diag-btn primary" onclick="document.getElementById('dialog-error-troubleshoot')?.close(); window.ErrorDiagnostics.hideChatErrorBanner(); ${esc(opts.onRetryCode)}">${esc(tr("重试"))}</button>`);
+      actions.push(`<button type="button" class="err-diag-btn primary" id="${uid}-retry" onclick="document.getElementById('dialog-error-troubleshoot')?.close(); window.ErrorDiagnostics.hideChatErrorBanner(); ${esc(opts.onRetryCode)}">${esc(tr("重试"))}</button>`);
     }
     if (guide.showsLinkDiagnostics) {
       actions.push(`<button type="button" class="err-diag-btn secondary" onclick="window.ErrorDiagnostics.runStateProbe('${uid}', this)">${esc(tr("一键链路自检"))}</button>`);
@@ -1014,7 +1223,8 @@
       </div>
       ${checksHtml ? `<div class="err-diag-checklist"><div class="err-diag-checklist-label">${esc(tr("建议排查步骤"))}</div>${checksHtml}</div>` : ""}
       <div class="err-diag-probe hidden" id="${uid}-probe"></div>
-      ${actions.length ? `<div class="err-diag-actions">${actions.join("")}</div>` : ""}
+      <div class="err-diag-launch-feedback hidden" id="${uid}-launch-feedback"></div>
+      ${actions.length ? `<div class="err-diag-actions" id="${uid}-actions">${actions.join("")}</div>` : ""}
       <div class="err-diag-tech-bar">
         <button type="button" class="err-diag-link" onclick="window.ErrorDiagnostics.toggleTech('${uid}', this)">${esc(tr("查看技术详情"))}</button>
         <button type="button" class="err-diag-link primary" onclick="window.ErrorDiagnostics.copyStateReport('${uid}', this)">${esc(tr("复制诊断信息"))}</button>
@@ -1029,6 +1239,9 @@
     }
     if (!dlg.open) {
       try { dlg.showModal(); } catch (_) { dlg.setAttribute("open", ""); }
+    }
+    if (isLaunchableUpstreamGuide(guide) && !showLaunch) {
+      probeAndUpgradeLaunchButton(uid);
     }
   }
 
@@ -1045,6 +1258,7 @@
     hideChatErrorBanner,
     openTroubleshootDialog,
     runStateProbe,
+    launchUpstreamFromState,
     toggleTech,
     copyStateReport,
     copyRaw

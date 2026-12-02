@@ -51,6 +51,9 @@ type GatewayStatus struct {
 	Summary               *GatewaySummary         `json:"summary,omitempty"`
 	Upstream              *inspector.InstanceInfo `json:"upstream,omitempty"`
 	UpstreamReason        string                  `json:"upstream_reason,omitempty"`
+	CanLaunchUpstream     bool                    `json:"can_launch_upstream,omitempty"`
+	LaunchTarget          string                  `json:"launch_target,omitempty"`
+	LaunchState           string                  `json:"launch_state,omitempty"`
 	ActiveStreamCascadeID string                  `json:"active_stream_cascade_id,omitempty"`
 	ActiveStreamTitle     string                  `json:"active_stream_title,omitempty"`
 	Timestamp             time.Time               `json:"timestamp"`
@@ -150,6 +153,9 @@ type Proxy struct {
 
 	// rescanFlights coalesces concurrent on-demand upstream rescans when activePort == 0.
 	rescanFlights flightGroup[*inspector.InstanceInfo]
+
+	// upstreamLaunch manages remote/auto desktop & CLI launch coordination, singleflight, and cooldown.
+	upstreamLaunch upstreamLaunchState
 
 	// events fans conversation-list change notifications out to /gateway/events subscribers.
 	events eventsHub
@@ -316,12 +322,24 @@ func (p *Proxy) upstreamFailureReason() string {
 // and show clear guidance instead of triggering unnecessary relay node failovers.
 func (p *Proxy) writeUpstreamUnavailable(w http.ResponseWriter) {
 	reason := p.upstreamFailureReason()
-	payload, _ := json.Marshal(map[string]string{
+	body := map[string]any{
 		"code":    ErrCodeUpstreamUnavailable,
 		"reason":  reason,
 		"error":   "Antigravity upstream not connected",
 		"message": "Antigravity language_server is not connected",
-	})
+	}
+	if reason == inspector.ReasonAntigravityNotRunning {
+		if capInfo := p.inspectUpstreamLaunchCapability(true); capInfo.CanLaunch {
+			body["can_launch_upstream"] = true
+			if capInfo.Target != "" {
+				body["launch_target"] = capInfo.Target
+			}
+			if capInfo.State != "" && capInfo.State != "idle" {
+				body["launch_state"] = capInfo.State
+			}
+		}
+	}
+	payload, _ := json.Marshal(body)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set(HeaderMgyError, ErrCodeUpstreamUnavailable)
 	w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
@@ -370,6 +388,11 @@ func (p *Proxy) ensureActiveUpstream(ctx context.Context) (int, string, *httputi
 	p.mu.RLock()
 	port, token, rp = p.activePort, p.activeToken, p.activeProxy
 	p.mu.RUnlock()
+	if port == 0 {
+		if autoMode := p.effectiveAutoLaunchMode(); autoMode != "off" && p.upstreamFailureReason() == inspector.ReasonAntigravityNotRunning {
+			go p.tryAutoLaunchUpstream(autoMode)
+		}
+	}
 	return port, token, rp
 }
 
@@ -664,6 +687,7 @@ func (p *Proxy) trajectoryHTTPClient() *http.Client {
 // Shutdown gracefully closes all tracked WebSocket connections and releases upstream resources.
 // Must be called before http.Server.Shutdown to allow hijacked connections to drain.
 func (p *Proxy) Shutdown() {
+	p.stopUpstreamLaunchProbes()
 	p.agentStateHub.StopAll()
 	p.summariesHub.StopAll()
 	p.cancelAllCloneJobs()
@@ -800,6 +824,7 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	p.userStatusMu.Unlock()
 	p.invalidateAllTrajectories()
 	p.invalidateProjectsCache()
+	p.onUpstreamConnectedResetLaunch()
 	if upstreamSwitched {
 		liveModels.invalidate()
 		if p.mediumClient != nil {
@@ -845,6 +870,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/gateway/rescan" {
 		p.handleRescan(w, r)
+		return
+	}
+	if r.URL.Path == "/gateway/upstream/launch" {
+		p.HandleUpstreamLaunch(w, r)
 		return
 	}
 	if r.URL.Path == "/gateway/cascade/messages" {
@@ -1301,10 +1330,24 @@ func (p *Proxy) handleStatus(w http.ResponseWriter, r *http.Request) {
 	cur := p.insp.Current()
 	status := "disconnected"
 	upstreamReason := ""
+	canLaunchUpstream := false
+	launchTarget := ""
+	launchState := ""
 	if cur != nil && cur.IsHealthy {
 		status = "connected"
 	} else {
 		upstreamReason = p.upstreamFailureReason()
+		capInfo := p.inspectUpstreamLaunchCapability(true)
+		if upstreamReason == inspector.ReasonAntigravityNotRunning && capInfo.CanLaunch {
+			canLaunchUpstream = true
+			launchTarget = capInfo.Target
+			if capInfo.State != "" && capInfo.State != "idle" {
+				launchState = capInfo.State
+			}
+		} else if upstreamReason == inspector.ReasonLSNotReady && capInfo.State == "launching" {
+			launchTarget = capInfo.Target
+			launchState = "launching"
+		}
 	}
 
 	activeID, activeTitle := p.ActiveStream()
@@ -1324,6 +1367,9 @@ func (p *Proxy) handleStatus(w http.ResponseWriter, r *http.Request) {
 		Summary:               summary,
 		Upstream:              publicInstanceInfo(cur),
 		UpstreamReason:        upstreamReason,
+		CanLaunchUpstream:     canLaunchUpstream,
+		LaunchTarget:          launchTarget,
+		LaunchState:           launchState,
 		ActiveStreamCascadeID: activeID,
 		ActiveStreamTitle:     activeTitle,
 		Timestamp:             time.Now(),

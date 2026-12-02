@@ -287,6 +287,23 @@ func (s *CLISupervisor) Stop() {
 	})
 }
 
+// Wakeup immediately wakes the supervision loop from standby, backoff, or missing-binary sleep
+// so an on-demand launch request can start the managed CLI without waiting for the next tick.
+func (s *CLISupervisor) Wakeup() {
+	if s == nil {
+		return
+	}
+	s.notifyWakeup()
+}
+
+// PreferCLI reports whether this supervisor is configured to prefer Antigravity CLI over Desktop.
+func (s *CLISupervisor) PreferCLI() bool {
+	if s == nil {
+		return false
+	}
+	return s.preferCLI()
+}
+
 func (s *CLISupervisor) notifyWakeup() {
 	select {
 	case s.wakeupCh <- struct{}{}:

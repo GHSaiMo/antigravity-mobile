@@ -413,6 +413,11 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	// 2. Initialize Reverse Proxy & WebSocket handler
 	p := proxy.NewProxy(insp)
 	p.SetGatewayVersion(Version)
+	p.SetUpstreamLaunchConfig(proxy.UpstreamLaunchConfig{
+		Headless:           hubCfg.Headless,
+		CLISupervisor:      cliSup,
+		DesktopProxyLoader: cockpit.LoadDesktopLaunchOptions,
+	})
 	restartCh := make(chan string, 1)
 	p.SetSelfRestartFunc(func(binaryPath string) {
 		select {

@@ -189,4 +189,46 @@ func TestGetCLIConfig(t *testing.T) {
 	}
 }
 
+func TestGetUpstreamLaunchConfig(t *testing.T) {
+	t.Setenv("MGY_ALLOW_REMOTE_LAUNCH", "")
+	t.Setenv("MULTIGRAVITY_ALLOW_REMOTE_LAUNCH", "")
+	t.Setenv("MGY_AUTO_LAUNCH_UPSTREAM", "")
+	t.Setenv("MULTIGRAVITY_AUTO_LAUNCH_UPSTREAM", "")
+	t.Setenv("MGY_DESKTOP_APP_PATH", "")
+	t.Setenv("MULTIGRAVITY_DESKTOP_APP_PATH", "")
+
+	if !GetAllowRemoteLaunch() {
+		t.Fatalf("expected default GetAllowRemoteLaunch() = true")
+	}
+	if got := GetAutoLaunchUpstream(); got != "off" {
+		t.Fatalf("expected default GetAutoLaunchUpstream() = off, got %q", got)
+	}
+	if got := GetDesktopAppPath(); got != "" {
+		t.Fatalf("expected default GetDesktopAppPath() = '', got %q", got)
+	}
+
+	t.Setenv("MULTIGRAVITY_ALLOW_REMOTE_LAUNCH", "0")
+	if GetAllowRemoteLaunch() {
+		t.Fatalf("expected MULTIGRAVITY_ALLOW_REMOTE_LAUNCH=0 to disable remote launch")
+	}
+	t.Setenv("MGY_ALLOW_REMOTE_LAUNCH", "true")
+	if !GetAllowRemoteLaunch() {
+		t.Fatalf("expected MGY_ALLOW_REMOTE_LAUNCH=true precedence")
+	}
+
+	t.Setenv("MGY_AUTO_LAUNCH_UPSTREAM", "desktop")
+	if got := GetAutoLaunchUpstream(); got != "desktop" {
+		t.Fatalf("GetAutoLaunchUpstream() = %q, want desktop", got)
+	}
+	t.Setenv("MGY_AUTO_LAUNCH_UPSTREAM", "cli")
+	if got := GetAutoLaunchUpstream(); got != "cli" {
+		t.Fatalf("GetAutoLaunchUpstream() = %q, want cli", got)
+	}
+
+	t.Setenv("MGY_DESKTOP_APP_PATH", "/Applications/Antigravity.app")
+	if got := GetDesktopAppPath(); got != "/Applications/Antigravity.app" {
+		t.Fatalf("GetDesktopAppPath() = %q", got)
+	}
+}
+
 

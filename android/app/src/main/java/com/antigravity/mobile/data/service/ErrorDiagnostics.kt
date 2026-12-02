@@ -37,6 +37,7 @@ enum class ErrorSeverity {
 
 enum class ErrorSuggestedAction {
     RETRY,
+    LAUNCH_UPSTREAM,
     NEW_SESSION,
     OPEN_SETTINGS,
     DISMISS
@@ -51,8 +52,23 @@ data class FriendlyErrorGuide(
     val primaryAction: ErrorSuggestedAction,
     val secondaryAction: ErrorSuggestedAction? = null,
     val technicalDetail: String,
-    val showsLinkDiagnostics: Boolean
+    val showsLinkDiagnostics: Boolean,
+    val canLaunchUpstream: Boolean = false,
+    val launchTarget: String? = null,
+    val upstreamReason: String? = null
 )
+
+data class UpstreamLaunchCapability(
+    val canLaunch: Boolean,
+    val target: String? = null,
+    val alreadyConnected: Boolean = false
+)
+
+sealed class UpstreamLaunchOutcome {
+    data object Connected : UpstreamLaunchOutcome()
+    data class Failed(val message: String) : UpstreamLaunchOutcome()
+    data class TimedOut(val message: String) : UpstreamLaunchOutcome()
+}
 
 enum class DiagnosticHopStatus {
     PENDING,
@@ -72,6 +88,38 @@ data class DiagnosticHopResult(
 
 object ErrorDiagnostics {
     private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private data class UpstreamLaunchHint(
+        val reason: String?,
+        val canLaunch: Boolean,
+        val target: String?
+    )
+
+    private val upstreamLaunchHints = LinkedHashMap<String, UpstreamLaunchHint>(16, 0.75f, true)
+
+    fun recordUpstreamLaunchHint(message: String, reason: String?, canLaunch: Boolean, target: String?) {
+        val key = message.trim()
+        if (key.isEmpty()) return
+        synchronized(upstreamLaunchHints) {
+            upstreamLaunchHints[key] = UpstreamLaunchHint(
+                reason = reason?.trim()?.lowercase()?.ifEmpty { null },
+                canLaunch = canLaunch,
+                target = target?.trim()?.lowercase()?.ifEmpty { null }
+            )
+            while (upstreamLaunchHints.size > 24) {
+                val eldest = upstreamLaunchHints.keys.firstOrNull() ?: break
+                upstreamLaunchHints.remove(eldest)
+            }
+        }
+    }
+
+    private fun lookupUpstreamLaunchHint(message: String): UpstreamLaunchHint? {
+        val key = message.trim()
+        if (key.isEmpty()) return null
+        synchronized(upstreamLaunchHints) {
+            return upstreamLaunchHints[key]
+        }
+    }
 
     private val httpCodeRegexes = listOf(
         Regex("""(?i)\bHTTP\s+(\d{3})\b"""),
@@ -172,6 +220,8 @@ object ErrorDiagnostics {
                     detail.contains("ls_not_ready", ignoreCase = true) ||
                         detail.contains("等待服务就绪") ||
                         detail.contains("等待服務就緒") -> " [ls_not_ready]"
+                    detail.contains("cli_missing_csrf", ignoreCase = true) ||
+                        detail.contains("--csrf_token") -> " [cli_missing_csrf]"
                     else -> ""
                 }
                 "${guide.title}（HTTP ${response.code}$codeTag$reasonTag）"
@@ -206,16 +256,28 @@ object ErrorDiagnostics {
 
     fun diagnose(message: String, action: String? = null): FriendlyErrorGuide {
         val trimmed = message.trim()
+        val hint = lookupUpstreamLaunchHint(trimmed)
         val statusCode = extractHttpStatusCode(trimmed)
         val mgyCode = extractKnownCode(trimmed)
-        return diagnose(statusCode = statusCode, mgyError = mgyCode, rawMessage = trimmed, action = action)
+        return diagnose(
+            statusCode = statusCode,
+            mgyError = mgyCode,
+            rawMessage = trimmed,
+            action = action,
+            upstreamReason = hint?.reason,
+            canLaunchUpstream = hint?.canLaunch ?: false,
+            launchTarget = hint?.target
+        )
     }
 
     fun diagnose(
         statusCode: Int?,
         mgyError: String?,
         rawMessage: String,
-        action: String? = null
+        action: String? = null,
+        upstreamReason: String? = null,
+        canLaunchUpstream: Boolean = false,
+        launchTarget: String? = null
     ): FriendlyErrorGuide {
         val code = (mgyError ?: extractKnownCode(rawMessage)).orEmpty().trim().lowercase()
         val lower = rawMessage.lowercase()
@@ -242,9 +304,12 @@ object ErrorDiagnostics {
         }
 
         // 2. Upstream Antigravity IDE not connected / permission isolated / warming up
+        val reason = upstreamReason?.trim()?.lowercase().orEmpty()
         if (code == "upstream_not_connected" ||
+            reason.isNotEmpty() ||
             lower.contains("ls_access_denied") ||
             lower.contains("ls_not_ready") ||
+            lower.contains("cli_missing_csrf") ||
             lower.contains("antigravity 未打开") ||
             lower.contains("antigravity 未就绪") ||
             lower.contains("antigravity 尚未就緒") ||
@@ -260,39 +325,65 @@ object ErrorDiagnostics {
             lower.contains("language_server is not connected") ||
             lower.contains("language_server not connected")
         ) {
+            val resolvedReason: String
             val checks = when {
-                lower.contains("ls_access_denied") ||
+                reason == "ls_access_denied" ||
+                    lower.contains("ls_access_denied") ||
                     lower.contains("权限隔离") ||
                     lower.contains("權限隔離") ||
                     lower.contains("privilege mismatch") ||
-                    lower.contains("権限不一致") -> listOf(
-                    "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）".loc,
-                    "请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关".loc,
-                    "重启完成后点击下方「重试」即可恢复".loc
-                )
-                lower.contains("ls_not_ready") ||
+                    lower.contains("権限不一致") -> {
+                    resolvedReason = "ls_access_denied"
+                    listOf(
+                        "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）".loc,
+                        "请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关".loc,
+                        "重启完成后点击下方「重试」即可恢复".loc
+                    )
+                }
+                reason == "ls_not_ready" ||
+                    lower.contains("ls_not_ready") ||
                     lower.contains("等待服务就绪") ||
-                    lower.contains("等待服務就緒") -> listOf(
-                    "已检测到电脑端 Antigravity 进程，服务仍在初始化中".loc,
-                    "请确认电脑端 Antigravity 已登录账号并进入主工作区".loc,
-                    "等待几秒后点击「重试」".loc
-                )
-                else -> listOf(
-                    "电脑端 mgy 网关在线，但尚未检测到运行中的 Antigravity".loc,
-                    "请先在电脑上打开 Antigravity 并确认已登录进入主界面".loc,
-                    "如使用无头模式，请确认电脑端 agy 守护进程正在运行".loc
-                )
+                    lower.contains("等待服務就緒") -> {
+                    resolvedReason = "ls_not_ready"
+                    listOf(
+                        "已检测到电脑端 Antigravity 进程，服务仍在初始化中".loc,
+                        "请确认电脑端 Antigravity 已登录账号并进入主工作区".loc,
+                        "等待几秒后点击「重试」".loc
+                    )
+                }
+                reason == "cli_missing_csrf" ||
+                    lower.contains("cli_missing_csrf") ||
+                    lower.contains("--csrf_token") -> {
+                    resolvedReason = "cli_missing_csrf"
+                    listOf(
+                        "检测到电脑端手动启动了 agy，但未传入 --csrf_token 参数".loc,
+                        "推荐改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1 由网关自动托管".loc,
+                        "启动完成后点击下方「重试」即可连接".loc
+                    )
+                }
+                else -> {
+                    resolvedReason = "antigravity_not_running"
+                    listOf(
+                        "电脑端 mgy 网关在线，但尚未检测到运行中的 Antigravity".loc,
+                        "请先在电脑上打开 Antigravity 并确认已登录进入主界面".loc,
+                        "如使用无头模式，请确认电脑端 agy 守护进程正在运行".loc
+                    )
+                }
             }
+            val allowLaunch = canLaunchUpstream && resolvedReason == "antigravity_not_running"
             return FriendlyErrorGuide(
                 category = ErrorCategory.UPSTREAM_NOT_CONNECTED,
                 severity = ErrorSeverity.WARNING,
                 title = "电脑端 Antigravity 未就绪".loc,
                 summary = "手机已连上电脑网关，但网关暂未连上电脑上的 Antigravity 服务。".loc,
                 checks = checks,
-                primaryAction = ErrorSuggestedAction.RETRY,
-                secondaryAction = ErrorSuggestedAction.OPEN_SETTINGS,
+                primaryAction = if (allowLaunch) ErrorSuggestedAction.LAUNCH_UPSTREAM else ErrorSuggestedAction.RETRY,
+                secondaryAction = if (allowLaunch) ErrorSuggestedAction.RETRY else ErrorSuggestedAction.OPEN_SETTINGS,
                 technicalDetail = techDetail,
-                showsLinkDiagnostics = true
+                showsLinkDiagnostics = true,
+                canLaunchUpstream = allowLaunch,
+                launchTarget = launchTarget,
+                upstreamReason = resolvedReason
             )
         }
 
@@ -891,6 +982,7 @@ object ErrorDiagnostics {
                 val msg = when (reason) {
                     "ls_access_denied" -> "权限隔离：Antigravity 与 mgy 权限不一致，请统一用普通权限运行".loc
                     "ls_not_ready" -> "已检测到 Antigravity，正在等待登录与主界面就绪".loc
+                    "cli_missing_csrf" -> "手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli".loc
                     else -> "未检测到运行中的 Antigravity，请先在电脑上打开并登录".loc
                 }
                 DiagnosticHopResult(

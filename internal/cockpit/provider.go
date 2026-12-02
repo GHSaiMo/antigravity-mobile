@@ -13,14 +13,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"antigravity-mobile/internal/inspector"
 )
 
 
@@ -1511,57 +1511,7 @@ func RefreshQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 
 // DetectAntigravityAppPath locates the installed Antigravity application path on the current system.
 func DetectAntigravityAppPath() string {
-	if runtime.GOOS == "darwin" {
-		candidates := []string{
-			"/Applications/Antigravity.app",
-			"/Applications/Antigravity IDE.app",
-		}
-		if home, err := os.UserHomeDir(); err == nil {
-			candidates = append(candidates,
-				filepath.Join(home, "Applications", "Antigravity.app"),
-				filepath.Join(home, "Applications", "Antigravity IDE.app"),
-			)
-		}
-		for _, p := range candidates {
-			if _, err := os.Stat(p); err == nil {
-				return p
-			}
-		}
-		return ""
-	}
-
-	if runtime.GOOS == "windows" {
-		var candidatePaths []string
-		if localApp := os.Getenv("LOCALAPPDATA"); localApp != "" {
-			candidatePaths = append(candidatePaths, filepath.Join(localApp, "Programs", "antigravity", "Antigravity.exe"))
-		}
-		if progFiles := os.Getenv("ProgramFiles"); progFiles != "" {
-			candidatePaths = append(candidatePaths, filepath.Join(progFiles, "Antigravity", "Antigravity.exe"))
-		}
-		if progFilesX86 := os.Getenv("ProgramFiles(x86)"); progFilesX86 != "" {
-			candidatePaths = append(candidatePaths, filepath.Join(progFilesX86, "Antigravity", "Antigravity.exe"))
-		}
-		if home, err := os.UserHomeDir(); err == nil {
-			candidatePaths = append(candidatePaths, filepath.Join(home, "AppData", "Local", "Programs", "antigravity", "Antigravity.exe"))
-		}
-		for _, p := range candidatePaths {
-			if _, err := os.Stat(p); err == nil {
-				return p
-			}
-		}
-		if looked, err := exec.LookPath("Antigravity.exe"); err == nil {
-			return looked
-		}
-		return ""
-	}
-
-	// Linux
-	for _, bin := range []string{"antigravity", "antigravity-ide"} {
-		if looked, err := exec.LookPath(bin); err == nil {
-			return looked
-		}
-	}
-	return ""
+	return inspector.DetectDesktopAppPath()
 }
 
 // detectAntigravityAppPathFn is a test seam for DetectAntigravityAppPath.

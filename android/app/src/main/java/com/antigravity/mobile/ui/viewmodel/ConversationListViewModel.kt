@@ -1659,6 +1659,17 @@ class ConversationListViewModel(
         return apiClient.runLinkDiagnosticProbe()
     }
 
+    suspend fun probeUpstreamLaunchCapability(): com.antigravity.mobile.data.service.UpstreamLaunchCapability {
+        return apiClient.probeUpstreamLaunchCapability()
+    }
+
+    suspend fun launchUpstreamAndWait(
+        targetHint: String?,
+        onStatusUpdate: (String) -> Unit
+    ): com.antigravity.mobile.data.service.UpstreamLaunchOutcome {
+        return apiClient.launchUpstreamAndWait(targetHint, onStatusUpdate)
+    }
+
     suspend fun copyFieldDiagnosticLogs(context: android.content.Context): com.antigravity.mobile.data.service.FieldLogCopyResult {
         return com.antigravity.mobile.data.service.DiagnosticLogStore.copyFieldLogsToClipboard(
             context = context,

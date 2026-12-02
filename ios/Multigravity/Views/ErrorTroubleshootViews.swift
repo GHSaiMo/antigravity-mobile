@@ -16,6 +16,12 @@ public struct ErrorDiagnosticStateView: View {
     @State private var copiedDiagnostic = false
     @State private var isProbing = false
     @State private var probeResults: [DiagnosticHopResult] = []
+    @State private var launchCapabilityOverride: Bool?
+    @State private var launchTargetOverride: String?
+    @State private var isLaunchingUpstream = false
+    @State private var launchStatusText: String?
+    @State private var launchFeedbackError: String?
+    @State private var launchTask: Task<Void, Never>?
 
     public init(
         rawError: String,
@@ -39,6 +45,28 @@ public struct ErrorDiagnosticStateView: View {
 
     private var guide: FriendlyErrorGuide {
         ErrorDiagnostics.diagnose(message: rawError, action: actionContext)
+    }
+
+    private var effectiveLaunchTarget: String? {
+        launchTargetOverride ?? guide.launchTarget
+    }
+
+    private var canOfferUpstreamLaunch: Bool {
+        guard !AppSettings.shared.isDemoMode,
+              guide.category == .upstreamNotConnected else { return false }
+        let reason = guide.upstreamReason ?? ""
+        guard reason.isEmpty || reason == "antigravity_not_running" else { return false }
+        return guide.canLaunchUpstream || (launchCapabilityOverride == true)
+    }
+
+    private var launchButtonLabel: String {
+        if isLaunchingUpstream {
+            return launchStatusText ?? String(localized: "正在启动电脑端 Antigravity...")
+        }
+        if effectiveLaunchTarget == "cli" {
+            return String(localized: "启动电脑端 Antigravity CLI")
+        }
+        return String(localized: "启动电脑端 Antigravity")
     }
 
     private var accentColor: Color {
@@ -113,13 +141,48 @@ public struct ErrorDiagnosticStateView: View {
                         .padding(.horizontal, 20)
                 }
 
+                if let feedback = launchFeedbackError, !feedback.isEmpty {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "info.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundColor(.orange)
+                            .padding(.top, 1)
+                        Text(feedback)
+                            .font(.system(size: 12.5))
+                            .foregroundColor(.primary.opacity(0.9))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(Color.orange.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 20)
+                }
+
                 // Primary & secondary action buttons
                 VStack(spacing: 10) {
-                    let primaryShowsSettings = (guide.primaryAction == .openSettings && onOpenSettings != nil)
-                    let primaryShowsSmartProbe = !primaryShowsSettings && onSmartProbe != nil
+                    let primaryShowsLaunch = canOfferUpstreamLaunch
+                    let primaryShowsSettings = !primaryShowsLaunch && (guide.primaryAction == .openSettings && onOpenSettings != nil)
+                    let primaryShowsSmartProbe = !primaryShowsLaunch && !primaryShowsSettings && onSmartProbe != nil
 
                     HStack(spacing: 10) {
-                        if primaryShowsSettings, let onOpenSettings {
+                        if primaryShowsLaunch {
+                            Button {
+                                triggerUpstreamLaunch()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isLaunchingUpstream {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                            .tint(.white)
+                                    }
+                                    Text(launchButtonLabel)
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.indigo)
+                            .disabled(isLaunchingUpstream)
+                        } else if primaryShowsSettings, let onOpenSettings {
                             Button("打开连接设置") { onOpenSettings() }
                                 .buttonStyle(.borderedProminent)
                                 .tint(.indigo)
@@ -137,7 +200,17 @@ public struct ErrorDiagnosticStateView: View {
                                 .tint(.indigo)
                         }
 
-                        if primaryShowsSettings {
+                        if primaryShowsLaunch {
+                            if let onRetry {
+                                Button("重试") { onRetry() }
+                                    .buttonStyle(.bordered)
+                                    .disabled(isLaunchingUpstream)
+                            } else if let onSmartProbe {
+                                Button("智能重测端点") { onSmartProbe() }
+                                    .buttonStyle(.bordered)
+                                    .disabled(isLaunchingUpstream)
+                            }
+                        } else if primaryShowsSettings {
                             if let onSmartProbe {
                                 Button("智能重测端点") { onSmartProbe() }
                                     .buttonStyle(.bordered)
@@ -203,6 +276,53 @@ public struct ErrorDiagnosticStateView: View {
             .frame(maxWidth: 460)
             .frame(maxWidth: .infinity)
         }
+        .task(id: rawError) {
+            await probeLaunchCapabilityIfNeeded()
+        }
+        .onDisappear {
+            launchTask?.cancel()
+            launchTask = nil
+        }
+    }
+
+    private func probeLaunchCapabilityIfNeeded() async {
+        guard !AppSettings.shared.isDemoMode,
+              guide.category == .upstreamNotConnected else { return }
+        let reason = guide.upstreamReason ?? ""
+        guard reason.isEmpty || reason == "antigravity_not_running" else { return }
+        if guide.canLaunchUpstream { return }
+        let cap = await UpstreamLaunchRunner.probeCapability()
+        guard !Task.isCancelled else { return }
+        if cap.alreadyConnected {
+            onRetry?()
+            return
+        }
+        launchCapabilityOverride = cap.canLaunch
+        launchTargetOverride = cap.target
+    }
+
+    private func triggerUpstreamLaunch() {
+        guard !isLaunchingUpstream else { return }
+        isLaunchingUpstream = true
+        launchFeedbackError = nil
+        launchStatusText = nil
+        launchTask?.cancel()
+        let targetHint = effectiveLaunchTarget
+        launchTask = Task { @MainActor in
+            let outcome = await UpstreamLaunchRunner.launchAndWait(targetHint: targetHint) { msg in
+                launchStatusText = msg
+            }
+            isLaunchingUpstream = false
+            launchStatusText = nil
+            switch outcome {
+            case .connected:
+                onRetry?()
+            case .failed(let msg), .timedOut(let msg):
+                launchFeedbackError = msg
+            case .cancelled:
+                break
+            }
+        }
     }
 
     private func runProbe() {
@@ -236,6 +356,12 @@ public struct ErrorTroubleshootSheet: View {
     @State private var copiedDiagnostic = false
     @State private var isProbing = false
     @State private var probeResults: [DiagnosticHopResult] = []
+    @State private var launchCapabilityOverride: Bool?
+    @State private var launchTargetOverride: String?
+    @State private var isLaunchingUpstream = false
+    @State private var launchStatusText: String?
+    @State private var launchFeedbackError: String?
+    @State private var launchTask: Task<Void, Never>?
 
     public init(
         rawError: String,
@@ -251,6 +377,28 @@ public struct ErrorTroubleshootSheet: View {
 
     private var guide: FriendlyErrorGuide {
         ErrorDiagnostics.diagnose(message: rawError)
+    }
+
+    private var effectiveLaunchTarget: String? {
+        launchTargetOverride ?? guide.launchTarget
+    }
+
+    private var canOfferUpstreamLaunch: Bool {
+        guard !AppSettings.shared.isDemoMode,
+              guide.category == .upstreamNotConnected else { return false }
+        let reason = guide.upstreamReason ?? ""
+        guard reason.isEmpty || reason == "antigravity_not_running" else { return false }
+        return guide.canLaunchUpstream || (launchCapabilityOverride == true)
+    }
+
+    private var launchButtonLabel: String {
+        if isLaunchingUpstream {
+            return launchStatusText ?? String(localized: "正在启动电脑端 Antigravity...")
+        }
+        if effectiveLaunchTarget == "cli" {
+            return String(localized: "启动电脑端 Antigravity CLI")
+        }
+        return String(localized: "启动电脑端 Antigravity")
     }
 
     private var accentColor: Color {
@@ -311,51 +459,115 @@ public struct ErrorTroubleshootSheet: View {
                         DiagnosticProbeCard(hops: probeResults, isProbing: isProbing)
                     }
 
-                    HStack(spacing: 10) {
-                        if guide.primaryAction == .newSession, let onStartNewSession {
-                            Button {
-                                dismiss()
-                                onStartNewSession()
-                            } label: {
-                                Text("新建对话测试")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.indigo)
-                        } else if let onRetry {
-                            Button {
-                                dismiss()
-                                onRetry()
-                            } label: {
-                                Text("重试")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.indigo)
+                    if let feedback = launchFeedbackError, !feedback.isEmpty {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "info.circle.fill")
+                                .font(.system(size: 13))
+                                .foregroundColor(.orange)
+                                .padding(.top, 1)
+                            Text(feedback)
+                                .font(.system(size: 12.5))
+                                .foregroundColor(.primary.opacity(0.9))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(Color.orange.opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
 
-                        if guide.showsLinkDiagnostics {
-                            Button {
-                                runProbe()
-                            } label: {
-                                Label(
-                                    isProbing ? String(localized: "检测中...") : String(localized: "链路自检"),
-                                    systemImage: "stethoscope"
-                                )
-                                .frame(maxWidth: .infinity)
+                    if canOfferUpstreamLaunch {
+                        Button {
+                            triggerUpstreamLaunch()
+                        } label: {
+                            HStack(spacing: 6) {
+                                if isLaunchingUpstream {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .tint(.white)
+                                }
+                                Text(launchButtonLabel)
                             }
-                            .buttonStyle(.bordered)
-                            .disabled(isProbing)
-                        } else if guide.primaryAction != .newSession, let onStartNewSession,
-                                  (guide.category == .requestRejected || guide.category == .contextOverflow) {
-                            Button {
-                                dismiss()
-                                onStartNewSession()
-                            } label: {
-                                Text("新建对话")
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.indigo)
+                        .disabled(isLaunchingUpstream)
+
+                        HStack(spacing: 10) {
+                            if let onRetry {
+                                Button {
+                                    dismiss()
+                                    onRetry()
+                                } label: {
+                                    Text("重试")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(isLaunchingUpstream)
+                            }
+
+                            if guide.showsLinkDiagnostics {
+                                Button {
+                                    runProbe()
+                                } label: {
+                                    Label(
+                                        isProbing ? String(localized: "检测中...") : String(localized: "链路自检"),
+                                        systemImage: "stethoscope"
+                                    )
                                     .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(isProbing || isLaunchingUpstream)
                             }
-                            .buttonStyle(.bordered)
+                        }
+                    } else {
+                        HStack(spacing: 10) {
+                            if guide.primaryAction == .newSession, let onStartNewSession {
+                                Button {
+                                    dismiss()
+                                    onStartNewSession()
+                                } label: {
+                                    Text("新建对话测试")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.indigo)
+                            } else if let onRetry {
+                                Button {
+                                    dismiss()
+                                    onRetry()
+                                } label: {
+                                    Text("重试")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.indigo)
+                            }
+
+                            if guide.showsLinkDiagnostics {
+                                Button {
+                                    runProbe()
+                                } label: {
+                                    Label(
+                                        isProbing ? String(localized: "检测中...") : String(localized: "链路自检"),
+                                        systemImage: "stethoscope"
+                                    )
+                                    .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(isProbing)
+                            } else if guide.primaryAction != .newSession, let onStartNewSession,
+                                      (guide.category == .requestRejected || guide.category == .contextOverflow) {
+                                Button {
+                                    dismiss()
+                                    onStartNewSession()
+                                } label: {
+                                    Text("新建对话")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                            }
                         }
                     }
 
@@ -387,6 +599,55 @@ public struct ErrorTroubleshootSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
                 }
+            }
+        }
+        .task(id: rawError) {
+            await probeLaunchCapabilityIfNeeded()
+        }
+        .onDisappear {
+            launchTask?.cancel()
+            launchTask = nil
+        }
+    }
+
+    private func probeLaunchCapabilityIfNeeded() async {
+        guard !AppSettings.shared.isDemoMode,
+              guide.category == .upstreamNotConnected else { return }
+        let reason = guide.upstreamReason ?? ""
+        guard reason.isEmpty || reason == "antigravity_not_running" else { return }
+        if guide.canLaunchUpstream { return }
+        let cap = await UpstreamLaunchRunner.probeCapability()
+        guard !Task.isCancelled else { return }
+        if cap.alreadyConnected {
+            dismiss()
+            onRetry?()
+            return
+        }
+        launchCapabilityOverride = cap.canLaunch
+        launchTargetOverride = cap.target
+    }
+
+    private func triggerUpstreamLaunch() {
+        guard !isLaunchingUpstream else { return }
+        isLaunchingUpstream = true
+        launchFeedbackError = nil
+        launchStatusText = nil
+        launchTask?.cancel()
+        let targetHint = effectiveLaunchTarget
+        launchTask = Task { @MainActor in
+            let outcome = await UpstreamLaunchRunner.launchAndWait(targetHint: targetHint) { msg in
+                launchStatusText = msg
+            }
+            isLaunchingUpstream = false
+            launchStatusText = nil
+            switch outcome {
+            case .connected:
+                dismiss()
+                onRetry?()
+            case .failed(let msg), .timedOut(let msg):
+                launchFeedbackError = msg
+            case .cancelled:
+                break
             }
         }
     }

@@ -44,8 +44,11 @@ import com.antigravity.mobile.data.service.ErrorDiagnostics
 import com.antigravity.mobile.data.service.ErrorSeverity
 import com.antigravity.mobile.data.service.ErrorSuggestedAction
 import com.antigravity.mobile.data.service.FriendlyErrorGuide
+import com.antigravity.mobile.data.service.UpstreamLaunchCapability
+import com.antigravity.mobile.data.service.UpstreamLaunchOutcome
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.loc
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -64,6 +67,8 @@ fun ErrorDiagnosticStateView(
     onOpenSettings: (() -> Unit)? = null,
     onSwitchGateway: (() -> Unit)? = null,
     onRunLinkProbe: (suspend () -> List<DiagnosticHopResult>)? = null,
+    onProbeUpstreamLaunch: (suspend () -> UpstreamLaunchCapability)? = null,
+    onLaunchUpstream: (suspend (targetHint: String?, onStatusUpdate: (String) -> Unit) -> UpstreamLaunchOutcome)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
@@ -78,6 +83,38 @@ fun ErrorDiagnosticStateView(
     var copied by remember(rawError) { mutableStateOf(false) }
     var isProbing by remember(rawError) { mutableStateOf(false) }
     var probeHops by remember(rawError) { mutableStateOf<List<DiagnosticHopResult>>(emptyList()) }
+    var launchCapOverride by remember(rawError) { mutableStateOf<Boolean?>(null) }
+    var launchTargetOverride by remember(rawError) { mutableStateOf<String?>(null) }
+    var isLaunchingUpstream by remember(rawError) { mutableStateOf(false) }
+    var launchStatusText by remember(rawError) { mutableStateOf<String?>(null) }
+    var launchFeedbackError by remember(rawError) { mutableStateOf<String?>(null) }
+    var launchJob by remember(rawError) { mutableStateOf<Job?>(null) }
+
+    val isLaunchableReason = guide.category == ErrorCategory.UPSTREAM_NOT_CONNECTED &&
+        (guide.upstreamReason == null || guide.upstreamReason == "antigravity_not_running")
+    val effectiveLaunchTarget = launchTargetOverride ?: guide.launchTarget
+    val canOfferUpstreamLaunch = onLaunchUpstream != null &&
+        isLaunchableReason &&
+        (guide.canLaunchUpstream || launchCapOverride == true)
+
+    LaunchedEffect(rawError, onProbeUpstreamLaunch) {
+        if (isLaunchableReason && !guide.canLaunchUpstream && onProbeUpstreamLaunch != null) {
+            val cap = onProbeUpstreamLaunch()
+            if (cap.alreadyConnected) {
+                onRetry?.invoke()
+            } else {
+                launchCapOverride = cap.canLaunch
+                launchTargetOverride = cap.target
+            }
+        }
+    }
+
+    DisposableEffect(rawError) {
+        onDispose {
+            launchJob?.cancel()
+            launchJob = null
+        }
+    }
 
     Column(
         modifier = modifier
@@ -144,10 +181,37 @@ fun ErrorDiagnosticStateView(
             DiagnosticProbeCard(hops = probeHops, isProbing = isProbing)
         }
 
+        if (!launchFeedbackError.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.accentOrange.copy(alpha = 0.12f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = colors.accentOrange,
+                    modifier = Modifier.size(16.dp).padding(top = 2.dp)
+                )
+                Text(
+                    text = launchFeedbackError.orEmpty(),
+                    color = colors.textPrimary,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(16.dp))
 
+        val preferLaunchPrimary = canOfferUpstreamLaunch
         val preferOpenSettingsPrimary =
-            guide.primaryAction == ErrorSuggestedAction.OPEN_SETTINGS && onOpenSettings != null
+            !preferLaunchPrimary && guide.primaryAction == ErrorSuggestedAction.OPEN_SETTINGS && onOpenSettings != null
         val primaryRenderedSettings = preferOpenSettingsPrimary
 
         FlowRow(
@@ -156,6 +220,53 @@ fun ErrorDiagnosticStateView(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             when {
+                preferLaunchPrimary -> {
+                    val launchLabel = when {
+                        isLaunchingUpstream -> launchStatusText ?: "正在启动电脑端 Antigravity...".loc
+                        effectiveLaunchTarget == "cli" -> "启动电脑端 Antigravity CLI".loc
+                        else -> "启动电脑端 Antigravity".loc
+                    }
+                    Button(
+                        enabled = !isLaunchingUpstream,
+                        onClick = {
+                            if (isLaunchingUpstream) return@Button
+                            val launcher = onLaunchUpstream ?: return@Button
+                            isLaunchingUpstream = true
+                            launchFeedbackError = null
+                            launchStatusText = null
+                            launchJob?.cancel()
+                            launchJob = scope.launch {
+                                val outcome = launcher(effectiveLaunchTarget) { msg ->
+                                    launchStatusText = msg
+                                }
+                                isLaunchingUpstream = false
+                                launchStatusText = null
+                                when (outcome) {
+                                    is UpstreamLaunchOutcome.Connected -> onRetry?.invoke()
+                                    is UpstreamLaunchOutcome.Failed -> launchFeedbackError = outcome.message
+                                    is UpstreamLaunchOutcome.TimedOut -> launchFeedbackError = outcome.message
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        if (isLaunchingUpstream) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = launchLabel,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 preferOpenSettingsPrimary -> {
                     Button(
                         onClick = onOpenSettings!!,
@@ -214,7 +325,35 @@ fun ErrorDiagnosticStateView(
                 }
             }
 
-            if (preferOpenSettingsPrimary && onSmartProbe != null) {
+            if (preferLaunchPrimary) {
+                if (onRetry != null) {
+                    OutlinedButton(
+                        enabled = !isLaunchingUpstream,
+                        onClick = onRetry,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = "重试".loc,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else if (onSmartProbe != null) {
+                    OutlinedButton(
+                        enabled = !isLaunchingUpstream,
+                        onClick = onSmartProbe,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = "智能重测端点".loc,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            } else if (preferOpenSettingsPrimary && onSmartProbe != null) {
                 OutlinedButton(
                     onClick = onSmartProbe,
                     shape = RoundedCornerShape(10.dp)
@@ -416,7 +555,9 @@ fun ErrorTroubleshootSheet(
     onDismiss: () -> Unit,
     onRetry: (() -> Unit)? = null,
     onStartNewSession: (() -> Unit)? = null,
-    onRunLinkProbe: (suspend () -> List<DiagnosticHopResult>)? = null
+    onRunLinkProbe: (suspend () -> List<DiagnosticHopResult>)? = null,
+    onProbeUpstreamLaunch: (suspend () -> UpstreamLaunchCapability)? = null,
+    onLaunchUpstream: (suspend (targetHint: String?, onStatusUpdate: (String) -> Unit) -> UpstreamLaunchOutcome)? = null
 ) {
     val colors = AntigravityTheme.colors
     val context = LocalContext.current
@@ -428,6 +569,39 @@ fun ErrorTroubleshootSheet(
     var copied by remember(rawError) { mutableStateOf(false) }
     var isProbing by remember(rawError) { mutableStateOf(false) }
     var probeHops by remember(rawError) { mutableStateOf<List<DiagnosticHopResult>>(emptyList()) }
+    var launchCapOverride by remember(rawError) { mutableStateOf<Boolean?>(null) }
+    var launchTargetOverride by remember(rawError) { mutableStateOf<String?>(null) }
+    var isLaunchingUpstream by remember(rawError) { mutableStateOf(false) }
+    var launchStatusText by remember(rawError) { mutableStateOf<String?>(null) }
+    var launchFeedbackError by remember(rawError) { mutableStateOf<String?>(null) }
+    var launchJob by remember(rawError) { mutableStateOf<Job?>(null) }
+
+    val isLaunchableReason = guide.category == ErrorCategory.UPSTREAM_NOT_CONNECTED &&
+        (guide.upstreamReason == null || guide.upstreamReason == "antigravity_not_running")
+    val effectiveLaunchTarget = launchTargetOverride ?: guide.launchTarget
+    val canOfferUpstreamLaunch = onLaunchUpstream != null &&
+        isLaunchableReason &&
+        (guide.canLaunchUpstream || launchCapOverride == true)
+
+    LaunchedEffect(rawError, onProbeUpstreamLaunch) {
+        if (isLaunchableReason && !guide.canLaunchUpstream && onProbeUpstreamLaunch != null) {
+            val cap = onProbeUpstreamLaunch()
+            if (cap.alreadyConnected) {
+                onDismiss()
+                onRetry?.invoke()
+            } else {
+                launchCapOverride = cap.canLaunch
+                launchTargetOverride = cap.target
+            }
+        }
+    }
+
+    DisposableEffect(rawError) {
+        onDispose {
+            launchJob?.cancel()
+            launchJob = null
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -484,67 +658,177 @@ fun ErrorTroubleshootSheet(
                 DiagnosticProbeCard(hops = probeHops, isProbing = isProbing)
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (guide.primaryAction == ErrorSuggestedAction.NEW_SESSION && onStartNewSession != null) {
-                    Button(
-                        onClick = {
-                            onDismiss()
-                            onStartNewSession()
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("新建对话测试".loc, color = Color.White)
+            if (!launchFeedbackError.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.accentOrange.copy(alpha = 0.12f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = colors.accentOrange,
+                        modifier = Modifier.size(16.dp).padding(top = 2.dp)
+                    )
+                    Text(
+                        text = launchFeedbackError.orEmpty(),
+                        color = colors.textPrimary,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+            }
+
+            if (canOfferUpstreamLaunch) {
+                val launchLabel = when {
+                    isLaunchingUpstream -> launchStatusText ?: "正在启动电脑端 Antigravity...".loc
+                    effectiveLaunchTarget == "cli" -> "启动电脑端 Antigravity CLI".loc
+                    else -> "启动电脑端 Antigravity".loc
+                }
+                Button(
+                    enabled = !isLaunchingUpstream,
+                    onClick = {
+                        if (isLaunchingUpstream) return@Button
+                        val launcher = onLaunchUpstream ?: return@Button
+                        isLaunchingUpstream = true
+                        launchFeedbackError = null
+                        launchStatusText = null
+                        launchJob?.cancel()
+                        launchJob = scope.launch {
+                            val outcome = launcher(effectiveLaunchTarget) { msg ->
+                                launchStatusText = msg
+                            }
+                            isLaunchingUpstream = false
+                            launchStatusText = null
+                            when (outcome) {
+                                is UpstreamLaunchOutcome.Connected -> {
+                                    onDismiss()
+                                    onRetry?.invoke()
+                                }
+                                is UpstreamLaunchOutcome.Failed -> launchFeedbackError = outcome.message
+                                is UpstreamLaunchOutcome.TimedOut -> launchFeedbackError = outcome.message
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    if (isLaunchingUpstream) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                     }
-                } else if (onRetry != null) {
-                    Button(
-                        onClick = {
-                            onDismiss()
-                            onRetry()
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("重试".loc, color = Color.White)
-                    }
+                    Text(launchLabel, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
-                if (guide.showsLinkDiagnostics && onRunLinkProbe != null) {
-                    OutlinedButton(
-                        enabled = !isProbing,
-                        onClick = {
-                            scope.launch {
-                                isProbing = true
-                                probeHops = onRunLinkProbe()
-                                isProbing = false
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text(
-                            text = if (isProbing) "检测中...".loc else "链路自检".loc,
-                            color = colors.accentIndigo
-                        )
-                    }
-                } else if (guide.primaryAction != ErrorSuggestedAction.NEW_SESSION &&
-                    onStartNewSession != null &&
-                    (guide.category == ErrorCategory.REQUEST_REJECTED || guide.category == ErrorCategory.CONTEXT_OVERFLOW)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            onDismiss()
-                            onStartNewSession()
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
+                    if (onRetry != null) {
+                        OutlinedButton(
+                            enabled = !isLaunchingUpstream,
+                            onClick = {
+                                onDismiss()
+                                onRetry()
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("重试".loc, color = colors.textPrimary)
+                        }
+                    }
+                    if (guide.showsLinkDiagnostics && onRunLinkProbe != null) {
+                        OutlinedButton(
+                            enabled = !isProbing && !isLaunchingUpstream,
+                            onClick = {
+                                scope.launch {
+                                    isProbing = true
+                                    probeHops = onRunLinkProbe()
+                                    isProbing = false
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = if (isProbing) "检测中...".loc else "链路自检".loc,
+                                color = colors.accentIndigo
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (guide.primaryAction == ErrorSuggestedAction.NEW_SESSION && onStartNewSession != null) {
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                onStartNewSession()
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("新建对话测试".loc, color = Color.White)
+                        }
+                    } else if (onRetry != null) {
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                onRetry()
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("重试".loc, color = Color.White)
+                        }
+                    }
+
+                    if (guide.showsLinkDiagnostics && onRunLinkProbe != null) {
+                        OutlinedButton(
+                            enabled = !isProbing,
+                            onClick = {
+                                scope.launch {
+                                    isProbing = true
+                                    probeHops = onRunLinkProbe()
+                                    isProbing = false
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = if (isProbing) "检测中...".loc else "链路自检".loc,
+                                color = colors.accentIndigo
+                            )
+                        }
+                    } else if (guide.primaryAction != ErrorSuggestedAction.NEW_SESSION &&
+                        onStartNewSession != null &&
+                        (guide.category == ErrorCategory.REQUEST_REJECTED || guide.category == ErrorCategory.CONTEXT_OVERFLOW)
                     ) {
-                        Text("新建对话".loc, color = colors.textPrimary)
+                        OutlinedButton(
+                            onClick = {
+                                onDismiss()
+                                onStartNewSession()
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("新建对话".loc, color = colors.textPrimary)
+                        }
                     }
                 }
             }

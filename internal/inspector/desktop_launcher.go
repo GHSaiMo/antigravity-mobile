@@ -1,0 +1,192 @@
+package inspector
+
+import (
+	"errors"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+// Machine-readable reason codes returned when desktop upstream launching is unavailable or rejected.
+const (
+	LaunchReasonAppNotFound           = "app_not_found"
+	LaunchReasonNonInteractiveSession = "non_interactive_session"
+	LaunchReasonGUISessionUnavailable = "gui_session_unavailable"
+	LaunchReasonUnsupportedOS         = "unsupported_os"
+)
+
+// Sentinel errors returned by LaunchDesktopApp so HTTP handlers can map them to structured codes.
+var (
+	ErrDesktopAppNotFound           = errors.New("antigravity desktop app not found")
+	ErrDesktopNonInteractiveSession = errors.New("gateway is running in a non-interactive session (Windows Session 0)")
+	ErrDesktopGUISessionUnavailable = errors.New("no active graphical desktop session available")
+	ErrDesktopUnsupportedOS         = errors.New("desktop launch is not supported on this OS")
+)
+
+// DesktopLaunchCapability reports whether this host can launch the local Antigravity Desktop app
+// (or a managed Linux systemd user service) from the current gateway process context.
+type DesktopLaunchCapability struct {
+	CanLaunch bool
+	// AppPath is the resolved local bundle/binary path (or "systemd:<unit>" on Linux).
+	// Never return this raw host path directly to remote HTTP clients.
+	AppPath string
+	// Reason is a sanitized machine-readable code when CanLaunch is false.
+	Reason string
+}
+
+// DesktopLaunchOptions holds optional launch-time parameters (strictly host-sourced, never client-controlled).
+type DesktopLaunchOptions struct {
+	// ProxyURL optionally passes validated proxy environment variables (e.g. from Cockpit global proxy config).
+	ProxyURL string
+	NoProxy  string
+	// Background prefers launching without stealing foreground focus on macOS (`open -g`).
+	Background bool
+}
+
+// IsSafeDesktopProxyURL validates a proxy URL before passing it via environment variables.
+func IsSafeDesktopProxyURL(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.ContainsAny(raw, "\r\n\x00") {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	return scheme == "http" || scheme == "https" || scheme == "socks5" || scheme == "socks5h"
+}
+
+func configuredDesktopAppPath() string {
+	for _, key := range []string{"MGY_DESKTOP_APP_PATH", "MULTIGRAVITY_DESKTOP_APP_PATH"} {
+		raw := strings.Trim(strings.TrimSpace(os.Getenv(key)), `"'`)
+		if raw == "" || strings.ContainsAny(raw, "\r\n\x00") {
+			continue
+		}
+		if fi, err := os.Stat(raw); err == nil {
+			if runtime.GOOS == "darwin" {
+				if fi.IsDir() && strings.HasSuffix(strings.ToLower(raw), ".app") {
+					return filepath.Clean(raw)
+				}
+				if !fi.IsDir() {
+					return filepath.Clean(raw)
+				}
+			} else if !fi.IsDir() {
+				return filepath.Clean(raw)
+			}
+		}
+	}
+	return ""
+}
+
+// DetectDesktopAppPath locates the installed Antigravity Desktop application bundle or executable
+// on the current system. Precedence:
+//  1. Explicit host-only override MGY_DESKTOP_APP_PATH / MULTIGRAVITY_DESKTOP_APP_PATH (verified on disk)
+//  2. OS standard application install locations
+//  3. PATH lookup (Windows / Linux)
+func DetectDesktopAppPath() string {
+	if custom := configuredDesktopAppPath(); custom != "" {
+		return custom
+	}
+
+	if runtime.GOOS == "darwin" {
+		candidates := []string{
+			"/Applications/Antigravity.app",
+			"/Applications/Antigravity IDE.app",
+		}
+		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+			candidates = append(candidates,
+				filepath.Join(home, "Applications", "Antigravity.app"),
+				filepath.Join(home, "Applications", "Antigravity IDE.app"),
+			)
+		}
+		for _, p := range candidates {
+			if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+				return p
+			}
+		}
+		return ""
+	}
+
+	if runtime.GOOS == "windows" {
+		var candidatePaths []string
+		if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+			candidatePaths = append(candidatePaths, filepath.Join(localApp, "Programs", "antigravity", "Antigravity.exe"))
+		}
+		if progFiles := strings.TrimSpace(os.Getenv("ProgramFiles")); progFiles != "" {
+			candidatePaths = append(candidatePaths, filepath.Join(progFiles, "Antigravity", "Antigravity.exe"))
+		}
+		if progFilesX86 := strings.TrimSpace(os.Getenv("ProgramFiles(x86)")); progFilesX86 != "" {
+			candidatePaths = append(candidatePaths, filepath.Join(progFilesX86, "Antigravity", "Antigravity.exe"))
+		}
+		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+			candidatePaths = append(candidatePaths, filepath.Join(home, "AppData", "Local", "Programs", "antigravity", "Antigravity.exe"))
+		}
+		for _, p := range candidatePaths {
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+				return p
+			}
+		}
+		if looked, err := exec.LookPath("Antigravity.exe"); err == nil {
+			return looked
+		}
+		return ""
+	}
+
+	// Linux / other POSIX
+	for _, bin := range []string{"antigravity", "antigravity-ide"} {
+		if looked, err := exec.LookPath(bin); err == nil {
+			return looked
+		}
+	}
+	var fallbacks []string
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		fallbacks = append(fallbacks,
+			filepath.Join(home, ".local", "bin", "antigravity"),
+			filepath.Join(home, ".local", "bin", "antigravity-ide"),
+		)
+	}
+	fallbacks = append(fallbacks,
+		"/usr/bin/antigravity",
+		"/usr/local/bin/antigravity",
+		"/opt/Antigravity/antigravity",
+		"/usr/bin/antigravity-ide",
+		"/usr/local/bin/antigravity-ide",
+	)
+	for _, p := range fallbacks {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
+func appendDesktopProxyEnv(env []string, opts DesktopLaunchOptions) []string {
+	proxy := strings.TrimSpace(opts.ProxyURL)
+	if !IsSafeDesktopProxyURL(proxy) {
+		return env
+	}
+	noProxy := strings.TrimSpace(opts.NoProxy)
+	if noProxy == "" || strings.ContainsAny(noProxy, "\r\n\x00") {
+		noProxy = "127.0.0.1,localhost,::1"
+	}
+	for _, key := range []string{"http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"} {
+		env = append(env, key+"="+proxy)
+	}
+	env = append(env, "no_proxy="+noProxy, "NO_PROXY="+noProxy)
+	return env
+}
+
+// ProbeDesktopLaunchCapability probes whether the current host and session can launch Antigravity Desktop.
+func ProbeDesktopLaunchCapability() DesktopLaunchCapability {
+	return probeDesktopLaunchCapabilityOS()
+}
+
+// LaunchDesktopApp launches the local Antigravity Desktop application (or Linux systemd service)
+// using strictly host-resolved whitelisted paths.
+func LaunchDesktopApp(opts DesktopLaunchOptions) error {
+	return launchDesktopAppOS(opts)
+}

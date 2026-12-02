@@ -615,6 +615,8 @@ function formatUpstreamUnavailableError(resp, errBody) {
     key = "检测到电脑端 Antigravity 权限隔离（如管理员权限启动），请以相同权限运行 mgy 或用普通权限重启 Antigravity 后重试";
   } else if (reason === "ls_not_ready") {
     key = "已检测到电脑端 Antigravity，正在等待服务就绪（请确认已登录并进入主界面），请稍后重试";
+  } else if (reason === "cli_missing_csrf") {
+    key = "检测到手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1";
   }
   return typeof t === "function" ? t(key) : key;
 }
@@ -652,6 +654,8 @@ async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
       e.statusCode = resp.status;
       e.mgyError = "upstream_not_connected";
       e.upstreamReason = reason;
+      e.canLaunchUpstream = Boolean(errObj?.can_launch_upstream);
+      e.launchTarget = String(errObj?.launch_target || "").trim().toLowerCase();
       e.rawMessage = reason ? `${friendly} (${reason})` : friendly;
       throw e;
     }

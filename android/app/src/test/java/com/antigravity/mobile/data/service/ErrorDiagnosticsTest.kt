@@ -8,6 +8,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -202,5 +203,46 @@ class ErrorDiagnosticsTest {
         } finally {
             L10n.setLanguagePreference(prevPref)
         }
+    }
+
+    @Test
+    fun `upstream launch capability promotes primary action only for antigravity_not_running`() {
+        val msg = "电脑端 Antigravity 未打开或尚未连接，请先在电脑上启动 Antigravity 后重试"
+        ErrorDiagnostics.recordUpstreamLaunchHint(
+            message = msg,
+            reason = "antigravity_not_running",
+            canLaunch = true,
+            target = "desktop"
+        )
+        val launchGuide = ErrorDiagnostics.diagnose(msg)
+        assertEquals(ErrorCategory.UPSTREAM_NOT_CONNECTED, launchGuide.category)
+        assertTrue(launchGuide.canLaunchUpstream)
+        assertEquals("desktop", launchGuide.launchTarget)
+        assertEquals(ErrorSuggestedAction.LAUNCH_UPSTREAM, launchGuide.primaryAction)
+
+        // ls_not_ready must NEVER advertise launch button even if canLaunchUpstream is passed true
+        val warmingGuide = ErrorDiagnostics.diagnose(
+            statusCode = 503,
+            mgyError = "upstream_not_connected",
+            rawMessage = "ls_not_ready",
+            upstreamReason = "ls_not_ready",
+            canLaunchUpstream = true,
+            launchTarget = "desktop"
+        )
+        assertEquals(ErrorCategory.UPSTREAM_NOT_CONNECTED, warmingGuide.category)
+        assertFalse(warmingGuide.canLaunchUpstream)
+        assertEquals(ErrorSuggestedAction.RETRY, warmingGuide.primaryAction)
+
+        // cli_missing_csrf maps to UPSTREAM_NOT_CONNECTED with specific guidance
+        val csrfGuide = ErrorDiagnostics.diagnose(
+            statusCode = 503,
+            mgyError = "upstream_not_connected",
+            rawMessage = "cli_missing_csrf",
+            upstreamReason = "cli_missing_csrf",
+            canLaunchUpstream = true
+        )
+        assertEquals(ErrorCategory.UPSTREAM_NOT_CONNECTED, csrfGuide.category)
+        assertFalse(csrfGuide.canLaunchUpstream)
+        assertTrue(csrfGuide.checks.any { it.contains("--csrf_token") })
     }
 }

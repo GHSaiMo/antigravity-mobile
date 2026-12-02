@@ -928,12 +928,16 @@ class ApiClient(
         }
         var code: String? = null
         var reason: String? = null
+        var canLaunch = false
+        var launchTarget: String? = null
         var hint = bodyStr.lowercase()
         if (bodyStr.isNotBlank()) {
             try {
                 val obj = json.parseToJsonElement(bodyStr).jsonObject
                 code = obj["code"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
                 reason = obj["reason"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
+                canLaunch = obj["can_launch_upstream"]?.jsonPrimitive?.booleanOrNull == true
+                launchTarget = obj["launch_target"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
                 val errPart = obj["error"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val msgPart = obj["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 hint = "$errPart $msgPart".lowercase()
@@ -947,11 +951,19 @@ class ApiClient(
             hint.contains("language_server not connected") ||
             hint.contains("upstream not connected")
         if (!matched) return null
-        return when (reason) {
+        val formatted = when (reason) {
             "ls_access_denied" -> "检测到电脑端 Antigravity 权限隔离（如管理员权限启动），请以相同权限运行 mgy 或用普通权限重启 Antigravity 后重试".loc
             "ls_not_ready" -> "已检测到电脑端 Antigravity，正在等待服务就绪（请确认已登录并进入主界面），请稍后重试".loc
+            "cli_missing_csrf" -> "检测到手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1".loc
             else -> "电脑端 Antigravity 未打开或尚未连接，请先在电脑上启动 Antigravity 后重试".loc
         }
+        ErrorDiagnostics.recordUpstreamLaunchHint(
+            message = formatted,
+            reason = reason,
+            canLaunch = canLaunch,
+            target = launchTarget
+        )
+        return formatted
     }
 
     private fun formatHttpError(response: okhttp3.Response, actionLabel: String? = null): String {
@@ -1104,6 +1116,150 @@ class ApiClient(
             hops.add(DiagnosticHopResult("upstream", "4. 电脑端 Antigravity 服务".loc, DiagnosticHopStatus.PENDING, "状态鉴权未通过，无法获取上游状态".loc))
         }
         hops
+    }
+
+    /**
+     * Queries GET /gateway/status to determine whether the host gateway advertises remote upstream launch capability.
+     */
+    suspend fun probeUpstreamLaunchCapability(): UpstreamLaunchCapability = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
+        if (baseUrl.isNullOrBlank()) {
+            return@withContext UpstreamLaunchCapability(canLaunch = false)
+        }
+        val probeClient = client.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+        try {
+            val req = buildAuthorizedRequest("$baseUrl/gateway/status").get().build()
+            probeClient.newCall(req).await().use { resp ->
+                if (!resp.isSuccessful) {
+                    return@withContext UpstreamLaunchCapability(canLaunch = false)
+                }
+                val body = resp.body?.string().orEmpty()
+                val obj = json.parseToJsonElement(body).jsonObject
+                val status = obj["status"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+                val upstreamHealthy = obj["upstream"]?.jsonObject?.get("is_healthy")?.jsonPrimitive?.booleanOrNull == true
+                if (status == "connected" || upstreamHealthy) {
+                    return@withContext UpstreamLaunchCapability(canLaunch = false, alreadyConnected = true)
+                }
+                val reason = obj["upstream_reason"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+                val canLaunch = obj["can_launch_upstream"]?.jsonPrimitive?.booleanOrNull == true &&
+                    (reason.isEmpty() || reason == "antigravity_not_running")
+                val target = obj["launch_target"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()?.ifEmpty { null }
+                UpstreamLaunchCapability(canLaunch = canLaunch, target = target, alreadyConnected = false)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            UpstreamLaunchCapability(canLaunch = false)
+        }
+    }
+
+    /**
+     * Sends POST /gateway/upstream/launch and polls GET /gateway/status every 1.5s (up to 25s) until connected.
+     */
+    suspend fun launchUpstreamAndWait(
+        targetHint: String?,
+        onStatusUpdate: (String) -> Unit
+    ): UpstreamLaunchOutcome = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
+        if (baseUrl.isNullOrBlank()) {
+            return@withContext UpstreamLaunchOutcome.Failed("尚未配置有效的网关地址，请先扫码配对或在设置中填写".loc)
+        }
+
+        val initialMsg = if (targetHint == "cli") {
+            "正在唤醒电脑端 Antigravity CLI...".loc
+        } else {
+            "正在启动电脑端 Antigravity...".loc
+        }
+        withContext(Dispatchers.Main.immediate) { onStatusUpdate(initialMsg) }
+
+        val launchClient = client.newBuilder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .build()
+
+        try {
+            val req = buildAuthorizedRequest("$baseUrl/gateway/upstream/launch")
+                .post("{}".toRequestBody(jsonMediaType))
+                .build()
+            launchClient.newCall(req).await().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                val obj = try {
+                    if (bodyStr.isNotBlank()) json.parseToJsonElement(bodyStr).jsonObject else null
+                } catch (_: Exception) {
+                    null
+                }
+                val ok = obj?.get("ok")?.jsonPrimitive?.booleanOrNull ?: resp.isSuccessful
+                val status = obj?.get("status")?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+                val msg = obj?.get("message")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (!ok) {
+                    return@withContext UpstreamLaunchOutcome.Failed(
+                        msg.ifBlank { "启动电脑端 Antigravity 失败，请检查电脑状态后重试".loc }
+                    )
+                }
+                if (status == "already_running") {
+                    return@withContext UpstreamLaunchOutcome.Connected
+                }
+                if (status == "already_starting") {
+                    withContext(Dispatchers.Main.immediate) { onStatusUpdate("已启动，等待服务就绪...".loc) }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return@withContext UpstreamLaunchOutcome.Failed(
+                e.message?.takeIf { it.isNotBlank() } ?: "启动电脑端 Antigravity 失败，请检查电脑状态后重试".loc
+            )
+        }
+
+        val pollClient = client.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+        val deadline = System.currentTimeMillis() + 25_000L
+        var lastReason = ""
+        while (System.currentTimeMillis() < deadline) {
+            ensureActive()
+            delay(1_500L)
+            ensureActive()
+            try {
+                val statusReq = buildAuthorizedRequest("$baseUrl/gateway/status").get().build()
+                pollClient.newCall(statusReq).await().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val body = resp.body?.string().orEmpty()
+                    val obj = json.parseToJsonElement(body).jsonObject
+                    val status = obj["status"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+                    val healthy = obj["upstream"]?.jsonObject?.get("is_healthy")?.jsonPrimitive?.booleanOrNull == true
+                    if (status == "connected" || healthy) {
+                        return@withContext UpstreamLaunchOutcome.Connected
+                    }
+                    val reason = obj["upstream_reason"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+                    if (reason.isNotEmpty()) lastReason = reason
+                    when (reason) {
+                        "ls_not_ready" -> withContext(Dispatchers.Main.immediate) {
+                            onStatusUpdate("已启动，等待服务就绪...".loc)
+                        }
+                        "ls_access_denied" -> return@withContext UpstreamLaunchOutcome.Failed(
+                            "检测到电脑端 Antigravity 权限隔离（如管理员权限启动），请以相同权限运行 mgy 或用普通权限重启 Antigravity 后重试".loc
+                        )
+                        "cli_missing_csrf" -> return@withContext UpstreamLaunchOutcome.Failed(
+                            "检测到手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1".loc
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+
+        if (lastReason == "ls_not_ready") {
+            UpstreamLaunchOutcome.TimedOut("电脑端可能停留在登录页或弹窗确认，请在电脑确认后点击重试".loc)
+        } else {
+            UpstreamLaunchOutcome.TimedOut("等待电脑端启动超时，请确认电脑端已打开 Antigravity 后点击重试".loc)
+        }
     }
 
     /**

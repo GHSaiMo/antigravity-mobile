@@ -574,6 +574,10 @@ fun ConversationListScreen(
                                     }
                                 } else null,
                                 onRunLinkProbe = { viewModel.runLinkProbe() },
+                                onProbeUpstreamLaunch = { viewModel.probeUpstreamLaunchCapability() },
+                                onLaunchUpstream = { targetHint, onStatus ->
+                                    viewModel.launchUpstreamAndWait(targetHint, onStatus)
+                                },
                                 modifier = Modifier.weight(1f)
                             )
                         }
