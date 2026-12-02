@@ -241,6 +241,9 @@ func TestDaemonDiscoveryAntigravityCLIFallbackAndDedup(t *testing.T) {
 	if info.AppDataDir != wantAppDir {
 		t.Errorf("AppDataDir = %q, want %q", info.AppDataDir, wantAppDir)
 	}
+	if !info.IsCLI {
+		t.Errorf("expected IsCLI=true for ~/.gemini/antigravity-cli discovery")
+	}
 
 	// Symlink ~/.gemini/antigravity -> ~/.gemini/antigravity-cli must deduplicate dirs cleanly.
 	desktopDir := filepath.Join(tmpHome, ".gemini", "antigravity")
@@ -273,6 +276,9 @@ func TestDaemonDiscoveryAntigravityCLIFallbackAndDedup(t *testing.T) {
 	}
 	if info2.AppDataDir != filepath.Join(tmpHome, ".gemini", "antigravity") {
 		t.Errorf("AppDataDir = %q, want desktop dir", info2.AppDataDir)
+	}
+	if info2.IsCLI {
+		t.Errorf("expected IsCLI=false for Desktop discovery")
 	}
 }
 

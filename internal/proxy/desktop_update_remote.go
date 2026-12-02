@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/updater"
 )
 
@@ -401,7 +402,33 @@ func doFetchDesktopRemoteVersion(
 func (p *Proxy) invalidateDesktopRemoteUpdateCache() {
 	p.desktopRemoteUpdate.mu.Lock()
 	p.desktopRemoteUpdate.checkedAt = time.Time{}
+	p.desktopRemoteUpdate.latestVersion = ""
+	p.desktopRemoteUpdate.currentVersion = ""
 	p.desktopRemoteUpdate.mu.Unlock()
+}
+
+// inspectUpstreamUpdateTarget reports whether the currently connected upstream instance is
+// Antigravity CLI (`agy` / `antigravity-cli`) rather than Antigravity Desktop, along with the
+// resolved executable path when available.
+func (p *Proxy) inspectUpstreamUpdateTarget() (isCLI bool, lsExePath string) {
+	if p == nil || p.insp == nil {
+		return false, ""
+	}
+	cur := p.insp.Current()
+	if cur == nil {
+		return false, ""
+	}
+	if cur.IsCLI || inspector.IsAntigravityCLIDataDir(cur.AppDataDir) {
+		return true, ""
+	}
+	if cur.PID > 0 {
+		details := lookupProcessDetails(cur.PID)
+		if inspector.IsAntigravityCLIProcess(details.ExecutablePath, details.CommandLine) {
+			return true, details.ExecutablePath
+		}
+		return false, details.ExecutablePath
+	}
+	return false, ""
 }
 
 // checkDesktopRemoteVersion verifies the latest Antigravity Desktop version directly against the
@@ -410,8 +437,15 @@ func (p *Proxy) invalidateDesktopRemoteUpdateCache() {
 // Antigravity Desktop's GetUpdateStatus RPC only returns cached in-memory state from its hourly
 // check and drops the pending version during download-progress or transient download errors, so
 // checking the remote manifest ensures mobile/web clients see the real latest version immediately.
+//
+// When connected to Antigravity CLI (`agy` / `antigravity-cli`), the Desktop manifest check is
+// skipped because CLI uses a separate version line (e.g. 1.5.x vs Desktop 2.37.x).
 func (p *Proxy) checkDesktopRemoteVersion(ctx context.Context, currentVersion string, force bool) (string, error) {
 	normCur := updater.NormalizeVersion(currentVersion)
+	isCLI, lsExePath := p.inspectUpstreamUpdateTarget()
+	if isCLI {
+		return "", nil
+	}
 	if p.desktopRemoteUpdateCheckFn != nil {
 		return p.desktopRemoteUpdateCheckFn(ctx, normCur, force)
 	}
@@ -446,10 +480,6 @@ func (p *Proxy) checkDesktopRemoteVersion(ctx context.Context, currentVersion st
 		flightKey = "force:" + normCur
 	}
 	ver, err := p.desktopRemoteUpdate.flights.do(flightKey, func() (string, error) {
-		var lsExePath string
-		if cur := p.insp.Current(); cur != nil && cur.PID > 0 {
-			lsExePath = lookupProcessDetails(cur.PID).ExecutablePath
-		}
 		cfg := resolveDesktopUpdateConfig(lsExePath, runtime.GOOS)
 		fctx, cancel := context.WithTimeout(context.Background(), desktopRemoteUpdateFetchTimeout)
 		defer cancel()

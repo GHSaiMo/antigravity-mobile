@@ -11,6 +11,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"antigravity-mobile/internal/inspector"
 )
 
 func TestParseSimpleYAMLKeyValues(t *testing.T) {
@@ -292,4 +295,141 @@ func TestHandleDesktopUpdateRemoteMergeAndApplyMessaging(t *testing.T) {
 	if resp.UpdateAvailable || resp.LatestVersion != "2.36.0" {
 		t.Fatalf("expected host status fallback, got %+v", resp)
 	}
+}
+
+func TestHandleDesktopUpdateSkipsRemoteManifestForCLIUpstream(t *testing.T) {
+	origLookup := lookupProcessDetails
+	t.Cleanup(func() { lookupProcessDetails = origLookup })
+
+	var hostCurrentVer, hostLatestVer string
+	var hostUpdateAvail bool
+
+	p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/exa.language_server_pb.LanguageServerService/GetUpdateStatus":
+			raw, _ := json.Marshal(map[string]interface{}{
+				"status": map[string]interface{}{
+					"currentVersion":  hostCurrentVer,
+					"latestVersion":   hostLatestVer,
+					"updateAvailable": hostUpdateAvail,
+				},
+			})
+			_, _ = w.Write(raw)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	remoteCalled := 0
+	p.desktopRemoteUpdateCheckFn = func(ctx context.Context, curVer string, force bool) (string, error) {
+		remoteCalled++
+		return "2.37.0", nil
+	}
+
+	// Pre-populate stale desktop remote cache to ensure CLI upstream never reads it.
+	p.desktopRemoteUpdate.mu.Lock()
+	p.desktopRemoteUpdate.checkedAt = time.Now()
+	p.desktopRemoteUpdate.currentVersion = "1.5.22"
+	p.desktopRemoteUpdate.latestVersion = "2.37.0"
+	p.desktopRemoteUpdate.mu.Unlock()
+
+	type cliCase struct {
+		name    string
+		info    *inspector.InstanceInfo
+		details inspector.ProcessDetails
+	}
+	cliCases := []cliCase{
+		{
+			name: "IsCLI flag",
+			info: &inspector.InstanceInfo{PID: 1001, Port: 12345, IsHealthy: true, Version: "1.5.22", IsCLI: true},
+		},
+		{
+			name: "antigravity-cli AppDataDir",
+			info: &inspector.InstanceInfo{PID: 1002, Port: 12345, IsHealthy: true, Version: "1.5.22", AppDataDir: "/home/dev/.gemini/antigravity-cli"},
+		},
+		{
+			name: "agy executable path and remote-control serve cmdline",
+			info: &inspector.InstanceInfo{PID: 1003, Port: 12345, IsHealthy: true, Version: "1.5.22"},
+			details: inspector.ProcessDetails{
+				ExecutablePath: "/usr/local/bin/agy",
+				CommandLine:    "/usr/local/bin/agy --csrf_token=abc remote-control serve",
+			},
+		},
+	}
+
+	for _, tc := range cliCases {
+		t.Run(tc.name, func(t *testing.T) {
+			remoteCalled = 0
+			hostCurrentVer, hostLatestVer, hostUpdateAvail = "1.5.22", "", false
+			p.insp = &stubDiscoverer{info: tc.info}
+			lookupProcessDetails = func(pid int) inspector.ProcessDetails {
+				if pid == tc.info.PID {
+					return tc.details
+				}
+				return inspector.ProcessDetails{}
+			}
+
+			rec := httptest.NewRecorder()
+			p.HandleDesktopUpdate(rec, httptest.NewRequest(http.MethodGet, "/gateway/desktop/update?refresh=1", nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d %s", rec.Code, rec.Body.String())
+			}
+			var resp struct {
+				OK              bool   `json:"ok"`
+				CurrentVersion  string `json:"currentVersion"`
+				LatestVersion   string `json:"latestVersion"`
+				UpdateAvailable bool   `json:"updateAvailable"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("decode resp: %v", err)
+			}
+			if remoteCalled != 0 {
+				t.Fatalf("expected desktop remote manifest check to be skipped for CLI upstream, called %d times", remoteCalled)
+			}
+			if !resp.OK || resp.CurrentVersion != "1.5.22" || resp.LatestVersion != "" || resp.UpdateAvailable {
+				t.Fatalf("unexpected CLI update response (must not compare against Desktop 2.37.x): %+v", resp)
+			}
+		})
+	}
+
+	// Desktop upstream must still run remote manifest check normally.
+	t.Run("Desktop upstream still checks remote manifest", func(t *testing.T) {
+		remoteCalled = 0
+		hostCurrentVer, hostLatestVer, hostUpdateAvail = "2.36.0", "2.36.0", false
+		p.insp = &stubDiscoverer{info: &inspector.InstanceInfo{
+			PID:        2001,
+			Port:       12345,
+			IsHealthy:  true,
+			Version:    "2.36.0",
+			AppDataDir: "/home/dev/.gemini/antigravity",
+		}}
+		lookupProcessDetails = func(pid int) inspector.ProcessDetails {
+			return inspector.ProcessDetails{
+				ExecutablePath: "/opt/Antigravity/resources/bin/language_server_linux_arm64",
+				CommandLine:    "/opt/Antigravity/resources/bin/language_server_linux_arm64 --csrf_token=abc",
+			}
+		}
+
+		rec := httptest.NewRecorder()
+		p.HandleDesktopUpdate(rec, httptest.NewRequest(http.MethodGet, "/gateway/desktop/update?refresh=1", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d %s", rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			OK              bool   `json:"ok"`
+			CurrentVersion  string `json:"currentVersion"`
+			LatestVersion   string `json:"latestVersion"`
+			UpdateAvailable bool   `json:"updateAvailable"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode resp: %v", err)
+		}
+		if remoteCalled != 1 {
+			t.Fatalf("expected desktop remote manifest check to run once, called %d times", remoteCalled)
+		}
+		if !resp.OK || resp.CurrentVersion != "2.36.0" || resp.LatestVersion != "2.37.0" || !resp.UpdateAvailable {
+			t.Fatalf("unexpected Desktop update response: %+v", resp)
+		}
+	})
 }

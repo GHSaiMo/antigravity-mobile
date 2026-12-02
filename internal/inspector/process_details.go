@@ -102,13 +102,57 @@ func baseFromAnyOSPath(p string) string {
 	return p
 }
 
-func isAntigravityCLIBase(base string) bool {
+// IsAntigravityCLIBase reports whether an executable basename belongs to the Antigravity CLI
+// (`agy` / `antigravity-cli`) binary.
+func IsAntigravityCLIBase(base string) bool {
 	switch strings.ToLower(strings.Trim(strings.TrimSpace(base), `"'`)) {
 	case "agy", "agy.exe", "antigravity-cli", "antigravity-cli.exe":
 		return true
 	default:
 		return false
 	}
+}
+
+func isAntigravityCLIBase(base string) bool {
+	return IsAntigravityCLIBase(base)
+}
+
+// IsAntigravityCLIDataDir reports whether dir points to an Antigravity CLI data directory
+// (such as ~/.gemini/antigravity-cli or ~/.gemini/antigravity-cli/daemon).
+func IsAntigravityCLIDataDir(dir string) bool {
+	trimmed := strings.TrimRight(strings.TrimSpace(dir), `/\`)
+	if trimmed == "" {
+		return false
+	}
+	base := strings.ToLower(baseFromAnyOSPath(trimmed))
+	if base == "antigravity-cli" {
+		return true
+	}
+	if base == "daemon" {
+		if idx := strings.LastIndexAny(trimmed, `/\`); idx > 0 {
+			parent := strings.TrimRight(trimmed[:idx], `/\`)
+			return strings.EqualFold(baseFromAnyOSPath(parent), "antigravity-cli")
+		}
+	}
+	return false
+}
+
+// IsAntigravityCLIProcess reports whether an executable path or command line belongs to the
+// Antigravity CLI binary (`agy` / `antigravity-cli`), as opposed to Antigravity Desktop's
+// `language_server` binary.
+func IsAntigravityCLIProcess(exePath, cmdline string) bool {
+	if IsAntigravityCLIBase(baseFromAnyOSPath(exePath)) {
+		return true
+	}
+	if cmd := strings.TrimSpace(cmdline); cmd != "" {
+		if IsAntigravityCLIBase(ExtractCmdExecutableBase(cmd)) {
+			return true
+		}
+		if remoteControlServeRegex.MatchString(cmd) {
+			return true
+		}
+	}
+	return false
 }
 
 // IsAntigravityProcessBase reports whether an executable basename belongs to an Antigravity

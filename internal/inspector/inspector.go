@@ -32,6 +32,9 @@ type InstanceInfo struct {
 	// AppDataDir is the discovered Antigravity data directory (e.g. ~/.gemini/antigravity or
 	// ~/.gemini/antigravity-cli) when known from daemon discovery files. Never serialized to JSON.
 	AppDataDir string `json:"-"`
+	// IsCLI reports whether this upstream instance is Antigravity CLI (`agy` / `antigravity-cli`)
+	// rather than Antigravity Desktop. Never serialized to JSON.
+	IsCLI bool `json:"-"`
 }
 
 // Diagnostic failure reasons reported by Inspector when no healthy language_server is connected.
@@ -340,6 +343,7 @@ func (i *Inspector) probeManagedCandidate(mc *ManagedCandidate, prio int) (*Inst
 					DiscoveredAt: time.Now(),
 					IsHealthy:    true,
 					AppDataDir:   appDataDir,
+					IsCLI:        mc.IsCLI || IsAntigravityCLIDataDir(appDataDir),
 				}, instanceMeta{
 					pid:        mc.PID,
 					port:       port,
@@ -555,6 +559,7 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 						DiscoveredAt: time.Now(),
 						IsHealthy:    true,
 						AppDataDir:   appDataDir,
+						IsCLI:        cand.IsCLI || IsAntigravityCLIDataDir(appDataDir),
 					}
 					i.updateWithMeta(info, instanceMeta{
 						pid:        cand.PID,
@@ -990,6 +995,7 @@ func (i *Inspector) findFromDaemonWithCandidates(candidates []DaemonCandidate, c
 						IsHealthy:    true,
 						Version:      cand.LSVersion,
 						AppDataDir:   cand.AppDataDir,
+						IsCLI:        IsAntigravityCLIProcess("", cand.CommandLine) || IsAntigravityCLIDataDir(cand.AppDataDir),
 					}, instanceMeta{
 						pid:        cand.PID,
 						port:       cand.HTTPSPort,
@@ -1020,6 +1026,7 @@ func (i *Inspector) findFromDaemonWithCandidates(candidates []DaemonCandidate, c
 					IsHealthy:    true,
 					Version:      cand.LSVersion,
 					AppDataDir:   cand.AppDataDir,
+					IsCLI:        IsAntigravityCLIProcess("", cand.CommandLine) || IsAntigravityCLIDataDir(cand.AppDataDir),
 				}, instanceMeta{
 					pid:        cand.PID,
 					port:       cand.HTTPSPort,

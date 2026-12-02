@@ -725,6 +725,7 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 		if wasConnected {
 			p.invalidateAllTrajectories()
 			p.invalidateProjectsCache()
+			p.invalidateDesktopRemoteUpdateCache()
 		}
 		return
 	}
@@ -732,6 +733,7 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	if info.AppDataDir != "" {
 		setActiveAntigravityDataDir(info.AppDataDir)
 	}
+	p.invalidateDesktopRemoteUpdateCache()
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
