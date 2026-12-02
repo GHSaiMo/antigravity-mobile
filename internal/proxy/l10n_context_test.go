@@ -75,6 +75,7 @@ func TestL10nDictionariesAreSpliceSafe(t *testing.T) {
 	for name, m := range map[string]map[string]string{
 		"l10nAnywhere": l10nAnywhere, "l10nUIProp": l10nUIProp, "l10nHeaderProp": l10nHeaderProp,
 		"l10nSafe": l10nSafe, "l10nTern": l10nTern, "l10nStrict": l10nStrict,
+		"l10nAnywhereTr": l10nAnywhereTr, "l10nUIPropTr": l10nUIPropTr, "l10nHeaderPropTr": l10nHeaderPropTr,
 	} {
 		for k, v := range m {
 			if k == "" || v == "" {
@@ -88,6 +89,11 @@ func TestL10nDictionariesAreSpliceSafe(t *testing.T) {
 	for _, p := range l10nPatches {
 		if strings.ContainsAny(p.repl, "\n\r") {
 			t.Errorf("patch %q replacement contains a line break", p.anchor)
+		}
+	}
+	for _, p := range l10nPatchesTr {
+		if strings.ContainsAny(p.repl, "\n\r") {
+			t.Errorf("tr patch %q replacement contains a line break", p.anchor)
 		}
 	}
 }
@@ -198,5 +204,46 @@ func TestLocalizeConnectEnvelopes(t *testing.T) {
 	}
 	if got := localizeConnectEnvelopes("/x/RetrieveUserQuotaSummary", payload); string(got) != string(payload) {
 		t.Fatal("malformed envelope must be returned untouched")
+	}
+}
+
+func TestL10nPatchesAndRPCTr(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"thought for", "`Thought for ${Math.max(1,Number(b.seconds))}s`", "`${Math.max(1,Number(b.seconds))} sn düşünüldü`"},
+		{"worked for", "`Worked for ${HK(a)}`", "`${HK(a)} çalışıldı`"},
+		{"see all", "`See all (${c})`", "`Tümünü gör (${c})`"},
+		{"relative time suffix", `c.comparison>0?"in "+b:b+" ago"`, `c.comparison>0?b+" içinde":b+" önce"`},
+		{"date-fns minutes", `xMinutes:{one:"1 minute",other:"{{count}} minutes"}`, `{one:"1 dakika",other:"{{count}} dakika"}`},
+		{"thinking for", `z.createElement(z.Fragment,null,"Thinking for ",Math.max(1,b),"s")`, `"Düşünülüyor: ",Math.max(1,b)," sn"`},
+		{"running/ran", `f=c?g?"Running":"running":g?"Ran":"ran"`, `f=c?g?"Çalışıyor":"çalışıyor":g?"Çalıştırıldı":"çalıştırıldı"`},
+		{"files changed", "`${u} ${u===1?\"file\":\"files\"} changed`", "`${u} dosya değişti`"},
+		{"settings nav", `const r6a=new Map(i6a.filter(a=>a.label!==void 0).map(a=>[a.screen,a.label]));function s6a(a){return r6a.get(a)??a};x=` + "`Resets in ${e}d`", `{Account:"Hesap"`},
+		{"ui prop cancel", `z.createElement(Btn,{onClick:f},"Cancel")`, `"İptal"`},
+		{"anywhere new conv", `const a="New Conversation";`, `"Yeni Sohbet"`},
+		{"header prop workspaces", `{header:"Workspaces"}`, `"Çalışma Alanları"`},
+	}
+	for _, c := range cases {
+		out := string(LocalizeMainJSForLang([]byte(c.in), "tr"))
+		if !strings.Contains(out, c.want) {
+			t.Errorf("%s: want %q in %q", c.name, c.want, out)
+		}
+	}
+
+	rpcIn := []byte(`{"response":{"groups":[{"displayName":"Gemini Models", "description":"Models within this group: Gemini Flash, Gemini Pro", "buckets":[{"displayName":"Weekly Limit Remaining", "description":"You have used some of your weekly limit, it will fully refresh in 3 days, 17 hours.", "window":"weekly"},{"displayName":"Five Hour Limit Remaining","description":"You have used all of your 5-hour limit, it will fully refresh in 4 hours."}]}]},"label":"Gemini 3.1 Pro (High)","tagTitle":"Notice","tagDescription":"Sonnet 5.5 is now available on paid Pro and Ultra plans. Third-party model access will no longer be available on your current plan starting on November 2, 2026.","name":"Recommended"}`)
+	rpcOut := string(LocalizeRPCResponseForLang("/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary", rpcIn, "tr"))
+	for _, want := range []string{
+		`"displayName":"Gemini Modelleri"`,
+		`"Kalan Haftalık Limit"`,
+		`"Kalan 5 Saatlik Limit"`,
+		`Haftalık limitinizin bir kısmını kullandınız, 3 gün 17 saat içinde tamamen yenilenecek.`,
+		`5 saatlik limitinizin tamamını kullandınız, 4 saat içinde tamamen yenilenecek.`,
+		`Bu gruptaki modeller: Gemini Flash, Gemini Pro`,
+		`2 Kasım 2026 tarihinden itibaren mevcut planınızda üçüncü taraf model erişimi sona erecektir.`,
+		`"label":"Gemini 3.1 Pro (High)"`,
+		`"name":"Recommended"`,
+	} {
+		if !strings.Contains(rpcOut, want) {
+			t.Errorf("tr rpc: want %q in %s", want, rpcOut)
+		}
 	}
 }

@@ -34,6 +34,7 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		{"ja-JP", false, "手動更新"},
 		{"en-US", true, "manually on your computer"},
 		{"fr-FR,fr;q=0.9", true, "manually on your computer"},
+		{"tr-TR,tr;q=0.9", true, ""},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/gateway/self/update", nil)
 		req.Header.Set("Accept-Language", tc.al)
@@ -47,7 +48,7 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		if tc.wantNoHan && containsHan([]byte(st.CannotUpdateReason)) {
 			t.Errorf("self-update reason leaked Han for %s: %q", tc.al, st.CannotUpdateReason)
 		}
-		if !strings.Contains(st.CannotUpdateReason, tc.wantSub) {
+		if tc.wantSub != "" && !strings.Contains(st.CannotUpdateReason, tc.wantSub) {
 			t.Errorf("self-update reason (%s) = %q, want substring %q", tc.al, st.CannotUpdateReason, tc.wantSub)
 		}
 
@@ -57,6 +58,9 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		p.HandleGatewaySelfUpdate(recApply, reqApply)
 		if tc.wantNoHan && containsHan(recApply.Body.Bytes()) {
 			t.Errorf("self-update apply error leaked Han for %s: %s", tc.al, recApply.Body.String())
+		}
+		if strings.HasPrefix(tc.al, "tr") && !strings.Contains(recApply.Body.String(), "onaylayın") {
+			t.Errorf("self-update apply error (%s) expected Turkish confirm message, got: %s", tc.al, recApply.Body.String())
 		}
 	}
 
@@ -75,6 +79,7 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 	}{
 		{"zh", false, "深度思考", "终端命令"},
 		{"ja", false, "思考プロセス", "ターミナル"},
+		{"tr", true, "Düşünme", "Terminal"},
 		{"en", true, "Thinking", "Terminal"},
 		{"fr-FR", true, "Thinking", "Terminal"},
 	} {
@@ -103,6 +108,7 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 	}{
 		{"zh-CN", false, "旁路快问"},
 		{"ja-JP", false, "サイド質問"},
+		{"tr-TR", true, "Yan Soru"},
 		{"en-US", true, "Side Question"},
 		{"fr-FR", true, "Side Question"},
 	} {
@@ -128,22 +134,29 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 	if got := formatBtwPromptForLang("", "code", "ja"); !strings.Contains(got, "説明してください") {
 		t.Errorf("formatBtwPromptForLang(ja) = %q", got)
 	}
+	if got := formatBtwPromptForLang("", "code", "tr-TR"); containsHan([]byte(got)) || !strings.Contains(got, "Lütfen aşağıdakini açıklayın") {
+		t.Errorf("formatBtwPromptForLang(tr-TR) = %q", got)
+	}
+	if got := formatBtwPromptForLang("neden?", "code", "tr"); containsHan([]byte(got)) || !strings.Contains(got, "Aşağıdaki hakkında") {
+		t.Errorf("formatBtwPromptForLang(tr) = %q", got)
+	}
 
-	// 5. Phase 4 + Automations validation errors never leak Chinese to en-US or fr-FR
+	// 5. Phase 4 + Automations validation errors never leak Chinese to en-US, fr-FR, ko-KR, or tr-TR
 	for _, ep := range []struct {
 		handler http.HandlerFunc
 		path    string
 		body    string
+		wantTr  string
 	}{
-		{p.HandleBrowserViewer, "/gateway/browser/renew", `{}`},
-		{p.HandleRemotes, "/gateway/remotes/connect", `{}`},
-		{p.HandlePluginManageExtra, "/gateway/plugins/delete", `{}`},
-		{p.HandleMcpOAuth, "/gateway/oauth/callback-forward", `{"callbackUrl":"https://evil.example/cb"}`},
-		{p.HandleDesktopUpdate, "/gateway/desktop/update/apply", `{"confirm":false}`},
-		{p.HandleArtifactSnapshots, "/gateway/artifacts/snapshots", `{}`},
-		{p.HandleAutomationCreateDelete, "/gateway/automations/create", `{}`},
+		{p.HandleBrowserViewer, "/gateway/browser/renew", `{}`, "sessionId eksik"},
+		{p.HandleRemotes, "/gateway/remotes/connect", `{}`, "Uzak ana bilgisayar"},
+		{p.HandlePluginManageExtra, "/gateway/plugins/delete", `{}`, "pluginId eksik"},
+		{p.HandleMcpOAuth, "/gateway/oauth/callback-forward", `{"callbackUrl":"https://evil.example/cb"}`, "yerel geri çağırımlarına"},
+		{p.HandleDesktopUpdate, "/gateway/desktop/update/apply", `{"confirm":false}`, "onaylayın"},
+		{p.HandleArtifactSnapshots, "/gateway/artifacts/snapshots", `{}`, "cascadeId eksik"},
+		{p.HandleAutomationCreateDelete, "/gateway/automations/create", `{}`, "Cron ifadesi"},
 	} {
-		for _, al := range []string{"en-US", "fr-FR", "ko-KR"} {
+		for _, al := range []string{"en-US", "fr-FR", "ko-KR", "tr-TR"} {
 			req := httptest.NewRequest(http.MethodPost, ep.path, strings.NewReader(ep.body))
 			req.Header.Set("Accept-Language", al)
 			rec := httptest.NewRecorder()
@@ -151,10 +164,13 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 			if containsHan(rec.Body.Bytes()) {
 				t.Errorf("%s (%s) leaked Chinese: %s", ep.path, al, rec.Body.String())
 			}
+			if al == "tr-TR" && !strings.Contains(rec.Body.String(), ep.wantTr) {
+				t.Errorf("%s (tr-TR) missing Turkish %q: %s", ep.path, ep.wantTr, rec.Body.String())
+			}
 		}
 	}
 
-	// 6. Local sidecar automation event default message across 4 locales
+	// 6. Local sidecar automation event default message across 5 locales
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	evDir := filepath.Join(home, ".gemini", "antigravity", "sidecar_data", "sched-test", "events")
@@ -172,5 +188,8 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 	}
 	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "ja"); len(evs) != 1 || !strings.Contains(evs[0].Message, "オートメーション") {
 		t.Errorf("sidecar event (ja) = %+v", evs)
+	}
+	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "tr-TR"); len(evs) != 1 || evs[0].Message != "Otomasyon tamamlandı" {
+		t.Errorf("sidecar event (tr-TR) = %+v", evs)
 	}
 }

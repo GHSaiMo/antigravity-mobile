@@ -269,22 +269,24 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 		switch out[i].Name {
 		case "workflow":
 			if out[i].Kind == "system" && out[i].DefinitionPath == "" {
-				out[i].Title = i18n.T4For(l, "Workflow", "Workflow", "Workflow", "Workflow")
-				out[i].Description = i18n.T4For(l,
+				out[i].Title = i18n.T5For(l, "Workflow", "Workflow", "Workflow", "Workflow", "Workflow")
+				out[i].Description = i18n.T5For(l,
 					"编排 Python 多智能体工作流，并行执行多阶段任务",
 					"編排 Python 多智能體工作流，並行執行多階段任務",
 					"Orchestrate a Python multi-agent workflow for parallel staged tasks",
 					"Python マルチエージェントワークフローで複数タスクを並列実行",
+					"Paralel aşamalı görevler için Python çoklu ajan iş akışını orkestre et",
 				)
 			}
 		case "btw":
 			if out[i].Kind == "system" && out[i].DefinitionPath == "" {
-				out[i].Title = i18n.T4For(l, "旁路快问", "旁路快問", "Side Question", "サイド質問")
-				out[i].Description = i18n.T4For(l,
+				out[i].Title = i18n.T5For(l, "旁路快问", "旁路快問", "Side Question", "サイド質問", "Yan Soru")
+				out[i].Description = i18n.T5For(l,
 					"基于当前上下文分支快问，不打断主对话",
 					"基於目前上下文分支快問，不中斷主對話",
 					"Ask a quick side question from current context without interrupting the main chat",
 					"現在のコンテキストからメイン会話を止めずに分岐質問",
+					"Ana sohbeti bölmeden mevcut bağlamdan hızlı bir yan soru sor",
 				)
 			}
 		}
@@ -390,7 +392,7 @@ func (p *Proxy) expandSlashCommands(ctx context.Context, rawMap map[string]inter
 
 	_, infoByName, _, syntheticNames, err := p.slashCommandsSnapshotAll(ctx, false)
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", i18n.T4("斜杠命令列表不可用", "斜線指令清單不可用", "slash commands unavailable", "スラッシュコマンド一覧を利用できません"), err)
+		return false, fmt.Errorf("%s: %w", i18n.T5("斜杠命令列表不可用", "斜線指令清單不可用", "slash commands unavailable", "スラッシュコマンド一覧を利用できません", "eğik çizgi komutları kullanılamıyor"), err)
 	}
 	refreshed := false
 	for idx, it := range items {
@@ -412,11 +414,12 @@ func (p *Proxy) expandSlashCommands(ctx context.Context, rawMap map[string]inter
 		if syntheticNames[name] || syntheticNames[lowerName] {
 			switch lowerName {
 			case "btw":
-				return false, fmt.Errorf("invalid_argument: %s", i18n.T4(
+				return false, fmt.Errorf("invalid_argument: %s", i18n.T5(
 					"/btw 为旁路快问命令，不能通过主对话发送，请单独使用旁路快问",
 					"/btw 為旁路快問指令，無法透過主對話傳送，請單獨使用旁路快問",
 					"/btw is a side-question command and must be sent via /gateway/btw/start instead of the main chat",
 					"/btw はサイド質問コマンドのためメイン会話からは送信できません",
+					"/btw bir yan soru komutudur ve ana sohbet yerine /gateway/btw/start üzerinden gönderilmelidir",
 				))
 			case "workflow":
 				items[idx] = map[string]interface{}{"text": "/workflow"}
@@ -433,11 +436,12 @@ func (p *Proxy) expandSlashCommands(ctx context.Context, rawMap map[string]inter
 				syntheticNames = freshSyn
 				if syntheticNames[name] || syntheticNames[lowerName] {
 					if lowerName == "btw" {
-						return false, fmt.Errorf("invalid_argument: %s", i18n.T4(
+						return false, fmt.Errorf("invalid_argument: %s", i18n.T5(
 							"/btw 为旁路快问命令，不能通过主对话发送，请单独使用旁路快问",
 							"/btw 為旁路快問指令，無法透過主對話傳送，請單獨使用旁路快問",
 							"/btw is a side-question command and must be sent via /gateway/btw/start instead of the main chat",
 							"/btw はサイド質問コマンドのためメイン会話からは送信できません",
+							"/btw bir yan soru komutudur ve ana sohbet yerine /gateway/btw/start üzerinden gönderilmelidir",
 						))
 					}
 					if lowerName == "workflow" {

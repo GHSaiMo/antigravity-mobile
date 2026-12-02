@@ -38,14 +38,14 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 	return []AIAssistProviderSpec{
 		{
 			ID:                 AIAssistEngineBuiltin,
-			Name:               i18n.T4For(lang, "Antigravity 内置（默认）", "Antigravity 內建（預設）", "Antigravity Built-in (Default)", "Antigravity 内蔵（既定）"),
+			Name:               i18n.T5For(lang, "Antigravity 内置（默认）", "Antigravity 內建（預設）", "Antigravity Built-in (Default)", "Antigravity 内蔵（既定）", "Antigravity Dahili (Varsayılan)"),
 			DefaultModel:       "gemini-3.5-flash-lite",
 			SupportsModelFetch: false,
 			RequiresAPIKey:     false,
 		},
 		{
 			ID:             AIAssistEngineGemini,
-			Name:           i18n.T4For(lang, "Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API"),
+			Name:           i18n.T5For(lang, "Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API", "Google Gemini API"),
 			DefaultBaseURL: "https://generativelanguage.googleapis.com",
 			DefaultModel:   "gemini-flash-lite-latest",
 			KeyPlaceholder: "AIzaSy...",
@@ -59,7 +59,7 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 		},
 		{
 			ID:             AIAssistEngineOpenAI,
-			Name:           i18n.T4For(lang, "OpenAI 兼容接口", "OpenAI 相容介面", "OpenAI-Compatible API", "OpenAI 互換 API"),
+			Name:           i18n.T5For(lang, "OpenAI 兼容接口", "OpenAI 相容介面", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API"),
 			DefaultBaseURL: "https://api.openai.com/v1",
 			DefaultModel:   "gpt-6-luna",
 			KeyPlaceholder: "sk-...",
@@ -395,7 +395,7 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},
 			Source: "builtin",
-			Error:  i18n.T4For(uiLang, "请先选择外部 API 引擎", "請先選擇外部 API 引擎", "Please select an external API provider first", "先に外部 API プロバイダーを選択してください"),
+			Error:  i18n.T5For(uiLang, "请先选择外部 API 引擎", "請先選擇外部 API 引擎", "Please select an external API provider first", "先に外部 API プロバイダーを選択してください", "Lütfen önce harici bir API sağlayıcısı seçin"),
 		})
 		return
 	}
@@ -426,7 +426,7 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 	if apiKey == "" && !(mode == AIAssistEngineOpenAI && isLocalhostEndpointURL(baseURL)) {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},
-			Error:  i18n.T4For(uiLang, "该域名尚未保存 API Key，请先输入 API Key", "此網域尚未儲存 API Key，請先輸入 API Key", "No saved API key for this host. Please enter an API key first", "このホストには保存済み API Key がありません。先に API Key を入力してください"),
+			Error:  i18n.T5For(uiLang, "该域名尚未保存 API Key，请先输入 API Key", "此網域尚未儲存 API Key，請先輸入 API Key", "No saved API key for this host. Please enter an API key first", "このホストには保存済み API Key がありません。先に API Key を入力してください", "Bu ana bilgisayar için kayıtlı API Key yok. Lütfen önce bir API Key girin"),
 		})
 		return
 	}

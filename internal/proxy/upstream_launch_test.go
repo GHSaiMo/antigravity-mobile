@@ -242,6 +242,16 @@ func TestUpstreamLaunch_DisabledHeadlessSessionZeroAndNonLaunchableReasons(t *te
 		t.Fatalf("unexpected disabled response: %+v", rDisabled)
 	}
 
+	reqTr := httptest.NewRequest(http.MethodPost, "/gateway/upstream/launch", nil)
+	reqTr.Header.Set("Accept-Language", "tr-TR")
+	recTr := httptest.NewRecorder()
+	p.ServeHTTP(recTr, reqTr)
+	var rDisabledTr UpstreamLaunchResponse
+	_ = json.Unmarshal(recTr.Body.Bytes(), &rDisabledTr)
+	if rDisabledTr.Code != "remote_launch_disabled" || containsHan([]byte(rDisabledTr.Message)) || !strings.Contains(rDisabledTr.Message, "devre dışı") {
+		t.Fatalf("unexpected Turkish disabled response: %+v", rDisabledTr)
+	}
+
 	// 2. Headless Hub => 409 headless_hub
 	allow := true
 	p.SetUpstreamLaunchConfig(UpstreamLaunchConfig{Headless: true, AllowRemoteLaunch: &allow})

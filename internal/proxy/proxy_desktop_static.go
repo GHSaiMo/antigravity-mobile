@@ -233,7 +233,7 @@ func desktopStaticCacheControl(path string) string {
 }
 
 // HandleDesktopStatic serves desktop static assets with in-memory caching, pre-compressed gzip,
-// per-language desktop bundle localization (zh / en / ja), and conditional 304 validation.
+// per-language desktop bundle localization (zh / zh-Hant / en / ja / tr), and conditional 304 validation.
 func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 	p.mu.RLock()
 	port := p.activePort
@@ -434,6 +434,11 @@ func desktopConnectingSplashHTML(lang string) []byte {
 		title = "Multigravity を起動中..."
 		heading = "Multigravity エージェントサービスに接続中..."
 		sub = "language_server の起動後にワークベンチを自動で読み込みます"
+	case i18n.LangTr:
+		htmlLang = "tr"
+		title = "Multigravity Başlatılıyor..."
+		heading = "Multigravity Ajan Hizmetine Bağlanılıyor..."
+		sub = "language_server başlatıldığında çalışma alanı otomatik olarak yüklenecek"
 	}
 	return []byte(fmt.Sprintf(`<!DOCTYPE html>
 <html lang="%s">
@@ -593,6 +598,50 @@ func desktopTextInterceptorJS(lang string) string {
           return origSetAttr.call(this, name, val);
         };
       })();`
+	case i18n.LangTr:
+		return `      // High-performance O(1) text node and attribute interceptor for dynamic Turkish strings
+      (() => {
+        const dict = {
+          "Ask anything, @ to mention, / for actions": "Her şeyi sor, bahsetmek için @, işlemler için /",
+          "Ask anything, @ to mention": "Her şeyi sor, bahsetmek için @",
+          ", / for actions": ", işlemler için /",
+          "No Model Selected": "Model Seçilmedi",
+          "No Models Available": "Kullanılabilir Model Yok",
+          "No models are available for your current project or organization.": "Mevcut projeniz veya kuruluşunuz için kullanılabilir model yok.",
+          "No Project": "Proje Yok",
+          "Main Agent": "Ana Ajan",
+          "Conversations": "Sohbetler",
+          "Workspaces": "Çalışma Alanları",
+          "New Conversation": "Yeni Sohbet",
+          "New Workspace": "Yeni Çalışma Alanı",
+          "Thinking...": "Düşünüyor...",
+          "No conversations yet": "Henüz sohbet yok",
+          "Pin": "Sabitle",
+          "Unpin": "Sabitlemeyi Kaldır",
+          "Delete": "Sil",
+          "Rename": "Yeniden Adlandır"
+        };
+        const origCreateText = document.createTextNode.bind(document);
+        document.createTextNode = function(text) {
+          if (typeof text === 'string') {
+            const tr = text.trim();
+            if (dict[tr]) {
+              text = text.replace(tr, dict[tr]);
+            }
+          }
+          return origCreateText(text);
+        };
+        const origSetAttr = Element.prototype.setAttribute;
+        Element.prototype.setAttribute = function(name, val) {
+          if (typeof val === 'string' && (name === 'placeholder' || name === 'title' || name === 'aria-label')) {
+            const tr = val.trim();
+            if (dict[tr]) {
+              val = val.replace(tr, dict[tr]);
+            }
+          }
+          return origSetAttr.call(this, name, val);
+        };
+      })();`
 	default:
 		return ""
 	}
@@ -611,13 +660,16 @@ func desktopLangSwitcherJS(lang, pref string) string {
 	case i18n.LangJa:
 		autoLabel = "自動"
 		ariaLabel = "表示言語"
+	case i18n.LangTr:
+		autoLabel = "Otomatik"
+		ariaLabel = "Dil"
 	}
 	return fmt.Sprintf(`      // Subtle native-matching Desktop Workbench language selector (sidebar footer next to Settings)
       (() => {
         const currentPref = %q;
         const autoLabel = %q;
         const ariaLabel = %q;
-        const settingsRe = /^(Settings|系统设置|系統設定|設定)$/;
+        const settingsRe = /^(Settings|系统设置|系統設定|設定|Ayarlar)$/;
         function mountLangControl() {
           if (document.getElementById("mgy-desktop-lang-select")) return true;
           const btns = document.querySelectorAll(".bg-sidebar button");
@@ -649,6 +701,7 @@ func desktopLangSwitcherJS(lang, pref string) string {
             ["auto", autoLabel],
             ["en", "English"],
             ["ja", "日本語"],
+            ["tr", "Türkçe"],
             ["zh", "简体中文"],
             ["zh-Hant", "繁體中文"]
           ];
@@ -693,7 +746,7 @@ func desktopLangSwitcherJS(lang, pref string) string {
 }
 
 // HandleDesktopIndex serves the official desktop web index.html with live CSRF injection,
-// per-language localization (zh / en / ja), fast memory caching, and tablet detection redirect.
+// per-language localization (zh / zh-Hant / en / ja / tr), fast memory caching, and tablet detection redirect.
 func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	lang := ResolveDesktopLang(r)
 	pref := ResolveDesktopLangPref(r)
@@ -822,6 +875,9 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	case i18n.LangJa:
 		htmlLang = "ja"
 		manifestHref = "/manifest-ja.json"
+	case i18n.LangTr:
+		htmlLang = "tr"
+		manifestHref = "/manifest-tr.json"
 	}
 	htmlStr = strings.Replace(htmlStr, `<html lang="en">`, fmt.Sprintf(`<html lang="%s">`, htmlLang), 1)
 

@@ -663,9 +663,9 @@ func formatBtwPromptForLang(question, quote, lang string) string {
 	}
 	quoted := strings.Join(lines, "\n")
 	if q == "" {
-		return i18n.T4For(l, "请解释以下内容：\n", "請解釋以下內容：\n", "Please explain the following:\n", "以下の内容を説明してください：\n") + quoted
+		return i18n.T5For(l, "请解释以下内容：\n", "請解釋以下內容：\n", "Please explain the following:\n", "以下の内容を説明してください：\n", "Lütfen aşağıdakini açıklayın:\n") + quoted
 	}
-	return i18n.T4For(l, "关于以下内容：\n", "關於以下內容：\n", "Regarding the following:\n", "以下の内容について：\n") + quoted + "\n\n" + q
+	return i18n.T5For(l, "关于以下内容：\n", "關於以下內容：\n", "Regarding the following:\n", "以下の内容について：\n", "Aşağıdaki hakkında:\n") + quoted + "\n\n" + q
 }
 
 func formatBtwInsertText(cascadeID, title, question, answer string) string {
@@ -1358,11 +1358,11 @@ func (p *Proxy) buildSideQuestionCardsForLang(ctx context.Context, parentID stri
 
 func isDefaultSideQuestionTitle(title string) bool {
 	t := strings.TrimSpace(title)
-	return t == "" || t == "旁路快问" || t == "旁路快問" || t == "サイド質問" || strings.EqualFold(t, "Side question")
+	return t == "" || t == "旁路快问" || t == "旁路快問" || t == "サイド質問" || t == "Yan soru" || t == "Yan Soru" || strings.EqualFold(t, "Side question")
 }
 
 func defaultSideQuestionTitleForLang(lang string) string {
-	return i18n.T4For(i18n.ResolveLang(lang), "旁路快问", "旁路快問", "Side question", "サイド質問")
+	return i18n.T5For(i18n.ResolveLang(lang), "旁路快问", "旁路快問", "Side question", "サイド質問", "Yan soru")
 }
 func resolveSideQuestionAnchorMessageID(allMessages []CascadeMessageItem, forkStepIndex int) string {
 	if len(allMessages) == 0 {

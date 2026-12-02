@@ -383,81 +383,92 @@ func classifyDesktopLaunchErrCode(err error) (int, string) {
 func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 	switch code {
 	case "pairing_required":
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"远程启动电脑端 Antigravity 需要先完成设备配对授权",
 			"遠端啟動電腦端 Antigravity 需要先完成裝置配對授權",
 			"Device pairing is required before remotely launching Antigravity on your computer.",
 			"PC 側の Antigravity をリモート起動するには、先に端末のペアリング認証が必要です。",
+			"Bilgisayarınızda Antigravity'yi uzaktan başlatmadan önce cihaz eşleştirmesi gereklidir.",
 		)
 	case "remote_launch_disabled":
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"电脑端网关已禁用远程启动 Antigravity（MGY_ALLOW_REMOTE_LAUNCH=0）",
 			"電腦端閘道已停用遠端啟動 Antigravity（MGY_ALLOW_REMOTE_LAUNCH=0）",
 			"Remote launching of Antigravity is disabled on this gateway (MGY_ALLOW_REMOTE_LAUNCH=0).",
 			"このゲートウェイでは Antigravity のリモート起動が無効化されています（MGY_ALLOW_REMOTE_LAUNCH=0）。",
+			"Bu ağ geçidinde Antigravity'yi uzaktan başlatma devre dışı (MGY_ALLOW_REMOTE_LAUNCH=0).",
 		)
 	case "headless_hub":
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"当前连接的是无头 Hub 节点，本机不包含可启动的桌面端 Antigravity",
 			"目前連線的是無頭 Hub 節點，本機不包含可啟動的桌面端 Antigravity",
 			"This gateway is running in headless Hub mode with no local Antigravity instance to launch.",
 			"現在接続中のゲートウェイはヘッドレス Hub モードのため、ローカルに起動可能な Antigravity がありません。",
+			"Bu ağ geçidi başsız Hub modunda çalışıyor; yerel olarak başlatılacak bir Antigravity örneği yok.",
 		)
 	case inspector.LaunchReasonNonInteractiveSession:
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"Windows 后台服务当前处于非交互会话（Session 0），无法拉起桌面窗口；请改用 `mgy service install -logon-only` 或启用 `mgy -cli`",
 			"Windows 背景服務目前處於非互動工作階段（Session 0），無法啟動桌面視窗；請改用 `mgy service install -logon-only` 或啟用 `mgy -cli`",
 			"The Windows background service is running in a non-interactive session (Session 0) and cannot launch desktop windows. Reinstall with `mgy service install -logon-only` or use `mgy -cli`.",
 			"Windows バックグラウンドサービスが非対話セッション（Session 0）で動作しているためデスクトップを起動できません。`mgy service install -logon-only` または `mgy -cli` をご利用ください。",
+			"Windows arka plan hizmeti etkileşimsiz oturumda (Session 0) çalıştığından masaüstü penceresi başlatılamıyor. `mgy service install -logon-only` ile yeniden kurun veya `mgy -cli` kullanın.",
 		)
 	case inspector.LaunchReasonGUISessionUnavailable:
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"电脑当前缺少可用的图形桌面会话，无法拉起 Antigravity 窗口；请先登录电脑桌面或改用 `mgy -cli` 无头模式",
 			"電腦目前缺少可用的圖形桌面工作階段，無法啟動 Antigravity 視窗；請先登入電腦桌面或改用 `mgy -cli` 無頭模式",
 			"No active graphical desktop session is available on the computer to open Antigravity. Sign in on the desktop or use headless `mgy -cli`.",
 			"PC 側で利用可能なグラフィカルデスクトップセッションが見つからないため起動できません。デスクトップにログインするか、ヘッドレスの `mgy -cli` をご利用ください。",
+			"Bilgisayarda Antigravity'yi açmak için etkin bir grafik masaüstü oturumu yok. Masaüstüne giriş yapın veya başsız `mgy -cli` kullanın.",
 		)
 	case inspector.LaunchReasonAppNotFound:
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"未在电脑标准安装目录找到 Antigravity 桌面客户端（可在 .env 中配置 MGY_DESKTOP_APP_PATH 指定路径）",
 			"未在電腦標準安裝目錄找到 Antigravity 桌面用戶端（可在 .env 中設定 MGY_DESKTOP_APP_PATH 指定路徑）",
 			"Antigravity desktop app was not found in standard install paths (you can set MGY_DESKTOP_APP_PATH in .env).",
 			"標準のインストール先で Antigravity デスクトップアプリが見つかりませんでした（.env の MGY_DESKTOP_APP_PATH でパス指定できます）。",
+			"Antigravity masaüstü uygulaması standart kurulum yollarında bulunamadı (.env içinde MGY_DESKTOP_APP_PATH ayarlayabilirsiniz).",
 		)
 	case "cli_binary_missing":
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"未找到 Antigravity CLI（agy），请先安装 agy 或在 .env 中设置 MGY_CLI_BINARY",
 			"未找到 Antigravity CLI（agy），請先安裝 agy 或在 .env 中設定 MGY_CLI_BINARY",
 			"Antigravity CLI (agy) binary was not found. Install agy or configure MGY_CLI_BINARY in .env.",
 			"Antigravity CLI（agy）が見つかりません。agy をインストールするか .env で MGY_CLI_BINARY を設定してください。",
+			"Antigravity CLI (agy) ikili dosyası bulunamadı. agy'yi kurun veya .env içinde MGY_CLI_BINARY değerini yapılandırın.",
 		)
 	case inspector.ReasonLSAccessDenied:
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"检测到 Antigravity 与 mgy 运行权限不一致（如管理员权限隔离），无法通过远程拉起恢复，请统一使用普通权限重启",
 			"偵測到 Antigravity 與 mgy 執行權限不一致（如管理員權限隔離），無法透過遠端啟動恢復，請統一使用一般權限重新啟動",
 			"Antigravity and mgy are running at different elevation levels (UAC isolation). Restart both with standard user privileges.",
 			"Antigravity と mgy の実行権限が一致していません（管理者権限の分離）。両方とも通常権限で再起動してください。",
+			"Antigravity ve mgy farklı yetki düzeylerinde çalışıyor (UAC yalıtımı). İkisini de standart kullanıcı ayrıcalıklarıyla yeniden başlatın.",
 		)
 	case inspector.ReasonCLIMissingCSRF:
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"检测到手动启动的 agy 缺少 --csrf_token，请改用 `mgy -cli` 或在 .env 中配置 MGY_AUTO_START_CLI=1",
 			"偵測到手動啟動的 agy 缺少 --csrf_token，請改用 `mgy -cli` 或在 .env 中設定 MGY_AUTO_START_CLI=1",
 			"A manually started agy process is missing --csrf_token. Start with `mgy -cli` or set MGY_AUTO_START_CLI=1 in .env.",
 			"手動起動された agy に --csrf_token がありません。`mgy -cli` で起動するか .env に MGY_AUTO_START_CLI=1 を設定してください。",
+			"Elle başlatılan bir agy işleminde --csrf_token eksik. `mgy -cli` ile başlatın veya .env içine MGY_AUTO_START_CLI=1 ekleyin.",
 		)
 	case inspector.LaunchReasonUnsupportedOS:
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"当前宿主机操作系统暂不支持远程启动桌面端 Antigravity",
 			"目前主機作業系統暫不支援遠端啟動桌面端 Antigravity",
 			"Remote desktop launching is not supported on this host operating system.",
 			"このホスト OS ではデスクトップ版 Antigravity のリモート起動に対応していません。",
+			"Bu ana bilgisayar işletim sisteminde uzaktan masaüstü başlatma desteklenmiyor.",
 		)
 	default:
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"尝试启动电脑端 Antigravity 失败，请确认电脑已解锁并在本地查看运行状态",
 			"嘗試啟動電腦端 Antigravity 失敗，請確認電腦已解鎖並在本地檢視執行狀態",
 			"Failed to launch Antigravity on your computer. Check that your computer is unlocked and inspect the gateway logs.",
 			"PC 側の Antigravity 起動に失敗しました。PC のロック解除とゲートウェイログをご確認ください。",
+			"Bilgisayarınızda Antigravity başlatılamadı. Bilgisayarın kilidinin açık olduğunu kontrol edin ve ağ geçidi günlüklerini inceleyin.",
 		)
 	}
 }
@@ -466,40 +477,45 @@ func formatUpstreamLaunchStatusMessage(uiLang, status, target string) string {
 	isCLI := target == "cli"
 	switch status {
 	case "already_running":
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"电脑端 Antigravity 已运行并连接就绪",
 			"電腦端 Antigravity 已執行並連線就緒",
 			"Antigravity is already running and connected.",
 			"PC 側の Antigravity はすでに起動して接続済みです。",
+			"Antigravity zaten çalışıyor ve bağlı.",
 		)
 	case "already_starting":
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"电脑端 Antigravity 正在启动中，正在等待服务就绪...",
 			"電腦端 Antigravity 正在啟動中，正在等待服務就緒...",
 			"Antigravity is already starting; waiting for the local service to become ready...",
 			"PC 側の Antigravity は起動中です。サービスの準備完了を待っています...",
+			"Antigravity zaten başlatılıyor; yerel hizmetin hazır olması bekleniyor...",
 		)
 	case "cooldown":
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"刚刚已触发过启动请求，请稍等片刻后重试连接",
 			"剛剛已觸發過啟動請求，請稍等片刻後重試連線",
 			"A launch was triggered moments ago; please wait briefly and retry.",
 			"直前に起動リクエストを実行済みです。少し待ってから再試行してください。",
+			"Az önce bir başlatma isteği tetiklendi; lütfen kısa süre bekleyip tekrar deneyin.",
 		)
 	default:
 		if isCLI {
-			return i18n.T4For(uiLang,
+			return i18n.T5For(uiLang,
 				"已唤醒电脑端 Antigravity CLI 服务，正在等待就绪...",
 				"已喚醒電腦端 Antigravity CLI 服務，正在等待就緒...",
 				"Waking Antigravity CLI on your computer; waiting for service readiness...",
 				"PC 側の Antigravity CLI サービスを起動しています。準備完了を待っています...",
+				"Bilgisayarınızda Antigravity CLI uyandırılıyor; hizmetin hazır olması bekleniyor...",
 			)
 		}
-		return i18n.T4For(uiLang,
+		return i18n.T5For(uiLang,
 			"已触发启动电脑端 Antigravity，正在等待服务就绪...",
 			"已觸發啟動電腦端 Antigravity，正在等待服務就緒...",
 			"Launching Antigravity on your computer; waiting for service readiness...",
 			"PC 側の Antigravity を起動しています。サービスの準備完了を待っています...",
+			"Bilgisayarınızda Antigravity başlatılıyor; hizmetin hazır olması bekleniyor...",
 		)
 	}
 }

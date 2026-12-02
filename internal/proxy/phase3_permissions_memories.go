@@ -527,7 +527,7 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 		Preset    string `json:"preset"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T4For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T5For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi"))
 		return
 	}
 
@@ -543,24 +543,26 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 	}
 	normMode, isInherit, ok := parseCascadePermissionMode(rawTarget)
 	if !ok {
-		writeRPCError(w, http.StatusBadRequest, i18n.T4For(
+		writeRPCError(w, http.StatusBadRequest, i18n.T5For(
 			uiLang,
 			"无效的权限模式: "+rawTarget,
 			"無效的權限模式: "+rawTarget,
 			"Invalid permission mode: "+rawTarget,
 			"無効な権限モード: "+rawTarget,
+			"Geçersiz izin modu: "+rawTarget,
 		))
 		return
 	}
 
 	port, _ := p.ActiveUpstream()
 	if port <= 0 {
-		writeRPCError(w, http.StatusServiceUnavailable, i18n.T4For(
+		writeRPCError(w, http.StatusServiceUnavailable, i18n.T5For(
 			uiLang,
 			"电脑端 Antigravity 未连接，无法同步单会话权限",
 			"電腦端 Antigravity 未連線，無法同步單對話權限",
 			"Desktop Antigravity is offline; cannot sync per-conversation permissions",
 			"デスクトップの Antigravity が未接続のため、会話ごとの権限を同期できません",
+			"Masaüstü Antigravity çevrimdışı; sohbet başına izinler senkronize edilemiyor",
 		))
 		return
 	}

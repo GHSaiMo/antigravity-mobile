@@ -1124,6 +1124,8 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 		{"zh-TW,zh-Hant;q=0.9", "zh-Hant", "Traditional Chinese"},
 		{"zh-HK,zh;q=0.9", "zh-Hant", "Traditional Chinese"},
 		{"ja-JP,ja;q=0.9", "ja", "Japanese"},
+		{"tr-TR,tr;q=0.9", "tr", "Turkish"},
+		{"tr-CY,tr;q=0.9", "tr", "Turkish"},
 		{"en-US,en;q=0.9", "en", "English"},
 		{"fr-FR,fr;q=0.9,en;q=0.8", "fr-FR", "French"},
 		{"ko-KR,ko;q=0.9", "ko-KR", "Korean"},
@@ -1225,8 +1227,14 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 	if cleanedFr != strings.Trim(frenchLong, "«»") {
 		t.Fatalf("expected 104-rune French title accepted with guillemets trimmed, got %q", cleanedFr)
 	}
-	if cleanTranslatedTitleOutput("無題のセッション") != "" || cleanTranslatedTitleOutput("Current Session") != "" || cleanTranslatedTitleOutput("未命名對話") != "" || cleanTranslatedTitleOutput("目前會話") != "" {
+	if cleanTranslatedTitleOutput("無題のセッション") != "" || cleanTranslatedTitleOutput("Current Session") != "" || cleanTranslatedTitleOutput("未命名對話") != "" || cleanTranslatedTitleOutput("目前會話") != "" || cleanTranslatedTitleOutput("Adsız Sohbet") != "" || cleanTranslatedTitleOutput("Yeni Sohbet") != "" {
 		t.Fatal("expected localized untitled placeholders rejected by cleanTranslatedTitleOutput")
+	}
+	if isTranslationAcceptable("Fix iOS Dynamic Island Push", "Fix iOS Dynamic Island Push", "tr") {
+		t.Fatal("expected verbatim English echo rejected for tr")
+	}
+	if !isTranslationAcceptable("Fix iOS Dynamic Island Push", "iOS Dynamic Island bildirimini düzelt", "tr") {
+		t.Fatal("expected Turkish translation accepted for tr")
 	}
 
 	// 6. Next-Prompt multi-locale language detection & filler filters
@@ -1252,7 +1260,7 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 	if strings.Contains(frPrompt, "user's language (English)") {
 		t.Fatalf("French next-prompt must NOT force English, got:\n%s", frPrompt)
 	}
-	for _, filler := range []string{"merci", "danke", "gracias", "감사합니다", "aucune suggestion", "없음"} {
+	for _, filler := range []string{"merci", "danke", "gracias", "감사합니다", "aucune suggestion", "없음", "devam et", "tamam", "teşekkürler", "öneri yok"} {
 		if got := sanitizeNextPromptSuggestion(filler, nextPromptChecklist{}); got != "" {
 			t.Errorf("expected %q filtered by sanitizeNextPromptSuggestion, got %q", filler, got)
 		}
@@ -1364,6 +1372,9 @@ func TestAIAssistStepDetailTranslate_CancelSafetyValidationAndMultiLocale(t *tes
 		if strings.Contains(prompt, "Japanese (ja)") {
 			return `[{"i":0,"t":"権限設定を確認しています。"}]`, nil
 		}
+		if strings.Contains(prompt, "Turkish (tr)") {
+			return `[{"i":0,"t":"İzin yapılandırması inceleniyor."}]`, nil
+		}
 		return `[{"i":0,"t":"正在检查权限配置。"}]`, nil
 	}
 
@@ -1390,6 +1401,16 @@ func TestAIAssistStepDetailTranslate_CancelSafetyValidationAndMultiLocale(t *tes
 	_ = json.Unmarshal(recJa.Body.Bytes(), &jaResp)
 	if jaResp.TargetLang != "ja" || jaResp.Translations["j0"] != "権限設定を確認しています。" {
 		t.Fatalf("expected explicit ja locale to override gateway default zh-Hans, got %+v", jaResp)
+	}
+
+	// 5. Multi-device locale: explicit targetLang="tr-TR" normalizes to "tr" and translates to Turkish
+	trBody := `{"targetLang":"tr-TR","items":[{"id":"t0","kind":"thought","text":"Inspecting permission configuration now."}]}`
+	recTr := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recTr, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(trBody)))
+	var trResp AIAssistTranslateResponse
+	_ = json.Unmarshal(recTr.Body.Bytes(), &trResp)
+	if trResp.TargetLang != "tr" || trResp.Translations["t0"] != "İzin yapılandırması inceleniyor." {
+		t.Fatalf("expected explicit tr-TR locale to normalize to tr and translate, got %+v", trResp)
 	}
 }
 

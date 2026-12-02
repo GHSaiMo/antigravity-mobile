@@ -43,6 +43,27 @@ func TestResolveDesktopLangPrecedence(t *testing.T) {
 		t.Fatalf("?lang=zh-HK: got %q, want zh-Hant", got)
 	}
 
+	reqTr := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqTr.Header.Set("Accept-Language", "en-US;q=0.7, tr-TR;q=0.95, zh-CN;q=0.5")
+	if got := ResolveDesktopLang(reqTr); got != i18n.LangTr {
+		t.Fatalf("Accept-Language tr-TR highest weight: got %q, want tr", got)
+	}
+
+	reqTrQuery := httptest.NewRequest(http.MethodGet, "/?lang=tr-TR", nil)
+	if got := ResolveDesktopLang(reqTrQuery); got != i18n.LangTr {
+		t.Fatalf("?lang=tr-TR: got %q, want tr", got)
+	}
+	if got := ResolveDesktopLangPref(reqTrQuery); got != i18n.LangTr {
+		t.Fatalf("ResolveDesktopLangPref(?lang=tr-TR): got %q, want tr", got)
+	}
+
+	reqTrCookie := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqTrCookie.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	reqTrCookie.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "tr"})
+	if got := ResolveDesktopLang(reqTrCookie); got != i18n.LangTr {
+		t.Fatalf("cookie tr should override Accept-Language en, got %q", got)
+	}
+
 	reqFr := httptest.NewRequest(http.MethodGet, "/", nil)
 	reqFr.Header.Set("Accept-Language", "fr-FR,fr;q=0.9")
 	if got := ResolveDesktopLang(reqFr); got != i18n.LangEn {
@@ -115,6 +136,18 @@ func TestLocalizeMainJSForLang_Trilingual(t *testing.T) {
 		t.Fatalf("ZH-HANT bundle leaked Simplified Chinese strings: %s", string(zhHantOut))
 	}
 
+	// Turkish: Turkish strings applied, patches applied, zero Chinese/Japanese leakage
+	trOut := LocalizeMainJSForLang(sample, i18n.LangTr)
+	if containsHan(trOut) {
+		t.Fatalf("TR bundle must contain zero Han chars, got: %s", string(trOut))
+	}
+	if !bytes.Contains(trOut, []byte(`"Yeni Sohbet"`)) || !bytes.Contains(trOut, []byte(`text: "Ayarlar"`)) || !bytes.Contains(trOut, []byte(`"Bu Bilgisayar"`)) {
+		t.Fatalf("TR bundle missing expected Turkish translations: %s", string(trOut))
+	}
+	if bytes.Contains(trOut, []byte(`fonts.googleapis.com`)) || !bytes.Contains(trOut, []byte(`this._disposeEntry(a)},0)`)) {
+		t.Fatalf("TR bundle must still apply runtime patches, got: %s", string(trOut))
+	}
+
 	// Chinese: existing behavior preserved
 	zhOut := LocalizeMainJSForLang(sample, i18n.LangZh)
 	if !bytes.Contains(zhOut, []byte(`"新建会话"`)) || !bytes.Contains(zhOut, []byte(`text: "系统设置"`)) {
@@ -152,8 +185,33 @@ func TestLocalizeRPCResponseForLang(t *testing.T) {
 		t.Fatalf("ZH-HANT RPC response leaked Simplified Chinese: %s", string(zhHantOut))
 	}
 
+	trOut := LocalizeRPCResponseForLang(path, body, i18n.LangTr)
+	if !strings.Contains(string(trOut), "Gemini Modelleri") || !strings.Contains(string(trOut), "2 gün 4 saat içinde tamamen yenilenecek.") {
+		t.Fatalf("TR RPC response mismatch: %s", string(trOut))
+	}
+	if containsHan(trOut) {
+		t.Fatalf("TR RPC response leaked Han chars: %s", string(trOut))
+	}
+
 	zhOut := LocalizeRPCResponseForLang(path, body, i18n.LangZh)
 	if !strings.Contains(string(zhOut), "Gemini 模型群") {
 		t.Fatalf("ZH RPC response mismatch: %s", string(zhOut))
+	}
+}
+
+func TestDesktopStaticTurkishHelpers(t *testing.T) {
+	splash := string(desktopConnectingSplashHTML(i18n.LangTr))
+	if !strings.Contains(splash, `<html lang="tr">`) || !strings.Contains(splash, "Multigravity Başlatılıyor...") {
+		t.Fatalf("TR splash mismatch: %s", splash)
+	}
+	inter := desktopTextInterceptorJS(i18n.LangTr)
+	if !strings.Contains(inter, `"Yeni Sohbet"`) || !strings.Contains(inter, `"Düşünüyor..."`) {
+		t.Fatalf("TR text interceptor mismatch: %s", inter)
+	}
+	switcher := desktopLangSwitcherJS(i18n.LangTr, i18n.LangTr)
+	for _, want := range []string{`["tr", "Türkçe"]`, `"Otomatik"`, `"Dil"`, `Ayarlar`} {
+		if !strings.Contains(switcher, want) {
+			t.Fatalf("TR desktop switcher missing %q: %s", want, switcher)
+		}
 	}
 }

@@ -205,11 +205,65 @@ func translateRPCTextZhHant(s string) (string, bool) {
 	return "", false
 }
 
+var l10nRPCExactTr = map[string]string{
+	"Gemini Models":             "Gemini Modelleri",
+	"Claude and GPT models":     "Claude ve GPT modelleri",
+	"Weekly Limit Remaining":    "Kalan Haftalık Limit",
+	"Five Hour Limit Remaining": "Kalan 5 Saatlik Limit",
+	"Notice":                    "Bildirim",
+	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Her gruptaki modeller haftalık ve 5 saatlik limiti paylaşır. Kota, token maliyetiyle orantılı olarak tüketilir; bu nedenle daha kısa görevler veya daha ekonomik modellerle limitleriniz daha uzun süre dayanır. 5 saatlik limit küresel kapasiteyi tüm kullanıcılar arasında adil dağıtmak için toplam talebi dengeler; haftalık limitiniz ise doğrudan kişisel planınıza bağlıdır.",
+}
+
+var trMonths = map[string]string{
+	"January": "Ocak", "February": "Şubat", "March": "Mart", "April": "Nisan", "May": "Mayıs", "June": "Haziran",
+	"July": "Temmuz", "August": "Ağustos", "September": "Eylül", "October": "Ekim", "November": "Kasım", "December": "Aralık",
+}
+
+var trDurUnit = map[string]string{"day": "gün", "hour": "saat", "minute": "dakika", "second": "saniye"}
+
+func trDuration(s string) string {
+	s = reDurUnit.ReplaceAllStringFunc(s, func(m string) string {
+		sub := reDurUnit.FindStringSubmatch(m)
+		return sub[1] + " " + trDurUnit[sub[2]]
+	})
+	return strings.NewReplacer(", and ", " ", ", ", " ", " and ", " ").Replace(s)
+}
+
+func trDate(s string) string {
+	if m := reEnDate.FindStringSubmatch(s); m != nil {
+		if mon, ok := trMonths[m[1]]; ok {
+			return m[2] + " " + mon + " " + m[3]
+		}
+	}
+	return s
+}
+
+func translateRPCTextTr(s string) (string, bool) {
+	if tr, ok := l10nRPCExactTr[s]; ok {
+		return tr, true
+	}
+	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
+		amount := map[string]string{"some": "bir kısmını", "all": "tamamını"}[m[1]]
+		kind := map[string]string{"weekly": "Haftalık", "5-hour": "5 saatlik"}[m[2]]
+		return kind + " limitinizin " + amount + " kullandınız, " + trDuration(m[3]) + " içinde tamamen yenilenecek.", true
+	}
+	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
+		return "Bu gruptaki modeller: " + m[1], true
+	}
+	if m := reModelAvail.FindStringSubmatch(s); m != nil {
+		return m[1] + " artık ücretli Pro ve Ultra planlarında kullanılabilir. " + trDate(m[2]) + " tarihinden itibaren mevcut planınızda üçüncü taraf model erişimi sona erecektir.", true
+	}
+	if m := reModelRemove.FindStringSubmatch(s); m != nil {
+		return m[1] + ", " + trDate(m[2]) + " tarihinde Antigravity'den kaldırılacaktır.", true
+	}
+	return "", false
+}
+
 // LocalizeRPCResponseForLang translates display strings of an allowlisted unary JSON RPC response
-// for lang ("zh" | "zh-Hant" | "ja" | "en"). English and unsupported languages pass upstream English through verbatim.
+// for lang ("zh" | "zh-Hant" | "ja" | "tr" | "en"). English and unsupported languages pass upstream English through verbatim.
 func LocalizeRPCResponseForLang(path string, body []byte, lang string) []byte {
 	norm := i18n.NormalizeLang(lang)
-	if (norm != i18n.LangZh && norm != i18n.LangZhHant && norm != i18n.LangJa) || !isL10nRPCPath(path) || len(body) == 0 || len(body) > 1<<20 {
+	if (norm != i18n.LangZh && norm != i18n.LangZhHant && norm != i18n.LangJa && norm != i18n.LangTr) || !isL10nRPCPath(path) || len(body) == 0 || len(body) > 1<<20 {
 		return body
 	}
 	return reRPCTextField.ReplaceAllFunc(body, func(m []byte) []byte {
@@ -221,6 +275,8 @@ func LocalizeRPCResponseForLang(path string, body []byte, lang string) []byte {
 			translated, ok = translateRPCTextZhHant(string(sub[2]))
 		case i18n.LangJa:
 			translated, ok = translateRPCTextJa(string(sub[2]))
+		case i18n.LangTr:
+			translated, ok = translateRPCTextTr(string(sub[2]))
 		default:
 			translated, ok = translateRPCText(string(sub[2]))
 		}
@@ -244,7 +300,7 @@ func localizeRPCResponse(resp *http.Response) error {
 		return nil
 	}
 	lang := ResolveDesktopLang(resp.Request)
-	if lang != i18n.LangZh && lang != i18n.LangZhHant && lang != i18n.LangJa {
+	if lang != i18n.LangZh && lang != i18n.LangZhHant && lang != i18n.LangJa && lang != i18n.LangTr {
 		return nil
 	}
 	reqPath := ""
@@ -314,7 +370,7 @@ func localizeConnectEnvelopes(path string, body []byte) []byte {
 // localizeConnectEnvelopesForLang translates an enveloped body (Connect streaming / grpc-web) for lang.
 func localizeConnectEnvelopesForLang(path string, body []byte, lang string) []byte {
 	norm := i18n.NormalizeLang(lang)
-	if norm != i18n.LangZh && norm != i18n.LangZhHant && norm != i18n.LangJa {
+	if norm != i18n.LangZh && norm != i18n.LangZhHant && norm != i18n.LangJa && norm != i18n.LangTr {
 		return body
 	}
 	var out []byte

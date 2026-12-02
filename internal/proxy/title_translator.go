@@ -196,6 +196,8 @@ func normalizeTitleTargetLang(rawCode, rawName string) (string, string) {
 		return "zh-Hans", "Simplified Chinese"
 	case lower == "ja" || strings.HasPrefix(lower, "ja-"):
 		return "ja", "Japanese"
+	case lower == "tr" || strings.HasPrefix(lower, "tr-") || lower == "turkish" || lower == "türkçe" || lower == "turkce":
+		return "tr", "Turkish"
 	case lower == "en" || strings.HasPrefix(lower, "en-"):
 		return "en", "English"
 	}
@@ -251,6 +253,11 @@ func isUntitledPlaceholderTitle(title string) bool {
 		t == "無題のセッション" ||
 		t == "現在のセッション" ||
 		t == "現在の会話" ||
+		t == "Adsız Sohbet" ||
+		t == "Adsız Oturum" ||
+		t == "Mevcut Sohbet" ||
+		t == "Mevcut Oturum" ||
+		t == "Yeni Sohbet" ||
 		strings.EqualFold(t, "Untitled") ||
 		strings.EqualFold(t, "Untitled Session") ||
 		strings.EqualFold(t, "Current Session") ||

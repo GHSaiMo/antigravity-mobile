@@ -1183,7 +1183,7 @@ func readLocalSidecarEventsForLang(sidecarID, displayName string, limit int, lan
 		}
 
 		status := "success"
-		msg := i18n.T4For(resolvedLang, "自动化执行完成", "自動化執行完成", "Automation completed", "オートメーション実行完了")
+		msg := i18n.T5For(resolvedLang, "自动化执行完成", "自動化執行完成", "Automation completed", "オートメーション実行完了", "Otomasyon tamamlandı")
 		if raw.Error != "" {
 			status = "error"
 			msg = raw.Error
