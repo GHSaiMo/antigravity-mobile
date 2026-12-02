@@ -671,6 +671,7 @@ func TestAlertTrilingualLocalization(t *testing.T) {
 		{"zh-Hant", "⚠️ Gemini 5h 額度僅剩 18%", "🎁 Gemini 週額度已提前回滿", "⚡ Gemini 週額度短時驟降 20%"},
 		{"en", "⚠️ Gemini 5h quota down to 18%", "🎁 Gemini Weekly refilled early", "⚡ Gemini Weekly quota dropped 20% rapidly"},
 		{"ja", "⚠️ Gemini 5h クォータ残り 18%", "🎁 Gemini 週間枠が早期回復", "⚡ Gemini 週間クォータが短時間で 20% 急減"},
+		{"tr", "⚠️ Gemini 5h kotası: %18 kaldı", "🎁 Gemini Haftalık kotası erken yenilendi", "⚡ Gemini Haftalık kotası hızla %20 düştü"},
 	} {
 		now := t0
 		var sent []QuotaAlert
@@ -796,6 +797,7 @@ func TestBonusResetCompactTitlesForLockScreen(t *testing.T) {
 		{"zh-Hant", "🎁 Gemini 週額度已提前回滿", "🎁 Antigravity 額度已提前回滿"},
 		{"en", "🎁 Gemini Weekly refilled early", "🎁 Antigravity refilled early"},
 		{"ja", "🎁 Gemini 週間枠が早期回復", "🎁 Antigravity 枠が早期回復"},
+		{"tr", "🎁 Gemini Haftalık kotası erken yenilendi", "🎁 Antigravity kotası erken yenilendi"},
 	} {
 		gotSingle := buildBonusResetAlert(tc.lang, acc, singleHit, now)
 		if gotSingle.Title != tc.wantSingle {

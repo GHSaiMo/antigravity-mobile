@@ -165,6 +165,24 @@ func pairingCardCopyFor(lang string) pairingCardCopy {
 			expiredHint:   "mgy pair -open を再実行して新しい QR コードを発行してください",
 			footer:        "このページはローカルの mgy CLI でオフライン生成されました。コードは 1 回限り・5 分間有効です。",
 		}
+	case i18n.LangTr:
+		return pairingCardCopy{
+			htmlLang:      "tr",
+			pageTitle:     "Multigravity · Mobil Eşleştirme",
+			badge:         "%100 Yerel · Çevrimdışı Üretildi",
+			heading:       "Multigravity ile Eşleştir",
+			subtitle:      "Multigravity mobil uygulamasıyla aşağıdaki yüksek çözünürlüklü QR kodu tarayın veya eşleştirme bağlantısını kopyalayıp uygulamada \"Eşleştirme bağlantısını yapıştır\" seçeneğine dokunun.",
+			codeLabel:     "Eşleştirme Kodu",
+			copyBtn:       "Eşleştirme Bağlantısını Kopyala",
+			copiedBtn:     "Eşleştirme Bağlantısı Kopyalandı",
+			copyFail:      "Kopyalama başarısız — lütfen aşağıdaki URI'yi elle kopyalayın",
+			portalLabel:   "Özel Web URL (PC / Mobil Tarayıcı)",
+			expiresPrefix: "Kalan süre: ",
+			expiredBadge:  "Süresi Doldu",
+			expiredTitle:  "Eşleştirme QR Kodunun Süresi Doldu",
+			expiredHint:   "Yeni bir QR kod oluşturmak için mgy pair -open komutunu tekrar çalıştırın",
+			footer:        "Yerel mgy CLI tarafından çevrimdışı oluşturuldu. Tek kullanımlık eşleştirme kodu 5 dakika geçerlidir.",
+		}
 	default:
 		return pairingCardCopy{
 			htmlLang:      "en",

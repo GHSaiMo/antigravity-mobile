@@ -219,6 +219,19 @@ func TestFormatPairingQRCode(t *testing.T) {
 	if !strings.Contains(out, "请使用 Multigravity 手机客户端扫描上方二维码") && !strings.Contains(out, "请使用 Antigravity 手机客户端扫描上方二维码") {
 		t.Errorf("expected footer instructions in output")
 	}
+
+	// Explicit Turkish output
+	i18n.SetLang(i18n.LangTr)
+	trOut := FormatPairingQRCode("825a5a50.jiuge.space", 443, "abc123code", true, "192.168.50.9")
+	if !strings.Contains(trOut, "Multigravity Mobil Tek Dokunuşla Eşleştirme") {
+		t.Errorf("expected Turkish header banner in output, got: %s", trOut)
+	}
+	if !strings.Contains(trOut, "Cloudflare özel HTTPS alan adı hazır") || !strings.Contains(trOut, "🔗 Eşleştirme URI:") {
+		t.Errorf("expected Turkish Cloudflare & Pairing URI in output, got: %s", trOut)
+	}
+	if !IsWhitelistedPath("/manifest-tr.json") {
+		t.Errorf("expected /manifest-tr.json to be whitelisted")
+	}
 }
 
 func TestInitConsoleSyncAndConcurrentLogging(t *testing.T) {

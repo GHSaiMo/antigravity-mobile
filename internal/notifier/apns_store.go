@@ -371,9 +371,9 @@ func (s *PushDeviceStore) UpdateSoundPreferences(deviceID, soundComplete, soundA
 	return s.saveLocked()
 }
 
-// UpdateLanguage records the preferred notification language ("zh", "en", or "ja") and raw BCP-47 locale
-// (e.g. "fr-FR", "ko-KR", "zh-Hant") for a paired mobile device.
-// Any explicit non-empty locale other than Chinese or Japanese is stored as "en" in Lang for UI chrome
+// UpdateLanguage records the preferred notification language ("zh", "zh-Hant", "en", "ja", or "tr") and raw BCP-47 locale
+// (e.g. "fr-FR", "ko-KR", "zh-Hant", "tr-TR") for a paired mobile device.
+// Any explicit non-empty locale other than supported UI languages is stored as "en" in Lang for UI chrome
 // while preserving RawLocale for AI Assist Live Activity translation.
 func (s *PushDeviceStore) UpdateLanguage(deviceID, lang string) error {
 	deviceID = strings.TrimSpace(deviceID)

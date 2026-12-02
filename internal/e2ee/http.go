@@ -347,7 +347,7 @@ func isRelayStaticWebPath(method, path string) bool {
 	if method == http.MethodGet || method == http.MethodHead {
 		switch path {
 		case "/", "/index.html", "/desktop", "/pwa", "/style.css", "/sw.js", "/favicon.ico",
-			"/manifest.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-zh-hant.json", "/mermaid.min.js",
+			"/manifest.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-zh-hant.json", "/manifest-tr.json", "/mermaid.min.js",
 			"/main.js", "/jetbox.css", "/compiled_tailwind.css", "/prism_bundle.js",
 			"/diff_worker.js", "/audio_processor.js", "/icon.png":
 			return true

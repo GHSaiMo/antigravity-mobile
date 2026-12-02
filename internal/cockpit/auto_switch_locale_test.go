@@ -42,6 +42,10 @@ func TestBuildAutoSwitchAlert_FourLocales(t *testing.T) {
 	if !strings.Contains(jaTitle, "アカウント自動切替") || !strings.Contains(jaBody, "自動切替") {
 		t.Fatalf("unexpected ja localize: %q / %q", jaTitle, jaBody)
 	}
+	trTitle, trBody := alert.Localize("tr-TR")
+	if containsHanRunes(trTitle) || containsHanRunes(trBody) || !strings.Contains(trTitle, "Hesap Otomatik Değiştirildi") || !strings.Contains(trBody, "b@example.com") {
+		t.Fatalf("unexpected tr localize: %q / %q", trTitle, trBody)
+	}
 	for _, other := range []string{"en", "en-US", "fr-FR", "ko-KR", "de-DE"} {
 		t2, b2 := alert.Localize(other)
 		if containsHanRunes(t2) || containsHanRunes(b2) || !strings.Contains(t2, "Switched Account") {

@@ -116,6 +116,7 @@ func TestNotifyStallAlertTrilingualAndDedup(t *testing.T) {
 		{"zh", "⏳ 任务长时间无进展", "已连续 8 分钟无新输出或步骤推进"},
 		{"en", "⏳ Task Appears Stalled", "No new output or step progress for 8 min"},
 		{"ja", "⏳ タスクが停止している可能性", "8 分間新しい出力やステップの進行がありません"},
+		{"tr", "⏳ Görev Takılmış Görünüyor", "8 dakikadır yeni çıktı veya adım ilerlemesi yok"},
 	} {
 		i18n.SetLang(tc.lang)
 		n, s := newQuotaTestNotifier()

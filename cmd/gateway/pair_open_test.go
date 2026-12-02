@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/i18n"
 )
 
 func TestSelectOpenFileCommand(t *testing.T) {
@@ -289,6 +291,36 @@ func TestOutputPairingSessionWithOptions(t *testing.T) {
 		}
 		if errOut.Len() == 0 {
 			t.Fatalf("expected status confirmations on stderr in -uri mode")
+		}
+	})
+
+	t.Run("turkish locale writes Turkish offline HTML card and Turkish CLI output", func(t *testing.T) {
+		origLang := i18n.GetLang()
+		t.Cleanup(func() { i18n.SetLang(origLang) })
+		i18n.SetLang(i18n.LangTr)
+
+		dataDir := t.TempDir()
+		var out, errOut bytes.Buffer
+		outputPairingSessionWithOptions(&out, &errOut, pairingOutputOptions{
+			Code:        "deadbeef1234",
+			URI:         sampleURI,
+			ExpiresAt:   expiresAt,
+			OpenBrowser: true,
+			DataDir:     dataDir,
+			OpenFn:      func(string) error { return nil },
+		})
+		if errOut.Len() != 0 {
+			t.Fatalf("expected empty stderr, got %q", errOut.String())
+		}
+		htmlBytes, err := os.ReadFile(filepath.Join(dataDir, pairQRHTMLFilename))
+		if err != nil {
+			t.Fatalf("ReadFile HTML failed: %v", err)
+		}
+		if !strings.Contains(string(htmlBytes), `lang="tr"`) || !strings.Contains(string(htmlBytes), "Multigravity ile Eşleştir") {
+			t.Fatalf("expected Turkish pairing HTML card, got %q", string(htmlBytes)[:min(200, len(htmlBytes))])
+		}
+		if !strings.Contains(out.String(), "Net eşleştirme QR kodu tarayıcıda açıldı") || !strings.Contains(out.String(), "Eşleştirme Kodu:") {
+			t.Fatalf("expected Turkish CLI output, got %q", out.String())
 		}
 	})
 }

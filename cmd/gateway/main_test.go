@@ -390,6 +390,12 @@ func TestExtractLangFlag(t *testing.T) {
 			expectedLang: "en",
 			expectedArgs: []string{"help"},
 		},
+		{
+			name:         "turkish separated flag",
+			args:         []string{"--lang", "tr", "pair"},
+			expectedLang: "tr",
+			expectedArgs: []string{"pair"},
+		},
 	}
 
 	for _, tc := range tests {
@@ -783,11 +789,50 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 		i18n.LangZh: `<html lang="zh-CN">`,
 		i18n.LangEn: `<html lang="en">`,
 		i18n.LangJa: `<html lang="ja">`,
+		i18n.LangTr: `<html lang="tr">`,
 	} {
 		got := renderDesktopPairingHTML(lang)
 		if !strings.Contains(got, wantHTML) {
 			t.Errorf("pairing HTML for %q missing %q", lang, wantHTML)
 		}
+		if !strings.Contains(got, `data-lang="tr">Türkçe</button>`) {
+			t.Errorf("pairing HTML for %q missing Turkish language switcher button", lang)
+		}
+	}
+
+	trHTML := renderDesktopPairingHTML("tr-TR")
+	for _, want := range []string{
+		`<html lang="tr">`,
+		`data-lang="tr">Türkçe</button>`,
+		`Bu Cihazı Eşleştir`,
+		`Eşleştir ve Devam Et`,
+		`var curLang = "tr";`,
+	} {
+		if !strings.Contains(trHTML, want) {
+			t.Errorf("tr-TR pairing HTML missing %q", want)
+		}
+	}
+
+	trShell := renderDesktopRelayShellHTML("tr")
+	for _, want := range []string{
+		`<html lang="tr">`,
+		`data-lang="tr">Türkçe</button>`,
+		`Çalışma Alanına Bağlanılıyor…`,
+		`Tarayıcıyı Yeniden Eşleştir`,
+		`var curLang = "tr";`,
+	} {
+		if !strings.Contains(trShell, want) {
+			t.Errorf("tr relay shell HTML missing %q", want)
+		}
+	}
+
+	// Verify Accept-Language: tr-TR resolves to Turkish desktop pairing page.
+	req := httptest.NewRequest(http.MethodGet, "/desktop", nil)
+	req.Header.Set("Accept-Language", "tr-TR,tr;q=0.9,en;q=0.8")
+	rec := httptest.NewRecorder()
+	serveDesktopPairingPage(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<html lang="tr">`) || !strings.Contains(rec.Body.String(), `Bu Cihazı Eşleştir`) {
+		t.Errorf("serveDesktopPairingPage with Accept-Language tr-TR returned status=%d without Turkish HTML", rec.Code)
 	}
 }
 

@@ -85,6 +85,7 @@ func TestNotifierTrilingualPushTemplates(t *testing.T) {
 		{"zh", "⚠️ 确认执行终端命令", "🎉 Antigravity 任务已完成", "共执行 7 个步骤"},
 		{"en", "⚠️ Confirm Terminal Command", "🎉 Antigravity Task Completed", "(7 steps)"},
 		{"ja", "⚠️ コマンド実行の確認", "🎉 Antigravity タスク完了", "全 7 ステップ"},
+		{"tr", "⚠️ Terminal Komutunu Onayla", "🎉 Antigravity Görevi Tamamlandı", "(7 adım)"},
 	} {
 		i18n.SetLang(tc.lang)
 		n, s := newQuotaTestNotifier()

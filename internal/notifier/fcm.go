@@ -96,8 +96,8 @@ func (f *FCMClient) DeviceToken() string {
 	return f.deviceToken
 }
 
-// SetDeviceLang records the preferred notification language ("zh", "en", or "ja") for the Android device.
-// Any explicit non-empty locale other than Chinese or Japanese is stored as "en" so it never falls back to Chinese.
+// SetDeviceLang records the preferred notification language ("zh", "zh-Hant", "en", "ja", or "tr") for the Android device.
+// Any explicit non-empty unsupported locale is stored as "en" so it never falls back to Chinese.
 func (f *FCMClient) SetDeviceLang(lang string) {
 	rawLang := strings.TrimSpace(lang)
 	if rawLang == "" {

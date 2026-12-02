@@ -249,11 +249,12 @@ func isLocalAdminCaller(r *http.Request) bool {
 func defaultPrintHubPairPrompt(hubName, requesterIP, formattedCode string) {
 	fmt.Println()
 	fmt.Println("  ==================================================================")
-	fmt.Print(i18n.Sprintf4(
+	fmt.Print(i18n.Sprintf5(
 		"    🔐 局域网 Hub 请求接入本机\n    Hub 名称: %s (%s)\n    请在 Hub 端输入确认码:  %s   (2 分钟内有效，限试 3 次)\n",
 		"    🔐 區域網路 Hub 請求連線至本機\n    Hub 名稱: %s (%s)\n    請在 Hub 端輸入確認碼:  %s   (2 分鐘內有效，限試 3 次)\n",
 		"    🔐 LAN Hub Pairing Request\n    Hub Name: %s (%s)\n    Enter confirmation code on Hub:  %s   (Valid 2 mins, max 3 tries)\n",
 		"    🔐 LAN Hub 接続リクエスト\n    Hub 名: %s (%s)\n    Hub 側で確認コードを入力してください:  %s   (2分間有効・最大3回)\n",
+		"    🔐 Yerel Ağ Hub Eşleştirme İsteği\n    Hub Adı: %s (%s)\n    Hub tarafında onay kodunu girin:  %s   (2 dk geçerli, en fazla 3 deneme)\n",
 		hubName, requesterIP, formattedCode,
 	))
 	fmt.Println("  ==================================================================")
@@ -261,11 +262,12 @@ func defaultPrintHubPairPrompt(hubName, requesterIP, formattedCode string) {
 }
 
 func defaultPrintHubPairApproved(hubName, hubID string) {
-	fmt.Print(i18n.Sprintf4(
+	fmt.Print(i18n.Sprintf5(
 		"  ✅ 已授权 Hub「%s」(%s) 接入本机（可随时通过 `mgy hub links` 查看或 `mgy hub unlink` 吊销）\n",
 		"  ✅ 已授權 Hub「%s」(%s) 連線至本機（可隨時透過 `mgy hub links` 檢視或 `mgy hub unlink` 撤銷）\n",
 		"  ✅ Authorized Hub %q (%s) to connect (inspect via `mgy hub links`, revoke via `mgy hub unlink`)\n",
 		"  ✅ Hub「%s」(%s) の接続を承認しました（`mgy hub links` で確認、`mgy hub unlink` で解除できます）\n",
+		"  ✅ Hub %q (%s) bağlantısına izin verildi (`mgy hub links` ile görüntüleyin, `mgy hub unlink` ile iptal edin)\n",
 		hubName, hubID,
 	))
 }

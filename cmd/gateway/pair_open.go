@@ -308,25 +308,28 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 	if strings.TrimSpace(opts.PNGPath) != "" {
 		resolvedPNG, err := resolvePairingOutputPath(opts.PNGPath, pairQRPNGFilename)
 		if err != nil {
-			fmt.Fprintf(errOut, i18n.T4(
+			fmt.Fprintf(errOut, i18n.T5(
 				"  ⚠️  无法解析 PNG 输出路径: %v\n",
 				"  ⚠️  無法解析 PNG 輸出路徑: %v\n",
 				"  ⚠️  Invalid PNG output path: %v\n",
 				"  ⚠️  PNG 出力パスが無効です: %v\n",
+				"  ⚠️  Geçersiz PNG çıktı yolu: %v\n",
 			), err)
 		} else if pngBytes, err := auth.EncodePairingQRCodePNG(opts.URI, auth.DefaultPairingQRPNGSize); err != nil {
-			fmt.Fprintf(errOut, i18n.T4(
+			fmt.Fprintf(errOut, i18n.T5(
 				"  ⚠️  生成 PNG 二维码失败: %v\n",
 				"  ⚠️  產生 PNG QR Code 失敗: %v\n",
 				"  ⚠️  Failed to generate PNG QR code: %v\n",
 				"  ⚠️  PNG QR コードの生成に失敗しました: %v\n",
+				"  ⚠️  PNG QR kodu oluşturulamadı: %v\n",
 			), err)
 		} else if err := writePrivateFile(resolvedPNG, pngBytes); err != nil {
-			fmt.Fprintf(errOut, i18n.T4(
+			fmt.Fprintf(errOut, i18n.T5(
 				"  ⚠️  写入 PNG 二维码失败 (%s): %v\n",
 				"  ⚠️  寫入 PNG QR Code 失敗 (%s): %v\n",
 				"  ⚠️  Failed to write PNG QR code (%s): %v\n",
 				"  ⚠️  PNG QR コードの書き込みに失敗しました (%s): %v\n",
+				"  ⚠️  PNG QR kodu yazılamadı (%s): %v\n",
 			), resolvedPNG, err)
 		} else {
 			savedPNGPath = resolvedPNG
@@ -342,18 +345,20 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 		}
 		htmlPath := filepath.Join(dataDir, pairQRHTMLFilename)
 		if htmlDoc, err := auth.RenderPairingCardHTML(opts.Code, opts.URI, opts.ExpiresAt); err != nil {
-			fmt.Fprintf(errOut, i18n.T4(
+			fmt.Fprintf(errOut, i18n.T5(
 				"  ⚠️  生成本地配对卡片失败: %v\n",
 				"  ⚠️  產生本機配對卡片失敗: %v\n",
 				"  ⚠️  Failed to render local pairing card: %v\n",
 				"  ⚠️  ローカルペアリングカードの生成に失敗しました: %v\n",
+				"  ⚠️  Yerel eşleştirme kartı oluşturulamadı: %v\n",
 			), err)
 		} else if err := writePrivateFile(htmlPath, []byte(htmlDoc)); err != nil {
-			fmt.Fprintf(errOut, i18n.T4(
+			fmt.Fprintf(errOut, i18n.T5(
 				"  ⚠️  写入本地配对卡片失败 (%s): %v\n",
 				"  ⚠️  寫入本機配對卡片失敗 (%s): %v\n",
 				"  ⚠️  Failed to write local pairing card (%s): %v\n",
 				"  ⚠️  ローカルペアリングカードの書き込みに失敗しました (%s): %v\n",
+				"  ⚠️  Yerel eşleştirme kartı yazılamadı (%s): %v\n",
 			), htmlPath, err)
 		} else {
 			savedHTMLPath = htmlPath
@@ -362,11 +367,12 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				openFn = openLocalFileInBrowser
 			}
 			if err := openFn(htmlPath); err != nil {
-				fmt.Fprintf(errOut, i18n.T4(
+				fmt.Fprintf(errOut, i18n.T5(
 					"  ⚠️  未能自动打开浏览器 (%v)。可手动打开 %s，或直接复制下方配对 URI 粘贴到手机 App。\n",
 					"  ⚠️  未能自動開啟瀏覽器 (%v)。可手動開啟 %s，或直接複製下方配對 URI 貼上至手機 App。\n",
 					"  ⚠️  Could not open browser automatically (%v). Open %s manually or paste the Pairing URI below in the mobile app.\n",
 					"  ⚠️  ブラウザを自動で開けませんでした (%v)。%s を手動で開くか、下のペアリング URI をアプリに貼り付けてください。\n",
+					"  ⚠️  Tarayıcı otomatik açılamadı (%v). %s dosyasını elle açın veya aşağıdaki Eşleştirme URI'sini mobil uygulamaya yapıştırın.\n",
 				), err, htmlPath)
 			} else {
 				openedBrowser = true
@@ -380,68 +386,76 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 	case opts.URIOnly:
 		fmt.Fprintln(out, opts.URI)
 		if openedBrowser && savedHTMLPath != "" {
-			fmt.Fprintf(statusWriter, i18n.T4(
+			fmt.Fprintf(statusWriter, i18n.T5(
 				"  ✅ 已在浏览器打开高清配对二维码: %s\n",
 				"  ✅ 已在瀏覽器開啟高解析度配對 QR Code: %s\n",
 				"  ✅ Opened crisp pairing QR code in browser: %s\n",
 				"  ✅ ブラウザで高精細ペアリング QR コードを開きました: %s\n",
+				"  ✅ Net eşleştirme QR kodu tarayıcıda açıldı: %s\n",
 			), savedHTMLPath)
 		}
 		if savedPNGPath != "" {
-			fmt.Fprintf(statusWriter, i18n.T4(
+			fmt.Fprintf(statusWriter, i18n.T5(
 				"  🖼️  高清配对二维码 PNG 已保存: %s\n",
 				"  🖼️  高解析度配對 QR Code PNG 已儲存: %s\n",
 				"  🖼️  Crisp pairing QR PNG saved: %s\n",
 				"  🖼️  高精細ペアリング QR PNG を保存しました: %s\n",
+				"  🖼️  Eşleştirme QR PNG kaydedildi: %s\n",
 			), savedPNGPath)
 		}
 
 	case opts.OpenBrowser || strings.TrimSpace(opts.PNGPath) != "":
 		fmt.Fprintln(out)
 		if openedBrowser && savedHTMLPath != "" {
-			fmt.Fprintf(out, i18n.T4(
+			fmt.Fprintf(out, i18n.T5(
 				"  ✅ 已在浏览器打开高清配对二维码 (5分钟内有效): %s\n",
 				"  ✅ 已在瀏覽器開啟高解析度配對 QR Code (5 分鐘內有效): %s\n",
 				"  ✅ Opened crisp pairing QR code in browser (valid for 5 mins): %s\n",
 				"  ✅ ブラウザで高精細ペアリング QR コードを開きました (5分間有効): %s\n",
+				"  ✅ Net eşleştirme QR kodu tarayıcıda açıldı (5 dakika geçerli): %s\n",
 			), savedHTMLPath)
 		} else if savedHTMLPath != "" {
-			fmt.Fprintf(out, i18n.T4(
+			fmt.Fprintf(out, i18n.T5(
 				"  📄 本地高清配对卡片已生成 (5分钟内有效): %s\n",
 				"  📄 本機高解析度配對卡片已產生 (5 分鐘內有效): %s\n",
 				"  📄 Local crisp pairing card generated (valid for 5 mins): %s\n",
 				"  📄 ローカル高精細ペアリングカードを生成しました (5分間有効): %s\n",
+				"  📄 Yerel eşleştirme kartı oluşturuldu (5 dakika geçerli): %s\n",
 			), savedHTMLPath)
 		}
 		if savedPNGPath != "" {
-			fmt.Fprintf(out, i18n.T4(
+			fmt.Fprintf(out, i18n.T5(
 				"  🖼️  高清配对二维码 PNG 已保存: %s\n",
 				"  🖼️  高解析度配對 QR Code PNG 已儲存: %s\n",
 				"  🖼️  Crisp pairing QR PNG saved: %s\n",
 				"  🖼️  高精細ペアリング QR PNG を保存しました: %s\n",
+				"  🖼️  Eşleştirme QR PNG kaydedildi: %s\n",
 			), savedPNGPath)
 		}
 		if strings.TrimSpace(opts.Code) != "" {
-			fmt.Fprintf(out, i18n.T4(
+			fmt.Fprintf(out, i18n.T5(
 				"  🔑 配对码: %s\n",
 				"  🔑 配對碼: %s\n",
 				"  🔑 Pairing Code: %s\n",
 				"  🔑 ペアリングコード: %s\n",
+				"  🔑 Eşleştirme Kodu: %s\n",
 			), opts.Code)
 		}
 		if portalURL != "" {
-			fmt.Fprintf(out, i18n.T4(
+			fmt.Fprintf(out, i18n.T5(
 				"  🌐 专属公网域名: %s (PC/手机浏览器直达，切节点免重配)\n",
 				"  🌐 專屬公網網域: %s (PC/手機瀏覽器直達，切節點免重配)\n",
 				"  🌐 Dedicated Web URL: %s (PC/Mobile browser, survives node switches)\n",
 				"  🌐 専用 Web URL: %s (PC/スマホブラウザ直通・ノード切替時も再ペアリング不要)\n",
+				"  🌐 Özel Web URL: %s (PC/Mobil tarayıcı, düğüm değişiminde yeniden eşleştirme gerekmez)\n",
 			), portalURL)
 		}
-		fmt.Fprintf(out, i18n.T4(
+		fmt.Fprintf(out, i18n.T5(
 			"  🔗 配对 URI: %s\n\n",
 			"  🔗 配對 URI: %s\n\n",
 			"  🔗 Pairing URI: %s\n\n",
 			"  🔗 ペアリング URI: %s\n\n",
+			"  🔗 Eşleştirme URI: %s\n\n",
 		), opts.URI)
 
 	case out == os.Stdout && opts.IsTTY:
@@ -449,39 +463,44 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 
 	case out == os.Stdout && !opts.IsTTY:
 		fmt.Fprintln(out)
-		fmt.Fprint(out, i18n.T4(
+		fmt.Fprint(out, i18n.T5(
 			"  📱 Multigravity 配对会话已生成 (5分钟内有效)\n",
 			"  📱 Multigravity 配對工作階段已產生 (5 分鐘內有效)\n",
 			"  📱 Multigravity pairing session ready (valid for 5 mins)\n",
 			"  📱 Multigravity ペアリングセッションを発行しました (5分間有効)\n",
+			"  📱 Multigravity eşleştirme oturumu hazır (5 dakika geçerli)\n",
 		))
 		if strings.TrimSpace(opts.Code) != "" {
-			fmt.Fprintf(out, i18n.T4(
+			fmt.Fprintf(out, i18n.T5(
 				"  🔑 配对码: %s\n",
 				"  🔑 配對碼: %s\n",
 				"  🔑 Pairing Code: %s\n",
 				"  🔑 ペアリングコード: %s\n",
+				"  🔑 Eşleştirme Kodu: %s\n",
 			), opts.Code)
 		}
 		if portalURL != "" {
-			fmt.Fprintf(out, i18n.T4(
+			fmt.Fprintf(out, i18n.T5(
 				"  🌐 专属公网域名: %s\n",
 				"  🌐 專屬公網網域: %s\n",
 				"  🌐 Dedicated Web URL: %s\n",
 				"  🌐 専用 Web URL: %s\n",
+				"  🌐 Özel Web URL: %s\n",
 			), portalURL)
 		}
-		fmt.Fprintf(out, i18n.T4(
+		fmt.Fprintf(out, i18n.T5(
 			"  🔗 配对 URI: %s\n",
 			"  🔗 配對 URI: %s\n",
 			"  🔗 Pairing URI: %s\n",
 			"  🔗 ペアリング URI: %s\n",
+			"  🔗 Eşleştirme URI: %s\n",
 		), opts.URI)
-		fmt.Fprint(out, i18n.T4(
+		fmt.Fprint(out, i18n.T5(
 			"  💡 检测到非交互终端，已省略易失真的字符二维码；桌面端请运行 `mgy pair -open` 在浏览器打开高清二维码，或 `mgy pair -png <路径>` 导出 PNG。\n\n",
 			"  💡 偵測到非互動式終端，已省略易失真的字元 QR Code；桌面端請執行 `mgy pair -open` 在瀏覽器開啟高解析度 QR Code，或 `mgy pair -png <路徑>` 匯出 PNG。\n\n",
 			"  💡 Non-interactive terminal detected (omitted ASCII QR to avoid distortion). Run `mgy pair -open` to open a crisp QR in browser or `mgy pair -png <path>` to export PNG.\n\n",
 			"  💡 非対話端末のため歪みやすいテキスト QR を省略しました。デスクトップでは `mgy pair -open` でブラウザ表示、または `mgy pair -png <パス>` で PNG 保存してください。\n\n",
+			"  💡 Etkileşimli olmayan terminal algılandı (bozulmayı önlemek için ASCII QR atlandı). Tarayıcıda net QR açmak için `mgy pair -open`, PNG dışa aktarmak için `mgy pair -png <yol>` çalıştırın.\n\n",
 		))
 
 	default:
@@ -496,18 +515,20 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 		copyFn = copyTextToClipboard
 	}
 	if err := copyFn(opts.URI); err != nil {
-		fmt.Fprintf(errOut, i18n.T4(
+		fmt.Fprintf(errOut, i18n.T5(
 			"  ⚠️  未能写入剪贴板: %v（请手动复制上方配对 URI）\n\n",
 			"  ⚠️  無法寫入剪貼簿: %v（請手動複製上方配對 URI）\n\n",
 			"  ⚠️  Could not copy to clipboard: %v (please copy the Pairing URI manually)\n\n",
 			"  ⚠️  クリップボードにコピーできませんでした: %v（上のペアリング URI を手動でコピーしてください）\n\n",
+			"  ⚠️  Panoya kopyalanamadı: %v (lütfen yukarıdaki Eşleştirme URI'sini elle kopyalayın)\n\n",
 		), err)
 		return
 	}
-	fmt.Fprint(statusWriter, i18n.T4(
+	fmt.Fprint(statusWriter, i18n.T5(
 		"  ✅ 配对链接已复制到剪贴板（5分钟内有效，一次性使用）\n\n",
 		"  ✅ 配對連結已複製到剪貼簿（5 分鐘內有效，一次性使用）\n\n",
 		"  ✅ Pairing URI copied to clipboard (valid for 5 mins, single-use)\n\n",
 		"  ✅ ペアリング URI をクリップボードにコピーしました（5分間有効・1回限り）\n\n",
+		"  ✅ Eşleştirme URI'si panoya kopyalandı (5 dakika geçerli, tek kullanımlık)\n\n",
 	))
 }

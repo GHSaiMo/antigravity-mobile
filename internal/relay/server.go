@@ -934,6 +934,7 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
   const isZhHant = nav.startsWith("zh-tw") || nav.startsWith("zh-hk") || nav.startsWith("zh-hant");
   const isZh = !isZhHant && nav.startsWith("zh");
   const isJa = nav.startsWith("ja");
+  const isTr = nav.startsWith("tr");
   const copy = isZh ? {
     searching: "正在自动寻找新节点…",
     searchDesc: "检测到您的电脑可能已切换至更优中继节点，正在无感迁移连接（免重新配对）。",
@@ -955,6 +956,13 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
     offlineDesc: "オンラインのノードが見つかりませんでした。PC で mgy が起動しているか確認して再試行してください。",
     retry: "再試行",
     portal: "固定専用URLへ移動",
+  } : isTr ? {
+    searching: "Aktif Relay düğümü aranıyor…",
+    searchDesc: "Bilgisayarınız daha hızlı bir E2EE Relay düğümüne geçmiş olabilir. Yeniden eşleştirme gerekmeden otomatik aktarılıyor.",
+    offline: "Gateway Çevrimdışı",
+    offlineDesc: "Bu Gateway için aktif bir Relay düğümü bulunamadı. Bilgisayarınızda mgy'nin çalıştığını doğrulayıp tekrar deneyin.",
+    retry: "Tekrar Dene",
+    portal: "Kalıcı URL'yi Aç",
   } : {
     searching: "Locating active relay node...",
     searchDesc: "Your computer may have switched to a faster E2EE relay node. Migrating automatically without re-pairing.",

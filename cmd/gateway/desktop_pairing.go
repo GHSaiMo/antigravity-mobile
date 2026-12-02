@@ -63,6 +63,19 @@ func desktopPairingCopyFor(lang string) desktopPairingCopy {
 			errHttpPrefix: "ペアリングに失敗しました (HTTP ",
 			errExpired:    "ペアリングに失敗しました。コードの有効期限を確認してください。",
 		}
+	case i18n.LangTr:
+		return desktopPairingCopy{
+			htmlLang:      "tr",
+			pageTitle:     "Multigravity - Cihaz Eşleştirme",
+			heading:       "Bu Cihazı Eşleştir",
+			desc:          `Gateway yerel ağ / uzak erişim doğrulaması etkin. Masaüstü çalışma alanına devam etmek için eşleştirme kodunu veya bağlantısını (<code>agy://pair?...&amp;code=...</code>) girin.`,
+			placeholder:   "Eşleştirme kodu / bağlantısı",
+			submit:        "Eşleştir ve Devam Et",
+			hint:          "Eşleştirme kodunu mgy'nin çalıştığı terminalde (QR kodun altında) görebilir veya eşleştirilmiş mobil uygulamadan oluşturabilirsiniz.",
+			errEmpty:      "Lütfen geçerli bir eşleştirme kodu veya bağlantısı girin",
+			errHttpPrefix: "Eşleştirme başarısız (HTTP ",
+			errExpired:    "Eşleştirme başarısız. Kodun süresinin dolup dolmadığını kontrol edin.",
+		}
 	default:
 		return desktopPairingCopy{
 			htmlLang:      "en",
@@ -99,7 +112,7 @@ func renderDesktopPairingHTML(lang string) string {
   body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--bg); color:var(--fg);
          font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","PingFang SC","Hiragino Sans","Microsoft JhengHei","Microsoft YaHei",sans-serif; }
   .card { width:min(440px,92vw); background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px; position:relative; }
-  .lang-bar { display:flex; justify-content:flex-end; gap:8px; margin:-8px 0 12px; font-size:12px; }
+  .lang-bar { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin:-8px 0 12px; font-size:12px; }
   .lang-bar button { width:auto; margin:0; padding:3px 8px; font-size:12px; font-weight:500; border-radius:6px; background:transparent; color:var(--sub); border:1px solid transparent; cursor:pointer; }
   .lang-bar button.active { color:var(--fg); border-color:var(--line); }
   h1 { font-size:20px; margin:0 0 6px; }
@@ -118,6 +131,7 @@ func renderDesktopPairingHTML(lang string) string {
   <div class="lang-bar" aria-label="Language">
     <button type="button" data-lang="en">English</button>
     <button type="button" data-lang="ja">日本語</button>
+    <button type="button" data-lang="tr">Türkçe</button>
     <button type="button" data-lang="zh">简体中文</button>
     <button type="button" data-lang="zh-Hant">繁體中文</button>
   </div>
@@ -226,6 +240,11 @@ func renderDesktopRelayShellHTML(lang string) string {
 		loadingDesc = "会話や操作はすべてブラウザ内でエンドツーエンド暗号化されます。"
 		retryLabel = "再試行"
 		repairLabel = "再ペアリング"
+	case i18n.LangTr:
+		loadingTitle = "Çalışma Alanına Bağlanılıyor…"
+		loadingDesc = "Masaüstü çalışma alanı uçtan uca şifreli (E2EE) Relay kanalı üzerinden yükleniyor."
+		retryLabel = "Tekrar Dene"
+		repairLabel = "Tarayıcıyı Yeniden Eşleştir"
 	}
 
 	return fmt.Sprintf(`<!DOCTYPE html>
@@ -244,7 +263,7 @@ func renderDesktopRelayShellHTML(lang string) string {
   body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; background:var(--bg); color:var(--fg);
          font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","PingFang SC","Hiragino Sans","Microsoft JhengHei","Microsoft YaHei",sans-serif; }
   .card { width:min(440px,100%%); background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px; position:relative; }
-  .lang-bar { display:flex; justify-content:flex-end; gap:8px; margin:-8px 0 12px; font-size:12px; }
+  .lang-bar { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin:-8px 0 12px; font-size:12px; }
   .lang-bar button { width:auto; margin:0; padding:3px 8px; font-size:12px; font-weight:500; border-radius:6px; background:transparent; color:var(--sub); border:1px solid transparent; cursor:pointer; }
   .lang-bar button.active { color:var(--fg); border-color:var(--line); }
   h1 { font-size:20px; margin:0 0 8px; }
@@ -269,6 +288,7 @@ func renderDesktopRelayShellHTML(lang string) string {
   <div class="lang-bar" aria-label="Language">
     <button type="button" data-lang="en">English</button>
     <button type="button" data-lang="ja">日本語</button>
+    <button type="button" data-lang="tr">Türkçe</button>
     <button type="button" data-lang="zh">简体中文</button>
     <button type="button" data-lang="zh-Hant">繁體中文</button>
   </div>

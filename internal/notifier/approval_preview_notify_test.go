@@ -19,6 +19,7 @@ func TestNotifyAction_HighRiskApprovalTitle(t *testing.T) {
 		{lang: "zh", wantTitle: "🚨 高危操作审批"},
 		{lang: "en", wantTitle: "🚨 High-Risk Approval"},
 		{lang: "ja", wantTitle: "🚨 高リスク操作の承認"},
+		{lang: "tr", wantTitle: "🚨 Yüksek Riskli Onay"},
 	}
 
 	for idx, tc := range tests {

@@ -157,6 +157,7 @@ func TestFormatUpdateStarHint_FourLocalesSingleCleanURL(t *testing.T) {
 		{lang: i18n.LangZhHant, wantSnippet: "覺得 Multigravity 好用？歡迎點個 Star 支持開源與免費中繼"},
 		{lang: i18n.LangEn, wantSnippet: "Finding Multigravity useful? A GitHub star helps keep this MIT project & free relays going"},
 		{lang: i18n.LangJa, wantSnippet: "Multigravity が役立っていますか？GitHub のスターが開発と無料リレー維持の励みになります"},
+		{lang: i18n.LangTr, wantSnippet: "Multigravity işinize yarıyor mu? GitHub yıldızı bu MIT projesini ve ücretsiz Relay'leri destekler"},
 	}
 
 	for _, tc := range cases {
@@ -194,6 +195,7 @@ func TestHomebrewUpdateMessages_FourLocales(t *testing.T) {
 		{lang: i18n.LangZhHant, wantNotice: "由 Homebrew 管理", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
 		{lang: i18n.LangEn, wantNotice: "Homebrew-managed", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
 		{lang: i18n.LangJa, wantNotice: "Homebrew で管理", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
+		{lang: i18n.LangTr, wantNotice: "Homebrew tarafından yönetilen", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
 	}
 
 	for _, tc := range cases {
@@ -229,6 +231,7 @@ func TestWinGetUpdateMessages_FourLocales(t *testing.T) {
 		{lang: i18n.LangZhHant, wantNotice: "由 WinGet 管理"},
 		{lang: i18n.LangEn, wantNotice: "WinGet-managed"},
 		{lang: i18n.LangJa, wantNotice: "WinGet で管理"},
+		{lang: i18n.LangTr, wantNotice: "WinGet tarafından yönetilen"},
 	}
 
 	for _, tc := range cases {
@@ -327,6 +330,7 @@ func TestFormatFirstPairCommunityHint_FourLocales(t *testing.T) {
 		{lang: i18n.LangZhHant, wantText: "首次配對成功", wantSecond: firstPairTelegramURL},
 		{lang: i18n.LangEn, wantText: "First device paired", wantSecond: firstPairTelegramURL},
 		{lang: i18n.LangJa, wantText: "初回ペアリング完了", wantSecond: firstPairTelegramURL},
+		{lang: i18n.LangTr, wantText: "İlk cihaz eşleştirildi", wantSecond: firstPairTelegramURL},
 	}
 
 	for _, tc := range cases {
@@ -361,6 +365,7 @@ func TestFormatUpdateNetworkHint_FourLocalesAndProxyRedaction(t *testing.T) {
 		{lang: i18n.LangZhHant, wantSubstr: "全域模式"},
 		{lang: i18n.LangEn, wantSubstr: "Global mode"},
 		{lang: i18n.LangJa, wantSubstr: "グローバルモード"},
+		{lang: i18n.LangTr, wantSubstr: "Global modu"},
 	}
 	for _, tc := range withProxyCases {
 		i18n.SetLang(tc.lang)

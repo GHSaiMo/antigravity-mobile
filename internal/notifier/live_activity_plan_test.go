@@ -236,6 +236,7 @@ func TestRedactedAutoSwitchQuotaCopy_FourLocales(t *testing.T) {
 	}{
 		{"zh", "账号配额状态更新"},
 		{"ja", "アカウント・クォータ更新"},
+		{"tr", "Hesap Kota Güncellemesi"},
 		{"en", "Account Quota Update"},
 		{"fr-FR", "Account Quota Update"},
 	} {

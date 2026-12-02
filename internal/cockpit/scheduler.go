@@ -25,35 +25,39 @@ func ResetAutoRefreshCooldown() {
 	schedulerMutex.Unlock()
 }
 
-// FormatCockpitAlert formats a Cockpit Tools offline or timeout alert in lang ("zh", "zh-Hant", "en", "ja").
+// FormatCockpitAlert formats a Cockpit Tools offline or timeout alert in lang ("zh", "zh-Hant", "en", "ja", "tr").
 func FormatCockpitAlert(lang string, port int, timedOut bool) (title, body string) {
 	resolved := i18n.ResolveLang(lang)
 	if timedOut {
-		return i18n.T4For(resolved,
+		return i18n.T5For(resolved,
 				"⚠️ 座舱助手响应超时",
 				"⚠️ 座艙助手回應逾時",
 				"⚠️ Cockpit Tools Timed Out",
 				"⚠️ Cockpit Tools 応答タイムアウト",
+				"⚠️ Cockpit Tools Zaman Aşımı",
 			),
-			i18n.Sprintf4For(resolved,
+			i18n.Sprintf5For(resolved,
 				"Cockpit Tools (127.0.0.1:%d) 连续响应超时，账号配额自动刷新已暂停。",
 				"Cockpit Tools (127.0.0.1:%d) 連續回應逾時，帳號額度自動重新整理已暫停。",
 				"Cockpit Tools (127.0.0.1:%d) repeatedly timed out; quota auto-refresh paused.",
 				"Cockpit Tools (127.0.0.1:%d) の応答が連続でタイムアウトしました。自動更新を一時停止しました。",
+				"Cockpit Tools (127.0.0.1:%d) art arda zaman aşımına uğradı; kota otomatik yenileme duraklatıldı.",
 				port,
 			)
 	}
-	return i18n.T4For(resolved,
+	return i18n.T5For(resolved,
 			"⚠️ 座舱助手未能启动",
 			"⚠️ 座艙助手未能啟動",
 			"⚠️ Cockpit Tools Offline",
 			"⚠️ Cockpit Tools 起動失敗",
+			"⚠️ Cockpit Tools Çevrimdışı",
 		),
-		i18n.Sprintf4For(resolved,
+		i18n.Sprintf5For(resolved,
 			"Cockpit Tools 自动拉起 2 轮后仍无法连接 (127.0.0.1:%d)，账号配额自动刷新已暂停。",
 			"Cockpit Tools 自動啟動 2 輪後仍無法連線 (127.0.0.1:%d)，帳號額度自動重新整理已暫停。",
 			"Cockpit Tools could not be reached after 2 relaunch attempts (127.0.0.1:%d); auto-refresh paused.",
 			"Cockpit Tools に2回再起動を試みましたが接続できません (127.0.0.1:%d)。自動更新を一時停止しました。",
+			"Cockpit Tools 2 yeniden başlatma denemesinden sonra ulaşılamadı (127.0.0.1:%d); kota otomatik yenileme duraklatıldı.",
 			port,
 		)
 }

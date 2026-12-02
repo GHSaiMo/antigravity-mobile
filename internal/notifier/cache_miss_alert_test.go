@@ -181,6 +181,7 @@ func TestNotifyCacheMissAlertLiveModeThresholdsDedupAndI18n(t *testing.T) {
 		{"zh", "⚠️ 缓存连续未命中预警", "连续 3 步未命中缓存"},
 		{"en", "⚠️ Prompt Cache Miss Alert", "3 consecutive cache misses (135K uncached input)"},
 		{"ja", "⚠️ キャッシュ連続ミス警告", "3 ステップ連続でキャッシュ未命中"},
+		{"tr", "⚠️ Prompt Cache Kaçırma Uyarısı", "Art arda 3 adım önbellek kaçırdı (135K önbelleksiz girdi)"},
 	} {
 		i18n.SetLang(tc.lang)
 		tn, ts := newQuotaTestNotifier()

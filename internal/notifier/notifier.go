@@ -34,7 +34,7 @@ type PushPayload struct {
 	GatewayName string `json:"gateway_name,omitempty"`
 	Silent      bool   `json:"silent,omitempty"`
 	Action      string `json:"action,omitempty"`
-	// Localize optionally renders Title and Body for a specific device language ("zh"/"en"/"ja").
+	// Localize optionally renders Title and Body for a specific device language ("zh"/"zh-Hant"/"en"/"ja"/"tr").
 	// Ignored by JSON serialization and legacy senders that read Title/Body directly.
 	Localize func(lang string) (title, body string) `json:"-"`
 }
