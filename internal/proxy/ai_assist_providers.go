@@ -37,27 +37,6 @@ type AIAssistModelsResponse struct {
 func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 	return []AIAssistProviderSpec{
 		{
-			ID:                 AIAssistEngineBuiltin,
-			Name:               i18n.T4For(lang, "Antigravity 内置（默认）", "Antigravity 內建（預設）", "Antigravity Built-in (Default)", "Antigravity 内蔵（既定）"),
-			DefaultModel:       "gemini-3.5-flash-lite",
-			SupportsModelFetch: false,
-			RequiresAPIKey:     false,
-		},
-		{
-			ID:             AIAssistEngineGemini,
-			Name:           i18n.T4For(lang, "Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API"),
-			DefaultBaseURL: "https://generativelanguage.googleapis.com",
-			DefaultModel:   "gemini-flash-lite-latest",
-			KeyPlaceholder: "AIzaSy...",
-			RecommendedModels: []string{
-				"gemini-flash-lite-latest",
-				"gemini-3.8-flash",
-				"gemini-flash-latest",
-			},
-			SupportsModelFetch: true,
-			RequiresAPIKey:     true,
-		},
-		{
 			ID:             AIAssistEngineOpenAI,
 			Name:           i18n.T4For(lang, "OpenAI 兼容接口", "OpenAI 相容介面", "OpenAI-Compatible API", "OpenAI 互換 API"),
 			DefaultBaseURL: "https://api.openai.com/v1",
@@ -84,6 +63,20 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 			RequiresAPIKey:     true,
 		},
 		{
+			ID:             AIAssistEngineGemini,
+			Name:           i18n.T4For(lang, "Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API"),
+			DefaultBaseURL: "https://generativelanguage.googleapis.com",
+			DefaultModel:   "gemini-flash-lite-latest",
+			KeyPlaceholder: "AIzaSy...",
+			RecommendedModels: []string{
+				"gemini-flash-lite-latest",
+				"gemini-3.8-flash",
+				"gemini-flash-latest",
+			},
+			SupportsModelFetch: true,
+			RequiresAPIKey:     true,
+		},
+		{
 			ID:             AIAssistEngineAnthropic,
 			Name:           "Anthropic Claude API",
 			DefaultBaseURL: "https://api.anthropic.com",
@@ -95,6 +88,13 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 			},
 			SupportsModelFetch: true,
 			RequiresAPIKey:     true,
+		},
+		{
+			ID:                 AIAssistEngineBuiltin,
+			Name:               i18n.T4For(lang, "Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵"),
+			DefaultModel:       "gemini-3.5-flash-lite",
+			SupportsModelFetch: false,
+			RequiresAPIKey:     false,
 		},
 	}
 }
@@ -387,8 +387,9 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prefs := p.AIAssistPrefs()
-	mode := normalizeAIAssistEngineMode(req.EngineMode)
-	if mode == AIAssistEngineBuiltin {
+	rawReqMode := strings.TrimSpace(req.EngineMode)
+	mode := normalizeAIAssistEngineMode(rawReqMode)
+	if rawReqMode == "" && strings.TrimSpace(prefs.EngineMode) != "" {
 		mode = normalizeAIAssistEngineMode(prefs.EngineMode)
 	}
 	if mode == AIAssistEngineBuiltin {

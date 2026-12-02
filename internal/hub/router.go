@@ -644,6 +644,9 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		case strings.HasPrefix(path, "/gateway/self/"):
 			local.ServeHTTP(w, r)
 			return
+		case path == "/gateway/desktop-bundle.js":
+			local.ServeHTTP(w, r)
+			return
 		case path == "/gateway/diagnostics/logs":
 			h.handleHubDiagnosticsLogs(w, r, local)
 			return
@@ -720,6 +723,14 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		}
 		if path == "/gateway/ai-assist/models" {
 			h.handleHubAIAssistModels(w, r, local)
+			return
+		}
+		if path == "/gateway/ai-assist/logs" {
+			if local != nil {
+				local.ServeHTTP(w, r)
+			} else {
+				writeJSONError(w, http.StatusServiceUnavailable, "local proxy unavailable")
+			}
 			return
 		}
 		if path == "/gateway/slash-commands" {

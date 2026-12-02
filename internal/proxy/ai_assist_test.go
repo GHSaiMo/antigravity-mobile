@@ -134,9 +134,9 @@ func TestTitleTranslator_FutureOnlyOverwriteAndSkipExisting(t *testing.T) {
 	}
 	p.allTrajectories.mu.Unlock()
 
-	// Enable title translation via prefs handler (stamps enabledAt & captures baselineIDs).
+	// Enable title translation via prefs handler (stamps enabledAt & captures baselineIDs) with explicit builtin engine.
 	enableReq := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs",
-		strings.NewReader(`{"titleTranslateEnabled":true,"titleTranslateLang":"zh-Hans","titleTranslateLangName":"Simplified Chinese"}`))
+		strings.NewReader(`{"engineMode":"builtin","titleTranslateEnabled":true,"titleTranslateLang":"zh-Hans","titleTranslateLangName":"Simplified Chinese"}`))
 	enableRec := httptest.NewRecorder()
 	p.HandleAIAssistPrefs(enableRec, enableReq)
 	if enableRec.Code != http.StatusOK {
@@ -417,7 +417,7 @@ func TestTitleTranslator_LongTitleAbove36RunesEndToEnd(t *testing.T) {
 	})
 
 	enableReq := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs",
-		strings.NewReader(`{"titleTranslateEnabled":true,"titleTranslateLang":"zh-Hans","titleTranslateLangName":"Simplified Chinese"}`))
+		strings.NewReader(`{"titleTranslateEnabled":true,"titleTranslateLang":"zh-Hans","titleTranslateLangName":"Simplified Chinese","engineMode":"builtin"}`))
 	enableRec := httptest.NewRecorder()
 	p.HandleAIAssistPrefs(enableRec, enableReq)
 	if enableRec.Code != http.StatusOK {
@@ -436,15 +436,20 @@ func TestTitleTranslator_LongTitleAbove36RunesEndToEnd(t *testing.T) {
 		return nil
 	}
 	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		isTitleAutoPrompt := strings.Contains(prompt, "Translate EVERY conversation title")
 		mu.Lock()
-		seenPrompts = append(seenPrompts, prompt)
+		if isTitleAutoPrompt {
+			seenPrompts = append(seenPrompts, prompt)
+		}
 		mu.Unlock()
-		defer func() {
-			select {
-			case doneCh <- struct{}{}:
-			default:
-			}
-		}()
+		if isTitleAutoPrompt {
+			defer func() {
+				select {
+				case doneCh <- struct{}{}:
+				default:
+				}
+			}()
+		}
 		out := map[string]string{}
 		var items []struct {
 			ID    string `json:"id"`
@@ -527,7 +532,8 @@ func TestNextPrompt_GatesSanitizationAndAsyncResolution(t *testing.T) {
 
 	p := NewProxy(inspector.NewInspector(time.Second))
 	enabled := true
-	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{NextPromptEnabled: &enabled}); err != nil {
+	builtin := AIAssistEngineBuiltin
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{NextPromptEnabled: &enabled, EngineMode: &builtin}); err != nil {
 		t.Fatalf("enable next prompt: %v", err)
 	}
 
@@ -644,7 +650,8 @@ func TestNextPrompt_StaleSessionServesCachedWithoutRescheduling(t *testing.T) {
 
 	p := NewProxy(inspector.NewInspector(time.Second))
 	enabled := true
-	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{NextPromptEnabled: &enabled}); err != nil {
+	builtin := AIAssistEngineBuiltin
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{NextPromptEnabled: &enabled, EngineMode: &builtin}); err != nil {
 		t.Fatalf("enable next prompt: %v", err)
 	}
 
@@ -783,7 +790,9 @@ func TestLiveTextTranslator_SeparateTogglesCopyOnWriteAndLiveActivity(t *testing
 	langName := "Simplified Chinese"
 	stepOn := true
 	focusOff := false
+	builtin := AIAssistEngineBuiltin
 	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:               &builtin,
 		StepPlanTranslateEnabled: &stepOn,
 		FocusTranslateEnabled:    &focusOff,
 		TitleTranslateLang:       &lang,
@@ -942,6 +951,8 @@ func TestTitleTranslator_OutputValidationFallbackAndNoTruncation(t *testing.T) {
 
 	// 3. When primary model echoes English, translator automatically retries on fallback model and succeeds.
 	p := NewProxy(inspector.NewInspector(time.Second))
+	builtinMode := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{EngineMode: &builtinMode})
 	var mu sync.Mutex
 	written := map[string]string{}
 	p.titleWriteHook = func(ctx context.Context, cascadeID, title string) error {
@@ -1009,6 +1020,7 @@ func TestTitleTranslator_OutputValidationFallbackAndNoTruncation(t *testing.T) {
 
 	// 4. If ALL models echo untranslated English, must NOT overwrite titles.
 	p2 := NewProxy(inspector.NewInspector(time.Second))
+	_, _ = p2.aiAssistPrefs.Update(AIAssistPrefsPatch{EngineMode: &builtinMode})
 	wroteAny := false
 	p2.titleWriteHook = func(ctx context.Context, cascadeID, title string) error {
 		wroteAny = true
@@ -1035,7 +1047,9 @@ func TestLiveTextTranslator_RejectsEchoAndRetriesFallbackModel(t *testing.T) {
 	langName := "Simplified Chinese"
 	stepOn := true
 	focusOn := true
+	builtin := AIAssistEngineBuiltin
 	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:               &builtin,
 		StepPlanTranslateEnabled: &stepOn,
 		FocusTranslateEnabled:    &focusOn,
 		TitleTranslateLang:       &lang,
@@ -1284,9 +1298,10 @@ func TestAIAssistOnDemandStepDetailTranslate_CacheAndGate(t *testing.T) {
 		t.Fatalf("expected 0 model calls when stepDetailTranslateEnabled=false even with force=true, got %d", calls)
 	}
 
-	// 2. Enable stepDetailTranslateEnabled -> translates English items in 1 batch call, skips Chinese item
+	// 2. Enable stepDetailTranslateEnabled + explicit builtin engine -> translates English items in 1 batch call, skips Chinese item
 	on := true
-	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{StepDetailTranslateEnabled: &on})
+	builtin := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{StepDetailTranslateEnabled: &on, EngineMode: &builtin})
 
 	recOn := httptest.NewRecorder()
 	p.HandleAIAssistTranslate(recOn, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(reqPayload)))
@@ -1351,7 +1366,9 @@ func TestAIAssistStepDetailTranslate_CancelSafetyValidationAndMultiLocale(t *tes
 	p := &Proxy{}
 	on := true
 	zhLang := "zh-Hans"
+	builtin := AIAssistEngineBuiltin
 	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:                 &builtin,
 		StepDetailTranslateEnabled: &on,
 		TitleTranslateLang:         &zhLang,
 	})
@@ -1674,8 +1691,274 @@ func TestAIAssistCustomAPIKey_SecurityIsolationSSRFRedirectsAndProtocols(t *test
 	builtin := "builtin"
 	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{EngineMode: &builtin})
 	pReload := &Proxy{}
-	if pReload.AIAssistPrefs().EngineMode != "" || pReload.aiAssistPrefs.GetKeyForSlot("openai", serverA.URL) == "sk-env-secret-should-not-resurrect" {
-		t.Fatalf("expected builtin switch to prevent env key resurrection on reload")
+	if pReload.AIAssistPrefs().EngineMode != AIAssistEngineBuiltin || pReload.aiAssistPrefs.GetKeyForSlot("openai", serverA.URL) == "sk-env-secret-should-not-resurrect" {
+		t.Fatalf("expected explicit builtin switch to persist builtin and prevent env key resurrection on reload, got mode=%q", pReload.AIAssistPrefs().EngineMode)
 	}
 	_ = serverBHits
+}
+
+func TestAIAssist_BuiltinNeverDefaultUnlessExplicitlySelected(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MGY_AI_ASSIST_ENGINE", "")
+	t.Setenv("MGY_AI_ASSIST_API_KEY", "")
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	builtinCalls := 0
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		builtinCalls++
+		return `[{"i":0,"t":"内置翻译输出"}]`, nil
+	}
+
+	// 1. Fresh status must NOT default to builtin, and provider catalog must list OpenAI first & Builtin last without "(Default)".
+	recGet := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(recGet, httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil))
+	var st AIAssistStatusResponse
+	if err := json.Unmarshal(recGet.Body.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal status: %v", err)
+	}
+	if st.Available || st.NextPromptAvailable {
+		t.Fatalf("expected unconfigured fresh proxy NOT to enable builtin by default: available=%v npAvailable=%v", st.Available, st.NextPromptAvailable)
+	}
+	if len(st.Providers) < 4 || st.Providers[0].ID != AIAssistEngineOpenAI || st.Providers[len(st.Providers)-1].ID != AIAssistEngineBuiltin {
+		t.Fatalf("expected openai first and builtin last in providers, got %+v", st.Providers)
+	}
+	for _, prov := range st.Providers {
+		if prov.ID == AIAssistEngineBuiltin && (strings.Contains(prov.Name, "默认") || strings.Contains(prov.Name, "Default") || strings.Contains(prov.Name, "預設") || strings.Contains(prov.Name, "既定")) {
+			t.Fatalf("builtin provider label must not advertise Default: %q", prov.Name)
+		}
+	}
+
+	// 2. Enabling all toggles WITHOUT choosing builtin or configuring API key must NEVER invoke builtin GetModelResponse.
+	on := true
+	zh := "zh-Hans"
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		TitleTranslateEnabled:      &on,
+		StepPlanTranslateEnabled:   &on,
+		FocusTranslateEnabled:      &on,
+		StepDetailTranslateEnabled: &on,
+		NextPromptEnabled:          &on,
+		TitleTranslateLang:         &zh,
+	})
+	if _, _, err := p.CallLSModelResponse(context.Background(), "hello", nil); err == nil {
+		t.Fatal("expected unconfigured CallLSModelResponse to fail instead of falling back to builtin")
+	}
+	if _, _, err := p.CallNextPromptModelResponse(context.Background(), "hello"); err == nil {
+		t.Fatal("expected unconfigured CallNextPromptModelResponse to fail instead of falling back to builtin")
+	}
+	recTr := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recTr, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate",
+		strings.NewReader(`{"targetLang":"zh-Hans","items":[{"id":"f1","kind":"focus","text":"Implementing ResourcesView, TemplatesView, and RegistryView"}]}`)))
+	if builtinCalls != 0 {
+		t.Fatalf("expected 0 builtin calls when builtin was not explicitly selected, got %d", builtinCalls)
+	}
+
+	// 3. Explicitly selecting engineMode="builtin" persists and enables builtin translation.
+	recBuiltin := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(recBuiltin, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(`{"engineMode":"builtin"}`)))
+	if recBuiltin.Code != http.StatusOK {
+		t.Fatalf("POST builtin status=%d body=%s", recBuiltin.Code, recBuiltin.Body.String())
+	}
+	var stBuiltin AIAssistStatusResponse
+	_ = json.Unmarshal(recBuiltin.Body.Bytes(), &stBuiltin)
+	if !stBuiltin.Available || stBuiltin.Prefs.EngineMode != AIAssistEngineBuiltin {
+		t.Fatalf("expected explicit builtin to be active and persisted, got %+v", stBuiltin)
+	}
+	recTr2 := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recTr2, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate",
+		strings.NewReader(`{"targetLang":"zh-Hans","items":[{"id":"f1","kind":"focus","text":"Implementing ResourcesView, TemplatesView, and RegistryView"}]}`)))
+	if builtinCalls != 1 {
+		t.Fatalf("expected 1 builtin call after explicit selection, got %d", builtinCalls)
+	}
+}
+
+func TestAIAssist_DecoupledTranslationAndNextPromptEngines(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	translateHits := 0
+	mtServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		translateHits++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"翻译引擎输出"}}]}`))
+	}))
+	defer mtServer.Close()
+
+	npHits := 0
+	npServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		npHits++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"提示词引擎输出"}}]}`))
+	}))
+	defer npServer.Close()
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	builtinHits := 0
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		builtinHits++
+		return "内置模型建议输出", nil
+	}
+
+	// 1. Translation = custom OpenAI (hy-mt2-1.8b), NextPrompt = explicit "builtin"
+	modeOpenAI := "openai"
+	mtURL := mtServer.URL
+	mtModel := "hy-mt2-1.8b"
+	mtKey := "sk-mt-1234567890abcdef"
+	npBuiltin := "builtin"
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:           &modeOpenAI,
+		CustomBaseURL:        &mtURL,
+		CustomModel:          &mtModel,
+		CustomAPIKey:         &mtKey,
+		NextPromptEngineMode: &npBuiltin,
+	}); err != nil {
+		t.Fatalf("update prefs: %v", err)
+	}
+
+	trOut, trModel, err := p.CallLSModelResponse(context.Background(), "Translate this", nil)
+	if err != nil || trOut != "翻译引擎输出" || trModel.ID != "hy-mt2-1.8b" || translateHits != 1 || builtinHits != 0 {
+		t.Fatalf("unexpected translation routing: out=%q model=%+v err=%v trHits=%d builtinHits=%d", trOut, trModel, err, translateHits, builtinHits)
+	}
+
+	npOut, npModel, err := p.CallNextPromptModelResponse(context.Background(), "Suggest next prompt")
+	if err != nil || npOut != "内置模型建议输出" || strings.HasPrefix(npModel.Enum, "CUSTOM_API") || builtinHits != 1 || translateHits != 1 {
+		t.Fatalf("unexpected builtin next-prompt routing: out=%q model=%+v err=%v trHits=%d builtinHits=%d", npOut, npModel, err, translateHits, builtinHits)
+	}
+
+	// 2. NextPrompt = dedicated custom OpenAI endpoint
+	npURL := npServer.URL
+	npModelID := "deepseek-chat"
+	npKey := "sk-np-abcdef1234567890"
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		NextPromptEngineMode:    &modeOpenAI,
+		NextPromptCustomBaseURL: &npURL,
+		NextPromptCustomModel:   &npModelID,
+		NextPromptCustomAPIKey:  &npKey,
+	}); err != nil {
+		t.Fatalf("update next-prompt custom prefs: %v", err)
+	}
+
+	npOut2, npModel2, err := p.CallNextPromptModelResponse(context.Background(), "Suggest next prompt 2")
+	if err != nil || npOut2 != "提示词引擎输出" || npModel2.ID != "deepseek-chat" || npHits != 1 {
+		t.Fatalf("unexpected custom next-prompt routing: out=%q model=%+v err=%v npHits=%d", npOut2, npModel2, err, npHits)
+	}
+}
+
+func TestStepDetailTranslate_T2006DecouplingT2008PlaceholdersAndT2013CacheShellFilter(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+
+	// 1. T2-013: Multi-word CLI commands & shell pipelines must be skipped; natural prose must NOT be skipped
+	for _, cmd := range []string{
+		`git commit -m "fix the auth bug" && npm run build --production`,
+		`curl -s http://127.0.0.1:59112/healthz | jq .status`,
+		`export PATH="/Users/baiya-mac/.cache/mygo-build/go/bin:$PATH" && go test -race ./...`,
+		`docker compose up -d --build`,
+		`kubectl get pods -n prod | grep CrashLoopBackOff`,
+		`$ go build ./cmd/gateway`,
+		`./scripts/deploy.sh --env=staging`,
+	} {
+		if stepDetailNeedsTranslation(cmd, "zh-Hans") {
+			t.Errorf("expected CLI command to be skipped by stepDetailNeedsTranslation: %q", cmd)
+		}
+	}
+	for _, prose := range []string{
+		"Run `go test ./...` to verify the changes.",
+		"Go ahead and check the sidebar contrast.",
+		"Check the [[MGY_0]] file and run [[MGY_1]] before deploying to [[MGY_2]].",
+		"Reading configuration files and verifying step translation.",
+	} {
+		if !stepDetailNeedsTranslation(prose, "zh-Hans") {
+			t.Errorf("expected natural prose to require translation: %q", prose)
+		}
+	}
+
+	// 2. T2-008: Placeholder integrity validation in isStepDetailTranslationAcceptable
+	origPH := "Check the [[MGY_0]] file and run [[MGY_1]] before deploying to [[MGY_2]]."
+	if !isStepDetailTranslationAcceptable(origPH, "在部署到 [[MGY_2]] 之前，请检查 [[MGY_0]] 文件并运行 [[MGY_1]]。", "zh-Hans") {
+		t.Fatal("expected valid placeholder-preserving translation to be accepted")
+	}
+	if isStepDetailTranslationAcceptable(origPH, "请检查 [[MGY_0]] 文件并运行 [[MGY_1]]。", "zh-Hans") {
+		t.Fatal("expected translation dropping [[MGY_2]] to be rejected")
+	}
+	if isStepDetailTranslationAcceptable(origPH, "请检查 [[MGY_0]] 文件并运行 [[MGY_0]] 和 [[MGY_1]]。", "zh-Hans") {
+		t.Fatal("expected translation duplicating [[MGY_0]] to be rejected")
+	}
+	if isStepDetailTranslationAcceptable("Check the config file.", "检查配置文件 [[MGY_0]]。", "zh-Hans") {
+		t.Fatal("expected translation hallucinating extra placeholder to be rejected")
+	}
+
+	// 3. T2-006: Enabling ONLY titleTranslateEnabled MUST issue 0 LLM calls for prose/artifact/title/subagent/task
+	p := &Proxy{}
+	calls := 0
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		calls++
+		return `[{"i":0,"t":"正在验证共享翻译缓存行为。"}]`, nil
+	}
+	on := true
+	builtin := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		TitleTranslateEnabled: &on,
+		EngineMode:            &builtin,
+	})
+	for _, kind := range []string{"prose", "artifact", "title", "subagent", "task", "thought", "tool_title", "focus", "step_plan"} {
+		body := fmt.Sprintf(`{"targetLang":"zh-Hans","items":[{"id":"x1","kind":%q,"text":"Verifying shared translation cache behavior."}]}`, kind)
+		rec := httptest.NewRecorder()
+		p.HandleAIAssistTranslate(rec, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("kind=%s status=%d", kind, rec.Code)
+		}
+	}
+	if calls != 0 {
+		t.Fatalf("T2-006 violation: enabling ONLY titleTranslateEnabled triggered %d LLM calls (want 0)", calls)
+	}
+
+	// 4. T2-013: Unified cache key across prose, tool_title, thought, artifact, focus -> 1 LLM call total!
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		StepDetailTranslateEnabled: &on,
+		FocusTranslateEnabled:      &on,
+	})
+	for _, kind := range []string{"prose", "tool_title", "thought", "artifact", "focus"} {
+		body := fmt.Sprintf(`{"targetLang":"zh-Hans","items":[{"id":"u1","kind":%q,"text":"Verifying shared translation cache behavior."}]}`, kind)
+		rec := httptest.NewRecorder()
+		p.HandleAIAssistTranslate(rec, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(body)))
+		var resp AIAssistTranslateResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal kind=%s: %v", kind, err)
+		}
+		if resp.Translations["u1"] != "正在验证共享翻译缓存行为。" {
+			t.Fatalf("kind=%s expected cached translation, got %+v", kind, resp.Translations)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("T2-013 violation: identical text across 5 kinds triggered %d LLM calls (want 1)", calls)
+	}
+}
+
+func TestScriptCheckSkipsChineseWithCodeTokensAndLinks(t *testing.T) {
+	alreadyZh := []string{
+		"正在读取 Record.tsx",
+		"**对话结束后...**：在 [l10n_patches.go](file:///Users/baiya-mac/work/multigravity/internal/proxy/l10n_patches.go) 完成修复",
+		"REC vNext 完整版 (Carbon High Fork :5194)",
+		"QA-B测试",
+	}
+	for _, sample := range alreadyZh {
+		if stepDetailNeedsTranslation(sample, "zh-Hans") {
+			t.Errorf("expected stepDetailNeedsTranslation(%q, zh-Hans) == false", sample)
+		}
+		if titleNeedsTranslation(sample, "zh-Hans") {
+			t.Errorf("expected titleNeedsTranslation(%q, zh-Hans) == false", sample)
+		}
+	}
+
+	englishSamples := []string{
+		"I am waiting for the remaining interactive QA checks on #/calendar, #/goals, #/shopping, and the mobile drawers to finish.",
+		"Configure private LAN and Tailscale domain gateways",
+		"Translation Benchmark Report",
+	}
+	for _, sample := range englishSamples {
+		if !stepDetailNeedsTranslation(sample, "zh-Hans") {
+			t.Errorf("expected stepDetailNeedsTranslation(%q, zh-Hans) == true", sample)
+		}
+	}
 }

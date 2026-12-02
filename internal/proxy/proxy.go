@@ -236,6 +236,7 @@ type Proxy struct {
 	titleTranslator      titleTranslatorState
 	liveTextTranslator   liveTextTranslatorState
 	stepDetailTranslator stepDetailTranslatorState
+	translationLogs      translationLogStore
 	nextPrompt           nextPromptEngine
 	lsModelResponseHook func(ctx context.Context, prompt, modelEnum string) (string, error)
 	titleWriteHook      func(ctx context.Context, cascadeID, title string) error
@@ -1141,6 +1142,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case r.URL.Path == "/gateway/ai-assist/models":
 		p.HandleAIAssistModels(w, r)
+		return
+	case r.URL.Path == "/gateway/ai-assist/logs":
+		p.HandleAIAssistLogs(w, r)
 		return
 	// Phase 4 native feature routes (BrowserViewer, Remoting/SSH, Marketplace, Plugin/MCP OAuth, Desktop Update, Code Search, Artifact Snapshots, Worktree PR, Star)
 	case strings.HasPrefix(r.URL.Path, "/gateway/browser/"):

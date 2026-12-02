@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	AIAssistEngineInherit   = "inherit"
 	AIAssistEngineBuiltin   = "builtin"
 	AIAssistEngineGemini    = "gemini"
 	AIAssistEngineOpenAI    = "openai"
@@ -40,9 +41,13 @@ type AIAssistPrefs struct {
 	NextPromptEnabled            bool   `json:"nextPromptEnabled"`
 	PostCompactRehydrateEnabled  bool   `json:"postCompactRehydrateEnabled"`
 
-	EngineMode    string `json:"engineMode,omitempty"`    // "builtin" (default), "gemini", "openai", "anthropic"
+	EngineMode    string `json:"engineMode,omitempty"`    // ""/"openai" (default custom API), "gemini", "anthropic", or explicit "builtin"
 	CustomBaseURL string `json:"customBaseUrl,omitempty"` // Optional custom endpoint URL
 	CustomModel   string `json:"customModel,omitempty"`   // Optional custom model ID
+
+	NextPromptEngineMode    string `json:"nextPromptEngineMode,omitempty"`    // "" (inherit translation engine), "builtin", "gemini", "openai", "anthropic"
+	NextPromptCustomBaseURL string `json:"nextPromptCustomBaseUrl,omitempty"` // Optional custom endpoint URL for Next-Prompt suggestions
+	NextPromptCustomModel   string `json:"nextPromptCustomModel,omitempty"`   // Optional custom model ID for Next-Prompt suggestions
 }
 
 // AIAssistPrefsPatch supports partial updates from mobile/web settings clients.
@@ -60,8 +65,14 @@ type AIAssistPrefsPatch struct {
 	EngineMode     *string `json:"engineMode,omitempty"`
 	CustomBaseURL  *string `json:"customBaseUrl,omitempty"`
 	CustomModel    *string `json:"customModel,omitempty"`
-	CustomAPIKey   *string `json:"customApiKey,omitempty"`   // "" clears key for target (provider, origin) slot; non-empty saves to slot; nil preserves slot
-	TestConnection *bool   `json:"testConnection,omitempty"` // When true, runs a live connectivity check and populates TestOK/TestMessage
+	CustomAPIKey   *string `json:"customApiKey,omitempty"` // "" clears key for target (provider, origin) slot; non-empty saves to slot; nil preserves slot
+	TestConnection *bool   `json:"testConnection,omitempty"`
+	TestTarget     *string `json:"testTarget,omitempty"` // ""/"translate" or "next_prompt"
+
+	NextPromptEngineMode    *string `json:"nextPromptEngineMode,omitempty"`
+	NextPromptCustomBaseURL *string `json:"nextPromptCustomBaseUrl,omitempty"`
+	NextPromptCustomModel   *string `json:"nextPromptCustomModel,omitempty"`
+	NextPromptCustomAPIKey  *string `json:"nextPromptCustomApiKey,omitempty"`
 }
 
 // AIAssistEndpointPreset describes a gateway-dispatched quick endpoint preset (e.g. DeepSeek, OpenRouter).
@@ -102,6 +113,13 @@ type AIAssistStatusResponse struct {
 	UsingCustomEngine bool                   `json:"usingCustomEngine"`
 	Providers         []AIAssistProviderSpec `json:"providers,omitempty"`
 
+	NextPromptModelID           string `json:"nextPromptModelId,omitempty"`
+	NextPromptModelName         string `json:"nextPromptModelName,omitempty"`
+	NextPromptAvailable         bool   `json:"nextPromptAvailable"`
+	NextPromptHasCustomAPIKey   bool   `json:"nextPromptHasCustomApiKey"`
+	NextPromptMaskedAPIKey      string `json:"nextPromptMaskedApiKey,omitempty"`
+	NextPromptUsingCustomEngine bool   `json:"nextPromptUsingCustomEngine"`
+
 	TestOK        *bool  `json:"testOk,omitempty"`
 	TestMessage   string `json:"testMessage,omitempty"`
 	TestLatencyMs int64  `json:"testLatencyMs,omitempty"`
@@ -133,6 +151,8 @@ func envBoolDefaultFalse(key string) bool {
 
 func normalizeAIAssistEngineMode(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case AIAssistEngineBuiltin:
+		return AIAssistEngineBuiltin
 	case AIAssistEngineGemini, "google":
 		return AIAssistEngineGemini
 	case AIAssistEngineOpenAI, "openai-compatible", "compatible":
@@ -140,7 +160,25 @@ func normalizeAIAssistEngineMode(raw string) string {
 	case AIAssistEngineAnthropic, "claude":
 		return AIAssistEngineAnthropic
 	default:
+		// Never default to Antigravity built-in unless explicitly selected by the user.
+		return AIAssistEngineOpenAI
+	}
+}
+
+func normalizeNextPromptEngineMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", AIAssistEngineInherit, "same", "follow":
+		return ""
+	case AIAssistEngineBuiltin:
 		return AIAssistEngineBuiltin
+	case AIAssistEngineGemini, "google":
+		return AIAssistEngineGemini
+	case AIAssistEngineOpenAI, "openai-compatible", "compatible":
+		return AIAssistEngineOpenAI
+	case AIAssistEngineAnthropic, "claude":
+		return AIAssistEngineAnthropic
+	default:
+		return ""
 	}
 }
 
@@ -211,9 +249,10 @@ func defaultAIAssistPrefs() AIAssistPrefs {
 	if titleEnabled {
 		enabledAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}
-	mode := normalizeAIAssistEngineMode(os.Getenv("MGY_AI_ASSIST_ENGINE"))
-	if mode == AIAssistEngineBuiltin {
-		mode = ""
+	rawEnvMode := strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_ENGINE"))
+	mode := ""
+	if rawEnvMode != "" {
+		mode = normalizeAIAssistEngineMode(rawEnvMode)
 	}
 	return AIAssistPrefs{
 		TitleTranslateEnabled:        titleEnabled,
@@ -380,14 +419,18 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, envSupp
 		dst.PostCompactRehydrateEnabled = *patch.PostCompactRehydrateEnabled
 	}
 	if patch.EngineMode != nil {
-		mode := normalizeAIAssistEngineMode(*patch.EngineMode)
-		if mode == AIAssistEngineBuiltin {
+		rawMode := strings.TrimSpace(*patch.EngineMode)
+		if rawMode == "" {
 			dst.EngineMode = ""
 			if envSuppressed != nil {
 				*envSuppressed = true
 			}
 		} else {
+			mode := normalizeAIAssistEngineMode(rawMode)
 			dst.EngineMode = mode
+			if mode == AIAssistEngineBuiltin && envSuppressed != nil {
+				*envSuppressed = true
+			}
 		}
 	}
 	if patch.CustomBaseURL != nil {
@@ -413,6 +456,35 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, envSupp
 				}
 			} else if len(k) <= 2048 {
 				keys[slot] = k
+			}
+		}
+	}
+	if patch.NextPromptEngineMode != nil {
+		dst.NextPromptEngineMode = normalizeNextPromptEngineMode(*patch.NextPromptEngineMode)
+	}
+	if patch.NextPromptCustomBaseURL != nil {
+		u := strings.TrimSpace(*patch.NextPromptCustomBaseURL)
+		if len(u) <= 512 {
+			dst.NextPromptCustomBaseURL = u
+		}
+	}
+	if patch.NextPromptCustomModel != nil {
+		m := strings.TrimSpace(*patch.NextPromptCustomModel)
+		if len(m) <= 128 {
+			dst.NextPromptCustomModel = m
+		}
+	}
+	if patch.NextPromptCustomAPIKey != nil && keys != nil {
+		k := strings.TrimSpace(*patch.NextPromptCustomAPIKey)
+		npMode := normalizeNextPromptEngineMode(dst.NextPromptEngineMode)
+		if npMode != "" && npMode != AIAssistEngineBuiltin {
+			slot := normalizeAIAssistOriginKey(npMode, dst.NextPromptCustomBaseURL)
+			if slot != "" {
+				if k == "" {
+					delete(keys, slot)
+				} else if len(k) <= 2048 {
+					keys[slot] = k
+				}
 			}
 		}
 	}
@@ -511,19 +583,37 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 		resolvedLang, resolvedLangName = normalizeTitleTargetLang(resolveRequestNativeLocale(r), "")
 	}
 	_, _, _, _, _, customActive := p.activeCustomAIAssistConfig()
+	npModel := p.ResolveNextPromptModel(r.Context())
+	npMode := normalizeNextPromptEngineMode(prefs.NextPromptEngineMode)
+	npCustomActive := customActive
+	npApiKey := apiKey
+	if npMode == AIAssistEngineBuiltin {
+		npCustomActive = false
+		npApiKey = ""
+	} else if npMode != "" {
+		var npSecret string
+		_, npSecret, _, _, _, npCustomActive = p.activeCustomNextPromptConfig()
+		npApiKey = npSecret
+	}
 	return AIAssistStatusResponse{
-		Prefs:                  prefs,
-		ModelID:                model.ID,
-		ModelName:              model.Name,
-		ResolvedLang:           resolvedLang,
-		ResolvedLangName:       resolvedLangName,
-		Available:              p.IsAIAssistAvailable(),
-		RehydrateHookInstalled: IsPostCompactRehydrateHookInstalled(),
-		HasCustomAPIKey:        strings.TrimSpace(apiKey) != "",
-		MaskedAPIKey:           maskSecretAPIKey(apiKey),
-		SavedKeySlots:          maskedSlots,
-		UsingCustomEngine:      customActive,
-		Providers:              buildAIAssistProviderSpecsForLang(uiLang),
+		Prefs:                       prefs,
+		ModelID:                     model.ID,
+		ModelName:                   model.Name,
+		ResolvedLang:                resolvedLang,
+		ResolvedLangName:            resolvedLangName,
+		Available:                   p.IsAIAssistAvailable(),
+		RehydrateHookInstalled:      IsPostCompactRehydrateHookInstalled(),
+		HasCustomAPIKey:             strings.TrimSpace(apiKey) != "",
+		MaskedAPIKey:                maskSecretAPIKey(apiKey),
+		SavedKeySlots:               maskedSlots,
+		UsingCustomEngine:           customActive,
+		Providers:                   buildAIAssistProviderSpecsForLang(uiLang),
+		NextPromptModelID:           npModel.ID,
+		NextPromptModelName:         npModel.Name,
+		NextPromptAvailable:         p.IsNextPromptAvailable(),
+		NextPromptHasCustomAPIKey:   strings.TrimSpace(npApiKey) != "",
+		NextPromptMaskedAPIKey:      maskSecretAPIKey(npApiKey),
+		NextPromptUsingCustomEngine: npCustomActive,
 	}
 }
 
@@ -540,15 +630,18 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Reject oversized fields explicitly instead of silently dropping them.
-		if patch.CustomBaseURL != nil && len(strings.TrimSpace(*patch.CustomBaseURL)) > 512 {
+		if (patch.CustomBaseURL != nil && len(strings.TrimSpace(*patch.CustomBaseURL)) > 512) ||
+			(patch.NextPromptCustomBaseURL != nil && len(strings.TrimSpace(*patch.NextPromptCustomBaseURL)) > 512) {
 			writeJSONError(w, i18n.T4For(uiLang, "Base URL 长度不能超过 512 字符", "Base URL 長度不可超過 512 字元", "Base URL must not exceed 512 characters", "Base URL は 512 文字以内で入力してください"), http.StatusBadRequest)
 			return
 		}
-		if patch.CustomModel != nil && len(strings.TrimSpace(*patch.CustomModel)) > 128 {
+		if (patch.CustomModel != nil && len(strings.TrimSpace(*patch.CustomModel)) > 128) ||
+			(patch.NextPromptCustomModel != nil && len(strings.TrimSpace(*patch.NextPromptCustomModel)) > 128) {
 			writeJSONError(w, i18n.T4For(uiLang, "模型 ID 长度不能超过 128 字符", "模型 ID 長度不可超過 128 字元", "Model ID must not exceed 128 characters", "モデル ID は 128 文字以内で入力してください"), http.StatusBadRequest)
 			return
 		}
-		if patch.CustomAPIKey != nil && len(strings.TrimSpace(*patch.CustomAPIKey)) > 2048 {
+		if (patch.CustomAPIKey != nil && len(strings.TrimSpace(*patch.CustomAPIKey)) > 2048) ||
+			(patch.NextPromptCustomAPIKey != nil && len(strings.TrimSpace(*patch.NextPromptCustomAPIKey)) > 2048) {
 			writeJSONError(w, i18n.T4For(uiLang, "API Key 长度不能超过 2048 字符", "API Key 長度不可超過 2048 字元", "API Key must not exceed 2048 characters", "API Key は 2048 文字以内で入力してください"), http.StatusBadRequest)
 			return
 		}
@@ -571,6 +664,21 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		targetNPMode := normalizeNextPromptEngineMode(prev.NextPromptEngineMode)
+		if patch.NextPromptEngineMode != nil {
+			targetNPMode = normalizeNextPromptEngineMode(*patch.NextPromptEngineMode)
+		}
+		targetNPBaseURL := strings.TrimSpace(prev.NextPromptCustomBaseURL)
+		if patch.NextPromptCustomBaseURL != nil {
+			targetNPBaseURL = strings.TrimSpace(*patch.NextPromptCustomBaseURL)
+		}
+		if targetNPMode != "" && targetNPMode != AIAssistEngineBuiltin && targetNPBaseURL != "" {
+			if err := p.validateAIAssistBaseURL(targetNPBaseURL, r.Host, uiLang); err != nil {
+				writeJSONError(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+
 		updated, err := p.aiAssistPrefs.Update(patch)
 		if err != nil {
 			writeJSONError(w, "failed to save preferences: "+err.Error(), http.StatusInternalServerError)
@@ -583,8 +691,12 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		} else if prev.TitleTranslateEnabled && !updated.TitleTranslateEnabled {
 			p.onTitleTranslateDisabled()
 		}
-		// If next-prompt suggestions were disabled, immediately clear cached suggestions and notify active streams.
-		if prev.NextPromptEnabled && !updated.NextPromptEnabled {
+		// If next-prompt suggestions were disabled or their engine changed, clear cached suggestions.
+		nextPromptEngineChanged := prev.NextPromptEngineMode != updated.NextPromptEngineMode ||
+			prev.NextPromptCustomBaseURL != updated.NextPromptCustomBaseURL ||
+			prev.NextPromptCustomModel != updated.NextPromptCustomModel ||
+			patch.NextPromptCustomAPIKey != nil
+		if (prev.NextPromptEnabled && !updated.NextPromptEnabled) || nextPromptEngineChanged {
 			p.clearAllNextPromptCache()
 		}
 		// Sync ~/.gemini/config/hooks.json whenever PostCompactRehydrateEnabled is explicitly updated.
@@ -610,7 +722,21 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		if patch.TestConnection != nil && *patch.TestConnection {
 			tCtx, cancel := context.WithTimeout(r.Context(), 16*time.Second)
 			start := time.Now()
-			reply, usedModel, testErr := p.TestAIAssistConnectionForLang(tCtx, r.Host, uiLang)
+			isNextPromptTest := patch.TestTarget != nil && strings.EqualFold(strings.TrimSpace(*patch.TestTarget), "next_prompt")
+			var (
+				reply     string
+				usedModel AIAssistModelInfo
+				testErr   error
+			)
+			redactKey := updatedKey
+			if isNextPromptTest {
+				if _, npSecret, _, _, _, _ := p.activeCustomNextPromptConfig(); npSecret != "" {
+					redactKey = npSecret
+				}
+				reply, usedModel, testErr = p.TestNextPromptConnectionForLang(tCtx, r.Host, uiLang)
+			} else {
+				reply, usedModel, testErr = p.TestAIAssistConnectionForLang(tCtx, r.Host, uiLang)
+			}
 			elapsedMs := time.Since(start).Milliseconds()
 			cancel()
 			ok := testErr == nil
@@ -618,7 +744,7 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			status.TestOK = &ok
 			status.TestLatencyMs = elapsedMs
 			if testErr != nil {
-				status.TestMessage = redactCustomAIAssistError(testErr, updatedKey)
+				status.TestMessage = redactCustomAIAssistError(testErr, redactKey)
 			} else {
 				preview := strings.TrimSpace(reply)
 				if len([]rune(preview)) > 48 {

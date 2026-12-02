@@ -2,6 +2,9 @@ package proxy
 
 import (
 	"bytes"
+	"compress/gzip"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -155,5 +158,178 @@ func TestLocalizeRPCResponseForLang(t *testing.T) {
 	zhOut := LocalizeRPCResponseForLang(path, body, i18n.LangZh)
 	if !strings.Contains(string(zhOut), "Gemini 模型群") {
 		t.Fatalf("ZH RPC response mismatch: %s", string(zhOut))
+	}
+}
+
+func TestDesktopTextInterceptorSafetyAndThemePresetFix(t *testing.T) {
+	// T2-001: No createTextNode hijack, full ancestor closest() guard, no bare programming keywords in DOM interceptor dict
+	for _, lang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangJa} {
+		js := desktopTextInterceptorJS(lang)
+		if strings.Contains(js, "Document.prototype.createTextNode") {
+			t.Fatalf("desktopTextInterceptorJS(%q) must NOT hijack Document.prototype.createTextNode (T2-001)", lang)
+		}
+		if !strings.Contains(js, "el.closest(") || !strings.Contains(js, "[contenteditable='true']") || !strings.Contains(js, ".monaco-editor") {
+			t.Fatalf("desktopTextInterceptorJS(%q) missing full ancestor closest() safety guard (T2-001)", lang)
+		}
+		for _, forbiddenKey := range []string{`"None":`, `"Delete":`, `"Status":`, `"Read":`, `"Pin":`, `"Running":`, `"Created":`, `"Updated":`, `"Repo":`, `"Environment":`, `"Folders":`, `"Skills":`, `"Rules":`} {
+			if strings.Contains(js, forbiddenKey) {
+				t.Fatalf("desktopTextInterceptorJS(%q) must NOT include bare programming keyword %s in global DOM interceptor dict (T2-001)", lang, forbiddenKey)
+			}
+		}
+	}
+	if enJS := desktopTextInterceptorJS(i18n.LangEn); enJS != "" {
+		t.Fatalf("desktopTextInterceptorJS(en) must be empty, got %d bytes", len(enJS))
+	}
+
+	// T2-003: desktopThemePresetFixJS only maps known legacy zh names and NEVER resets unknown/plugin presets to null
+	if strings.Contains(desktopThemePresetFixJS, "return null") {
+		t.Fatal("desktopThemePresetFixJS must NOT overwrite unknown/plugin theme presets to null (T2-003)")
+	}
+	if !strings.Contains(desktopThemePresetFixJS, `"深邃炭黑": "Default Dark"`) || !strings.Contains(desktopThemePresetFixJS, `return v;`) {
+		t.Fatal("desktopThemePresetFixJS must reverse-map legacy zh names and pass unknown presets through")
+	}
+
+	// T2-011: desktopLangSwitcherJS syncs language selection to /gateway/ui-preferences
+	sw := desktopLangSwitcherJS(i18n.LangZh, "zh")
+	if !strings.Contains(sw, "/gateway/ui-preferences") || !strings.Contains(sw, "appLanguage") {
+		t.Fatal("desktopLangSwitcherJS must sync selected language to /gateway/ui-preferences (T2-011)")
+	}
+}
+
+func TestHandleDesktopBundleAndIndexContracts(t *testing.T) {
+	p := &Proxy{}
+
+	// 1. T4-003 / OPT-02: HandleDesktopBundle serves gzipped JS with immutable cache headers & 304 support
+	reqGz := httptest.NewRequest(http.MethodGet, "/gateway/desktop-bundle.js", nil)
+	reqGz.Header.Set("Accept-Encoding", "gzip")
+	recGz := httptest.NewRecorder()
+	p.HandleDesktopBundle(recGz, reqGz)
+	if recGz.Code != http.StatusOK {
+		t.Fatalf("HandleDesktopBundle status = %d", recGz.Code)
+	}
+	if ct := recGz.Header().Get("Content-Type"); !strings.Contains(ct, "application/javascript") {
+		t.Fatalf("unexpected Content-Type: %q", ct)
+	}
+	if cc := recGz.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") || !strings.Contains(cc, "max-age=31536000") {
+		t.Fatalf("unexpected Cache-Control: %q", cc)
+	}
+	if recGz.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected Content-Encoding: gzip, got %q", recGz.Header().Get("Content-Encoding"))
+	}
+	etag := recGz.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("expected non-empty ETag")
+	}
+	gr, err := gzip.NewReader(bytes.NewReader(recGz.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("invalid gzip body: %v", err)
+	}
+	unzipped, err := io.ReadAll(gr)
+	_ = gr.Close()
+	if err != nil {
+		t.Fatalf("read gzip body: %v", err)
+	}
+	bundleStr := string(unzipped)
+	for _, marker := range []string{"__MGY_DESKTOP_AI_ASSIST_INIT__"} {
+		if !strings.Contains(bundleStr, marker) {
+			t.Fatalf("HandleDesktopBundle missing combined script marker %q", marker)
+		}
+	}
+
+	// Conditional 304 Not Modified
+	req304 := httptest.NewRequest(http.MethodGet, "/gateway/desktop-bundle.js", nil)
+	req304.Header.Set("If-None-Match", etag)
+	rec304 := httptest.NewRecorder()
+	p.HandleDesktopBundle(rec304, req304)
+	if rec304.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 Not Modified on matching ETag, got %d", rec304.Code)
+	}
+
+	// 2. Verify HandleDesktopIndex externalizes the 3 big scripts, injects Google Fonts blocker (T4-010),
+	// and restricts desktopThemePresetFixJS to zh ONLY (T2-003).
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<!doctype html><html><head><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter"><script src="/main.js"></script></head><body><div id="root"></div></body></html>`))
+	}))
+	defer upstream.Close()
+	p.shortClient = upstream.Client()
+	p.mu.Lock()
+	p.activePort = upstream.Listener.Addr().(*net.TCPAddr).Port
+	p.activeToken = "tok"
+	p.mu.Unlock()
+
+	for _, tc := range []struct {
+		lang         string
+		wantThemeFix bool
+	}{
+		{i18n.LangZh, true},
+		{i18n.LangEn, false},
+		{i18n.LangZhHant, false},
+		{i18n.LangJa, false},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/?lang="+tc.lang, nil)
+		rec := httptest.NewRecorder()
+		p.HandleDesktopIndex(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("HandleDesktopIndex(%s) status = %d", tc.lang, rec.Code)
+		}
+		html := rec.Body.String()
+		if !strings.Contains(html, `<script defer src="/gateway/desktop-bundle.js?v=`) {
+			t.Fatalf("HandleDesktopIndex(%s) must reference external /gateway/desktop-bundle.js?v=", tc.lang)
+		}
+		if strings.Contains(html, "__MGY_DESKTOP_AI_ASSIST_INIT__") || strings.Contains(html, "__MGY_DESKTOP_POWER_TOOLS_LOADED__") {
+			t.Fatalf("HandleDesktopIndex(%s) must NOT inline raw 576KB scripts into HTML (T4-003)", tc.lang)
+		}
+		if !strings.Contains(html, "mgy-system-fonts-css") || !strings.Contains(html, "isBlockedFontLink") {
+			t.Fatalf("HandleDesktopIndex(%s) missing T4-010 system fonts CSS or runtime Google Fonts DOM blocker", tc.lang)
+		}
+		if strings.Contains(html, `href="https://fonts.googleapis.com/css2?family=Inter"`) {
+			t.Fatalf("HandleDesktopIndex(%s) failed to strip static Google Fonts stylesheet", tc.lang)
+		}
+		hasThemeFix := strings.Contains(html, "LEGACY_ZH_TO_EN")
+		if hasThemeFix != tc.wantThemeFix {
+			t.Fatalf("HandleDesktopIndex(%s) hasThemeFix=%v, want %v (T2-003)", tc.lang, hasThemeFix, tc.wantThemeFix)
+		}
+	}
+}
+
+func TestDesktopAIAssistScriptContracts(t *testing.T) {
+	js := desktopAIAssistScriptRaw
+	for _, want := range []string{
+		// T5-014: no flash before prefs resolve + opt-in false defaults
+		"if (!state.loaded)",
+		"stepPlanTranslateEnabled: false",
+		"focusTranslateEnabled: false",
+		"chapterTitleTranslateEnabled: false",
+		"nextPromptEnabled: false",
+		// T2-007: live 2.37.0 completed-turn + overview selectors
+		`[data-testid="agent-response"]`,
+		`[data-testid="system-message-row"]`,
+		`[data-testid="artifact-row"]`,
+		`[data-testid="side-question-row"]`,
+		// T2-008: inline placeholder serialization & rehydration
+		"function queueProseBlock(",
+		"function applyTranslatedProseBlock(",
+		`"[[MGY_"`,
+		// T2-012: instant toggle-OFF restore
+		"function restoreDisabledTranslations(",
+		"translatedTextNodes: new Set()",
+		"translatedBlocks: new Set()",
+		"thoughtPanels: new Set()",
+		// T1-004: scoped high-contrast dark/light dock tokens
+		"body.dark #mgy-desktop-sidebar-extras",
+		"--mgy-dock-ink: #f4f4f5;",
+		"--mgy-dock-hover-ink: #ffffff;",
+		// OPT-07: conditional root MutationObserver
+		"syncTranslationObserver",
+		"translationObs.disconnect()",
+		"bootMountObs.disconnect()",
+	} {
+		if !strings.Contains(js, want) {
+			t.Fatalf("desktop_ai_assist.js missing expected contract %q", want)
+		}
+	}
+	if strings.Contains(js, "opacity: 0.72;") {
+		t.Fatal("desktop_ai_assist.js must NOT keep low-contrast opacity: 0.72 on .mgy-dock-qcd (T1-004)")
 	}
 }
