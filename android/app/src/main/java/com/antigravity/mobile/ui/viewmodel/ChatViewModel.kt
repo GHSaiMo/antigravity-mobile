@@ -14,8 +14,10 @@ import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.CacheManager
 import com.antigravity.mobile.data.service.ConnectionStatus
 import com.antigravity.mobile.data.service.DocumentCacheManager
+import com.antigravity.mobile.data.service.DraftSyncManager
 import com.antigravity.mobile.data.service.LiveActivityNotificationManager
 import com.antigravity.mobile.data.service.PreferencesManager
+import com.antigravity.mobile.data.service.RemoteDraftUpdate
 import com.antigravity.mobile.data.service.StreamWebSocketClient
 import com.antigravity.mobile.ui.components.ImageViewerData
 import com.antigravity.mobile.ui.components.ImageViewerItem
@@ -41,8 +43,26 @@ data class AttachmentImage(
     val uri: Uri,
     val bitmap: Bitmap? = null,
     val byteArray: ByteArray,
-    val mimeType: String = "image/jpeg"
+    val mimeType: String = "image/jpeg",
+    val attachmentId: String? = null,
+    val sha256: String = "",
+    val filename: String = "",
+    val gatewayPath: String = "",
+    val sizeBytes: Long = byteArray.size.toLong(),
+    val estimatedTokens: Int = 0,
+    val isThumbOnly: Boolean = false
 ) {
+    fun toPersistedMeta(): PersistedDraftImageMeta = PersistedDraftImageMeta(
+        attachmentId = attachmentId,
+        sha256 = sha256.ifBlank { if (byteArray.isNotEmpty()) DraftSyncHelpers.sha256Hex(byteArray) else "" },
+        filename = filename,
+        mimeType = mimeType,
+        sizeBytes = sizeBytes.takeIf { it > 0L } ?: byteArray.size.toLong(),
+        gatewayPath = gatewayPath,
+        estimatedTokens = estimatedTokens,
+        isThumbOnly = isThumbOnly
+    )
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (javaClass != other?.javaClass) return false
@@ -210,11 +230,51 @@ class ChatViewModel(
     internal val prefs: PreferencesManager? = null,
     internal val documentCacheManager: DocumentCacheManager? = null,
     internal val liveActivityManager: LiveActivityNotificationManager? = null,
-    internal val cacheManager: CacheManager? = null
+    internal val cacheManager: CacheManager? = null,
+    internal val draftSyncManager: DraftSyncManager? = null
 ) : ViewModel() {
 
     internal val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
+
+    internal val _activeDraftConflict = MutableStateFlow<DraftConflictState?>(null)
+    val activeDraftConflict: StateFlow<DraftConflictState?> = _activeDraftConflict.asStateFlow()
+
+    internal fun refreshActiveDraftConflict() {
+        val mgr = draftSyncManager
+        val cid = _uiState.value.cascadeId
+        if (mgr == null || cid.isBlank()) {
+            _activeDraftConflict.value = null
+            return
+        }
+        val sk = mgr.scopeKeyFor(cid)
+        _activeDraftConflict.value = if (sk != null) mgr.conflicts.value[sk] else null
+    }
+
+    fun onComposerFocusChanged(focused: Boolean) {
+        draftSyncManager?.setComposerFocused(focused)
+    }
+
+    fun resolveDraftConflictUseRemote() {
+        val cid = _uiState.value.cascadeId
+        val sk = draftSyncManager?.scopeKeyFor(cid) ?: return
+        draftSyncManager.resolveConflictUseRemote(sk)
+    }
+
+    fun resolveDraftConflictKeepLocal() {
+        val cid = _uiState.value.cascadeId
+        val sk = draftSyncManager?.scopeKeyFor(cid) ?: return
+        draftSyncManager.resolveConflictKeepLocal(sk)
+    }
+
+    fun resolveDraftConflictMergeBoth() {
+        val cid = _uiState.value.cascadeId
+        val sk = draftSyncManager?.scopeKeyFor(cid) ?: return
+        draftSyncManager.resolveConflictMergeBoth(sk)
+    }
+
+    fun attachmentPreviewUrl(attachmentId: String, previewThumb: Boolean = true): String? =
+        apiClient.attachmentPreviewUrl(attachmentId, previewThumb)
 
     fun dismissPredictedSuggestion(text: String) {
         val current = _uiState.value
@@ -233,6 +293,86 @@ class ChatViewModel(
         // 新会话首选「设置 › 常用模型」中的常用模型 1
         val defaultModel = prefs?.favoriteModel1 ?: favoriteModel1
         _uiState.value = _uiState.value.copy(activeModel = defaultModel)
+
+        draftSyncManager?.let { mgr ->
+            viewModelScope.launch {
+                mgr.conflicts.collect { map ->
+                    val cid = _uiState.value.cascadeId
+                    val sk = if (cid.isNotBlank()) mgr.scopeKeyFor(cid) else null
+                    _activeDraftConflict.value = if (sk != null) map[sk] else null
+                }
+            }
+            viewModelScope.launch {
+                mgr.activeDraftUpdates.collect { update ->
+                    val currentCid = _uiState.value.cascadeId
+                    when (update) {
+                        is RemoteDraftUpdate.Adopted -> {
+                            if (currentCid == update.localCascadeId) {
+                                _inputText.value = update.text
+                                val existingByAttId = _uiState.value.selectedImages
+                                    .mapNotNull { img -> img.attachmentId?.lowercase()?.let { id -> id to img } }
+                                    .toMap()
+                                val mappedImages = update.images.mapIndexed { idx, h ->
+                                    val attId = h.meta.attachmentId?.trim()?.lowercase()
+                                    val reused = attId?.let { existingByAttId[it] }
+                                    AttachmentImage(
+                                        id = reused?.id ?: (attId?.let { "remote_$it" } ?: "remote_img_$idx"),
+                                        uri = reused?.uri ?: Uri.EMPTY,
+                                        bitmap = if (reused != null && reused.byteArray.contentEquals(h.bytes)) reused.bitmap else null,
+                                        byteArray = h.bytes,
+                                        mimeType = h.meta.mimeType.ifBlank { "image/jpeg" },
+                                        attachmentId = attId,
+                                        sha256 = h.meta.sha256,
+                                        filename = h.meta.filename,
+                                        gatewayPath = h.meta.gatewayPath,
+                                        sizeBytes = h.meta.sizeBytes,
+                                        estimatedTokens = h.meta.estimatedTokens,
+                                        isThumbOnly = h.meta.isThumbOnly
+                                    )
+                                }
+                                _uiState.value = _uiState.value.copy(
+                                    selectedImages = mappedImages,
+                                    selectedFiles = update.files
+                                )
+                            }
+                        }
+                        is RemoteDraftUpdate.Cleared -> {
+                            if (currentCid == update.localCascadeId) {
+                                _inputText.value = ""
+                                _uiState.value = _uiState.value.copy(
+                                    selectedImages = emptyList(),
+                                    selectedFiles = emptyList()
+                                )
+                            }
+                        }
+                        is RemoteDraftUpdate.ImageUploaded -> {
+                            if (currentCid == update.localCascadeId) {
+                                val updatedList = _uiState.value.selectedImages.map { img ->
+                                    val imgSha = img.sha256.ifBlank {
+                                        if (img.byteArray.isNotEmpty()) DraftSyncHelpers.sha256Hex(img.byteArray) else ""
+                                    }
+                                    if (img.attachmentId.isNullOrBlank() && imgSha.equals(update.sha256, ignoreCase = true)) {
+                                        img.copy(
+                                            attachmentId = update.uploaded.id,
+                                            sha256 = update.uploaded.sha256.ifBlank { imgSha },
+                                            filename = update.uploaded.name.ifBlank { img.filename },
+                                            mimeType = update.uploaded.mime.ifBlank { img.mimeType },
+                                            sizeBytes = update.uploaded.size.takeIf { it > 0L } ?: img.sizeBytes,
+                                            gatewayPath = update.uploaded.path,
+                                            estimatedTokens = update.uploaded.estimatedTokens.toInt(),
+                                            isThumbOnly = false
+                                        )
+                                    } else {
+                                        img
+                                    }
+                                }
+                                _uiState.value = _uiState.value.copy(selectedImages = updatedList)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     internal val _inputText = MutableStateFlow("")
@@ -426,14 +566,23 @@ class ChatViewModel(
         val cid = _uiState.value.cascadeId
         if (cid.isNotBlank()) {
             prefs?.setDraftText(cid, text)
+            draftSyncManager?.onLocalTextEdited(cid)
         }
     }
 
     fun clearImages() {
+        val removedIds = _uiState.value.selectedImages.mapNotNull { it.attachmentId }
         _uiState.value = _uiState.value.copy(selectedImages = emptyList())
         val cid = _uiState.value.cascadeId
         if (cid.isNotBlank()) {
             prefs?.clearDraftImages(cid)
+            if (removedIds.isEmpty()) {
+                draftSyncManager?.onLocalAttachmentChanged(cid)
+            } else {
+                removedIds.forEach { attId ->
+                    draftSyncManager?.onLocalAttachmentChanged(cid, removedAttachmentId = attId)
+                }
+            }
         }
     }
 
@@ -479,7 +628,7 @@ class ChatViewModel(
     fun insertCommitAndPush() {
         val cmd = "Commit and Push"
         val current = _inputText.value.trim()
-        _inputText.value = if (current.isEmpty()) cmd else "$current\n$cmd"
+        onInputTextChanged(if (current.isEmpty()) cmd else "$current\n$cmd")
     }
 
     fun handleContinue() {
@@ -523,19 +672,31 @@ class ChatViewModel(
             return
         }
         val cid = _uiState.value.cascadeId
+        val sendingScopeKey = draftSyncManager?.scopeKeyFor(cid)
         if (!cid.startsWith("local_draft_")) {
             prefs?.clearDraftText(cid)
             prefs?.clearDraftImages(cid)
             prefs?.clearDraftFiles(cid)
+            draftSyncManager?.onLocalDraftSent(sendingScopeKey, newCascadeId = cid)
+        } else {
+            draftSyncManager?.onLocalDraftSent(sendingScopeKey)
         }
         val slashes = _uiState.value.selectedSlashCommands
         armPostSendStopGuard(650L)
         _inputText.value = ""
         _uiState.value = _uiState.value.copy(selectedImages = emptyList(), selectedFiles = emptyList(), selectedSlashCommands = emptyList())
-        sendMessage(text, images, files = files, slashCommands = slashes.map { it.name }, slashOptions = slashes)
+        sendMessage(
+            text = text,
+            attachments = images,
+            files = files,
+            slashCommands = slashes.map { it.name },
+            slashOptions = slashes,
+            draftScopeKey = sendingScopeKey
+        )
     }
 
     fun deleteLocalDraftSession(cascadeId: String) {
+        draftSyncManager?.deleteDraftRemotely(cascadeId, reason = "deleted", force = false)
         prefs?.deleteLocalDraftSession(cascadeId)
         prefs?.clearDraftText(cascadeId)
         prefs?.clearDraftImages(cascadeId)
@@ -550,19 +711,33 @@ class ChatViewModel(
     }
 
     fun handleBack(cascadeId: String, inputText: String) {
-        val hasImages = _uiState.value.selectedImages.isNotEmpty() || _uiState.value.selectedFiles.isNotEmpty() ||
-            (prefs?.hasDraftImages(cascadeId) == true) || (prefs?.hasDraftFiles(cascadeId) == true)
-        if (cascadeId.startsWith("local_draft_") && inputText.isBlank() && !hasImages) {
-            deleteLocalDraftSession(cascadeId)
+        val effectiveCid = _uiState.value.cascadeId.ifBlank { cascadeId }
+        val hasAttachments = _uiState.value.selectedImages.isNotEmpty() || _uiState.value.selectedFiles.isNotEmpty() ||
+            (prefs?.hasDraftImages(effectiveCid) == true) || (prefs?.hasDraftFiles(effectiveCid) == true)
+        if (effectiveCid.startsWith("local_draft_") && inputText.isBlank() && !hasAttachments) {
+            deleteLocalDraftSession(effectiveCid)
         } else {
-            saveDraftFor(cascadeId, inputText, _uiState.value.selectedImages.map { it.byteArray })
+            saveDraftFor(
+                targetCid = effectiveCid,
+                text = inputText,
+                imageBytes = _uiState.value.selectedImages.map { it.byteArray },
+                imageMetas = _uiState.value.selectedImages.map { it.toPersistedMeta() },
+                flushRemote = true
+            )
         }
+        draftSyncManager?.setActiveComposer(null)
     }
 
-    fun saveDraft() {
+    fun saveDraft(flushRemote: Boolean = false) {
         val cid = _uiState.value.cascadeId
         if (cid.isBlank()) return
-        saveDraftFor(cid, _inputText.value, _uiState.value.selectedImages.map { it.byteArray })
+        saveDraftFor(
+            targetCid = cid,
+            text = _inputText.value,
+            imageBytes = _uiState.value.selectedImages.map { it.byteArray },
+            imageMetas = _uiState.value.selectedImages.map { it.toPersistedMeta() },
+            flushRemote = flushRemote
+        )
     }
 
     fun approveInteraction() {

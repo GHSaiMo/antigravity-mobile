@@ -249,7 +249,7 @@ internal fun ChatViewModel.confirmUndo() {
             lastLocalSendAtMs = 0L
             preSendMaxStepIndex = -1
             knownServerMessageIds = emptySet()
-            _inputText.value = message.effectiveText
+            onInputTextChanged(message.effectiveText)
             pendingOptimisticMessageId = null
 
             val images = message.effectiveImageDataList
@@ -264,6 +264,11 @@ internal fun ChatViewModel.confirmUndo() {
                     )
                 }
                 _uiState.value = _uiState.value.copy(selectedImages = restoredAttachments)
+                prefs?.saveDraftImages(activeCid, restoredAttachments.map { it.byteArray })
+                prefs?.saveDraftImageMetas(activeCid, restoredAttachments.map { it.toPersistedMeta() })
+                restoredAttachments.forEach { att ->
+                    draftSyncManager?.uploadDraftImageEagerly(activeCid, att.byteArray, att.mimeType)
+                }
             }
 
             _uiState.value = _uiState.value.copy(

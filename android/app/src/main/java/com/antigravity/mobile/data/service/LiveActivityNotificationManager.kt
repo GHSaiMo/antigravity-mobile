@@ -320,23 +320,43 @@ class LiveActivityNotificationManager(
             else -> "Antigravity Agent"
         }
 
+        val privacyMode = prefs?.liveActivitySummaryVisibility
+            ?: PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN
+        val hideAllSummary = privacyMode == PreferencesManager.SUMMARY_VISIBILITY_NEVER
+        val notifVisibility = if (privacyMode == PreferencesManager.SUMMARY_VISIBILITY_ALWAYS) {
+            NotificationCompat.VISIBILITY_PUBLIC
+        } else {
+            NotificationCompat.VISIBILITY_PRIVATE
+        }
+
         val publicOngoing = NotificationCompat.Builder(context, NotificationChannelManager.CHANNEL_LIVE_ACTIVITY)
             .setContentTitle("Multigravity")
             .setContentText(if (hasPendingAction) "需要用户审批".loc else "Agent 任务执行中".loc)
             .setSmallIcon(R.drawable.ic_stat_antigravity)
             .build()
 
+        val displayTitle = if (hideAllSummary) "Multigravity" else resolvedTitle
+        val displayBody = if (hideAllSummary) {
+            if (hasPendingAction) "需要用户审批".loc else "Agent 任务执行中".loc
+        } else {
+            redactedActionText
+        }
+
         val builder = NotificationCompat.Builder(context, NotificationChannelManager.CHANNEL_LIVE_ACTIVITY)
-            .setContentTitle(resolvedTitle)
-            .setContentText(redactedActionText)
+            .setContentTitle(displayTitle)
+            .setContentText(displayBody)
             .setSubText(subText)
             .setSmallIcon(R.drawable.ic_stat_antigravity)
             .setColor(if (hasPendingAction && isHighRiskAction) 0xFFEF4444.toInt() else 0xFF4F46E5.toInt())
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicOngoing)
+            .setVisibility(notifVisibility)
+            .apply {
+                if (notifVisibility == NotificationCompat.VISIBILITY_PRIVATE) {
+                    setPublicVersion(publicOngoing)
+                }
+            }
             .setProgress(0, 0, true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -774,6 +794,15 @@ class LiveActivityNotificationManager(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val alertPrivacyMode = prefs?.liveActivitySummaryVisibility
+            ?: PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN
+        val hideAlertSummary = alertPrivacyMode == PreferencesManager.SUMMARY_VISIBILITY_NEVER
+        val alertVisibility = if (alertPrivacyMode == PreferencesManager.SUMMARY_VISIBILITY_ALWAYS) {
+            NotificationCompat.VISIBILITY_PUBLIC
+        } else {
+            NotificationCompat.VISIBILITY_PRIVATE
+        }
+
         val publicAlert = NotificationCompat.Builder(context, NotificationChannelManager.CHANNEL_ALERTS)
             .setContentTitle("Multigravity")
             .setContentText(if (isAction) "需要用户审批".loc else "有新的任务进展通知".loc)
@@ -787,14 +816,18 @@ class LiveActivityNotificationManager(
         }
 
         val alertBuilder = NotificationCompat.Builder(context, NotificationChannelManager.CHANNEL_ALERTS)
-            .setContentTitle(title)
-            .setContentText(redactNotificationSecrets(body))
+            .setContentTitle(if (hideAlertSummary) "Multigravity" else title)
+            .setContentText(if (hideAlertSummary) (if (isAction) "需要用户审批".loc else "有新的任务进展通知".loc) else redactNotificationSecrets(body))
             .setSmallIcon(R.drawable.ic_stat_antigravity)
             .setColor(alertColor)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicAlert)
+            .setVisibility(alertVisibility)
+            .apply {
+                if (alertVisibility == NotificationCompat.VISIBILITY_PRIVATE) {
+                    setPublicVersion(publicAlert)
+                }
+            }
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(if (isAction) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_EVENT)
             .setDefaults(NotificationCompat.DEFAULT_ALL)

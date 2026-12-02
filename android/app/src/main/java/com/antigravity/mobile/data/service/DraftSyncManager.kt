@@ -1,0 +1,1569 @@
+package com.antigravity.mobile.data.service
+
+import android.os.Build
+import android.util.Log
+import com.antigravity.mobile.data.model.AttachmentFile
+import com.antigravity.mobile.data.model.DraftChangeEvent
+import com.antigravity.mobile.data.model.DraftConflictState
+import com.antigravity.mobile.data.model.DraftPutRequest
+import com.antigravity.mobile.data.model.DraftSyncHelpers
+import com.antigravity.mobile.data.model.GatewayRuntimeState
+import com.antigravity.mobile.data.model.LocalDraftSession
+import com.antigravity.mobile.data.model.PersistedDraftImageMeta
+import com.antigravity.mobile.data.model.ProjectItem
+import com.antigravity.mobile.data.model.RoamingDraft
+import com.antigravity.mobile.data.model.RoamingDraftAttachment
+import com.antigravity.mobile.data.model.RoamingDraftRichText
+import com.antigravity.mobile.data.model.UploadState
+import com.antigravity.mobile.data.model.UploadedAttachment
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
+
+data class HydratedDraftImage(
+    val bytes: ByteArray,
+    val meta: PersistedDraftImageMeta
+)
+
+sealed interface RemoteDraftUpdate {
+    data class Adopted(
+        val scopeKey: String,
+        val localCascadeId: String,
+        val text: String,
+        val images: List<HydratedDraftImage>,
+        val files: List<AttachmentFile>
+    ) : RemoteDraftUpdate
+
+    data class Cleared(
+        val scopeKey: String,
+        val localCascadeId: String,
+        val reason: String
+    ) : RemoteDraftUpdate
+
+    data class ImageUploaded(
+        val localCascadeId: String,
+        val sha256: String,
+        val uploaded: UploadedAttachment
+    ) : RemoteDraftUpdate
+}
+
+/**
+ * Orchestrates cross-device Roaming Drafts synchronization against Gateway `/gateway/drafts`
+ * and `/api/v1/attachments/{id}` with:
+ * - Persistent `deviceId` (UUID) & `deviceLabel` (`Build.MODEL` / `"Android"`)
+ * - Scope mapping (`conv:<cascadeId>`, `session:<session.id>`, `new:home`, remote `session:*` / `new:project:*`)
+ * - 800ms coroutine debounce on text changes + immediate flush on switch/attachment/pause
+ * - Eager draft image uploads & remote image thumbnail hydration (`?preview=thumb`)
+ * - 4-Rule Conflict Resolution & Focus Protection (never clobbering focused dirty input/cursor)
+ */
+class DraftSyncManager(
+    private val apiClient: ApiClient,
+    private val prefs: PreferencesManager
+) {
+    companion object {
+        private const val TAG = "DraftSyncManager"
+        private const val TEXT_DEBOUNCE_MS = 800L
+        private const val MAX_REMOVED_IDS = 64
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val stateLock = Any()
+    private val pullMutex = Mutex()
+    private val scopeMutexes = ConcurrentHashMap<String, Mutex>()
+    private val debounceJobs = ConcurrentHashMap<String, Job>()
+    private val dirtyScopes = ConcurrentHashMap.newKeySet<String>()
+    private val localIdToScopeKey = ConcurrentHashMap<String, String>()
+    private val scopeKeyToLocalId = ConcurrentHashMap<String, String>()
+    private val inFlightImageUploads = ConcurrentHashMap<String, Deferred<UploadedAttachment?>>()
+
+    val deviceId: String
+        get() = prefs.draftSyncDeviceId
+
+    val deviceLabel: String =
+        Build.MODEL?.trim()?.takeIf { it.isNotEmpty() } ?: "Android"
+
+    private var globalRev: Long = 0L
+    private val scopeRevs = HashMap<String, Long>()
+    private val removedAttachmentIds = HashMap<String, MutableList<String>>()
+    private val knownActiveServerScopes = HashSet<String>()
+    private val richTextByScope = HashMap<String, RoamingDraftRichText>()
+
+    @Volatile private var activeLocalId: String? = null
+    @Volatile private var activeScopeKey: String? = null
+    @Volatile private var isComposerFocused: Boolean = false
+
+    private val _conflicts = MutableStateFlow<Map<String, DraftConflictState>>(emptyMap())
+    val conflicts: StateFlow<Map<String, DraftConflictState>> = _conflicts.asStateFlow()
+
+    private val _draftRevision = MutableStateFlow(0L)
+    val draftRevision: StateFlow<Long> = _draftRevision.asStateFlow()
+
+    private val _activeDraftUpdates = MutableSharedFlow<RemoteDraftUpdate>(
+        extraBufferCapacity = 32,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val activeDraftUpdates: SharedFlow<RemoteDraftUpdate> = _activeDraftUpdates.asSharedFlow()
+
+    private val _draftListChanges = MutableSharedFlow<Unit>(
+        extraBufferCapacity = 8,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val draftListChanges: SharedFlow<Unit> = _draftListChanges.asSharedFlow()
+
+    init {
+        reloadPersistedStateForActiveNamespace()
+    }
+
+    private fun mutexFor(scopeKey: String): Mutex =
+        scopeMutexes.computeIfAbsent(scopeKey) { Mutex() }
+
+    private fun reloadPersistedStateForActiveNamespace() {
+        val persistedKnownScopes = prefs.loadDraftKnownActiveScopes()
+        val persistedRichText = prefs.loadDraftRichTextByScope()
+        localIdToScopeKey.clear()
+        scopeKeyToLocalId.clear()
+        prefs.getLocalDraftSessions().forEach { session ->
+            val sk = DraftSyncHelpers.scopeKeyForLocalId(session.id, session.remoteScopeKey)
+            if (sk != null) {
+                localIdToScopeKey[session.id] = sk
+                scopeKeyToLocalId[sk] = session.id
+            }
+        }
+        synchronized(stateLock) {
+            globalRev = prefs.draftSyncGlobalRev
+            scopeRevs.clear()
+            scopeRevs.putAll(prefs.loadDraftScopeRevs())
+            removedAttachmentIds.clear()
+            prefs.loadDraftRemovedAttachmentIds().forEach { (k, v) ->
+                if (v.isNotEmpty()) {
+                    removedAttachmentIds[k] = v.toMutableList()
+                }
+            }
+            richTextByScope.clear()
+            richTextByScope.putAll(persistedRichText)
+            knownActiveServerScopes.clear()
+            if (persistedKnownScopes != null) {
+                knownActiveServerScopes.addAll(persistedKnownScopes)
+            } else {
+                // Upgrade migration: seed knownActiveServerScopes from previously synced scopes that have local content.
+                for (sk in scopeRevs.keys) {
+                    val lid = scopeKeyToLocalId[sk] ?: DraftSyncHelpers.localIdForScopeKey(sk)
+                    if (lid != null && hasAnyLocalDraftContent(lid)) {
+                        knownActiveServerScopes.add(sk)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun hasAnyLocalDraftContent(localId: String): Boolean {
+        if (prefs.getDraftText(localId).isNotBlank()) return true
+        if (prefs.hasDraftImages(localId)) return true
+        if (prefs.hasDraftFiles(localId)) return true
+        if (localId.startsWith("local_draft_") && prefs.getLocalDraftSession(localId) != null) return true
+        return false
+    }
+
+    private fun bumpDraftRevision() {
+        _draftRevision.update { it + 1L }
+    }
+
+    private fun getGlobalRev(): Long = synchronized(stateLock) { globalRev }
+
+    private fun advanceGlobalRev(rev: Long) {
+        if (rev <= 0L) return
+        val changed = synchronized(stateLock) {
+            if (rev > globalRev) {
+                globalRev = rev
+                true
+            } else {
+                false
+            }
+        }
+        if (changed) {
+            prefs.draftSyncGlobalRev = rev
+        }
+    }
+
+    private fun resetWatermarksForServerStoreReset() {
+        synchronized(stateLock) {
+            globalRev = 0L
+            scopeRevs.clear()
+        }
+        prefs.draftSyncGlobalRev = 0L
+        prefs.saveDraftScopeRevs(emptyMap())
+    }
+
+    private fun getKnownActiveServerScopes(): Set<String> = synchronized(stateLock) {
+        knownActiveServerScopes.toSet()
+    }
+
+    private fun markScopeKnownActive(scopeKey: String) {
+        val snapshot = synchronized(stateLock) {
+            if (!knownActiveServerScopes.add(scopeKey)) return
+            knownActiveServerScopes.toSet()
+        }
+        prefs.saveDraftKnownActiveScopes(snapshot)
+    }
+
+    private fun unmarkScopeKnownActive(scopeKey: String) {
+        val snapshot = synchronized(stateLock) {
+            if (!knownActiveServerScopes.remove(scopeKey)) return
+            knownActiveServerScopes.toSet()
+        }
+        prefs.saveDraftKnownActiveScopes(snapshot)
+    }
+
+    private fun getScopeRichText(scopeKey: String): RoamingDraftRichText? = synchronized(stateLock) {
+        richTextByScope[scopeKey]
+    }
+
+    private fun setScopeRichText(scopeKey: String, richText: RoamingDraftRichText?) {
+        val snapshot = synchronized(stateLock) {
+            val prev = richTextByScope[scopeKey]
+            if (prev == richText) return
+            if (richText == null) {
+                richTextByScope.remove(scopeKey)
+            } else {
+                richTextByScope[scopeKey] = richText
+            }
+            HashMap(richTextByScope)
+        }
+        prefs.saveDraftRichTextByScope(snapshot)
+    }
+
+    fun getScopeRev(scopeKey: String): Long = synchronized(stateLock) {
+        scopeRevs[scopeKey] ?: 0L
+    }
+
+    private fun setScopeRev(scopeKey: String, rev: Long) {
+        val snapshot = synchronized(stateLock) {
+            val prev = scopeRevs[scopeKey] ?: 0L
+            if (rev < prev) return
+            scopeRevs[scopeKey] = rev
+            HashMap(scopeRevs)
+        }
+        prefs.saveDraftScopeRevs(snapshot)
+    }
+
+    private fun recordRemovedAttachmentLocked(scopeKey: String, attachmentId: String) {
+        val clean = attachmentId.trim().lowercase()
+        if (clean.isEmpty()) return
+        val snapshot = synchronized(stateLock) {
+            val list = removedAttachmentIds.getOrPut(scopeKey) { mutableListOf() }
+            if (!list.contains(clean)) {
+                list.add(clean)
+                if (list.size > MAX_REMOVED_IDS) {
+                    list.removeAt(0)
+                }
+            }
+            removedAttachmentIds.mapValues { it.value.toList() }
+        }
+        prefs.saveDraftRemovedAttachmentIds(snapshot)
+    }
+
+    private fun getRemovedAttachmentIds(scopeKey: String): List<String> = synchronized(stateLock) {
+        removedAttachmentIds[scopeKey]?.toList().orEmpty()
+    }
+
+    private fun clearRemovedAttachmentIds(scopeKey: String) {
+        val snapshot = synchronized(stateLock) {
+            if (removedAttachmentIds.remove(scopeKey) == null) return
+            removedAttachmentIds.mapValues { it.value.toList() }
+        }
+        prefs.saveDraftRemovedAttachmentIds(snapshot)
+    }
+
+    private fun dismissConflict(scopeKey: String) {
+        _conflicts.update { current ->
+            if (!current.containsKey(scopeKey)) current else current - scopeKey
+        }
+    }
+
+    private fun putConflict(conflict: DraftConflictState) {
+        _conflicts.update { it + (conflict.scopeKey to conflict) }
+    }
+
+    fun scopeKeyFor(localId: String): String? {
+        val id = localId.trim()
+        if (id.isEmpty()) return null
+        localIdToScopeKey[id]?.let { return it }
+        val remoteHint = if (id.startsWith("local_draft_") || id.startsWith("draft_")) {
+            prefs.getLocalDraftSession(id)?.remoteScopeKey
+        } else {
+            null
+        }
+        val resolved = DraftSyncHelpers.scopeKeyForLocalId(id, remoteHint) ?: return null
+        localIdToScopeKey[id] = resolved
+        scopeKeyToLocalId[resolved] = id
+        return resolved
+    }
+
+    private fun resolveOrBindLocalId(scopeKey: String): String? {
+        scopeKeyToLocalId[scopeKey]?.let { return it }
+        // Check existing LocalDraftSessions with explicit matching remoteScopeKey
+        prefs.getLocalDraftSessions().firstOrNull { it.remoteScopeKey == scopeKey }?.let { existing ->
+            localIdToScopeKey[existing.id] = scopeKey
+            scopeKeyToLocalId[scopeKey] = existing.id
+            return existing.id
+        }
+        val mapped = DraftSyncHelpers.localIdForScopeKey(scopeKey) ?: return null
+        localIdToScopeKey[mapped] = scopeKey
+        scopeKeyToLocalId[scopeKey] = mapped
+        return mapped
+    }
+
+    /**
+     * Tracks the currently active ChatScreen composer scope and flushes the previous dirty scope
+     * immediately on conversation switch.
+     */
+    fun setActiveComposer(localId: String?) {
+        val prevLocal = activeLocalId
+        val prevScope = activeScopeKey
+        val nextClean = localId?.trim()?.takeIf { it.isNotEmpty() }
+        val nextScope = nextClean?.let { scopeKeyFor(it) }
+
+        if (prevLocal != null && prevScope != null && prevScope != nextScope) {
+            if (dirtyScopes.contains(prevScope) || debounceJobs.containsKey(prevScope)) {
+                flushScopeNow(prevLocal)
+            }
+        }
+        activeLocalId = nextClean
+        activeScopeKey = nextScope
+        if (nextClean == null || prevScope != nextScope) {
+            isComposerFocused = false
+        }
+    }
+
+    fun setComposerFocused(focused: Boolean) {
+        isComposerFocused = focused
+    }
+
+    /** Called on every text edit in the composer; debounces remote PUT by 800ms. */
+    fun onLocalTextEdited(localId: String) {
+        val scopeKey = scopeKeyFor(localId) ?: return
+        dirtyScopes.add(scopeKey)
+        bumpDraftRevision()
+        if (!prefs.isPaired()) return
+        if (_conflicts.value.containsKey(scopeKey)) return
+
+        debounceJobs.remove(scopeKey)?.cancel()
+        val startEpoch = GatewayRuntimeState.epoch
+        debounceJobs[scopeKey] = scope.launch {
+            delay(TEXT_DEBOUNCE_MS)
+            if (GatewayRuntimeState.epoch != startEpoch) return@launch
+            debounceJobs.remove(scopeKey)
+            pushScopeInternal(localId, scopeKey, force = false)
+        }
+    }
+
+    /** Called on attachment add/upload/remove or workspace change; flushes immediately. */
+    fun onLocalAttachmentChanged(localId: String, removedAttachmentId: String? = null) {
+        val scopeKey = scopeKeyFor(localId) ?: return
+        if (!removedAttachmentId.isNullOrBlank()) {
+            recordRemovedAttachmentLocked(scopeKey, removedAttachmentId)
+        }
+        dirtyScopes.add(scopeKey)
+        bumpDraftRevision()
+        if (!prefs.isPaired()) return
+        if (_conflicts.value.containsKey(scopeKey)) return
+        flushScopeNow(localId)
+    }
+
+    /**
+     * Eagerly uploads a newly attached draft image via `POST /api/v1/attachments`, persists its
+     * `PersistedDraftImageMeta`, notifies `ChatViewModel`, and immediately syncs `/gateway/drafts`.
+     */
+    fun uploadDraftImageEagerly(
+        localId: String,
+        bytes: ByteArray,
+        mimeType: String = "image/jpeg",
+        filename: String? = null
+    ) {
+        if (localId.isBlank() || bytes.isEmpty() || !prefs.isPaired()) return
+        val scopeKey = scopeKeyFor(localId) ?: return
+        dirtyScopes.add(scopeKey)
+        val startEpoch = GatewayRuntimeState.epoch
+        scope.launch {
+            val sha = DraftSyncHelpers.sha256Hex(bytes)
+            val ext = when {
+                mimeType.contains("png", ignoreCase = true) -> "png"
+                mimeType.contains("webp", ignoreCase = true) -> "webp"
+                mimeType.contains("avif", ignoreCase = true) -> "avif"
+                mimeType.contains("gif", ignoreCase = true) -> "gif"
+                else -> "jpg"
+            }
+            val resolvedName = filename?.takeIf { it.isNotBlank() } ?: "image_${sha.take(10)}.$ext"
+            val uploaded = uploadImageBytesDedup(bytes, sha, mimeType, resolvedName) ?: return@launch
+            if (GatewayRuntimeState.epoch != startEpoch) return@launch
+
+            // Persist metadata aligned with saved draft images
+            val diskImages = prefs.loadDraftImages(localId)
+            val existingMetas = prefs.loadDraftImageMetas(localId)
+            if (diskImages.isNotEmpty()) {
+                val updatedMetas = diskImages.mapIndexed { idx, imgBytes ->
+                    val existing = existingMetas.getOrNull(idx)
+                    val imgSha = existing?.sha256?.takeIf { it.isNotBlank() } ?: DraftSyncHelpers.sha256Hex(imgBytes)
+                    if (imgSha.equals(sha, ignoreCase = true)) {
+                        PersistedDraftImageMeta(
+                            attachmentId = uploaded.id,
+                            sha256 = uploaded.sha256.ifBlank { sha },
+                            filename = uploaded.name.ifBlank { resolvedName },
+                            mimeType = uploaded.mime.ifBlank { mimeType },
+                            sizeBytes = uploaded.size.takeIf { it > 0L } ?: imgBytes.size.toLong(),
+                            gatewayPath = uploaded.path,
+                            estimatedTokens = uploaded.estimatedTokens.toInt(),
+                            isThumbOnly = existing?.isThumbOnly ?: false
+                        )
+                    } else {
+                        existing ?: PersistedDraftImageMeta(
+                            sha256 = imgSha,
+                            mimeType = "image/jpeg",
+                            sizeBytes = imgBytes.size.toLong()
+                        )
+                    }
+                }
+                prefs.saveDraftImageMetas(localId, updatedMetas)
+            }
+
+            _activeDraftUpdates.tryEmit(
+                RemoteDraftUpdate.ImageUploaded(
+                    localCascadeId = localId,
+                    sha256 = sha,
+                    uploaded = uploaded
+                )
+            )
+            if (!_conflicts.value.containsKey(scopeKey)) {
+                flushScopeNow(localId)
+            }
+        }
+    }
+
+    fun flushScopeNow(localId: String, force: Boolean = false) {
+        val scopeKey = scopeKeyFor(localId) ?: return
+        debounceJobs.remove(scopeKey)?.cancel()
+        if (!prefs.isPaired()) return
+        if (!force && _conflicts.value.containsKey(scopeKey)) return
+        val startEpoch = GatewayRuntimeState.epoch
+        scope.launch {
+            if (GatewayRuntimeState.epoch != startEpoch) return@launch
+            pushScopeInternal(localId, scopeKey, force = force)
+        }
+    }
+
+    fun flushAllDirtyNow() {
+        if (!prefs.isPaired()) return
+        val pendingKeys = (dirtyScopes.toSet() + debounceJobs.keys.toSet())
+        for (sk in pendingKeys) {
+            if (_conflicts.value.containsKey(sk)) continue
+            val lid = resolveOrBindLocalId(sk) ?: continue
+            flushScopeNow(lid)
+        }
+    }
+
+    /**
+     * Cancels pending debounce pushes when a message is sent. For plain-text `createCascade` sends
+     * (which bypass `SendUserCascadeMessage`), pass `sendRemoteTombstone = true` so the Gateway
+     * records an authoritative `"sent"` tombstone for the draft session.
+     */
+    fun onLocalDraftSent(
+        scopeKey: String?,
+        newCascadeId: String? = null,
+        sendRemoteTombstone: Boolean = false
+    ) {
+        val keys = buildList {
+            scopeKey?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+            newCascadeId?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("local_draft_") }?.let {
+                add("conv:$it")
+            }
+        }
+        keys.forEach { sk ->
+            debounceJobs.remove(sk)?.cancel()
+            dirtyScopes.remove(sk)
+            unmarkScopeKnownActive(sk)
+            setScopeRichText(sk, null)
+            clearRemovedAttachmentIds(sk)
+            dismissConflict(sk)
+        }
+        bumpDraftRevision()
+        _draftListChanges.tryEmit(Unit)
+
+        if (sendRemoteTombstone && !scopeKey.isNullOrBlank() && prefs.isPaired()) {
+            val startEpoch = GatewayRuntimeState.epoch
+            scope.launch {
+                mutexFor(scopeKey).withLock {
+                    apiClient.deleteDraft(
+                        scopeKey = scopeKey,
+                        reason = "sent",
+                        deviceId = deviceId,
+                        deviceLabel = deviceLabel,
+                        force = true
+                    ).onSuccess { resp ->
+                        if (GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                        resp.draft?.let { setScopeRev(scopeKey, it.rev) }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Deletes/clears a draft remotely (`DELETE /gateway/drafts`).
+     */
+    fun deleteDraftRemotely(
+        localId: String,
+        reason: String = "deleted",
+        force: Boolean = true
+    ) {
+        val scopeKey = scopeKeyFor(localId) ?: return
+        debounceJobs.remove(scopeKey)?.cancel()
+        dirtyScopes.remove(scopeKey)
+        unmarkScopeKnownActive(scopeKey)
+        setScopeRichText(scopeKey, null)
+        clearRemovedAttachmentIds(scopeKey)
+        dismissConflict(scopeKey)
+        bumpDraftRevision()
+        _draftListChanges.tryEmit(Unit)
+
+        if (!prefs.isPaired()) return
+        val knownRev = getScopeRev(scopeKey)
+        if (!force && knownRev == 0L) return
+
+        val startEpoch = GatewayRuntimeState.epoch
+        scope.launch {
+            mutexFor(scopeKey).withLock {
+                apiClient.deleteDraft(
+                    scopeKey = scopeKey,
+                    reason = reason,
+                    deviceId = deviceId,
+                    deviceLabel = deviceLabel,
+                    baseRev = knownRev.takeIf { it > 0L },
+                    force = force
+                ).onSuccess { resp ->
+                    if (GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                    if (resp.isConflict && resp.serverDraft != null) {
+                        applyRemoteDraftLocked(resp.serverDraft)
+                    } else {
+                        resp.draft?.let { setScopeRev(scopeKey, it.rev) }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Handles real-time `type == "drafts_changed"` frames from `/gateway/events` WebSocket.
+     */
+    fun onWSEvent(event: DraftChangeEvent) {
+        val sk = event.scopeKey.trim()
+        if (sk.isEmpty() || !prefs.isPaired()) return
+
+        // If server globalRev regressed below our local watermark, Gateway store may have been reset;
+        // verify & recover via pull before dropping lower-rev WS frames.
+        val localGlobal = getGlobalRev()
+        if (event.globalRev > 0L && localGlobal > 0L && event.globalRev < localGlobal) {
+            pullAllOrIncremental(forceFull = false)
+            return
+        }
+
+        val knownRev = getScopeRev(sk)
+        if (event.updatedByDeviceId == deviceId && event.rev <= knownRev) {
+            return
+        }
+
+        val startEpoch = GatewayRuntimeState.epoch
+        scope.launch {
+            mutexFor(sk).withLock {
+                if (GatewayRuntimeState.epoch != startEpoch) return@withLock
+                if (event.rev > 0L && event.rev <= getScopeRev(sk)) {
+                    return@withLock
+                }
+                if (event.deleted) {
+                    val tombstone = RoamingDraft(
+                        scopeKey = sk,
+                        rev = event.rev,
+                        globalRev = event.globalRev,
+                        updatedAtMs = event.updatedAtMs,
+                        updatedByDeviceId = event.updatedByDeviceId,
+                        updatedByDeviceLabel = event.updatedByDeviceLabel,
+                        deleted = true,
+                        deletedReason = event.deletedReason
+                    )
+                    applyRemoteDraftLocked(tombstone)
+                    return@withLock
+                }
+                apiClient.fetchDraft(sk).onSuccess { resp ->
+                    if (GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                    resp.draft?.let { applyRemoteDraftLocked(it) }
+                }.onFailure { err ->
+                    Log.d(TAG, "fetchDraft($sk) failed after WS event: ${err.message}")
+                }
+            }
+        }
+    }
+
+    /**
+     * Initial full pull (when `globalRev == 0`) or incremental `?sinceRev=` pull on reconnect / resume.
+     */
+    fun pullAllOrIncremental(forceFull: Boolean = false) {
+        if (!prefs.isPaired()) return
+        val startEpoch = GatewayRuntimeState.epoch
+        scope.launch {
+            pullMutex.withLock {
+                if (GatewayRuntimeState.epoch != startEpoch || !prefs.isPaired()) return@withLock
+                var effectiveSince = if (forceFull) null else getGlobalRev().takeIf { it > 0L }
+                var res = apiClient.fetchDrafts(sinceRev = effectiveSince)
+                if (res.isSuccess) {
+                    if (GatewayRuntimeState.epoch != startEpoch) return@withLock
+                    val initialResp = res.getOrThrow()
+                    if (effectiveSince != null && initialResp.globalRev < effectiveSince) {
+                        Log.i(
+                            TAG,
+                            "Gateway globalRev regressed (${initialResp.globalRev} < $effectiveSince); resetting watermarks for full re-pull"
+                        )
+                        resetWatermarksForServerStoreReset()
+                        effectiveSince = null
+                        res = apiClient.fetchDrafts(sinceRev = null)
+                    }
+                }
+                res.onSuccess { listResp ->
+                    if (GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                    var appliedAny = false
+                    val ordered = listResp.drafts.values.sortedBy { it.updatedAtMs }
+                    for (draft in ordered) {
+                        mutexFor(draft.scopeKey).withLock {
+                            if (GatewayRuntimeState.epoch != startEpoch) return@withLock
+                            applyRemoteDraftLocked(draft)
+                            appliedAny = true
+                        }
+                    }
+
+                    // On a full snapshot pull, reconcile any previously active server drafts that vanished remotely.
+                    if (effectiveSince == null) {
+                        val liveRemoteScopes = listResp.drafts.keys
+                        val vanished = getKnownActiveServerScopes() - liveRemoteScopes
+                        for (sk in vanished) {
+                            mutexFor(sk).withLock {
+                                if (GatewayRuntimeState.epoch != startEpoch) return@withLock
+                                val isOpenAndFocused = (activeScopeKey == sk) && isComposerFocused
+                                if (dirtyScopes.contains(sk) || isOpenAndFocused || _conflicts.value.containsKey(sk)) {
+                                    return@withLock
+                                }
+                                val localId = resolveOrBindLocalId(sk)
+                                if (localId != null) {
+                                    clearLocalDraftForRemoteTombstoneLocked(
+                                        scopeKey = sk,
+                                        localId = localId,
+                                        rev = getScopeRev(sk),
+                                        reason = "vanished"
+                                    )
+                                    appliedAny = true
+                                } else {
+                                    unmarkScopeKnownActive(sk)
+                                }
+                            }
+                        }
+                    }
+
+                    advanceGlobalRev(listResp.globalRev)
+                    if (appliedAny) {
+                        bumpDraftRevision()
+                        _draftListChanges.tryEmit(Unit)
+                    }
+
+                    // Flush any offline dirty scopes not blocked by an active conflict.
+                    val pendingDirty = dirtyScopes.toList().filterNot { _conflicts.value.containsKey(it) }
+                    for (sk in pendingDirty) {
+                        if (GatewayRuntimeState.epoch != startEpoch) break
+                        val lid = resolveOrBindLocalId(sk) ?: continue
+                        pushScopeInternal(lid, sk, force = false)
+                    }
+                }.onFailure { err ->
+                    Log.d(TAG, "pullAllOrIncremental(sinceRev=$effectiveSince) skipped: ${err.message}")
+                }
+            }
+        }
+    }
+
+    /** User clicked「使用远端版本」on the conflict banner. */
+    fun resolveConflictUseRemote(scopeKey: String) {
+        val startEpoch = GatewayRuntimeState.epoch
+        scope.launch {
+            mutexFor(scopeKey).withLock {
+                if (GatewayRuntimeState.epoch != startEpoch) return@withLock
+                val conflict = _conflicts.value[scopeKey] ?: return@withLock
+                if (conflict.serverDraft.deleted) {
+                    clearLocalDraftForRemoteTombstoneLocked(
+                        scopeKey = scopeKey,
+                        localId = conflict.localCascadeId,
+                        rev = conflict.serverDraft.rev,
+                        reason = conflict.serverDraft.deletedReason
+                    )
+                } else {
+                    adoptRemoteDraftLocked(conflict.localCascadeId, conflict.serverDraft)
+                }
+            }
+        }
+    }
+
+    /** User clicked「保留当前并覆盖」on the conflict banner. */
+    fun resolveConflictKeepLocal(scopeKey: String) {
+        val startEpoch = GatewayRuntimeState.epoch
+        scope.launch {
+            mutexFor(scopeKey).withLock {
+                if (GatewayRuntimeState.epoch != startEpoch) return@withLock
+                val conflict = _conflicts.value[scopeKey] ?: return@withLock
+                dismissConflict(scopeKey)
+                setScopeRev(scopeKey, conflict.serverDraft.rev)
+                dirtyScopes.add(scopeKey)
+                pushScopeLocked(conflict.localCascadeId, scopeKey, force = true)
+            }
+        }
+    }
+
+    /**
+     * User clicked「合并两版」on the conflict banner:
+     * concatenates text with `\n\n---\n\n` divider + unions attachments via OR-Set -> `force = true` PUT.
+     */
+    fun resolveConflictMergeBoth(scopeKey: String) {
+        val startEpoch = GatewayRuntimeState.epoch
+        scope.launch {
+            mutexFor(scopeKey).withLock {
+                if (GatewayRuntimeState.epoch != startEpoch) return@withLock
+                val conflict = _conflicts.value[scopeKey] ?: return@withLock
+                dismissConflict(scopeKey)
+                setScopeRichText(scopeKey, null)
+
+                val localId = conflict.localCascadeId
+                val freshestLocalText = prefs.getDraftText(localId).ifBlank { conflict.localText }
+                val mergedText = DraftSyncHelpers.mergeConflictText(
+                    localText = freshestLocalText,
+                    remoteText = conflict.serverDraft.text
+                )
+                val mergedAtts = conflict.mergedAttachments.ifEmpty {
+                    DraftSyncHelpers.mergeAttachmentsORSet(
+                        serverAtts = conflict.serverDraft.attachments,
+                        serverRemoved = conflict.serverDraft.removedAttachmentIds,
+                        clientAtts = conflict.localAttachments,
+                        clientRemoved = getRemovedAttachmentIds(scopeKey)
+                    )
+                }
+
+                val (hydratedImages, mappedFiles) = hydrateRemoteAttachments(localId, mergedAtts)
+                persistLocalDraftSnapshot(
+                    localId = localId,
+                    scopeKey = scopeKey,
+                    text = mergedText,
+                    images = hydratedImages,
+                    files = mappedFiles,
+                    workspaceUri = conflict.serverDraft.workspaceUri,
+                    workspaceName = conflict.serverDraft.workspaceName,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+                _activeDraftUpdates.tryEmit(
+                    RemoteDraftUpdate.Adopted(
+                        scopeKey = scopeKey,
+                        localCascadeId = localId,
+                        text = mergedText,
+                        images = hydratedImages,
+                        files = mappedFiles
+                    )
+                )
+                bumpDraftRevision()
+                _draftListChanges.tryEmit(Unit)
+
+                setScopeRev(scopeKey, conflict.serverDraft.rev)
+                clearRemovedAttachmentIds(scopeKey)
+                dirtyScopes.add(scopeKey)
+                pushScopeLocked(localId, scopeKey, force = true)
+            }
+        }
+    }
+
+    fun resetForGatewaySwitch() {
+        debounceJobs.values.forEach { it.cancel() }
+        debounceJobs.clear()
+        inFlightImageUploads.values.forEach { it.cancel() }
+        inFlightImageUploads.clear()
+        dirtyScopes.clear()
+        activeLocalId = null
+        activeScopeKey = null
+        isComposerFocused = false
+        _conflicts.value = emptyMap()
+        reloadPersistedStateForActiveNamespace()
+        bumpDraftRevision()
+    }
+
+    fun close() {
+        debounceJobs.values.forEach { it.cancel() }
+        debounceJobs.clear()
+        inFlightImageUploads.values.forEach { it.cancel() }
+        inFlightImageUploads.clear()
+        scope.cancel()
+    }
+
+    // region Internal Sync Core
+
+    private suspend fun pushScopeInternal(localId: String, scopeKey: String, force: Boolean) {
+        mutexFor(scopeKey).withLock {
+            pushScopeLocked(localId, scopeKey, force)
+        }
+    }
+
+    private suspend fun pushScopeLocked(localId: String, scopeKey: String, force: Boolean) {
+        if (!prefs.isPaired()) return
+        if (!force && _conflicts.value.containsKey(scopeKey)) return
+        val startEpoch = GatewayRuntimeState.epoch
+
+        val text = prefs.getDraftText(localId)
+        val rawImages = prefs.loadDraftImages(localId)
+        val existingImgMetas = prefs.loadDraftImageMetas(localId)
+        val files = prefs.loadDraftFiles(localId)
+        val hasUploadingFiles = files.any { it.state == UploadState.PENDING || it.state == UploadState.UPLOADING }
+
+        // Ensure all local draft images have been uploaded via POST /api/v1/attachments
+        var allImagesUploaded = true
+        val resolvedMetas = mutableListOf<PersistedDraftImageMeta>()
+        val imageRoamingAtts = mutableListOf<RoamingDraftAttachment>()
+        if (rawImages.isNotEmpty()) {
+            var metasChanged = false
+            for (idx in rawImages.indices) {
+                val imgBytes = rawImages[idx]
+                val existing = existingImgMetas.getOrNull(idx)
+                val sha = existing?.sha256?.takeIf { it.isNotBlank() } ?: DraftSyncHelpers.sha256Hex(imgBytes)
+                val existingId = existing?.attachmentId?.trim()?.takeIf { it.isNotEmpty() }
+                if (existingId != null) {
+                    resolvedMetas.add(existing)
+                    imageRoamingAtts.add(
+                        RoamingDraftAttachment(
+                            attachmentId = existingId,
+                            kind = "image",
+                            filename = existing.filename.ifBlank { "image_${sha.take(10)}.jpg" },
+                            mimeType = existing.mimeType.ifBlank { "image/jpeg" },
+                            sizeBytes = existing.sizeBytes.takeIf { it > 0L } ?: imgBytes.size.toLong(),
+                            sha256 = sha,
+                            gatewayPath = existing.gatewayPath,
+                            estimatedTokens = existing.estimatedTokens,
+                            addedByDeviceId = deviceId
+                        )
+                    )
+                } else if (imgBytes.isNotEmpty()) {
+                    val mime = existing?.mimeType?.ifBlank { "image/jpeg" } ?: "image/jpeg"
+                    val ext = if (mime.contains("png", ignoreCase = true)) "png" else "jpg"
+                    val name = existing?.filename?.ifBlank { "image_${sha.take(10)}.$ext" } ?: "image_${sha.take(10)}.$ext"
+                    val uploaded = uploadImageBytesDedup(imgBytes, sha, mime, name)
+                    if (uploaded != null) {
+                        val newMeta = PersistedDraftImageMeta(
+                            attachmentId = uploaded.id,
+                            sha256 = uploaded.sha256.ifBlank { sha },
+                            filename = uploaded.name.ifBlank { name },
+                            mimeType = uploaded.mime.ifBlank { mime },
+                            sizeBytes = uploaded.size.takeIf { it > 0L } ?: imgBytes.size.toLong(),
+                            gatewayPath = uploaded.path,
+                            estimatedTokens = uploaded.estimatedTokens.toInt(),
+                            isThumbOnly = false
+                        )
+                        resolvedMetas.add(newMeta)
+                        metasChanged = true
+                        imageRoamingAtts.add(
+                            RoamingDraftAttachment(
+                                attachmentId = uploaded.id,
+                                kind = "image",
+                                filename = newMeta.filename,
+                                mimeType = newMeta.mimeType,
+                                sizeBytes = newMeta.sizeBytes,
+                                sha256 = newMeta.sha256,
+                                gatewayPath = newMeta.gatewayPath,
+                                estimatedTokens = newMeta.estimatedTokens,
+                                addedByDeviceId = deviceId
+                            )
+                        )
+                        _activeDraftUpdates.tryEmit(
+                            RemoteDraftUpdate.ImageUploaded(
+                                localCascadeId = localId,
+                                sha256 = sha,
+                                uploaded = uploaded
+                            )
+                        )
+                    } else {
+                        allImagesUploaded = false
+                        resolvedMetas.add(
+                            existing ?: PersistedDraftImageMeta(
+                                sha256 = sha,
+                                mimeType = mime,
+                                sizeBytes = imgBytes.size.toLong()
+                            )
+                        )
+                    }
+                }
+            }
+            if (metasChanged && GatewayRuntimeState.epoch == startEpoch) {
+                prefs.saveDraftImageMetas(localId, resolvedMetas)
+            }
+        }
+
+        val fileRoamingAtts = files.mapNotNull { f ->
+            val attId = f.attachmentId?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            if (!f.isUploaded) return@mapNotNull null
+            RoamingDraftAttachment(
+                attachmentId = attId,
+                kind = f.kind.ifBlank { "file" },
+                filename = f.name,
+                mimeType = f.mimeType,
+                sizeBytes = f.size,
+                sha256 = f.sha256,
+                gatewayPath = f.gatewayPath,
+                estimatedTokens = f.resolvedEstimatedTokens().toInt(),
+                addedByDeviceId = deviceId
+            )
+        }
+
+        val combinedAtts = deduplicateAttachments(imageRoamingAtts + fileRoamingAtts)
+        val hasLocalMediaStillPending = !allImagesUploaded || hasUploadingFiles
+        val isEmpty = text.isBlank() && combinedAtts.isEmpty() && !hasLocalMediaStillPending
+        val baseRev = getScopeRev(scopeKey)
+        val removedIds = getRemovedAttachmentIds(scopeKey)
+
+        if (isEmpty && baseRev == 0L && !force) {
+            dirtyScopes.remove(scopeKey)
+            return
+        }
+
+        val draftSession = if (localId.startsWith("local_draft_")) prefs.getLocalDraftSession(localId) else null
+        val wsUri = draftSession?.project?.takeIf { !it.isPureChat }?.uri.orEmpty()
+        val wsName = draftSession?.project?.let { if (it.isPureChat) "Chat" else it.name }.orEmpty()
+        val title = text.trim().lines().firstOrNull { it.isNotBlank() }?.trim()?.take(60).orEmpty()
+
+        // Preserve Desktop Web Lexical richText sidecar whenever canonical textHash still matches.
+        val matchingRichText = if (isEmpty) {
+            null
+        } else {
+            getScopeRichText(scopeKey)?.takeIf { rt ->
+                val base = rt.baseTextHash.trim()
+                base.isEmpty() || base.equals(DraftSyncHelpers.textHash(text), ignoreCase = true)
+            }
+        }
+
+        val req = DraftPutRequest(
+            scopeKey = scopeKey,
+            baseRev = baseRev,
+            deviceId = deviceId,
+            deviceLabel = deviceLabel,
+            text = if (isEmpty) "" else text,
+            richText = matchingRichText,
+            attachments = if (isEmpty) emptyList() else combinedAtts,
+            removedAttachmentIds = removedIds,
+            workspaceUri = wsUri,
+            workspaceName = wsName,
+            title = title,
+            force = force,
+            clear = isEmpty,
+            reason = if (isEmpty) "cleared" else ""
+        )
+
+        val result = apiClient.putDraft(req)
+        if (GatewayRuntimeState.epoch != startEpoch) return
+
+        result.onSuccess { resp ->
+            when {
+                resp.isSupersededBySent -> {
+                    val tomb = resp.draft ?: RoamingDraft(
+                        scopeKey = scopeKey,
+                        rev = baseRev + 1,
+                        globalRev = resp.globalRev,
+                        deleted = true,
+                        deletedReason = "sent"
+                    )
+                    applyRemoteDraftLocked(tomb)
+                }
+                resp.isConflict -> {
+                    val serverDraft = resp.serverDraft ?: return@onSuccess
+                    val mergedAtts = resp.mergedAttachments.ifEmpty {
+                        DraftSyncHelpers.mergeAttachmentsORSet(
+                            serverAtts = serverDraft.attachments,
+                            serverRemoved = serverDraft.removedAttachmentIds,
+                            clientAtts = combinedAtts,
+                            clientRemoved = removedIds
+                        )
+                    }
+                    putConflict(
+                        DraftConflictState(
+                            scopeKey = scopeKey,
+                            localCascadeId = localId,
+                            localText = prefs.getDraftText(localId),
+                            localAttachments = combinedAtts,
+                            serverDraft = serverDraft,
+                            mergedAttachments = mergedAtts,
+                            sourceDeviceLabel = serverDraft.updatedByDeviceLabel.trim()
+                        )
+                    )
+                }
+                resp.isMerged -> {
+                    val mergedDraft = resp.draft ?: return@onSuccess
+                    setScopeRev(scopeKey, mergedDraft.rev)
+                    if (mergedDraft.deleted) {
+                        unmarkScopeKnownActive(scopeKey)
+                        setScopeRichText(scopeKey, null)
+                    } else {
+                        markScopeKnownActive(scopeKey)
+                        setScopeRichText(scopeKey, mergedDraft.richText)
+                    }
+                    clearRemovedAttachmentIds(scopeKey)
+                    dismissConflict(scopeKey)
+
+                    val latestLocalText = prefs.getDraftText(localId)
+                    if (latestLocalText == text && !hasLocalMediaStillPending) {
+                        dirtyScopes.remove(scopeKey)
+                        val isOpenFocused = (activeScopeKey == scopeKey) && isComposerFocused
+                        if (!isOpenFocused || mergedDraft.text == latestLocalText) {
+                            adoptRemoteDraftLocked(localId, mergedDraft)
+                        } else {
+                            // Focused and server extended text: avoid disrupting cursor, surface non-blocking banner
+                            putConflict(
+                                DraftConflictState(
+                                    scopeKey = scopeKey,
+                                    localCascadeId = localId,
+                                    localText = latestLocalText,
+                                    localAttachments = combinedAtts,
+                                    serverDraft = mergedDraft,
+                                    mergedAttachments = mergedDraft.attachments,
+                                    sourceDeviceLabel = mergedDraft.updatedByDeviceLabel.trim()
+                                )
+                            )
+                        }
+                    } else if (latestLocalText != text) {
+                        // User kept typing while PUT was in flight; re-debounce with updated baseRev
+                        onLocalTextEdited(localId)
+                    }
+                }
+                else -> {
+                    resp.draft?.let { saved ->
+                        setScopeRev(scopeKey, saved.rev)
+                        if (saved.deleted) {
+                            unmarkScopeKnownActive(scopeKey)
+                            setScopeRichText(scopeKey, null)
+                        } else {
+                            markScopeKnownActive(scopeKey)
+                            setScopeRichText(scopeKey, saved.richText)
+                        }
+                    } ?: run {
+                        if (isEmpty) {
+                            unmarkScopeKnownActive(scopeKey)
+                            setScopeRichText(scopeKey, null)
+                        }
+                    }
+                    clearRemovedAttachmentIds(scopeKey)
+                    dismissConflict(scopeKey)
+                    val latestLocalText = prefs.getDraftText(localId)
+                    if (latestLocalText == text && !hasLocalMediaStillPending) {
+                        dirtyScopes.remove(scopeKey)
+                    }
+                }
+            }
+        }.onFailure { err ->
+            Log.d(TAG, "putDraft($scopeKey) failed: ${err.message}")
+        }
+    }
+
+    private suspend fun applyRemoteDraftLocked(remote: RoamingDraft) {
+        val sk = remote.scopeKey
+        val knownRev = getScopeRev(sk)
+        if (remote.rev < knownRev) return
+        if (remote.updatedByDeviceId == deviceId && !remote.deleted) {
+            if (remote.rev <= knownRev) return
+            if (dirtyScopes.contains(sk) || (activeScopeKey == sk && isComposerFocused)) {
+                setScopeRev(sk, remote.rev)
+                return
+            }
+        }
+
+        val localId = resolveOrBindLocalId(sk) ?: return
+
+        // Rule 2: Deleted / Sent tombstone clears immediately (unless non-sent clear collides with active conflict/typing)
+        if (remote.deleted) {
+            val isSent = remote.deletedReason == "sent"
+            val isOpenAndFocused = (activeScopeKey == sk) && isComposerFocused
+            val hasUnresolvedConflict = _conflicts.value.containsKey(sk)
+            if (!isSent && ((isOpenAndFocused && dirtyScopes.contains(sk)) || hasUnresolvedConflict)) {
+                val localText = prefs.getDraftText(localId)
+                val localFiles = prefs.loadDraftFiles(localId)
+                val localImgMetas = prefs.loadDraftImageMetas(localId)
+                val hasLocalContent = localText.isNotBlank() || localFiles.isNotEmpty() || localImgMetas.isNotEmpty() || prefs.hasDraftImages(localId)
+                if (hasLocalContent || hasUnresolvedConflict) {
+                    debounceJobs.remove(sk)?.cancel()
+                    val localRoamingAtts = buildLocalRoamingAttachments(localImgMetas, localFiles)
+                    putConflict(
+                        DraftConflictState(
+                            scopeKey = sk,
+                            localCascadeId = localId,
+                            localText = localText,
+                            localAttachments = localRoamingAtts,
+                            serverDraft = remote,
+                            mergedAttachments = localRoamingAtts,
+                            sourceDeviceLabel = remote.updatedByDeviceLabel.trim()
+                        )
+                    )
+                    return
+                }
+            }
+            clearLocalDraftForRemoteTombstoneLocked(
+                scopeKey = sk,
+                localId = localId,
+                rev = remote.rev,
+                reason = remote.deletedReason
+            )
+            return
+        }
+
+        // Check if local draft already has identical content
+        val localText = prefs.getDraftText(localId)
+        val localFiles = prefs.loadDraftFiles(localId)
+        val localImgMetas = prefs.loadDraftImageMetas(localId)
+        val localAttIds = buildSet {
+            localImgMetas.mapNotNull { it.attachmentId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }
+                .forEach { add(it) }
+            localFiles.mapNotNull { it.attachmentId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }
+                .forEach { add(it) }
+        }
+        val remoteAttIds = remote.attachments
+            .mapNotNull { it.attachmentId.trim().lowercase().takeIf { id -> id.isNotEmpty() } }
+            .toSet()
+        val sameContent = (localText == remote.text) && (localAttIds == remoteAttIds)
+
+        if (sameContent) {
+            setScopeRev(sk, remote.rev)
+            markScopeKnownActive(sk)
+            if (!dirtyScopes.contains(sk)) {
+                setScopeRichText(sk, remote.richText)
+            }
+            dirtyScopes.remove(sk)
+            clearRemovedAttachmentIds(sk)
+            dismissConflict(sk)
+            if (localId.startsWith("local_draft_")) {
+                upsertRemoteLocalDraftSession(
+                    localId = localId,
+                    scopeKey = sk,
+                    text = remote.text,
+                    workspaceUri = remote.workspaceUri,
+                    workspaceName = remote.workspaceName,
+                    updatedAtMs = remote.updatedAtMs
+                )
+            }
+            bumpDraftRevision()
+            _draftListChanges.tryEmit(Unit)
+            return
+        }
+
+        // Focus Protection (Rule 4): Never overwrite input or disrupt cursor when focused & dirty
+        // (or while an unresolved conflict banner is already awaiting user choice).
+        val isOpenAndFocused = (activeScopeKey == sk) && isComposerFocused
+        val hasUnresolvedConflict = _conflicts.value.containsKey(sk)
+        if ((isOpenAndFocused && dirtyScopes.contains(sk)) || hasUnresolvedConflict) {
+            debounceJobs.remove(sk)?.cancel()
+            val localRoamingAtts = buildLocalRoamingAttachments(localImgMetas, localFiles)
+            val localRemoved = getRemovedAttachmentIds(sk)
+            val mergedAtts = DraftSyncHelpers.mergeAttachmentsORSet(
+                serverAtts = remote.attachments,
+                serverRemoved = remote.removedAttachmentIds,
+                clientAtts = localRoamingAtts,
+                clientRemoved = localRemoved
+            )
+            putConflict(
+                DraftConflictState(
+                    scopeKey = sk,
+                    localCascadeId = localId,
+                    localText = localText,
+                    localAttachments = localRoamingAtts,
+                    serverDraft = remote,
+                    mergedAttachments = mergedAtts,
+                    sourceDeviceLabel = remote.updatedByDeviceLabel.trim()
+                )
+            )
+            return
+        }
+
+        // Unfocused or clean: adopt remote draft silently
+        adoptRemoteDraftLocked(localId, remote)
+    }
+
+    private fun clearLocalDraftForRemoteTombstoneLocked(
+        scopeKey: String,
+        localId: String,
+        rev: Long,
+        reason: String
+    ) {
+        debounceJobs.remove(scopeKey)?.cancel()
+        if (rev > 0L) {
+            setScopeRev(scopeKey, rev)
+        }
+        dirtyScopes.remove(scopeKey)
+        unmarkScopeKnownActive(scopeKey)
+        setScopeRichText(scopeKey, null)
+        clearRemovedAttachmentIds(scopeKey)
+        dismissConflict(scopeKey)
+
+        if (localId.startsWith("local_draft_")) {
+            prefs.deleteLocalDraftSession(localId)
+        } else {
+            prefs.clearDraftText(localId)
+            prefs.clearDraftImages(localId)
+            prefs.clearDraftFiles(localId)
+        }
+        bumpDraftRevision()
+        _draftListChanges.tryEmit(Unit)
+        _activeDraftUpdates.tryEmit(
+            RemoteDraftUpdate.Cleared(
+                scopeKey = scopeKey,
+                localCascadeId = localId,
+                reason = reason
+            )
+        )
+    }
+
+    private suspend fun adoptRemoteDraftLocked(localId: String, remote: RoamingDraft) {
+        val sk = remote.scopeKey
+        debounceJobs.remove(sk)?.cancel()
+        setScopeRev(sk, remote.rev)
+        markScopeKnownActive(sk)
+        setScopeRichText(sk, remote.richText)
+        dirtyScopes.remove(sk)
+        clearRemovedAttachmentIds(sk)
+        dismissConflict(sk)
+
+        val (hydratedImages, mappedFiles) = hydrateRemoteAttachments(localId, remote.attachments)
+        persistLocalDraftSnapshot(
+            localId = localId,
+            scopeKey = sk,
+            text = remote.text,
+            images = hydratedImages,
+            files = mappedFiles,
+            workspaceUri = remote.workspaceUri,
+            workspaceName = remote.workspaceName,
+            updatedAtMs = remote.updatedAtMs
+        )
+
+        bumpDraftRevision()
+        _draftListChanges.tryEmit(Unit)
+        _activeDraftUpdates.tryEmit(
+            RemoteDraftUpdate.Adopted(
+                scopeKey = sk,
+                localCascadeId = localId,
+                text = remote.text,
+                images = hydratedImages,
+                files = mappedFiles
+            )
+        )
+    }
+
+    private suspend fun hydrateRemoteAttachments(
+        localId: String,
+        attachments: List<RoamingDraftAttachment>
+    ): Pair<List<HydratedDraftImage>, List<AttachmentFile>> {
+        val existingDiskImages = prefs.loadDraftImages(localId)
+        val existingImgMetas = prefs.loadDraftImageMetas(localId)
+        val existingImageById = HashMap<String, Pair<ByteArray, PersistedDraftImageMeta>>()
+        val existingImageBySha = HashMap<String, Pair<ByteArray, PersistedDraftImageMeta>>()
+        existingDiskImages.forEachIndexed { idx, bytes ->
+            val meta = existingImgMetas.getOrNull(idx) ?: return@forEachIndexed
+            meta.attachmentId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { id ->
+                existingImageById[id] = bytes to meta
+            }
+            meta.sha256.trim().lowercase().takeIf { it.isNotEmpty() }?.let { sha ->
+                existingImageBySha[sha] = bytes to meta
+            }
+        }
+
+        val existingFilesById = prefs.loadDraftFiles(localId)
+            .mapNotNull { f -> f.attachmentId?.trim()?.lowercase()?.let { id -> id to f } }
+            .toMap()
+
+        val imageAtts = attachments.filter { it.isImage }
+        val fileAtts = attachments.filterNot { it.isImage }
+
+        val hydratedImages = mutableListOf<HydratedDraftImage>()
+        for (att in imageAtts) {
+            val attId = att.attachmentId.trim().lowercase()
+            val sha = att.sha256.trim().lowercase()
+            val cached = existingImageById[attId] ?: sha.takeIf { it.isNotEmpty() }?.let { existingImageBySha[it] }
+            if (cached != null && cached.first.isNotEmpty()) {
+                val mergedMeta = cached.second.copy(
+                    attachmentId = attId,
+                    sha256 = sha.ifBlank { cached.second.sha256 },
+                    filename = att.filename.ifBlank { cached.second.filename },
+                    mimeType = att.mimeType.ifBlank { cached.second.mimeType },
+                    sizeBytes = att.sizeBytes.takeIf { it > 0L } ?: cached.second.sizeBytes,
+                    gatewayPath = att.gatewayPath.ifBlank { cached.second.gatewayPath },
+                    estimatedTokens = att.estimatedTokens.takeIf { it > 0 } ?: cached.second.estimatedTokens
+                )
+                hydratedImages.add(HydratedDraftImage(bytes = cached.first, meta = mergedMeta))
+            } else {
+                val thumbBytes = apiClient.fetchAttachmentBytes(attId, previewThumb = true)
+                    .getOrNull()
+                    ?: ByteArray(0)
+                val meta = PersistedDraftImageMeta(
+                    attachmentId = attId,
+                    sha256 = sha,
+                    filename = att.filename.ifBlank { "$attId.jpg" },
+                    mimeType = att.mimeType.ifBlank { "image/jpeg" },
+                    sizeBytes = att.sizeBytes,
+                    gatewayPath = att.gatewayPath,
+                    estimatedTokens = att.estimatedTokens,
+                    isThumbOnly = true
+                )
+                hydratedImages.add(HydratedDraftImage(bytes = thumbBytes, meta = meta))
+            }
+        }
+
+        val mappedFiles = fileAtts.map { att ->
+            val attId = att.attachmentId.trim().lowercase()
+            val existing = existingFilesById[attId]
+            if (existing != null) {
+                existing.copy(
+                    name = att.filename.ifBlank { existing.name },
+                    size = att.sizeBytes.takeIf { it > 0L } ?: existing.size,
+                    state = UploadState.DONE,
+                    progress = 1f,
+                    attachmentId = attId,
+                    line = existing.line ?: DraftSyncHelpers.formatAttachmentLine(att),
+                    estimatedTokens = att.estimatedTokens.takeIf { it > 0 }?.toLong() ?: existing.estimatedTokens,
+                    sha256 = att.sha256.ifBlank { existing.sha256 },
+                    mimeType = att.mimeType.ifBlank { existing.mimeType },
+                    gatewayPath = att.gatewayPath.ifBlank { existing.gatewayPath },
+                    kind = att.kind.ifBlank { existing.kind }
+                )
+            } else {
+                AttachmentFile(
+                    id = "remote_$attId",
+                    name = att.filename.ifBlank { attId },
+                    size = att.sizeBytes,
+                    localPath = "",
+                    state = UploadState.DONE,
+                    progress = 1f,
+                    attachmentId = attId,
+                    line = DraftSyncHelpers.formatAttachmentLine(att),
+                    estimatedTokens = att.estimatedTokens.toLong(),
+                    sha256 = att.sha256,
+                    mimeType = att.mimeType,
+                    gatewayPath = att.gatewayPath,
+                    kind = att.kind.ifBlank { "file" }
+                )
+            }
+        }
+
+        return hydratedImages to mappedFiles
+    }
+
+    private fun persistLocalDraftSnapshot(
+        localId: String,
+        scopeKey: String,
+        text: String,
+        images: List<HydratedDraftImage>,
+        files: List<AttachmentFile>,
+        workspaceUri: String,
+        workspaceName: String,
+        updatedAtMs: Long
+    ) {
+        if (localId.startsWith("local_draft_")) {
+            upsertRemoteLocalDraftSession(
+                localId = localId,
+                scopeKey = scopeKey,
+                text = text,
+                workspaceUri = workspaceUri,
+                workspaceName = workspaceName,
+                updatedAtMs = updatedAtMs
+            )
+        }
+        prefs.setDraftText(localId, text)
+        if (images.isEmpty()) {
+            prefs.clearDraftImages(localId)
+        } else {
+            prefs.saveDraftImages(localId, images.map { it.bytes })
+            prefs.saveDraftImageMetas(localId, images.map { it.meta })
+        }
+        if (files.isEmpty()) {
+            prefs.clearDraftFiles(localId)
+        } else {
+            prefs.saveDraftFiles(localId, files)
+        }
+    }
+
+    private fun upsertRemoteLocalDraftSession(
+        localId: String,
+        scopeKey: String,
+        text: String,
+        workspaceUri: String,
+        workspaceName: String,
+        updatedAtMs: Long
+    ) {
+        val existing = prefs.getLocalDraftSession(localId)
+        val ts = updatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val project = resolveProjectForRemoteDraft(workspaceUri, workspaceName, existing?.project)
+        val updated = if (existing != null) {
+            existing.copy(
+                project = project,
+                draftText = text,
+                updatedAtEpochMs = maxOf(existing.updatedAtEpochMs, ts),
+                remoteScopeKey = scopeKey
+            )
+        } else {
+            LocalDraftSession(
+                id = localId,
+                project = project,
+                draftText = text,
+                createdAtEpochMs = ts,
+                updatedAtEpochMs = ts,
+                remoteScopeKey = scopeKey
+            )
+        }
+        prefs.saveLocalDraftSession(updated)
+        localIdToScopeKey[localId] = scopeKey
+        scopeKeyToLocalId[scopeKey] = localId
+    }
+
+    private fun resolveProjectForRemoteDraft(
+        workspaceUri: String,
+        workspaceName: String,
+        fallback: ProjectItem?
+    ): ProjectItem {
+        val cleanUri = workspaceUri.trim()
+        val cleanName = workspaceName.trim()
+        if (cleanUri.isEmpty() && (cleanName.isEmpty() || cleanName.equals("Chat", ignoreCase = true))) {
+            return fallback ?: ProjectItem.PURE_CHAT
+        }
+        val cachedProjects = try {
+            val raw = prefs.cachedProjectsJson
+            if (!raw.isNullOrBlank()) {
+                JsonConfig.instance.decodeFromString<List<ProjectItem>>(raw)
+            } else {
+                emptyList()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (cleanUri.isNotEmpty()) {
+            cachedProjects.firstOrNull { it.uri == cleanUri }?.let { return it }
+        }
+        if (cleanName.isNotEmpty()) {
+            cachedProjects.firstOrNull { it.name == cleanName || it.displayName == cleanName }?.let { return it }
+        }
+        if (fallback != null && !fallback.isPureChat && (cleanUri.isEmpty() || fallback.uri == cleanUri)) {
+            return fallback
+        }
+        val derivedName = cleanName.ifBlank {
+            cleanUri.trimEnd('/').substringAfterLast('/').ifBlank { "Chat" }
+        }
+        return if (cleanUri.isEmpty() && derivedName == "Chat") {
+            ProjectItem.PURE_CHAT
+        } else {
+            ProjectItem(
+                name = derivedName,
+                uri = cleanUri,
+                path = cleanUri.removePrefix("file://"),
+                isWorkspace = cleanUri.isNotEmpty()
+            )
+        }
+    }
+
+    private suspend fun uploadImageBytesDedup(
+        bytes: ByteArray,
+        sha256: String,
+        mimeType: String,
+        filename: String
+    ): UploadedAttachment? {
+        val key = "${GatewayRuntimeState.epoch}:$sha256"
+        val deferred = inFlightImageUploads.computeIfAbsent(key) {
+            scope.async {
+                apiClient.uploadAttachmentBytes(
+                    bytes = bytes,
+                    displayName = filename,
+                    mimeType = mimeType
+                ).getOrNull()
+            }
+        }
+        return try {
+            val res = deferred.await()
+            if (res == null) {
+                inFlightImageUploads.remove(key, deferred)
+            }
+            res
+        } catch (ce: CancellationException) {
+            inFlightImageUploads.remove(key, deferred)
+            throw ce
+        } catch (_: Exception) {
+            inFlightImageUploads.remove(key, deferred)
+            null
+        }
+    }
+
+    private fun buildLocalRoamingAttachments(
+        imageMetas: List<PersistedDraftImageMeta>,
+        files: List<AttachmentFile>
+    ): List<RoamingDraftAttachment> {
+        val out = mutableListOf<RoamingDraftAttachment>()
+        for (m in imageMetas) {
+            val id = m.attachmentId?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            out.add(
+                RoamingDraftAttachment(
+                    attachmentId = id,
+                    kind = "image",
+                    filename = m.filename.ifBlank { "$id.jpg" },
+                    mimeType = m.mimeType.ifBlank { "image/jpeg" },
+                    sizeBytes = m.sizeBytes,
+                    sha256 = m.sha256,
+                    gatewayPath = m.gatewayPath,
+                    estimatedTokens = m.estimatedTokens,
+                    addedByDeviceId = deviceId
+                )
+            )
+        }
+        for (f in files) {
+            val id = f.attachmentId?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            if (!f.isUploaded) continue
+            out.add(
+                RoamingDraftAttachment(
+                    attachmentId = id,
+                    kind = f.kind.ifBlank { "file" },
+                    filename = f.name,
+                    mimeType = f.mimeType,
+                    sizeBytes = f.size,
+                    sha256 = f.sha256,
+                    gatewayPath = f.gatewayPath,
+                    estimatedTokens = f.resolvedEstimatedTokens().toInt(),
+                    addedByDeviceId = deviceId
+                )
+            )
+        }
+        return deduplicateAttachments(out)
+    }
+
+    private fun deduplicateAttachments(list: List<RoamingDraftAttachment>): List<RoamingDraftAttachment> {
+        val seen = LinkedHashSet<String>()
+        val out = mutableListOf<RoamingDraftAttachment>()
+        for (att in list) {
+            if (seen.add(att.dedupKey()) && out.size < DraftSyncHelpers.MAX_DRAFT_ATTACHMENTS) {
+                out.add(att)
+            }
+        }
+        return out
+    }
+
+    // endregion
+}

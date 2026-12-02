@@ -80,6 +80,20 @@ internal suspend fun ApiClient.p3PostJson(path: String, payload: JsonObject): Re
     }
 }
 
+internal suspend fun ApiClient.p3Delete(path: String): Result<String> = withContext(Dispatchers.IO) {
+    val base = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+    try {
+        val req = buildAuthorizedRequest("$base$path").delete().build()
+        okHttpClient.newCall(req).awaitP3().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (resp.isSuccessful) Result.success(body)
+            else Result.failure(RuntimeException("HTTP ${resp.code}: ${body.take(180)}"))
+        }
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+}
+
 suspend fun ApiClient.fetchContextMentions(query: String, cascadeId: String, workspaceUri: String?): Result<List<ContextMentionItem>> {
     val payload = buildJsonObject {
         put("query", query)

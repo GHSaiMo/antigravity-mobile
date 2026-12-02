@@ -711,7 +711,7 @@ public struct OAuthHybridSheet: View {
                 }
 
                 if let srv = mcpServerName, !srv.isEmpty {
-                    Section(header: Text("或提交授权码 (Authorization Code)")) {
+                    Section(header: Text("或提交授权码")) {
                         TextField("粘贴授权码...", text: $authCodeInput)
                             .font(.system(size: 12.5, design: .monospaced))
                             .textInputAutocapitalization(.never)

@@ -1184,6 +1184,7 @@ public final class CacheManager: @unchecked Sendable {
             memDrafts[key] = saved
             return saved
         }
+        memDrafts[key] = ""
         return ""
     }
     
@@ -1449,8 +1450,20 @@ public final class CacheManager: @unchecked Sendable {
         let fm = FileManager.default
         if let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
             let valid = files.filter { ["jpg", "jpeg", "png"].contains($0.pathExtension.lowercased()) }
+            if valid.isEmpty {
+                lock.lock()
+                if memDraftImages[key] == nil {
+                    memDraftImages[key] = []
+                }
+                lock.unlock()
+            }
             return !valid.isEmpty
         }
+        lock.lock()
+        if memDraftImages[key] == nil {
+            memDraftImages[key] = []
+        }
+        lock.unlock()
         return false
     }
     

@@ -22,7 +22,7 @@ public struct SwarmBannerView: View {
                 )
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(brief.title.isEmpty ? String(localized: "蜂群协同 (Swarm)") : brief.title)
+                    Text(brief.title.isEmpty ? String(localized: "蜂群协作") : brief.title)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(1)

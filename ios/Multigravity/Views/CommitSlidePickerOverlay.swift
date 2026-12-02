@@ -11,7 +11,14 @@ public final class CommitSlidePickerState {
     public var hoveredIndex: Int? = nil
     public var hasEnteredMenu: Bool = false
 
-    public let options = ["Commit and Push", "Commit Only"]
+    public var options: [String] {
+        switch AppUILanguage.current {
+        case .zhHans: return ["提交并推送", "仅本地提交"]
+        case .zhHant: return ["提交並推送", "僅本機提交"]
+        case .ja: return ["コミットしてプッシュ", "ローカルコミットのみ"]
+        case .en: return ["Commit and Push", "Commit Only"]
+        }
+    }
     private let selectionHaptic = UISelectionFeedbackGenerator()
 
     public enum Layout {

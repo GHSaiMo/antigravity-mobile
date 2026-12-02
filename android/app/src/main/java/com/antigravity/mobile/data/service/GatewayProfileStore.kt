@@ -636,6 +636,20 @@ class GatewayProfileStore private constructor(
         }
     }
 
+    /** Clears active gateway session cache, offline document cache, AI assist cache, and Coil image caches. */
+    fun clearActiveLocalCache(context: Context = appContext) {
+        cacheManagerRef?.clearAllSessions()
+        documentCacheManagerRef?.clearCache()
+        AIAssistCache.clearStepDetailCache()
+        scope.launch {
+            runCatching {
+                val loader = coil.Coil.imageLoader(context.applicationContext)
+                loader.memoryCache?.clear()
+                loader.diskCache?.clear()
+            }
+        }
+    }
+
     companion object {
         @Volatile
         private var instance: GatewayProfileStore? = null

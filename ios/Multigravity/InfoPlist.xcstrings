@@ -175,35 +175,6 @@
         }
       }
     },
-    "NSPhotoLibraryUsageDescription": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Multigravity accesses your Photo Library so you can attach and send images in conversations."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "会話に画像を添付して送信するために写真ライブラリへアクセスします。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Multigravity 需要访问您的相册以选择并发送图片"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Multigravity 需要存取您的相簿以選取並傳送圖片"
-          }
-        }
-      }
-    },
     "New Chat": {
       "extractionState": "manual",
       "localizations": {

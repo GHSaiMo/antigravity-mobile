@@ -5,9 +5,32 @@ import SwiftUI
 public struct ArtifactPreviewCardView: View {
     @Environment(\.openURL) private var openURL
     public let artifact: ArtifactItem
+    @State private var translatedTitle: String? = nil
+    @State private var translatedSummary: String? = nil
     
     public init(artifact: ArtifactItem) {
         self.artifact = artifact
+    }
+
+    private var resolvedTitle: String {
+        let raw = artifact.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return String(localized: "文档详情") }
+        guard AIAssistManager.shared.isAnyContentTranslateActive else { return raw }
+        if let tr = translatedTitle ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "artifact", text: raw) {
+            return tr
+        }
+        return raw
+    }
+
+    private var resolvedSummary: String? {
+        guard let raw = artifact.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        guard AIAssistManager.shared.isAnyContentTranslateActive else { return raw }
+        if let tr = translatedSummary ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "artifact", text: raw) {
+            return tr
+        }
+        return raw
     }
     
     public var body: some View {
@@ -21,10 +44,11 @@ public struct ArtifactPreviewCardView: View {
                 let isVideo = isVideoURL(artifact.uri) || isVideoURL(artifact.title)
                 // Header: Document Icon + Title
                 HStack(alignment: .center, spacing: 7) {
-                    Text(isVideo ? "🎬" : "📄")
-                        .font(.system(size: 15))
+                    Image(systemName: isVideo ? "film" : "doc.text")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(.accentColor)
                     
-                    Text(artifact.title.isEmpty ? String(localized: "文档详情") : artifact.title)
+                    Text(resolvedTitle)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(1)
@@ -43,7 +67,7 @@ public struct ArtifactPreviewCardView: View {
                 }
                 
                 // Summary text if available
-                if let summary = artifact.summary, !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let summary = resolvedSummary {
                     Text(summary)
                         .font(.system(size: 12.5))
                         .foregroundColor(.secondary)
@@ -64,7 +88,33 @@ public struct ArtifactPreviewCardView: View {
         }
         .buttonStyle(ArtifactCardButtonStyle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(artifact.title), \(artifact.summary ?? "点击一键预览")")
+        .accessibilityLabel("\(resolvedTitle)，\(resolvedSummary ?? String(localized: "点击一键预览"))")
+        .task(id: "\(artifact.uri)|\(artifact.title)|\(artifact.summary ?? "")|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
+            let assist = AIAssistManager.shared
+            guard assist.isAnyContentTranslateActive else { return }
+            var reqItems: [(id: String, kind: String, text: String)] = []
+            let rawTitle = artifact.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !rawTitle.isEmpty, AIAssistManager.needsStepDetailTranslation(rawTitle) {
+                reqItems.append((id: "title", kind: "artifact", text: rawTitle))
+            }
+            if let rawSummary = artifact.summary?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !rawSummary.isEmpty,
+               AIAssistManager.needsStepDetailTranslation(rawSummary) {
+                reqItems.append((id: "summary", kind: "artifact", text: rawSummary))
+            }
+            guard !reqItems.isEmpty else { return }
+            let map = await assist.translateStepDetailsOnDemand(
+                items: reqItems,
+                sourceModule: "ios.artifact_card",
+                allowAnyContentGate: true
+            )
+            if let trTitle = map["title"] {
+                translatedTitle = trTitle
+            }
+            if let trSummary = map["summary"] {
+                translatedSummary = trSummary
+            }
+        }
     }
 }
 

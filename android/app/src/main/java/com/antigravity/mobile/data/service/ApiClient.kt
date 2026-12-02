@@ -547,16 +547,14 @@ class ApiClient(
                 val list = summaries.mapNotNull { (id, summary) ->
                     if (summary.isSubagent) return@mapNotNull null
                     val localViewTime = prefs.getLastViewTime(id)
-                    val serverPinned = summary.annotations?.pinned
+                    val serverPinned = summary.annotations?.pinned == true
                     val isPinned = if (summary.isSideQuestion == true) {
                         false
-                    } else if (serverPinned != null) {
+                    } else {
                         if (serverPinned != localPinnedIds.contains(id)) {
                             prefs.setPinned(id, serverPinned)
                         }
                         serverPinned
-                    } else {
-                        localPinnedIds.contains(id)
                     }
                     val item = ConversationItem.fromSummary(
                         id = id,
@@ -1376,7 +1374,8 @@ class ApiClient(
         attachmentIds: List<String> = emptyList(),
         /** 有序斜杠命令名列表（如 ["teamwork", "goal"]）。网关会补全权威定义；命令条目按序排在文本条目之前。 */
         slashCommands: List<String> = emptyList(),
-        contextItems: List<ContextMentionItem> = emptyList()
+        contextItems: List<ContextMentionItem> = emptyList(),
+        draftScopeKey: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage"
@@ -1384,6 +1383,7 @@ class ApiClient(
         val cleanSlashes = slashCommands.map { it.trim() }.filter { it.isNotEmpty() }
         val payload = buildJsonObject {
             put("cascadeId", cascadeId)
+            draftScopeKey?.trim()?.takeIf { it.isNotEmpty() }?.let { put("draftScopeKey", it) }
             putJsonArray("items") {
                 cleanSlashes.forEachIndexed { idx, cmd ->
                     if (idx > 0) {
@@ -3048,6 +3048,224 @@ class ApiClient(
             Result.failure(e)
         }
     }
+
+    /**
+     * Uploads raw bytes (e.g., compressed draft images) to `POST /api/v1/attachments`.
+     */
+    suspend fun uploadAttachmentBytes(
+        bytes: ByteArray,
+        displayName: String,
+        mimeType: String = "application/octet-stream"
+    ): Result<UploadedAttachment> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
+            ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        if (bytes.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Empty attachment bytes"))
+        }
+        try {
+            val uploadUrl = "$baseUrl/api/v1/attachments"
+            val mediaType = runCatching { mimeType.toMediaType() }.getOrElse { "application/octet-stream".toMediaType() }
+            val request = buildAuthorizedRequest(uploadUrl)
+                .header("X-File-Name", android.net.Uri.encode(displayName))
+                .post(bytes.toRequestBody(mediaType))
+                .build()
+            val uploadClient = client.newBuilder()
+                .writeTimeout(120, TimeUnit.SECONDS)
+                .readTimeout(120, TimeUnit.SECONDS)
+                .build()
+            uploadClient.newCall(request).await().use { response ->
+                val respStr = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val msg = runCatching {
+                        json.parseToJsonElement(respStr).jsonObject["message"]?.jsonPrimitive?.content
+                    }.getOrNull() ?: "HTTP ${response.code}"
+                    return@withContext Result.failure(RuntimeException(msg))
+                }
+                Result.success(json.decodeFromString<UploadedAttachment>(respStr))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Builds an authenticated Gateway attachment read URL (`GET /api/v1/attachments/{id}` with optional `?preview=thumb`).
+     */
+    fun attachmentPreviewUrl(attachmentId: String, previewThumb: Boolean = true): String? {
+        val cleanId = attachmentId.trim().lowercase()
+        if (cleanId.isEmpty()) return null
+        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/') ?: return null
+        val suffix = if (previewThumb) "?preview=thumb" else ""
+        return "$baseUrl/api/v1/attachments/${URLEncoder.encode(cleanId, "UTF-8")}$suffix"
+    }
+
+    /**
+     * Downloads an uploaded attachment (or its `?preview=thumb` JPEG thumbnail) via `GET /api/v1/attachments/{id}`
+     * with Gateway auth headers & E2EE transport.
+     */
+    suspend fun fetchAttachmentBytes(
+        attachmentId: String,
+        previewThumb: Boolean = false
+    ): Result<ByteArray> = withContext(Dispatchers.IO) {
+        val url = attachmentPreviewUrl(attachmentId, previewThumb)
+            ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        try {
+            val request = buildAuthorizedRequest(url)
+                .removeHeader("Content-Type")
+                .get()
+                .build()
+            client.newCall(request).await().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
+                }
+                val bytes = response.body?.bytes()
+                    ?: return@withContext Result.failure(RuntimeException("Empty attachment response"))
+                Result.success(bytes)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // region Cross-Device Roaming Drafts (/gateway/drafts)
+
+    suspend fun fetchDrafts(
+        sinceRev: Long? = null,
+        includeDeleted: Boolean = false
+    ): Result<DraftListResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
+            ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        try {
+            val params = mutableListOf<String>()
+            if (sinceRev != null && sinceRev > 0L) {
+                params.add("sinceRev=$sinceRev")
+            }
+            if (includeDeleted) {
+                params.add("includeDeleted=1")
+            }
+            val query = if (params.isEmpty()) "" else "?${params.joinToString("&")}"
+            val request = buildAuthorizedRequest("$baseUrl/gateway/drafts$query")
+                .removeHeader("Content-Type")
+                .get()
+                .build()
+            client.newCall(request).await().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(RuntimeException("HTTP ${response.code}: $body"))
+                }
+                Result.success(json.decodeFromString<DraftListResponse>(body))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchDraft(scopeKey: String): Result<DraftSingleResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
+            ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        try {
+            val encodedScope = URLEncoder.encode(scopeKey.trim(), "UTF-8")
+            val request = buildAuthorizedRequest("$baseUrl/gateway/drafts?scopeKey=$encodedScope")
+                .removeHeader("Content-Type")
+                .get()
+                .build()
+            client.newCall(request).await().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(RuntimeException("HTTP ${response.code}: $body"))
+                }
+                Result.success(json.decodeFromString<DraftSingleResponse>(body))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Saves or clears a roaming draft via `PUT /gateway/drafts`.
+     * Both HTTP 200 (`ok` | `merged` | `superseded_by_sent`) and HTTP 409 (`conflict` with `serverDraft`
+     * + `mergedAttachments`) decode into `Result.success(DraftPutResponse)`.
+     */
+    suspend fun putDraft(request: DraftPutRequest): Result<DraftPutResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
+            ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        try {
+            val payload = json.encodeToString(request)
+            val httpRequest = buildAuthorizedRequest("$baseUrl/gateway/drafts")
+                .put(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(httpRequest).await().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (response.isSuccessful || response.code == 409) {
+                    val parsed = json.decodeFromString<DraftPutResponse>(body)
+                    val normalized = if (response.code == 409 && parsed.status.isBlank()) {
+                        parsed.copy(status = "conflict")
+                    } else {
+                        parsed
+                    }
+                    return@withContext Result.success(normalized)
+                }
+                Result.failure(RuntimeException("HTTP ${response.code}: $body"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Deletes/clears a roaming draft via `DELETE /gateway/drafts`.
+     * Handles both HTTP 200 and HTTP 409 (`conflict` with `serverDraft`).
+     */
+    suspend fun deleteDraft(
+        scopeKey: String,
+        reason: String = "cleared",
+        deviceId: String = "",
+        deviceLabel: String = "",
+        baseRev: Long? = null,
+        force: Boolean = false
+    ): Result<DraftPutResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
+            ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        try {
+            val params = mutableListOf(
+                "scopeKey=${URLEncoder.encode(scopeKey.trim(), "UTF-8")}",
+                "reason=${URLEncoder.encode(reason.trim(), "UTF-8")}"
+            )
+            if (deviceId.isNotBlank()) {
+                params.add("deviceId=${URLEncoder.encode(deviceId.trim(), "UTF-8")}")
+            }
+            if (deviceLabel.isNotBlank()) {
+                params.add("deviceLabel=${URLEncoder.encode(deviceLabel.trim(), "UTF-8")}")
+            }
+            if (baseRev != null && baseRev > 0L) {
+                params.add("baseRev=$baseRev")
+            }
+            if (force) {
+                params.add("force=1")
+            }
+            val httpRequest = buildAuthorizedRequest("$baseUrl/gateway/drafts?${params.joinToString("&")}")
+                .removeHeader("Content-Type")
+                .delete()
+                .build()
+            client.newCall(httpRequest).await().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (response.isSuccessful || response.code == 409) {
+                    val parsed = json.decodeFromString<DraftPutResponse>(body)
+                    val normalized = if (response.code == 409 && parsed.status.isBlank()) {
+                        parsed.copy(status = "conflict")
+                    } else {
+                        parsed
+                    }
+                    return@withContext Result.success(normalized)
+                }
+                Result.failure(RuntimeException("HTTP ${response.code}: $body"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // endregion
 
     /**
      * 获取全局所有正在运行的后台任务（language_server ListBackgroundTasks，经网关补全会话与工作区信息）

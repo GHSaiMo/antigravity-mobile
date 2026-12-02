@@ -4,45 +4,111 @@ import AVFoundation
 
 extension ChatView {
     @ViewBuilder
+    var floatingActivityHub: some View {
+        let suppressForVoiceTip = showVoiceTroubleshootBubble && !voiceCall.isInCall
+        if !suppressForVoiceTip && !isInputExpanded {
+            let deliverables = Self.extractOverviewDeliverables(from: viewModel.messages)
+            ChatActivityFloatingHubView(
+                isExpanded: $isOverviewHubExpanded,
+                cascadeId: viewModel.cascadeId,
+                isDraftConversation: viewModel.isDraftConversation,
+                runningTasks: viewModel.runningTasks,
+                globalBackgroundTasksCount: viewModel.globalBackgroundTasks.count,
+                subagents: viewModel.subagents,
+                sideQuestions: viewModel.sideQuestions,
+                deliverables: deliverables,
+                isSwarmActive: viewModel.isSwarmActive,
+                swarmWorkingCount: viewModel.swarmBrief?.workingCount ?? 0,
+                swarmTotalCount: viewModel.swarmBrief?.totalMembers ?? 0,
+                permissionCompactLabel: viewModel.conversationPermissionCompactLabel,
+                effectivePermissionMode: viewModel.effectiveConversationPermissionMode,
+                isPermissionOverridden: viewModel.isConversationPermissionOverridden,
+                globalPermissionMode: viewModel.permissionState.effectiveGlobalMode,
+                cachedChangesData: viewModel.changesSheet?.data,
+                messageCount: viewModel.messages.count,
+                canStopSubagents: GatewayCompatStore.shared.isAvailable(GatewayFeature.subagents),
+                maxAvailableHeight: chatAreaHeight > 0 ? chatAreaHeight : 480,
+                onOpenReview: {
+                    isOverviewHubExpanded = false
+                    viewModel.openChangesSheet(initialTab: .changes)
+                },
+                onOpenWorkspaceFiles: {
+                    isOverviewHubExpanded = false
+                    viewModel.openChangesSheet(initialTab: .files)
+                },
+                onOpenGitCommit: {
+                    isOverviewHubExpanded = false
+                    viewModel.openGitSheet()
+                },
+                onOpenPluginsCenter: {
+                    isOverviewHubExpanded = false
+                    mcpSkillsInitialTabOverride = .mcp
+                    showMcpSkillsSheet = true
+                },
+                onOpenBackgroundTasksCenter: {
+                    isOverviewHubExpanded = false
+                    mcpSkillsInitialTabOverride = .tasks
+                    showMcpSkillsSheet = true
+                },
+                onOpenSwarm: {
+                    isOverviewHubExpanded = false
+                    showSwarmSheet = true
+                },
+                onStartSideQuestion: {
+                    isOverviewHubExpanded = false
+                    btwSheetPresentation = BtwSheetPresentation()
+                },
+                onOpenSideQuestion: { targetCascadeId in
+                    isOverviewHubExpanded = false
+                    NotificationCenter.default.post(
+                        name: .openConversationById,
+                        object: targetCascadeId
+                    )
+                },
+                onOpenDeliverableURI: { uri in
+                    isOverviewHubExpanded = false
+                    if let url = URL(string: uri) {
+                        _ = handleURLTap(url)
+                    }
+                },
+                onSelectPermissionMode: { mode in
+                    markChatToolsPermissionTipSeen()
+                    if mode == "turbo" && !(viewModel.isConversationPermissionOverridden && viewModel.effectiveConversationPermissionMode == "turbo") {
+                        isOverviewHubExpanded = false
+                        showAutoPermissionConfirm = true
+                    } else {
+                        Task { await viewModel.updateConversationPermissionMode(mode) }
+                    }
+                },
+                onStopTask: { task in
+                    Task { await viewModel.stopTask(task) }
+                },
+                onSendTaskToBackground: { task in
+                    Task { await viewModel.sendTaskToBackground(stepIndices: [task.stepIndex]) }
+                },
+                onStopSubagent: { item in
+                    Task { await viewModel.stopSubagent(item) }
+                }
+            )
+        }
+    }
+
+    private static func extractOverviewDeliverables(from messages: [ChatMessage]) -> [ArtifactItem] {
+        var seenURIs = Set<String>()
+        var items: [ArtifactItem] = []
+        for msg in messages.reversed() {
+            for art in msg.artifacts {
+                let cleanURI = art.uri.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !cleanURI.isEmpty, seenURIs.insert(cleanURI).inserted else { continue }
+                items.append(art)
+            }
+        }
+        return items
+    }
+
+    @ViewBuilder
     var floatingCards: some View {
         let suppressAuxCardsForVoiceTip = showVoiceTroubleshootBubble && !voiceCall.isInCall
-
-        if !viewModel.runningTasks.isEmpty && !suppressAuxCardsForVoiceTip {
-            RunningTasksCardView(
-                cascadeId: viewModel.cascadeId,
-                items: viewModel.runningTasks,
-                onStop: { task in
-                    Task {
-                        await viewModel.stopTask(task)
-                    }
-                },
-                onSendToBackground: { task in
-                    Task {
-                        await viewModel.sendTaskToBackground(stepIndices: [task.stepIndex])
-                    }
-                },
-                onToggleExpand: { isExpanded in
-                    handleFloatingCardToggle(isExpanded: isExpanded)
-                }
-            )
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-        
-        // 底部只放仍在运行的子代理（方便随时关停）；已结束的留在消息流里的内联卡片中，不占底部位置
-        let runningSubagents = viewModel.subagents.filter(\.isRunning)
-        if !runningSubagents.isEmpty && !suppressAuxCardsForVoiceTip {
-            SubagentsCardView(
-                items: runningSubagents,
-                canStop: GatewayCompatStore.shared.isAvailable(GatewayFeature.subagents),
-                onStop: { item in
-                    Task { await viewModel.stopSubagent(item) }
-                },
-                onToggleExpand: { isExpanded in
-                    handleFloatingCardToggle(isExpanded: isExpanded)
-                }
-            )
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
 
         if !viewModel.queuedMessages.isEmpty && !suppressAuxCardsForVoiceTip {
             let activeSubagents = viewModel.subagents.filter { $0.isRunning }
@@ -57,8 +123,9 @@ extension ChatView {
                     if !clean.isEmpty { names.append(clean) }
                 }
                 for task in effectiveTasks {
+                    let sanitizedCmd = RunningTaskCommandSanitizer.extractDisplayCommand(task.commandLine)
                     let raw = (task.toolSummary?.isEmpty == false ? task.toolSummary : nil)
-                        ?? (task.commandLine.isEmpty ? nil : task.commandLine)
+                        ?? sanitizedCmd
                         ?? task.toolName
                         ?? ""
                     let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -370,9 +437,9 @@ extension ChatView {
         if isMarkdownArtifact {
             let docTitle: String = {
                 if lower.contains("walkthrough") {
-                    return "Walkthrough"
+                    return String(localized: "演练总结")
                 } else if lower.contains("implementation_plan") {
-                    return "Implementation Plan"
+                    return String(localized: "实施方案")
                 }
                 return decodedFileName
             }()

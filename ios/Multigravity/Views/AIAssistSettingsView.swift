@@ -4,6 +4,7 @@ import UIKit
 struct AIAssistSettingsView: View {
     @State private var manager = AIAssistManager.shared
     @State private var settings = AppSettings.shared
+    @State private var showTranslationLogsSheet: Bool = false
 
     private var devLang: DeviceTitleTargetLanguage { manager.deviceLanguage }
 
@@ -230,7 +231,7 @@ struct AIAssistSettingsView: View {
                             .foregroundColor(.secondary)
                     }
                 }
-                .disabled(settings.isDemoMode || !manager.isAvailable)
+                .disabled(settings.isDemoMode || !manager.isNextPromptAvailable)
             }
 
             // MARK: - 3. 压缩后上下文回灌 (Post-Compact Rehydration)
@@ -259,16 +260,16 @@ struct AIAssistSettingsView: View {
                 .disabled(settings.isDemoMode)
             }
 
-            // MARK: - 4. 推理通道（单一入口收纳至二级页，默认零表单噪音）
+            // MARK: - 4. 推理通道（翻译与提示词建议可独立选型）
             Section(
                 header: Text(String(localized: "推理通道")),
                 footer: Text(mainEngineFooterText)
             ) {
                 NavigationLink {
-                    AIAssistEngineSettingsView()
+                    AIAssistEngineSettingsView(target: .translation)
                 } label: {
                     HStack(spacing: 8) {
-                        Text(String(localized: "推理引擎与 API 来源"))
+                        Text(String(localized: "翻译推理通道"))
                             .lineLimit(1)
                             .minimumScaleFactor(0.84)
                             .layoutPriority(1)
@@ -280,12 +281,60 @@ struct AIAssistSettingsView: View {
                             .minimumScaleFactor(0.84)
                     }
                 }
+
+                NavigationLink {
+                    AIAssistEngineSettingsView(target: .nextPrompt)
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(String(localized: "提示词建议通道"))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
+                            .layoutPriority(1)
+                        Spacer(minLength: 8)
+                        Text(manager.nextPromptEngineSummaryLabel)
+                            .font(.subheadline)
+                            .foregroundColor((!manager.prefs.nextPromptFollowsTranslation && manager.nextPromptUsingCustomEngine) ? .indigo : .secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
+                    }
+                }
+            }
+
+            // MARK: - 5. 翻译日志与触发模块诊断
+            Section {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showTranslationLogsSheet = true
+                } label: {
+                    HStack {
+                        Label(String(localized: "翻译日志与触发模块诊断"), systemImage: "doc.text.magnifyingglass")
+                            .foregroundColor(.primary)
+                        Spacer()
+                        if manager.translationLogsTotal > 0 {
+                            Text("\(manager.translationLogsTotal)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundColor(.secondary)
+                        }
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.secondary.opacity(0.6))
+                    }
+                }
+                .disabled(settings.isDemoMode)
+            } footer: {
+                Text(String(localized: "查看每次翻译的来源端、触发模块、模型通道、耗时、缓存命中与原文译文样本（不含 API Key）。"))
             }
         }
         .navigationTitle("智能辅助")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showTranslationLogsSheet) {
+            AIAssistTranslationLogsSheet()
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .task {
             await manager.fetchStatus()
+            await manager.fetchTranslationLogs(limit: 40)
         }
     }
 
@@ -299,23 +348,33 @@ struct AIAssistSettingsView: View {
         if !manager.isAvailable && manager.prefs.resolvedEngineMode == .builtin {
             return String(localized: "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可点进上方配置自有 API Key 继续使用全部智能辅助能力。")
         }
-        return String(localized: "默认使用 Antigravity 内置通道，按需在二级页配置自有 API Key。")
+        if !manager.isAvailable {
+            return String(localized: "请点进上方配置自有 API Key 后开启翻译；除非您主动选择 Antigravity 内置通道，否则不会使用内置接口。")
+        }
+        return String(localized: "在二级页配置自有 API Key；除非主动选择 Antigravity 内置，否则不会默认启用内置通道。")
     }
 }
 
 // MARK: - 二级子页：推理通道与自有 API Key 配置
 
 struct AIAssistEngineSettingsView: View {
+    var target: AIAssistChannelTarget = .translation
+
     @State private var manager = AIAssistManager.shared
     @State private var settings = AppSettings.shared
 
-    @State private var selectedEngineMode: AIAssistEngineMode = .builtin
+    @State private var followTranslationChannel: Bool = false
+    @State private var selectedEngineMode: AIAssistEngineMode = .openai
     @State private var draftApiKey: String = ""
     @State private var draftBaseURL: String = ""
     @State private var draftModel: String = ""
     @State private var revealApiKey: Bool = false
     @State private var hasSyncedDraftFromServer: Bool = false
     @State private var showRemoteModelSheet: Bool = false
+
+    private var isNextPromptTarget: Bool {
+        target == .nextPrompt
+    }
 
     private var activeProviderSpec: AIAssistProviderSpec? {
         manager.providerSpec(for: selectedEngineMode)
@@ -357,10 +416,17 @@ struct AIAssistEngineSettingsView: View {
     }
 
     private var selectedProviderTitle: String {
+        if isNextPromptTarget && followTranslationChannel {
+            return String(localized: "跟随翻译通道")
+        }
         if let spec = activeProviderSpec {
             return localizedProviderTitle(for: spec)
         }
         return selectedEngineMode.displayTitle
+    }
+
+    private var activeEffectiveModelText: String {
+        isNextPromptTarget ? manager.nextPromptModelName : manager.modelName
     }
 
     var body: some View {
@@ -376,13 +442,26 @@ struct AIAssistEngineSettingsView: View {
                         .layoutPriority(1)
                     Spacer(minLength: 8)
                     Menu {
+                        if isNextPromptTarget {
+                            let inheritTitle = String(localized: "跟随翻译通道")
+                            Button {
+                                followTranslationChannel = true
+                            } label: {
+                                if followTranslationChannel {
+                                    Label(inheritTitle, systemImage: "checkmark")
+                                } else {
+                                    Text(inheritTitle)
+                                }
+                            }
+                        }
                         ForEach(manager.availableProviders) { spec in
                             let mode = AIAssistEngineMode.from(spec.id)
                             let title = localizedProviderTitle(for: spec)
                             Button {
+                                followTranslationChannel = false
                                 selectedEngineMode = mode
                             } label: {
-                                if selectedEngineMode == mode {
+                                if !followTranslationChannel && selectedEngineMode == mode {
                                     Label(title, systemImage: "checkmark")
                                 } else {
                                     Text(title)
@@ -413,13 +492,29 @@ struct AIAssistEngineSettingsView: View {
                         return
                     }
                     let newSpec = manager.providerSpec(for: newMode)
-                    if manager.prefs.resolvedEngineMode == newMode {
-                        draftBaseURL = manager.prefs.customBaseUrl ?? (newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder)
-                        draftModel = manager.prefs.customModel ?? (newSpec?.defaultModel ?? newMode.defaultModelPlaceholder)
+                    if isNextPromptTarget {
+                        if !manager.prefs.nextPromptFollowsTranslation && manager.prefs.resolvedNextPromptEngineMode == newMode {
+                            draftBaseURL = manager.prefs.nextPromptCustomBaseUrl ?? (newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder)
+                            draftModel = manager.prefs.nextPromptCustomModel ?? (newSpec?.defaultModel ?? newMode.defaultModelPlaceholder)
+                        } else {
+                            draftBaseURL = newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder
+                            draftModel = newSpec?.defaultModel ?? newMode.defaultModelPlaceholder
+                        }
                     } else {
-                        draftBaseURL = newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder
-                        draftModel = newSpec?.defaultModel ?? newMode.defaultModelPlaceholder
+                        if manager.prefs.resolvedEngineMode == newMode {
+                            draftBaseURL = manager.prefs.customBaseUrl ?? (newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder)
+                            draftModel = manager.prefs.customModel ?? (newSpec?.defaultModel ?? newMode.defaultModelPlaceholder)
+                        } else {
+                            draftBaseURL = newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder
+                            draftModel = newSpec?.defaultModel ?? newMode.defaultModelPlaceholder
+                        }
                     }
+                }
+                .onChange(of: followTranslationChannel) { _, _ in
+                    guard hasSyncedDraftFromServer else { return }
+                    manager.clearTestFeedback()
+                    manager.clearRemoteModels()
+                    draftApiKey = ""
                 }
 
                 HStack(spacing: 8) {
@@ -427,7 +522,7 @@ struct AIAssistEngineSettingsView: View {
                         .lineLimit(1)
                         .layoutPriority(1)
                     Spacer(minLength: 8)
-                    Text(manager.modelName)
+                    Text(activeEffectiveModelText)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                         .lineLimit(1)
@@ -435,11 +530,13 @@ struct AIAssistEngineSettingsView: View {
                         .multilineTextAlignment(.trailing)
                 }
 
-                if selectedEngineMode == .builtin && manager.prefs.resolvedEngineMode != .builtin {
+                if isNextPromptTarget && followTranslationChannel && !manager.prefs.nextPromptFollowsTranslation {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         Task {
                             await manager.updateCustomEngine(
+                                target: .nextPrompt,
+                                followTranslation: true,
                                 mode: .builtin,
                                 baseURL: "",
                                 model: "",
@@ -448,7 +545,30 @@ struct AIAssistEngineSettingsView: View {
                             )
                         }
                     } label: {
-                        Text(String(localized: "切换回内置通道"))
+                        Text(String(localized: "保存为跟随翻译通道"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.indigo)
+                    .disabled(settings.isDemoMode)
+                } else if !followTranslationChannel && selectedEngineMode == .builtin && (isNextPromptTarget ? (manager.prefs.nextPromptFollowsTranslation || manager.prefs.resolvedNextPromptEngineMode != .builtin) : (manager.prefs.resolvedEngineMode != .builtin)) {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task {
+                            await manager.updateCustomEngine(
+                                target: target,
+                                followTranslation: false,
+                                mode: .builtin,
+                                baseURL: "",
+                                model: "",
+                                newApiKey: nil,
+                                testConnection: false
+                            )
+                        }
+                    } label: {
+                        Text(String(localized: "切换为 Antigravity 内置通道"))
                             .font(.system(size: 14, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 4)
@@ -459,7 +579,7 @@ struct AIAssistEngineSettingsView: View {
                 }
             }
 
-            if selectedEngineMode != .builtin {
+            if !followTranslationChannel && selectedEngineMode != .builtin {
                 if !gatewayEndpointPresets.isEmpty {
                     Section(header: Text(String(localized: "网关下发的服务商预设"))) {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -511,6 +631,8 @@ struct AIAssistEngineSettingsView: View {
                                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                         Task {
                                             await manager.updateCustomEngine(
+                                                target: target,
+                                                followTranslation: false,
                                                 mode: selectedEngineMode,
                                                 baseURL: draftBaseURL,
                                                 model: draftModel,
@@ -737,7 +859,7 @@ struct AIAssistEngineSettingsView: View {
                 }
             }
         }
-        .navigationTitle(String(localized: "推理通道"))
+        .navigationTitle(isNextPromptTarget ? String(localized: "提示词建议通道") : String(localized: "翻译推理通道"))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showRemoteModelSheet) {
             AIAssistRemoteModelPickerSheet(
@@ -801,20 +923,37 @@ struct AIAssistEngineSettingsView: View {
         if !manager.isAvailable {
             return String(localized: "当前 Antigravity 版本不支持原生 GetModelResponse 接口，您可在上方切换为自有 API Key 继续使用全部智能辅助能力。")
         }
-        return String(localized: "默认通过本机 Antigravity 原生接口无状态执行，微量共享当前账号 Gemini 额度；也可切换为自有 API Key 独立计费。")
+        return String(localized: "当前已手动选择 Antigravity 内置通道执行；建议优先配置自有 API Key 独立计费。")
     }
 
     private func syncDraftFieldsFromManager() {
-        selectedEngineMode = manager.prefs.resolvedEngineMode
-        let spec = manager.providerSpec(for: selectedEngineMode)
-        draftBaseURL = manager.prefs.customBaseUrl ?? ""
-        draftModel = manager.prefs.customModel ?? ""
-        if selectedEngineMode != .builtin {
-            if draftBaseURL.isEmpty {
-                draftBaseURL = spec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder
+        if isNextPromptTarget {
+            followTranslationChannel = manager.prefs.nextPromptFollowsTranslation
+            selectedEngineMode = followTranslationChannel ? .openai : manager.prefs.resolvedNextPromptEngineMode
+            let spec = manager.providerSpec(for: selectedEngineMode)
+            draftBaseURL = manager.prefs.nextPromptCustomBaseUrl ?? ""
+            draftModel = manager.prefs.nextPromptCustomModel ?? ""
+            if !followTranslationChannel && selectedEngineMode != .builtin {
+                if draftBaseURL.isEmpty {
+                    draftBaseURL = spec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder
+                }
+                if draftModel.isEmpty {
+                    draftModel = spec?.defaultModel ?? selectedEngineMode.defaultModelPlaceholder
+                }
             }
-            if draftModel.isEmpty {
-                draftModel = spec?.defaultModel ?? selectedEngineMode.defaultModelPlaceholder
+        } else {
+            followTranslationChannel = false
+            selectedEngineMode = manager.prefs.resolvedEngineMode
+            let spec = manager.providerSpec(for: selectedEngineMode)
+            draftBaseURL = manager.prefs.customBaseUrl ?? ""
+            draftModel = manager.prefs.customModel ?? ""
+            if selectedEngineMode != .builtin {
+                if draftBaseURL.isEmpty {
+                    draftBaseURL = spec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder
+                }
+                if draftModel.isEmpty {
+                    draftModel = spec?.defaultModel ?? selectedEngineMode.defaultModelPlaceholder
+                }
             }
         }
         hasSyncedDraftFromServer = true
@@ -825,6 +964,8 @@ struct AIAssistEngineSettingsView: View {
         let keyParam: String? = trimmedNewKey.isEmpty ? nil : trimmedNewKey
         Task {
             await manager.updateCustomEngine(
+                target: target,
+                followTranslation: isNextPromptTarget && followTranslationChannel,
                 mode: selectedEngineMode,
                 baseURL: draftBaseURL,
                 model: draftModel,
@@ -910,5 +1051,213 @@ private struct AIAssistRemoteModelPickerSheet: View {
                 }
             }
         }
+    }
+}
+
+private struct AIAssistTranslationLogsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var manager = AIAssistManager.shared
+    @State private var selectedModule: String = ""
+    @State private var onlyErrors: Bool = false
+
+    private var sortedModules: [(String, Int)] {
+        manager.translationLogsByModule.sorted { lhs, rhs in
+            if lhs.value != rhs.value { return lhs.value > rhs.value }
+            return lhs.key < rhs.key
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !sortedModules.isEmpty {
+                    Section(header: Text(String(localized: "按触发模块筛选"))) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                moduleChip(label: String(localized: "全部 (\(manager.translationLogsTotal))"), module: "")
+                                ForEach(sortedModules, id: \.0) { mod, cnt in
+                                    moduleChip(label: "\(mod) (\(cnt))", module: mod)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        Toggle(String(localized: "仅看失败记录"), isOn: $onlyErrors)
+                            .onChange(of: onlyErrors) { _, _ in
+                                reload()
+                            }
+                    }
+                }
+
+                Section(header: Text(String(localized: "最近记录 (\(manager.translationLogs.count))"))) {
+                    if manager.isLoadingTranslationLogs && manager.translationLogs.isEmpty {
+                        HStack {
+                            Spacer()
+                            ProgressView()
+                            Spacer()
+                        }
+                    } else if manager.translationLogs.isEmpty {
+                        Text(String(localized: "暂无翻译日志记录"))
+                            .foregroundColor(.secondary)
+                            .font(.footnote)
+                    } else {
+                        ForEach(manager.translationLogs) { entry in
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(spacing: 6) {
+                                    Text(entry.module)
+                                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                        .foregroundColor(.indigo)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.indigo.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+
+                                    Text(entry.client)
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundColor(.secondary)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1.5)
+                                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 4))
+
+                                    if let kind = entry.kind, !kind.isEmpty {
+                                        Text(kind)
+                                            .font(.system(size: 10.5))
+                                            .foregroundColor(.secondary)
+                                    }
+
+                                    Spacer()
+
+                                    Text(statusText(entry.status))
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundColor(statusColor(entry.status))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1.5)
+                                        .background(statusColor(entry.status).opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                                }
+
+                                let meta = [
+                                    entry.provider ?? entry.engineMode ?? "",
+                                    entry.model ?? "",
+                                    entry.targetLang ?? "",
+                                    "\(entry.durationMs)ms",
+                                    "\(entry.translated)/\(entry.requested)" + (entry.cacheHits > 0 ? " (cache \(entry.cacheHits))" : ""),
+                                    shortTime(entry.timestamp)
+                                ].filter { !$0.isEmpty }.joined(separator: " · ")
+
+                                Text(meta)
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.secondary)
+
+                                if let err = entry.error, !err.isEmpty {
+                                    Text(err)
+                                        .font(.system(size: 11))
+                                        .foregroundColor(.red)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+
+                                if let samples = entry.samples, !samples.isEmpty {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        ForEach(Array(samples.enumerated()), id: \.offset) { _, s in
+                                            Group {
+                                                if let tr = s.translated, !tr.isEmpty {
+                                                    Text("\(s.source) → \(tr)")
+                                                } else {
+                                                    Text(s.source)
+                                                }
+                                            }
+                                            .font(.system(size: 11))
+                                            .foregroundColor(.primary.opacity(0.85))
+                                            .lineLimit(3)
+                                        }
+                                    }
+                                    .padding(.top, 2)
+                                }
+                            }
+                            .padding(.vertical, 3)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(String(localized: "翻译日志"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "关闭")) { dismiss() }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        reload()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    Button(role: .destructive) {
+                        Task {
+                            await manager.clearTranslationLogs()
+                        }
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                }
+            }
+            .task {
+                reload()
+            }
+        }
+    }
+
+    private func moduleChip(label: String, module: String) -> some View {
+        Button {
+            selectedModule = module
+            reload()
+        } label: {
+            Text(label)
+                .font(.system(size: 11.5, weight: selectedModule == module ? .semibold : .regular, design: .monospaced))
+                .foregroundColor(selectedModule == module ? .indigo : .secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule().fill(selectedModule == module ? Color.indigo.opacity(0.15) : Color(uiColor: .tertiarySystemFill))
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func reload() {
+        Task {
+            await manager.fetchTranslationLogs(
+                limit: 80,
+                module: selectedModule,
+                status: onlyErrors ? "error" : ""
+            )
+        }
+    }
+
+    private func statusText(_ st: String) -> String {
+        switch st {
+        case "ok": return String(localized: "成功")
+        case "fallback_ok": return String(localized: "兜底成功")
+        case "cache_hit": return String(localized: "命中缓存")
+        case "skipped": return String(localized: "已跳过")
+        case "error": return String(localized: "失败")
+        default: return st
+        }
+    }
+
+    private func statusColor(_ st: String) -> Color {
+        switch st {
+        case "ok", "fallback_ok": return .green
+        case "cache_hit": return .blue
+        case "skipped": return .orange
+        case "error": return .red
+        default: return .secondary
+        }
+    }
+
+    private func shortTime(_ iso: String) -> String {
+        let fmt = ISO8601DateFormatter()
+        if let d = fmt.date(from: iso) {
+            let out = DateFormatter()
+            out.dateFormat = "HH:mm:ss"
+            return out.string(from: d)
+        }
+        return iso
     }
 }

@@ -17,6 +17,7 @@ import com.antigravity.mobile.data.model.QuotaBucketKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -85,6 +86,7 @@ class PreferencesManager(context: Context) {
         memMcpServers = null
         memSkills = null
         memDraftImages.evictAll()
+        lastRemoteUIPrefsUpdatedAtMs = 0L
         _modelCatalogFlow.value = cachedModelCatalog
         _gatewayPlatformFlow.value = gatewayPlatform
         _gatewayBaseUrlFlow.value = gatewayBaseUrl
@@ -224,6 +226,12 @@ class PreferencesManager(context: Context) {
                     k.startsWith(KEY_LAST_VIEW_PREFIX) ||
                     k.startsWith(KEY_DRAFT_TEXT_PREFIX) ||
                     k.startsWith("draft_files_") ||
+                    k.startsWith(KEY_DRAFT_IMAGE_METAS_PREFIX) ||
+                    k == KEY_DRAFT_SYNC_GLOBAL_REV ||
+                    k == KEY_DRAFT_SCOPE_REVS ||
+                    k == KEY_DRAFT_REMOVED_ATTACHMENT_IDS ||
+                    k == KEY_DRAFT_RICH_TEXT_BY_SCOPE ||
+                    k == KEY_DRAFT_KNOWN_ACTIVE_SCOPES ||
                     k.startsWith(KEY_WS_NOTE_PREFIX)
                 ) {
                     editor.remove(k)
@@ -295,6 +303,7 @@ class PreferencesManager(context: Context) {
         set(value) {
             prefs.edit().putBoolean(KEY_WEEKLY_PACE_CURSOR, value).apply()
             _weeklyPaceCursorFlow.value = value
+            pushRoamingPref { it.updateUIPreferences(weeklyPaceCursor = value) }
         }
 
     private val _weeklyPaceCursorFlow = MutableStateFlow(weeklyPaceCursorEnabled)
@@ -307,6 +316,7 @@ class PreferencesManager(context: Context) {
             prefs.edit().putBoolean(KEY_MODEL_PICKER_QUOTA_ENABLED, value).apply()
             _modelPickerQuotaEnabledFlow.value = value
             ModelPickerQuotaCache.enabled.value = value
+            pushRoamingPref { it.updateUIPreferences(modelPickerQuotaEnabled = value) }
         }
 
     private val _modelPickerQuotaEnabledFlow = MutableStateFlow(modelPickerQuotaEnabled)
@@ -318,6 +328,7 @@ class PreferencesManager(context: Context) {
         set(value) {
             prefs.edit().putBoolean(KEY_MODEL_PICKER_QUOTA_WEEKLY, value).apply()
             ModelPickerQuotaCache.weekly.value = value
+            pushRoamingPref { it.updateUIPreferences(modelPickerQuotaWindow = if (value) "weekly" else "5h") }
         }
 
     private val modelPickerQuotaPrefsSynced: Unit = run {
@@ -330,6 +341,7 @@ class PreferencesManager(context: Context) {
         set(value) {
             prefs.edit().putString(KEY_SELECTED_QUOTA_BUCKET, value.key).apply()
             _selectedQuotaBucketFlow.value = value
+            pushRoamingPref { it.updateUIPreferences(selectedQuotaBucket = value.key) }
         }
 
     private val _selectedQuotaBucketFlow = MutableStateFlow(selectedQuotaBucket)
@@ -341,6 +353,7 @@ class PreferencesManager(context: Context) {
         set(value) {
             prefs.edit().putBoolean(KEY_NEW_CHAT_LAUNCHPAD_ENABLED, value).apply()
             _newChatLaunchpadEnabledFlow.value = value
+            pushRoamingPref { it.updateUIPreferences(newChatLaunchpadEnabled = value) }
         }
 
     private val _newChatLaunchpadEnabledFlow = MutableStateFlow(newChatLaunchpadEnabled)
@@ -352,16 +365,30 @@ class PreferencesManager(context: Context) {
         set(value) {
             prefs.edit().putBoolean(KEY_SHOW_INPUT_BAR_PERMISSION_CHIP, value).apply()
             _showInputBarPermissionChipFlow.value = value
+            pushRoamingPref { it.updateUIPreferences(showInputBarPermissionChip = value) }
         }
 
     private val _showInputBarPermissionChipFlow = MutableStateFlow(showInputBarPermissionChip)
     val showInputBarPermissionChipFlow: StateFlow<Boolean> = _showInputBarPermissionChipFlow.asStateFlow()
+
+    /** 是否将首页会话按工作区折叠为文件夹分组（与 Gateway / iOS / Web 漫游偏好对齐，默认开启） */
+    var groupByWorkspace: Boolean
+        get() = prefs.getBoolean(KEY_GROUP_BY_WORKSPACE, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_GROUP_BY_WORKSPACE, value).apply()
+            _groupByWorkspaceFlow.value = value
+            pushRoamingPref { it.updateUIPreferences(groupByWorkspace = value) }
+        }
+
+    private val _groupByWorkspaceFlow = MutableStateFlow(groupByWorkspace)
+    val groupByWorkspaceFlow: StateFlow<Boolean> = _groupByWorkspaceFlow.asStateFlow()
 
     var cockpitEmailMasked: Boolean
         get() = prefs.getBoolean(KEY_COCKPIT_EMAIL_MASKED, false)
         set(value) {
             prefs.edit().putBoolean(KEY_COCKPIT_EMAIL_MASKED, value).apply()
             _cockpitEmailMaskedFlow.value = value
+            pushRoamingPref { it.updateUIPreferences(cockpitEmailMasked = value) }
         }
 
     private val _cockpitEmailMaskedFlow = MutableStateFlow(cockpitEmailMasked)
@@ -531,11 +558,12 @@ class PreferencesManager(context: Context) {
 
     private fun normalizeAppLanguage(raw: String?): String {
         val clean = raw?.trim()?.replace('_', '-')?.lowercase() ?: return "system"
-        return when (clean) {
-            "en", "en-us", "en-gb" -> "en"
-            "ja", "ja-jp" -> "ja"
-            "zh-hant", "zh-tw", "zh-hk", "zh-mo", "hant", "traditional" -> "zh-Hant"
-            "zh", "zh-hans", "zh-cn", "zh-sg" -> "zh"
+        return when {
+            clean.isEmpty() || clean == "system" -> "system"
+            clean == "en" || clean.startsWith("en-") -> "en"
+            clean == "ja" || clean.startsWith("ja-") -> "ja"
+            clean == "zh-hant" || clean.startsWith("zh-hant-") || clean == "zh-tw" || clean == "zh-hk" || clean == "zh-mo" || clean == "hant" || clean == "traditional" -> "zh-Hant"
+            clean == "zh" || clean == "zh-cn" || clean.startsWith("zh-hans") || clean == "zh-sg" -> "zh"
             else -> "system"
         }
     }
@@ -551,6 +579,8 @@ class PreferencesManager(context: Context) {
             }
             _appLanguageFlow.value = normalized
             com.antigravity.mobile.ui.util.L10n.setLanguagePreference(normalized)
+            val wireLang = if (normalized == "zh") "zh-CN" else normalized
+            pushRoamingPref { it.updateUIPreferences(appLanguage = wireLang) }
         }
 
     var themeMode: String
@@ -568,6 +598,7 @@ class PreferencesManager(context: Context) {
         get() = prefs.getString(KEY_SHARE_CARD_SKIN_ID, "auto") ?: "auto"
         set(value) {
             prefs.edit().putString(KEY_SHARE_CARD_SKIN_ID, value).apply()
+            pushRoamingPref { it.updateUIPreferences(shareCardSkinId = value) }
         }
 
     /** Token 历史页用户手动选择过的图表类型（空字符串表示自动按活跃天数决定） */
@@ -612,6 +643,7 @@ class PreferencesManager(context: Context) {
         set(value) {
             prefs.edit().putBoolean(KEY_SHOW_TOOL_DETAILS, value).apply()
             _showToolDetailsFlow.value = value
+            pushRoamingPref { it.updateUIPreferences(showToolDetails = value) }
         }
 
     private val _showToolDetailsFlow = MutableStateFlow(showToolDetails)
@@ -623,6 +655,7 @@ class PreferencesManager(context: Context) {
         set(value) {
             prefs.edit().putBoolean(KEY_SHOW_RUNNING_TASKS_EXPANDED, value).apply()
             _showRunningTasksExpandedFlow.value = value
+            pushRoamingPref { it.updateUIPreferences(showRunningTasksExpanded = value) }
         }
 
     private val _showRunningTasksExpandedFlow = MutableStateFlow(showRunningTasksExpanded)
@@ -634,10 +667,93 @@ class PreferencesManager(context: Context) {
         set(value) {
             prefs.edit().putBoolean(KEY_SHOW_ALWAYS_CONTEXT_METER, value).apply()
             _showAlwaysContextMeterFlow.value = value
+            pushRoamingPref { it.updateUIPreferences(showAlwaysContextMeter = value) }
         }
 
     private val _showAlwaysContextMeterFlow = MutableStateFlow(showAlwaysContextMeter)
     val showAlwaysContextMeterFlow: StateFlow<Boolean> = _showAlwaysContextMeterFlow.asStateFlow()
+
+    private val roamingSyncScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
+    )
+    @Volatile private var isApplyingRemoteUIPrefs: Boolean = false
+    @Volatile private var lastRemoteUIPrefsUpdatedAtMs: Long = 0L
+
+    private fun pushRoamingPref(call: suspend (ApiClient) -> Result<com.antigravity.mobile.data.model.RoamingUIPreferences>) {
+        if (isApplyingRemoteUIPrefs || !isPaired()) return
+        val client = ApiClient.defaultInstance ?: return
+        roamingSyncScope.launch {
+            call(client).onSuccess { resp ->
+                if (resp.updatedAtMs > lastRemoteUIPrefsUpdatedAtMs) {
+                    lastRemoteUIPrefsUpdatedAtMs = resp.updatedAtMs
+                }
+            }
+        }
+    }
+
+    suspend fun syncUIPreferencesFromGateway() {
+        if (!isPaired()) return
+        val client = ApiClient.defaultInstance ?: return
+        client.fetchUIPreferences().onSuccess { remote ->
+            if (remote.updatedAtMs == 0L) {
+                val wireLang = if (appLanguage == "zh") "zh-CN" else appLanguage
+                client.updateUIPreferences(
+                    showToolDetails = showToolDetails,
+                    showRunningTasksExpanded = showRunningTasksExpanded,
+                    showAlwaysContextMeter = showAlwaysContextMeter,
+                    newChatLaunchpadEnabled = newChatLaunchpadEnabled,
+                    weeklyPaceCursor = weeklyPaceCursorEnabled,
+                    modelPickerQuotaEnabled = modelPickerQuotaEnabled,
+                    modelPickerQuotaWindow = if (modelPickerQuotaWeekly) "weekly" else "5h",
+                    showInputBarPermissionChip = showInputBarPermissionChip,
+                    groupByWorkspace = groupByWorkspace,
+                    selectedQuotaBucket = selectedQuotaBucket.key,
+                    cockpitEmailMasked = cockpitEmailMasked,
+                    shareCardSkinId = shareCardSkinId,
+                    appLanguage = wireLang,
+                    ifUnsetOnly = true
+                ).onSuccess { seeded ->
+                    if (seeded.updatedAtMs > lastRemoteUIPrefsUpdatedAtMs) {
+                        lastRemoteUIPrefsUpdatedAtMs = seeded.updatedAtMs
+                    }
+                    // Always reconcile against returned server snapshot so losing a first-seed race converges immediately.
+                    applyRemoteUIPreferences(seeded)
+                }
+                return
+            }
+            if (remote.updatedAtMs <= lastRemoteUIPrefsUpdatedAtMs) return
+            lastRemoteUIPrefsUpdatedAtMs = remote.updatedAtMs
+            applyRemoteUIPreferences(remote)
+        }
+    }
+
+    private fun applyRemoteUIPreferences(remote: com.antigravity.mobile.data.model.RoamingUIPreferences) {
+        isApplyingRemoteUIPrefs = true
+        try {
+            if (showToolDetails != remote.showToolDetails) showToolDetails = remote.showToolDetails
+            if (showRunningTasksExpanded != remote.showRunningTasksExpanded) showRunningTasksExpanded = remote.showRunningTasksExpanded
+            if (showAlwaysContextMeter != remote.showAlwaysContextMeter) showAlwaysContextMeter = remote.showAlwaysContextMeter
+            if (newChatLaunchpadEnabled != remote.newChatLaunchpadEnabled) newChatLaunchpadEnabled = remote.newChatLaunchpadEnabled
+            if (weeklyPaceCursorEnabled != remote.weeklyPaceCursor) weeklyPaceCursorEnabled = remote.weeklyPaceCursor
+            if (modelPickerQuotaEnabled != remote.modelPickerQuotaEnabled) modelPickerQuotaEnabled = remote.modelPickerQuotaEnabled
+            val remoteWeekly = remote.modelPickerQuotaWindow.equals("weekly", ignoreCase = true)
+            if (modelPickerQuotaWeekly != remoteWeekly) modelPickerQuotaWeekly = remoteWeekly
+            if (showInputBarPermissionChip != remote.showInputBarPermissionChip) showInputBarPermissionChip = remote.showInputBarPermissionChip
+            if (groupByWorkspace != remote.groupByWorkspace) groupByWorkspace = remote.groupByWorkspace
+            val bucket = QuotaBucketKind.fromKey(remote.selectedQuotaBucket)
+            if (selectedQuotaBucket != bucket) selectedQuotaBucket = bucket
+            if (cockpitEmailMasked != remote.cockpitEmailMasked) cockpitEmailMasked = remote.cockpitEmailMasked
+            if (remote.shareCardSkinId.isNotBlank() && shareCardSkinId != remote.shareCardSkinId) {
+                shareCardSkinId = remote.shareCardSkinId
+            }
+            val normLang = normalizeAppLanguage(remote.appLanguage)
+            if (appLanguage != normLang) {
+                appLanguage = normLang
+            }
+        } finally {
+            isApplyingRemoteUIPrefs = false
+        }
+    }
 
     private fun legacyFavorite1Seed(): String {
         val g = prefs.getString(KEY_DEFAULT_GEMINI_MODEL, null)?.takeIf { it.isNotBlank() } ?: ModelDefaults.FALLBACK_GEMINI
@@ -763,6 +879,24 @@ class PreferencesManager(context: Context) {
     var enableLiveNotifications: Boolean
         get() = prefs.getBoolean(KEY_LIVE_NOTIFICATIONS, true)
         set(value) = prefs.edit().putBoolean(KEY_LIVE_NOTIFICATIONS, value).apply()
+
+    private val _liveActivitySummaryVisibilityFlow = MutableStateFlow(
+        prefs.getString(KEY_LIVE_ACTIVITY_SUMMARY_VISIBILITY, SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN)
+            ?: SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN
+    )
+    val liveActivitySummaryVisibilityFlow: StateFlow<String> = _liveActivitySummaryVisibilityFlow.asStateFlow()
+
+    var liveActivitySummaryVisibility: String
+        get() = prefs.getString(KEY_LIVE_ACTIVITY_SUMMARY_VISIBILITY, SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN)
+            ?: SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN
+        set(value) {
+            val normalized = when (value) {
+                SUMMARY_VISIBILITY_ALWAYS, SUMMARY_VISIBILITY_NEVER -> value
+                else -> SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN
+            }
+            prefs.edit().putString(KEY_LIVE_ACTIVITY_SUMMARY_VISIBILITY, normalized).apply()
+            _liveActivitySummaryVisibilityFlow.value = normalized
+        }
 
     var enableVoiceMode: Boolean
         get() = prefs.getBoolean(KEY_ENABLE_VOICE_MODE, false)
@@ -1106,7 +1240,7 @@ class PreferencesManager(context: Context) {
         return try {
             val raw = prefs.getString(draftFilesKey(cascadeId), null) ?: return emptyList()
             JsonConfig.instance.decodeFromString<List<com.antigravity.mobile.data.model.AttachmentFile>>(raw)
-                .filter { java.io.File(it.localPath).exists() }
+                .filter { it.isUploaded || (it.localPath.isNotBlank() && java.io.File(it.localPath).exists()) }
         } catch (_: Exception) {
             emptyList()
         }
@@ -1134,6 +1268,9 @@ class PreferencesManager(context: Context) {
     fun saveDraftImages(cascadeId: String, images: List<ByteArray>) {
         if (cascadeId.isNotBlank()) {
             memDraftImages.put(cascadeId, images)
+            if (images.isEmpty()) {
+                clearDraftImageMetas(cascadeId)
+            }
         }
         try {
             val safeKey = cascadeId.replace('/', '_').replace(':', '_')
@@ -1173,11 +1310,142 @@ class PreferencesManager(context: Context) {
     fun clearDraftImages(cascadeId: String) {
         if (cascadeId.isNotBlank()) {
             memDraftImages.remove(cascadeId)
+            clearDraftImageMetas(cascadeId)
         }
         try {
             val safeKey = cascadeId.replace('/', '_').replace(':', '_')
             val dir = java.io.File(draftImagesBaseDir(), safeKey)
             dir.deleteRecursively()
+        } catch (_: Exception) {}
+    }
+
+    private fun draftImageMetasKey(cascadeId: String) =
+        scopedKey(KEY_DRAFT_IMAGE_METAS_PREFIX + cascadeId.replace('/', '_').replace(':', '_'))
+
+    fun saveDraftImageMetas(
+        cascadeId: String,
+        metas: List<com.antigravity.mobile.data.model.PersistedDraftImageMeta>
+    ) {
+        if (cascadeId.isBlank()) return
+        try {
+            if (metas.isEmpty()) {
+                prefs.edit().remove(draftImageMetasKey(cascadeId)).apply()
+            } else {
+                prefs.edit().putString(
+                    draftImageMetasKey(cascadeId),
+                    JsonConfig.instance.encodeToString(metas)
+                ).apply()
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun loadDraftImageMetas(cascadeId: String): List<com.antigravity.mobile.data.model.PersistedDraftImageMeta> {
+        if (cascadeId.isBlank()) return emptyList()
+        return try {
+            val raw = prefs.getString(draftImageMetasKey(cascadeId), null) ?: return emptyList()
+            JsonConfig.instance.decodeFromString<List<com.antigravity.mobile.data.model.PersistedDraftImageMeta>>(raw)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun clearDraftImageMetas(cascadeId: String) {
+        if (cascadeId.isBlank()) return
+        prefs.edit().remove(draftImageMetasKey(cascadeId)).apply()
+    }
+
+    /** Persistent client UUID for cross-device Roaming Drafts attribution & self-echo filtering. */
+    val draftSyncDeviceId: String
+        get() {
+            val existing = prefs.getString(KEY_DRAFT_SYNC_DEVICE_ID, null)?.trim()
+            if (!existing.isNullOrEmpty()) return existing
+            val created = java.util.UUID.randomUUID().toString()
+            prefs.edit().putString(KEY_DRAFT_SYNC_DEVICE_ID, created).apply()
+            return created
+        }
+
+    var draftSyncGlobalRev: Long
+        get() = prefs.getLong(scopedKey(KEY_DRAFT_SYNC_GLOBAL_REV), 0L)
+        set(value) {
+            prefs.edit().putLong(scopedKey(KEY_DRAFT_SYNC_GLOBAL_REV), value.coerceAtLeast(0L)).apply()
+        }
+
+    fun loadDraftScopeRevs(): Map<String, Long> {
+        val raw = prefs.getString(scopedKey(KEY_DRAFT_SCOPE_REVS), null) ?: return emptyMap()
+        return try {
+            draftJson.decodeFromString<Map<String, Long>>(raw)
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveDraftScopeRevs(revs: Map<String, Long>) {
+        try {
+            val key = scopedKey(KEY_DRAFT_SCOPE_REVS)
+            if (revs.isEmpty()) {
+                prefs.edit().remove(key).apply()
+            } else {
+                prefs.edit().putString(key, draftJson.encodeToString(revs)).apply()
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun loadDraftRemovedAttachmentIds(): Map<String, List<String>> {
+        val raw = prefs.getString(scopedKey(KEY_DRAFT_REMOVED_ATTACHMENT_IDS), null) ?: return emptyMap()
+        return try {
+            draftJson.decodeFromString<Map<String, List<String>>>(raw)
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveDraftRemovedAttachmentIds(map: Map<String, List<String>>) {
+        try {
+            val key = scopedKey(KEY_DRAFT_REMOVED_ATTACHMENT_IDS)
+            val cleaned = map.filterValues { it.isNotEmpty() }
+            if (cleaned.isEmpty()) {
+                prefs.edit().remove(key).apply()
+            } else {
+                prefs.edit().putString(key, draftJson.encodeToString(cleaned)).apply()
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun loadDraftRichTextByScope(): Map<String, com.antigravity.mobile.data.model.RoamingDraftRichText> {
+        val raw = prefs.getString(scopedKey(KEY_DRAFT_RICH_TEXT_BY_SCOPE), null) ?: return emptyMap()
+        return try {
+            draftJson.decodeFromString<Map<String, com.antigravity.mobile.data.model.RoamingDraftRichText>>(raw)
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveDraftRichTextByScope(map: Map<String, com.antigravity.mobile.data.model.RoamingDraftRichText>) {
+        try {
+            val key = scopedKey(KEY_DRAFT_RICH_TEXT_BY_SCOPE)
+            if (map.isEmpty()) {
+                prefs.edit().remove(key).apply()
+            } else {
+                prefs.edit().putString(key, draftJson.encodeToString(map)).apply()
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun loadDraftKnownActiveScopes(): Set<String>? {
+        val key = scopedKey(KEY_DRAFT_KNOWN_ACTIVE_SCOPES)
+        if (!prefs.contains(key)) return null
+        val raw = prefs.getString(key, null) ?: return emptySet()
+        return try {
+            draftJson.decodeFromString<Set<String>>(raw)
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    fun saveDraftKnownActiveScopes(scopes: Set<String>) {
+        try {
+            val key = scopedKey(KEY_DRAFT_KNOWN_ACTIVE_SCOPES)
+            prefs.edit().putString(key, draftJson.encodeToString(scopes)).apply()
         } catch (_: Exception) {}
     }
 
@@ -1247,6 +1515,7 @@ class PreferencesManager(context: Context) {
         saveLocalDraftSessions(currentList)
         clearDraftText(id)
         clearDraftImages(id)
+        clearDraftFiles(id)
     }
 
     fun loadLocalDraftConversations(): List<ConversationItem> {
@@ -1254,8 +1523,13 @@ class PreferencesManager(context: Context) {
         return sessions.mapNotNull { session ->
             val text = getDraftText(session.id).ifBlank { session.draftText }
             val hasImages = hasDraftImages(session.id)
-            if (text.isBlank() && !hasImages) return@mapNotNull null
-            session.copy(draftText = text).toConversationItem(hasImages = hasImages, isPinned = isPinned(session.id))
+            val hasFiles = hasDraftFiles(session.id)
+            if (text.isBlank() && !hasImages && !hasFiles) return@mapNotNull null
+            session.copy(draftText = text).toConversationItem(
+                hasImages = hasImages,
+                isPinned = isPinned(session.id),
+                hasFiles = hasFiles
+            )
         }.sortedByDescending { it.lastModifiedEpochMs }
     }
 
@@ -1360,10 +1634,18 @@ class PreferencesManager(context: Context) {
 
     fun clear() {
         val keptVoiceTroubleshootShown = hasShownVoiceTroubleshootBubble
+        val keptDraftSyncDeviceId = prefs.getString(KEY_DRAFT_SYNC_DEVICE_ID, null)
         securePrefs?.edit()?.clear()?.apply()
         prefs.edit().clear().apply()
-        if (keptVoiceTroubleshootShown) {
-            prefs.edit().putBoolean(KEY_VOICE_TROUBLESHOOT_BUBBLE_SHOWN, true).apply()
+        if (keptVoiceTroubleshootShown || !keptDraftSyncDeviceId.isNullOrBlank()) {
+            val editor = prefs.edit()
+            if (keptVoiceTroubleshootShown) {
+                editor.putBoolean(KEY_VOICE_TROUBLESHOOT_BUBBLE_SHOWN, true)
+            }
+            if (!keptDraftSyncDeviceId.isNullOrBlank()) {
+                editor.putString(KEY_DRAFT_SYNC_DEVICE_ID, keptDraftSyncDeviceId)
+            }
+            editor.apply()
         }
         memDeviceToken = null
         memDeviceTokenLoaded = false
@@ -1372,7 +1654,9 @@ class PreferencesManager(context: Context) {
         memDeletedConversations = null
         memMcpServers = null
         memSkills = null
+        lastRemoteUIPrefsUpdatedAtMs = 0L
         _themeModeFlow.value = "system"
+        _groupByWorkspaceFlow.value = true
         _conversationSortOrderFlow.value = SORT_ORDER_RECENT
         _gatewayPlatformFlow.value = null
         _gatewayBaseUrlFlow.value = null
@@ -1450,6 +1734,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_DISPLAY_OPTIONS_MIGRATED_V1 = "display_options_migrated_v1"
         private const val KEY_NEW_CHAT_LAUNCHPAD_ENABLED = "new_chat_launchpad_enabled"
         private const val KEY_SHOW_INPUT_BAR_PERMISSION_CHIP = "show_input_bar_permission_chip"
+        private const val KEY_GROUP_BY_WORKSPACE = "group_by_workspace"
         private const val KEY_FAVORITE_MODEL_1 = "favorite_model_1"
         private const val KEY_FAVORITE_MODEL_2 = "favorite_model_2"
         private const val KEY_DEFAULT_GEMINI_MODEL = "default_gemini_model"
@@ -1457,6 +1742,10 @@ class PreferencesManager(context: Context) {
         private const val KEY_DEFAULT_ORCHESTRATOR_MODEL = "default_orchestrator_model"
         private const val KEY_DEFAULT_NEW_SESSION_PROVIDER = "default_new_session_provider"
         private const val KEY_LIVE_NOTIFICATIONS = "live_notifications"
+        private const val KEY_LIVE_ACTIVITY_SUMMARY_VISIBILITY = "live_activity_summary_visibility"
+        const val SUMMARY_VISIBILITY_ALWAYS = "always"
+        const val SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN = "lockScreenHidden"
+        const val SUMMARY_VISIBILITY_NEVER = "never"
         private const val KEY_ENABLE_VOICE_MODE = "enable_voice_mode"
         private const val KEY_VOICE_TROUBLESHOOT_BUBBLE_SHOWN = "voice_troubleshoot_bubble_shown"
         private const val KEY_WEEKLY_PACE_CURSOR = "weekly_pace_cursor"
@@ -1474,6 +1763,13 @@ class PreferencesManager(context: Context) {
         private const val KEY_CUSTOM_URL = "custom_server_url"
         private const val KEY_LAST_VIEW_PREFIX = "ag_last_view_"
         private const val KEY_DRAFT_TEXT_PREFIX = "ag_draft_text_"
+        private const val KEY_DRAFT_IMAGE_METAS_PREFIX = "draft_image_metas_"
+        private const val KEY_DRAFT_SYNC_DEVICE_ID = "draft_sync_device_id"
+        private const val KEY_DRAFT_SYNC_GLOBAL_REV = "draft_sync_global_rev"
+        private const val KEY_DRAFT_SCOPE_REVS = "draft_sync_scope_revs_json"
+        private const val KEY_DRAFT_REMOVED_ATTACHMENT_IDS = "draft_sync_removed_attachments_json"
+        private const val KEY_DRAFT_RICH_TEXT_BY_SCOPE = "draft_sync_rich_text_json"
+        private const val KEY_DRAFT_KNOWN_ACTIVE_SCOPES = "draft_sync_known_active_scopes_json"
         private const val KEY_CACHED_PROJECTS = "cached_projects_json"
         private const val KEY_CACHED_CONVERSATIONS = "cached_conversations_json"
         private const val KEY_DRAFT_SESSIONS = "cached_draft_sessions_json"

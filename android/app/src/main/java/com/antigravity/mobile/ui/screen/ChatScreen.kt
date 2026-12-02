@@ -193,6 +193,7 @@ import com.antigravity.mobile.ui.viewmodel.setConversationPermissionMode
 import com.antigravity.mobile.ui.viewmodel.setPermissionPreset
 import com.antigravity.mobile.ui.components.BranchOriginBanner
 import com.antigravity.mobile.ui.components.BranchForkDivider
+import com.antigravity.mobile.ui.components.DraftConflictBanner
 import com.antigravity.mobile.ui.components.SideQuestionInlineCardsSection
 
 private val BracketPlaceholderRegex = Regex("\\[[^\\[\\]\\n]+\\]")
@@ -234,6 +235,7 @@ fun ChatScreen(
     }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val inputText by viewModel.inputText.collectAsStateWithLifecycle()
+    val activeDraftConflict by viewModel.activeDraftConflict.collectAsStateWithLifecycle()
     // 升级自检：当前 Antigravity 缺少某接口时，对应功能的入口直接不显示
     val compat by com.antigravity.mobile.data.model.GatewayCompatStore.state.collectAsStateWithLifecycle()
     val saveScrollBookmarkRef = remember(cascadeId) { arrayOf<(() -> Unit)?>(null) }
@@ -242,7 +244,7 @@ fun ChatScreen(
         textToolbar.hide()
         focusManager.clearFocus()
         keyboardController?.hide()
-        viewModel.handleBack(cascadeId, inputText)
+        viewModel.handleBack(uiState.cascadeId.ifBlank { cascadeId }, viewModel.inputText.value)
         onNavigateBack()
     }
     val scrollToBottomTrigger by viewModel.scrollToBottomTrigger.collectAsStateWithLifecycle()
@@ -273,7 +275,11 @@ fun ChatScreen(
     var adaptiveScrollJob by remember { mutableStateOf<Job?>(null) }
     var isProgrammaticScrolling by remember { mutableStateOf(false) }
     var isInputFocused by remember { mutableStateOf(false) }
+    var isExpandedInputFocused by remember { mutableStateOf(false) }
     val isImeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(isInputFocused, isExpandedInputFocused) {
+        viewModel.onComposerFocusChanged(isInputFocused || isExpandedInputFocused)
+    }
 
     // 对话导轨与章节大纲状态 (Antigravity 2.28.1 对齐)
     var showNavigatorSheet by remember { mutableStateOf(false) }
@@ -1279,12 +1285,16 @@ fun ChatScreen(
                 Lifecycle.Event.ON_PAUSE -> {
                     saveCurrentScrollBookmarkAndReadState()
                     textToolbar.hide()
-                    viewModel.saveDraftFor(cascadeId, inputText, uiState.selectedImages.map { it.byteArray })
+                    if (viewModel.uiState.value.cascadeId == cascadeId) {
+                        viewModel.saveDraft(flushRemote = true)
+                    }
                 }
                 Lifecycle.Event.ON_STOP -> {
                     hasLeftForeground = true
                     textToolbar.hide()
-                    viewModel.saveDraftFor(cascadeId, inputText, uiState.selectedImages.map { it.byteArray })
+                    if (viewModel.uiState.value.cascadeId == cascadeId) {
+                        viewModel.saveDraft(flushRemote = true)
+                    }
                     viewModel.handleAppBackgrounded()
                 }
                 Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
@@ -1301,8 +1311,11 @@ fun ChatScreen(
             saveCurrentScrollBookmarkAndReadState()
             textToolbar.hide()
             focusManager.clearFocus()
+            viewModel.onComposerFocusChanged(false)
             lifecycleOwner.lifecycle.removeObserver(observer)
-            viewModel.saveDraftFor(cascadeId, inputText, uiState.selectedImages.map { it.byteArray })
+            if (viewModel.uiState.value.cascadeId == cascadeId) {
+                viewModel.saveDraft(flushRemote = true)
+            }
         }
     }
 
@@ -3358,6 +3371,16 @@ fun ChatScreen(
                             }
                         }
 
+                        // Cross-device Roaming Draft non-blocking conflict banner (above composer)
+                        activeDraftConflict?.let { conflict ->
+                            DraftConflictBanner(
+                                conflict = conflict,
+                                onUseRemote = { viewModel.resolveDraftConflictUseRemote() },
+                                onKeepLocal = { viewModel.resolveDraftConflictKeepLocal() },
+                                onMergeBoth = { viewModel.resolveDraftConflictMergeBoth() }
+                            )
+                        }
+
                         // Attached Image Previews Strip (displayed directly above the input box)
                         if (uiState.selectedImages.isNotEmpty()) {
                             LazyRow(
@@ -3383,9 +3406,14 @@ fun ChatScreen(
                                                     .clickable { viewModel.openAttachmentImageViewer(img) }
                                             )
                                         } else {
+                                            val previewData: Any? = if (img.byteArray.isNotEmpty()) {
+                                                img.byteArray
+                                            } else {
+                                                img.attachmentId?.let { viewModel.attachmentPreviewUrl(it, previewThumb = true) }
+                                            }
                                             SubcomposeAsyncImage(
                                                 model = ImageRequest.Builder(context)
-                                                    .data(img.byteArray)
+                                                    .data(previewData)
                                                     .crossfade(true)
                                                     .build(),
                                                 contentDescription = "Attachment preview",
@@ -4544,6 +4572,16 @@ fun ChatScreen(
                         HorizontalDivider(color = colors.separator.copy(alpha = 0.3f), thickness = 0.5.dp)
                     }
 
+                    // Cross-device Roaming Draft non-blocking conflict banner in full-screen editor
+                    activeDraftConflict?.let { conflict ->
+                        DraftConflictBanner(
+                            conflict = conflict,
+                            onUseRemote = { viewModel.resolveDraftConflictUseRemote() },
+                            onKeepLocal = { viewModel.resolveDraftConflictKeepLocal() },
+                            onMergeBoth = { viewModel.resolveDraftConflictMergeBoth() }
+                        )
+                    }
+
                     // 全高编辑区 + 悬浮 `/` 与 `@` 弹窗
                     Box(
                         modifier = Modifier
@@ -4562,6 +4600,11 @@ fun ChatScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .focusRequester(expandedFocusRequester)
+                                .onFocusChanged { focusState ->
+                                    if (focusState.isFocused != isExpandedInputFocused) {
+                                        isExpandedInputFocused = focusState.isFocused
+                                    }
+                                }
                                 .verticalScroll(editorScrollState)
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             textStyle = TextStyle(

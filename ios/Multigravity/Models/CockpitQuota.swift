@@ -177,9 +177,9 @@ public struct BankedQuotaReset: Codable, Identifiable, Sendable, Equatable {
         let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch lower {
         case "gemini-5h", "gemini_5h": return "Gemini"
-        case "gemini-weekly", "gemini_weekly": return String(localized: "Gemini Weekly")
+        case "gemini-weekly", "gemini_weekly": return String(localized: "Gemini · Weekly")
         case "3p-5h", "claude-5h", "claude_5h": return "Claude"
-        case "3p-weekly", "claude-weekly", "claude_weekly": return String(localized: "Claude Weekly")
+        case "3p-weekly", "claude-weekly", "claude_weekly": return String(localized: "Claude · Weekly")
         default:
             if lower.contains("argon") { return "Argon" }
             return raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -693,6 +693,21 @@ public struct ContextMeterItem: Codable, Sendable, Equatable {
     public let sessionTotalTokens: Int64?
     public let sessionCacheHitRate: Double?
     public let sessionCostUsd: Double?
+    public let mainSessionSteps: Int?
+    public let mainSessionInputTokens: Int64?
+    public let mainSessionOutputTokens: Int64?
+    public let mainSessionCacheReadTokens: Int64?
+    public let mainSessionThinkingTokens: Int64?
+    public let mainSessionTotalTokens: Int64?
+    public let mainSessionCostUsd: Double?
+    public let subagentCount: Int?
+    public let subagentSteps: Int?
+    public let subagentInputTokens: Int64?
+    public let subagentOutputTokens: Int64?
+    public let subagentCacheReadTokens: Int64?
+    public let subagentThinkingTokens: Int64?
+    public let subagentTotalTokens: Int64?
+    public let subagentCostUsd: Double?
     public let compacted: Bool?
     public let checkpointCount: Int?
     public let lastCheckpointStep: Int?
@@ -724,6 +739,21 @@ public struct ContextMeterItem: Codable, Sendable, Equatable {
         sessionTotalTokens: Int64? = nil,
         sessionCacheHitRate: Double? = nil,
         sessionCostUsd: Double? = nil,
+        mainSessionSteps: Int? = nil,
+        mainSessionInputTokens: Int64? = nil,
+        mainSessionOutputTokens: Int64? = nil,
+        mainSessionCacheReadTokens: Int64? = nil,
+        mainSessionThinkingTokens: Int64? = nil,
+        mainSessionTotalTokens: Int64? = nil,
+        mainSessionCostUsd: Double? = nil,
+        subagentCount: Int? = nil,
+        subagentSteps: Int? = nil,
+        subagentInputTokens: Int64? = nil,
+        subagentOutputTokens: Int64? = nil,
+        subagentCacheReadTokens: Int64? = nil,
+        subagentThinkingTokens: Int64? = nil,
+        subagentTotalTokens: Int64? = nil,
+        subagentCostUsd: Double? = nil,
         compacted: Bool? = nil,
         checkpointCount: Int? = nil,
         lastCheckpointStep: Int? = nil,
@@ -754,6 +784,21 @@ public struct ContextMeterItem: Codable, Sendable, Equatable {
         self.sessionTotalTokens = sessionTotalTokens
         self.sessionCacheHitRate = sessionCacheHitRate
         self.sessionCostUsd = sessionCostUsd
+        self.mainSessionSteps = mainSessionSteps
+        self.mainSessionInputTokens = mainSessionInputTokens
+        self.mainSessionOutputTokens = mainSessionOutputTokens
+        self.mainSessionCacheReadTokens = mainSessionCacheReadTokens
+        self.mainSessionThinkingTokens = mainSessionThinkingTokens
+        self.mainSessionTotalTokens = mainSessionTotalTokens
+        self.mainSessionCostUsd = mainSessionCostUsd
+        self.subagentCount = subagentCount
+        self.subagentSteps = subagentSteps
+        self.subagentInputTokens = subagentInputTokens
+        self.subagentOutputTokens = subagentOutputTokens
+        self.subagentCacheReadTokens = subagentCacheReadTokens
+        self.subagentThinkingTokens = subagentThinkingTokens
+        self.subagentTotalTokens = subagentTotalTokens
+        self.subagentCostUsd = subagentCostUsd
         self.compacted = compacted
         self.checkpointCount = checkpointCount
         self.lastCheckpointStep = lastCheckpointStep

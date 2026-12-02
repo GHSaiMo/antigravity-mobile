@@ -39,7 +39,11 @@ data class AttachmentFile(
     val attachmentId: String? = null,
     val line: String? = null,
     val error: String? = null,
-    val estimatedTokens: Long = 0L
+    val estimatedTokens: Long = 0L,
+    val sha256: String = "",
+    val mimeType: String = "",
+    val gatewayPath: String = "",
+    val kind: String = ""
 ) {
     val isUploaded: Boolean get() = state == UploadState.DONE && attachmentId != null
 

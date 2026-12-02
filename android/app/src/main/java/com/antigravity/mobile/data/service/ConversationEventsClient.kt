@@ -22,8 +22,11 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import com.antigravity.mobile.data.model.DraftChangeEvent
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -39,19 +42,27 @@ internal data class ConversationEventFrame(
     /** Desktop language_server state from the gateway: ok / down / unknown. */
     val desktop: String? = null,
     /** Set on `hello` when `?sinceRev=` matches the gateway's current revision. */
-    val unchanged: Boolean = false
+    val unchanged: Boolean = false,
+    /** Present when `type == "drafts_changed"` for cross-device roaming drafts. */
+    val draft: DraftChangeEvent? = null
 )
 
 internal fun parseConversationEventFrame(text: String): ConversationEventFrame? = try {
     val obj = Json.parseToJsonElement(text).jsonObject
     val type = obj["type"]?.jsonPrimitive?.content
-    if (type == null) null else ConversationEventFrame(
-        type,
-        obj["rev"]?.jsonPrimitive?.longOrNull ?: 0L,
-        obj["ts"]?.jsonPrimitive?.longOrNull,
-        obj["desktop"]?.jsonPrimitive?.content,
-        obj["unchanged"]?.jsonPrimitive?.booleanOrNull ?: false
-    )
+    if (type == null) null else {
+        val draftEvent = (obj["draft"] as? JsonObject)?.let { draftObj ->
+            runCatching { JsonConfig.instance.decodeFromJsonElement<DraftChangeEvent>(draftObj) }.getOrNull()
+        }
+        ConversationEventFrame(
+            type = type,
+            rev = obj["rev"]?.jsonPrimitive?.longOrNull ?: 0L,
+            ts = obj["ts"]?.jsonPrimitive?.longOrNull,
+            desktop = obj["desktop"]?.jsonPrimitive?.content,
+            unchanged = obj["unchanged"]?.jsonPrimitive?.booleanOrNull ?: false,
+            draft = draftEvent
+        )
+    }
 } catch (_: Exception) {
     null
 }
@@ -91,6 +102,24 @@ class ConversationEventsClient(
 
     private val _changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
     val changes: SharedFlow<Unit> = _changes.asSharedFlow()
+
+    private val _draftChanges = MutableSharedFlow<DraftChangeEvent>(
+        extraBufferCapacity = 32,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
+    val draftChanges: SharedFlow<DraftChangeEvent> = _draftChanges.asSharedFlow()
+
+    private val _uiPreferencesChanges = MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
+    val uiPreferencesChanges: SharedFlow<Unit> = _uiPreferencesChanges.asSharedFlow()
+
+    private val _conversationOrderChanges = MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
+    val conversationOrderChanges: SharedFlow<Unit> = _conversationOrderChanges.asSharedFlow()
 
     private val _snapshot = MutableStateFlow(LinkSnapshot())
     /** Heartbeat facts for the connection dot in the home quota bar. */
@@ -212,6 +241,15 @@ class ConversationEventsClient(
                 }
                 if (frame.type == "changed" || (frame.type == "hello" && !frame.unchanged)) {
                     _changes.tryEmit(Unit)
+                }
+                if (frame.type == "drafts_changed" && frame.draft != null) {
+                    _draftChanges.tryEmit(frame.draft)
+                }
+                if (frame.type == "ui_preferences_changed") {
+                    _uiPreferencesChanges.tryEmit(Unit)
+                }
+                if (frame.type == "conversation_order_changed") {
+                    _conversationOrderChanges.tryEmit(Unit)
                 }
             }
 

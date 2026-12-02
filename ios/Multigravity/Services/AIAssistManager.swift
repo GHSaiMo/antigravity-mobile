@@ -3,13 +3,15 @@ import Foundation
 import Observation
 
 public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendable {
-    case builtin = "builtin"
-    case gemini = "gemini"
     case openai = "openai"
+    case gemini = "gemini"
     case anthropic = "anthropic"
+    case builtin = "builtin"
 
     public static func from(_ raw: String?) -> AIAssistEngineMode {
         switch (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "builtin":
+            return .builtin
         case "gemini", "google":
             return .gemini
         case "openai", "openai-compatible", "compatible":
@@ -17,14 +19,14 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
         case "anthropic", "claude":
             return .anthropic
         default:
-            return .builtin
+            return .openai
         }
     }
 
     public var displayTitle: String {
         switch self {
         case .builtin:
-            return String(localized: "Antigravity 内置（默认）")
+            return String(localized: "Antigravity 内置")
         case .gemini:
             return String(localized: "Gemini 官方 API")
         case .openai:
@@ -61,6 +63,11 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
     }
 }
 
+public enum AIAssistChannelTarget: String, CaseIterable, Equatable, Sendable {
+    case translation = "translate"
+    case nextPrompt = "next_prompt"
+}
+
 public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     public var titleTranslateEnabled: Bool
     public var titleTranslateLang: String?
@@ -74,6 +81,9 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     public var engineMode: String?
     public var customBaseUrl: String?
     public var customModel: String?
+    public var nextPromptEngineMode: String?
+    public var nextPromptCustomBaseUrl: String?
+    public var nextPromptCustomModel: String?
 
     public static let defaultValue = AIAssistPrefsPayload(
         titleTranslateEnabled: false,
@@ -87,7 +97,10 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         postCompactRehydrateEnabled: false,
         engineMode: nil,
         customBaseUrl: nil,
-        customModel: nil
+        customModel: nil,
+        nextPromptEngineMode: nil,
+        nextPromptCustomBaseUrl: nil,
+        nextPromptCustomModel: nil
     )
 
     public init(
@@ -102,7 +115,10 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         postCompactRehydrateEnabled: Bool = false,
         engineMode: String? = nil,
         customBaseUrl: String? = nil,
-        customModel: String? = nil
+        customModel: String? = nil,
+        nextPromptEngineMode: String? = nil,
+        nextPromptCustomBaseUrl: String? = nil,
+        nextPromptCustomModel: String? = nil
     ) {
         self.titleTranslateEnabled = titleTranslateEnabled
         self.titleTranslateLang = titleTranslateLang
@@ -116,6 +132,9 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.engineMode = engineMode
         self.customBaseUrl = customBaseUrl
         self.customModel = customModel
+        self.nextPromptEngineMode = nextPromptEngineMode
+        self.nextPromptCustomBaseUrl = nextPromptCustomBaseUrl
+        self.nextPromptCustomModel = nextPromptCustomModel
     }
 
     enum CodingKeys: String, CodingKey {
@@ -124,6 +143,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         case stepPlanTranslateEnabled, focusTranslateEnabled, stepDetailTranslateEnabled
         case nextPromptEnabled, postCompactRehydrateEnabled
         case engineMode, customBaseUrl, customModel
+        case nextPromptEngineMode, nextPromptCustomBaseUrl, nextPromptCustomModel
     }
 
     public init(from decoder: Decoder) throws {
@@ -140,6 +160,9 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.engineMode = try c.decodeIfPresent(String.self, forKey: .engineMode)
         self.customBaseUrl = try c.decodeIfPresent(String.self, forKey: .customBaseUrl)
         self.customModel = try c.decodeIfPresent(String.self, forKey: .customModel)
+        self.nextPromptEngineMode = try c.decodeIfPresent(String.self, forKey: .nextPromptEngineMode)
+        self.nextPromptCustomBaseUrl = try c.decodeIfPresent(String.self, forKey: .nextPromptCustomBaseUrl)
+        self.nextPromptCustomModel = try c.decodeIfPresent(String.self, forKey: .nextPromptCustomModel)
     }
 
     /// Unified "实时状态翻译" toggle combining live focus status + step plan checklist.
@@ -149,6 +172,19 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
 
     public var resolvedEngineMode: AIAssistEngineMode {
         AIAssistEngineMode.from(engineMode)
+    }
+
+    /// True when Next-Prompt has not overridden the engine (`""` / `"inherit"`), following the translation channel.
+    public var nextPromptFollowsTranslation: Bool {
+        let raw = (nextPromptEngineMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return raw.isEmpty || raw == "inherit"
+    }
+
+    public var resolvedNextPromptEngineMode: AIAssistEngineMode {
+        if nextPromptFollowsTranslation {
+            return resolvedEngineMode
+        }
+        return AIAssistEngineMode.from(nextPromptEngineMode)
     }
 }
 
@@ -194,6 +230,12 @@ public struct AIAssistStatusPayload: Codable, Equatable, Sendable {
     public let savedKeySlots: [String: String]?
     public let usingCustomEngine: Bool?
     public let providers: [AIAssistProviderSpec]?
+    public let nextPromptModelId: String?
+    public let nextPromptModelName: String?
+    public let nextPromptAvailable: Bool?
+    public let nextPromptHasCustomApiKey: Bool?
+    public let nextPromptMaskedApiKey: String?
+    public let nextPromptUsingCustomEngine: Bool?
     public let testOk: Bool?
     public let testMessage: String?
     public let testLatencyMs: Int64?
@@ -296,6 +338,43 @@ public enum AppUILanguage: String, Equatable, Sendable {
     }
 }
 
+public struct TranslationLogSample: Codable, Sendable, Hashable {
+    public let source: String
+    public let translated: String?
+}
+
+public struct TranslationLogEntry: Codable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let timestamp: String
+    public let client: String
+    public let module: String
+    public let category: String
+    public let kind: String?
+    public let cascadeId: String?
+    public let targetLang: String?
+    public let engineMode: String?
+    public let provider: String?
+    public let model: String?
+    public let status: String
+    public let requested: Int
+    public let cacheHits: Int
+    public let translated: Int
+    public let durationMs: Int64
+    public let force: Bool?
+    public let error: String?
+    public let samples: [TranslationLogSample]?
+}
+
+public struct TranslationLogsResponse: Codable, Sendable {
+    public let ok: Bool?
+    public let count: Int?
+    public let total: Int?
+    public let logPath: String?
+    public let byModule: [String: Int]?
+    public let byStatus: [String: Int]?
+    public let entries: [TranslationLogEntry]?
+}
+
 @Observable
 @MainActor
 public final class AIAssistManager {
@@ -303,18 +382,25 @@ public final class AIAssistManager {
 
     public private(set) var prefs: AIAssistPrefsPayload = .defaultValue
     public private(set) var modelName: String = "Gemini 3.8 Flash"
+    public private(set) var nextPromptModelName: String = "Gemini 3.8 Flash"
     public private(set) var resolvedLangName: String = ""
     public private(set) var isAvailable: Bool = true
+    public private(set) var isNextPromptAvailable: Bool = true
     public private(set) var rehydrateHookInstalled: Bool = false
     public private(set) var hasCustomApiKey: Bool = false
     public private(set) var maskedApiKey: String = ""
     public private(set) var savedKeySlots: [String: String] = [:]
     public private(set) var usingCustomEngine: Bool = false
+    public private(set) var nextPromptUsingCustomEngine: Bool = false
     public private(set) var providers: [AIAssistProviderSpec] = []
     public private(set) var remoteModels: [AIAssistRemoteModelItem] = []
     public private(set) var remoteModelsSlotKey: String = ""
     public private(set) var isFetchingRemoteModels: Bool = false
     public private(set) var remoteModelsError: String? = nil
+    public private(set) var translationLogs: [TranslationLogEntry] = []
+    public private(set) var translationLogsTotal: Int = 0
+    public private(set) var translationLogsByModule: [String: Int] = [:]
+    public private(set) var isLoadingTranslationLogs: Bool = false
     public private(set) var isLoading: Bool = false
     public private(set) var isTestingConnection: Bool = false
     public private(set) var syncError: String? = nil
@@ -325,9 +411,9 @@ public final class AIAssistManager {
     @ObservationIgnored private var remoteModelsFetchGen: UInt64 = 0
     @ObservationIgnored private var stepDetailCache: [String: String] = [:]
     @ObservationIgnored private var stepDetailCacheOrder: [String] = []
-    private static let stepDetailCacheMaxEntries = 400
-    private static let stepDetailChunkMaxItems = 12
-    private static let stepDetailChunkMaxChars = 6500
+    private static let stepDetailCacheMaxEntries = 1200
+    private static let stepDetailChunkMaxItems = 4
+    private static let stepDetailChunkMaxChars = 2400
 
     private init() {}
 
@@ -386,10 +472,26 @@ public final class AIAssistManager {
     }
 
     public var engineSummaryLabel: String {
+        if usingCustomEngine {
+            return modelName
+        }
         if prefs.resolvedEngineMode == .builtin {
             return String(localized: "Antigravity 内置")
         }
-        return modelName
+        return String(localized: "未配置 API")
+    }
+
+    public var nextPromptEngineSummaryLabel: String {
+        if prefs.nextPromptFollowsTranslation {
+            return String(localized: "跟随翻译通道")
+        }
+        if nextPromptUsingCustomEngine {
+            return nextPromptModelName
+        }
+        if prefs.resolvedNextPromptEngineMode == .builtin {
+            return String(localized: "Antigravity 内置")
+        }
+        return String(localized: "未配置 API")
     }
 
     /// Minimal compatibility fallback when paired with an older gateway that does not yet dispatch `providers`.
@@ -426,15 +528,27 @@ public final class AIAssistManager {
             && prefs.stepDetailTranslateEnabled
     }
 
+    /// Gate for seamless prose auto-translation across agent replies, inline thoughts, and Markdown artifact viewers.
+    public var isAnyContentTranslateActive: Bool {
+        let settings = AppSettings.shared
+        return !settings.isDemoMode
+            && settings.isPaired
+            && shouldShowSmartTranslation
+            && isAvailable
+            && (prefs.stepDetailTranslateEnabled || prefs.liveStatusTranslateEnabled || prefs.titleTranslateEnabled)
+    }
+
     public func resetForGatewaySwitch() {
         prefs = .defaultValue
         resolvedLangName = ""
         isAvailable = true
+        isNextPromptAvailable = true
         rehydrateHookInstalled = false
         hasCustomApiKey = false
         maskedApiKey = ""
         savedKeySlots = [:]
         usingCustomEngine = false
+        nextPromptUsingCustomEngine = false
         providers = []
         clearRemoteModels()
         clearTestFeedback()
@@ -497,8 +611,14 @@ public final class AIAssistManager {
         if let name = status.modelName, !name.isEmpty {
             self.modelName = name
         }
+        if let npName = status.nextPromptModelName, !npName.isEmpty {
+            self.nextPromptModelName = npName
+        } else {
+            self.nextPromptModelName = self.modelName
+        }
         self.resolvedLangName = status.resolvedLangName ?? ""
         self.isAvailable = status.available ?? true
+        self.isNextPromptAvailable = status.nextPromptAvailable ?? self.isAvailable
         self.rehydrateHookInstalled = status.rehydrateHookInstalled ?? status.prefs.postCompactRehydrateEnabled
         self.hasCustomApiKey = status.hasCustomApiKey ?? false
         self.maskedApiKey = status.maskedApiKey ?? ""
@@ -508,6 +628,7 @@ public final class AIAssistManager {
             self.savedKeySlots = [:]
         }
         self.usingCustomEngine = status.usingCustomEngine ?? false
+        self.nextPromptUsingCustomEngine = status.nextPromptUsingCustomEngine ?? (status.prefs.nextPromptFollowsTranslation ? self.usingCustomEngine : false)
         if let dispatchedProviders = status.providers, !dispatchedProviders.isEmpty {
             self.providers = dispatchedProviders
         }
@@ -737,6 +858,35 @@ public final class AIAssistManager {
         return hasLower && hasInternalUpper
     }
 
+    private static let nonProseStripPatterns: [NSRegularExpression] = [
+        try? NSRegularExpression(pattern: #"`[^`\n]+`"#),
+        try? NSRegularExpression(pattern: #"\[([^\]]+)\]\([^)\n]+\)"#),
+        try? NSRegularExpression(pattern: #"(?:https?|file|agy|ws|wss)://[^\s)\]>"]+"#, options: [.caseInsensitive]),
+        try? NSRegularExpression(pattern: #"(?:~|\.{1,2})?(?:/[\w.@+\-]+){2,}"#),
+        try? NSRegularExpression(pattern: #"\b[\w.\-]+\.(?:go|swift|ts|tsx|js|jsx|mjs|cjs|py|rs|java|kt|c|cc|cpp|h|hpp|m|mm|json|jsonl|yaml|yml|toml|md|html|css|scss|sql|sh|zsh|pb|proto|plist|xcstrings|xcodeproj)\b"#, options: [.caseInsensitive]),
+        try? NSRegularExpression(pattern: #"\b(?:[a-z]+(?:[A-Z][a-z0-9]+)+|[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+|[a-zA-Z0-9]+_[a-zA-Z0-9_]+)\b"#)
+    ].compactMap { $0 }
+
+    private static let englishGlueRegex = try? NSRegularExpression(
+        pattern: #"\b(?:the|and|for|with|from|into|without|while|when|where|after|before|should|would|could|must|will|can|is|are|was|were|be|been|being|have|has|had|this|that|these|those|not|all|any|each|every|both|between|across|through|during|under|over|about|against|update|updating|fix|fixing|check|checking|run|running|read|reading|write|writing|search|searching|build|building|test|testing|verify|verifying|add|adding|remove|removing|refactor|refactoring|inspect|inspecting|wait|waiting)\b"#,
+        options: [.caseInsensitive]
+    )
+
+    private static func stripNonProseTokens(_ text: String) -> String {
+        var s = text
+        for (idx, re) in nonProseStripPatterns.enumerated() {
+            let range = NSRange(s.startIndex..<s.endIndex, in: s)
+            s = re.stringByReplacingMatches(in: s, range: range, withTemplate: idx == 1 ? "$1" : " ")
+        }
+        return s
+    }
+
+    private static func hasEnglishGlueWords(_ text: String) -> Bool {
+        guard let re = englishGlueRegex else { return false }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return re.firstMatch(in: text, range: range) != nil
+    }
+
     /// Quick client-side check so already-localized Chinese/Japanese text or bare paths/JSON/code tokens never trigger requests.
     public static func needsStepDetailTranslation(_ raw: String) -> Bool {
         let dev = DeviceTitleTargetLanguage.current()
@@ -750,12 +900,13 @@ public final class AIAssistManager {
             return false
         }
 
+        let proseOnly = stripNonProseTokens(t)
         var hanCount = 0
         var kanaCount = 0
         var hangulCount = 0
         var latinCount = 0
         var otherForeignCount = 0
-        for scalar in t.unicodeScalars {
+        for scalar in proseOnly.unicodeScalars {
             let v = scalar.value
             if (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v) {
                 hanCount += 1
@@ -782,12 +933,15 @@ public final class AIAssistManager {
             if hanCount > 0 && hanCount * 3 >= (hanCount + latinCount) {
                 return false
             }
+            if hanCount >= 2 && !hasEnglishGlueWords(proseOnly) {
+                return false
+            }
             return latinCount >= 4
         case .japanese:
             if hangulCount >= 2 || otherForeignCount >= 3 {
                 return true
             }
-            if kanaCount >= 2 && (kanaCount + hanCount) * 3 >= (kanaCount + hanCount + latinCount) {
+            if kanaCount >= 2 && ((kanaCount + hanCount) * 3 >= (kanaCount + hanCount + latinCount) || !hasEnglishGlueWords(proseOnly)) {
                 return false
             }
             return latinCount >= 4 || hanCount >= 2
@@ -817,17 +971,66 @@ public final class AIAssistManager {
         }
     }
 
+    public func fetchTranslationLogs(
+        limit: Int = 80,
+        category: String = "",
+        module: String = "",
+        status: String = ""
+    ) async {
+        guard !AppSettings.shared.isDemoMode else { return }
+        var queryItems = ["limit=\(limit)"]
+        if !category.isEmpty, let enc = category.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            queryItems.append("category=\(enc)")
+        }
+        if !module.isEmpty, let enc = module.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            queryItems.append("module=\(enc)")
+        }
+        if !status.isEmpty, let enc = status.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            queryItems.append("status=\(enc)")
+        }
+        let path = "gateway/ai-assist/logs?" + queryItems.joined(separator: "&")
+        guard let req = makeRequest(path: path, method: "GET", timeout: 10.0) else { return }
+        isLoadingTranslationLogs = true
+        defer { isLoadingTranslationLogs = false }
+        do {
+            let (data, resp) = try await NetworkTransport.shared.send(request: req)
+            if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let decoded = try? JSONDecoder().decode(TranslationLogsResponse.self, from: data) {
+                translationLogs = decoded.entries ?? []
+                translationLogsTotal = decoded.total ?? translationLogs.count
+                translationLogsByModule = decoded.byModule ?? [:]
+            }
+        } catch {}
+    }
+
+    public func clearTranslationLogs() async {
+        guard !AppSettings.shared.isDemoMode else { return }
+        guard let req = makeRequest(path: "gateway/ai-assist/logs", method: "DELETE", timeout: 10.0) else { return }
+        do {
+            let (_, resp) = try await NetworkTransport.shared.send(request: req)
+            if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+                translationLogs = []
+                translationLogsTotal = 0
+                translationLogsByModule = [:]
+            }
+        } catch {}
+    }
+
     public func cachedStepDetailTranslation(kind: String, text: String) -> String? {
         stepDetailCache[detailCacheKey(kind: kind, text: text)]
     }
 
-    /// Translates an array of `(id, kind, text)` on demand when the user expands a step/thinking block.
+    /// Translates an array of `(id, kind, text)` on demand when the user expands a step/thinking block or views English prose.
     /// Hits local SHA-256 memory cache first and chunks uncached items safely within gateway payload caps.
     public func translateStepDetailsOnDemand(
         items: [(id: String, kind: String, text: String)],
-        force: Bool = false
+        force: Bool = false,
+        sourceModule: String? = nil,
+        cascadeId: String? = nil,
+        allowAnyContentGate: Bool = false
     ) async -> [String: String] {
-        guard isStepDetailTranslateActive else { return [:] }
+        let gateOpen = allowAnyContentGate ? isAnyContentTranslateActive : isStepDetailTranslateActive
+        guard gateOpen else { return [:] }
 
         var resolved: [String: String] = [:]
         var uncachedEntries: [(id: String, kind: String, text: String, cacheKey: String)] = []
@@ -836,7 +1039,7 @@ public final class AIAssistManager {
             let clean = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard Self.needsStepDetailTranslation(clean) else { continue }
             let cKey = detailCacheKey(kind: entry.kind, text: clean)
-            if let hit = stepDetailCache[cKey] {
+            if !force, let hit = stepDetailCache[cKey] {
                 resolved[entry.id] = hit
             } else {
                 uncachedEntries.append((id: entry.id, kind: entry.kind, text: clean, cacheKey: cKey))
@@ -845,7 +1048,7 @@ public final class AIAssistManager {
 
         guard !uncachedEntries.isEmpty else { return resolved }
 
-        // Split into safe chunks (<= 12 items and <= 6500 chars per request) to stay well below 128KiB & 8000-rune gateway caps.
+        // Split into compact chunks (<= 4 items and <= 2400 chars per request) for reliable sub-second local LLM batching.
         var chunks: [[(id: String, kind: String, text: String, cacheKey: String)]] = []
         var curChunk: [(id: String, kind: String, text: String, cacheKey: String)] = []
         var curChars = 0
@@ -868,7 +1071,8 @@ public final class AIAssistManager {
         }
 
         for chunk in chunks {
-            guard !Task.isCancelled, isStepDetailTranslateActive else { break }
+            let stillOpen = allowAnyContentGate ? isAnyContentTranslateActive : isStepDetailTranslateActive
+            guard !Task.isCancelled, stillOpen else { break }
             guard var req = makeRequest(path: "gateway/ai-assist/translate", method: "POST", timeout: 24.0) else {
                 break
             }
@@ -877,11 +1081,18 @@ public final class AIAssistManager {
                 keyByItemID[entry.id] = entry.cacheKey
                 return ["id": entry.id, "kind": entry.kind, "text": entry.text]
             }
-            let payload: [String: Any] = [
+            var payload: [String: Any] = [
                 "items": reqItems,
                 "targetLang": deviceLanguage.bcp47Tag,
-                "force": force
+                "force": force,
+                "client": "ios"
             ]
+            if let sourceModule, !sourceModule.isEmpty {
+                payload["sourceModule"] = sourceModule
+            }
+            if let cascadeId, !cascadeId.isEmpty {
+                payload["cascadeId"] = cascadeId
+            }
             guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else { continue }
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = bodyData
@@ -906,6 +1117,239 @@ public final class AIAssistManager {
         return resolved
     }
 
+    private enum MarkdownLinePlan {
+        case passthrough(String)
+        case proseLine(prefix: String, id: String, core: String, original: String)
+        case tableRow(indent: String, cells: [(id: String?, raw: String)], original: String)
+    }
+
+    private static func splitMarkdownPrefixAndCore(_ line: String) -> (prefix: String, core: String) {
+        var idx = line.startIndex
+        let end = line.endIndex
+
+        func consumeSpaces() {
+            while idx < end && (line[idx] == " " || line[idx] == "\t") {
+                idx = line.index(after: idx)
+            }
+        }
+
+        consumeSpaces()
+
+        // Blockquotes: one or more leading `>` markers
+        while idx < end && line[idx] == ">" {
+            idx = line.index(after: idx)
+            consumeSpaces()
+        }
+
+        // ATX Heading: `#`..`######` followed by space
+        var hashEnd = idx
+        var hashCount = 0
+        while hashEnd < end && line[hashEnd] == "#" && hashCount < 6 {
+            hashEnd = line.index(after: hashEnd)
+            hashCount += 1
+        }
+        if hashCount > 0 && hashEnd < end && (line[hashEnd] == " " || line[hashEnd] == "\t") {
+            idx = hashEnd
+            consumeSpaces()
+            return (String(line[..<idx]), String(line[idx...]))
+        }
+
+        // Unordered list (`- `, `* `, `+ `) + optional task checkbox (`[ ] `, `[x] `)
+        if idx < end && (line[idx] == "-" || line[idx] == "*" || line[idx] == "+") {
+            let next = line.index(after: idx)
+            if next < end && (line[next] == " " || line[next] == "\t") {
+                idx = next
+                consumeSpaces()
+                let rem = line[idx...]
+                if rem.hasPrefix("[ ] ") || rem.hasPrefix("[x] ") || rem.hasPrefix("[X] ") {
+                    idx = line.index(idx, offsetBy: 4)
+                    consumeSpaces()
+                }
+                return (String(line[..<idx]), String(line[idx...]))
+            }
+        }
+
+        // Ordered list (`1. ` or `1) `)
+        var numEnd = idx
+        var digitCount = 0
+        while numEnd < end && line[numEnd].isNumber && digitCount < 6 {
+            numEnd = line.index(after: numEnd)
+            digitCount += 1
+        }
+        if digitCount > 0 && numEnd < end && (line[numEnd] == "." || line[numEnd] == ")") {
+            let afterPunct = line.index(after: numEnd)
+            if afterPunct < end && (line[afterPunct] == " " || line[afterPunct] == "\t") {
+                idx = afterPunct
+                consumeSpaces()
+                return (String(line[..<idx]), String(line[idx...]))
+            }
+        }
+
+        return (String(line[..<idx]), String(line[idx...]))
+    }
+
+    private static func buildMarkdownLinePlans(_ markdown: String) -> (plans: [MarkdownLinePlan], items: [(id: String, text: String)]) {
+        let rawLines = markdown.components(separatedBy: "\n")
+        var plans: [MarkdownLinePlan] = []
+        plans.reserveCapacity(rawLines.count)
+        var items: [(id: String, text: String)] = []
+
+        var inFence = false
+        var activeFence = ""
+
+        for (lineIdx, line) in rawLines.enumerated() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                let marker = trimmed.hasPrefix("```") ? "```" : "~~~"
+                if !inFence {
+                    inFence = true
+                    activeFence = marker
+                } else if trimmed.hasPrefix(activeFence) {
+                    inFence = false
+                    activeFence = ""
+                }
+                plans.append(.passthrough(line))
+                continue
+            }
+            if inFence || trimmed.isEmpty {
+                plans.append(.passthrough(line))
+                continue
+            }
+            // Horizontal rules (`---`, `***`, `___`) or standalone Markdown images
+            if trimmed.count >= 3
+                && trimmed.allSatisfy({ $0 == "-" || $0 == "*" || $0 == "_" || $0 == " " })
+                && !trimmed.contains(where: { $0.isLetter || $0.isNumber }) {
+                plans.append(.passthrough(line))
+                continue
+            }
+            if trimmed.hasPrefix("![") && trimmed.hasSuffix(")") {
+                plans.append(.passthrough(line))
+                continue
+            }
+
+            // Markdown table rows (`| col1 | col2 |`)
+            if trimmed.hasPrefix("|") && trimmed.hasSuffix("|") && trimmed.count >= 3 {
+                let escaped = trimmed.replacingOccurrences(of: "\\|", with: "\u{E000}")
+                var rawParts = escaped.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+                if !rawParts.isEmpty { rawParts.removeFirst() }
+                if !rawParts.isEmpty { rawParts.removeLast() }
+                let isSeparator = !rawParts.isEmpty && rawParts.allSatisfy { part in
+                    let s = part.trimmingCharacters(in: .whitespaces)
+                    return !s.isEmpty && s.allSatisfy({ $0 == "-" || $0 == ":" || $0 == " " })
+                }
+                if isSeparator {
+                    plans.append(.passthrough(line))
+                    continue
+                }
+                let leadingIndent = String(line.prefix(while: { $0 == " " || $0 == "\t" }))
+                var cellEntries: [(id: String?, raw: String)] = []
+                var rowHasTranslatable = false
+                for (colIdx, rawPart) in rawParts.enumerated() {
+                    let restored = rawPart.replacingOccurrences(of: "\u{E000}", with: "\\|")
+                    let cleanCell = restored.trimmingCharacters(in: .whitespaces)
+                    if needsStepDetailTranslation(cleanCell) {
+                        let cid = "tc_\(lineIdx)_\(colIdx)"
+                        cellEntries.append((id: cid, raw: cleanCell))
+                        items.append((id: cid, text: cleanCell))
+                        rowHasTranslatable = true
+                    } else {
+                        cellEntries.append((id: nil, raw: cleanCell))
+                    }
+                }
+                if rowHasTranslatable {
+                    plans.append(.tableRow(indent: leadingIndent, cells: cellEntries, original: line))
+                } else {
+                    plans.append(.passthrough(line))
+                }
+                continue
+            }
+
+            let (prefix, core) = splitMarkdownPrefixAndCore(line)
+            let cleanCore = core.trimmingCharacters(in: .whitespacesAndNewlines)
+            if needsStepDetailTranslation(cleanCore) {
+                let lid = "ln_\(lineIdx)"
+                plans.append(.proseLine(prefix: prefix, id: lid, core: cleanCore, original: line))
+                items.append((id: lid, text: cleanCore))
+            } else {
+                plans.append(.passthrough(line))
+            }
+        }
+        return (plans, items)
+    }
+
+    private static func assembleMarkdownPlans(_ plans: [MarkdownLinePlan], resolved: [String: String]) -> String? {
+        var anyApplied = false
+        var outLines: [String] = []
+        outLines.reserveCapacity(plans.count)
+        for plan in plans {
+            switch plan {
+            case .passthrough(let line):
+                outLines.append(line)
+            case .proseLine(let prefix, let id, _, let original):
+                if let tr = resolved[id]?.trimmingCharacters(in: .whitespacesAndNewlines), !tr.isEmpty {
+                    outLines.append(prefix + tr)
+                    anyApplied = true
+                } else {
+                    outLines.append(original)
+                }
+            case .tableRow(let indent, let cells, let original):
+                var rowApplied = false
+                let rendered = cells.map { cell -> String in
+                    if let cid = cell.id, let tr = resolved[cid]?.trimmingCharacters(in: .whitespacesAndNewlines), !tr.isEmpty {
+                        rowApplied = true
+                        return tr.replacingOccurrences(of: "|", with: "\\|")
+                    }
+                    return cell.raw
+                }
+                if rowApplied {
+                    anyApplied = true
+                    outLines.append("\(indent)| " + rendered.joined(separator: " | ") + " |")
+                } else {
+                    outLines.append(original)
+                }
+            }
+        }
+        return anyApplied ? outLines.joined(separator: "\n") : nil
+    }
+
+    /// Synchronous 0ms cache lookup for Markdown prose so LazyVStack cells render already-translated bubbles without flashing English.
+    public func cachedMarkdownProseTranslation(_ markdown: String, kind: String = "prose") -> String? {
+        guard isAnyContentTranslateActive else { return nil }
+        let (plans, items) = Self.buildMarkdownLinePlans(markdown)
+        guard !items.isEmpty else { return nil }
+        var resolved: [String: String] = [:]
+        for item in items {
+            if let hit = cachedStepDetailTranslation(kind: kind, text: item.text) {
+                resolved[item.id] = hit
+            }
+        }
+        guard !resolved.isEmpty else { return nil }
+        return Self.assembleMarkdownPlans(plans, resolved: resolved)
+    }
+
+    /// Translates Markdown prose line-by-line / cell-by-cell while preserving fenced code blocks, headings, lists, and table layout.
+    public func translateMarkdownProseOnDemand(
+        _ markdown: String,
+        kind: String = "prose",
+        sourceModule: String,
+        cascadeId: String? = nil,
+        force: Bool = false
+    ) async -> String? {
+        guard isAnyContentTranslateActive else { return nil }
+        let (plans, items) = Self.buildMarkdownLinePlans(markdown)
+        guard !items.isEmpty else { return nil }
+        let reqItems = items.map { (id: $0.id, kind: kind, text: $0.text) }
+        let resolved = await translateStepDetailsOnDemand(
+            items: reqItems,
+            force: force,
+            sourceModule: sourceModule,
+            cascadeId: cascadeId,
+            allowAnyContentGate: true
+        )
+        guard !resolved.isEmpty else { return nil }
+        return Self.assembleMarkdownPlans(plans, resolved: resolved)
+    }
+
     public func setNextPromptEnabled(_ enabled: Bool) async {
         let prev = prefs
         var next = prefs
@@ -923,6 +1367,8 @@ public final class AIAssistManager {
     /// Saves custom engine mode / endpoint / model / API key, optionally running a live connectivity check.
     /// Pass `newApiKey: nil` to preserve any already-saved key on the gateway, or `""` to explicitly clear it.
     public func updateCustomEngine(
+        target: AIAssistChannelTarget = .translation,
+        followTranslation: Bool = false,
         mode: AIAssistEngineMode,
         baseURL: String,
         model: String,
@@ -931,18 +1377,42 @@ public final class AIAssistManager {
     ) async {
         let prev = prefs
         var next = prefs
-        next.engineMode = mode == .builtin ? nil : mode.rawValue
-        next.customBaseUrl = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        next.customModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        var body: [String: Any] = [:]
 
-        var body: [String: Any] = [
-            "engineMode": mode.rawValue,
-            "customBaseUrl": baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
-            "customModel": model.trimmingCharacters(in: .whitespacesAndNewlines)
-        ]
-        if let key = newApiKey {
-            body["customApiKey"] = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if target == .nextPrompt {
+            if followTranslation {
+                next.nextPromptEngineMode = nil
+                next.nextPromptCustomBaseUrl = ""
+                next.nextPromptCustomModel = ""
+                body["nextPromptEngineMode"] = "inherit"
+                body["nextPromptCustomBaseUrl"] = ""
+                body["nextPromptCustomModel"] = ""
+            } else {
+                next.nextPromptEngineMode = mode.rawValue
+                next.nextPromptCustomBaseUrl = mode == .builtin ? "" : baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                next.nextPromptCustomModel = mode == .builtin ? "" : model.trimmingCharacters(in: .whitespacesAndNewlines)
+                body["nextPromptEngineMode"] = mode.rawValue
+                body["nextPromptCustomBaseUrl"] = next.nextPromptCustomBaseUrl ?? ""
+                body["nextPromptCustomModel"] = next.nextPromptCustomModel ?? ""
+                if let key = newApiKey {
+                    body["nextPromptCustomApiKey"] = key.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+            if testConnection {
+                body["testTarget"] = "next_prompt"
+            }
+        } else {
+            next.engineMode = mode.rawValue
+            next.customBaseUrl = mode == .builtin ? "" : baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            next.customModel = mode == .builtin ? "" : model.trimmingCharacters(in: .whitespacesAndNewlines)
+            body["engineMode"] = mode.rawValue
+            body["customBaseUrl"] = next.customBaseUrl ?? ""
+            body["customModel"] = next.customModel ?? ""
+            if let key = newApiKey {
+                body["customApiKey"] = key.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
         }
+
         if testConnection {
             body["testConnection"] = true
             isTestingConnection = true

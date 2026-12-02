@@ -493,9 +493,16 @@ extension ChatViewModel {
                             $0.attachmentId = uploaded.id
                             $0.line = uploaded.line
                             $0.estimatedTokens = uploaded.estimatedTokens
+                            $0.mimeType = uploaded.mime
+                            $0.sha256 = uploaded.sha256
+                            $0.gatewayPath = uploaded.path
+                            $0.kind = uploaded.kind
                             $0.error = nil
                         }
                         self.fileUploadTasks[fileId] = nil
+                        if !key.isEmpty {
+                            RoamingDraftSyncManager.shared.noteLocalFilesChanged(localKey: key)
+                        }
                     } else {
                         // Persist completion even if the user left this chat and the ViewModel was deallocated,
                         // preventing redundant re-uploads when returning to the conversation.
@@ -505,7 +512,14 @@ extension ChatViewModel {
                             $0.attachmentId = uploaded.id
                             $0.line = uploaded.line
                             $0.estimatedTokens = uploaded.estimatedTokens
+                            $0.mimeType = uploaded.mime
+                            $0.sha256 = uploaded.sha256
+                            $0.gatewayPath = uploaded.path
+                            $0.kind = uploaded.kind
                             $0.error = nil
+                        }
+                        if !key.isEmpty {
+                            RoamingDraftSyncManager.shared.noteLocalFilesChanged(localKey: key)
                         }
                     }
                 }
@@ -540,13 +554,18 @@ extension ChatViewModel {
         fileUploadTasks[fileId]?.cancel()
         fileUploadTasks[fileId] = nil
         guard let file = selectedFiles.first(where: { $0.id == fileId }) else { return }
+        let removedAttId = file.attachmentId
+        let key = draftKey
         markDraftMutated()
         selectedFiles.removeAll(where: { $0.id == fileId })
         if !file.fileName.isEmpty {
-            try? FileManager.default.removeItem(at: DraftFileStore.shared.localURL(for: file, key: draftKey))
+            try? FileManager.default.removeItem(at: DraftFileStore.shared.localURL(for: file, key: key))
         }
         persistDraftFiles()
-        NotificationCenter.default.post(name: .conversationDraftChanged, object: draftKey)
+        NotificationCenter.default.post(name: .conversationDraftChanged, object: key)
+        if !key.isEmpty && !isApplyingRemoteOrRestoringDraft {
+            RoamingDraftSyncManager.shared.noteLocalFilesChanged(localKey: key, removedAttachmentId: removedAttId)
+        }
     }
 
     /// True when every attached file has been uploaded (or there are none).

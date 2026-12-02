@@ -324,6 +324,7 @@ public struct AccountQuotaSheet: View {
                         Button(action: {
                             isMasked.toggle()
                             AppSettings.shared.syncWidgetConfiguration()
+                            AppSettings.shared.pushCockpitEmailMaskedToGateway(isMasked)
                         }) {
                             Image(systemName: isMasked ? "eye.slash.fill" : "eye.slash")
                                 .font(.system(size: 15, weight: .medium))
@@ -1338,10 +1339,14 @@ private struct WeeklyPaceDetailSheet: View {
             VStack(alignment: .leading, spacing: 16) {
                 // 状态卡片
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(item.info.isOverPacing ? String(localized: "⚠️ 消耗偏快 (超速透支)") : String(localized: "✅ 节奏健康 (额度充裕)"))
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(item.info.isOverPacing ? .orange : .green)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        Image(systemName: item.info.isOverPacing ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text(item.info.isOverPacing ? String(localized: "消耗偏快（超速透支）") : String(localized: "节奏健康（额度充裕）"))
+                            .font(.system(size: 15, weight: .bold))
+                    }
+                    .foregroundColor(item.info.isOverPacing ? .orange : .green)
+                    .fixedSize(horizontal: false, vertical: true)
                     Text(item.info.isOverPacing
                          ? String(localized: "当前额度已消耗 \(String(format: "%.1f%%", item.info.usedPercent))，快于 \(item.info.windowLabel)时间匀速基准线 (\(String(format: "%.1f%%", item.info.expectedUsedPercent)))。若保持此速率可能在周期结束前提前耗尽。")
                          : String(localized: "当前额度已消耗 \(String(format: "%.1f%%", item.info.usedPercent))，低于或符合 \(item.info.windowLabel)时间匀速基准线 (\(String(format: "%.1f%%", item.info.expectedUsedPercent)))。剩余额度充足，无需担心断粮。"))
@@ -1640,14 +1645,14 @@ extension AccountQuotaSheet {
                             }
                             if isExpanded, let detail {
                                 HStack {
-                                    Text("In \(Self.formatTokensCompact(detail.input))")
+                                    Text("\(String(localized: "Input")) \(Self.formatTokensCompact(detail.input))")
                                     Spacer()
-                                    Text("Cache \(Self.formatTokensCompact(detail.cacheRead))")
+                                    Text("\(String(localized: "缓存")) \(Self.formatTokensCompact(detail.cacheRead))")
                                     Spacer()
-                                    Text("Out \(Self.formatTokensCompact(detail.output))")
+                                    Text("\(String(localized: "Output")) \(Self.formatTokensCompact(detail.output))")
                                     if detail.thinking > 0 {
                                         Spacer()
-                                        Text("Think \(Self.formatTokensCompact(detail.thinking))")
+                                        Text("\(String(localized: "Thinking")) \(Self.formatTokensCompact(detail.thinking))")
                                     }
                                 }
                                 .font(.system(size: 10, design: .monospaced))

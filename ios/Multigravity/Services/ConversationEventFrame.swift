@@ -10,9 +10,14 @@ struct ConversationEventFrame: Equatable {
     var desktop: String? = nil
     /// Set on `hello` when `?sinceRev=` matches the gateway's current revision (skip full list refetch).
     var unchanged: Bool = false
+    /// Present when `type == "drafts_changed"`.
+    var draft: DraftChangeEvent? = nil
 
     /// True for frames that prove the gateway is alive (every frame type does).
-    var isHeartbeat: Bool { type == "hello" || type == "beat" || type == "changed" }
+    var isHeartbeat: Bool {
+        type == "hello" || type == "beat" || type == "changed" || type == "drafts_changed"
+            || type == "ui_preferences_changed" || type == "conversation_order_changed"
+    }
 
     /// `changed` and `hello` (when not `unchanged`) mean "refetch the conversation list".
     var requestsRefresh: Bool { type == "changed" || (type == "hello" && !unchanged) }
@@ -25,6 +30,11 @@ struct ConversationEventFrame: Equatable {
         let ts = (obj["ts"] as? NSNumber)?.int64Value
         let desktop = obj["desktop"] as? String
         let unchanged = (obj["unchanged"] as? Bool) ?? false
-        return ConversationEventFrame(type: type, rev: rev, ts: ts, desktop: desktop, unchanged: unchanged)
+        var draftEvent: DraftChangeEvent? = nil
+        if let draftDict = obj["draft"] as? [String: Any],
+           let draftData = try? JSONSerialization.data(withJSONObject: draftDict) {
+            draftEvent = try? JSONDecoder().decode(DraftChangeEvent.self, from: draftData)
+        }
+        return ConversationEventFrame(type: type, rev: rev, ts: ts, desktop: desktop, unchanged: unchanged, draft: draftEvent)
     }
 }
