@@ -1445,16 +1445,7 @@ public struct ConversationListView: View {
                         },
                         onLongPress: handleCopyFieldDiagnosticLogs
                     )
-                    .frame(width: 32, height: 32)
-                    .background(
-                        Button("") {
-                            dismissHomeDiscoveryTooltips()
-                            showSettings = true
-                        }
-                        .keyboardShortcut(",", modifiers: .command)
-                        .opacity(0)
-                        .frame(width: 0, height: 0)
-                    )
+                    .frame(width: 36, height: 36)
                     .help(String(localized: "设置（长按一键复制现场日志）"))
                 }
                 // Always keep `.principal` mounted so switching between multi-host and single-host
@@ -1469,15 +1460,29 @@ public struct ConversationListView: View {
                         onTap: handleNewConversationTapped,
                         onLongPress: handleDirectPureChatLongPress
                     )
-                    .frame(width: 32, height: 32)
-                    .background(
-                        Button("") { handleNewConversationTapped() }
-                            .keyboardShortcut("n", modifiers: .command)
-                            .opacity(0)
-                            .frame(width: 0, height: 0)
-                    )
+                    .frame(width: 36, height: 36)
                     .help(viewModel.selectedWorkspaceFilter.map { String(localized: "在 \($0.displayName) 新建会话（长按直接发起纯对话）") } ?? String(localized: "新建会话（长按直接发起纯对话）"))
                 }
+            }
+            .background {
+                // Keep hardware keyboard shortcuts outside ToolbarItem so SwiftUI never injects
+                // duplicate hidden UIButton/accessibility nodes inside navigation bar button hosts.
+                ZStack {
+                    Button("") {
+                        dismissHomeDiscoveryTooltips()
+                        showSettings = true
+                    }
+                    .keyboardShortcut(",", modifiers: .command)
+
+                    Button("") {
+                        handleNewConversationTapped()
+                    }
+                    .keyboardShortcut("n", modifiers: .command)
+                }
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
             .background(
                 NavigationBarTapHelper(
@@ -3964,7 +3969,12 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
                 if v is UIControl && !(v is UILabel) && !clsName.contains("NavigationBarTitleControl") {
                     return false
                 }
-                if clsName.contains("ButtonBarButton") || clsName.contains("Search") {
+                if clsName.contains("ButtonBarButton")
+                    || clsName.contains("NavigationButtonBar")
+                    || clsName.contains("UIKitBarItemHost")
+                    || clsName.contains("UIPlatformGlassInteraction")
+                    || clsName.contains("NavigationBarPlatterRepresentable")
+                    || clsName.contains("Search") {
                     return false
                 }
                 current = v.superview
@@ -3980,19 +3990,36 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
             let isCollapsed = height <= 60
 
             if !isCollapsed {
+                // Keep expanded large-title hit testing strictly below the top bar button row
+                // (y = 0..<44 on iOS 18, y = 0..<54 on iOS 26/27 Liquid Glass).
+                let minLargeTitleY: CGFloat = max(44, height - 54)
+                guard point.y >= minLargeTitleY else { return nil }
+
                 // 1. Expanded large title: search for visible large title UILabel
                 let labels = findLargeTitleLabels(in: navBar)
                 for label in labels where !label.isHidden && label.alpha > 0.05 {
                     let frameInNavBar = label.convert(label.bounds, to: navBar)
-                    guard frameInNavBar.minY >= 24 else { continue }
-                    let hitRect = frameInNavBar.insetBy(dx: -20, dy: -12)
+                    guard frameInNavBar.minY >= minLargeTitleY - 6 else { continue }
+                    let expanded = frameInNavBar.insetBy(dx: -20, dy: -12)
+                    let clampedMinY = max(minLargeTitleY, expanded.minY)
+                    let hitRect = CGRect(
+                        x: expanded.minX,
+                        y: clampedMinY,
+                        width: expanded.width,
+                        height: max(0, expanded.maxY - clampedMinY)
+                    )
                     if hitRect.contains(point) {
                         return (frameInNavBar, false)
                     }
                 }
                 // 2. Fallback geometry for expanded large title area
-                let largeTitleRect = CGRect(x: 16, y: 36, width: min(280, width * 0.76), height: max(32, height - 40))
-                if largeTitleRect.insetBy(dx: -8, dy: -6).contains(point) {
+                let largeTitleRect = CGRect(
+                    x: 16,
+                    y: minLargeTitleY,
+                    width: min(280, width * 0.76),
+                    height: max(28, height - minLargeTitleY - 4)
+                )
+                if largeTitleRect.insetBy(dx: -8, dy: 0).contains(point) {
                     return (largeTitleRect, false)
                 }
                 return nil
@@ -4687,11 +4714,21 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
     }
 }
 
-/// 首页左上角「⚙」原生导航栏按钮：
-/// - 轻点：打开设置页
-/// - 长按（0.35s）：震动反馈，一键复制脱敏的现场诊断日志（含闪退堆栈、客户端与网关日志）。
-private struct ToolbarSettingsControl: UIViewRepresentable {
+/// 扩展点击热区的导航栏原生按钮，兼顾 iOS 18 与 iOS 26/27 Liquid Glass 圆形胶囊点击体验。
+private final class ToolbarHitExpandedButton: UIButton {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: -8, dy: -8).contains(point)
+    }
+}
+
+/// 导航栏单点 + 长按原生按钮公共封装：
+/// - 基于真实 UIButton（UIControl），天然避开 NavigationBarTapHelper 拦截并适配 Liquid Glass 药丸样式；
+/// - 每次 .touchDown 自动重置长按抑制标志，长按触发后在下一轮主线程立即清除，避免吞掉紧随其后的正常单击。
+private struct ToolbarIconActionControl: UIViewRepresentable {
+    let systemImage: String
+    let symbolWeight: UIImage.SymbolWeight
     let accessibilityLabel: String
+    let accessibilityHint: String
     let onTap: () -> Void
     let onLongPress: () -> Void
 
@@ -4699,13 +4736,16 @@ private struct ToolbarSettingsControl: UIViewRepresentable {
         Coordinator(onTap: onTap, onLongPress: onLongPress)
     }
 
-    func makeUIView(context: Context) -> UIButton {
-        let button = UIButton(type: .system)
-        let config = UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)
-        button.setImage(UIImage(systemName: "gearshape", withConfiguration: config), for: .normal)
+    func makeUIView(context: Context) -> ToolbarHitExpandedButton {
+        let button = ToolbarHitExpandedButton(type: .system)
+        let config = UIImage.SymbolConfiguration(pointSize: 16, weight: symbolWeight)
+        button.setImage(UIImage(systemName: systemImage, withConfiguration: config), for: .normal)
         button.tintColor = .systemIndigo
+        button.backgroundColor = .clear
+        button.isOpaque = false
         button.accessibilityLabel = accessibilityLabel
-        button.accessibilityHint = String(localized: "轻点打开设置，长按一键复制现场日志")
+        button.accessibilityHint = accessibilityHint
+        button.addTarget(context.coordinator, action: #selector(Coordinator.handleTouchDown), for: .touchDown)
         button.addTarget(context.coordinator, action: #selector(Coordinator.handleTap), for: .touchUpInside)
 
         let lp = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
@@ -4715,11 +4755,12 @@ private struct ToolbarSettingsControl: UIViewRepresentable {
         return button
     }
 
-    func updateUIView(_ uiView: UIButton, context: Context) {
+    func updateUIView(_ uiView: ToolbarHitExpandedButton, context: Context) {
         context.coordinator.onTap = onTap
         context.coordinator.onLongPress = onLongPress
         uiView.tintColor = .systemIndigo
         uiView.accessibilityLabel = accessibilityLabel
+        uiView.accessibilityHint = accessibilityHint
     }
 
     final class Coordinator: NSObject {
@@ -4730,6 +4771,10 @@ private struct ToolbarSettingsControl: UIViewRepresentable {
         init(onTap: @escaping () -> Void, onLongPress: @escaping () -> Void) {
             self.onTap = onTap
             self.onLongPress = onLongPress
+        }
+
+        @objc func handleTouchDown() {
+            suppressNextTap = false
         }
 
         @objc func handleTap() {
@@ -4750,7 +4795,7 @@ private struct ToolbarSettingsControl: UIViewRepresentable {
                 }
                 onLongPress()
             case .ended, .cancelled, .failed:
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                DispatchQueue.main.async { [weak self] in
                     self?.suppressNextTap = false
                 }
             default:
@@ -4760,76 +4805,42 @@ private struct ToolbarSettingsControl: UIViewRepresentable {
     }
 }
 
-/// 首页右上角「+」原生导航栏按钮：
-/// - 基于 UIButton（真实 UIControl，天然避开 NavigationBarTapHelper 拦截并适配 Liquid Glass 药丸样式）
-/// - 轻点：走原有新建会话逻辑（选工作区或跟随当前筛选）
-/// - 长按（0.35s）：轻震反馈，直接跳过工作区选择弹窗，进入纯对话并默认唤起键盘。
-private struct ToolbarNewChatControl: UIViewRepresentable {
+/// 首页左上角「⚙」原生导航栏按钮：
+/// - 轻点：打开设置页
+/// - 长按（0.35s）：震动反馈，一键复制脱敏的现场诊断日志（含闪退堆栈、客户端与网关日志）。
+private struct ToolbarSettingsControl: View {
     let accessibilityLabel: String
     let onTap: () -> Void
     let onLongPress: () -> Void
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onTap: onTap, onLongPress: onLongPress)
+    var body: some View {
+        ToolbarIconActionControl(
+            systemImage: "gearshape",
+            symbolWeight: .medium,
+            accessibilityLabel: accessibilityLabel,
+            accessibilityHint: String(localized: "轻点打开设置，长按一键复制现场日志"),
+            onTap: onTap,
+            onLongPress: onLongPress
+        )
     }
+}
 
-    func makeUIView(context: Context) -> UIButton {
-        let button = UIButton(type: .system)
-        let config = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-        button.setImage(UIImage(systemName: "plus", withConfiguration: config), for: .normal)
-        button.tintColor = .systemIndigo
-        button.accessibilityLabel = accessibilityLabel
-        button.accessibilityHint = String(localized: "轻点新建会话，长按直接发起纯对话")
-        button.addTarget(context.coordinator, action: #selector(Coordinator.handleTap), for: .touchUpInside)
+/// 首页右上角「+」原生导航栏按钮：
+/// - 轻点：走原有新建会话逻辑（选工作区或跟随当前筛选）
+/// - 长按（0.35s）：轻震反馈，直接跳过工作区选择弹窗，进入纯对话并默认唤起键盘。
+private struct ToolbarNewChatControl: View {
+    let accessibilityLabel: String
+    let onTap: () -> Void
+    let onLongPress: () -> Void
 
-        let lp = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
-        lp.minimumPressDuration = 0.35
-        lp.cancelsTouchesInView = true
-        button.addGestureRecognizer(lp)
-        return button
-    }
-
-    func updateUIView(_ uiView: UIButton, context: Context) {
-        context.coordinator.onTap = onTap
-        context.coordinator.onLongPress = onLongPress
-        uiView.tintColor = .systemIndigo
-        uiView.accessibilityLabel = accessibilityLabel
-    }
-
-    final class Coordinator: NSObject {
-        var onTap: () -> Void
-        var onLongPress: () -> Void
-        private var suppressNextTap = false
-
-        init(onTap: @escaping () -> Void, onLongPress: @escaping () -> Void) {
-            self.onTap = onTap
-            self.onLongPress = onLongPress
-        }
-
-        @objc func handleTap() {
-            if suppressNextTap {
-                suppressNextTap = false
-                return
-            }
-            onTap()
-        }
-
-        @objc func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
-            switch gesture.state {
-            case .began:
-                suppressNextTap = true
-                if let btn = gesture.view as? UIButton {
-                    btn.isHighlighted = false
-                    btn.cancelTracking(with: nil)
-                }
-                onLongPress()
-            case .ended, .cancelled, .failed:
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                    self?.suppressNextTap = false
-                }
-            default:
-                break
-            }
-        }
+    var body: some View {
+        ToolbarIconActionControl(
+            systemImage: "plus",
+            symbolWeight: .semibold,
+            accessibilityLabel: accessibilityLabel,
+            accessibilityHint: String(localized: "轻点新建会话，长按直接发起纯对话"),
+            onTap: onTap,
+            onLongPress: onLongPress
+        )
     }
 }
