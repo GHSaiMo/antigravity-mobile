@@ -118,6 +118,13 @@ mgy --version
 3. **Alternative — Foreground-only run (only if the user explicitly prefers not to install a background service):**
    - Ask the user to run `mgy` in their own terminal window (or a persistent `tmux` session). Note that closing that terminal stops the gateway until restarted.
 
+4. **Post-install wrap-up (first-time setup only — community QR & optional Star):**
+   - Only after a **fresh first-time install and pairing handoff** (skip on routine upgrades or troubleshooting), include a brief, friendly closing note in the user's language:
+     - **Optional GitHub Star:** Gently mention that Multigravity is 100% free and MIT open-source — if they find it useful, starring [GHSaiMo/antigravity-mobile](https://github.com/GHSaiMo/antigravity-mobile) helps support the project. *(Never star the repository automatically on the user's behalf.)*
+     - **User Community & Live Support QR:** Let the user know they can join the user group anytime if they run into questions or want usage tips:
+       - **Simplified Chinese users (`zh-Hans`):** Pull/display the latest WeChat user group QR code from `https://multigravity.app/icons/wechat-group.jpg` (served with `must-revalidate` so it always reflects the latest valid QR — embed inline via Markdown `![mgy 微信用户群二维码](https://multigravity.app/icons/wechat-group.jpg)` or fetch to a temp image if the chat UI renders local images) and also share the fallback link <https://multigravity.app/wechat> (for CLI-only terminals or clients that block external images), with Telegram <https://t.me/mgyapp> as an alternative.
+       - **Traditional Chinese / English / Japanese and other global users:** Share the official Telegram community <https://t.me/mgyapp> and [GitHub Issues](https://github.com/GHSaiMo/antigravity-mobile/issues) (plus <https://multigravity.app/wechat> if they prefer WeChat).
+
 ---
 
 ## Step 4 — Common Operations & Troubleshooting
