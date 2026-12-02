@@ -22,7 +22,7 @@ func DetectSystemLanguage() string {
 	return detectSystemLanguagePosix(runtime.GOOS == "darwin", macOSLocaleReader)
 }
 
-// DetectSystemNativeLocale detects the real system BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-TW", "ja-JP")
+// DetectSystemNativeLocale detects the real system BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-TW", "ja-JP", "tr-TR")
 // without collapsing unsupported UI languages to "en".
 func DetectSystemNativeLocale() string {
 	return detectSystemNativeLocalePosix(runtime.GOOS == "darwin", macOSLocaleReader)

@@ -12,6 +12,7 @@ const (
 	LangZhHant = "zh-Hant"
 	LangEn     = "en"
 	LangJa     = "ja"
+	LangTr     = "tr"
 )
 
 var (
@@ -25,8 +26,8 @@ var (
 // 2. Environment variables: `MGY_LANG` or `MULTIGRAVITY_LANG`
 // 3. System locale auto-detection (macOS / Linux / Windows)
 // UI language defaults to LangEn unless explicitly configured or detected as Simplified Chinese (zh),
-// Traditional Chinese (zh-Hant), or Japanese (ja), while GetNativeLocale preserves the host's real
-// BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-TW") for AI Assist.
+// Traditional Chinese (zh-Hant), Japanese (ja), or Turkish (tr), while GetNativeLocale preserves the
+// host's real BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-TW", "tr-TR") for AI Assist.
 func Init(override string) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -77,7 +78,7 @@ func Init(override string) {
 	activeLang = LangEn
 }
 
-// SetLang explicitly sets the active UI language ("zh", "zh-Hant", "en", or "ja") and aligns native locale.
+// SetLang explicitly sets the active UI language ("zh", "zh-Hant", "en", "ja", or "tr") and aligns native locale.
 func SetLang(lang string) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -92,8 +93,8 @@ func SetLang(lang string) {
 	}
 }
 
-// SetNativeLocale explicitly sets the host native BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-TW")
-// and derives activeLang ("zh", "zh-Hant", "ja", or "en" fallback) from it.
+// SetNativeLocale explicitly sets the host native BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-TW", "tr-TR")
+// and derives activeLang ("zh", "zh-Hant", "ja", "tr", or "en" fallback) from it.
 func SetNativeLocale(locale string) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -109,14 +110,14 @@ func SetNativeLocale(locale string) {
 	}
 }
 
-// GetLang returns the current active UI language code ("zh", "zh-Hant", "en", or "ja").
+// GetLang returns the current active UI language code ("zh", "zh-Hant", "en", "ja", or "tr").
 func GetLang() string {
 	mu.RLock()
 	defer mu.RUnlock()
 	return activeLang
 }
 
-// GetNativeLocale returns the preserved host BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-CN", "zh-TW", "ja-JP", "en").
+// GetNativeLocale returns the preserved host BCP-47 locale (e.g. "fr-FR", "ko-KR", "zh-CN", "zh-TW", "ja-JP", "tr-TR", "en").
 func GetNativeLocale() string {
 	mu.RLock()
 	defer mu.RUnlock()
@@ -147,6 +148,11 @@ func IsEn() bool {
 // IsJa reports whether Japanese is the active language.
 func IsJa() bool {
 	return GetLang() == LangJa
+}
+
+// IsTr reports whether Turkish is the active language.
+func IsTr() bool {
+	return GetLang() == LangTr
 }
 
 // T returns zh if Simplified Chinese is active, or en otherwise.
@@ -216,8 +222,40 @@ func T4For(lang, zhHans, zhHant, en, ja string) string {
 	}
 }
 
-// ResolveLang resolves a caller/device language string into "zh", "zh-Hant", "en", or "ja".
-// Explicit non-empty locales other than Simplified Chinese, Traditional Chinese, or Japanese
+// T5 returns zhHans, zhHant, en, ja, or tr according to the active language.
+// If zhHant, ja, or tr is active and its string is empty, it falls back to English.
+func T5(zhHans, zhHant, en, ja, tr string) string {
+	return T5For(GetLang(), zhHans, zhHant, en, ja, tr)
+}
+
+// T5For returns zhHans, zhHant, en, ja, or tr according to an explicit language code.
+// Unsupported codes and missing zhHant/ja/tr strings fall back to English.
+func T5For(lang, zhHans, zhHant, en, ja, tr string) string {
+	switch normalizeLang(lang) {
+	case LangZh:
+		return zhHans
+	case LangZhHant:
+		if zhHant != "" {
+			return zhHant
+		}
+		return en
+	case LangJa:
+		if ja != "" {
+			return ja
+		}
+		return en
+	case LangTr:
+		if tr != "" {
+			return tr
+		}
+		return en
+	default:
+		return en
+	}
+}
+
+// ResolveLang resolves a caller/device language string into "zh", "zh-Hant", "en", "ja", or "tr".
+// Explicit non-empty locales other than Simplified Chinese, Traditional Chinese, Japanese, or Turkish
 // (e.g. "ko-KR", "fr-FR") always fall back to English ("en") rather than the gateway host language.
 // Only an empty string falls back to GetLang() (which itself defaults to "en").
 func ResolveLang(lang string) string {
@@ -259,8 +297,18 @@ func Sprintf4For(lang, zhHansFmt, zhHantFmt, enFmt, jaFmt string, a ...any) stri
 	return fmt.Sprintf(T4For(lang, zhHansFmt, zhHantFmt, enFmt, jaFmt), a...)
 }
 
-// NormalizeLang normalizes a locale string (e.g. "ja_JP.UTF-8", "zh-CN", "zh-TW", "zh-Hant", "en_US")
-// into "zh", "zh-Hant", "en", "ja", or "".
+// Sprintf5 formats according to the active language's 5-language format string.
+func Sprintf5(zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt string, a ...any) string {
+	return fmt.Sprintf(T5(zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt), a...)
+}
+
+// Sprintf5For formats according to an explicit language code ("zh", "zh-Hant", "en", "ja", or "tr").
+func Sprintf5For(lang, zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt string, a ...any) string {
+	return fmt.Sprintf(T5For(lang, zhHansFmt, zhHantFmt, enFmt, jaFmt, trFmt), a...)
+}
+
+// NormalizeLang normalizes a locale string (e.g. "ja_JP.UTF-8", "zh-CN", "zh-TW", "zh-Hant", "tr_TR.UTF-8", "en_US")
+// into "zh", "zh-Hant", "en", "ja", "tr", or "".
 func NormalizeLang(s string) string {
 	return normalizeLang(s)
 }
@@ -281,6 +329,8 @@ func normalizeLang(s string) string {
 		return LangZh
 	case "jp", "jpn", "japanese":
 		return LangJa
+	case "turkish", "türkçe", "turkce":
+		return LangTr
 	case "english":
 		return LangEn
 	}
@@ -307,6 +357,8 @@ func normalizeLang(s string) string {
 	switch {
 	case norm == "ja" || strings.HasPrefix(norm, "ja-"):
 		return LangJa
+	case norm == "tr" || strings.HasPrefix(norm, "tr-"):
+		return LangTr
 	case norm == "en" || strings.HasPrefix(norm, "en-"):
 		return LangEn
 	default:
@@ -318,7 +370,7 @@ func normalizeLang(s string) string {
 func windowsLangIDToLang(langID uint16) string {
 	primaryLangID := langID & 0x03FF
 	subLangID := langID >> 10
-	// 0x04 = LANG_CHINESE, 0x11 = LANG_JAPANESE in Windows WinNls.h
+	// 0x04 = LANG_CHINESE, 0x11 = LANG_JAPANESE, 0x1F = LANG_TURKISH in Windows WinNls.h
 	switch primaryLangID {
 	case 0x04:
 		// SUBLANG_CHINESE_TRADITIONAL (0x01 / 0x0404 TW),
@@ -333,6 +385,8 @@ func windowsLangIDToLang(langID uint16) string {
 		}
 	case 0x11:
 		return LangJa
+	case 0x1F:
+		return LangTr
 	default:
 		return LangEn
 	}
@@ -437,6 +491,6 @@ func detectEnvLocale() (lang string, sawPosixFallback bool) {
 	if norm := normalizeLang(native); norm != "" {
 		return norm, false
 	}
-	// Any other explicit non-Chinese/non-Japanese locale defaults to English for UI chrome.
+	// Any other explicit unsupported locale defaults to English for UI chrome.
 	return LangEn, false
 }

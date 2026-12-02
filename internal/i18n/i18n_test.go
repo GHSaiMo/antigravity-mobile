@@ -282,6 +282,8 @@ func TestTraditionalChineseWireContract(t *testing.T) {
 		{0x1004, LangZh},     // zh-SG
 		{0x0004, LangZh},     // zh-Hans neutral
 		{0x0411, LangJa},     // ja-JP
+		{0x041F, LangTr},     // tr-TR
+		{0x001F, LangTr},     // tr neutral
 		{0x0409, LangEn},     // en-US
 		{0x040C, LangEn},     // fr-FR
 	}
@@ -289,5 +291,118 @@ func TestTraditionalChineseWireContract(t *testing.T) {
 		if got := windowsLangIDToLang(tc.id); got != tc.want {
 			t.Errorf("windowsLangIDToLang(0x%04X) = %q, want %q", tc.id, got, tc.want)
 		}
+	}
+}
+
+func TestTurkishWireContract(t *testing.T) {
+	t.Cleanup(func() { SetLang(LangEn) })
+
+	trCases := []string{
+		"tr", "TR", "tr-TR", "tr-tr", "tr_TR", "tr_TR.UTF-8",
+		"tr-CY", "tr-cy", "tr_CY.UTF-8", "tr-Latn-TR",
+		"turkish", "Turkish", "TURKISH", "türkçe", "Türkçe", "TÜRKÇE", "turkce",
+	}
+	for _, raw := range trCases {
+		if got := NormalizeLang(raw); got != LangTr {
+			t.Errorf("NormalizeLang(%q) = %q, want %q", raw, got, LangTr)
+		}
+		if got := ResolveLang(raw); got != LangTr {
+			t.Errorf("ResolveLang(%q) = %q, want %q", raw, got, LangTr)
+		}
+	}
+
+	SetLang(LangTr)
+	if !IsTr() || IsZh() || IsZhHant() || IsEn() || IsJa() {
+		t.Fatalf("expected IsTr only, got lang=%q", GetLang())
+	}
+
+	// Backward compatibility: T, T3, T4, Sprintf, Sprintf3, Sprintf4 fall back to English under tr.
+	if got := T("你好", "Hello"); got != "Hello" {
+		t.Fatalf("T() under tr = %q, want Hello", got)
+	}
+	if got := T3("你好", "Hello", "こんにちは"); got != "Hello" {
+		t.Fatalf("T3() under tr = %q, want Hello", got)
+	}
+	if got := T3For("tr", "你好", "Hello", "こんにちは"); got != "Hello" {
+		t.Fatalf("T3For(tr) = %q, want Hello", got)
+	}
+	if got := T4("设置", "設定", "Settings", "設定"); got != "Settings" {
+		t.Fatalf("T4() under tr = %q, want Settings", got)
+	}
+	if got := T4For("tr-TR", "设置", "設定", "Settings", "設定"); got != "Settings" {
+		t.Fatalf("T4For(tr-TR) = %q, want Settings", got)
+	}
+	if got := Sprintf("端口 %d", "Port %d", 58900); got != "Port 58900" {
+		t.Fatalf("Sprintf() under tr = %q, want Port 58900", got)
+	}
+	if got := Sprintf3("端口 %d", "Port %d", "ポート %d", 58900); got != "Port 58900" {
+		t.Fatalf("Sprintf3() under tr = %q, want Port 58900", got)
+	}
+	if got := Sprintf4("端口 %d", "連接埠 %d", "Port %d", "ポート %d", 58900); got != "Port 58900" {
+		t.Fatalf("Sprintf4() under tr = %q, want Port 58900", got)
+	}
+
+	// T5 / T5For / Sprintf5 / Sprintf5For across all 5 languages + empty/unsupported fallback.
+	if got := T5("设置", "設定", "Settings", "設定", "Ayarlar"); got != "Ayarlar" {
+		t.Fatalf("T5(tr) = %q, want Ayarlar", got)
+	}
+	if got := Sprintf5("端口 %d", "連接埠 %d", "Port %d", "ポート %d", "Port %d", 58900); got != "Port 58900" {
+		t.Fatalf("Sprintf5(tr) = %q, want Port 58900", got)
+	}
+	if got := Sprintf5("共 %d 项", "共 %d 項", "%d items", "%d 件", "%d öğe", 7); got != "7 öğe" {
+		t.Fatalf("Sprintf5(tr) = %q, want 7 öğe", got)
+	}
+	for _, tc := range []struct {
+		lang string
+		want string
+	}{
+		{"zh", "简体"},
+		{"zh-CN", "简体"},
+		{"zh-Hant", "繁體"},
+		{"zh-TW", "繁體"},
+		{"en", "English"},
+		{"ja", "日本語"},
+		{"ja-JP", "日本語"},
+		{"tr", "Türkçe"},
+		{"tr-TR", "Türkçe"},
+		{"tr-CY", "Türkçe"},
+		{"ko-KR", "English"},
+		{"", "English"},
+	} {
+		if got := T5For(tc.lang, "简体", "繁體", "English", "日本語", "Türkçe"); got != tc.want {
+			t.Errorf("T5For(%q) = %q, want %q", tc.lang, got, tc.want)
+		}
+		if got := Sprintf5For(tc.lang, "简体:%d", "繁體:%d", "English:%d", "日本語:%d", "Türkçe:%d", 3); got != tc.want+":3" {
+			t.Errorf("Sprintf5For(%q) = %q, want %q", tc.lang, got, tc.want+":3")
+		}
+	}
+	// Missing Turkish string falls back to English, never Chinese.
+	if got := T5For("tr-TR", "简体", "繁體", "English", "日本語", ""); got != "English" {
+		t.Fatalf("T5For(tr-TR) empty tr = %q, want English", got)
+	}
+
+	// Init / env / POSIX LANG detection with native locale preservation.
+	t.Setenv("MGY_LANG", "")
+	t.Setenv("MULTIGRAVITY_LANG", "")
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LC_MESSAGES", "")
+	t.Setenv("LANGUAGE", "")
+
+	Init("tr-TR")
+	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangTr || gotNative != "tr-TR" {
+		t.Fatalf("Init(tr-TR): ui=%q native=%q, want tr / tr-TR", gotUI, gotNative)
+	}
+
+	t.Setenv("MGY_LANG", "tr")
+	Init("")
+	if !IsTr() {
+		t.Fatalf("expected tr from MGY_LANG=tr, got %s", GetLang())
+	}
+
+	t.Setenv("MGY_LANG", "")
+	t.Setenv("LANG", "tr_TR.UTF-8")
+	Init("")
+	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangTr || gotNative != "tr-TR" {
+		t.Fatalf("LANG=tr_TR.UTF-8: ui=%q native=%q, want tr / tr-TR", gotUI, gotNative)
 	}
 }

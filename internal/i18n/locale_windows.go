@@ -13,7 +13,7 @@ var (
 	procGetUserDefaultLocaleName = modKernel32.NewProc("GetUserDefaultLocaleName")
 )
 
-// DetectSystemNativeLocale detects the real system BCP-47 locale on Windows (e.g. "fr-FR", "ko-KR", "zh-TW").
+// DetectSystemNativeLocale detects the real system BCP-47 locale on Windows (e.g. "fr-FR", "ko-KR", "zh-TW", "tr-TR").
 func DetectSystemNativeLocale() string {
 	if native, _ := detectEnvNativeLocale(); native != "" {
 		return native
