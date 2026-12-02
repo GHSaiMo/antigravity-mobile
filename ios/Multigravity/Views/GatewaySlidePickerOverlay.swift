@@ -234,7 +234,6 @@ public struct GatewaySlidePickerOverlay: View {
 
                 popoverCard(profiles: profiles, size: rect.size)
                     .allowsHitTesting(state.isInteractiveTapMode)
-                    .position(x: rect.midX, y: rect.midY)
                     .transition(
                         .asymmetric(
                             insertion: .opacity.combined(
@@ -243,8 +242,9 @@ public struct GatewaySlidePickerOverlay: View {
                             removal: .opacity
                         )
                     )
+                    .offset(x: rect.minX, y: rect.minY)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .ignoresSafeArea()
             .zIndex(550)
         }
@@ -304,7 +304,7 @@ public struct GatewaySlidePickerOverlay: View {
         let isHovered = state.hoveredRowIndex == index
         let summary = store.summaries[profile.id]
 
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 state.dismiss()
@@ -339,31 +339,46 @@ public struct GatewaySlidePickerOverlay: View {
 
                     statusPills(summary: summary, isActive: isActive)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            Menu {
-                Button {
-                    state.dismiss()
-                    onRenameProfile(profile)
-                } label: {
-                    Label(String(localized: "重命名主机"), systemImage: "pencil")
+            // Render the visible ellipsis purely in SwiftUI and overlay the Menu hit-target.
+            // On iOS 18, SwiftUI's UIKit-backed Menu label inside an HStack/animated overlay can
+            // shift horizontally left and overlap the trailing status label ("空闲").
+            Image(systemName: "ellipsis")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.secondary)
+                .frame(width: 26, height: 28)
+                .accessibilityHidden(true)
+                .overlay {
+                    Menu {
+                        Button {
+                            state.dismiss()
+                            onRenameProfile(profile)
+                        } label: {
+                            Label(String(localized: "重命名主机"), systemImage: "pencil")
+                        }
+                        Button(role: .destructive) {
+                            state.dismiss()
+                            onRemoveProfile(profile)
+                        } label: {
+                            Label(String(localized: "移除此主机"), systemImage: "trash")
+                        }
+                    } label: {
+                        Color.primary.opacity(0.001)
+                            .frame(width: 26, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: 26, height: 28)
+                    .accessibilityLabel(String(localized: "更多操作"))
                 }
-                Button(role: .destructive) {
-                    state.dismiss()
-                    onRemoveProfile(profile)
-                } label: {
-                    Label(String(localized: "移除此主机"), systemImage: "trash")
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.secondary)
-                    .frame(width: 24, height: 28)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+                .frame(width: 26, height: 28)
+                .fixedSize()
+                .layoutPriority(1)
         }
         .padding(.leading, 9)
         .padding(.trailing, 5)
@@ -384,6 +399,8 @@ public struct GatewaySlidePickerOverlay: View {
                 Text(String(localized: "离线"))
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Capsule().fill(Color.primary.opacity(0.06)))
@@ -416,6 +433,8 @@ public struct GatewaySlidePickerOverlay: View {
                 Text(String(localized: "空闲"))
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundColor(.secondary.opacity(0.8))
+                    .lineLimit(1)
+                    .fixedSize()
             }
         }
     }
