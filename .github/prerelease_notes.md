@@ -2,15 +2,15 @@
 >
 > - 此版本仅供灰度内测与尝鲜体验，**不会推送给正式版用户**（`mgy update`、Android 应用内自动更新、Homebrew Tap、WinGet 与一键安装脚本均自动跳过预发布版，`v1.3.0` 仍保持为 `Latest` 正式版）。
 > - **网关更新至本测试版**：运行 `mgy update -force -version v1.3.1-beta.3`；测试完毕后运行 `mgy update` 即可切回最新正式版。
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.1-beta.3.apk` 安装即可（`versionCode 56`，沿用与 `v1.2.7+` 相同的独立私有正式签名，可直接覆盖升级，后续亦可无缝升至 `v1.3.1` 正式版）。
-> - **iOS 测试安装**：通过 **[TestFlight 公开测试链接](https://testflight.apple.com/join/YM7f4aSK)** 加入并安装 `1.3.1 (69)`；或下载下方 `Multigravity-v1.3.1-beta.3-unsigned.ipa` 自签侧载（自签版不包含官方远程 APNs 推送）。
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.1-beta.3.apk` 安装即可（`versionCode 57`，沿用与 `v1.2.7+` 相同的独立私有正式签名，可直接覆盖升级，后续亦可无缝升至 `v1.3.1` 正式版）。
+> - **iOS 测试安装**：通过 **[TestFlight 公开测试链接](https://testflight.apple.com/join/YM7f4aSK)** 加入并安装 `1.3.1 (70)`；或下载下方 `Multigravity-v1.3.1-beta.3-unsigned.ipa` 自签侧载（自签版不包含官方远程 APNs 推送）。
 >
 > ---
 >
 > - This is a **Pre-release** build for grayscale testing and **will not be pushed to stable users** (`mgy update`, Android in-app updater, Homebrew Tap, WinGet, and install scripts ignore pre-releases; `v1.3.0` remains the `Latest` stable release).
 > - **Gateway CLI**: run `mgy update -force -version v1.3.1-beta.3` to install this beta, or `mgy update` anytime to return to the latest stable release.
-> - **Android**: download and install `Multigravity-v1.3.1-beta.3.apk` below (`versionCode 56`, signed with the same private release keystore as `v1.2.7+` for seamless in-place upgrades).
-> - **iOS**: join via **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** and install `1.3.1 (69)`, or sideload `Multigravity-v1.3.1-beta.3-unsigned.ipa` attached below (self-signed builds do not receive official remote APNs push).
+> - **Android**: download and install `Multigravity-v1.3.1-beta.3.apk` below (`versionCode 57`, signed with the same private release keystore as `v1.2.7+` for seamless in-place upgrades).
+> - **iOS**: join via **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** and install `1.3.1 (70)`, or sideload `Multigravity-v1.3.1-beta.3-unsigned.ipa` attached below (self-signed builds do not receive official remote APNs push).
 
 ---
 
@@ -25,6 +25,9 @@
 - 📷 **离线高清矢量配对二维码网页与 PNG 导出（Gateway / Agent Skill）**：
   - `mgy pair` 新增 `-open`（自动在默认浏览器打开本地离线高清矢量二维码卡片，免疫终端字体与行高失真）与 `-png <路径>`（直接导出清晰 PNG 二维码图片）；
   - 同步加固内置 `multigravity-setup` Agent 技能，禁止在 AI 聊天窗口直接打印字符画 ASCII 二维码导致手机无法识别。
+- 🧭 **手势指引文案对齐与模型长按提示防误触加固（iOS / Android）**：
+  - 对齐双端四语手势与技巧指引文案（模型胶囊位置、工具/任务看板说明、双模语音说明，并在 Play 合规版中自动隐藏内嵌相册指引）；
+  - 加固模型长按发现气泡状态守卫（使用过即持久化标记已读，避免重复弹出）并优化 iOS 模型滑动选择器浮层承载。
 
 ### ✨ `v1.3.1` 系列累计核心新增与改进（自 `v1.3.0` 以来）
 
@@ -45,7 +48,7 @@
   - 全端重构为**单写入者进场滚动与实时阅读书签状态机**（iOS 采用 iOS 18 原生 `defaultScrollAnchor(.bottom, for: .initialOffset)`，彻底消除进场文字乱飞与反复跳动）；加固 iOS 首页工具栏热区与 Liquid Glass 点击稳定性，修复 iOS 18 宿主机选择器 `...` 菜单重叠、工具/纯思考批次分类自愈及文档下载遮罩误唤起；
   - 精简移动端首次引导页，`multigravity-setup` Agent 技能默认走官方安装脚本与后台服务模式；`mgy update` 新增 **Homebrew / WinGet** 包管理器感知，加固 `checksums.txt` 拉取与 Windows 代理探测；
   - 完成四语（简中 / 繁中 / 英文 / 日文）P0/P1 专项审计修复、Android 图像解码安全加固、Play 专属应用内评分以及 Web PWA 缓存升级至 `v111`。
-- 📦 **本测试版全端版本对齐**：iOS `1.3.1`（Build `69`）；Android `1.3.1-beta.3`（`versionCode 56`）；网关 `mgy` `1.3.1-beta.3`；Web / PWA Service Worker `v111`。
+- 📦 **本测试版全端版本对齐**：iOS `1.3.1`（Build `70`）；Android `1.3.1-beta.3`（`versionCode 57`）；网关 `mgy` `1.3.1-beta.3`；Web / PWA Service Worker `v111`。
 
 ---
 
@@ -60,6 +63,9 @@
 - 📷 **Offline Vector Browser & PNG Pairing QR Codes (Gateway / Agent Skill)**:
   - Added `mgy pair -open` (opens a local offline high-DPI vector QR card in the default browser, immune to terminal font/line-height distortion) and `mgy pair -png <path>` (exports a crisp PNG QR image);
   - Updated the bundled `multigravity-setup` Agent Skill to forbid rendering broken ASCII QR art inside agent chats.
+- 🧭 **Gestures Guide Copy Alignment & Model Tooltip Guards (iOS / Android)**:
+  - Aligned Tips & Gestures guide copy across all 4 languages on iOS and Android (model chip position, tools & tasks dashboard, dual-mode voice interaction, and hiding the inline photo gallery entry on Play builds);
+  - Hardened model long-press discovery tooltip persistence guards so the tip stays dismissed after use and refined the iOS model slide picker overlay hosting.
 
 ### ✨ Cumulative Highlights in `v1.3.1` (since `v1.3.0`)
 
@@ -80,4 +86,4 @@
   - Unified chat entry positioning into a deterministic **single-writer bottom / manual reading bookmark state machine** (iOS adopts native iOS 18 `defaultScrollAnchor(.bottom, for: .initialOffset)`, eliminating flying focus text and retry jumps); hardened iOS home toolbar hit targets & Liquid Glass tap handling, and fixed the iOS 18 host picker ellipsis overlap, tools/thinking-only batch self-healing, and stale download overlay resurrection;
   - Streamlined mobile onboarding, updated the bundled `multigravity-setup` Agent Skill to default to official install scripts & background service mode, made `mgy update` **Homebrew & WinGet** aware, and hardened checksums fetching and Windows proxy detection;
   - Resolved post-`v1.3.0` P0/P1 audit findings across all 4 languages (`zh-Hans` / `zh-Hant` / `en` / `ja`), hardened Android image decode safety & Play-only In-App Review, and bumped Web / PWA cache to `v111`.
-- 📦 **Version Alignment**: iOS `1.3.1` (Build `69`), Android `1.3.1-beta.3` (`versionCode 56`), Gateway `mgy` `1.3.1-beta.3`, Web / PWA Service Worker `v111`.
+- 📦 **Version Alignment**: iOS `1.3.1` (Build `70`), Android `1.3.1-beta.3` (`versionCode 57`), Gateway `mgy` `1.3.1-beta.3`, Web / PWA Service Worker `v111`.
