@@ -8,7 +8,7 @@ description: Install, upgrade, verify, launch, pair, configure, and troubleshoot
 Multigravity (`GHSaiMo/antigravity-mobile`, CLI binary `mgy`, official site `https://multigravity.app`) is a 100% free, MIT open-source native iOS / iPadOS / Android / Web PWA companion for local **Google Antigravity** (IDE & CLI).
 
 > **Hard Safety & Trust Boundaries for AI Agents**
-> - **Official sources only:** Install strictly from `GHSaiMo/tap/mgy` (Homebrew) or official `GHSaiMo/antigravity-mobile` scripts/releases (`install.sh` / `install.ps1` verify SHA-256 against official GitHub `checksums.txt` fail-closed). Never install unofficial forks or disable checksum verification.
+> - **Official sources only:** Install strictly from official `GHSaiMo/antigravity-mobile` scripts/releases (`install.sh` / `install.ps1` verify SHA-256 against official GitHub `checksums.txt` fail-closed) or `GHSaiMo/tap/mgy` (Homebrew, optional fallback). Never install unofficial forks or disable checksum verification.
 > - **Local official ConnectRPC bridge & zero credential access:** The local `mgy` Go gateway talks strictly to the official Google Antigravity `language_server` running on the user's own machine over local **ConnectRPC** (equivalent to a remote control for your own desktop). It **never** extracts Google OAuth tokens, **never** proxies Google APIs, enforces `mgy-e2ee-v1` zero-knowledge E2EE over relay paths, and disables background polling on optional standby accounts (on-demand lazy refresh only). Never read, pass, or expose Google credentials, local E2EE keys, or pairing tokens/QR URLs to third-party services or public logs.
 > - **Never weaken LAN auth silently:** Do **not** set `MULTIGRAVITY_TRUST_LAN=1` unless the user explicitly requests passwordless LAN trust and understands its security implications.
 > - **No `sudo` or compilation required:** Ask the user before executing remote shell installers if your host environment policy requires explicit confirmation.
@@ -25,7 +25,6 @@ Detect the host environment before running any install command:
 # macOS / Linux / NAS / WSL / Git Bash
 uname -sm
 command -v mgy || true
-command -v brew || true
 ```
 
 ```powershell
@@ -63,15 +62,11 @@ realpath "$(command -v mgy)" 2>/dev/null || readlink -f "$(command -v mgy)" 2>/d
 - Standalone install (`~/.local/bin/mgy`, `~/.multigravity/bin/mgy`, Windows `mgy.exe`, etc.) → upgrade with **`mgy update`** (downloads from GitHub Releases and verifies SHA-256).
 - If the background service is installed, confirm it restarted cleanly with **`mgy service status`** (or run **`mgy service restart`**).
 
-### Case B: Fresh install — Choose the best path for the host
+### Case B: Fresh install — Default to official project scripts
 
-1. **Homebrew (macOS / Linux when `brew` is installed and GitHub is reachable):**
-   ```bash
-   brew install GHSaiMo/tap/mgy
-   ```
-   *(Installs the official prebuilt binary with verified SHA-256; future upgrades use `brew upgrade mgy`.)*
+Prefer the project's own official installers (`install.sh` / `install.ps1`) by default when installing via an AI agent. They auto-detect local proxies and China mirrors, verify SHA-256 fail-closed against official GitHub `checksums.txt`, avoid `brew auto-update` stalls, always pull the latest GitHub Release with zero package-manager lag, and enable seamless `mgy update` self-upgrades (including beta builds).
 
-2. **Official one-line installer (macOS / Linux / NAS / WSL / Git Bash — best default when `brew` is absent or using China mirror):**
+1. **macOS / Linux / NAS / WSL / Git Bash (recommended default):**
    ```bash
    # Global / GitHub direct
    curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
@@ -79,18 +74,22 @@ realpath "$(command -v mgy)" 2>/dev/null || readlink -f "$(command -v mgy)" 2>/d
    # Mainland China mirror (when raw.githubusercontent.com times out)
    curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
    ```
+   *(On macOS, `install.sh` automatically strips `com.apple.quarantine`, ad-hoc signs the binary, and symlinks it into `/opt/homebrew/bin` or `/usr/local/bin` when writable so `mgy` works immediately without reloading the shell.)*
 
-3. **Windows (PowerShell or WinGet):**
+2. **Windows (PowerShell — recommended default):**
    ```powershell
-   # Global / GitHub direct (recommended — auto-detects local proxies)
+   # Global / GitHub direct (auto-detects local proxies)
    irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
 
    # Mainland China mirror
    irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
-
-   # Or via Windows Package Manager (WinGet)
-   winget install GHSaiMo.Multigravity
    ```
+
+3. **Optional fallback — Homebrew (macOS / Linux only when the user explicitly requests Homebrew, or host policy disallows `curl | bash`):**
+   ```bash
+   HOMEBREW_NO_AUTO_UPDATE=1 brew install GHSaiMo/tap/mgy
+   ```
+   *(Future upgrades for Homebrew-managed installs use `brew upgrade mgy` instead of `mgy update`.)*
 
 Verify installation:
 
