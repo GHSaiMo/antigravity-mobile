@@ -844,5 +844,24 @@ func TestResolvePairedStreamDeviceID_TrustLANAndLocalhost(t *testing.T) {
 	}
 }
 
+func TestFormatUpstreamBannerDesc(t *testing.T) {
+	if got := formatUpstreamBannerDesc(true, nil, "", nil); !strings.Contains(got, "Hub") {
+		t.Fatalf("headless banner = %q, want Hub mention", got)
+	}
+	managedCur := &inspector.InstanceInfo{PID: 4321, Port: 54321, IsHealthy: true}
+	managedSt := &inspector.CLISupervisorStatus{State: inspector.CLISupervisorRunning, PID: 4321}
+	if got := formatUpstreamBannerDesc(false, managedCur, "", managedSt); !strings.Contains(got, "4321") || !strings.Contains(got, "CLI") {
+		t.Fatalf("managed CLI connected banner = %q, want PID and CLI tag", got)
+	}
+	missSt := &inspector.CLISupervisorStatus{State: inspector.CLISupervisorBinaryMissing}
+	if got := formatUpstreamBannerDesc(false, nil, "", missSt); !strings.Contains(got, "MGY_CLI_BINARY") {
+		t.Fatalf("missing binary banner = %q, want MGY_CLI_BINARY hint", got)
+	}
+	if got := formatUpstreamBannerDesc(false, nil, inspector.ReasonCLIMissingCSRF, nil); !strings.Contains(got, "csrf_token") || !strings.Contains(got, "MGY_AUTO_START_CLI") {
+		t.Fatalf("cli_missing_csrf banner = %q, want csrf_token and MGY_AUTO_START_CLI hint", got)
+	}
+}
+
+
 
 

@@ -81,6 +81,7 @@ func (i *Inspector) findProcessCandidates(ctx context.Context) processScanResult
 			PID:       pid,
 			CSRFToken: csrfToken,
 			Priority:  priority,
+			IsCLI:     isAntigravityCLIBase(base),
 		})
 	}
 

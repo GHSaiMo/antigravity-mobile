@@ -40,6 +40,7 @@ const (
 	ReasonAntigravityNotRunning = "antigravity_not_running"
 	ReasonLSNotReady            = "ls_not_ready"
 	ReasonLSAccessDenied        = "ls_access_denied"
+	ReasonCLIMissingCSRF        = "cli_missing_csrf"
 )
 
 // UpstreamDiscoverer defines the contract for discovering and monitoring Antigravity language_server instances.
@@ -77,10 +78,21 @@ type FailureReasonReporter interface {
 	LastFailureReason() string
 }
 
+// ManagedCandidate describes a gateway-managed local upstream process (for example an
+// `agy --csrf_token=<uuid> remote-control serve` subprocess owned by CLISupervisor) whose
+// PID and CSRF token are already known in-process without scanning the full OS process table.
+type ManagedCandidate struct {
+	PID        int
+	CSRFToken  string
+	AppDataDir string
+	IsCLI      bool
+}
+
 type processCandidate struct {
 	PID       int
 	CSRFToken string
 	Priority  int
+	IsCLI     bool
 }
 
 type processScanResult struct {
@@ -129,6 +141,8 @@ type Inspector struct {
 	initialScanDone   bool
 	lastFailureReason string
 	lastLoggedReason  string
+
+	managedCandidateFn func() *ManagedCandidate
 
 	// Optional test seams; nil in production (falls back to OS implementations).
 	findCandidatesFn func(context.Context) processScanResult
@@ -250,6 +264,94 @@ func (i *Inspector) ResetBackoff() {
 	i.failedScanMu.Unlock()
 }
 
+// SetManagedCandidateProvider registers an optional provider for a gateway-managed local
+// upstream process (such as `agy --csrf_token=<uuid> remote-control serve` started by
+// CLISupervisor). Passing nil clears the provider.
+func (i *Inspector) SetManagedCandidateProvider(fn func() *ManagedCandidate) {
+	i.mu.Lock()
+	i.managedCandidateFn = fn
+	i.mu.Unlock()
+}
+
+func (i *Inspector) getManagedCandidate() *ManagedCandidate {
+	i.mu.RLock()
+	fn := i.managedCandidateFn
+	i.mu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	return fn()
+}
+
+func upstreamCSRFTokenOverride() string {
+	if v := strings.TrimSpace(os.Getenv("MGY_UPSTREAM_CSRF_TOKEN")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(os.Getenv("MULTIGRAVITY_UPSTREAM_CSRF_TOKEN"))
+}
+
+func defaultCLIDataDir() string {
+	if customDir := strings.TrimSpace(os.Getenv("MGY_ANTIGRAVITY_DATA_DIR")); customDir != "" {
+		return filepath.Clean(customDir)
+	}
+	if customDir := strings.TrimSpace(os.Getenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR")); customDir != "" {
+		return filepath.Clean(customDir)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return ""
+	}
+	return filepath.Join(home, ".gemini", "antigravity-cli")
+}
+
+func managedCandidatePriority(mc *ManagedCandidate) (bool, int) {
+	if mc == nil || mc.PID <= 0 || strings.TrimSpace(mc.CSRFToken) == "" {
+		return false, 0
+	}
+	if mc.IsCLI {
+		return ClassifyLanguageServerCmdline("agy --csrf_token=00000000-0000-4000-8000-000000000000 remote-control serve")
+	}
+	return true, 4
+}
+
+func (i *Inspector) probeManagedCandidate(mc *ManagedCandidate, prio int) (*InstanceInfo, instanceMeta) {
+	if mc == nil || mc.PID <= 0 || strings.TrimSpace(mc.CSRFToken) == "" {
+		return nil, instanceMeta{}
+	}
+	findPorts := i.findListeningPorts
+	if i.findPortsFn != nil {
+		findPorts = i.findPortsFn
+	}
+	ports, err := findPorts(context.Background(), mc.PID)
+	if err != nil || len(ports) == 0 {
+		return nil, instanceMeta{}
+	}
+	token := strings.TrimSpace(mc.CSRFToken)
+	appDataDir := strings.TrimSpace(mc.AppDataDir)
+	if appDataDir == "" && mc.IsCLI {
+		appDataDir = defaultCLIDataDir()
+	}
+	for _, port := range ports {
+		if i.verify(port, token) {
+			return &InstanceInfo{
+					PID:          mc.PID,
+					Port:         port,
+					CSRFToken:    token,
+					DiscoveredAt: time.Now(),
+					IsHealthy:    true,
+					AppDataDir:   appDataDir,
+				}, instanceMeta{
+					pid:        mc.PID,
+					port:       port,
+					csrfToken:  token,
+					fromDaemon: false,
+					priority:   prio,
+				}
+		}
+	}
+	return nil, instanceMeta{}
+}
+
 func (i *Inspector) verify(port int, csrfToken string) bool {
 	if i.verifyPortFn != nil {
 		return i.verifyPortFn(port, csrfToken)
@@ -276,6 +378,9 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 	}
 	currMeta := i.currentMeta
 	i.mu.RUnlock()
+
+	managed := i.getManagedCandidate()
+	managedOK, managedPrio := managedCandidatePriority(managed)
 
 	// Evaluate whether the currently connected instance is still healthy and not excluded.
 	currHealthy := false
@@ -304,6 +409,15 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 				}
 				currValidMeta = true
 			}
+		} else if managedOK && curr.PID == managed.PID && curr.CSRFToken == strings.TrimSpace(managed.CSRFToken) {
+			currMeta = instanceMeta{
+				pid:        curr.PID,
+				port:       curr.Port,
+				csrfToken:  curr.CSRFToken,
+				fromDaemon: false,
+				priority:   managedPrio,
+			}
+			currValidMeta = true
 		} else if currMeta.matches(curr) {
 			currValidMeta = true
 		}
@@ -321,9 +435,35 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 		}
 	}
 
-	// 1. Authoritative fast path: check daemon discovery files ({hub,ls}_*.json),
+	// 1. Collect daemon discovery candidates ({hub,ls}_*.json) once for this scan pass.
+	daemonCands := discoverDaemonCandidates(i.lookupCmdlines)
+
+	// 1a. If a gateway-managed CLI candidate (e.g. `agy --csrf_token=<uuid> remote-control serve`)
+	// strictly outranks both any daemon candidate and the current instance (for example under
+	// MGY_PREFER_TARGET=cli when Desktop App is also running), probe its known PID directly first.
+	probedManaged := false
+	if managedOK {
+		sameAsManaged := currHealthy && curr != nil &&
+			curr.PID == managed.PID &&
+			curr.CSRFToken == strings.TrimSpace(managed.CSRFToken)
+		higherOrEqualDaemon := len(daemonCands) > 0 && daemonCands[0].Priority >= managedPrio
+		shouldTryManagedFirst := !sameAsManaged && !higherOrEqualDaemon && (!currHealthy || managedPrio > currMeta.priority)
+		if shouldTryManagedFirst {
+			probedManaged = true
+			if mInfo, mMeta := i.probeManagedCandidate(managed, managedPrio); mInfo != nil {
+				i.failedScanMu.Lock()
+				i.failedBackoff = 0
+				i.failedScanMu.Unlock()
+
+				i.updateWithMeta(mInfo, mMeta)
+				return mInfo
+			}
+		}
+	}
+
+	// 1b. Authoritative fast path: check daemon discovery files ({hub,ls}_*.json),
 	// respecting process exclusions, priority ordering, and stickiness for a healthy current instance.
-	if dInfo, dMeta := i.findFromDaemon(curr, currMeta, currHealthy); dInfo != nil {
+	if dInfo, dMeta := i.findFromDaemonWithCandidates(daemonCands, curr, currMeta, currHealthy); dInfo != nil {
 		i.failedScanMu.Lock()
 		i.failedBackoff = 0
 		i.failedScanMu.Unlock()
@@ -333,9 +473,23 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 	}
 
 	// Stick with the current healthy, non-excluded instance when no strictly higher-precedence
-	// daemon candidate superseded it.
+	// daemon or managed candidate superseded it.
 	if currHealthy {
 		return curr
+	}
+
+	// 1c. If daemon files were absent or stale and we have not yet probed the active managed
+	// candidate (for example because a higher-priority daemon file turned out to be stale), probe
+	// the managed PID directly before entering the expensive process-table fallback scan.
+	if managedOK && !probedManaged {
+		if mInfo, mMeta := i.probeManagedCandidate(managed, managedPrio); mInfo != nil {
+			i.failedScanMu.Lock()
+			i.failedBackoff = 0
+			i.failedScanMu.Unlock()
+
+			i.updateWithMeta(mInfo, mMeta)
+			return mInfo
+		}
 	}
 
 	// PERF-3: exponential backoff for periodic scans; ForceScan bypasses the long 40s backoff
@@ -369,33 +523,57 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 		findPorts = i.findPortsFn
 	}
 
+	envCSRF := upstreamCSRFTokenOverride()
+	cliMissingCSRF := false
+
 	for _, cand := range procRes.Candidates {
 		ports, err := findPorts(context.Background(), cand.PID)
 		if err != nil || len(ports) == 0 {
 			continue
 		}
-		for _, port := range ports {
-			if i.verify(port, cand.CSRFToken) {
-				i.failedScanMu.Lock()
-				i.failedBackoff = 0
-				i.failedScanMu.Unlock()
 
-				info := &InstanceInfo{
-					PID:          cand.PID,
-					Port:         port,
-					CSRFToken:    cand.CSRFToken,
-					DiscoveredAt: time.Now(),
-					IsHealthy:    true,
+		tokensToTry := []string{cand.CSRFToken}
+		if cand.CSRFToken == "" && envCSRF != "" {
+			tokensToTry = []string{envCSRF, ""}
+		}
+
+		for _, port := range ports {
+			for _, token := range tokensToTry {
+				if i.verify(port, token) {
+					i.failedScanMu.Lock()
+					i.failedBackoff = 0
+					i.failedScanMu.Unlock()
+
+					appDataDir := ""
+					if cand.IsCLI {
+						appDataDir = defaultCLIDataDir()
+					}
+					info := &InstanceInfo{
+						PID:          cand.PID,
+						Port:         port,
+						CSRFToken:    token,
+						DiscoveredAt: time.Now(),
+						IsHealthy:    true,
+						AppDataDir:   appDataDir,
+					}
+					i.updateWithMeta(info, instanceMeta{
+						pid:        cand.PID,
+						port:       port,
+						csrfToken:  token,
+						fromDaemon: false,
+						priority:   cand.Priority,
+					})
+					return info
 				}
-				i.updateWithMeta(info, instanceMeta{
-					pid:        cand.PID,
-					port:       port,
-					csrfToken:  cand.CSRFToken,
-					fromDaemon: false,
-					priority:   cand.Priority,
-				})
-				return info
 			}
+		}
+
+		// A running agy/antigravity-cli process listening on a local TCP port with no daemon
+		// discovery file and no --csrf_token (nor MGY_UPSTREAM_CSRF_TOKEN) generates its CSRF
+		// token only in memory, so verification cannot succeed until started with --csrf_token
+		// or managed by mgy (`mgy -cli` / MGY_AUTO_START_CLI=1).
+		if cand.IsCLI && cand.CSRFToken == "" && envCSRF == "" {
+			cliMissingCSRF = true
 		}
 	}
 
@@ -403,6 +581,8 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 	switch {
 	case procRes.AccessDenied:
 		reason = ReasonLSAccessDenied
+	case cliMissingCSRF:
+		reason = ReasonCLIMissingCSRF
 	case len(procRes.Candidates) > 0 || procRes.AppRunning:
 		reason = ReasonLSNotReady
 	}
@@ -453,6 +633,8 @@ func (i *Inspector) markUnhealthyWithReason(reason string) {
 			switch reason {
 			case ReasonLSAccessDenied:
 				slog.Warn("[Inspector] ⚠️  检测到 language_server 进程但无权读取命令行（Windows 管理员权限隔离）；请以管理员身份运行 mgy 或普通权限启动 Antigravity")
+			case ReasonCLIMissingCSRF:
+				slog.Warn("[Inspector] ⚠️  检测到 Antigravity CLI (agy remote-control serve) 正在运行，但未生成 daemon/*.json 且启动参数缺少 --csrf_token（Token 仅在内存中）；推荐改用 `mgy -cli` 或在 ~/.multigravity/.env 配置 MGY_AUTO_START_CLI=1 由 mgy 自动托管，或手动传入随机 --csrf_token 启动 agy")
 			case ReasonLSNotReady:
 				slog.Info("[Inspector] ⏳ 检测到 Antigravity 已启动，等待 language_server 本地服务就绪...")
 			}
@@ -763,7 +945,10 @@ func daemonCandidatePreemptsCurrent(cand DaemonCandidate, currMeta instanceMeta)
 // When currHealthy is true, it preserves stickiness and only returns a candidate that strictly
 // outranks currMeta (or upgrades a fallback connection to its authoritative daemon metadata).
 func (i *Inspector) findFromDaemon(curr *InstanceInfo, currMeta instanceMeta, currHealthy bool) (*InstanceInfo, instanceMeta) {
-	candidates := discoverDaemonCandidates(i.lookupCmdlines)
+	return i.findFromDaemonWithCandidates(discoverDaemonCandidates(i.lookupCmdlines), curr, currMeta, currHealthy)
+}
+
+func (i *Inspector) findFromDaemonWithCandidates(candidates []DaemonCandidate, curr *InstanceInfo, currMeta instanceMeta, currHealthy bool) (*InstanceInfo, instanceMeta) {
 	if len(candidates) == 0 {
 		return nil, instanceMeta{}
 	}

@@ -66,14 +66,22 @@ func TestResolveAntigravityPathsCLIFallback(t *testing.T) {
 		t.Fatalf("getAntigravityDBPath() with empty desktop dir = %q, want CLI fallback %q", got, cliDB)
 	}
 
-	// When both have conversation_summaries.db, active discovered AppDataDir takes precedence.
+	// When both have conversation_summaries.db, active discovered AppDataDir takes precedence,
+	// and MGY_PREFER_TARGET=cli prefers ~/.gemini/antigravity-cli even before an upstream connects.
 	desktopDB := filepath.Join(desktopRoot, "conversation_summaries.db")
 	if err := os.WriteFile(desktopDB, []byte("desktop-db"), 0600); err != nil {
 		t.Fatalf("write desktop db: %v", err)
 	}
+	t.Setenv("MGY_PREFER_TARGET", "")
+	t.Setenv("MULTIGRAVITY_PREFER_TARGET", "")
 	if got := getAntigravityDBPath(); got != desktopDB {
 		t.Fatalf("getAntigravityDBPath() with both dbs = %q, want desktop %q", got, desktopDB)
 	}
+	t.Setenv("MGY_PREFER_TARGET", "cli")
+	if got := getAntigravityDBPath(); got != cliDB {
+		t.Fatalf("getAntigravityDBPath() with MGY_PREFER_TARGET=cli = %q, want CLI %q", got, cliDB)
+	}
+	t.Setenv("MGY_PREFER_TARGET", "")
 	setActiveAntigravityDataDir(cliRoot)
 	if got := getAntigravityDBPath(); got != cliDB {
 		t.Fatalf("getAntigravityDBPath() with active CLI upstream = %q, want CLI %q", got, cliDB)

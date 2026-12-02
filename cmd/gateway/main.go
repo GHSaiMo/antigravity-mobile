@@ -268,6 +268,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		"表示およびターミナル言語 (zh/zh-Hant/en/ja、既定はシステムロケール自動検出)",
 	))
 	logFileFlag := fs.String("log-file", firstNonEmptyEnv("MULTIGRAVITY_LOG_FILE", "MGY_LOG_FILE"), i18n.T("将运行日志追加写入指定文件（自动按 10MB 轮转，适合后台服务模式）", "Append runtime logs to the specified file with automatic 10MB rotation (ideal for background service mode)"))
+	cliFlag := fs.Bool("cli", config.GetAutoStartCLI(), i18n.T("自动托管启动 Antigravity CLI (agy --csrf_token=<随机UUID> remote-control serve)，环境变量: MGY_AUTO_START_CLI=1", "Automatically launch and supervise Antigravity CLI (agy --csrf_token=<random-uuid> remote-control serve), env: MGY_AUTO_START_CLI=1"))
 
 	// Hub / Node cluster flags
 	defaultHeadless := os.Getenv("MGY_HUB_HEADLESS") == "1" || strings.EqualFold(os.Getenv("MGY_HUB_HEADLESS"), "true")
@@ -321,11 +322,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 
 	qrExplicitlySet := false
+	cliExplicitlySet := false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "qr" {
+		switch f.Name {
+		case "qr":
 			qrExplicitlySet = true
+		case "cli":
+			cliExplicitlySet = true
 		}
 	})
+	if cliExplicitlySet && *cliFlag && firstNonEmptyEnv("MGY_PREFER_TARGET", "MULTIGRAVITY_PREFER_TARGET") == "" {
+		_ = os.Setenv("MGY_PREFER_TARGET", "cli")
+	}
 	if envQR := os.Getenv("MULTIGRAVITY_QR"); envQR != "" && !qrExplicitlySet {
 		if envQR == "1" || strings.ToLower(envQR) == "true" || strings.ToLower(envQR) == "yes" {
 			*printQR = true
@@ -385,9 +393,21 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 
 	// 1. Initialize Inspector (skipped polling in headless Hub mode where no local LS runs)
 	insp := inspector.NewInspector(time.Duration(*pollSec) * time.Second)
+	var cliSup *inspector.CLISupervisor
 	if !hubCfg.Headless {
 		insp.Start()
 		defer insp.Stop()
+		if *cliFlag {
+			preferCLI := strings.EqualFold(firstNonEmptyEnv("MGY_PREFER_TARGET", "MULTIGRAVITY_PREFER_TARGET"), "cli")
+			cliSup = inspector.NewCLISupervisor(inspector.CLISupervisorConfig{
+				BinaryPath: config.GetCLIBinaryPath(),
+				PreferCLI:  preferCLI,
+				Inspector:  insp,
+			})
+			insp.SetManagedCandidateProvider(cliSup.ManagedCandidate)
+			cliSup.Start(context.Background())
+			defer cliSup.Stop()
+		}
 	}
 
 	// 2. Initialize Reverse Proxy & WebSocket handler
@@ -966,8 +986,22 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		}
 	}()
 
-	// Brief pause to allow initial upstream detection
-	time.Sleep(100 * time.Millisecond)
+	// Brief pause to allow initial upstream detection (give newly launched managed CLI a short warmup window)
+	if cliSup != nil && !hubCfg.Headless {
+		deadline := time.Now().Add(1500 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			if cur := insp.Current(); cur != nil && cur.IsHealthy {
+				break
+			}
+			st := cliSup.Status().State
+			if st == inspector.CLISupervisorBinaryMissing || st == inspector.CLISupervisorStandby {
+				break
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+	} else {
+		time.Sleep(100 * time.Millisecond)
+	}
 
 	// Start Hub discovery/probing or Node LAN responder & registration after listener is live
 	var startupDiscovered []hub.DiscoveredNode
@@ -983,12 +1017,12 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		nodeAgent.Start(watcherCtx)
 	}
 
-	upstreamDesc := i18n.T("等待 Antigravity 启动...", "Waiting for Antigravity...")
-	if hubCfg.Headless {
-		upstreamDesc = i18n.T("无头 Hub 模式 (仅聚合局域网节点)", "Headless Hub mode (LAN nodes only)")
-	} else if cur := insp.Current(); cur != nil && cur.IsHealthy {
-		upstreamDesc = i18n.Sprintf("已连接 (PID %d, 端口 %d)", "Connected (PID %d, Port %d)", cur.PID, cur.Port)
+	var cliStatus *inspector.CLISupervisorStatus
+	if cliSup != nil {
+		st := cliSup.Status()
+		cliStatus = &st
 	}
+	upstreamDesc := formatUpstreamBannerDesc(hubCfg.Headless, insp.Current(), insp.LastFailureReason(), cliStatus)
 
 	lanDisplay := netAddrs.LANIPv4
 	if lanDisplay == "" && qrHost != "127.0.0.1" && !strings.Contains(qrHost, ":") {
@@ -1665,12 +1699,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		slog.Info(i18n.T("🔄 mgy 网关更新完成，正在优雅重启以加载新版本...", "🔄 mgy gateway updated, gracefully restarting to load the new version..."), "binary", restartBinaryPath)
 	}
 
-	// 1. Stop background watchers and inspector polling first to prevent new requests
+	// 1. Stop background watchers, inspector polling, and managed CLI subprocess first
 	cancelWatcher()
 	if hubMgr != nil {
 		hubMgr.Stop()
 	}
 	insp.Stop()
+	if cliSup != nil {
+		cliSup.Stop()
+	}
 	stopCFTunnel()
 
 	// 2. Gracefully close all tracked WebSocket connections so server.Shutdown can drain
@@ -1693,6 +1730,45 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 	slog.Info(i18n.T("✅ 网关已完全退出。", "✅ Gateway stopped cleanly."))
 	return restartBinaryPath
+}
+
+func formatUpstreamBannerDesc(headless bool, cur *inspector.InstanceInfo, reason string, cliStatus *inspector.CLISupervisorStatus) string {
+	if headless {
+		return i18n.T("无头 Hub 模式 (仅聚合局域网节点)", "Headless Hub mode (LAN nodes only)")
+	}
+	if cur != nil && cur.IsHealthy {
+		if cliStatus != nil && cliStatus.PID > 0 && cur.PID == cliStatus.PID {
+			return i18n.Sprintf("已连接 (PID %d, 端口 %d, 托管 CLI)", "Connected (PID %d, Port %d, Managed CLI)", cur.PID, cur.Port)
+		}
+		return i18n.Sprintf("已连接 (PID %d, 端口 %d)", "Connected (PID %d, Port %d)", cur.PID, cur.Port)
+	}
+	if cliStatus != nil {
+		switch cliStatus.State {
+		case inspector.CLISupervisorBinaryMissing:
+			return i18n.T(
+				"未找到 agy CLI（请先安装 agy 或在 .env 中设置 MGY_CLI_BINARY）",
+				"agy CLI not found (install agy or set MGY_CLI_BINARY in .env)",
+			)
+		case inspector.CLISupervisorStarting, inspector.CLISupervisorRunning:
+			return i18n.T(
+				"托管 Antigravity CLI (agy) 启动连接中...",
+				"Managed Antigravity CLI (agy) starting and connecting...",
+			)
+		}
+	}
+	switch reason {
+	case inspector.ReasonCLIMissingCSRF:
+		return i18n.T(
+			"检测到 agy 未生成 daemon 文件且缺少 --csrf_token（建议运行 mgy -cli 或在 .env 配置 MGY_AUTO_START_CLI=1）",
+			"agy running without daemon files or --csrf_token (use `mgy -cli` or set MGY_AUTO_START_CLI=1 in .env)",
+		)
+	case inspector.ReasonLSAccessDenied:
+		return i18n.T(
+			"权限隔离：Antigravity 与 mgy 权限不一致（请统一使用普通权限运行）",
+			"Privilege mismatch: Antigravity and mgy are running at different elevation levels",
+		)
+	}
+	return i18n.T("等待 Antigravity 启动...", "Waiting for Antigravity...")
 }
 
 func runVersionCmd() {
@@ -1735,6 +1811,7 @@ func runHelpCmd() {
   -prevent-sleep=<bool>   仅在活跃任务期阻止宿主机空闲休眠 (默认: true, 环境变量: MGY_PREVENT_SLEEP)
   -lang <zh|zh-Hant|en|ja> 界面与终端语言 (默认: 自适应系统语言, 环境变量: MGY_LANG)
   -log-file <文件路径>    追加写入运行日志并自动按 10MB 轮转 (环境变量: MULTIGRAVITY_LOG_FILE)
+  -cli                    自动托管启动 Antigravity CLI (agy --csrf_token=<随机UUID> remote-control serve, 环境变量: MGY_AUTO_START_CLI=1)
 `, Version)
 	} else if i18n.IsZhHant() {
 		fmt.Printf(`Multigravity (mgy) %s - Antigravity 統一行動伴侶與遠端閘道
@@ -1771,6 +1848,7 @@ func runHelpCmd() {
   -prevent-sleep=<bool>    僅在活躍任務期間防止主機閒置休眠 (預設: true, 環境變數: MGY_PREVENT_SLEEP)
   -lang <zh|zh-Hant|en|ja> 介面與終端機語言 (預設: 自動偵測系統語言, 環境變數: MGY_LANG)
   -log-file <檔案路徑>     附加寫入執行日誌並自動按 10MB 輪替 (環境變數: MULTIGRAVITY_LOG_FILE)
+  -cli                     自動託管啟動 Antigravity CLI (agy --csrf_token=<隨機UUID> remote-control serve, 環境變數: MGY_AUTO_START_CLI=1)
 `, Version)
 	} else if i18n.IsJa() {
 		fmt.Printf(`Multigravity (mgy) %s - Antigravity 統合モバイルゲートウェイ
@@ -1807,6 +1885,7 @@ func runHelpCmd() {
   -prevent-sleep=<bool>    タスク実行中のみホストのスリープを防止 (既定: true, 環境変数: MGY_PREVENT_SLEEP)
   -lang <zh|zh-Hant|en|ja> 表示およびターミナル言語 (既定: システムロケール自動検出, 環境変数: MGY_LANG)
   -log-file <ファイルパス> 実行ログを追記出力し 10MB ごとに自動ローテーション (環境変数: MULTIGRAVITY_LOG_FILE)
+  -cli                     Antigravity CLI (agy --csrf_token=<ランダムUUID> remote-control serve) を自動起動・管理 (環境変数: MGY_AUTO_START_CLI=1)
 `, Version)
 	} else {
 		fmt.Printf(`Multigravity (mgy) %s - Unified Mobile Gateway for Antigravity
@@ -1843,6 +1922,7 @@ Gateway Startup Flags (for mgy or mgy run):
   -prevent-sleep=<bool>    Prevent host idle sleep only while tasks run (default: true, env: MGY_PREVENT_SLEEP)
   -lang <zh|zh-Hant|en|ja> Interface and terminal language (default: auto-detect system locale, env: MGY_LANG)
   -log-file <file-path>    Append runtime logs with automatic 10MB rotation (env: MULTIGRAVITY_LOG_FILE)
+  -cli                     Auto-launch & supervise Antigravity CLI (agy --csrf_token=<random-uuid> remote-control serve, env: MGY_AUTO_START_CLI=1)
 `, Version)
 	}
 }

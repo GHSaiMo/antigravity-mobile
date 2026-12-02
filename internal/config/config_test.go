@@ -143,4 +143,50 @@ func TestGetTLSConfig(t *testing.T) {
 	}
 }
 
+func TestGetCLIConfig(t *testing.T) {
+	t.Setenv("MGY_AUTO_START_CLI", "")
+	t.Setenv("MULTIGRAVITY_AUTO_START_CLI", "")
+	t.Setenv("MGY_CLI_BINARY", "")
+	t.Setenv("MULTIGRAVITY_CLI_BINARY", "")
+	t.Setenv("MGY_UPSTREAM_CSRF_TOKEN", "")
+	t.Setenv("MULTIGRAVITY_UPSTREAM_CSRF_TOKEN", "")
+
+	if GetAutoStartCLI() {
+		t.Fatalf("expected default GetAutoStartCLI() = false")
+	}
+	if GetCLIBinaryPath() != "" {
+		t.Fatalf("expected default GetCLIBinaryPath() = ''")
+	}
+	if GetUpstreamCSRFToken() != "" {
+		t.Fatalf("expected default GetUpstreamCSRFToken() = ''")
+	}
+
+	t.Setenv("MULTIGRAVITY_AUTO_START_CLI", "1")
+	if !GetAutoStartCLI() {
+		t.Fatalf("expected MULTIGRAVITY_AUTO_START_CLI=1 to enable auto-start CLI")
+	}
+	t.Setenv("MGY_AUTO_START_CLI", "false")
+	if GetAutoStartCLI() {
+		t.Fatalf("expected MGY_AUTO_START_CLI=false to take precedence over MULTIGRAVITY_AUTO_START_CLI")
+	}
+
+	t.Setenv("MULTIGRAVITY_CLI_BINARY", "/opt/bin/antigravity-cli")
+	if got := GetCLIBinaryPath(); got != "/opt/bin/antigravity-cli" {
+		t.Fatalf("GetCLIBinaryPath() = %q, want /opt/bin/antigravity-cli", got)
+	}
+	t.Setenv("MGY_CLI_BINARY", "/usr/local/bin/agy")
+	if got := GetCLIBinaryPath(); got != "/usr/local/bin/agy" {
+		t.Fatalf("GetCLIBinaryPath() = %q, want /usr/local/bin/agy", got)
+	}
+
+	t.Setenv("MULTIGRAVITY_UPSTREAM_CSRF_TOKEN", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")
+	if got := GetUpstreamCSRFToken(); got != "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" {
+		t.Fatalf("GetUpstreamCSRFToken() = %q", got)
+	}
+	t.Setenv("MGY_UPSTREAM_CSRF_TOKEN", "11111111-2222-4333-8444-555555555555")
+	if got := GetUpstreamCSRFToken(); got != "11111111-2222-4333-8444-555555555555" {
+		t.Fatalf("GetUpstreamCSRFToken() = %q, want MGY_ precedence", got)
+	}
+}
+
 

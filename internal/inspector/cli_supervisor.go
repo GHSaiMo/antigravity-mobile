@@ -1,0 +1,691 @@
+package inspector
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+)
+
+// CLISupervisorState describes the current lifecycle state of the managed Antigravity CLI daemon.
+type CLISupervisorState string
+
+const (
+	CLISupervisorIdle          CLISupervisorState = "idle"
+	CLISupervisorStandby       CLISupervisorState = "standby"
+	CLISupervisorStarting      CLISupervisorState = "starting"
+	CLISupervisorRunning       CLISupervisorState = "running"
+	CLISupervisorBinaryMissing CLISupervisorState = "binary_missing"
+	CLISupervisorStopped       CLISupervisorState = "stopped"
+)
+
+// CLISupervisorStatus is a snapshot of the managed CLI supervisor suitable for banners/diagnostics.
+type CLISupervisorStatus struct {
+	State      CLISupervisorState
+	PID        int
+	BinaryPath string
+	LastError  string
+}
+
+// CLISupervisorConfig configures a CLISupervisor.
+type CLISupervisorConfig struct {
+	// BinaryPath optionally overrides automatic lookup of `agy` / `antigravity-cli`.
+	BinaryPath string
+	// PreferCLI indicates the user explicitly requested CLI mode (e.g. `mgy -cli` or
+	// MGY_PREFER_TARGET=cli). When true, CLISupervisor launches a managed CLI instance even if
+	// a Desktop App instance is currently running (unless a healthy CLI instance is already active).
+	PreferCLI bool
+	// Inspector is the UpstreamDiscoverer to notify and coordinate with.
+	Inspector UpstreamDiscoverer
+}
+
+type cliManagedProcess interface {
+	PID() int
+	Wait() error
+	Stop(timeout time.Duration) error
+	RecentOutput() string
+}
+
+// tailBuffer retains the most recent maxBytes written by a child process without blocking writes.
+type tailBuffer struct {
+	mu       sync.Mutex
+	maxBytes int
+	buf      []byte
+}
+
+func newTailBuffer(maxBytes int) *tailBuffer {
+	if maxBytes <= 0 {
+		maxBytes = 4096
+	}
+	return &tailBuffer{maxBytes: maxBytes}
+}
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(p) >= b.maxBytes {
+		b.buf = append(b.buf[:0], p[len(p)-b.maxBytes:]...)
+		return len(p), nil
+	}
+	b.buf = append(b.buf, p...)
+	if len(b.buf) > b.maxBytes {
+		drop := len(b.buf) - b.maxBytes
+		copy(b.buf, b.buf[drop:])
+		b.buf = b.buf[:b.maxBytes]
+	}
+	return len(p), nil
+}
+
+func (b *tailBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return string(b.buf)
+}
+
+type osCLIManagedProcess struct {
+	cmd      *exec.Cmd
+	output   *tailBuffer
+	waitDone chan struct{}
+	waitErr  error
+	waitOnce sync.Once
+}
+
+func startOSCLIProcess(binaryPath, csrfToken string) (cliManagedProcess, error) {
+	cmd := exec.Command(binaryPath, "--csrf_token="+csrfToken, "remote-control", "serve")
+	prepareCLICommand(cmd)
+	out := newTailBuffer(4096)
+	cmd.Stdout = out
+	cmd.Stderr = out
+	cmd.Stdin = nil
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	p := &osCLIManagedProcess{
+		cmd:      cmd,
+		output:   out,
+		waitDone: make(chan struct{}),
+	}
+	go p.runWait()
+	return p, nil
+}
+
+func (p *osCLIManagedProcess) runWait() {
+	p.waitOnce.Do(func() {
+		p.waitErr = p.cmd.Wait()
+		close(p.waitDone)
+	})
+}
+
+func (p *osCLIManagedProcess) PID() int {
+	if p == nil || p.cmd == nil || p.cmd.Process == nil {
+		return 0
+	}
+	return p.cmd.Process.Pid
+}
+
+func (p *osCLIManagedProcess) Wait() error {
+	<-p.waitDone
+	return p.waitErr
+}
+
+func (p *osCLIManagedProcess) Stop(timeout time.Duration) error {
+	return stopCLIProcess(p.cmd, p.waitDone, timeout)
+}
+
+func (p *osCLIManagedProcess) RecentOutput() string {
+	if p == nil || p.output == nil {
+		return ""
+	}
+	return p.output.String()
+}
+
+// CLISupervisor manages a child `agy --csrf_token=<random-uuid> remote-control serve` process
+// so Antigravity CLI users (especially on Windows where `agy remote-control start` may not write
+// daemon/*.json and keeps its CSRF token in memory) can connect automatically without manual flags.
+type CLISupervisor struct {
+	cfg CLISupervisorConfig
+
+	mu          sync.Mutex
+	state       CLISupervisorState
+	activePID   int
+	activeToken string
+	binaryPath  string
+	lastErr     string
+	activeProc  cliManagedProcess
+	loggedMiss  bool
+
+	startOnce sync.Once
+	stopOnce  sync.Once
+	cancel    context.CancelFunc
+	doneCh    chan struct{}
+	wakeupCh  chan struct{}
+
+	// Optional test seams (nil in production).
+	resolveBinaryFn func(explicit string) (string, error)
+	startProcessFn  func(binaryPath, csrfToken string) (cliManagedProcess, error)
+	tokenGenFn      func() (string, error)
+	lookupCmdlineFn func(pid int) string
+	probeDelays     []time.Duration
+	backoffSteps    []time.Duration
+	stableWindow    time.Duration
+	standbyTick     time.Duration
+	missingTick     time.Duration
+	stopTimeout     time.Duration
+}
+
+// NewCLISupervisor constructs a CLISupervisor. Call Start(ctx) to begin supervision and Stop() on shutdown.
+func NewCLISupervisor(cfg CLISupervisorConfig) *CLISupervisor {
+	return &CLISupervisor{
+		cfg:          cfg,
+		state:        CLISupervisorIdle,
+		doneCh:       make(chan struct{}),
+		wakeupCh:     make(chan struct{}, 1),
+		probeDelays:  []time.Duration{250 * time.Millisecond, 600 * time.Millisecond, 1200 * time.Millisecond, 2200 * time.Millisecond, 3800 * time.Millisecond},
+		backoffSteps: []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second},
+		stableWindow: 30 * time.Second,
+		standbyTick:  10 * time.Second,
+		missingTick:  60 * time.Second,
+		stopTimeout:  3 * time.Second,
+	}
+}
+
+// ManagedCandidate returns the currently running managed CLI process metadata for Inspector,
+// or nil when no managed process is active.
+func (s *CLISupervisor) ManagedCandidate() *ManagedCandidate {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	pid := s.activePID
+	tok := s.activeToken
+	s.mu.Unlock()
+	if pid <= 0 || tok == "" {
+		return nil
+	}
+	return &ManagedCandidate{
+		PID:        pid,
+		CSRFToken:  tok,
+		AppDataDir: defaultCLIDataDir(),
+		IsCLI:      true,
+	}
+}
+
+// Status returns a snapshot of the supervisor's state for startup banners and diagnostics.
+func (s *CLISupervisor) Status() CLISupervisorStatus {
+	if s == nil {
+		return CLISupervisorStatus{State: CLISupervisorIdle}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return CLISupervisorStatus{
+		State:      s.state,
+		PID:        s.activePID,
+		BinaryPath: s.binaryPath,
+		LastError:  s.lastErr,
+	}
+}
+
+// Start begins supervising the managed Antigravity CLI process in the background.
+// Safe to call once; subsequent calls are no-ops.
+func (s *CLISupervisor) Start(parentCtx context.Context) {
+	if s == nil {
+		return
+	}
+	s.startOnce.Do(func() {
+		if parentCtx == nil {
+			parentCtx = context.Background()
+		}
+		ctx, cancel := context.WithCancel(parentCtx)
+		s.mu.Lock()
+		s.cancel = cancel
+		s.mu.Unlock()
+
+		if s.cfg.Inspector != nil {
+			s.cfg.Inspector.OnUpdate(func(info InstanceInfo) {
+				if !info.IsHealthy {
+					s.notifyWakeup()
+				}
+			})
+		}
+
+		go s.runLoop(ctx)
+	})
+}
+
+// Stop terminates the supervision loop and cleanly shuts down any managed CLI child process.
+// Safe to call multiple times, including if Start was never called.
+func (s *CLISupervisor) Stop() {
+	if s == nil {
+		return
+	}
+	s.stopOnce.Do(func() {
+		s.mu.Lock()
+		cancel := s.cancel
+		started := cancel != nil
+		s.mu.Unlock()
+
+		if cancel != nil {
+			cancel()
+		}
+		if started {
+			<-s.doneCh
+		}
+		s.mu.Lock()
+		s.state = CLISupervisorStopped
+		s.activePID = 0
+		s.activeToken = ""
+		s.activeProc = nil
+		s.mu.Unlock()
+	})
+}
+
+func (s *CLISupervisor) notifyWakeup() {
+	select {
+	case s.wakeupCh <- struct{}{}:
+	default:
+	}
+}
+
+func (s *CLISupervisor) preferCLI() bool {
+	return s.cfg.PreferCLI || preferredTarget() == "cli"
+}
+
+func (s *CLISupervisor) lookupCmdline(pid int) string {
+	if pid <= 0 {
+		return ""
+	}
+	if s.lookupCmdlineFn != nil {
+		return s.lookupCmdlineFn(pid)
+	}
+	m := lookupProcessCmdlinesBatch([]int{pid})
+	return strings.TrimSpace(m[pid])
+}
+
+func isCLIDataDirPath(dir string) bool {
+	cleaned := strings.ToLower(filepath.ToSlash(filepath.Clean(strings.TrimSpace(dir))))
+	return strings.HasSuffix(cleaned, "/antigravity-cli") || cleaned == "antigravity-cli"
+}
+
+func (s *CLISupervisor) hasSuitableExistingUpstream() bool {
+	if s.cfg.Inspector == nil {
+		return false
+	}
+	cur := s.cfg.Inspector.Current()
+	if cur == nil || !cur.IsHealthy || cur.Port <= 0 {
+		return false
+	}
+	if !s.preferCLI() {
+		return true
+	}
+	s.mu.Lock()
+	activePID := s.activePID
+	s.mu.Unlock()
+	if activePID > 0 && cur.PID == activePID {
+		return true
+	}
+	if isCLIDataDirPath(cur.AppDataDir) {
+		return true
+	}
+	if cmdline := s.lookupCmdline(cur.PID); cmdline != "" {
+		if isAntigravityCLIBase(ExtractCmdExecutableBase(cmdline)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *CLISupervisor) resolveBinary() (string, error) {
+	if s.resolveBinaryFn != nil {
+		return s.resolveBinaryFn(s.cfg.BinaryPath)
+	}
+	return ResolveCLIBinary(s.cfg.BinaryPath)
+}
+
+func (s *CLISupervisor) startProcess(binaryPath, token string) (cliManagedProcess, error) {
+	if s.startProcessFn != nil {
+		return s.startProcessFn(binaryPath, token)
+	}
+	return startOSCLIProcess(binaryPath, token)
+}
+
+func (s *CLISupervisor) generateToken() (string, error) {
+	if s.tokenGenFn != nil {
+		return s.tokenGenFn()
+	}
+	return generateRandomUUIDv4()
+}
+
+func (s *CLISupervisor) runLoop(ctx context.Context) {
+	defer close(s.doneCh)
+
+	failCount := 0
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+
+		if s.hasSuitableExistingUpstream() {
+			s.mu.Lock()
+			s.state = CLISupervisorStandby
+			s.lastErr = ""
+			s.mu.Unlock()
+
+			if !sleepOrWake(ctx, s.standbyTick, s.wakeupCh) {
+				return
+			}
+			continue
+		}
+
+		binPath, err := s.resolveBinary()
+		if err != nil {
+			s.mu.Lock()
+			s.state = CLISupervisorBinaryMissing
+			s.binaryPath = ""
+			s.lastErr = err.Error()
+			shouldLog := !s.loggedMiss
+			s.loggedMiss = true
+			s.mu.Unlock()
+
+			if shouldLog {
+				slog.Warn("[CLI-Supervisor] ⚠️  未找到 Antigravity CLI (agy / antigravity-cli)，无法自动托管启动；请先安装 agy 或在 .env 中设置 MGY_CLI_BINARY", "err", err)
+			}
+			if !sleepOrWake(ctx, s.missingTick, s.wakeupCh) {
+				return
+			}
+			continue
+		}
+
+		token, err := s.generateToken()
+		if err != nil || strings.TrimSpace(token) == "" {
+			slog.Warn("[CLI-Supervisor] ⚠️  生成随机 CSRF Token 失败", "err", err)
+			if !sleepOrWake(ctx, s.backoffDelay(failCount), s.wakeupCh) {
+				return
+			}
+			failCount++
+			continue
+		}
+
+		s.mu.Lock()
+		s.state = CLISupervisorStarting
+		s.binaryPath = binPath
+		s.lastErr = ""
+		s.loggedMiss = false
+		s.mu.Unlock()
+
+		proc, err := s.startProcess(binPath, token)
+		if err != nil {
+			s.mu.Lock()
+			s.state = CLISupervisorIdle
+			s.lastErr = err.Error()
+			s.mu.Unlock()
+
+			delay := s.backoffDelay(failCount)
+			failCount++
+			slog.Warn("[CLI-Supervisor] ⚠️  启动托管 Antigravity CLI 失败，稍后重试", "binary", binPath, "retry_in", delay, "err", err)
+			if !sleepOrWake(ctx, delay, s.wakeupCh) {
+				return
+			}
+			continue
+		}
+
+		pid := proc.PID()
+		startedAt := time.Now()
+		s.mu.Lock()
+		s.state = CLISupervisorRunning
+		s.activePID = pid
+		s.activeToken = token
+		s.activeProc = proc
+		s.mu.Unlock()
+
+		slog.Info("[CLI-Supervisor] 🚀 已自动托管启动 Antigravity CLI (agy remote-control serve)", "pid", pid, "binary", filepath.Base(binPath))
+
+		// Trigger fast initial probes so Inspector connects within ~1s instead of waiting for backoff.
+		probeCtx, cancelProbe := context.WithCancel(ctx)
+		go s.probeUntilConnected(probeCtx, pid)
+
+		waitCh := make(chan error, 1)
+		go func() {
+			waitCh <- proc.Wait()
+		}()
+
+		var exitErr error
+		select {
+		case <-ctx.Done():
+			cancelProbe()
+			_ = proc.Stop(s.stopTimeout)
+			<-waitCh
+			s.clearActiveProcess(proc)
+			slog.Info("[CLI-Supervisor] 🛑 已停止托管 Antigravity CLI 子进程", "pid", pid)
+			return
+		case exitErr = <-waitCh:
+			cancelProbe()
+		}
+
+		uptime := time.Since(startedAt)
+		recent := sanitizeCLIOutput(proc.RecentOutput(), token)
+		s.clearActiveProcess(proc)
+
+		if ctx.Err() != nil {
+			return
+		}
+
+		if uptime >= s.stableWindow {
+			failCount = 0
+		}
+		delay := s.backoffDelay(failCount)
+		failCount++
+
+		s.mu.Lock()
+		if exitErr != nil {
+			s.lastErr = exitErr.Error()
+		} else {
+			s.lastErr = "exited unexpectedly"
+		}
+		s.mu.Unlock()
+
+		attrs := []any{
+			"pid", pid,
+			"uptime", uptime.Round(100 * time.Millisecond),
+			"retry_in", delay,
+		}
+		if exitErr != nil {
+			attrs = append(attrs, "err", exitErr)
+		}
+		if recent != "" {
+			attrs = append(attrs, "output", recent)
+		}
+		slog.Warn("[CLI-Supervisor] ⚠️  托管 Antigravity CLI 子进程已退出，准备自动拉起", attrs...)
+
+		if !sleepOrWake(ctx, delay, s.wakeupCh) {
+			return
+		}
+	}
+}
+
+func (s *CLISupervisor) clearActiveProcess(proc cliManagedProcess) {
+	s.mu.Lock()
+	if s.activeProc == proc {
+		s.activeProc = nil
+		s.activePID = 0
+		s.activeToken = ""
+		if s.state == CLISupervisorRunning || s.state == CLISupervisorStarting {
+			s.state = CLISupervisorIdle
+		}
+	}
+	s.mu.Unlock()
+}
+
+func (s *CLISupervisor) probeUntilConnected(ctx context.Context, pid int) {
+	if s.cfg.Inspector == nil || pid <= 0 {
+		return
+	}
+	for _, d := range s.probeDelays {
+		timer := time.NewTimer(d)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		if cur := s.cfg.Inspector.Current(); cur != nil && cur.IsHealthy && cur.PID == pid {
+			return
+		}
+		if br, ok := s.cfg.Inspector.(BackoffResetter); ok {
+			br.ResetBackoff()
+		}
+		if fs, ok := s.cfg.Inspector.(ForceScanner); ok {
+			if info := fs.ForceScan(); info != nil && info.IsHealthy && info.PID == pid {
+				return
+			}
+		} else if info := s.cfg.Inspector.Scan(); info != nil && info.IsHealthy && info.PID == pid {
+			return
+		}
+	}
+}
+
+func (s *CLISupervisor) backoffDelay(failCount int) time.Duration {
+	if len(s.backoffSteps) == 0 {
+		return 5 * time.Second
+	}
+	if failCount < 0 {
+		failCount = 0
+	}
+	if failCount >= len(s.backoffSteps) {
+		return s.backoffSteps[len(s.backoffSteps)-1]
+	}
+	return s.backoffSteps[failCount]
+}
+
+func sleepOrWake(ctx context.Context, d time.Duration, wakeup <-chan struct{}) bool {
+	if d <= 0 {
+		d = 100 * time.Millisecond
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	case <-wakeup:
+		return ctx.Err() == nil
+	}
+}
+
+// sanitizeCLIOutput strips any CSRF token occurrences and trims child stdout/stderr for safe logging.
+func sanitizeCLIOutput(raw, token string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if token != "" {
+		s = strings.ReplaceAll(s, token, "<REDACTED>")
+	}
+	s = csrfRegex.ReplaceAllString(s, "--csrf_token=<REDACTED>")
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	lines := strings.Split(s, "\n")
+	var kept []string
+	for _, ln := range lines {
+		ln = strings.TrimSpace(ln)
+		if ln != "" {
+			kept = append(kept, ln)
+		}
+	}
+	if len(kept) > 4 {
+		kept = kept[len(kept)-4:]
+	}
+	joined := strings.Join(kept, " | ")
+	if len(joined) > 400 {
+		joined = "..." + joined[len(joined)-400:]
+	}
+	return joined
+}
+
+// generateRandomUUIDv4 generates a cryptographically random RFC 4122 v4 UUID string.
+func generateRandomUUIDv4() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
+
+// ResolveCLIBinary locates the Antigravity CLI binary (`agy` or `antigravity-cli`).
+// Precedence:
+//  1. Explicit path argument (from MGY_CLI_BINARY / MULTIGRAVITY_CLI_BINARY)
+//  2. PATH lookup for `agy`, then `antigravity-cli`
+//  3. Standard user/system installation paths (helps background services with minimal PATH)
+func ResolveCLIBinary(explicit string) (string, error) {
+	explicit = strings.Trim(strings.TrimSpace(explicit), `"'`)
+	if explicit != "" {
+		if strings.ContainsAny(explicit, `/\`) {
+			if fi, err := os.Stat(explicit); err == nil && !fi.IsDir() {
+				return explicit, nil
+			}
+			return "", fmt.Errorf("configured CLI binary %q not found", explicit)
+		}
+		if p, err := exec.LookPath(explicit); err == nil {
+			return p, nil
+		}
+		return "", fmt.Errorf("configured CLI binary %q not found in PATH", explicit)
+	}
+
+	for _, name := range []string{"agy", "antigravity-cli"} {
+		if p, err := exec.LookPath(name); err == nil {
+			return p, nil
+		}
+	}
+
+	home, _ := os.UserHomeDir()
+	var fallbacks []string
+	if runtime.GOOS == "windows" {
+		localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
+		if home != "" {
+			fallbacks = append(fallbacks,
+				filepath.Join(home, ".local", "bin", "agy.exe"),
+				filepath.Join(home, ".local", "bin", "antigravity-cli.exe"),
+				filepath.Join(home, ".antigravity", "bin", "agy.exe"),
+			)
+		}
+		if localAppData != "" {
+			fallbacks = append(fallbacks,
+				filepath.Join(localAppData, "Microsoft", "WindowsApps", "agy.exe"),
+				filepath.Join(localAppData, "Microsoft", "WindowsApps", "antigravity-cli.exe"),
+				filepath.Join(localAppData, "Programs", "antigravity-cli", "agy.exe"),
+				filepath.Join(localAppData, "Programs", "antigravity-cli", "antigravity-cli.exe"),
+			)
+		}
+	} else {
+		if home != "" {
+			fallbacks = append(fallbacks,
+				filepath.Join(home, ".local", "bin", "agy"),
+				filepath.Join(home, ".local", "bin", "antigravity-cli"),
+				filepath.Join(home, ".antigravity", "bin", "agy"),
+			)
+		}
+		fallbacks = append(fallbacks,
+			"/opt/homebrew/bin/agy",
+			"/usr/local/bin/agy",
+			"/opt/homebrew/bin/antigravity-cli",
+			"/usr/local/bin/antigravity-cli",
+		)
+	}
+
+	for _, candidate := range fallbacks {
+		if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() {
+			return candidate, nil
+		}
+	}
+	return "", errors.New("agy / antigravity-cli executable not found in PATH or standard directories")
+}

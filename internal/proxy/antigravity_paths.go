@@ -75,13 +75,20 @@ func getActiveAntigravityDataDirForHome(home string) string {
 	return dir
 }
 
+func preferCLITargetEnv() bool {
+	raw := strings.TrimSpace(os.Getenv("MGY_PREFER_TARGET"))
+	if raw == "" {
+		raw = strings.TrimSpace(os.Getenv("MULTIGRAVITY_PREFER_TARGET"))
+	}
+	return strings.EqualFold(raw, "cli")
+}
+
 // antigravityHomeCandidatesForHome returns the ordered, symlink-deduplicated list of candidate
 // Antigravity data directories:
 //  1. MGY_ANTIGRAVITY_DATA_DIR / MULTIGRAVITY_ANTIGRAVITY_DATA_DIR (explicit user override)
 //  2. ANTIGRAVITY_APP_DATA_DIR (when scoped under the current $HOME)
 //  3. The active upstream's discovered data dir (when under the current $HOME and existing)
-//  4. ~/.gemini/antigravity (Desktop / default)
-//  5. ~/.gemini/antigravity-cli (Antigravity CLI / agy fallback)
+//  4. ~/.gemini/antigravity and ~/.gemini/antigravity-cli (CLI first when MGY_PREFER_TARGET=cli)
 func antigravityHomeCandidatesForHome(home string) []string {
 	var raw []string
 	if customDir := explicitAntigravityDataDirEnv(); customDir != "" {
@@ -94,10 +101,13 @@ func antigravityHomeCandidatesForHome(home string) []string {
 		raw = append(raw, activeDir)
 	}
 	if home != "" {
-		raw = append(raw,
-			filepath.Join(home, ".gemini", "antigravity"),
-			filepath.Join(home, ".gemini", "antigravity-cli"),
-		)
+		desktopDir := filepath.Join(home, ".gemini", "antigravity")
+		cliDir := filepath.Join(home, ".gemini", "antigravity-cli")
+		if preferCLITargetEnv() {
+			raw = append(raw, cliDir, desktopDir)
+		} else {
+			raw = append(raw, desktopDir, cliDir)
+		}
 	}
 
 	seen := make(map[string]struct{}, len(raw))

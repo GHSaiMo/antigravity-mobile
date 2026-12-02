@@ -4,140 +4,182 @@
 
 **Multigravity (`mgy`)** works not only with **Antigravity App** and **Antigravity IDE**, but also with the terminal-first / headless **Antigravity CLI (`agy`)** on Windows, macOS, and Linux.
 
-Because the interactive CLI TUI and the background daemon work differently, launching bare `agy` or `agy --remote-control` often results in **`mgy` staying on `Waiting for Antigravity...`, the mobile app still displaying the conversation list, and tapping into a conversation failing with "Antigravity not running" or "Gateway Error"**. This guide explains why that happens and provides step-by-step setup and diagnostic commands.
-
-> **Version Recommendation**: Upgrade `mgy` to **`v1.3.1-beta.1`** (or **`v1.3.1+`** once released) for `MGY_PREFER_TARGET=cli` support and prioritized daemon discovery.
+> **Version Requirement**: Automatic managed CLI startup (`mgy -cli` / `MGY_AUTO_START_CLI=1`), `MGY_PREFER_TARGET=cli`, `cli_missing_csrf` diagnostics, and `MGY_UPSTREAM_CSRF_TOKEN` fallback are built into **`v1.3.1+`**.
 
 ---
 
 ## Table of Contents
 
-1. [Why Bare `agy` or `agy --remote-control` Does Not Connect](#1-why-bare-agy-or-agy---remote-control-does-not-connect)
-2. [Step 1: Upgrade `mgy` to `v1.3.1-beta.1` (or `v1.3.1+`)](#2-step-1-upgrade-mgy-to-v131-beta1-or-v131)
-3. [Step 2: Configure `.env` to Prefer CLI](#3-step-2-configure-env-to-prefer-cli)
-4. [Step 3: Start Antigravity CLI (`agy`) in Daemon Mode](#4-step-3-start-antigravity-cli-agy-in-daemon-mode)
-5. [Step 4: Launch `mgy` and Verify Connection](#5-step-4-launch-mgy-and-verify-connection)
-6. [Troubleshooting & Diagnostic Commands](#6-troubleshooting--diagnostic-commands)
-7. [Appendix: Returning to Stable or Rolling Back](#7-appendix-returning-to-stable-or-rolling-back)
+1. [Why Bare `agy` or `agy remote-control start` Sometimes Won't Connect](#1-why-bare-agy-or-agy-remote-control-start-sometimes-wont-connect)
+2. [Step 1: Upgrade `mgy` to `v1.3.1+`](#2-step-1-upgrade-mgy-to-v131)
+3. [Option A (Recommended): Let `mgy` Auto-Launch & Supervise CLI (Zero Manual Flags)](#3-option-a-recommended-let-mgy-auto-launch--supervise-cli-zero-manual-flags)
+4. [Option B: Run `agy` Yourself (Manual Process Lifecycle)](#4-option-b-run-agy-yourself-manual-process-lifecycle)
+5. [Environment Variables Quick Reference](#5-environment-variables-quick-reference)
+6. [Verifying Connection & Voice Mode Notes](#6-verifying-connection--voice-mode-notes)
+7. [Troubleshooting & Diagnostic Commands](#7-troubleshooting--diagnostic-commands)
 
 ---
 
-## 1. Why Bare `agy` or `agy --remote-control` Does Not Connect
+## 1. Why Bare `agy` or `agy remote-control start` Sometimes Won't Connect
 
-1. **`agy --remote-control` (flag with dashes) ≠ `agy remote-control start` (daemon subcommand)**
-   - Running `agy` or `agy --remote-control` launches an **interactive terminal TUI** (the `--remote-control` flag only opens an outbound reverse tunnel to Google's web dashboard). It does **not** start the local ConnectRPC `language_server` daemon or write `daemon/{hub,ls}_*.json` discovery files.
-   - `mgy` connects to the background daemon started via the subcommand **without leading dashes**: `agy remote-control start` (which runs `agy remote-control serve`).
-2. **Why can the mobile app still see the conversation list while `mgy` says `Waiting for Antigravity...`?**
-   - `mgy` provides a **zero-RPC local SQLite fallback** for the conversation list (`conversation_summaries.db`), so titles still load even when no upstream engine is connected.
-   - Opening a conversation or sending messages requires a live `language_server` ConnectRPC upstream; without one, `mgy` returns HTTP `503` ("Antigravity not open / not connected") or `502` ("Gateway Error").
-3. **Separate Data Directories for App vs. CLI**
+1. **`agy --remote-control` (flag with dashes) ≠ local daemon service**
+   - Running `agy` or `agy --remote-control` / `agy -remote-control` launches an **interactive terminal TUI** (the `--remote-control` flag only opens an outbound reverse tunnel to Google's web dashboard). It does **not** expose the local ConnectRPC `language_server` that `mgy` needs.
+2. **Some `agy` builds (notably on Windows) do not write `daemon/*.json` and keep `csrf_token` in memory**
+   - Antigravity Desktop writes its local port and `csrfToken` into `~/.gemini/antigravity/daemon/{hub,ls}_*.json` so `mgy` can discover and authenticate automatically.
+   - However, on some `agy` CLI builds (especially Windows), `agy remote-control start` writes **no** descriptor file under `~/.gemini/antigravity-cli/daemon/` and passes no `--csrf_token` on the command line — it generates a random token strictly in process memory, which external gateways cannot read.
+   - Starting in **`v1.3.1`**, `mgy` detects this state with a clear diagnostic message and ships a **built-in managed CLI mode** that spawns `agy --csrf_token=<random-uuid> remote-control serve` automatically.
+3. **Why can the mobile app still see the conversation list while `mgy` isn't connected?**
+   - `mgy` provides a **zero-RPC local SQLite fallback** (`conversation_summaries.db`) for conversation titles; opening messages or sending prompts requires a live RPC upstream (`503` / `502` when disconnected).
+4. **Separate Data Directories for App vs. CLI**
    - Antigravity App: `~/.gemini/antigravity/` (Windows: `%USERPROFILE%\.gemini\antigravity\`)
    - Antigravity CLI: `~/.gemini/antigravity-cli/` (Windows: `%USERPROFILE%\.gemini\antigravity-cli\`)
-   - When both are installed on the same machine, use `.env` to choose which backend `mgy` prefers.
 
-> **Windows UAC / Privilege Consistency**: Run both `agy` and `mgy` in a **standard (non-Administrator) PowerShell** under the **same Windows user account**. Mixing Administrator and standard prompts triggers Windows UAC isolation, preventing `mgy` from reading process command lines or matching `%USERPROFILE%`.
+> **Windows UAC / Privilege Consistency**: Run both `agy` and `mgy` in a **standard (non-Administrator) PowerShell** under the **same Windows user account**. Mixing elevated and standard prompts triggers UAC isolation, hiding process command lines or pointing to different user profiles.
 
 ---
 
-## 2. Step 1: Upgrade `mgy` to `v1.3.1-beta.1` (or `v1.3.1+`)
+## 2. Step 1: Upgrade `mgy` to `v1.3.1+`
 
-First stop any running `mgy` instance (`mgy service stop` if installed as a background service, or `Ctrl + C` in the foreground terminal), then upgrade:
+First stop any running `mgy` instance (`mgy service stop` for background service, or `Ctrl + C` in the foreground), then update:
 
 ### Windows (Standard PowerShell)
 
 ```powershell
-# Force-upgrade to v1.3.1-beta.1 (downloads, verifies SHA-256, and replaces mgy.exe)
-mgy update -force -version v1.3.1-beta.1
+# Update to the latest release (downloads, verifies SHA-256, and replaces mgy.exe)
+mgy update
 
-# Verify the installed version
+# Confirm version is v1.3.1 or newer
 mgy version
 ```
 
 **If downloading from GitHub / `checksums.txt` times out**:
-- **Option A (with a local proxy)**: Set `HTTPS_PROXY` in the current PowerShell session (adjust the port to match your proxy, e.g. `7890` / `7897` / `10808`) and retry:
+- **Method 1 (with a local proxy)**: Set `HTTPS_PROXY` in the current PowerShell session (adjust the port, e.g. `7890` / `7897` / `10808`) and retry:
   ```powershell
   $env:HTTPS_PROXY="http://127.0.0.1:7890"
-  mgy update -force -version v1.3.1-beta.1
+  mgy update
   ```
-- **Option B (manual binary replacement)**:
-  1. Download `multigravity-windows-amd64.zip` from GitHub Releases:  
-     `https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.3.1-beta.1`
-  2. Check your active `mgy.exe` path:
+- **Method 2 (manual replacement)**:
+  1. Download the latest `multigravity-windows-amd64.zip` from GitHub Releases:  
+     `https://github.com/GHSaiMo/antigravity-mobile/releases/latest`
+  2. Locate your active `mgy.exe`:
      ```powershell
      (Get-Command mgy).Source
      ```
-  3. Extract `mgy.exe` and replace the existing binary. If both `%USERPROFILE%\.local\bin\mgy.exe` and `%LOCALAPPDATA%\Microsoft\WindowsApps\mgy.exe` exist, replace both.
+  3. Extract `mgy.exe` and replace the old binary. If both `%USERPROFILE%\.local\bin\mgy.exe` and `%LOCALAPPDATA%\Microsoft\WindowsApps\mgy.exe` exist, replace both.
 
 ### macOS / Linux
 
 ```bash
-mgy update -force -version v1.3.1-beta.1
+mgy update
 mgy version
 ```
 
-*(If installed via Homebrew, you can either run `mgy update -force -version v1.3.1-beta.1` for the beta or run `brew upgrade mgy` once `v1.3.1` stable is released.)*
+*(If installed via Homebrew, you can also run `brew upgrade mgy`.)*
 
 ---
 
-## 3. Step 2: Configure `.env` to Prefer CLI
+## 3. Option A (Recommended): Let `mgy` Auto-Launch & Supervise CLI (Zero Manual Flags)
 
-Open `~/.multigravity/.env` (on Windows PowerShell: `notepad "$env:USERPROFILE\.multigravity\.env"`) and add:
+> **Prerequisite**: Make sure you have already signed in once via `agy`. If you previously ran `agy remote-control start`, run `agy remote-control stop` once to avoid keeping an extra idle background task.
+
+### Mode 1: Single-Command Foreground Launch
+
+```powershell
+mgy -cli
+```
+
+*(Identical on macOS / Linux: `mgy -cli` or `mgy --cli`.)*
+
+- Automatically prefers CLI for this run (unless `MGY_PREFER_TARGET` is already set);
+- Generates a cryptographically random UUIDv4 `--csrf_token` and launches `agy --csrf_token=<random-uuid> remote-control serve` silently (with console window hidden on Windows);
+- Automatically restarts the child process with backoff on unexpected exit, and cleanly terminates the child process tree when `mgy` exits.
+
+### Mode 2: Persistent / Boot Auto-Start Service (with `mgy service`)
+
+Open `~/.multigravity/.env` (Windows PowerShell: `notepad "$env:USERPROFILE\.multigravity\.env"`) and add two lines:
 
 ```env
 MGY_PREFER_TARGET=cli
+MGY_AUTO_START_CLI=1
 ```
 
-- `MGY_PREFER_TARGET` accepts `app`, `ide`, or `cli`, and is supported starting in **`v1.3.1-beta.1`** (not recognized in `v1.3.0`).
-- If both Antigravity App and CLI exist on the same machine and you want to lock `mgy` strictly to the CLI data directory (also works on `v1.3.0`), you can additionally set:
-  - **Windows**: `MGY_ANTIGRAVITY_DATA_DIR=C:\Users\<YourUsername>\.gemini\antigravity-cli`
-  - **macOS / Linux**: `MGY_ANTIGRAVITY_DATA_DIR=/home/<YourUsername>/.gemini/antigravity-cli` (`/Users/<YourUsername>/.gemini/antigravity-cli` on macOS)
+Save and run `mgy`, or restart your auto-start service:
 
-Save the file and restart `mgy`.
+```powershell
+# Foreground
+mgy
+
+# Or background auto-start service (OS starts mgy -> mgy launches & supervises agy)
+mgy service restart
+```
+
+> **Note**: If you set `MGY_AUTO_START_CLI=1` **without** `MGY_PREFER_TARGET=cli`, `mgy` stays in standby while Antigravity Desktop App is running and only launches managed CLI when no healthy upstream is available. With `MGY_PREFER_TARGET=cli`, `mgy` prefers CLI even if Desktop App is open (and reuses an already-healthy external CLI instance without spawning a duplicate).
 
 ---
 
-## 4. Step 3: Start Antigravity CLI (`agy`) in Daemon Mode
+## 4. Option B: Run `agy` Yourself (Manual Process Lifecycle)
 
-1. Close any interactive `agy` or `agy --remote-control` terminal sessions.
-2. If you previously ran `agy remote-control start` in an Administrator prompt on Windows, run `agy remote-control stop` once in an elevated prompt to clear that scheduled task, then run the following in a **standard PowerShell**:
+If you prefer managing the `agy` daemon independently, set `MGY_PREFER_TARGET=cli` in `~/.multigravity/.env` and pick the method that matches your build:
 
-```powershell
-# 1. Stop any stale daemon
+### 4.1 Builds That Write `daemon/*.json` (Common on Some Linux / macOS Builds)
+
+```bash
 agy remote-control stop
-
-# 2. Start the headless CLI daemon (note: NO leading dashes before remote-control)
 agy remote-control start
-
-# 3. Verify daemon status
 agy remote-control status
 ```
 
-*(macOS / Linux uses the exact same commands: `agy remote-control stop && agy remote-control start && agy remote-control status`. On Linux this manages the `antigravity-cli-daemon.service` systemd user unit.)*
+### 4.2 Builds That Do Not Write `daemon/*.json` (e.g. Current Windows `agy`)
+
+Pass a **freshly generated random UUID** via `--csrf_token` (avoid reusing static example tokens):
+
+- **Windows (PowerShell, hidden background process)**:
+  ```powershell
+  agy remote-control stop
+  Start-Process -WindowStyle Hidden agy -ArgumentList "--csrf_token=$([guid]::NewGuid())", "remote-control", "serve"
+  ```
+- **macOS / Linux (background)**:
+  ```bash
+  agy remote-control stop
+  nohup agy --csrf_token="$(uuidgen | tr '[:upper:]' '[:lower:]')" remote-control serve >/dev/null 2>&1 &
+  ```
+
+Then launch `mgy` (or `mgy service restart`). `mgy` extracts the `--csrf_token` from the process command line and connects automatically.
 
 ---
 
-## 5. Step 4: Launch `mgy` and Verify Connection
+## 5. Environment Variables Quick Reference
 
-Start `mgy` in the same standard terminal (or run `mgy service restart` if installed as a background service):
+Set these in `~/.multigravity/.env` (Windows: `%USERPROFILE%\.multigravity\.env`) and restart `mgy` / `mgy service restart`:
 
-```powershell
-mgy
-```
-
-Check the **Core Engine** line in the startup banner:
-
-- **Connected**: Displays `➜ Core Engine: Connected (PID xxxx, Port xxxxx)`. Refresh the mobile app and your CLI conversations will open normally.
-- **Voice Mode Note**: Under `agy CLI` (`remote-control serve`), Google's upstream backend disables full-duplex live voice (`/voice/ws` returns `404`). `mgy` detects this automatically and guides mobile clients to use **hold-to-dictate streaming voice input** or text chat instead.
+| Variable | Description | Example |
+| :--- | :--- | :--- |
+| `MGY_AUTO_START_CLI` | Auto-launch and supervise `agy remote-control serve` with a random UUID (same as `-cli`) | `1` |
+| `MGY_PREFER_TARGET` | Preferred target when multiple instances coexist (`app` / `ide` / `cli`); also aligns zero-RPC SQLite directory order | `cli` |
+| `MGY_CLI_BINARY` | Explicit absolute path to `agy` / `antigravity-cli` (helpful when background services have a minimal `PATH`) | `C:\Users\Alice\.local\bin\agy.exe` |
+| `MGY_ANTIGRAVITY_DATA_DIR` | Lock data directory strictly to a specific path | `C:\Users\Alice\.gemini\antigravity-cli` |
+| `MGY_UPSTREAM_CSRF_TOKEN` | Optional static CSRF fallback if an externally started process has its command line hidden by Windows UAC | `<your-uuid>` |
 
 ---
 
-## 6. Troubleshooting & Diagnostic Commands
+## 6. Verifying Connection & Voice Mode Notes
 
-If `mgy` still shows `Waiting for Antigravity...` after running `agy remote-control start`, use the checks below:
+Check the **Core Engine** line in `mgy`'s startup banner:
 
-### 6.1 Collect Local Diagnostics (Windows PowerShell)
+- **Managed CLI connected**: `➜ Core Engine: Connected (PID xxxx, Port xxxxx, Managed CLI)`
+- **External instance connected**: `➜ Core Engine: Connected (PID xxxx, Port xxxxx)`
+- **Binary not found**: `agy CLI not found (install agy or set MGY_CLI_BINARY in .env)`
+- **External `agy` missing CSRF token**: `agy running without daemon files or --csrf_token (use mgy -cli or set MGY_AUTO_START_CLI=1 in .env)`
 
-Run these 3 commands (redact any `csrfToken` values before sharing logs):
+> **Voice Mode Note**: Under `agy CLI` (`remote-control serve`), Google's upstream backend disables full-duplex live voice (`/voice/ws` returns `404`). `mgy` detects this automatically and guides mobile clients to use **hold-to-dictate streaming voice input** or text chat instead.
+
+---
+
+## 7. Troubleshooting & Diagnostic Commands
+
+### 7.1 Collect Local Diagnostics (Windows PowerShell)
+
+Run these 3 commands (redact any `csrfToken` values before sharing):
 
 ```powershell
 # 1. Check whether CLI daemon discovery files were created
@@ -152,27 +194,13 @@ Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object 
 
 *(On macOS / Linux, run `ls -la ~/.gemini/antigravity-cli/daemon` and `ps -eo pid,command | grep -E 'agy|language_server'`.)*
 
-### 6.2 Foreground `--csrf_token` Test When `daemon/*.json` Is Absent
+### 7.2 Foreground Output Check (Diagnosing `agy` Login or Startup Errors)
 
-If command #1 shows an empty `daemon` directory (meaning that `agy` build did not emit a descriptor file and generated an in-memory CSRF token) while command #3 shows `agy` listening on a local port, test with an explicit `--csrf_token`:
+If managed mode stays on "starting and connecting" or logs repeated exits, run `agy` once in the foreground to see its raw output (e.g., missing login or proxy errors):
 
 ```powershell
-# Window 1: stop the background task and run serve in the foreground with a fixed CSRF token
 agy remote-control stop
-agy --csrf_token=11111111-2222-3333-4444-555555555555 remote-control serve
+agy --csrf_token=$([guid]::NewGuid()) remote-control serve
 ```
 
-Keep Window 1 running, open a second standard terminal (Window 2), run `mgy`, and check whether `Core Engine` immediately switches to `Connected`.
-
----
-
-## 7. Appendix: Returning to Stable or Rolling Back
-
-- **Upgrade to `v1.3.1` stable once released**:
-  ```powershell
-  mgy update
-  ```
-- **Roll back to `v1.3.0` anytime**:
-  ```powershell
-  mgy update -force -version v1.3.0
-  ```
+*(macOS / Linux: `agy --csrf_token="$(uuidgen | tr '[:upper:]' '[:lower:]')" remote-control serve`.)*

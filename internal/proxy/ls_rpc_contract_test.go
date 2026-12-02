@@ -21,7 +21,8 @@ import (
 var nonLSServiceNames = map[string]bool{
 	"FindFiles":      true,
 	"GetFileDetails": true,
-	"IM":             true, // Windows tasklist 的 /IM 参数
+	"IM":             true, // Windows tasklist / taskkill 的 /IM 参数
+	"PID":            true, // Windows taskkill 的 /PID 参数
 	// 旧版客户端方法名，网关会改写成 UpdateConversationAnnotations（proxy_cascade_handlers.go）。
 	"SetCascadeTrajectoryMetadata": true,
 }

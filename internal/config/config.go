@@ -470,4 +470,31 @@ func GetTLSConfig() TLSConfig {
 	}
 }
 
+// GetAutoStartCLI reports whether mgy should automatically spawn and supervise
+// `agy --csrf_token=<random-uuid> remote-control serve` when no suitable upstream
+// instance is available. Controlled via MGY_AUTO_START_CLI or MULTIGRAVITY_AUTO_START_CLI.
+func GetAutoStartCLI() bool {
+	return envBoolAny("MGY_AUTO_START_CLI", "MULTIGRAVITY_AUTO_START_CLI")
+}
+
+// GetCLIBinaryPath returns an optional explicit path to the Antigravity CLI binary
+// (agy / antigravity-cli) configured via MGY_CLI_BINARY or MULTIGRAVITY_CLI_BINARY.
+func GetCLIBinaryPath() string {
+	if v := strings.TrimSpace(os.Getenv("MGY_CLI_BINARY")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(os.Getenv("MULTIGRAVITY_CLI_BINARY"))
+}
+
+// GetUpstreamCSRFToken returns an optional explicit CSRF token fallback configured via
+// MGY_UPSTREAM_CSRF_TOKEN or MULTIGRAVITY_UPSTREAM_CSRF_TOKEN. Useful when a user launches
+// an external agy / language_server with --csrf_token but OS privilege isolation hides its
+// command line from process-table inspection.
+func GetUpstreamCSRFToken() string {
+	if v := strings.TrimSpace(os.Getenv("MGY_UPSTREAM_CSRF_TOKEN")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(os.Getenv("MULTIGRAVITY_UPSTREAM_CSRF_TOKEN"))
+}
+
 

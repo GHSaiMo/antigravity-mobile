@@ -80,7 +80,8 @@ func (i *Inspector) findProcessCandidates(ctx context.Context) processScanResult
 		if cmdline == "" {
 			// On Windows, querying a process started with Administrator privileges from a normal
 			// user token yields an empty CommandLine. Record AccessDenied for clear diagnostics and
-			// still try probing its listening ports at lowest priority in case CSRF is empty.
+			// still try probing its listening ports at lowest priority in case CSRF is empty or
+			// provided via MGY_UPSTREAM_CSRF_TOKEN.
 			res.AccessDenied = true
 			if !seenPID[p.ProcessID] {
 				seenPID[p.ProcessID] = true
@@ -88,6 +89,7 @@ func (i *Inspector) findProcessCandidates(ctx context.Context) processScanResult
 					PID:       p.ProcessID,
 					CSRFToken: "",
 					Priority:  0,
+					IsCLI:     isAntigravityCLIBase(nameLower),
 				})
 			}
 			continue
@@ -107,6 +109,7 @@ func (i *Inspector) findProcessCandidates(ctx context.Context) processScanResult
 			PID:       p.ProcessID,
 			CSRFToken: csrfToken,
 			Priority:  priority,
+			IsCLI:     isAntigravityCLIBase(nameLower) || isAntigravityCLIBase(ExtractCmdExecutableBase(cmdline)),
 		})
 	}
 

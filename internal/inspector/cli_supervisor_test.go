@@ -1,0 +1,544 @@
+package inspector
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type fakeManagedProc struct {
+	pid      int
+	output   string
+	exitCh   chan error
+	stopOnce sync.Once
+	stopped  atomic.Int32
+}
+
+func newFakeManagedProc(pid int, output string) *fakeManagedProc {
+	return &fakeManagedProc{
+		pid:    pid,
+		output: output,
+		exitCh: make(chan error, 1),
+	}
+}
+
+func (p *fakeManagedProc) PID() int { return p.pid }
+
+func (p *fakeManagedProc) Wait() error {
+	return <-p.exitCh
+}
+
+func (p *fakeManagedProc) Stop(time.Duration) error {
+	p.stopOnce.Do(func() {
+		p.stopped.Add(1)
+		select {
+		case p.exitCh <- nil:
+		default:
+		}
+	})
+	return nil
+}
+
+func (p *fakeManagedProc) RecentOutput() string { return p.output }
+
+func TestGenerateRandomUUIDv4(t *testing.T) {
+	uuidRe := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	u1, err := generateRandomUUIDv4()
+	if err != nil {
+		t.Fatalf("generateRandomUUIDv4() error: %v", err)
+	}
+	u2, err := generateRandomUUIDv4()
+	if err != nil {
+		t.Fatalf("generateRandomUUIDv4() second call error: %v", err)
+	}
+	if !uuidRe.MatchString(u1) || !uuidRe.MatchString(u2) {
+		t.Fatalf("invalid UUIDv4 format: u1=%q u2=%q", u1, u2)
+	}
+	if u1 == u2 {
+		t.Fatalf("expected distinct random UUIDv4 tokens, both were %q", u1)
+	}
+}
+
+func TestSanitizeCLIOutputRedactsCSRF(t *testing.T) {
+	tok := "12345678-aaaa-4bbb-8ccc-1234567890ab"
+	raw := "line1\nstarting with --csrf_token=" + tok + "\nraw token leak: " + tok + "\n"
+	got := sanitizeCLIOutput(raw, tok)
+	if strings.Contains(got, tok) {
+		t.Fatalf("sanitizeCLIOutput leaked token: %q", got)
+	}
+	if !strings.Contains(got, "<REDACTED>") {
+		t.Fatalf("expected <REDACTED> marker in %q", got)
+	}
+}
+
+func TestResolveCLIBinaryExplicit(t *testing.T) {
+	tmp := t.TempDir()
+	fakeBin := filepath.Join(tmp, "agy")
+	if err := os.WriteFile(fakeBin, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatalf("write fake binary: %v", err)
+	}
+	got, err := ResolveCLIBinary(fakeBin)
+	if err != nil || got != fakeBin {
+		t.Fatalf("ResolveCLIBinary(%q) = (%q, %v), want (%q, nil)", fakeBin, got, err, fakeBin)
+	}
+	if _, err := ResolveCLIBinary(filepath.Join(tmp, "missing-agy")); err == nil {
+		t.Fatalf("expected error for missing explicit binary")
+	}
+}
+
+func TestInspectorCLIMissingCSRFReasonAndEnvFallback(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+	t.Setenv("MGY_UPSTREAM_CSRF_TOKEN", "")
+	t.Setenv("MULTIGRAVITY_UPSTREAM_CSRF_TOKEN", "")
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+
+	oldOverride := daemonDirOverride
+	daemonDirOverride = filepath.Join(tmpHome, "empty-daemon")
+	defer func() { daemonDirOverride = oldOverride }()
+
+	insp := NewInspector(5 * time.Second)
+	insp.forceScanCooldown = 0
+	insp.findCandidatesFn = func(context.Context) processScanResult {
+		return processScanResult{
+			Candidates: []processCandidate{
+				{PID: 7701, CSRFToken: "", Priority: 3, IsCLI: true},
+			},
+		}
+	}
+	insp.findPortsFn = func(_ context.Context, pid int) ([]int, error) {
+		if pid == 7701 {
+			return []int{54321}, nil
+		}
+		return nil, nil
+	}
+	insp.verifyPortFn = func(port int, token string) bool {
+		return port == 54321 && token == "env-secret-token-1234"
+	}
+
+	// Without MGY_UPSTREAM_CSRF_TOKEN, a listening agy process without --csrf_token
+	// must report ReasonCLIMissingCSRF rather than generic ReasonLSNotReady.
+	if info := insp.Scan(); info != nil {
+		t.Fatalf("expected Scan() = nil when token missing, got %+v", info)
+	}
+	if reason := insp.LastFailureReason(); reason != ReasonCLIMissingCSRF {
+		t.Fatalf("LastFailureReason() = %q, want %q", reason, ReasonCLIMissingCSRF)
+	}
+
+	// Setting MGY_UPSTREAM_CSRF_TOKEN lets Inspector authenticate and tag ~/.gemini/antigravity-cli.
+	t.Setenv("MGY_UPSTREAM_CSRF_TOKEN", "env-secret-token-1234")
+	insp.ResetBackoff()
+	info := insp.ForceScan()
+	if info == nil || !info.IsHealthy || info.PID != 7701 || info.Port != 54321 {
+		t.Fatalf("expected successful connect via MGY_UPSTREAM_CSRF_TOKEN, got %+v", info)
+	}
+	wantCLIDir := filepath.Join(tmpHome, ".gemini", "antigravity-cli")
+	if info.AppDataDir != wantCLIDir {
+		t.Fatalf("AppDataDir = %q, want %q", info.AppDataDir, wantCLIDir)
+	}
+	if reason := insp.LastFailureReason(); reason != ReasonNone {
+		t.Fatalf("expected ReasonNone after connect, got %q", reason)
+	}
+}
+
+func TestCLISupervisorLaunchesAndConnectsManagedCLI(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("MGY_PREFER_TARGET", "cli")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+
+	oldOverride := daemonDirOverride
+	daemonDirOverride = filepath.Join(tmpHome, "empty-daemon")
+	defer func() { daemonDirOverride = oldOverride }()
+
+	var (
+		mu          sync.Mutex
+		launchedBin string
+		launchedTok string
+		fakeProc    *fakeManagedProc
+	)
+
+	insp := NewInspector(5 * time.Second)
+	insp.forceScanCooldown = 0
+	insp.findCandidatesFn = func(context.Context) processScanResult {
+		return processScanResult{}
+	}
+	insp.findPortsFn = func(_ context.Context, pid int) ([]int, error) {
+		if pid == 8801 {
+			return []int{58801}, nil
+		}
+		return nil, nil
+	}
+	insp.verifyPortFn = func(port int, token string) bool {
+		mu.Lock()
+		wantTok := launchedTok
+		mu.Unlock()
+		return port == 58801 && wantTok != "" && token == wantTok
+	}
+
+	sup := NewCLISupervisor(CLISupervisorConfig{
+		PreferCLI: true,
+		Inspector: insp,
+	})
+	sup.probeDelays = []time.Duration{20 * time.Millisecond, 50 * time.Millisecond, 100 * time.Millisecond}
+	sup.resolveBinaryFn = func(string) (string, error) { return "/mock/bin/agy", nil }
+	sup.startProcessFn = func(bin, tok string) (cliManagedProcess, error) {
+		p := newFakeManagedProc(8801, "")
+		mu.Lock()
+		launchedBin = bin
+		launchedTok = tok
+		fakeProc = p
+		mu.Unlock()
+		return p, nil
+	}
+
+	insp.SetManagedCandidateProvider(sup.ManagedCandidate)
+	sup.Start(context.Background())
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cur := insp.Current(); cur != nil && cur.IsHealthy && cur.PID == 8801 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	cur := insp.Current()
+	if cur == nil || !cur.IsHealthy || cur.PID != 8801 || cur.Port != 58801 {
+		t.Fatalf("expected Inspector to connect to managed CLI PID 8801, got %+v", cur)
+	}
+	mu.Lock()
+	gotBin, gotTok, proc := launchedBin, launchedTok, fakeProc
+	mu.Unlock()
+	if gotBin != "/mock/bin/agy" || gotTok == "" || cur.CSRFToken != gotTok {
+		t.Fatalf("unexpected launch details: bin=%q tok=%q connectedTok=%q", gotBin, gotTok, cur.CSRFToken)
+	}
+	if cur.AppDataDir != filepath.Join(tmpHome, ".gemini", "antigravity-cli") {
+		t.Fatalf("AppDataDir = %q, want cli data dir", cur.AppDataDir)
+	}
+
+	sup.Stop()
+	if proc.stopped.Load() != 1 {
+		t.Fatalf("expected managed process Stop() called once, got %d", proc.stopped.Load())
+	}
+	if st := sup.Status(); st.State != CLISupervisorStopped || st.PID != 0 {
+		t.Fatalf("unexpected status after Stop(): %+v", st)
+	}
+}
+
+func TestCLISupervisorPreferCLIOverridesDesktopApp(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("MGY_PREFER_TARGET", "cli")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+
+	desktopDaemonDir := filepath.Join(tmpHome, ".gemini", "antigravity", "daemon")
+	if err := os.MkdirAll(desktopDaemonDir, 0700); err != nil {
+		t.Fatalf("mkdir desktop daemon: %v", err)
+	}
+	raw, _ := json.Marshal(daemonDiscoveryInfo{
+		PID:       9001,
+		HTTPSPort: 59001,
+		CSRFToken: "desktop-tok",
+		LSVersion: "2.37.0",
+	})
+	if err := os.WriteFile(filepath.Join(desktopDaemonDir, "hub_59001.json"), raw, 0600); err != nil {
+		t.Fatalf("write hub file: %v", err)
+	}
+
+	oldOverride := daemonDirOverride
+	daemonDirOverride = ""
+	defer func() { daemonDirOverride = oldOverride }()
+
+	var managedTok atomic.Value
+	managedTok.Store("")
+
+	insp := NewInspector(5 * time.Second)
+	insp.forceScanCooldown = 0
+	insp.lookupCmdlinesFn = func(pids []int) map[int]string {
+		out := map[int]string{}
+		for _, pid := range pids {
+			if pid == 9001 {
+				out[pid] = `/Applications/Antigravity.app/Contents/Resources/bin/language_server --host_bridge_url=http://127.0.0.1:1234`
+			}
+		}
+		return out
+	}
+	insp.findPortsFn = func(_ context.Context, pid int) ([]int, error) {
+		if pid == 9002 {
+			return []int{59002}, nil
+		}
+		return nil, nil
+	}
+	insp.verifyPortFn = func(port int, token string) bool {
+		if port == 59001 && token == "desktop-tok" {
+			return true
+		}
+		mt, _ := managedTok.Load().(string)
+		return port == 59002 && mt != "" && token == mt
+	}
+
+	// Initial scan connects to running Desktop App before CLI supervisor launches.
+	if info := insp.Scan(); info == nil || info.PID != 9001 {
+		t.Fatalf("expected initial scan to connect Desktop PID 9001, got %+v", info)
+	}
+
+	sup := NewCLISupervisor(CLISupervisorConfig{
+		PreferCLI: true,
+		Inspector: insp,
+	})
+	sup.probeDelays = []time.Duration{20 * time.Millisecond, 50 * time.Millisecond}
+	sup.lookupCmdlineFn = func(pid int) string {
+		if pid == 9001 {
+			return `/Applications/Antigravity.app/Contents/Resources/bin/language_server --host_bridge_url=http://127.0.0.1:1234`
+		}
+		return ""
+	}
+	sup.resolveBinaryFn = func(string) (string, error) { return "/mock/bin/agy", nil }
+	sup.startProcessFn = func(_ string, tok string) (cliManagedProcess, error) {
+		managedTok.Store(tok)
+		return newFakeManagedProc(9002, ""), nil
+	}
+
+	insp.SetManagedCandidateProvider(sup.ManagedCandidate)
+	sup.Start(context.Background())
+	defer sup.Stop()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cur := insp.Current(); cur != nil && cur.IsHealthy && cur.PID == 9002 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	cur := insp.Current()
+	if cur == nil || !cur.IsHealthy || cur.PID != 9002 {
+		t.Fatalf("expected managed CLI PID 9002 to preempt Desktop App under MGY_PREFER_TARGET=cli, got %+v", cur)
+	}
+
+	// Subsequent periodic Scan must stay sticky on managed CLI and NOT bounce back to Desktop App.
+	if again := insp.Scan(); again == nil || again.PID != 9002 {
+		t.Fatalf("expected subsequent Scan() to keep managed CLI PID 9002, got %+v", again)
+	}
+}
+
+func TestCLISupervisorStandbyWhenDesktopHealthyAndNotPreferringCLI(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("MGY_PREFER_TARGET", "")
+	t.Setenv("MULTIGRAVITY_PREFER_TARGET", "")
+
+	oldOverride := daemonDirOverride
+	daemonDirOverride = filepath.Join(tmpHome, "empty-daemon")
+	defer func() { daemonDirOverride = oldOverride }()
+
+	var desktopAlive atomic.Bool
+	desktopAlive.Store(true)
+
+	insp := NewInspector(5 * time.Second)
+	insp.forceScanCooldown = 0
+	insp.findCandidatesFn = func(context.Context) processScanResult {
+		if desktopAlive.Load() {
+			return processScanResult{
+				Candidates: []processCandidate{{PID: 7101, CSRFToken: "desk-tok", Priority: 10, IsCLI: false}},
+			}
+		}
+		return processScanResult{}
+	}
+	insp.findPortsFn = func(_ context.Context, pid int) ([]int, error) {
+		switch pid {
+		case 7101:
+			return []int{57101}, nil
+		case 7102:
+			return []int{57102}, nil
+		}
+		return nil, nil
+	}
+	var managedTok atomic.Value
+	managedTok.Store("")
+	insp.verifyPortFn = func(port int, token string) bool {
+		if port == 57101 && token == "desk-tok" {
+			return desktopAlive.Load()
+		}
+		mt, _ := managedTok.Load().(string)
+		return port == 57102 && mt != "" && token == mt
+	}
+
+	if info := insp.Scan(); info == nil || info.PID != 7101 {
+		t.Fatalf("expected initial connect to Desktop PID 7101, got %+v", info)
+	}
+
+	var starts atomic.Int32
+	sup := NewCLISupervisor(CLISupervisorConfig{
+		PreferCLI: false,
+		Inspector: insp,
+	})
+	sup.standbyTick = 200 * time.Millisecond
+	sup.probeDelays = []time.Duration{20 * time.Millisecond, 50 * time.Millisecond}
+	sup.resolveBinaryFn = func(string) (string, error) { return "/mock/bin/agy", nil }
+	sup.startProcessFn = func(_ string, tok string) (cliManagedProcess, error) {
+		starts.Add(1)
+		managedTok.Store(tok)
+		return newFakeManagedProc(7102, ""), nil
+	}
+
+	insp.SetManagedCandidateProvider(sup.ManagedCandidate)
+	sup.Start(context.Background())
+	defer sup.Stop()
+
+	time.Sleep(100 * time.Millisecond)
+	if starts.Load() != 0 {
+		t.Fatalf("expected supervisor to stay in standby while Desktop App is healthy, got %d starts", starts.Load())
+	}
+	if st := sup.Status(); st.State != CLISupervisorStandby {
+		t.Fatalf("Status().State = %q, want %q", st.State, CLISupervisorStandby)
+	}
+
+	// Desktop App shuts down -> next Scan marks unhealthy -> supervisor wakes up and launches CLI.
+	desktopAlive.Store(false)
+	insp.Scan()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cur := insp.Current(); cur != nil && cur.IsHealthy && cur.PID == 7102 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if cur := insp.Current(); cur == nil || !cur.IsHealthy || cur.PID != 7102 {
+		t.Fatalf("expected supervisor to fail over to managed CLI PID 7102 after Desktop quit, got %+v", cur)
+	}
+}
+
+func TestCLISupervisorRestartsAfterCrashAndHandlesMissingBinary(t *testing.T) {
+	// 1. Missing binary enters BinaryMissing without panicking.
+	supMiss := NewCLISupervisor(CLISupervisorConfig{PreferCLI: true})
+	supMiss.missingTick = 500 * time.Millisecond
+	supMiss.resolveBinaryFn = func(string) (string, error) { return "", errors.New("not found") }
+	supMiss.Start(context.Background())
+
+	deadline := time.Now().Add(1 * time.Second)
+	for time.Now().Before(deadline) {
+		if supMiss.Status().State == CLISupervisorBinaryMissing {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := supMiss.Status(); st.State != CLISupervisorBinaryMissing {
+		t.Fatalf("Status().State = %q, want %q", st.State, CLISupervisorBinaryMissing)
+	}
+	supMiss.Stop()
+
+	// 2. Crash recovery restarts subprocess after backoff.
+	var starts atomic.Int32
+	firstProc := newFakeManagedProc(6101, "fatal: temporary lock")
+	secondProc := newFakeManagedProc(6102, "")
+
+	sup := NewCLISupervisor(CLISupervisorConfig{PreferCLI: true})
+	sup.backoffSteps = []time.Duration{25 * time.Millisecond}
+	sup.probeDelays = nil
+	sup.resolveBinaryFn = func(string) (string, error) { return "/mock/bin/agy", nil }
+	sup.startProcessFn = func(string, string) (cliManagedProcess, error) {
+		if starts.Add(1) == 1 {
+			return firstProc, nil
+		}
+		return secondProc, nil
+	}
+	sup.Start(context.Background())
+	defer sup.Stop()
+
+	// Wait for first launch, then simulate crash.
+	deadline = time.Now().Add(1 * time.Second)
+	for time.Now().Before(deadline) {
+		if sup.Status().PID == 6101 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	firstProc.exitCh <- errors.New("exit status 1")
+
+	deadline = time.Now().Add(1 * time.Second)
+	for time.Now().Before(deadline) {
+		if sup.Status().PID == 6102 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := sup.Status(); st.PID != 6102 || st.State != CLISupervisorRunning {
+		t.Fatalf("expected restart to PID 6102, got %+v", st)
+	}
+}
+
+func TestCLISupervisorDoesNotDuplicateHealthyExternalCLI(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("MGY_PREFER_TARGET", "cli")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+
+	oldOverride := daemonDirOverride
+	daemonDirOverride = filepath.Join(tmpHome, "empty-daemon")
+	defer func() { daemonDirOverride = oldOverride }()
+
+	insp := NewInspector(5 * time.Second)
+	insp.forceScanCooldown = 0
+	insp.findCandidatesFn = func(context.Context) processScanResult {
+		return processScanResult{
+			Candidates: []processCandidate{{PID: 7501, CSRFToken: "ext-cli-tok", Priority: 24, IsCLI: true}},
+		}
+	}
+	insp.findPortsFn = func(_ context.Context, pid int) ([]int, error) {
+		if pid == 7501 {
+			return []int{57501}, nil
+		}
+		return nil, nil
+	}
+	insp.verifyPortFn = func(port int, token string) bool {
+		return port == 57501 && token == "ext-cli-tok"
+	}
+
+	if info := insp.Scan(); info == nil || info.PID != 7501 {
+		t.Fatalf("expected initial connect to external CLI PID 7501, got %+v", info)
+	}
+
+	var starts atomic.Int32
+	sup := NewCLISupervisor(CLISupervisorConfig{
+		PreferCLI: true,
+		Inspector: insp,
+	})
+	sup.standbyTick = 200 * time.Millisecond
+	sup.resolveBinaryFn = func(string) (string, error) { return "/mock/bin/agy", nil }
+	sup.startProcessFn = func(string, string) (cliManagedProcess, error) {
+		starts.Add(1)
+		return newFakeManagedProc(7502, ""), nil
+	}
+	sup.Start(context.Background())
+	defer sup.Stop()
+
+	time.Sleep(100 * time.Millisecond)
+	if starts.Load() != 0 {
+		t.Fatalf("expected supervisor not to duplicate an already healthy external CLI, got %d starts", starts.Load())
+	}
+	if st := sup.Status(); st.State != CLISupervisorStandby {
+		t.Fatalf("Status().State = %q, want %q", st.State, CLISupervisorStandby)
+	}
+}
+
