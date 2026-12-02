@@ -43,7 +43,7 @@ import (
 )
 
 // Version represents the Multigravity Gateway release version.
-var Version = "1.3.0"
+var Version = "1.3.1"
 
 // envDisabled reports whether an opt-out switch is explicitly turned off ("0", "false", "off", "no").
 func envDisabled(name string) bool {
