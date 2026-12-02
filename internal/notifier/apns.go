@@ -393,6 +393,21 @@ func (c *APNsRelayClient) markRateLimited(d time.Duration) {
 	}
 }
 
+// apnsRejectedError preserves the HTTP status code and APNs reason when a non-unregistered push is rejected.
+type apnsRejectedError struct {
+	Event  string
+	Status int
+	Reason string
+}
+
+func (e *apnsRejectedError) Error() string {
+	return fmt.Sprintf("apns live-activity %s rejected (%d %s)", e.Event, e.Status, e.Reason)
+}
+
+func (e *apnsRejectedError) IsNonRateLimitClientError() bool {
+	return e != nil && e.Status >= 400 && e.Status < 500 && e.Status != http.StatusTooManyRequests
+}
+
 // SendLiveActivity sends a single Live Activity start/update/end push to a specific target and cleans up stale tokens on 410.
 func (c *APNsRelayClient) SendLiveActivity(ctx context.Context, target APNsLiveActivityTarget, req APNsLiveActivityRequest) error {
 	if c == nil || c.store == nil {
@@ -419,7 +434,11 @@ func (c *APNsRelayClient) SendLiveActivity(ctx context.Context, target APNsLiveA
 		return nil
 	}
 	if !resp.OK {
-		return fmt.Errorf("apns live-activity %s rejected (%d %s)", req.Event, resp.Status, resp.Reason)
+		return &apnsRejectedError{
+			Event:  req.Event,
+			Status: resp.Status,
+			Reason: resp.Reason,
+		}
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"log/slog"
@@ -17,16 +18,34 @@ import (
 )
 
 const (
-	liveActivityMinRoutineInterval  = 30 * time.Second
-	liveActivityFailBaseBackoff     = 15 * time.Second
-	liveActivityFailMaxBackoff      = 5 * time.Minute
-	liveActivityStaleTTL            = 30 * time.Minute
-	liveActivityEndDismissDelaySec  = 15
-	maxLiveActivityCoalesceWorkers  = 4
+	liveActivityMinRoutineInterval   = 60 * time.Second
+	liveActivityFailBaseBackoff      = 15 * time.Second
+	liveActivityFailMaxBackoff       = 5 * time.Minute
+	liveActivityClientErrBaseBackoff = 2 * time.Minute
+	liveActivityClientErrMaxBackoff  = 30 * time.Minute
+	liveActivityStaleTTL             = 30 * time.Minute
+	liveActivityEndDismissDelaySec   = 15
+	maxLiveActivityCoalesceWorkers   = 4
 	// MaxLiveActivityCards caps concurrent Live Activity cards (WAITING_APPROVAL > most recently active).
 	MaxLiveActivityCards  = 3
 	liveActivityMemberTTL = 90 * time.Second
 )
+
+// isCriticalLiveActivityStatusTransition reports whether moving from prevStatus to nextStatus
+// requires bypassing routine throttling and foreground suppression. Routine flips between
+// active work states (RUNNING <-> TASK_RUNNING) are intentionally non-critical.
+func isCriticalLiveActivityStatusTransition(prevStatus, nextStatus string) bool {
+	if prevStatus == nextStatus {
+		return false
+	}
+	isRoutineWork := func(s string) bool {
+		return s == "RUNNING" || s == "TASK_RUNNING"
+	}
+	if isRoutineWork(prevStatus) && isRoutineWork(nextStatus) {
+		return false
+	}
+	return true
+}
 
 type liveActivityMember struct {
 	pending  bool
@@ -647,8 +666,8 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 	}
 
 	isCriticalTransition := !exists ||
-		tr.lastStatus != baseState.Status ||
-		tr.lastPending != baseState.HasPendingAction
+		tr.lastPending != baseState.HasPendingAction ||
+		isCriticalLiveActivityStatusTransition(tr.lastStatus, baseState.Status)
 
 	// Pre-filter targets by backoff, push-to-start TTL, and routine throttle before running per-device translation.
 	var candidates []APNsLiveActivityTarget
@@ -813,9 +832,16 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 				if shift > 4 {
 					shift = 4
 				}
-				backoff := liveActivityFailBaseBackoff * time.Duration(1<<shift)
-				if backoff > liveActivityFailMaxBackoff {
-					backoff = liveActivityFailMaxBackoff
+				baseBackoff := liveActivityFailBaseBackoff
+				maxBackoff := liveActivityFailMaxBackoff
+				var rej *apnsRejectedError
+				if errors.As(err, &rej) && rej.IsNonRateLimitClientError() {
+					baseBackoff = liveActivityClientErrBaseBackoff
+					maxBackoff = liveActivityClientErrMaxBackoff
+				}
+				backoff := baseBackoff * time.Duration(1<<shift)
+				if backoff > maxBackoff {
+					backoff = maxBackoff
 				}
 				curTr.retryAfter[target.DeviceID] = now.Add(backoff)
 			}

@@ -274,22 +274,22 @@ func TestLiveActivityDispatcher_StartThrottleCriticalAndEnd(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// 5. Routine update within 30s throttle interval (20s) -> skipped; after 30s (32s) -> sent with priority 5!
+	// 5. Routine update within 60s throttle interval (45s) -> skipped; after 60s (62s) -> sent with priority 5!
 	curTime = curTime.Add(20 * time.Second)
 	details.PendingInteraction = nil
 	details.TotalSteps = 4
 	disp.SyncFromDetails(context.Background(), details) // status WAITING_APPROVAL -> RUNNING (critical, p=10)
-	curTime = curTime.Add(20 * time.Second)
+	curTime = curTime.Add(45 * time.Second)
 	details.TotalSteps = 5
-	disp.SyncFromDetails(context.Background(), details) // routine within 30s window -> throttled
+	disp.SyncFromDetails(context.Background(), details) // routine within 60s window -> throttled
 	mu.Lock()
 	if len(requests) != 3 {
 		mu.Unlock()
-		t.Fatalf("expected routine update at 20s (< 30s window) to be throttled, got %d requests", len(requests))
+		t.Fatalf("expected routine update at 45s (< 60s window) to be throttled, got %d requests", len(requests))
 	}
 	mu.Unlock()
 
-	curTime = curTime.Add(12 * time.Second) // 32s since last send >= 30s
+	curTime = curTime.Add(17 * time.Second) // 62s since last send >= 60s
 	disp.SyncFromDetails(context.Background(), details) // routine step 4 -> 5 (p=5)
 
 	mu.Lock()
@@ -735,8 +735,8 @@ func TestLiveActivityDispatcher_SuppressesRoutinePushWhileDeviceStreaming(t *tes
 	}
 	mu.Unlock()
 
-	// 2. Routine progress update after 35s: dev-fg is actively streaming -> skipped; dev-bg still receives it!
-	curTime = curTime.Add(35 * time.Second)
+	// 2. Routine progress update after 65s: dev-fg is actively streaming -> skipped; dev-bg still receives it!
+	curTime = curTime.Add(65 * time.Second)
 	details.TotalSteps = 4
 	disp.SyncFromDetails(context.Background(), details)
 	mu.Lock()
@@ -747,6 +747,22 @@ func TestLiveActivityDispatcher_SuppressesRoutinePushWhileDeviceStreaming(t *tes
 	if requests[2].PushToken != tok2 || requests[2].Priority != 5 {
 		mu.Unlock()
 		t.Fatalf("expected routine push only for dev-bg (%s), got %+v", tok2, requests[2])
+	}
+	mu.Unlock()
+
+	// 2b. Routine status flip RUNNING <-> TASK_RUNNING within 60s MUST NOT bypass throttle or active-stream suppression!
+	curTime = curTime.Add(10 * time.Second)
+	details.Status = "CASCADE_RUN_STATUS_IDLE"
+	details.RunningTasks = []proxy.RunningTaskItem{{ID: "cmd-1", ToolSummary: "go test ./..."}}
+	disp.SyncFromDetails(context.Background(), details) // RUNNING -> TASK_RUNNING (routine, within 60s -> suppressed for both)
+	curTime = curTime.Add(10 * time.Second)
+	details.Status = "CASCADE_RUN_STATUS_RUNNING"
+	details.RunningTasks = nil
+	disp.SyncFromDetails(context.Background(), details) // TASK_RUNNING -> RUNNING (routine, within 60s -> suppressed for both)
+	mu.Lock()
+	if len(requests) != 3 {
+		mu.Unlock()
+		t.Fatalf("expected RUNNING <-> TASK_RUNNING flips within 60s to stay throttled (total 3), got %d", len(requests))
 	}
 	mu.Unlock()
 
@@ -768,12 +784,12 @@ func TestLiveActivityDispatcher_SuppressesRoutinePushWhileDeviceStreaming(t *tes
 	details.TotalSteps = 5
 	disp.SyncFromDetails(context.Background(), details) // critical transition (WAITING_APPROVAL -> RUNNING): +2 => 7
 
-	curTime = curTime.Add(35 * time.Second)
+	curTime = curTime.Add(65 * time.Second)
 	details.TotalSteps = 8
 	disp.SyncFromDetails(context.Background(), details) // routine: dev-fg skipped, dev-bg gets step 8: +1 => 8
 
 	streaming["dev-fg"] = false
-	curTime = curTime.Add(35 * time.Second)
+	curTime = curTime.Add(65 * time.Second)
 	disp.SyncFromDetails(context.Background(), details) // dev-fg disconnected: hash mismatch triggers sync for dev-fg, dev-bg unchanged -> +1 => 9
 
 	mu.Lock()
@@ -784,5 +800,72 @@ func TestLiveActivityDispatcher_SuppressesRoutinePushWhileDeviceStreaming(t *tes
 	if requests[8].PushToken != tok1 || requests[8].ContentState.StepCount != 8 {
 		t.Fatalf("expected dev-fg resync at step 8, got %+v", requests[8])
 	}
+}
+
+func TestLiveActivityDispatcher_NonRateLimit4xxUsesExtendedBackoff(t *testing.T) {
+	var (
+		mu   sync.Mutex
+		hits int
+	)
+	relaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(APNsRelayResponse{
+			OK:     false,
+			Status: http.StatusBadRequest,
+			Reason: "PayloadTooLarge",
+		})
+	}))
+	defer relaySrv.Close()
+
+	store, _ := NewPushDeviceStore("")
+	_ = store.UpsertLiveActivityToken("dev-400", "ios", "casc-400", sampleHexToken("9999"), "production")
+
+	curTime := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	apns := NewAPNsRelayClient(relaySrv.URL, store)
+	apns.nowFunc = func() time.Time { return curTime }
+	disp := NewLiveActivityDispatcher(apns, true)
+	disp.nowFunc = func() time.Time { return curTime }
+
+	details := &proxy.TrajectoryDetails{
+		CascadeID:  "casc-400",
+		Title:      "4xx Guard",
+		Status:     "CASCADE_RUN_STATUS_RUNNING",
+		TotalSteps: 2,
+	}
+
+	// First attempt returns 400 PayloadTooLarge (non-unregistered 4xx) -> 2m backoff.
+	disp.SyncFromDetails(context.Background(), details)
+	mu.Lock()
+	if hits != 1 {
+		mu.Unlock()
+		t.Fatalf("expected 1 initial attempt, got %d", hits)
+	}
+	mu.Unlock()
+
+	// Advancing 90s (past old 15s backoff, under 2m client-error backoff) MUST NOT retry.
+	curTime = curTime.Add(90 * time.Second)
+	details.TotalSteps = 3
+	disp.SyncFromDetails(context.Background(), details)
+	mu.Lock()
+	if hits != 1 {
+		mu.Unlock()
+		t.Fatalf("expected 0 retries within 2m 4xx backoff, got %d", hits)
+	}
+	mu.Unlock()
+
+	// Advancing past 2m allows retry.
+	curTime = curTime.Add(35 * time.Second)
+	details.TotalSteps = 4
+	disp.SyncFromDetails(context.Background(), details)
+	mu.Lock()
+	if hits != 2 {
+		mu.Unlock()
+		t.Fatalf("expected retry after 2m 4xx backoff, got %d", hits)
+	}
+	mu.Unlock()
 }
 

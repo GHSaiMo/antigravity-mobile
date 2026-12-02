@@ -219,7 +219,7 @@ func TestLiveActivity_PerDeviceLocaleAndHashIsolation(t *testing.T) {
 	}
 
 	// Second identical update after routine interval must dedup per device (0 extra sends).
-	fakeNow = fakeNow.Add(30 * time.Second)
+	fakeNow = fakeNow.Add(60 * time.Second)
 	disp.SyncFromDetails(context.Background(), details)
 	mu.Lock()
 	if len(sentByToken[tokEn]) != 1 || len(sentByToken[tokJa]) != 1 || len(sentByToken[tokFr]) != 1 {

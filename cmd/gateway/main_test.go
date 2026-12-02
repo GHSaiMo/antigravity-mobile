@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net"
@@ -787,6 +788,59 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 		if !strings.Contains(got, wantHTML) {
 			t.Errorf("pairing HTML for %q missing %q", lang, wantHTML)
 		}
+	}
+}
+
+func TestResolvePairedStreamDeviceID_TrustLANAndLocalhost(t *testing.T) {
+	tmpDir := t.TempDir()
+	authStore, err := auth.NewAuthStore(filepath.Join(tmpDir, "auth.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(authStore.Close)
+
+	tokIOS := "tok_lan_ios_secret"
+	if err := authStore.AddDevice(auth.PairedDevice{
+		DeviceID:   "dev_ios_real",
+		DeviceName: "iPhone",
+		Platform:   "ios",
+		TokenHash:  auth.HashToken(tokIOS),
+		CreatedAt:  time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. TrustLAN synthetic context ("lan-...") with explicit Bearer token -> resolves real paired device ID.
+	lanReq := httptest.NewRequest(http.MethodGet, "/gateway/cascade/stream?cascadeId=c1", nil)
+	lanReq.Header.Set("Authorization", "Bearer "+tokIOS)
+	lanReq = lanReq.WithContext(context.WithValue(lanReq.Context(), auth.DeviceContextKey, &auth.PairedDevice{DeviceID: "lan-192.168.1.42"}))
+	if got := resolvePairedStreamDeviceID(lanReq, authStore); got != "dev_ios_real" {
+		t.Fatalf("TrustLAN Bearer resolved %q, want dev_ios_real", got)
+	}
+
+	// 2. Localhost synthetic context ("admin-local") with WS ticket -> resolves real paired device ID.
+	ticket, err := authStore.IssueWSTicket("dev_ios_real")
+	if err != nil {
+		t.Fatalf("IssueWSTicket: %v", err)
+	}
+	localTicketReq := httptest.NewRequest(http.MethodGet, "/gateway/cascade/stream?cascadeId=c1&ticket="+ticket, nil)
+	localTicketReq = localTicketReq.WithContext(context.WithValue(localTicketReq.Context(), auth.DeviceContextKey, &auth.PairedDevice{DeviceID: "admin-local"}))
+	if got := resolvePairedStreamDeviceID(localTicketReq, authStore); got != "dev_ios_real" {
+		t.Fatalf("Localhost WS ticket resolved %q, want dev_ios_real", got)
+	}
+
+	// 3. Real paired device already in context (e.g. via E2EE relay) -> returned directly without touching store.
+	relayReq := httptest.NewRequest(http.MethodGet, "/gateway/cascade/stream?cascadeId=c1", nil)
+	relayReq = relayReq.WithContext(context.WithValue(relayReq.Context(), auth.DeviceContextKey, &auth.PairedDevice{DeviceID: "dev_ios_real"}))
+	if got := resolvePairedStreamDeviceID(relayReq, authStore); got != "dev_ios_real" {
+		t.Fatalf("Relay context resolved %q, want dev_ios_real", got)
+	}
+
+	// 4. Unpaired LAN browser without token -> falls back to synthetic LAN ID.
+	anonLanReq := httptest.NewRequest(http.MethodGet, "/gateway/cascade/stream?cascadeId=c1", nil)
+	anonLanReq = anonLanReq.WithContext(context.WithValue(anonLanReq.Context(), auth.DeviceContextKey, &auth.PairedDevice{DeviceID: "lan-192.168.1.99"}))
+	if got := resolvePairedStreamDeviceID(anonLanReq, authStore); got != "lan-192.168.1.99" {
+		t.Fatalf("Anonymous LAN fallback resolved %q, want lan-192.168.1.99", got)
 	}
 }
 

@@ -601,10 +601,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		}
 	}
 	p.SetDeviceIDResolver(func(r *http.Request) string {
-		if dev, ok := auth.DeviceFromContext(r.Context()); ok && dev != nil {
-			return dev.DeviceID
-		}
-		return ""
+		return resolvePairedStreamDeviceID(r, authStore)
 	})
 	if pushStore, storeErr := notifier.NewPushDeviceStore(notifCfg.PushStorePath); storeErr != nil {
 		slog.Warn(i18n.T("⚠️  初始化设备推送存储失败", "⚠️  Failed to initialize device push storage"), "err", storeErr)
@@ -3045,4 +3042,37 @@ func determineViewMode(r *http.Request) string {
 
 	// Default to desktop for PC / Computer (Mac, Windows, Linux)
 	return "desktop"
+}
+
+// resolvePairedStreamDeviceID extracts the real paired device_id for active WebSocket
+// stream tracking (used to suppress redundant foreground Live Activity APNs pushes).
+// Under TrustLAN or loopback access, AuthMiddleware injects synthetic IDs ("lan-<ip>"
+// or "admin-local") without inspecting Bearer/Cookie/ticket credentials; resolve the
+// real paired device_id first so LAN/Wi-Fi foreground suppression matches PushDeviceStore.
+func resolvePairedStreamDeviceID(r *http.Request, store *auth.AuthStore) string {
+	if r == nil {
+		return ""
+	}
+	var ctxID string
+	if dev, ok := auth.DeviceFromContext(r.Context()); ok && dev != nil {
+		ctxID = strings.TrimSpace(dev.DeviceID)
+		if ctxID != "" && ctxID != "admin-local" && !strings.HasPrefix(ctxID, "lan-") {
+			return ctxID
+		}
+	}
+	if store != nil {
+		if tok := auth.ExtractToken(r); tok != "" {
+			if dev, ok := store.ValidateToken(tok); ok && dev != nil && strings.TrimSpace(dev.DeviceID) != "" {
+				return strings.TrimSpace(dev.DeviceID)
+			}
+		}
+		if r.URL != nil {
+			if ticket := strings.TrimSpace(r.URL.Query().Get("ticket")); ticket != "" {
+				if dev, ok := store.ValidateWSTicket(ticket); ok && dev != nil && strings.TrimSpace(dev.DeviceID) != "" {
+					return strings.TrimSpace(dev.DeviceID)
+				}
+			}
+		}
+	}
+	return ctxID
 }

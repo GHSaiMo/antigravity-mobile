@@ -941,3 +941,108 @@ func TestRelayServer_StrictPerSIDCORSAndOfflineAutoHeal(t *testing.T) {
 		}
 	}
 }
+
+func TestRelayServer_BufferPoolsAndLargePayloadIntegrity(t *testing.T) {
+	secret := "buffer-pool-test-secret"
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:   secret,
+		ControlHosts:    []string{"ctl.pool.multigravity.app"},
+		AllowedSuffixes: []string{".pool.multigravity.app"},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+
+	if srv.upgrader.WriteBufferPool == nil {
+		t.Fatalf("expected WebSocket WriteBufferPool to be configured")
+	}
+	if srv.upgrader.ReadBufferSize != relayWSReadBufferSize || srv.upgrader.WriteBufferSize != relayWSWriteBufferSize {
+		t.Fatalf("unexpected WS buffer sizes: read=%d write=%d", srv.upgrader.ReadBufferSize, srv.upgrader.WriteBufferSize)
+	}
+	if srv.proxyBufPool == nil {
+		t.Fatalf("expected shared ReverseProxy BufferPool to be initialized")
+	}
+	buf := srv.proxyBufPool.Get()
+	if len(buf) != relayProxyCopyBufferSize {
+		t.Fatalf("proxyBufPool slice len = %d, want %d", len(buf), relayProxyCopyBufferSize)
+	}
+	srv.proxyBufPool.Put(buf)
+
+	// Verify >256 KiB payload round-trips cleanly through pooled WS write buffers & ReverseProxy BufferPool.
+	payload := make([]byte, 300<<10)
+	if _, err := rand.Read(payload); err != nil {
+		t.Fatalf("rand.Read: %v", err)
+	}
+	wantSum := sha256.Sum256(payload)
+
+	localBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(payload)
+	}))
+	defer localBackend.Close()
+
+	relayHTTP := httptest.NewServer(srv)
+	defer relayHTTP.Close()
+
+	domain := "r-beefcafe.pool.multigravity.app"
+	tok, err := SignToken(secret, TokenClaims{
+		Version:   1,
+		ShortID:   "beefcafe",
+		OwnerHash: "0123456789abcdef0123456789abcdef",
+		Domain:    domain,
+		Region:    "ap",
+		IssuedAt:  time.Now().Unix(),
+	})
+	if err != nil {
+		t.Fatalf("SignToken: %v", err)
+	}
+
+	connected := make(chan struct{}, 1)
+	client, err := NewClient(ClientConfig{
+		RelayEndpoint: "ws" + strings.TrimPrefix(relayHTTP.URL, "http") + TunnelUpgradePath,
+		Token:         tok,
+		LocalAddr:     strings.TrimPrefix(localBackend.URL, "http://"),
+		PublicURL:     "https://" + domain,
+		Subdomain:     domain,
+		OnConnected: func() {
+			select {
+			case connected <- struct{}{}:
+			default:
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := client.Start(ctx); err != nil {
+		t.Fatalf("client.Start: %v", err)
+	}
+	defer client.Stop()
+
+	select {
+	case <-connected:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for relay client to connect")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, relayHTTP.URL+"/blob", nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.Host = domain
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	defer resp.Body.Close()
+	got, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK || len(got) != len(payload) || sha256.Sum256(got) != wantSum {
+		t.Fatalf("pooled relay blob mismatch: status=%d len=%d wantLen=%d", resp.StatusCode, len(got), len(payload))
+	}
+}

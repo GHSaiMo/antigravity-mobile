@@ -25,10 +25,40 @@ import (
 
 const (
 	TunnelUpgradePath        = "/_mgy_tunnel"
-	RelayVersion             = "1.2.0"
+	RelayVersion             = "1.2.1"
 	HeaderPoolMaxConns       = "X-Mgy-Relay-Pool-Max"
 	defaultMaxConnsPerTunnel = 4
+	relayWSReadBufferSize    = 16 << 10 // TLS records cap at 16 KiB; avoids 64 KiB idle per-conn bloat
+	relayWSWriteBufferSize   = 32 << 10 // pooled via WriteBufferPool so idle conns hold 0 B write buffer
+	relayProxyCopyBufferSize = 32 << 10 // shared across ReverseProxy instances via httputil.BufferPool
 )
+
+// relayBufferPool implements httputil.BufferPool using a sync.Pool of fixed-size byte slices.
+type relayBufferPool struct {
+	pool sync.Pool
+}
+
+func newRelayBufferPool(size int) *relayBufferPool {
+	return &relayBufferPool{
+		pool: sync.Pool{
+			New: func() any {
+				b := make([]byte, size)
+				return &b
+			},
+		},
+	}
+}
+
+func (p *relayBufferPool) Get() []byte {
+	return *(p.pool.Get().(*[]byte))
+}
+
+func (p *relayBufferPool) Put(b []byte) {
+	if b == nil {
+		return
+	}
+	p.pool.Put(&b)
+}
 
 // ServerConfig configures the mgy-relay reverse tunnel server.
 type ServerConfig struct {
@@ -161,6 +191,7 @@ type Server struct {
 	reservedHosts map[string]bool
 	suffixes      []string
 	upgrader      websocket.Upgrader
+	proxyBufPool  *relayBufferPool
 
 	mu            sync.RWMutex
 	tunnels       map[string]*tunnelGroup // domain -> active tunnel group (1..N yamux conns)
@@ -277,13 +308,15 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		reservedHosts: reserved,
 		suffixes:      suffixes,
 		upgrader: websocket.Upgrader{
-			ReadBufferSize:  64 << 10,
-			WriteBufferSize: 64 << 10,
+			ReadBufferSize:  relayWSReadBufferSize,
+			WriteBufferSize: relayWSWriteBufferSize,
+			WriteBufferPool: &sync.Pool{},
 			CheckOrigin: func(r *http.Request) bool {
 				// Tunnel ingress is authenticated by Bearer HMAC token, never cookies.
 				return true
 			},
 		},
+		proxyBufPool: newRelayBufferPool(relayProxyCopyBufferSize),
 		tunnels: make(map[string]*tunnelGroup),
 		ipRates: make(map[string]*ipBucket),
 	}, nil
@@ -596,6 +629,7 @@ func (s *Server) newTunnelGroup(claims *TokenClaims) *tunnelGroup {
 
 	g.proxy = &httputil.ReverseProxy{
 		Transport:     transport,
+		BufferPool:    s.proxyBufPool,
 		FlushInterval: -1, // immediate flush for SSE / streaming
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(targetURL)
