@@ -47393,30 +47393,31 @@
         }
       }
     },
-    "空闲时轻按右下角麦克风开启实时全双工语音通话；长按则直接唤起系统高精度语音听写转文字。": {
+    "在「设置 → 语音」中开启「实时语音对话」后，输入框为空且空闲时轻按右下角语音按钮开启实时全双工语音通话；按住说话可流式语音听写转文字，松手自动结束。": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap the microphone when idle for real-time full-duplex voice call; hold it for high-accuracy speech-to-text dictation."
+            "value": "After enabling Live Voice Chat in Settings → Voice, tap the bottom-right voice button when idle for a real-time full-duplex voice call, or press and hold to stream speech-to-text dictation (release to stop)."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "待機中に右下のマイクをタップするとリアルタイム音声通話、長押しすると高精度な音声入力（文字起こし）を起動します。"
+            "value": "「設定 → 音声」でリアルタイム音声会話をオンにすると、入力欄が空の待機中に右下の音声ボタンをタップしてリアルタイム音声通話、長押ししている間はストリーミング音声入力（指を離すと終了）ができます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "空闲时轻按右下角麦克风开启实时全双工语音通话；长按则直接唤起系统高精度语音听写转文字。"
+            "value": "在「设置 → 语音」中开启「实时语音对话」后，输入框为空且空闲时轻按右下角语音按钮开启实时全双工语音通话；按住说话可流式语音听写转文字，松手自动结束。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "空閒時輕按右下角麥克風開啟即時全雙工語音通話；長按則直接喚起系統高精度語音聽寫轉文字。"
+            "value": "在「設定 → 語音」中開啟「即時語音對話」後，輸入框為空且閒置時輕按右下角語音按鈕開啟即時全雙工語音通話；按住說話可串流語音聽寫轉文字，鬆手自動結束。"
           }
         }
       }
@@ -54022,30 +54023,31 @@
         }
       }
     },
-    "轻按输入框底部的模型胶囊，在已设定的首选与次选模型（如 Gemini / Claude）之间一键极速轮换。": {
+    "轻按输入框上方的模型胶囊，在已设定的首选与次选模型（如 Gemini / Claude）之间一键极速轮换。": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap the model chip under the composer to instantly toggle between your primary and secondary models (e.g. Gemini / Claude)."
+            "value": "Tap the model chip above the input box to switch instantly between your primary and secondary models (e.g. Gemini / Claude)."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "入力欄下部のモデルカプセルをタップすると、メインとサブのモデル（Gemini / Claude など）をワンタップで切り替えられます。"
+            "value": "入力欄上部のモデルカプセルをタップすると、設定済みのメインモデルとサブモデル（例: Gemini / Claude）をワンタップで切り替えられます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "轻按输入框底部的模型胶囊，在已设定的首选与次选模型（如 Gemini / Claude）之间一键极速轮换。"
+            "value": "轻按输入框上方的模型胶囊，在已设定的首选与次选模型（如 Gemini / Claude）之间一键极速轮换。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輕按輸入框底部的模型膠囊，在已設定的首選與次選模型（如 Gemini / Claude）之間一鍵極速輪換。"
+            "value": "輕觸輸入框上方的模型膠囊，在已設定的首選與次選模型（如 Gemini / Claude）之間一鍵極速輪換。"
           }
         }
       }
@@ -54220,31 +54222,31 @@
         }
       }
     },
-    "轻点秒开控制看板，随时查看当前 MCP 工具、系统技能与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 默认沙箱 / 智能自动 / 全自动）或开启旁路快问。": {
+    "轻点秒开控制看板，随时查看当前 MCP 工具、技能、插件、定时与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 默认沙箱 / 智能自动 / 全自动）、复制会话 ID 或开启旁路快问。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap to open the Tools & Tasks board for MCP tools, skills, and background tasks; long-press to switch this conversation's permission mode (Strict Approval / Default Sandbox / Smart Auto / Full Auto) or ask a side question."
+            "value": "Tap to open the Tools & Tasks board for MCP tools, skills, plugins, schedules, and background tasks; long-press to switch this conversation's permission mode (Strict Approval / Default Sandbox / Smart Auto / Full Auto), copy Session ID, or start a side question."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "タップで MCP ツール・スキル・バックグラウンドタスクを開き、長押しでこの会話の権限モード（厳格承認 / 既定サンドボックス / スマート自動 / フル自動）の切替やサイド質問ができます。"
+            "value": "タップするとコントロールボードが開き、MCP ツール・スキル・プラグイン・定期実行・バックグラウンドタスクを確認できます。長押しでこの会話の権限モード切替（厳格承認 / 既定サンドボックス / スマート自動 / フル自動）、セッション ID コピー、サイド質問を起動できます。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "轻点秒开控制看板，随时查看当前 MCP 工具、系统技能与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 默认沙箱 / 智能自动 / 全自动）或开启旁路快问。"
+            "value": "轻点秒开控制看板，随时查看当前 MCP 工具、技能、插件、定时与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 默认沙箱 / 智能自动 / 全自动）、复制会话 ID 或开启旁路快问。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輕點秒開控制看板，隨時檢視目前 MCP 工具、系統技能與背景任務；長按可快速切換目前對話權限模式（嚴格審核 / 預設沙盒 / 智慧自動 / 全自動）或開啟旁路快問。"
+            "value": "輕點秒開控制看板，隨時檢視目前 MCP 工具、技能、外掛、定時與背景任務；長按可快速切換目前對話權限模式（嚴格審核 / 預設沙盒 / 智慧自動 / 全自動）、複製對話 ID 或開啟旁路快問。"
           }
         }
       }

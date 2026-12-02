@@ -85,4 +85,8 @@ object DiscoveryTooltipManager {
             hasShownChatToolsTipThisSession = true
         }
     }
+
+    fun markModelLongPressTipSeen(context: Context) {
+        prefs(context).edit().putBoolean(KEY_MODEL_LONG_PRESS_TIP, true).apply()
+    }
 }

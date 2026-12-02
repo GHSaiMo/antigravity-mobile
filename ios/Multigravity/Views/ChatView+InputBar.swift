@@ -145,8 +145,11 @@ extension ChatView {
                                 viewModel.selectModel(modelId)
                             }
                         },
-                        onLongPressTipShown: {
-                            shownModelTipThisVisit = true
+                        onChipInteracted: {
+                            dismissModelLongPressTip()
+                        },
+                        onLongPressUsed: {
+                            markModelLongPressTipSeen()
                         }
                     )
 

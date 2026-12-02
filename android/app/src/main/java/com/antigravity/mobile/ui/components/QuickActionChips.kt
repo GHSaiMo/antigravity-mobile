@@ -117,6 +117,7 @@ fun QuickActionChips(
     onContinue: () -> Unit,
     showProceed: Boolean,
     onProceed: () -> Unit,
+    allowModelLongPressTip: Boolean = true,
     onLongPressTipShown: () -> Unit = {},
     showPermissionChip: Boolean = false,
     effectivePermissionMode: String = "strict",
@@ -156,24 +157,32 @@ fun QuickActionChips(
     }
 
     val context = androidx.compose.ui.platform.LocalContext.current
-    val tipsPrefs = remember { context.getSharedPreferences("antigravity_tips", android.content.Context.MODE_PRIVATE) }
     var showLongPressTip by remember { mutableStateOf(false) }
+    val canShowModelLongPressTip = allowModelLongPressTip && suggestedResponses.isEmpty()
 
     val dismissTip: () -> Unit = {
         if (showLongPressTip) {
             showLongPressTip = false
-            tipsPrefs.edit().putBoolean("has_seen_model_long_press_tooltip", true).apply()
         }
     }
 
-    LaunchedEffect(Unit) {
-        val hasSeen = tipsPrefs.getBoolean("has_seen_model_long_press_tooltip", false)
+    LaunchedEffect(canShowModelLongPressTip) {
+        if (!canShowModelLongPressTip) {
+            showLongPressTip = false
+            return@LaunchedEffect
+        }
+        val hasSeen = com.antigravity.mobile.data.service.DiscoveryTooltipManager.hasSeenModelLongPressTip(context)
         if (!hasSeen) {
             kotlinx.coroutines.delay(600)
-            showLongPressTip = true
-            latestOnLongPressTipShown()
-            kotlinx.coroutines.delay(5000)
-            dismissTip()
+            if (!com.antigravity.mobile.data.service.DiscoveryTooltipManager.hasSeenModelLongPressTip(context) &&
+                modelSlidePickerState?.isPresented != true
+            ) {
+                com.antigravity.mobile.data.service.DiscoveryTooltipManager.markModelLongPressTipSeen(context)
+                showLongPressTip = true
+                latestOnLongPressTipShown()
+                kotlinx.coroutines.delay(5000)
+                showLongPressTip = false
+            }
         }
     }
 
@@ -432,6 +441,7 @@ fun QuickActionChips(
                         detectDragGesturesAfterLongPress(
                             onDragStart = {
                                 dismissTip()
+                                com.antigravity.mobile.data.service.DiscoveryTooltipManager.markModelLongPressTipSeen(context)
                                 haptic.medium()
                                 permissionSlidePickerState?.dismiss()
                                 workflowSlidePickerState?.dismiss()
@@ -480,7 +490,7 @@ fun QuickActionChips(
                 )
             }
 
-            if (showLongPressTip && suggestedResponses.isEmpty()) {
+            if (showLongPressTip && canShowModelLongPressTip && modelSlidePickerState?.isPresented != true) {
                 val gapPx = with(density) { 8.dp.roundToPx() }
                 val edgePaddingPx = with(density) { 12.dp.roundToPx() }
                 val tooltipPositionProvider = remember(gapPx, edgePaddingPx) {

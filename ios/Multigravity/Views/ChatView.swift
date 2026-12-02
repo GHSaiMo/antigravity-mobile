@@ -83,6 +83,8 @@ public struct ChatView: View {
     @State var autoFocusTask: Task<Void, Never>? = nil
     @State var pendingLaunchActionTask: Task<Void, Never>? = nil
     @State var shownModelTipThisVisit = false
+    @State var showModelLongPressTip = false
+    @State var modelLongPressTipTask: Task<Void, Never>? = nil
     @State var showToolsPermissionTip = false
     @State var toolsPermissionTipTask: Task<Void, Never>? = nil
     @State var copyToastMessage: String? = nil
@@ -378,6 +380,32 @@ public struct ChatView: View {
                         isInputFocused = true
                     }
                 )
+                if showModelLongPressTip && !modelPickerState.isPresented && modelPickerState.anchorRect.width > 0 {
+                    let containerW = modelPickerState.containerSize.width > 0 ? modelPickerState.containerSize.width : 390
+                    let anchor = modelPickerState.anchorRect
+                    if anchor.minX >= -4 && anchor.maxX <= containerW + 4 {
+                        let maxBubbleW = min(280, max(180, containerW - 24))
+                        let anchorX = max(12, min(anchor.minX, max(12, containerW - maxBubbleW - 12)))
+                        let arrowInset = max(10, min(anchor.midX - anchorX - 3.5, maxBubbleW - 24))
+                        let bubbleY = max(12, anchor.minY - 38)
+                        DiscoveryTooltipBubbleView(
+                            icon: "hand.tap.fill",
+                            text: String(localized: "长按上滑可切换更多模型"),
+                            arrowEdge: .bottom,
+                            arrowHorizontalAlignment: .leading,
+                            arrowHorizontalInset: arrowInset,
+                            maxWidth: maxBubbleW,
+                            onDismiss: dismissModelLongPressTip
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .offset(x: anchorX, y: bubbleY)
+                        .transition(.asymmetric(
+                            insertion: .scale(scale: 0.88, anchor: .bottomLeading).combined(with: .opacity),
+                            removal: .opacity
+                        ))
+                        .zIndex(450)
+                    }
+                }
             }
             .overlay(alignment: .topTrailing) {
                 if showToolsPermissionTip {
@@ -674,6 +702,13 @@ public struct ChatView: View {
 
     @ViewBuilder
     private func applyLifecycleModifiers<Content: View>(_ content: Content) -> some View {
+        applyDiscoveryTooltipModifiers(
+            applyCoreLifecycleModifiers(content)
+        )
+    }
+
+    @ViewBuilder
+    private func applyCoreLifecycleModifiers<Content: View>(_ content: Content) -> some View {
         content
             .background(
                 SwipeBackEnabler(
@@ -786,6 +821,42 @@ public struct ChatView: View {
                 handleURLTap(url)
             })
             .environment(\.currentCascadeId, viewModel.cascadeId)
+    }
+
+    @ViewBuilder
+    private func applyDiscoveryTooltipModifiers<Content: View>(_ content: Content) -> some View {
+        content
+            .onChange(of: modelPickerState.isPresented) { _, presented in
+                if presented {
+                    markModelLongPressTipSeen()
+                }
+            }
+            .onChange(of: modelPickerState.anchorRect.width > 0) { _, hasAnchor in
+                if hasAnchor {
+                    scheduleModelLongPressTipIfNeeded()
+                }
+            }
+            .onChange(of: viewModel.suggestedResponses) { _, _ in
+                if hasVisibleSuggestedResponsesNow {
+                    dismissModelLongPressTip()
+                } else {
+                    scheduleModelLongPressTipIfNeeded()
+                }
+            }
+            .onChange(of: viewModel.dismissedPredictedSuggestion) { _, _ in
+                if !hasVisibleSuggestedResponsesNow {
+                    scheduleModelLongPressTipIfNeeded()
+                }
+            }
+            .onChange(of: viewModel.pendingInteraction == nil) { _, noPending in
+                if noPending {
+                    scheduleModelLongPressTipIfNeeded()
+                    scheduleToolsPermissionTipIfNeeded()
+                } else {
+                    dismissModelLongPressTip()
+                    dismissToolsPermissionTip()
+                }
+            }
     }
 
     @ViewBuilder
@@ -1293,7 +1364,84 @@ public struct ChatView: View {
                 await viewModel.resumeActiveSession()
             }
         }
+        scheduleModelLongPressTipIfNeeded()
         scheduleToolsPermissionTipIfNeeded()
+    }
+
+    /// 仅供事件回调与异步任务调用，禁止在 ChatView.body 中直接读取以免把 inputText 绑定进主视图刷新。
+    private var hasVisibleSuggestedResponsesNow: Bool {
+        guard !viewModel.suggestedResponses.isEmpty,
+              viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              viewModel.selectedFiles.isEmpty,
+              viewModel.selectedImageData.isEmpty,
+              viewModel.selectedSlashCommands.isEmpty,
+              viewModel.selectedContextItems.isEmpty,
+              !viewModel.isActivelyRunning,
+              viewModel.pendingInteraction == nil,
+              !viewModel.canProceed,
+              !viewModel.isLatestMessageError,
+              !viewModel.showMentionPicker else {
+            return false
+        }
+        return viewModel.suggestedResponses.contains { text in
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && text != viewModel.dismissedPredictedSuggestion
+        }
+    }
+
+    func markModelLongPressTipSeen() {
+        DiscoveryTooltipStore.shared.markModelLongPressUsed()
+        dismissModelLongPressTip()
+    }
+
+    func dismissModelLongPressTip() {
+        modelLongPressTipTask?.cancel()
+        modelLongPressTipTask = nil
+        guard showModelLongPressTip else { return }
+        withAnimation(.easeOut(duration: 0.18)) {
+            showModelLongPressTip = false
+        }
+    }
+
+    private func scheduleModelLongPressTipIfNeeded() {
+        guard !viewModel.isSubagentSession,
+              initialConversation?.isSubagent != true,
+              !AppSettings.shared.isDemoMode,
+              viewModel.pendingInteraction == nil,
+              !modelPickerState.isPresented,
+              !showModelLongPressTip,
+              !DiscoveryTooltipStore.shared.hasSeenModelLongPressTooltip,
+              !hasVisibleSuggestedResponsesNow else {
+            return
+        }
+        modelLongPressTipTask?.cancel()
+        modelLongPressTipTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            let containerW = modelPickerState.containerSize.width > 0 ? modelPickerState.containerSize.width : 390
+            let anchor = modelPickerState.anchorRect
+            guard !Task.isCancelled,
+                  isViewAppeared,
+                  !AppSettings.shared.isDemoMode,
+                  viewModel.pendingInteraction == nil,
+                  !modelPickerState.isPresented,
+                  !DiscoveryTooltipStore.shared.hasSeenModelLongPressTooltip,
+                  !hasVisibleSuggestedResponsesNow,
+                  anchor.width > 0,
+                  anchor.minX >= -4,
+                  anchor.maxX <= containerW + 4 else {
+                return
+            }
+            shownModelTipThisVisit = true
+            DiscoveryTooltipStore.shared.markModelLongPressUsed()
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.75)) {
+                showModelLongPressTip = true
+            }
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.18)) {
+                showModelLongPressTip = false
+            }
+        }
     }
 
     func markChatToolsPermissionTipSeen() {
@@ -1415,6 +1563,9 @@ public struct ChatView: View {
         autoFocusTask = nil
         pendingLaunchActionTask?.cancel()
         pendingLaunchActionTask = nil
+        modelLongPressTipTask?.cancel()
+        modelLongPressTipTask = nil
+        showModelLongPressTip = false
         toolsPermissionTipTask?.cancel()
         toolsPermissionTipTask = nil
         showToolsPermissionTip = false

@@ -771,12 +771,12 @@ public struct ModelSwitchChipButton: View {
     @Bindable var pickerState: ModelSlidePickerState
     let onToggle: () -> Void
     let onSelectModel: (String) -> Void
-    var onLongPressTipShown: (() -> Void)? = nil
+    var onChipInteracted: (() -> Void)? = nil
+    var onLongPressUsed: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPressing: Bool = false
-    @State private var showLongPressTip: Bool = false
 
     public init(
         displayName: String,
@@ -788,7 +788,8 @@ public struct ModelSwitchChipButton: View {
         pickerState: ModelSlidePickerState,
         onToggle: @escaping () -> Void,
         onSelectModel: @escaping (String) -> Void,
-        onLongPressTipShown: (() -> Void)? = nil
+        onChipInteracted: (() -> Void)? = nil,
+        onLongPressUsed: (() -> Void)? = nil
     ) {
         self.displayName = displayName
         self.foregroundColor = foregroundColor
@@ -799,7 +800,8 @@ public struct ModelSwitchChipButton: View {
         self.pickerState = pickerState
         self.onToggle = onToggle
         self.onSelectModel = onSelectModel
-        self.onLongPressTipShown = onLongPressTipShown
+        self.onChipInteracted = onChipInteracted
+        self.onLongPressUsed = onLongPressUsed
     }
 
     private var isXHighActive: Bool {
@@ -873,11 +875,11 @@ public struct ModelSwitchChipButton: View {
                     onPressingChanged: { pressing in
                         isPressing = pressing
                         if pressing {
-                            dismissLongPressTip()
+                            onChipInteracted?()
                         }
                     },
                     onTap: {
-                        dismissLongPressTip()
+                        onChipInteracted?()
                         if pickerState.isPresented {
                             pickerState.dismiss()
                         } else {
@@ -885,7 +887,7 @@ public struct ModelSwitchChipButton: View {
                         }
                     },
                     onLongPressBegan: { point in
-                        dismissLongPressTip()
+                        onLongPressUsed?()
                         if !pickerState.isPresented {
                             pickerState.open(activeModel: activeModelID)
                         }
@@ -901,61 +903,6 @@ public struct ModelSwitchChipButton: View {
                         pickerState.dismiss()
                     }
                 )
-            }
-            .overlay(alignment: .topLeading) {
-                if showLongPressTip {
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "hand.tap.fill")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(String(localized: "长按上滑可切换更多模型"))
-                                .font(.system(size: 11, weight: .medium))
-                        }
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color(uiColor: .darkGray).opacity(0.92))
-                                .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 3)
-                        )
-
-                        Image(systemName: "arrowtriangle.down.fill")
-                            .font(.system(size: 7))
-                            .foregroundColor(Color(uiColor: .darkGray).opacity(0.92))
-                            .offset(x: 14, y: -1)
-                    }
-                    .offset(y: -36)
-                    .fixedSize()
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        dismissLongPressTip()
-                    }
-                    .transition(.asymmetric(
-                        insertion: .scale(scale: 0.85, anchor: .bottomLeading).combined(with: .opacity),
-                        removal: .opacity
-                    ))
-                    .zIndex(200)
-                }
-            }
-            .onAppear {
-                let hasSeen = UserDefaults.standard.bool(forKey: "has_seen_model_long_press_tooltip")
-                if !hasSeen {
-                    onLongPressTipShown?()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                        withAnimation(.spring(response: 0.38, dampingFraction: 0.75)) {
-                            showLongPressTip = true
-                        }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
-                            dismissLongPressTip()
-                        }
-                    }
-                }
-            }
-            .onChange(of: pickerState.isPresented) { _, presented in
-                if presented {
-                    dismissLongPressTip()
-                }
             }
             .accessibilityLabel("切换模型，当前 \(displayName)，长按上滑选择模型与思考强度")
     }
@@ -987,13 +934,5 @@ public struct ModelSwitchChipButton: View {
                     )
             }
         }
-    }
-
-    private func dismissLongPressTip() {
-        guard showLongPressTip else { return }
-        withAnimation(.easeOut(duration: 0.18)) {
-            showLongPressTip = false
-        }
-        UserDefaults.standard.set(true, forKey: "has_seen_model_long_press_tooltip")
     }
 }

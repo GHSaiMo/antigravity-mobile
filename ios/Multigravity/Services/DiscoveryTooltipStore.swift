@@ -66,6 +66,10 @@ public final class DiscoveryTooltipStore {
         defaults.set(true, forKey: Self.chatToolsPermissionSeenKey)
     }
 
+    public func markModelLongPressUsed() {
+        defaults.set(true, forKey: Self.modelLongPressSeenKey)
+    }
+
     /// Eligible on Home after 24h when user has never clicked workspace filter and has multiple workspaces/sessions.
     public func canShowWorkspaceFilterTip(
         distinctWorkspaceCount: Int,

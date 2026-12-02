@@ -107,7 +107,7 @@ public struct TipsAndGesturesGuideView: View {
                         dark: Color(red: 0.32, green: 0.48, blue: 0.64) // 深色模式保持灰调柔蓝
                     ),
                     title: String(localized: "短按模型胶囊"),
-                    description: String(localized: "轻按输入框底部的模型胶囊，在已设定的首选与次选模型（如 Gemini / Claude）之间一键极速轮换。")
+                    description: String(localized: "轻按输入框上方的模型胶囊，在已设定的首选与次选模型（如 Gemini / Claude）之间一键极速轮换。")
                 )
                 TipRow(
                     icon: "sparkles",
@@ -143,7 +143,7 @@ public struct TipsAndGesturesGuideView: View {
                         dark: Color(red: 0.35, green: 0.44, blue: 0.50) // 深色模式保持蓝灰深青
                     ),
                     title: String(localized: "会话右上角工具与任务看板"),
-                    description: String(localized: "轻点秒开控制看板，随时查看当前 MCP 工具、系统技能与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 默认沙箱 / 智能自动 / 全自动）或开启旁路快问。")
+                    description: String(localized: "轻点秒开控制看板，随时查看当前 MCP 工具、技能、插件、定时与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 默认沙箱 / 智能自动 / 全自动）、复制会话 ID 或开启旁路快问。")
                 )
             }
 
@@ -165,7 +165,7 @@ public struct TipsAndGesturesGuideView: View {
                         dark: Color(red: 0.65, green: 0.38, blue: 0.42) // 深色模式保持灰调干枯玫瑰
                     ),
                     title: String(localized: "双模语音交互"),
-                    description: String(localized: "空闲时轻按右下角麦克风开启实时全双工语音通话；长按则直接唤起系统高精度语音听写转文字。")
+                    description: String(localized: "在「设置 → 语音」中开启「实时语音对话」后，输入框为空且空闲时轻按右下角语音按钮开启实时全双工语音通话；按住说话可流式语音听写转文字，松手自动结束。")
                 )
             }
         }

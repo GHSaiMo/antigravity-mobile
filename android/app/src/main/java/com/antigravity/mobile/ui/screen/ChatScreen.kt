@@ -3260,6 +3260,7 @@ fun ChatScreen(
                                 com.antigravity.mobile.data.service.DiscoveryTooltipManager.markChatToolsPermissionTipSeen(context)
                                 viewModel.setConversationPermissionMode(chosen) { msg -> phase3Notice = msg }
                             },
+                            allowModelLongPressTip = uiState.pendingInteraction == null,
                             onLongPressTipShown = {
                                 shownModelTipThisVisit = true
                             }

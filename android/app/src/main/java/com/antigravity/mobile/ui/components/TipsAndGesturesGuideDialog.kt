@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.antigravity.mobile.BuildConfig
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.loc
 
@@ -147,7 +148,7 @@ fun TipsAndGesturesSubpageContent() {
                     dark = Color(0xFF527BA3) // 深色模式保持灰调柔蓝
                 ),
                 title = "短按模型胶囊".loc,
-                desc = "轻按输入框底部的模型胶囊，在已设定的首选与次选模型（如 Gemini / Claude）之间一键极速轮换。".loc
+                desc = "轻按输入框上方的模型胶囊，在已设定的首选与次选模型（如 Gemini / Claude）之间一键极速轮换。".loc
             )
             GuideDivider()
             GuideRow(
@@ -187,22 +188,25 @@ fun TipsAndGesturesSubpageContent() {
                     dark = Color(0xFF597080) // 深色模式保持蓝灰深青
                 ),
                 title = "会话右上角工具与任务看板".loc,
-                desc = "轻点秒开控制看板，随时查看当前 MCP 工具、系统技能与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 默认沙箱 / 智能自动 / 全自动）、复制会话 ID 或开启旁路快问。".loc
+                desc = "轻点秒开控制看板，随时查看当前 MCP 工具、技能、插件、定时与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 默认沙箱 / 智能自动 / 全自动）、复制会话 ID 或开启旁路快问。".loc
             )
         }
 
         // Section 3
-        GuideCategory(title = "照片与媒体功能".loc) {
-            GuideRow(
-                icon = Icons.Default.PhotoLibrary,
-                badgeColor = badgeColor(
-                    light = Color(0xFF22C55E), // 浅色模式恢复正常饱和度绿
-                    dark = Color(0xFF618061) // 深色模式保持灰橄榄绿
-                ),
-                title = "相册顶部标题切换文件夹".loc,
-                desc = "在照片选择抽屉中，轻点顶部「最近项目」标题即可呼出相册选择器，精准定位「截屏」或指定相册，无需无休止向上滑动。".loc
-            )
-            GuideDivider()
+        val mediaSectionTitle = if (BuildConfig.ENABLE_INLINE_PHOTO_LIBRARY) "照片与媒体功能".loc else "语音".loc
+        GuideCategory(title = mediaSectionTitle) {
+            if (BuildConfig.ENABLE_INLINE_PHOTO_LIBRARY) {
+                GuideRow(
+                    icon = Icons.Default.PhotoLibrary,
+                    badgeColor = badgeColor(
+                        light = Color(0xFF22C55E), // 浅色模式恢复正常饱和度绿
+                        dark = Color(0xFF618061) // 深色模式保持灰橄榄绿
+                    ),
+                    title = "相册顶部标题切换文件夹".loc,
+                    desc = "在照片选择抽屉中，轻点顶部「最近项目」标题即可呼出相册选择器，精准定位「截屏」或指定相册，无需无休止向上滑动。".loc
+                )
+                GuideDivider()
+            }
             GuideRow(
                 icon = Icons.Default.Mic,
                 badgeColor = badgeColor(
@@ -210,7 +214,7 @@ fun TipsAndGesturesSubpageContent() {
                     dark = Color(0xFFA6616B) // 深色模式保持灰调干枯玫瑰
                 ),
                 title = "双模语音交互".loc,
-                desc = "空闲时轻按右下角麦克风开启实时全双工语音通话；长按则直接唤起系统高精度语音听写转文字。".loc
+                desc = "在「设置 → 语音」中开启「实时语音对话」后，输入框为空且空闲时轻按右下角语音按钮开启实时全双工语音通话；长按可开启流式语音听写转文字，再次点击停止按钮即可结束。".loc
             )
         }
 
