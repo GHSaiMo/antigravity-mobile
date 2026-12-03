@@ -406,6 +406,21 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 
 	wantDelta := r.URL.Query().Get("delta") == "1"
 	wantFullSteps := r.URL.Query().Get("full") == "1"
+	stepWindow := 0
+	if !wantFullSteps {
+		if r.URL.Query().Get("paged") == "1" {
+			stepWindow = streamInitialStepWindow
+		}
+		if rawWin := strings.TrimSpace(r.URL.Query().Get("stepWindow")); rawWin != "" {
+			if val, err := strconv.Atoi(rawWin); err == nil && val > 0 {
+				if val > maxCascadeStepsPageSize {
+					val = maxCascadeStepsPageSize
+				}
+				stepWindow = val
+			}
+		}
+	}
+	wantPagedSteps := stepWindow > 0
 	sinceRev, _ := strconv.ParseUint(r.URL.Query().Get("sinceRev"), 10, 64)
 	// Step-rendering clients (the web app) never read the messages window; messages=0 drops it so
 	// every frame (and the large init frame) is not sent twice in two shapes.
@@ -499,13 +514,17 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	stepsBaseOffsetSet := false
 	if wantDelta && sinceRev > 0 {
 		if savedDelta, savedFP, ok := p.streamResume.lookup(sinceRev, cascadeID, isMessagesOnly, omitMessages); ok {
-			deltaState = savedDelta
-			lastFingerprint = savedFP
-			connStreamRev = sinceRev
-			resumedFromRev = true
-			if savedOff, hasOff := lookupStreamStepsOffset(sinceRev); hasOff {
-				stepsBaseOffset = savedOff
-				stepsBaseOffsetSet = true
+			savedOff, hasOff := lookupStreamStepsOffset(sinceRev)
+			// Only resume when pagination mode is compatible with the saved window offset.
+			if wantPagedSteps || !hasOff || savedOff == 0 {
+				deltaState = savedDelta
+				lastFingerprint = savedFP
+				connStreamRev = sinceRev
+				resumedFromRev = true
+				if wantPagedSteps && hasOff {
+					stepsBaseOffset = savedOff
+					stepsBaseOffsetSet = true
+				}
 			}
 		}
 	}
@@ -745,38 +764,42 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			IsScheduledTask:         details.IsScheduledTask,
 		}
 
+		stepsOffsetShifted := false
 		if !isMessagesOnly {
 			totalSteps := len(details.Steps)
 			if payload.TotalSteps < totalSteps {
 				payload.TotalSteps = totalSteps
 			}
-			if !wantFullSteps && totalSteps > streamInitialStepWindow {
+			if wantPagedSteps {
 				if !stepsBaseOffsetSet {
-					stepsBaseOffset = totalSteps - streamInitialStepWindow
+					if totalSteps > stepWindow {
+						stepsBaseOffset = totalSteps - stepWindow
+					} else {
+						stepsBaseOffset = 0
+					}
 					stepsBaseOffsetSet = true
-				}
-				if stepsBaseOffset > totalSteps {
-					stepsBaseOffset = totalSteps
+				} else if stepsBaseOffset > totalSteps || (stepsBaseOffset == totalSteps && totalSteps > 0) {
+					// Trajectory reverted past the anchored window base: recalculate a fresh tail
+					// window and emit a full init frame so the client never sees an empty slice.
+					prevOff := stepsBaseOffset
+					if totalSteps > stepWindow {
+						stepsBaseOffset = totalSteps - stepWindow
+					} else {
+						stepsBaseOffset = 0
+					}
+					if stepsBaseOffset != prevOff {
+						stepsOffsetShifted = true
+					}
 				}
 				payload.Steps = details.Steps[stepsBaseOffset:]
 				payload.StepsOffset = stepsBaseOffset
 				payload.HasMoreSteps = stepsBaseOffset > 0
 			} else {
-				if !stepsBaseOffsetSet {
-					stepsBaseOffset = 0
-					stepsBaseOffsetSet = true
-				} else if stepsBaseOffset > totalSteps {
-					stepsBaseOffset = totalSteps
-				}
-				if !wantFullSteps && stepsBaseOffset > 0 {
-					payload.Steps = details.Steps[stepsBaseOffset:]
-					payload.StepsOffset = stepsBaseOffset
-					payload.HasMoreSteps = true
-				} else {
-					payload.Steps = details.Steps
-					payload.StepsOffset = 0
-					payload.HasMoreSteps = false
-				}
+				stepsBaseOffset = 0
+				stepsBaseOffsetSet = true
+				payload.Steps = details.Steps
+				payload.StepsOffset = 0
+				payload.HasMoreSteps = false
 			}
 			if len(liveTranslations) > 0 {
 				payload.LiveTextTranslations = liveTranslations
@@ -787,7 +810,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			payload.TurnOutline = nil
 		}
 
-		if firstPush && !resumedFromRev {
+		if (firstPush && !resumedFromRev) || stepsOffsetShifted {
 			payload.Type = "init"
 		}
 

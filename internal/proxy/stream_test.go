@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -404,8 +405,25 @@ func TestCascadeStream_PaginatedInitAndCascadeStepsEndpoint(t *testing.T) {
 	}))
 	defer gw.Close()
 
-	// 1. Default Web PWA stream slices init payload to latest 120 steps with stepsOffset=30, hasMoreSteps=true
-	wsURL := "ws" + strings.TrimPrefix(gw.URL, "http") + "/gateway/cascade/stream?cascadeId=" + cid + "&delta=1&messages=0"
+	// 1. Default stream (no paged=1) stays backward-compatible and returns all 150 steps
+	wsDefaultURL := "ws" + strings.TrimPrefix(gw.URL, "http") + "/gateway/cascade/stream?cascadeId=" + cid + "&delta=1&messages=0"
+	connDefault, _, err := websocket.DefaultDialer.Dial(wsDefaultURL, nil)
+	if err != nil {
+		t.Fatalf("WS default dial failed: %v", err)
+	}
+	defer connDefault.Close()
+	_ = connDefault.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var defaultPayload StreamUpdatePayload
+	if err := connDefault.ReadJSON(&defaultPayload); err != nil {
+		t.Fatalf("read default init payload: %v", err)
+	}
+	if defaultPayload.Type != "init" || defaultPayload.TotalSteps != 150 || len(defaultPayload.Steps) != 150 || defaultPayload.StepsOffset != 0 || defaultPayload.HasMoreSteps {
+		t.Fatalf("unexpected default full init payload: type=%q total=%d len=%d offset=%d hasMore=%v",
+			defaultPayload.Type, defaultPayload.TotalSteps, len(defaultPayload.Steps), defaultPayload.StepsOffset, defaultPayload.HasMoreSteps)
+	}
+
+	// 2. Opt-in paged=1 stream slices init payload to latest 120 steps with stepsOffset=30, hasMoreSteps=true
+	wsURL := "ws" + strings.TrimPrefix(gw.URL, "http") + "/gateway/cascade/stream?cascadeId=" + cid + "&delta=1&messages=0&paged=1"
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	if err != nil {
 		t.Fatalf("WS dial failed: %v", err)
@@ -421,8 +439,8 @@ func TestCascadeStream_PaginatedInitAndCascadeStepsEndpoint(t *testing.T) {
 			initPayload.Type, initPayload.TotalSteps, len(initPayload.Steps), initPayload.StepsOffset, initPayload.HasMoreSteps)
 	}
 
-	// 2. full=1 returns all 150 steps
-	wsFullURL := "ws" + strings.TrimPrefix(gw.URL, "http") + "/gateway/cascade/stream?cascadeId=" + cid + "&full=1&messages=0"
+	// 3. full=1 explicitly overrides paged=1 and returns all 150 steps
+	wsFullURL := "ws" + strings.TrimPrefix(gw.URL, "http") + "/gateway/cascade/stream?cascadeId=" + cid + "&paged=1&full=1&messages=0"
 	connFull, _, err := websocket.DefaultDialer.Dial(wsFullURL, nil)
 	if err != nil {
 		t.Fatalf("WS full dial failed: %v", err)
@@ -472,6 +490,66 @@ func TestCascadeStream_PaginatedInitAndCascadeStepsEndpoint(t *testing.T) {
 	_ = json.Unmarshal(recMid.Body.Bytes(), &midResp)
 	if len(midResp.Steps) != 20 || midResp.Offset != 10 || !midResp.HasMore {
 		t.Fatalf("unexpected middle steps page: len=%d offset=%d hasMore=%v", len(midResp.Steps), midResp.Offset, midResp.HasMore)
+	}
+}
+
+func TestCascadeStream_PagedWindowReanchorsOnRevert(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	const cid = "cid-stream-paged-revert"
+	defer ClearTrajectoryCache(cid)
+
+	buildTraj := func(n int) string {
+		var parts []string
+		for i := 0; i < n; i++ {
+			parts = append(parts, fmt.Sprintf(`{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"userResponse":"turn-%d"}}`, i))
+		}
+		return `{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + cid + `","summary":"Revert test","steps":[` + strings.Join(parts, ",") + `]}}`
+	}
+
+	var currentSteps atomic.Int32
+	currentSteps.Store(100)
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory") {
+			_, _ = w.Write([]byte(buildTraj(int(currentSteps.Load()))))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	gw := httptest.NewServer(http.HandlerFunc(p.ServeHTTP))
+	defer gw.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(gw.URL, "http") + "/gateway/cascade/stream?cascadeId=" + cid + "&delta=1&messages=0&stepWindow=40"
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("WS dial failed: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(4 * time.Second))
+
+	var first StreamUpdatePayload
+	if err := conn.ReadJSON(&first); err != nil {
+		t.Fatalf("read first init: %v", err)
+	}
+	if first.Type != "init" || len(first.Steps) != 40 || first.StepsOffset != 60 || !first.HasMoreSteps {
+		t.Fatalf("unexpected initial stepWindow=40 payload: type=%q len=%d offset=%d hasMore=%v",
+			first.Type, len(first.Steps), first.StepsOffset, first.HasMoreSteps)
+	}
+
+	// Simulate revert down to 20 steps (< previous stepsBaseOffset=60)
+	currentSteps.Store(20)
+	ClearTrajectoryCache(cid)
+	p.notifyStreamTouch(cid)
+
+	var afterRevert StreamUpdatePayload
+	if err := conn.ReadJSON(&afterRevert); err != nil {
+		t.Fatalf("read post-revert frame: %v", err)
+	}
+	if afterRevert.Type != "init" || afterRevert.Delta || len(afterRevert.Steps) != 20 || afterRevert.StepsOffset != 0 || afterRevert.HasMoreSteps {
+		t.Fatalf("expected re-anchored full init after revert, got type=%q delta=%v len=%d offset=%d hasMore=%v",
+			afterRevert.Type, afterRevert.Delta, len(afterRevert.Steps), afterRevert.StepsOffset, afterRevert.HasMoreSteps)
 	}
 }
 

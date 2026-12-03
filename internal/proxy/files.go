@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"antigravity-mobile/internal/e2ee"
+	"antigravity-mobile/internal/i18n"
 )
 
 var errAccessRestricted = errors.New("access to file is restricted")
@@ -1434,10 +1435,11 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 	textPreviewMax := maxReadSizeBytes
 	if prefs := GetActiveFileTransferPrefs(); prefs.MaxPreviewMB > 0 {
 		customBytes := int64(prefs.MaxPreviewMB) * 1024 * 1024
-		if customBytes > 50*1024*1024 {
-			customBytes = 50 * 1024 * 1024
+		// Keep in-memory JSON text preview capped at maxReadSizeBytes (10MB), while still
+		// honoring tighter user-configured preview limits (e.g. 5MB).
+		if customBytes < int64(textPreviewMax) {
+			textPreviewMax = int(customBytes)
 		}
-		textPreviewMax = int(customBytes)
 	}
 	if fi.Size() > int64(textPreviewMax) {
 		return nil, fmt.Errorf("file size (%d MB) exceeds %dMB preview limit", (fi.Size()+1048575)/(1024*1024), textPreviewMax/(1024*1024))
@@ -1633,6 +1635,8 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodHead && parseImagePreviewMode(q.Get("preview")) == imagePreviewNone {
 		limits := GetActiveFileTransferPrefs()
+		uiLang := resolveRequestUILang(r)
+		sizeMB := (fi.Size() + 1048575) / (1024 * 1024)
 		if !forceDownload && q.Get("inline_guard") == "1" && limits.MaxPreviewMB > 0 {
 			maxPrevBytes := int64(limits.MaxPreviewMB) * 1024 * 1024
 			if fi.Size() > maxPrevBytes {
@@ -1643,7 +1647,15 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 					"error":        "preview_limit_exceeded",
 					"sizeBytes":    fi.Size(),
 					"maxPreviewMB": limits.MaxPreviewMB,
-					"message":      fmt.Sprintf("文件大小 (%d MB) 超过当前在线预览上限 (%d MB)，已禁止预览，请直接下载查看。", (fi.Size()+1048575)/(1024*1024), limits.MaxPreviewMB),
+					"message": i18n.Sprintf5For(
+						uiLang,
+						"文件大小 (%d MB) 超过当前在线预览上限 (%d MB)，已禁止预览，请直接下载查看。",
+						"檔案大小 (%d MB) 超過目前線上預覽上限 (%d MB)，已禁止預覽，請直接下載查看。",
+						"File size (%d MB) exceeds the current inline preview limit (%d MB). Inline preview is disabled; please download to view.",
+						"ファイルサイズ (%d MB) が現在のオンラインプレビュー上限 (%d MB) を超えているためプレビューできません。ダウンロードしてご確認ください。",
+						"Dosya boyutu (%d MB) mevcut çevrimiçi önizleme sınırını (%d MB) aşıyor. Önizleme devre dışı bırakıldı; görüntülemek için lütfen indirin.",
+						sizeMB, limits.MaxPreviewMB,
+					),
 				})
 				return
 			}
@@ -1658,7 +1670,15 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 					"error":         "download_limit_exceeded",
 					"sizeBytes":     fi.Size(),
 					"maxDownloadMB": limits.MaxDownloadMB,
-					"message":       fmt.Sprintf("文件大小 (%d MB) 超过当前设置的最大下载上限 (%d MB)，可在设置中调高或设为不限制。", (fi.Size()+1048575)/(1024*1024), limits.MaxDownloadMB),
+					"message": i18n.Sprintf5For(
+						uiLang,
+						"文件大小 (%d MB) 超过当前设置的最大下载上限 (%d MB)，可在设置中调高或设为不限制。",
+						"檔案大小 (%d MB) 超過目前設定的最大下載上限 (%d MB)，可在設定中調高或設為不限制。",
+						"File size (%d MB) exceeds the configured maximum download limit (%d MB). You can raise it or set it to unlimited in Settings.",
+						"ファイルサイズ (%d MB) が設定された最大ダウンロード上限 (%d MB) を超えています。設定から上限を引き上げるか無制限に変更できます。",
+						"Dosya boyutu (%d MB) yapılandırılan maksimum indirme sınırını (%d MB) aşıyor. Ayarlar'dan sınırı yükseltebilir veya sınırsız yapabilirsiniz.",
+						sizeMB, limits.MaxDownloadMB,
+					),
 				})
 				return
 			}

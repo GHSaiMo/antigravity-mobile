@@ -63,7 +63,7 @@ func TestFileTransferPrefsAndStreamingDownloadLimits(t *testing.T) {
 		"window.__mgyPreviewBlockedMsg",
 		"_mgySrbCap=window.__mgyPreviewLimitBytes",
 		"window.__mgyRenderDirectDownloadBtn(F,a.mgyDownloadUri,a.mgyConvId,a.mgyFileSize)",
-		"window.__mgyTriggerDirectDownload(a,n??p,r?.version?.size)",
+		`window.__mgyTriggerDirectDownload(a,(typeof n!=="undefined"&&n!=null?n:(typeof p!=="undefined"?p:void 0)),r?.version?.size)`,
 		"var pa=WE(ag(a))",
 	} {
 		if !strings.Contains(patched, want) {
@@ -93,4 +93,32 @@ func TestFileTransferPrefsAndStreamingDownloadLimits(t *testing.T) {
 	if wDl.Header().Get("X-File-Size") != "10" {
 		t.Fatalf("expected X-File-Size=10, got %q", wDl.Header().Get("X-File-Size"))
 	}
+
+	// 5. Verify localized 413 preview_limit_exceeded response honors lang=en / lang=tr
+	_, _ = p.ApplyFileTransferPrefsPatch(FileTransferPrefsPatch{MaxPreviewMB: intPtr(5), MaxDownloadMB: intPtr(0)})
+	bigPath := filepath.Join(inboxDir, "big6mb.bin")
+	if err := os.WriteFile(bigPath, make([]byte, 6*1024*1024), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w413 := httptest.NewRecorder()
+	req413 := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+bigPath+"&inline_guard=1&lang=en", nil)
+	p.HandleFileRaw(w413, req413)
+	if w413.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 for >5MB inline_guard, got %d: %s", w413.Code, w413.Body.String())
+	}
+	if !strings.Contains(w413.Body.String(), "exceeds the current inline preview limit") {
+		t.Fatalf("expected localized EN preview_limit_exceeded message, got %s", w413.Body.String())
+	}
+
+	// 6. Verify text preview (readFileContentFromResolvedPath) stays capped at 10MB even when MaxPreviewMB=50
+	_, _ = p.ApplyFileTransferPrefsPatch(FileTransferPrefsPatch{MaxPreviewMB: intPtr(50)})
+	bigTxtPath := filepath.Join(inboxDir, "big11mb.txt")
+	if err := os.WriteFile(bigTxtPath, bytes.Repeat([]byte("a"), 11*1024*1024), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readFileContentFromResolvedPath(bigTxtPath); err == nil || !strings.Contains(err.Error(), "10MB preview limit") {
+		t.Fatalf("expected 10MB cap for text JSON preview even when MaxPreviewMB=50, got err=%v", err)
+	}
 }
+
+func intPtr(v int) *int { return &v }

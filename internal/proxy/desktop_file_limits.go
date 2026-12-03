@@ -44,7 +44,7 @@ var desktopFileLimitPatches = []desktopFileLimitPatch{
 	{
 		name: "trigger_direct_download",
 		re:   regexp.MustCompile(`if\(([a-zA-Z0-9_$]+)\?\.type==="exists"&&[a-zA-Z0-9_$]+\.data\.kind==="binary"&&a\)\{(var [a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\([a-zA-Z0-9_$]+\(a\)\))`),
-		repl: `if(a&&window.__mgyTriggerDirectDownload&&window.__mgyTriggerDirectDownload(a,n??p,${1}?.version?.size))return;if(${1}?.type==="exists"&&${1}.data.kind==="binary"&&a){${2}`,
+		repl: `if(a&&window.__mgyTriggerDirectDownload&&window.__mgyTriggerDirectDownload(a,(typeof n!=="undefined"&&n!=null?n:(typeof p!=="undefined"?p:void 0)),${1}?.version?.size))return;if(${1}?.type==="exists"&&${1}.data.kind==="binary"&&a){${2}`,
 	},
 }
 

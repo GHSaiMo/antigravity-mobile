@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/i18n"
 	"github.com/gorilla/websocket"
 )
 
@@ -291,7 +292,13 @@ func extractAlertMetaFromDetails(kind string, details *TrajectoryDetails) (convT
 				summary = stripMarkdownForAlertSummary(pi.Questions[0].Question, 140)
 			}
 		} else if details.CanProceed && !details.ProceedDismissed {
-			summary = "方案已就绪，等待确认 Proceed 继续执行"
+			summary = i18n.T5(
+				"方案已就绪，等待确认 Proceed 继续执行",
+				"方案已就緒，等待確認 Proceed 繼續執行",
+				"Plan is ready — waiting for Proceed confirmation",
+				"プランの準備が完了しました。Proceed の確認待ちです",
+				"Plan hazır — devam etmek için Proceed onayı bekleniyor",
+			)
 		}
 	case "error":
 		if cleaned := stripMarkdownForAlertSummary(details.ErrorMessage, 140); cleaned != "" {

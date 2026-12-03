@@ -299,6 +299,19 @@ func TestHandleDesktopUpdateRemoteMergeAndApplyMessaging(t *testing.T) {
 
 func TestHandleDesktopUpdateSkipsRemoteManifestForCLIUpstream(t *testing.T) {
 	origLookup := lookupProcessDetails
+	detailsByPID := map[int]inspector.ProcessDetails{
+		1003: {
+			ExecutablePath: "/usr/local/bin/agy",
+			CommandLine:    "/usr/local/bin/agy --csrf_token=abc remote-control serve",
+		},
+		2001: {
+			ExecutablePath: "/opt/Antigravity/resources/bin/language_server_linux_arm64",
+			CommandLine:    "/opt/Antigravity/resources/bin/language_server_linux_arm64 --csrf_token=abc",
+		},
+	}
+	lookupProcessDetails = func(pid int) inspector.ProcessDetails {
+		return detailsByPID[pid]
+	}
 	t.Cleanup(func() { lookupProcessDetails = origLookup })
 
 	var hostCurrentVer, hostLatestVer string
@@ -363,12 +376,6 @@ func TestHandleDesktopUpdateSkipsRemoteManifestForCLIUpstream(t *testing.T) {
 			remoteCalled = 0
 			hostCurrentVer, hostLatestVer, hostUpdateAvail = "1.5.22", "", false
 			p.insp = &stubDiscoverer{info: tc.info}
-			lookupProcessDetails = func(pid int) inspector.ProcessDetails {
-				if pid == tc.info.PID {
-					return tc.details
-				}
-				return inspector.ProcessDetails{}
-			}
 
 			rec := httptest.NewRecorder()
 			p.HandleDesktopUpdate(rec, httptest.NewRequest(http.MethodGet, "/gateway/desktop/update?refresh=1", nil))
@@ -404,12 +411,6 @@ func TestHandleDesktopUpdateSkipsRemoteManifestForCLIUpstream(t *testing.T) {
 			Version:    "2.36.0",
 			AppDataDir: "/home/dev/.gemini/antigravity",
 		}}
-		lookupProcessDetails = func(pid int) inspector.ProcessDetails {
-			return inspector.ProcessDetails{
-				ExecutablePath: "/opt/Antigravity/resources/bin/language_server_linux_arm64",
-				CommandLine:    "/opt/Antigravity/resources/bin/language_server_linux_arm64 --csrf_token=abc",
-			}
-		}
 
 		rec := httptest.NewRecorder()
 		p.HandleDesktopUpdate(rec, httptest.NewRequest(http.MethodGet, "/gateway/desktop/update?refresh=1", nil))
