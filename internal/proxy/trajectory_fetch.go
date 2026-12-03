@@ -147,13 +147,13 @@ func (p *Proxy) lookupCascadeTitle(cascadeID string, port int, token string) str
 				if defaultTrajCache.cascadeTitleFallback == nil {
 					defaultTrajCache.cascadeTitleFallback = make(map[string]bool)
 				}
-				if len(defaultTrajCache.cascadeTitles) > maxMetadataMapSize {
+				if len(defaultTrajCache.cascadeTitles) > maxCascadeTitlesSize {
 					count := 0
 					for k := range defaultTrajCache.cascadeTitles {
 						delete(defaultTrajCache.cascadeTitles, k)
 						delete(defaultTrajCache.cascadeTitleFallback, k)
 						count++
-						if count >= maxMetadataMapSize/2 {
+						if count >= maxCascadeTitlesSize/4 {
 							break
 						}
 					}
@@ -316,6 +316,14 @@ func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
 		}
 		cascadeID := strings.TrimSuffix(name, ".db")
 		if defaultTrajCache.loadedCascades[cascadeID] || IsDeletedCascade(cascadeID) {
+			continue
+		}
+
+		// Skip archived sessions so high-volume archived workspaces never consume the eager preload
+		// budget and starve active conversations in other workspaces. Archived sessions still appear
+		// via JetboxSubscribeToSummaries and load on demand via LoadTrajectory when opened.
+		if archived, found := readAnnotationArchived(cascadeID); found && archived {
+			defaultTrajCache.loadedCascades[cascadeID] = true
 			continue
 		}
 
@@ -1226,6 +1234,13 @@ func (p *Proxy) ParseTrajectoryDetailsCached(rawResp *upstreamTrajectoryResp) Tr
 			cached.parsed = &stored
 		}
 		defaultTrajCache.trajCacheMu.Unlock()
+		if rawResp.NumTotalSteps > 0 || len(rawResp.Trajectory.Steps) > 0 || details.HasError || details.PendingInteraction != nil {
+			stepCount := rawResp.NumTotalSteps
+			if stepCount <= 0 {
+				stepCount = len(rawResp.Trajectory.Steps)
+			}
+			defaultSummaryEnrichment.RecordFromDetails(cid, stepCount, "", rawResp.Status, details, false)
+		}
 	}
 	return details
 }

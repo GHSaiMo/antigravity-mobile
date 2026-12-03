@@ -31,15 +31,30 @@ type metadataCacheEntry struct {
 	fetchedAt       time.Time
 }
 
-// annotationTitleCacheEntry caches the parsed title from an annotation .pbtxt file.
-type annotationTitleCacheEntry struct {
-	title     string
+// annotationFieldsCacheEntry caches all parsed fields from a single .pbtxt annotation file read
+// so title, archived, starred, and permission_preset share one parse and one cache lookup.
+type annotationFieldsCacheEntry struct {
+	title            string
+	hasArchived      bool
+	archived         bool
+	hasStarred       bool
+	starred          bool
+	permissionPreset string
+	fetchedAt        time.Time
+}
+
+// annotationDirIndexEntry caches the set of existing .pbtxt filenames in an annotations/ directory
+// so non-existent annotation files cost 0 per-conversation disk syscalls.
+type annotationDirIndexEntry struct {
+	files     map[string]struct{}
 	fetchedAt time.Time
 }
 
 const (
-	maxMetadataMapSize = 256
-	annotationCacheTTL = 5 * time.Second
+	maxMetadataMapSize     = 256
+	maxAnnotationCacheSize = 4096
+	annotationCacheTTL     = 5 * time.Second
+	annotationDirIndexTTL  = 2 * time.Second
 )
 
 // TrajectoryCache encapsulates all mutable trajectory-related state with proper synchronization.
@@ -85,27 +100,30 @@ type TrajectoryCache struct {
 	metadataCache   map[string]*metadataCacheEntry
 	metadataCacheMu sync.RWMutex
 
-	// annotationTitleCache caches parsed .pbtxt annotation titles (TTL: 5s) to eliminate
-	// hot-path disk I/O during stream polling and status inquiries.
-	annotationTitleCache   map[string]*annotationTitleCacheEntry
-	annotationTitleCacheMu sync.RWMutex
+	// annotationFieldsCache caches all parsed .pbtxt annotation fields (TTL: 5s, cap: 4096)
+	// and annotationDirIndex caches existing .pbtxt filenames per annotations/ dir (TTL: 2s)
+	// to eliminate repeated hot-path disk I/O across 500+ conversations.
+	annotationFieldsCache   map[string]*annotationFieldsCacheEntry
+	annotationDirIndex      map[string]*annotationDirIndexEntry
+	annotationFieldsCacheMu sync.RWMutex
 }
 
 // NewTrajectoryCache creates a new TrajectoryCache with initialized maps.
 func NewTrajectoryCache() *TrajectoryCache {
 	return &TrajectoryCache{
-		trajCache:            make(map[string]*trajectoryCacheEntry),
-		genByID:              make(map[string]uint64),
-		mutatedUntil:         make(map[string]time.Time),
-		cascadeTitles:        make(map[string]string),
-		cascadeTitleFallback: make(map[string]bool),
-		cascadeScheduled:     make(map[string]bool),
-		cascadeConfigs:       make(map[string]json.RawMessage),
-		cascadeModels:        make(map[string]string),
-		loadedCascades:       make(map[string]bool),
-		deletedCascades:      make(map[string]time.Time),
-		metadataCache:        make(map[string]*metadataCacheEntry),
-		annotationTitleCache: make(map[string]*annotationTitleCacheEntry),
+		trajCache:             make(map[string]*trajectoryCacheEntry),
+		genByID:               make(map[string]uint64),
+		mutatedUntil:          make(map[string]time.Time),
+		cascadeTitles:         make(map[string]string),
+		cascadeTitleFallback:  make(map[string]bool),
+		cascadeScheduled:      make(map[string]bool),
+		cascadeConfigs:        make(map[string]json.RawMessage),
+		cascadeModels:         make(map[string]string),
+		loadedCascades:        make(map[string]bool),
+		deletedCascades:       make(map[string]time.Time),
+		metadataCache:         make(map[string]*metadataCacheEntry),
+		annotationFieldsCache: make(map[string]*annotationFieldsCacheEntry),
+		annotationDirIndex:    make(map[string]*annotationDirIndexEntry),
 	}
 }
 
@@ -245,6 +263,7 @@ func RecordDeletedCascade(cascadeID string) {
 		return
 	}
 	InvalidateCascadeValidCache(cascadeID)
+	defaultSummaryEnrichment.Invalidate(cascadeID)
 
 	defaultTrajCache.cascadeModelsMu.Lock()
 	if defaultTrajCache.cascadeModels != nil {
@@ -364,26 +383,11 @@ const (
 	maxArtifactMetadataCacheSize = 2048
 )
 
-func readCachedArtifactMetadata(filePath string) (ArtifactMetadata, bool) {
-	defaultTrajCache.metadataCacheMu.RLock()
-	if entry, ok := defaultTrajCache.metadataCache[filePath]; ok {
-		if time.Since(entry.fetchedAt) < metadataCacheTTL {
-			meta, hasMeta := entry.meta, entry.hasMeta
-			defaultTrajCache.metadataCacheMu.RUnlock()
-			return meta, hasMeta
-		}
-	}
-	defaultTrajCache.metadataCacheMu.RUnlock()
-
-	var parsed ArtifactMetadata
-	hasMeta := false
-	if metaData, err := os.ReadFile(filePath); err == nil {
-		if err := json.Unmarshal(metaData, &parsed); err == nil {
-			hasMeta = true
-		}
-	}
-
+func setMetadataCacheEntry(key string, entry *metadataCacheEntry) {
 	now := time.Now()
+	if entry.fetchedAt.IsZero() {
+		entry.fetchedAt = now
+	}
 	defaultTrajCache.metadataCacheMu.Lock()
 	if defaultTrajCache.metadataCache == nil {
 		defaultTrajCache.metadataCache = make(map[string]*metadataCacheEntry)
@@ -407,13 +411,35 @@ func readCachedArtifactMetadata(filePath string) (ArtifactMetadata, bool) {
 			}
 		}
 	}
-	defaultTrajCache.metadataCache[filePath] = &metadataCacheEntry{
+	defaultTrajCache.metadataCache[key] = entry
+	defaultTrajCache.metadataCacheMu.Unlock()
+}
+
+func readCachedArtifactMetadata(filePath string) (ArtifactMetadata, bool) {
+	defaultTrajCache.metadataCacheMu.RLock()
+	if entry, ok := defaultTrajCache.metadataCache[filePath]; ok {
+		if time.Since(entry.fetchedAt) < metadataCacheTTL {
+			meta, hasMeta := entry.meta, entry.hasMeta
+			defaultTrajCache.metadataCacheMu.RUnlock()
+			return meta, hasMeta
+		}
+	}
+	defaultTrajCache.metadataCacheMu.RUnlock()
+
+	var parsed ArtifactMetadata
+	hasMeta := false
+	if metaData, err := os.ReadFile(filePath); err == nil {
+		if err := json.Unmarshal(metaData, &parsed); err == nil {
+			hasMeta = true
+		}
+	}
+
+	setMetadataCacheEntry(filePath, &metadataCacheEntry{
 		hasMeta:         hasMeta,
 		meta:            parsed,
 		requestFeedback: parsed.RequestFeedback,
-		fetchedAt:       now,
-	}
-	defaultTrajCache.metadataCacheMu.Unlock()
+		fetchedAt:       time.Now(),
+	})
 	return parsed, hasMeta
 }
 
@@ -468,12 +494,8 @@ func ClearTrajectoryCache(cascadeID string) {
 	delete(defaultTrajCache.loadedCascades, cascadeID)
 	defaultTrajCache.loadedCascadesMu.Unlock()
 
-	defaultTrajCache.annotationTitleCacheMu.Lock()
-	if defaultTrajCache.annotationTitleCache != nil {
-		delete(defaultTrajCache.annotationTitleCache, cascadeID)
-	}
-	defaultTrajCache.annotationTitleCacheMu.Unlock()
-
+	invalidateAnnotationCache(cascadeID)
+	defaultSummaryEnrichment.Invalidate(cascadeID)
 	InvalidateCascadeValidCache(cascadeID)
 }
 
@@ -522,64 +544,143 @@ func clearCascadeMutated(cascadeID string) {
 	defaultTrajCache.trajCacheMu.Unlock()
 }
 
-func readAnnotationTitle(cascadeID string) string {
-	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
-		return ""
-	}
-
-	// 1. Check in-memory annotation title cache (TTL: 5s)
-	defaultTrajCache.annotationTitleCacheMu.RLock()
-	if entry, ok := defaultTrajCache.annotationTitleCache[cascadeID]; ok {
-		if time.Since(entry.fetchedAt) < annotationCacheTTL {
-			defaultTrajCache.annotationTitleCacheMu.RUnlock()
-			return entry.title
-		}
-	}
-	defaultTrajCache.annotationTitleCacheMu.RUnlock()
-
-	p := resolveAntigravitySubPath("annotations", cascadeID+".pbtxt")
-	if p == "" {
-		return ""
-	}
-	b, err := os.ReadFile(p)
-	title := ""
-	if err == nil {
-		m := titleRegex.FindSubmatch(b)
-		if len(m) > 1 {
-			title = string(m[1])
-		}
-	}
-
-	// Update cache
-	defaultTrajCache.annotationTitleCacheMu.Lock()
-	if defaultTrajCache.annotationTitleCache == nil {
-		defaultTrajCache.annotationTitleCache = make(map[string]*annotationTitleCacheEntry)
-	}
-	if len(defaultTrajCache.annotationTitleCache) >= maxMetadataMapSize {
-		cutoff := time.Now().Add(-annotationCacheTTL)
-		for k, v := range defaultTrajCache.annotationTitleCache {
-			if v.fetchedAt.Before(cutoff) {
-				delete(defaultTrajCache.annotationTitleCache, k)
+func invalidateAnnotationCache(cascadeID string) {
+	defaultTrajCache.annotationFieldsCacheMu.Lock()
+	if defaultTrajCache.annotationFieldsCache != nil {
+		suffix := "\x00" + cascadeID
+		for k := range defaultTrajCache.annotationFieldsCache {
+			if k == cascadeID || strings.HasSuffix(k, suffix) {
+				delete(defaultTrajCache.annotationFieldsCache, k)
 			}
 		}
-		if len(defaultTrajCache.annotationTitleCache) >= maxMetadataMapSize {
+	}
+	if defaultTrajCache.annotationDirIndex != nil {
+		clear(defaultTrajCache.annotationDirIndex)
+	}
+	defaultTrajCache.annotationFieldsCacheMu.Unlock()
+}
+
+func annotationFileExistsInDir(annDir, filename string) bool {
+	now := time.Now()
+	defaultTrajCache.annotationFieldsCacheMu.RLock()
+	if idx, ok := defaultTrajCache.annotationDirIndex[annDir]; ok && now.Sub(idx.fetchedAt) < annotationDirIndexTTL {
+		_, exists := idx.files[filename]
+		defaultTrajCache.annotationFieldsCacheMu.RUnlock()
+		return exists
+	}
+	defaultTrajCache.annotationFieldsCacheMu.RUnlock()
+
+	files := make(map[string]struct{})
+	if entries, err := os.ReadDir(annDir); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() {
+				name := e.Name()
+				if strings.HasSuffix(name, ".pbtxt") {
+					files[name] = struct{}{}
+				}
+			}
+		}
+	}
+	defaultTrajCache.annotationFieldsCacheMu.Lock()
+	if defaultTrajCache.annotationDirIndex == nil {
+		defaultTrajCache.annotationDirIndex = make(map[string]*annotationDirIndexEntry)
+	}
+	if len(defaultTrajCache.annotationDirIndex) > 32 {
+		clear(defaultTrajCache.annotationDirIndex)
+	}
+	defaultTrajCache.annotationDirIndex[annDir] = &annotationDirIndexEntry{
+		files:     files,
+		fetchedAt: now,
+	}
+	defaultTrajCache.annotationFieldsCacheMu.Unlock()
+	_, exists := files[filename]
+	return exists
+}
+
+func readAnnotationFields(cascadeID string) annotationFieldsCacheEntry {
+	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
+		return annotationFieldsCacheEntry{}
+	}
+	candidates := antigravityHomeCandidates()
+	primaryRoot := ""
+	if len(candidates) > 0 {
+		primaryRoot = candidates[0]
+	}
+	cacheKey := primaryRoot + "\x00" + cascadeID
+
+	defaultTrajCache.annotationFieldsCacheMu.RLock()
+	if entry, ok := defaultTrajCache.annotationFieldsCache[cacheKey]; ok {
+		if time.Since(entry.fetchedAt) < annotationCacheTTL {
+			cp := *entry
+			defaultTrajCache.annotationFieldsCacheMu.RUnlock()
+			return cp
+		}
+	}
+	defaultTrajCache.annotationFieldsCacheMu.RUnlock()
+
+	filename := cascadeID + ".pbtxt"
+	targetPath := ""
+	for _, base := range candidates {
+		annDir := filepath.Join(base, "annotations")
+		if annotationFileExistsInDir(annDir, filename) {
+			targetPath = filepath.Join(annDir, filename)
+			break
+		}
+	}
+
+	parsed := annotationFieldsCacheEntry{fetchedAt: time.Now()}
+	if targetPath != "" {
+		if b, err := os.ReadFile(targetPath); err == nil && len(b) > 0 {
+			if m := titleRegex.FindSubmatch(b); len(m) > 1 {
+				parsed.title = string(m[1])
+			}
+			if m := archivedRegex.FindSubmatch(b); len(m) >= 2 {
+				parsed.hasArchived = true
+				parsed.archived = string(m[1]) == "true"
+			}
+			if m := starredRegex.FindSubmatch(b); len(m) >= 2 {
+				parsed.hasStarred = true
+				parsed.starred = string(m[1]) == "true"
+			}
+			if m := permissionPresetRegex.FindSubmatch(b); len(m) >= 2 {
+				raw := strings.TrimSpace(string(m[1]))
+				if !strings.EqualFold(raw, "AGENT_PERMISSION_PRESET_UNSPECIFIED") {
+					parsed.permissionPreset = raw
+				}
+			}
+		}
+	}
+
+	defaultTrajCache.annotationFieldsCacheMu.Lock()
+	if defaultTrajCache.annotationFieldsCache == nil {
+		defaultTrajCache.annotationFieldsCache = make(map[string]*annotationFieldsCacheEntry)
+	}
+	if len(defaultTrajCache.annotationFieldsCache) >= maxAnnotationCacheSize {
+		cutoff := time.Now().Add(-annotationCacheTTL)
+		for k, v := range defaultTrajCache.annotationFieldsCache {
+			if v.fetchedAt.Before(cutoff) {
+				delete(defaultTrajCache.annotationFieldsCache, k)
+			}
+		}
+		if len(defaultTrajCache.annotationFieldsCache) >= maxAnnotationCacheSize {
 			evicted := 0
-			for k := range defaultTrajCache.annotationTitleCache {
-				delete(defaultTrajCache.annotationTitleCache, k)
+			for k := range defaultTrajCache.annotationFieldsCache {
+				delete(defaultTrajCache.annotationFieldsCache, k)
 				evicted++
-				if evicted >= maxMetadataMapSize/2 {
+				if evicted >= maxAnnotationCacheSize/2 {
 					break
 				}
 			}
 		}
 	}
-	defaultTrajCache.annotationTitleCache[cascadeID] = &annotationTitleCacheEntry{
-		title:     title,
-		fetchedAt: time.Now(),
-	}
-	defaultTrajCache.annotationTitleCacheMu.Unlock()
+	entryCopy := parsed
+	defaultTrajCache.annotationFieldsCache[cacheKey] = &entryCopy
+	defaultTrajCache.annotationFieldsCacheMu.Unlock()
+	return parsed
+}
 
-	return title
+func readAnnotationTitle(cascadeID string) string {
+	return readAnnotationFields(cascadeID).title
 }
 
 func writeAnnotationTitle(cascadeID, title string) {
@@ -606,16 +707,7 @@ func writeAnnotationTitle(cascadeID, title string) {
 			_ = os.WriteFile(p, []byte(newContent), 0600)
 		}
 	}
-
-	// Immediately update annotationTitleCache
-	defaultTrajCache.annotationTitleCacheMu.Lock()
-	if defaultTrajCache.annotationTitleCache != nil {
-		defaultTrajCache.annotationTitleCache[cascadeID] = &annotationTitleCacheEntry{
-			title:     title,
-			fetchedAt: time.Now(),
-		}
-	}
-	defaultTrajCache.annotationTitleCacheMu.Unlock()
+	invalidateAnnotationCache(cascadeID)
 }
 
 var archivedRegex = regexp.MustCompile(`archived:\s*(true|false)`)
@@ -643,25 +735,12 @@ func writeAnnotationArchived(cascadeID string, archived bool) {
 			_ = os.WriteFile(p, []byte(newContent), 0600)
 		}
 	}
+	invalidateAnnotationCache(cascadeID)
 }
 
 func readAnnotationArchived(cascadeID string) (bool, bool) {
-	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
-		return false, false
-	}
-	p := resolveAntigravitySubPath("annotations", cascadeID+".pbtxt")
-	if p == "" {
-		return false, false
-	}
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return false, false
-	}
-	m := archivedRegex.FindSubmatch(b)
-	if len(m) < 2 {
-		return false, false
-	}
-	return string(m[1]) == "true", true
+	f := readAnnotationFields(cascadeID)
+	return f.archived, f.hasArchived
 }
 
 var pinnedRegex = regexp.MustCompile(`pinned:\s*(true|false)`)
@@ -690,6 +769,7 @@ func writeAnnotationPinned(cascadeID string, pinned bool) {
 			_ = os.WriteFile(p, []byte(newContent), 0600)
 		}
 	}
+	invalidateAnnotationCache(cascadeID)
 }
 
 var starredRegex = regexp.MustCompile(`starred:\s*(true|false)`)
@@ -717,50 +797,18 @@ func writeAnnotationStarred(cascadeID string, starred bool) {
 			_ = os.WriteFile(p, []byte(newContent), 0600)
 		}
 	}
+	invalidateAnnotationCache(cascadeID)
 }
 
 func readAnnotationStarred(cascadeID string) (bool, bool) {
-	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
-		return false, false
-	}
-	p := resolveAntigravitySubPath("annotations", cascadeID+".pbtxt")
-	if p == "" {
-		return false, false
-	}
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return false, false
-	}
-	m := starredRegex.FindSubmatch(b)
-	if len(m) < 2 {
-		return false, false
-	}
-	return string(m[1]) == "true", true
+	f := readAnnotationFields(cascadeID)
+	return f.starred, f.hasStarred
 }
 
 var permissionPresetRegex = regexp.MustCompile(`\s*permission_preset:\s*(AGENT_PERMISSION_PRESET_[A-Z_]+)`)
 
 func readAnnotationPermissionPreset(cascadeID string) string {
-	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
-		return ""
-	}
-	p := resolveAntigravitySubPath("annotations", cascadeID+".pbtxt")
-	if p == "" {
-		return ""
-	}
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return ""
-	}
-	m := permissionPresetRegex.FindSubmatch(b)
-	if len(m) < 2 {
-		return ""
-	}
-	raw := strings.TrimSpace(string(m[1]))
-	if strings.EqualFold(raw, "AGENT_PERMISSION_PRESET_UNSPECIFIED") {
-		return ""
-	}
-	return raw
+	return readAnnotationFields(cascadeID).permissionPreset
 }
 
 func writeAnnotationPermissionPreset(cascadeID, upPreset string) {
@@ -771,6 +819,7 @@ func writeAnnotationPermissionPreset(cascadeID, upPreset string) {
 	if p == "" {
 		return
 	}
+	defer invalidateAnnotationCache(cascadeID)
 	trimmed := strings.TrimSpace(upPreset)
 	clearField := trimmed == "" || strings.EqualFold(trimmed, "AGENT_PERMISSION_PRESET_UNSPECIFIED")
 	b, err := os.ReadFile(p)

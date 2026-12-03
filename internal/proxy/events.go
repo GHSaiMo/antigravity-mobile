@@ -64,15 +64,32 @@ type EventsAlert struct {
 	StepCount         int    `json:"stepCount,omitempty"`
 }
 
+// SummariesDeltaPayload carries incremental conversation-list upserts and removals for
+// /gateway/events?delta=1 clients so 500+ session lists update in O(|delta|) instead of full refetches.
+type SummariesDeltaPayload struct {
+	BaseRev  uint64                     `json:"baseRev"`
+	Upserted map[string]json.RawMessage `json:"upserted,omitempty"`
+	Removed  []string                   `json:"removed,omitempty"`
+}
+
+// AccountEventPayload carries real-time account switch or quota refresh signals across all clients.
+type AccountEventPayload struct {
+	Email  string `json:"email,omitempty"`
+	Epoch  uint64 `json:"epoch"`
+	Reason string `json:"reason,omitempty"`
+}
+
 type eventsFrame struct {
-	Type      string            `json:"type"`
-	Rev       uint64            `json:"rev"`
-	TS        int64             `json:"ts,omitempty"`        // server unix ms (beat/hello/alert/drafts_changed/ui_preferences_changed/conversation_order_changed)
-	Desktop   string            `json:"desktop,omitempty"`   // ok | down | unknown (beat/hello)
-	Unchanged bool              `json:"unchanged,omitempty"` // true on hello when client's sinceRev matches current rev
-	Alert     *EventsAlert      `json:"alert,omitempty"`     // present when Type == "alert"
-	Draft     *DraftChangeEvent `json:"draft,omitempty"`     // present when Type == "drafts_changed"
-	BgTaskSig string            `json:"bgTaskSig,omitempty"` // short hash of active background tasks on beat/changed frames
+	Type           string                 `json:"type"`
+	Rev            uint64                 `json:"rev"`
+	TS             int64                  `json:"ts,omitempty"`        // server unix ms (beat/hello/alert/drafts_changed/ui_preferences_changed/conversation_order_changed/summaries_delta/account_switched/quota_changed)
+	Desktop        string                 `json:"desktop,omitempty"`   // ok | down | unknown (beat/hello)
+	Unchanged      bool                   `json:"unchanged,omitempty"` // true on hello when client's sinceRev matches current rev
+	Alert          *EventsAlert           `json:"alert,omitempty"`     // present when Type == "alert"
+	Draft          *DraftChangeEvent      `json:"draft,omitempty"`     // present when Type == "drafts_changed"
+	BgTaskSig      string                 `json:"bgTaskSig,omitempty"` // short hash of active background tasks on beat/changed/summaries_delta frames
+	SummariesDelta *SummariesDeltaPayload `json:"summariesDelta,omitempty"`
+	Account        *AccountEventPayload   `json:"account,omitempty"`
 }
 
 // desktopState reports whether the desktop language_server is reachable: "ok", "down" or "unknown"
@@ -87,12 +104,25 @@ func (p *Proxy) desktopState() string {
 	return "down"
 }
 
+type summariesDeltaMsg struct {
+	rev   uint64
+	delta *SummariesDeltaPayload
+}
+
+type accountEventMsg struct {
+	typ     string
+	payload AccountEventPayload
+}
+
 type eventSub struct {
-	wake      chan struct{}         // capacity 1: bursts of changes coalesce into one frame
-	alerts    chan EventsAlert      // verified task completion/approval/error alerts
-	drafts    chan DraftChangeEvent // real-time cross-device roaming draft updates
-	uiPrefs   chan int64            // capacity 1: coalesced ui_preferences_changed timestamp
-	convOrder chan int64            // capacity 1: coalesced conversation_order_changed timestamp
+	wantDelta     bool
+	wake          chan struct{}            // capacity 1: bursts of changes coalesce into one frame
+	deltas        chan summariesDeltaMsg   // incremental summaries_delta frames for ?delta=1 clients
+	accountEvents chan accountEventMsg     // real-time account_switched / quota_changed broadcasts
+	alerts        chan EventsAlert         // verified task completion/approval/error alerts
+	drafts        chan DraftChangeEvent    // real-time cross-device roaming draft updates
+	uiPrefs       chan int64               // capacity 1: coalesced ui_preferences_changed timestamp
+	convOrder     chan int64               // capacity 1: coalesced conversation_order_changed timestamp
 }
 
 // eventsHub fans change notifications out to subscribers. The zero value is ready to use.
@@ -120,14 +150,21 @@ func (h *eventsHub) currentRevAndHasSig() (uint64, bool) {
 	return h.rev, h.hasSig
 }
 
-// subscribe registers a subscriber; the first one starts the detector via start.
+// subscribe registers a standard subscriber; the first one starts the detector via start.
 func (h *eventsHub) subscribe(start func(ctx context.Context, nudge <-chan struct{})) (*eventSub, func()) {
+	return h.subscribeWithOptions(start, false)
+}
+
+func (h *eventsHub) subscribeWithOptions(start func(ctx context.Context, nudge <-chan struct{}), wantDelta bool) (*eventSub, func()) {
 	s := &eventSub{
-		wake:      make(chan struct{}, 1),
-		alerts:    make(chan EventsAlert, 16),
-		drafts:    make(chan DraftChangeEvent, 32),
-		uiPrefs:   make(chan int64, 1),
-		convOrder: make(chan int64, 1),
+		wantDelta:     wantDelta,
+		wake:          make(chan struct{}, 1),
+		deltas:        make(chan summariesDeltaMsg, 8),
+		accountEvents: make(chan accountEventMsg, 8),
+		alerts:        make(chan EventsAlert, 16),
+		drafts:        make(chan DraftChangeEvent, 32),
+		uiPrefs:       make(chan int64, 1),
+		convOrder:     make(chan int64, 1),
 	}
 	h.mu.Lock()
 	if h.subs == nil {
@@ -155,10 +192,17 @@ func (h *eventsHub) subscribe(start func(ctx context.Context, nudge <-chan struc
 	}
 }
 
-// observe records a new list signature and notifies subscribers when it differs from the last one.
-// The first observation after the detector starts only sets the baseline (advancing rev without wake
-// if the list mutated while zero subscribers were connected).
+// observe records a new list signature and notifies all subscribers when it differs from the last one.
 func (h *eventsHub) observe(sig uint64) {
+	changed, _, _, needDelta := h.observeWithDelta(sig)
+	if changed && needDelta {
+		h.wakeDeltaSubs()
+	}
+}
+
+// observeWithDelta records a new list signature, wakes non-delta subscribers immediately,
+// and tells the caller whether any ?delta=1 subscribers are waiting for a summaries_delta frame.
+func (h *eventsHub) observeWithDelta(sig uint64) (changed bool, prevRev uint64, newRev uint64, needDelta bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !h.hasSig {
@@ -167,18 +211,95 @@ func (h *eventsHub) observe(sig uint64) {
 			h.rev++
 		}
 		h.lastKnownSig, h.hasLastKnownSig = sig, true
-		return
+		return false, h.rev, h.rev, false
 	}
 	if sig == h.sig {
-		return
+		return false, h.rev, h.rev, false
 	}
 	h.sig = sig
 	h.lastKnownSig, h.hasLastKnownSig = sig, true
+	prevRev = h.rev
 	h.rev++
+	newRev = h.rev
 	for s := range h.subs {
+		if s.wantDelta {
+			needDelta = true
+			continue
+		}
 		select {
 		case s.wake <- struct{}{}:
 		default:
+		}
+	}
+	return true, prevRev, newRev, needDelta
+}
+
+func (h *eventsHub) wakeDeltaSubs() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s := range h.subs {
+		if !s.wantDelta {
+			continue
+		}
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (h *eventsHub) publishSummariesDelta(rev uint64, delta *SummariesDeltaPayload) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s := range h.subs {
+		if !s.wantDelta {
+			continue
+		}
+		if delta == nil {
+			select {
+			case s.wake <- struct{}{}:
+			default:
+			}
+			continue
+		}
+		select {
+		case s.deltas <- summariesDeltaMsg{rev: rev, delta: delta}:
+		default:
+			// Slow delta client: drop queued deltas and fall back safely to full-list "changed".
+			for {
+				select {
+				case <-s.deltas:
+				default:
+					goto wakeSlow
+				}
+			}
+		wakeSlow:
+			select {
+			case s.wake <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
+// BroadcastAccountEvent pushes account_switched or quota_changed to all connected /gateway/events clients.
+func (h *eventsHub) broadcastAccountEvent(typ string, payload AccountEventPayload) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	msg := accountEventMsg{typ: typ, payload: payload}
+	for s := range h.subs {
+		select {
+		case s.accountEvents <- msg:
+		default:
+			// Drop oldest queued account event so the newest epoch always wins.
+			select {
+			case <-s.accountEvents:
+			default:
+			}
+			select {
+			case s.accountEvents <- msg:
+			default:
+			}
 		}
 	}
 }
@@ -234,21 +355,35 @@ func sendCoalescedTimestamp(ch chan int64, ts int64) {
 	}
 }
 
-// notifyEnrichedChange advances rev and wakes subscribers when async trajectory enrichment
-// populates fresh needsInput / hasError / title metadata into the in-memory trajectory cache.
+// notifyEnrichedChange advances rev and wakes all subscribers when async trajectory enrichment
+// populates fresh needsInput / hasError / title metadata into the summary enrichment store.
 func (h *eventsHub) notifyEnrichedChange() {
+	_, _, needDelta := h.notifyEnrichedChangeWithDelta()
+	if needDelta {
+		h.wakeDeltaSubs()
+	}
+}
+
+func (h *eventsHub) notifyEnrichedChangeWithDelta() (prevRev uint64, newRev uint64, needDelta bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.subs) == 0 {
-		return
+		return h.rev, h.rev, false
 	}
+	prevRev = h.rev
 	h.rev++
+	newRev = h.rev
 	for s := range h.subs {
+		if s.wantDelta {
+			needDelta = true
+			continue
+		}
 		select {
 		case s.wake <- struct{}{}:
 		default:
 		}
 	}
+	return prevRev, newRev, needDelta
 }
 
 var (
@@ -450,6 +585,30 @@ func (p *Proxy) BroadcastDraftEvent(ev DraftChangeEvent) {
 	}
 	p.events.broadcastDraft(ev)
 }
+// BroadcastAccountSwitched pushes an account_switched event to all connected /gateway/events clients.
+func (p *Proxy) BroadcastAccountSwitched(email string, epoch uint64, reason string) {
+	if p == nil {
+		return
+	}
+	p.events.broadcastAccountEvent("account_switched", AccountEventPayload{
+		Email:  strings.TrimSpace(email),
+		Epoch:  epoch,
+		Reason: strings.TrimSpace(reason),
+	})
+}
+
+// BroadcastQuotaChanged pushes a quota_changed event to all connected /gateway/events clients.
+func (p *Proxy) BroadcastQuotaChanged(email string, epoch uint64, reason string) {
+	if p == nil {
+		return
+	}
+	p.events.broadcastAccountEvent("quota_changed", AccountEventPayload{
+		Email:  strings.TrimSpace(email),
+		Epoch:  epoch,
+		Reason: strings.TrimSpace(reason),
+	})
+}
+
 // listSignature hashes the visible-relevant state of every non-deleted cascade in a raw
 // GetAllCascadeTrajectories body. Any change to an entry (status, step count, timestamps,
 // title, ...) changes the signature; over-notifying is harmless, missing a change is not.
@@ -504,7 +663,7 @@ func (p *Proxy) checkEventsOnce(ctx context.Context) {
 		return
 	}
 	if sig, ok := idx.computeListSignature(); ok {
-		p.events.observe(sig)
+		p.observeListSignature(cctx, sig)
 	}
 }
 
@@ -557,6 +716,7 @@ func (p *Proxy) runEventsDetector(ctx context.Context, nudge <-chan struct{}) {
 func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	hasSinceRev := r.URL.Query().Has("sinceRev")
 	sinceRev, sinceRevErr := strconv.ParseUint(r.URL.Query().Get("sinceRev"), 10, 64)
+	wantDelta := r.URL.Query().Get("delta") == "1" || r.URL.Query().Get("delta") == "true"
 
 	sanitizeWebSocketHeaders(r)
 	conn, err := streamUpgrader.Upgrade(w, r, nil)
@@ -568,7 +728,7 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 	defer p.trackWSConn(conn)()
 
-	sub, unsubscribe := p.events.subscribe(p.runEventsDetector)
+	sub, unsubscribe := p.events.subscribeWithOptions(p.runEventsDetector, wantDelta)
 	defer unsubscribe()
 
 	var writeMu sync.Mutex
@@ -633,7 +793,15 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 			BgTaskSig: resolveBgTaskSig(),
 		})
 	}
-	if err := beat("hello", helloUnchanged); err != nil {
+	clientRev := p.events.currentRev()
+	if err := write(eventsFrame{
+		Type:      "hello",
+		Rev:       clientRev,
+		TS:        time.Now().UnixMilli(),
+		Desktop:   desktop,
+		Unchanged: helloUnchanged,
+		BgTaskSig: resolveBgTaskSig(),
+	}); err != nil {
 		return
 	}
 	beatTick := time.NewTicker(eventsBeatInterval)
@@ -648,7 +816,45 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		case <-closed:
 			return
 		case <-sub.wake:
-			if err := write(eventsFrame{Type: "changed", Rev: p.events.currentRev(), BgTaskSig: resolveBgTaskSig()}); err != nil {
+			// Drain any superseded deltas before falling back to full-list "changed".
+			for {
+				select {
+				case <-sub.deltas:
+				default:
+					goto sendChanged
+				}
+			}
+		sendChanged:
+			clientRev = p.events.currentRev()
+			if err := write(eventsFrame{Type: "changed", Rev: clientRev, BgTaskSig: resolveBgTaskSig()}); err != nil {
+				return
+			}
+		case d := <-sub.deltas:
+			if d.delta != nil && d.delta.BaseRev == clientRev && d.rev > clientRev {
+				clientRev = d.rev
+				if err := write(eventsFrame{
+					Type:           "summaries_delta",
+					Rev:            d.rev,
+					TS:             time.Now().UnixMilli(),
+					BgTaskSig:      resolveBgTaskSig(),
+					SummariesDelta: d.delta,
+				}); err != nil {
+					return
+				}
+			} else {
+				clientRev = p.events.currentRev()
+				if err := write(eventsFrame{Type: "changed", Rev: clientRev, BgTaskSig: resolveBgTaskSig()}); err != nil {
+					return
+				}
+			}
+		case acc := <-sub.accountEvents:
+			accCopy := acc.payload
+			if err := write(eventsFrame{
+				Type:    acc.typ,
+				Rev:     p.events.currentRev(),
+				TS:      time.Now().UnixMilli(),
+				Account: &accCopy,
+			}); err != nil {
 				return
 			}
 		case al := <-sub.alerts:

@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/localtls"
 	"antigravity-mobile/internal/updater"
@@ -155,6 +156,10 @@ type Proxy struct {
 	// allTrajectories shares one GetAllCascadeTrajectories response across Watcher, list polls and lookups.
 	allTrajectories allTrajectoriesSnapshot
 
+	// enrichedList caches enriched GetAllCascadeTrajectories responses (for ETag/304) and tracks
+	// per-cascade baselines for /gateway/events?delta=1 incremental summaries_delta push.
+	enrichedList enrichedListCache
+
 	// rescanFlights coalesces concurrent on-demand upstream rescans when activePort == 0.
 	rescanFlights flightGroup[*inspector.InstanceInfo]
 
@@ -224,12 +229,14 @@ type Proxy struct {
 	authStatusCacheHeaders http.Header
 	authStatusCachedAt     time.Time
 
-	// userStatusMu caches GetActiveUserStatus (email/name) for activeUserStatusTTL.
-	userStatusMu    sync.RWMutex
-	cachedUserEmail string
-	cachedUserName  string
-	cachedUserPort  int
-	cachedUserAt    time.Time
+	// userStatusMu caches GetActiveUserStatus (email/name) for activeUserStatusTTL and tracks
+	// the last observed live account email to detect external IDE/Cockpit account switches.
+	userStatusMu             sync.RWMutex
+	cachedUserEmail          string
+	cachedUserName           string
+	cachedUserPort           int
+	cachedUserAt             time.Time
+	lastObservedAccountEmail string
 
 	// Active WebSocket connection tracking for graceful shutdown
 	wsConnsMu sync.Mutex
@@ -522,14 +529,98 @@ func (p *Proxy) GetActiveUserStatus() (email string, name string, err error) {
 	email = strings.TrimSpace(data.UserStatus.Email)
 	name = strings.TrimSpace(data.UserStatus.Name)
 	if email != "" {
+		lower := strings.ToLower(email)
 		p.userStatusMu.Lock()
+		prevObserved := p.lastObservedAccountEmail
+		p.lastObservedAccountEmail = lower
 		p.cachedUserEmail = email
 		p.cachedUserName = name
 		p.cachedUserPort = port
 		p.cachedUserAt = time.Now()
 		p.userStatusMu.Unlock()
+		if prevObserved != "" && prevObserved != lower {
+			slog.Info("[Proxy] Detected external account switch via GetActiveUserStatus", "from", prevObserved, "to", lower)
+			p.InvalidateAllAccountCaches(email, "external_switch")
+			// Re-populate the fresh user email we just retrieved.
+			p.userStatusMu.Lock()
+			p.cachedUserEmail = email
+			p.cachedUserName = name
+			p.cachedUserPort = port
+			p.cachedUserAt = time.Now()
+			p.userStatusMu.Unlock()
+		}
 	}
 	return email, name, nil
+}
+
+// ObserveLiveAccountEmail compares a freshly retrieved live account email against the previously
+// observed account email and triggers full account cache invalidation + account_switched broadcast
+// if the account changed externally (e.g. inside Antigravity Desktop or Cockpit Tools).
+func (p *Proxy) ObserveLiveAccountEmail(email string) {
+	trimmed := strings.TrimSpace(email)
+	if p == nil || trimmed == "" {
+		return
+	}
+	lower := strings.ToLower(trimmed)
+	p.userStatusMu.Lock()
+	prev := p.lastObservedAccountEmail
+	p.lastObservedAccountEmail = lower
+	p.userStatusMu.Unlock()
+	if prev != "" && prev != lower {
+		slog.Info("[Proxy] Detected external account switch", "from", prev, "to", lower)
+		p.InvalidateAllAccountCaches(trimmed, "external_switch")
+	}
+}
+
+// InvalidateAllAccountCaches atomically bumps AccountEpoch, clears all account/quota/auth/nux/
+// model/desktop caches across the gateway, and broadcasts an account_switched event over
+// /gateway/events so Desktop Web, Mobile Web, and iOS synchronize immediately.
+func (p *Proxy) InvalidateAllAccountCaches(email, reason string) uint64 {
+	epoch := cockpit.BumpAccountEpoch()
+	cockpit.InvalidateQuotaCache()
+	liveModels.invalidate()
+	ClearDesktopStaticCache()
+	if p == nil {
+		return epoch
+	}
+	p.invalidateDesktopRPCCaches()
+	p.userStatusMu.Lock()
+	p.cachedUserEmail = ""
+	p.cachedUserName = ""
+	p.cachedUserPort = 0
+	p.cachedUserAt = time.Time{}
+	if trimmed := strings.TrimSpace(email); trimmed != "" {
+		p.lastObservedAccountEmail = strings.ToLower(trimmed)
+	}
+	p.userStatusMu.Unlock()
+	p.invalidateEnrichedListCache()
+	p.BroadcastAccountSwitched(email, epoch, reason)
+	return epoch
+}
+
+// FinalizeAccountSwitch runs after an explicit or automatic account switch: it invalidates all
+// gateway/cockpit/desktop caches, refreshes the new account's live models, and pushes an
+// account_switched event to all connected clients.
+func (p *Proxy) FinalizeAccountSwitch(ctx context.Context, fallbackIdentifier, reason string) (string, uint64) {
+	epoch := cockpit.BumpAccountEpoch()
+	cockpit.InvalidateQuotaCache()
+	ClearDesktopStaticCache()
+	if p == nil {
+		return strings.TrimSpace(fallbackIdentifier), epoch
+	}
+	p.RefreshLiveModelsAfterSwitch(ctx)
+	resolvedEmail := strings.TrimSpace(fallbackIdentifier)
+	if liveEmail, _, err := p.GetActiveUserStatus(); err == nil && strings.TrimSpace(liveEmail) != "" {
+		resolvedEmail = strings.TrimSpace(liveEmail)
+	}
+	p.userStatusMu.Lock()
+	if resolvedEmail != "" {
+		p.lastObservedAccountEmail = strings.ToLower(resolvedEmail)
+	}
+	p.userStatusMu.Unlock()
+	p.invalidateEnrichedListCache()
+	p.BroadcastAccountSwitched(resolvedEmail, epoch, reason)
+	return resolvedEmail, epoch
 }
 
 // NewProxy creates a new reverse proxy backed by the inspector.
@@ -901,9 +992,21 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 		if p.mediumClient != nil {
 			go p.ensureLiveModelsForGen(warmCtx, gen)
 		}
+		if upstreamSwitched {
+			ClearDesktopStaticCache()
+			cockpit.InvalidateQuotaCache()
+			if p.shortClient != nil {
+				go func() {
+					_, _, _ = p.GetActiveUserStatus()
+				}()
+			}
+		}
 		go func(prt int) {
 			p.agentStateHub.OnUpstreamChanged(p, prt)
 			p.summariesHub.OnUpstreamChanged(p, prt)
+			if prt > 0 {
+				p.summariesHub.EnsureStarted(p, prt)
+			}
 		}(port)
 	}
 	if verboseRPC {

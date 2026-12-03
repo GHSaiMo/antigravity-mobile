@@ -624,9 +624,9 @@ async function connectListEvents() {
   const mySeq = listEventsSeq;
 
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  let wsUrl = `${proto}//${location.host}/gateway/events`;
+  let wsUrl = `${proto}//${location.host}/gateway/events?delta=1`;
   if (listEventsLastRev !== null) {
-    wsUrl += `?sinceRev=${encodeURIComponent(String(listEventsLastRev))}`;
+    wsUrl += `&sinceRev=${encodeURIComponent(String(listEventsLastRev))}`;
   }
   try {
     // Same one-time ticket exchange as the cascade stream: no long-lived token in the URL.
@@ -659,7 +659,7 @@ async function connectListEvents() {
     ws.onmessage = (event) => {
       let frame;
       try { frame = JSON.parse(event.data); } catch (_) { return; }
-      if (frame.type === "hello" || frame.type === "beat" || frame.type === "changed") {
+      if (frame.type === "hello" || frame.type === "beat" || frame.type === "changed" || frame.type === "summaries_delta") {
         linkHealth.lastBeatAt = Date.now();
         if (typeof frame.desktop === "string") {
           linkHealth.supportsBeat = true;
@@ -676,12 +676,24 @@ async function connectListEvents() {
       }
       if (frame.type === "alert" && frame.alert) {
         window.MgyBrowserAlerts?.handleAlertFrame?.(frame.alert);
+      } else if (frame.type === "account_switched") {
+        window.onGatewayAccountSwitched?.(frame.account);
+      } else if (frame.type === "quota_changed") {
+        window.onGatewayQuotaChanged?.(frame.account);
       } else if (frame.type === "drafts_changed" && frame.draft) {
         window.MgyDraftsSync?.handleWSEvent?.(frame.draft);
       } else if (frame.type === "ui_preferences_changed") {
         window.MgyUIPrefsSync?.handleWSEvent?.(frame);
       } else if (frame.type === "conversation_order_changed") {
         if (typeof syncMobileWebOrderModeFromGateway === "function") syncMobileWebOrderModeFromGateway();
+      } else if (frame.type === "summaries_delta" && frame.summariesDelta) {
+        if (!applyConversationSummariesDelta(frame.summariesDelta)) {
+          if (document.visibilityState !== "visible") {
+            pendingRefreshWhenVisible = true;
+          } else if (isConversationListActive()) {
+            scheduleListRefresh();
+          }
+        }
       } else if (frame.type === "changed") {
         if (document.visibilityState !== "visible") {
           pendingRefreshWhenVisible = true;
@@ -1175,11 +1187,58 @@ function applyConversationReorderBuffer(sortedItems, forceReorder = false) {
   return buffered;
 }
 
+let conversationsListEtag = "";
+
+function applyConversationSummariesDelta(delta) {
+  if (!delta || typeof delta !== "object" || !currentTrajectories || typeof currentTrajectories !== "object") {
+    return false;
+  }
+  let mutated = false;
+  if (Array.isArray(delta.removed)) {
+    for (const cid of delta.removed) {
+      if (Object.prototype.hasOwnProperty.call(currentTrajectories, cid)) {
+        delete currentTrajectories[cid];
+        mutated = true;
+      }
+    }
+  }
+  if (delta.upserted && typeof delta.upserted === "object") {
+    for (const [cid, summary] of Object.entries(delta.upserted)) {
+      if (summary && typeof summary === "object") {
+        currentTrajectories[cid] = summary;
+        mutated = true;
+      }
+    }
+  }
+  if (mutated) {
+    conversationsListEtag = "";
+    if (document.visibilityState !== "visible") {
+      pendingRefreshWhenVisible = true;
+    } else if (isConversationListActive()) {
+      renderConversationList(currentTrajectories, { forceReorder: false });
+    }
+  }
+  return true;
+}
+
 async function loadConversations(quiet = false) {
   const listEl = document.getElementById("conversations-list");
   refreshGatewayCompat();
   try {
-    const data = await rpc("GetAllCascadeTrajectories");
+    const extraHeaders = {};
+    if (conversationsListEtag && currentTrajectories) {
+      extraHeaders["If-None-Match"] = conversationsListEtag;
+    }
+    const data = await rpc("GetAllCascadeTrajectories", {}, extraHeaders, {
+      allowNotModified: Boolean(conversationsListEtag && currentTrajectories),
+      captureETag: true,
+    });
+    if (data && data._notModified) {
+      return;
+    }
+    if (data && data._etag) {
+      conversationsListEtag = data._etag;
+    }
     const summaries = data.trajectorySummaries || {};
     currentTrajectories = summaries;
 

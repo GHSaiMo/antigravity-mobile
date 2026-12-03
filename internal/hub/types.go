@@ -25,6 +25,11 @@ const (
 	// so linked nodes can keep push/Live Activity event forwarding accurate across DHCP changes.
 	HeaderHubURL = "X-Mgy-Hub-URL"
 
+	// HeaderHubPartialNodes lists comma-separated remote node IDs that failed or timed out
+	// during aggregated list fan-out so clients can surface partial-sync warnings instead of
+	// silently appearing complete.
+	HeaderHubPartialNodes = "X-Hub-Partial-Nodes"
+
 	// DefaultDiscoveryPort is the default IPv4 UDP port used for LAN node discovery.
 	DefaultDiscoveryPort = 58901
 
@@ -32,7 +37,8 @@ const (
 	DefaultProbeTimeout = 800 * time.Millisecond
 
 	// DefaultListTimeout is the bounded timeout when fanning out list/project/search calls across LAN nodes.
-	DefaultListTimeout = 1500 * time.Millisecond
+	// Raised to 5s (matching standalone gateway's 6s budget) so nodes with 500+ conversations are not cut off.
+	DefaultListTimeout = 5 * time.Second
 
 	// DefaultProbeInterval is how frequently the Hub probes registered nodes for health & summary counters.
 	DefaultProbeInterval = 5 * time.Second

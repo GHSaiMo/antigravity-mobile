@@ -264,11 +264,26 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, to
 	s.mu.Lock()
 	if (s.body != nil || s.entries != nil) && s.port == port && s.token == token && time.Since(s.fetchedAt) < maxAge {
 		if needBody && s.body == nil && s.entries != nil {
+			// Copy map header under lock and marshal outside s.mu so large 500+ session
+			// serialization never stalls concurrent readers or reactive summary updates.
+			entriesCopy := make(map[string]json.RawMessage, len(s.entries))
+			for k, v := range s.entries {
+				entriesCopy[k] = v
+			}
 			var sorted []string
 			if s.parsed != nil {
 				sorted = s.parsed.sortedIDs
 			}
-			s.body = marshalTrajectorySummariesMap(s.entries, sorted)
+			genAtRead := s.gen
+			idx := s.parsed
+			s.mu.Unlock()
+			marshaled := marshalTrajectorySummariesMap(entriesCopy, sorted)
+			s.mu.Lock()
+			if s.gen == genAtRead && s.body == nil && s.entries != nil {
+				s.body = marshaled
+			}
+			s.mu.Unlock()
+			return marshaled, idx, nil
 		}
 		b, idx := s.body, s.parsed
 		s.mu.Unlock()
@@ -282,13 +297,17 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, to
 		go func() {
 			// Detached from any single caller's context so one cancelled waiter cannot fail the others;
 			// mediumClient still enforces its own timeout.
-			body, err := p.fetchAllTrajectoriesUpstream(context.Background(), port, token)
-			var (
-				entries map[string]json.RawMessage
-				parsed  *allTrajectoriesParsed
-			)
+			entries, body, err := p.fetchAllTrajectoriesComplete(context.Background(), port, token)
+			var parsed *allTrajectoriesParsed
 			if err == nil {
-				entries, parsed = parseAllTrajectoriesWithEntries(body)
+				if entries != nil {
+					parsed = buildTrajectoriesIndexFromMap(entries)
+					if body == nil {
+						body = marshalTrajectorySummariesMap(entries, parsed.sortedIDs)
+					}
+				} else {
+					entries, parsed = parseAllTrajectoriesWithEntries(body)
+				}
 			}
 			s.mu.Lock()
 			if err == nil {
@@ -296,13 +315,26 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, to
 					s.port, s.token, s.entries, s.body, s.parsed, s.fetchedAt = port, token, entries, body, parsed, time.Now()
 				} else if (s.body != nil || s.entries != nil) && s.port == port && s.token == token {
 					if s.body == nil && s.entries != nil {
+						entriesCopy := make(map[string]json.RawMessage, len(s.entries))
+						for k, v := range s.entries {
+							entriesCopy[k] = v
+						}
 						var sorted []string
 						if s.parsed != nil {
 							sorted = s.parsed.sortedIDs
 						}
-						s.body = marshalTrajectorySummariesMap(s.entries, sorted)
+						curGen := s.gen
+						parsed = s.parsed
+						s.mu.Unlock()
+						marshaled := marshalTrajectorySummariesMap(entriesCopy, sorted)
+						s.mu.Lock()
+						if s.gen == curGen && s.body == nil && s.entries != nil {
+							s.body = marshaled
+						}
+						body = marshaled
+					} else {
+						body, parsed = s.body, s.parsed
 					}
-					body, parsed = s.body, s.parsed
 				}
 			}
 			f.body, f.parsed, f.err = body, parsed, err
@@ -330,7 +362,88 @@ func (p *Proxy) invalidateAllTrajectories() {
 	s.parsed = nil
 	s.gen++
 	s.mu.Unlock()
+	p.invalidateEnrichedListCache()
 	p.events.requestCheck()
+}
+
+// fetchAllTrajectoriesComplete assembles the complete conversation summary map by combining:
+//  1. JetboxSubscribeToSummaries (the authoritative full index streamed by Antigravity 2.32+,
+//     including all unloaded historical sessions and rich live fields such as backgroundTaskCount / notFullyIdle),
+//  2. GetAllCascadeTrajectories (RAM-loaded trajectories, supplying /btw side-question branches and
+//     immediate read-after-write state for recently mutated cascades).
+//
+// For older Antigravity builds where JetboxSubscribeToSummaries is explicitly unsupported, missing
+// unloaded sessions are backfilled from local conversation_summaries.db.
+func (p *Proxy) fetchAllTrajectoriesComplete(ctx context.Context, port int, token string) (map[string]json.RawMessage, []byte, error) {
+	if activePort, _ := p.ActiveUpstream(); activePort == port && port > 0 && p.streamingHTTPClient() != nil {
+		p.summariesHub.EnsureStarted(p, port)
+		p.summariesHub.WaitReady(ctx, port, 450*time.Millisecond)
+	}
+
+	hubEntries, hasHub := p.summariesHub.SnapshotEntries(port)
+	gatBody, gatErr := p.fetchAllTrajectoriesUpstream(ctx, port, token)
+
+	if hasHub && len(hubEntries) > 0 {
+		if gatErr == nil && len(gatBody) > 0 {
+			var env struct {
+				TrajectorySummaries map[string]json.RawMessage `json:"trajectorySummaries"`
+			}
+			if json.Unmarshal(gatBody, &env) == nil && len(env.TrajectorySummaries) > 0 {
+				for id, raw := range env.TrajectorySummaries {
+					if _, exists := hubEntries[id]; !exists || isCascadeRecentlyMutated(id) {
+						hubEntries[id] = raw
+					}
+				}
+			}
+		}
+		return hubEntries, nil, nil
+	}
+
+	if gatErr != nil {
+		return nil, nil, gatErr
+	}
+
+	// Fallback for Antigravity builds where JetboxSubscribeToSummaries is explicitly unsupported:
+	// merge unloaded historical summaries from local conversation_summaries.db underneath RAM entries,
+	// ONLY when localSummaries shares at least one conversation ID with upstream (confirming upstream
+	// is backed by the same local data dir rather than an isolated mock/remote instance).
+	if p.summariesHub.IsUnsupportedForPort(port) {
+		var env struct {
+			TrajectorySummaries map[string]json.RawMessage `json:"trajectorySummaries"`
+		}
+		if json.Unmarshal(gatBody, &env) == nil && len(env.TrajectorySummaries) > 0 {
+			if localSummaries, lerr := FetchLocalConversationSummaries(ctx); lerr == nil && len(localSummaries) > 0 {
+				hasOverlap := false
+				for id := range env.TrajectorySummaries {
+					if _, ok := localSummaries[id]; ok {
+						hasOverlap = true
+						break
+					}
+				}
+				if hasOverlap {
+					merged := make(map[string]json.RawMessage, len(localSummaries)+len(env.TrajectorySummaries))
+					for id, raw := range env.TrajectorySummaries {
+						merged[id] = raw
+					}
+					added := false
+					for id, item := range localSummaries {
+						if _, exists := merged[id]; exists || IsDeletedCascade(id) {
+							continue
+						}
+						if b, merr := json.Marshal(item); merr == nil {
+							merged[id] = b
+							added = true
+						}
+					}
+					if added {
+						return merged, nil, nil
+					}
+				}
+			}
+		}
+	}
+
+	return nil, gatBody, nil
 }
 
 func (p *Proxy) fetchAllTrajectoriesUpstream(ctx context.Context, port int, token string) ([]byte, error) {
@@ -548,7 +661,16 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 
 		needsInput, _ := s["needsInput"].(bool)
 		isRunning := status == "CASCADE_RUN_STATUS_RUNNING" || runningSubagentParents[id]
-		if sn, ok := cachedByID[id]; ok && isTrajectorySnapshotFreshForSummary(s, status, sn.fetchedAt, sn.data) {
+		modStr, _ := s["lastModifiedTime"].(string)
+		if entry, ok := defaultSummaryEnrichment.GetFresh(id, stepCount, modStr, status); ok {
+			proceedDismissed := entry.CanProceed && IsProceedDismissed(entry.CascadeID, entry.StepCount)
+			if entry.HasPendingInteract || (entry.CanProceed && !proceedDismissed) {
+				needsInput = true
+			}
+			if entry.HasRunningTasks || entry.HasRunningSubagents {
+				isRunning = true
+			}
+		} else if sn, ok := cachedByID[id]; ok && isTrajectorySnapshotFreshForSummary(s, status, sn.fetchedAt, sn.data) {
 			details := p.ParseTrajectoryDetailsCached(sn.data)
 			if details.PendingInteraction != nil || details.CanProceed {
 				needsInput = true

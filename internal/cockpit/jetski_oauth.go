@@ -109,7 +109,8 @@ func applyJetskiOAuthAndRelaunch(accountID string) error {
 	invalidateLanguageServerCache()
 	live, err := waitLiveUserEmail(30 * time.Second)
 	if err != nil {
-		slog.Info("[Cockpit] GetUserStatus after keychain relaunch", "err", err)
+		slog.Warn("[Cockpit] GetUserStatus timed out after keychain relaunch; live account verification pending", "want", want, "err", err)
+		invalidateLanguageServerCache()
 		return nil
 	}
 	if want != "" && !strings.EqualFold(strings.TrimSpace(live), want) {

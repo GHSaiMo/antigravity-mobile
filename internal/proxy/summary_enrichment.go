@@ -1,0 +1,529 @@
+package proxy
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"antigravity-mobile/internal/config"
+)
+
+const (
+	maxSummaryEnrichmentEntries = 4096
+	summaryEnrichmentRunningTTL = 1500 * time.Millisecond
+	summaryEnrichmentFlushDelay = 1500 * time.Millisecond
+)
+
+// SummaryEnrichment is the lightweight (~200B) persistent list-state projection decoupled from
+// the volatile 50-slot full-trajectory RAM cache. Non-running entries remain valid indefinitely
+// as long as (stepCount, lastModifiedTime) matches upstream's summary, eliminating the 60s
+// error-badge disappearance cliff and infinite re-probe loops.
+type SummaryEnrichment struct {
+	CascadeID           string              `json:"cascadeId"`
+	StepCount           int                 `json:"stepCount"`
+	LastModifiedTime    string              `json:"lastModifiedTime,omitempty"`
+	RawStatus           string              `json:"rawStatus,omitempty"`
+	DerivedStatus       string              `json:"derivedStatus,omitempty"`
+	HasError            bool                `json:"hasError,omitempty"`
+	ErrorMessage        string              `json:"errorMessage,omitempty"`
+	NeedsInput          bool                `json:"needsInput,omitempty"`
+	CanProceed          bool                `json:"canProceed,omitempty"`
+	HasPendingInteract  bool                `json:"hasPendingInteract,omitempty"`
+	RunningTaskCount    int                 `json:"runningTaskCount,omitempty"`
+	HasRunningTasks     bool                `json:"hasRunningTasks,omitempty"`
+	HasRunningSubagents bool                `json:"hasRunningSubagents,omitempty"`
+	FallbackTitle       string              `json:"fallbackTitle,omitempty"`
+	BranchOrigin        *SideQuestionOrigin `json:"branchOrigin,omitempty"`
+	UpdatedAtUnix       int64               `json:"updatedAtUnix"`
+	FetchedAt           time.Time           `json:"-"`
+}
+
+func (e SummaryEnrichment) listSignalsEqual(other SummaryEnrichment, wasUntitled bool) bool {
+	if e.HasError != other.HasError ||
+		e.ErrorMessage != other.ErrorMessage ||
+		e.NeedsInput != other.NeedsInput ||
+		e.CanProceed != other.CanProceed ||
+		e.HasPendingInteract != other.HasPendingInteract ||
+		e.DerivedStatus != other.DerivedStatus ||
+		e.RunningTaskCount != other.RunningTaskCount ||
+		e.HasRunningTasks != other.HasRunningTasks ||
+		e.HasRunningSubagents != other.HasRunningSubagents {
+		return false
+	}
+	if wasUntitled && e.FallbackTitle != other.FallbackTitle {
+		return false
+	}
+	if (e.BranchOrigin == nil) != (other.BranchOrigin == nil) {
+		return false
+	}
+	if e.BranchOrigin != nil && other.BranchOrigin != nil {
+		if e.BranchOrigin.ParentCascadeID != other.BranchOrigin.ParentCascadeID ||
+			e.BranchOrigin.ParentTitle != other.BranchOrigin.ParentTitle ||
+			e.BranchOrigin.ForkStepIndex != other.BranchOrigin.ForkStepIndex ||
+			e.BranchOrigin.IsSideQuestion != other.BranchOrigin.IsSideQuestion {
+			return false
+		}
+	}
+	return true
+}
+
+func (e SummaryEnrichment) hasListVisibleSignal(wasUntitled bool) bool {
+	if e.HasError || e.NeedsInput || e.HasPendingInteract || e.CanProceed ||
+		e.RunningTaskCount > 0 || e.HasRunningTasks || e.HasRunningSubagents || e.BranchOrigin != nil {
+		return true
+	}
+	if wasUntitled && e.FallbackTitle != "" {
+		return true
+	}
+	return false
+}
+
+type summaryEnrichmentDiskSnapshot struct {
+	Version int                          `json:"version"`
+	Entries map[string]SummaryEnrichment `json:"entries"`
+}
+
+// SummaryEnrichmentStore holds persistent per-cascade summary enrichments in memory and on disk.
+type SummaryEnrichmentStore struct {
+	mu         sync.RWMutex
+	loadedPath string
+	entries    map[string]SummaryEnrichment
+	version    uint64
+	dirty      bool
+	flushTimer *time.Timer
+	customPath string
+}
+
+// Version returns a monotonically increasing counter bumped whenever enrichment state changes.
+func (s *SummaryEnrichmentStore) Version() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.version
+}
+
+func newSummaryEnrichmentStore() *SummaryEnrichmentStore {
+	return &SummaryEnrichmentStore{
+		entries: make(map[string]SummaryEnrichment),
+	}
+}
+
+var defaultSummaryEnrichment = newSummaryEnrichmentStore()
+
+func (s *SummaryEnrichmentStore) resolvePathLocked() string {
+	if s.customPath != "" {
+		return s.customPath
+	}
+	return filepath.Join(config.GetDataDir(), "summary_enrichment.json")
+}
+
+func (s *SummaryEnrichmentStore) ensureLoadedLocked() {
+	path := s.resolvePathLocked()
+	if s.loadedPath == path {
+		return
+	}
+	if s.flushTimer != nil {
+		s.flushTimer.Stop()
+		s.flushTimer = nil
+	}
+	s.loadedPath = path
+	s.entries = make(map[string]SummaryEnrichment)
+	s.version++
+	s.dirty = false
+
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		return
+	}
+	var snap summaryEnrichmentDiskSnapshot
+	if err := json.Unmarshal(data, &snap); err != nil || len(snap.Entries) == 0 {
+		return
+	}
+	for cid, entry := range snap.Entries {
+		if cid == "" {
+			continue
+		}
+		if entry.CascadeID == "" {
+			entry.CascadeID = cid
+		}
+		if entry.UpdatedAtUnix > 0 {
+			entry.FetchedAt = time.Unix(entry.UpdatedAtUnix, 0)
+		}
+		s.entries[cid] = entry
+	}
+}
+
+func (s *SummaryEnrichmentStore) scheduleFlushLocked() {
+	s.dirty = true
+	if s.flushTimer != nil {
+		return
+	}
+	s.flushTimer = time.AfterFunc(summaryEnrichmentFlushDelay, func() {
+		_ = s.Flush()
+	})
+}
+
+// Flush immediately persists pending summary enrichments atomically (0600) to disk.
+func (s *SummaryEnrichmentStore) Flush() error {
+	s.mu.Lock()
+	if s.flushTimer != nil {
+		s.flushTimer.Stop()
+		s.flushTimer = nil
+	}
+	if !s.dirty {
+		s.mu.Unlock()
+		return nil
+	}
+	path := s.resolvePathLocked()
+	s.dirty = false
+	snap := summaryEnrichmentDiskSnapshot{
+		Version: 1,
+		Entries: make(map[string]SummaryEnrichment, len(s.entries)),
+	}
+	for k, v := range s.entries {
+		snap.Entries[k] = v
+	}
+	s.mu.Unlock()
+
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// ResetForTest clears in-memory entries and optionally redirects persistence to a temp file.
+func (s *SummaryEnrichmentStore) ResetForTest(customPath string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.flushTimer != nil {
+		s.flushTimer.Stop()
+		s.flushTimer = nil
+	}
+	s.customPath = customPath
+	s.loadedPath = ""
+	s.entries = make(map[string]SummaryEnrichment)
+	s.version++
+	s.dirty = false
+}
+
+// SetFetchedAtForTest overrides the in-memory FetchedAt timestamp for testing age-based logic.
+func (s *SummaryEnrichmentStore) SetFetchedAtForTest(cid string, t time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked()
+	if entry, ok := s.entries[cid]; ok {
+		entry.FetchedAt = t
+		entry.UpdatedAtUnix = t.Unix()
+		s.entries[cid] = entry
+	}
+}
+
+// GetFresh returns the cached enrichment if it still matches the live upstream summary's
+// (stepCount, lastModifiedTime, rawStatus). Idle entries never expire on a 60s wall clock.
+func (s *SummaryEnrichmentStore) GetFresh(cid string, stepCount int, modTime string, rawStatus string) (SummaryEnrichment, bool) {
+	if cid == "" {
+		return SummaryEnrichment{}, false
+	}
+	// Fast-path check if already loaded for current path.
+	s.mu.Lock()
+	s.ensureLoadedLocked()
+	entry, ok := s.entries[cid]
+	s.mu.Unlock()
+	if !ok {
+		return SummaryEnrichment{}, false
+	}
+
+	if rawStatus == "CASCADE_RUN_STATUS_RUNNING" || entry.RawStatus == "CASCADE_RUN_STATUS_RUNNING" {
+		if entry.FetchedAt.IsZero() || time.Since(entry.FetchedAt) > summaryEnrichmentRunningTTL {
+			return SummaryEnrichment{}, false
+		}
+		if rawStatus != "" && entry.RawStatus != "" && rawStatus != entry.RawStatus {
+			return SummaryEnrichment{}, false
+		}
+	}
+
+	if stepCount > 0 && entry.StepCount > 0 && entry.StepCount != stepCount {
+		return SummaryEnrichment{}, false
+	}
+	if modTime != "" && entry.LastModifiedTime != "" && entry.LastModifiedTime != modTime {
+		return SummaryEnrichment{}, false
+	}
+	// If entry was recorded without an upstream summary modTime (e.g. from direct trajectory parse),
+	// ensure the summary's modTime is not strictly newer than when we fetched the trajectory.
+	if modTime != "" && entry.LastModifiedTime == "" {
+		if entry.FetchedAt.IsZero() {
+			return SummaryEnrichment{}, false
+		}
+		if mt, err := parseTime(modTime); err == nil && mt.After(entry.FetchedAt.Add(time.Second)) {
+			return SummaryEnrichment{}, false
+		}
+	}
+	if rawStatus != "" && entry.RawStatus != "" &&
+		rawStatus != "CASCADE_RUN_STATUS_RUNNING" &&
+		entry.RawStatus != "CASCADE_RUN_STATUS_RUNNING" &&
+		rawStatus != entry.RawStatus {
+		// Allow IDLE/COMPLETED/UNSPECIFIED equivalence, reject real transitions.
+		if !areEquivalentIdleStatuses(rawStatus, entry.RawStatus) {
+			return SummaryEnrichment{}, false
+		}
+	}
+	return entry, true
+}
+
+func areEquivalentIdleStatuses(a, b string) bool {
+	norm := func(v string) string {
+		switch v {
+		case "", "CASCADE_RUN_STATUS_IDLE", "CASCADE_RUN_STATUS_COMPLETED", "CASCADE_RUN_STATUS_UNSPECIFIED":
+			return "IDLE"
+		default:
+			return v
+		}
+	}
+	return norm(a) == norm(b)
+}
+
+func buildSummaryEnrichment(
+	cid string,
+	stepCount int,
+	modTime string,
+	rawStatus string,
+	details TrajectoryDetails,
+) SummaryEnrichment {
+	effectiveSteps := stepCount
+	if effectiveSteps <= 0 {
+		effectiveSteps = details.TotalSteps
+	}
+	fallbackTitle := ""
+	if details.Title != "" && !isUntitledPlaceholderTitle(details.Title) {
+		if clean := SanitizeTitle(details.Title); clean != "" && !isUntitledPlaceholderTitle(clean) {
+			fallbackTitle = clean
+		}
+	}
+	hasRunningTasks := len(details.RunningTasks) > 0 && HasActiveNonDaemonTasks(details.RunningTasks)
+	needsInput := details.PendingInteraction != nil || (details.CanProceed && !details.ProceedDismissed)
+	now := time.Now()
+	var originCopy *SideQuestionOrigin
+	if details.BranchOrigin != nil {
+		cp := *details.BranchOrigin
+		originCopy = &cp
+	}
+	return SummaryEnrichment{
+		CascadeID:           cid,
+		StepCount:           effectiveSteps,
+		LastModifiedTime:    modTime,
+		RawStatus:           rawStatus,
+		DerivedStatus:       details.Status,
+		HasError:            details.HasError,
+		ErrorMessage:        details.ErrorMessage,
+		NeedsInput:          needsInput,
+		CanProceed:          details.CanProceed,
+		HasPendingInteract:  details.PendingInteraction != nil,
+		RunningTaskCount:    len(details.RunningTasks),
+		HasRunningTasks:     hasRunningTasks,
+		HasRunningSubagents: details.HasRunningSubagents,
+		FallbackTitle:       fallbackTitle,
+		BranchOrigin:        originCopy,
+		UpdatedAtUnix:       now.Unix(),
+		FetchedAt:           now,
+	}
+}
+
+// RecordFromDetails upserts the lightweight enrichment derived from TrajectoryDetails and returns
+// true ONLY when a list-visible enriched field actually changed (preventing endless changed loops).
+func (s *SummaryEnrichmentStore) RecordFromDetails(
+	cid string,
+	stepCount int,
+	modTime string,
+	rawStatus string,
+	details TrajectoryDetails,
+	wasUntitled bool,
+) bool {
+	if cid == "" {
+		return false
+	}
+	next := buildSummaryEnrichment(cid, stepCount, modTime, rawStatus, details)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked()
+
+	prev, existed := s.entries[cid]
+	if existed && next.LastModifiedTime == "" && prev.LastModifiedTime != "" && next.StepCount == prev.StepCount {
+		next.LastModifiedTime = prev.LastModifiedTime
+	}
+	if existed && next.RawStatus == "" && prev.RawStatus != "" {
+		next.RawStatus = prev.RawStatus
+	}
+
+	var listChanged bool
+	if existed {
+		listChanged = !prev.listSignalsEqual(next, wasUntitled)
+	} else {
+		listChanged = next.hasListVisibleSignal(wasUntitled)
+	}
+
+	if len(s.entries) >= maxSummaryEnrichmentEntries {
+		if _, exists := s.entries[cid]; !exists {
+			s.evictOldestLocked(maxSummaryEnrichmentEntries / 8)
+		}
+	}
+	s.entries[cid] = next
+	if !existed || listChanged || prev.StepCount != next.StepCount || prev.LastModifiedTime != next.LastModifiedTime {
+		s.version++
+		s.scheduleFlushLocked()
+	}
+	return listChanged
+}
+
+func (s *SummaryEnrichmentStore) evictOldestLocked(count int) {
+	if count <= 0 || len(s.entries) == 0 {
+		return
+	}
+	type item struct {
+		cid string
+		ts  int64
+	}
+	list := make([]item, 0, len(s.entries))
+	for cid, entry := range s.entries {
+		list = append(list, item{cid: cid, ts: entry.UpdatedAtUnix})
+	}
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].ts < list[j].ts
+	})
+	if count > len(list) {
+		count = len(list)
+	}
+	for i := 0; i < count; i++ {
+		delete(s.entries, list[i].cid)
+	}
+}
+
+// Invalidate removes a cascade's cached enrichment after an explicit mutation or deletion.
+func (s *SummaryEnrichmentStore) Invalidate(cid string) {
+	if cid == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked()
+	if _, ok := s.entries[cid]; ok {
+		delete(s.entries, cid)
+		s.version++
+		s.scheduleFlushLocked()
+	}
+}
+
+// isSummaryExecutorError reports whether Antigravity's summary metadata explicitly records that
+// the latest executor turn terminated with an error (zero-RPC error signal available even for
+// unloaded or unread conversations).
+func isSummaryExecutorError(s map[string]interface{}) bool {
+	if s == nil {
+		return false
+	}
+	term, _ := s["latestExecutorTerminationReason"].(string)
+	return term == "EXECUTOR_TERMINATION_REASON_ERROR"
+}
+
+// ApplyToSummary injects lightweight persisted enrichment fields into a GetAllCascadeTrajectories item.
+func ApplySummaryEnrichmentToMap(s map[string]interface{}, entry SummaryEnrichment, untitledIDs map[string]bool) {
+	if s == nil {
+		return
+	}
+	if untitledIDs[entry.CascadeID] && entry.FallbackTitle != "" && applyFallbackSummaryTitle(s, entry.FallbackTitle) {
+		delete(untitledIDs, entry.CascadeID)
+	}
+	proceedDismissed := entry.CanProceed && IsProceedDismissed(entry.CascadeID, entry.StepCount)
+	effectiveNeedsInput := entry.HasPendingInteract || (entry.CanProceed && !proceedDismissed)
+	if !isSummaryArchived(s) && effectiveNeedsInput {
+		s["needsInput"] = true
+	}
+	if entry.HasError {
+		s["hasError"] = true
+		s["status"] = "CASCADE_RUN_STATUS_ERROR"
+		s["errorMessage"] = entry.ErrorMessage
+	} else if s["status"] == "CASCADE_RUN_STATUS_ERROR" && !isSummaryExecutorError(s) {
+		s["hasError"] = false
+		if entry.DerivedStatus != "" {
+			s["status"] = entry.DerivedStatus
+		}
+		delete(s, "errorMessage")
+	}
+	if entry.RunningTaskCount > 0 {
+		s["runningTaskCount"] = entry.RunningTaskCount
+		if entry.HasRunningTasks {
+			s["hasRunningTasks"] = true
+			s["status"] = "CASCADE_RUN_STATUS_RUNNING"
+		}
+	}
+	if entry.HasRunningSubagents {
+		s["hasRunningSubagents"] = true
+		s["status"] = "CASCADE_RUN_STATUS_RUNNING"
+	}
+	if entry.BranchOrigin != nil {
+		if entry.BranchOrigin.IsSideQuestion {
+			s["isSideQuestion"] = true
+		}
+		if entry.BranchOrigin.ParentCascadeID != "" {
+			if cur, _ := s["branchParentId"].(string); cur == "" {
+				s["branchParentId"] = entry.BranchOrigin.ParentCascadeID
+			}
+		}
+		if entry.BranchOrigin.ParentTitle != "" {
+			if cur, _ := s["branchParentTitle"].(string); cur == "" {
+				s["branchParentTitle"] = entry.BranchOrigin.ParentTitle
+			}
+		}
+		if entry.BranchOrigin.ForkStepIndex >= 0 {
+			s["forkStepIndex"] = entry.BranchOrigin.ForkStepIndex
+		}
+	}
+}
+
+// isSummaryLikelyUnread mirrors client unread calculation so background error probing prioritizes
+// unread conversations across all folders (preventing unread errored sessions from showing a blue dot).
+func isSummaryLikelyUnread(s map[string]interface{}, rawStatus string) bool {
+	if s == nil || isSummaryArchived(s) {
+		return false
+	}
+	if rawStatus == "CASCADE_RUN_STATUS_RUNNING" || s["needsInput"] == true || s["hasError"] == true {
+		return false
+	}
+	ann, _ := s["annotations"].(map[string]interface{})
+	if ann != nil {
+		if marked, _ := ann["markedAsUnread"].(bool); marked {
+			return true
+		}
+	}
+	modStr, _ := s["lastModifiedTime"].(string)
+	if strings.TrimSpace(modStr) == "" {
+		return false
+	}
+	modTime, err := parseTime(modStr)
+	if err != nil {
+		return false
+	}
+	if ann != nil {
+		if uvStr, _ := ann["lastUserViewTime"].(string); strings.TrimSpace(uvStr) != "" {
+			if uvTime, err := parseTime(uvStr); err == nil {
+				return modTime.After(uvTime)
+			}
+		}
+	}
+	// Never viewed on server and has actual steps -> unread
+	return summaryStepCount(s["stepCount"]) > 0
+}

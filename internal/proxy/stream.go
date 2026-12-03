@@ -472,7 +472,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	writeJSON := func(v interface{}) error {
 		writeMu.Lock()
 		defer writeMu.Unlock()
-		clientConn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		clientConn.SetWriteDeadline(time.Now().Add(15 * time.Second))
 		return clientConn.WriteJSON(v)
 	}
 

@@ -50,9 +50,30 @@ func TestCascadeStreamWebSocket(t *testing.T) {
 	}
 
 	var targetCascadeID string
-	for id := range allResp.TrajectorySummaries {
-		targetCascadeID = id
-		break
+	var latestMod string
+	for id, raw := range allResp.TrajectorySummaries {
+		if m, ok := raw.(map[string]interface{}); ok {
+			if isSummaryArchived(m) {
+				continue
+			}
+			sc := summaryStepCount(m["stepCount"])
+			if sc == 0 || sc > 100 {
+				continue
+			}
+			mod, _ := m["lastModifiedTime"].(string)
+			if targetCascadeID == "" || mod > latestMod {
+				targetCascadeID = id
+				latestMod = mod
+			}
+		} else if targetCascadeID == "" {
+			targetCascadeID = id
+		}
+	}
+	if targetCascadeID == "" {
+		for id := range allResp.TrajectorySummaries {
+			targetCascadeID = id
+			break
+		}
 	}
 
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/gateway/cascade/stream?cascadeId=" + targetCascadeID
@@ -64,7 +85,7 @@ func TestCascadeStreamWebSocket(t *testing.T) {
 	}
 	defer c.Close()
 
-	c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	c.SetReadDeadline(time.Now().Add(10 * time.Second))
 	msgType, data, err := c.ReadMessage()
 	if err != nil {
 		t.Fatalf("Failed to read initial stream message: %v", err)

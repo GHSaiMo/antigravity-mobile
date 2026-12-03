@@ -1458,6 +1458,7 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 		totalSources++
 	}
 	results := make([]trajSourceResult, 0, totalSources)
+	var failedNodes []string
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
@@ -1501,15 +1502,24 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 			)
 			if reqErr != nil {
 				h.markNodeError(node.ID, reqErr)
+				mu.Lock()
+				failedNodes = append(failedNodes, node.ID)
+				mu.Unlock()
 				return
 			}
 			if code != http.StatusOK {
+				mu.Lock()
+				failedNodes = append(failedNodes, node.ID)
+				mu.Unlock()
 				return
 			}
 			var env struct {
 				TrajectorySummaries map[string]map[string]any `json:"trajectorySummaries"`
 			}
 			if json.Unmarshal(respBody, &env) != nil || env.TrajectorySummaries == nil {
+				mu.Lock()
+				failedNodes = append(failedNodes, node.ID)
+				mu.Unlock()
 				return
 			}
 			h.stateMu.Lock()
@@ -1603,6 +1613,10 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if len(failedNodes) > 0 {
+		sort.Strings(failedNodes)
+		w.Header().Set(HeaderHubPartialNodes, strings.Join(failedNodes, ","))
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Connect-Protocol-Version", "1")

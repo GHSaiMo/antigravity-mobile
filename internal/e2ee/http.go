@@ -163,7 +163,7 @@ type InnerHTTPMeta struct {
 	Headers map[string]string `json:"h,omitempty"`
 }
 
-const maxE2EECompressBytes = 8 << 20 // 8 MiB: skip deflate on large/binary media payloads
+const maxE2EECompressBytes = 32 << 20 // 32 MiB: keep large conversation lists deflate-compressed over relay
 
 func isRestrictedInnerHeader(name string) bool {
 	lower := strings.ToLower(strings.TrimSpace(name))

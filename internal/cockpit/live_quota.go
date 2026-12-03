@@ -220,6 +220,7 @@ func markCachedFallback(m *QuotaMetric) *QuotaMetric {
 	}
 	cp := *m
 	cp.IsCachedFallback = true
+	cp.IsStale = true
 	return &cp
 }
 
@@ -262,6 +263,7 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 		out.Accounts = append([]AccountQuota(nil), resp.Accounts...) // don't mutate the shared cache
 		out.Source = "cockpit"
 		out.CockpitInstalled = true
+		out.AccountEpoch = CurrentAccountEpoch()
 		liveMerged := false
 		if live != nil && out.CurrentAccount != nil &&
 			strings.EqualFold(out.CurrentAccount.Email, live.Email) {
@@ -352,6 +354,7 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 		Source:           "live",
 		CockpitInstalled: false,
 		CockpitHint:      CockpitInstallHint,
+		AccountEpoch:     CurrentAccountEpoch(),
 	}
 	if live != nil {
 		ApplyQuotaTokenEstimates(res, time.Now())

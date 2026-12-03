@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 var (
@@ -22,6 +23,9 @@ func setActiveAntigravityDataDir(dir string) {
 	activeAntigravityDataDirMu.Lock()
 	activeAntigravityDataDir = dir
 	activeAntigravityDataDirMu.Unlock()
+	agPathCacheMu.Lock()
+	clear(agPathCache)
+	agPathCacheMu.Unlock()
 }
 
 func isPathWithinHome(home, path string) bool {
@@ -83,27 +87,70 @@ func preferCLITargetEnv() bool {
 	return strings.EqualFold(raw, "cli")
 }
 
-// antigravityHomeCandidatesForHome returns the ordered, symlink-deduplicated list of candidate
-// Antigravity data directories:
-//  1. MGY_ANTIGRAVITY_DATA_DIR / MULTIGRAVITY_ANTIGRAVITY_DATA_DIR (explicit user override)
-//  2. ANTIGRAVITY_APP_DATA_DIR (when scoped under the current $HOME)
-//  3. The active upstream's discovered data dir (when under the current $HOME and existing)
-//  4. ~/.gemini/antigravity and ~/.gemini/antigravity-cli (CLI first when MGY_PREFER_TARGET=cli)
-func antigravityHomeCandidatesForHome(home string) []string {
+const agPathCacheTTL = 5 * time.Second
+
+type agPathCacheKey struct {
+	home        string
+	explicitEnv string
+	scopedEnv   string
+	activeDir   string
+	preferCLI   bool
+}
+
+type agPathCacheEntry struct {
+	candidates []string
+	primaryDir string
+	fetchedAt  time.Time
+}
+
+var (
+	agPathCacheMu sync.RWMutex
+	agPathCache   = make(map[agPathCacheKey]agPathCacheEntry)
+)
+
+func computeAntigravityPathKey(home string) agPathCacheKey {
+	return agPathCacheKey{
+		home:        home,
+		explicitEnv: explicitAntigravityDataDirEnv(),
+		scopedEnv:   scopedAntigravityAppDataDirEnv(home),
+		activeDir:   getActiveAntigravityDataDirForHome(home),
+		preferCLI:   preferCLITargetEnv(),
+	}
+}
+
+func getOrBuildAntigravityPathEntry(home string) agPathCacheEntry {
+	key := computeAntigravityPathKey(home)
+	now := time.Now()
+	agPathCacheMu.RLock()
+	if entry, ok := agPathCache[key]; ok && now.Sub(entry.fetchedAt) < agPathCacheTTL {
+		agPathCacheMu.RUnlock()
+		// If primaryDir fell back past candidates[0] (e.g. ~/.gemini/antigravity did not exist
+		// yet and fell back to antigravity-cli), re-check whether candidates[0] now exists.
+		if len(entry.candidates) > 0 && entry.primaryDir != entry.candidates[0] && key.explicitEnv == "" && key.scopedEnv == "" {
+			if fi, err := os.Stat(entry.candidates[0]); err == nil && fi.IsDir() {
+				goto rebuild
+			}
+		}
+		return entry
+	}
+	agPathCacheMu.RUnlock()
+
+rebuild:
+
 	var raw []string
-	if customDir := explicitAntigravityDataDirEnv(); customDir != "" {
-		raw = append(raw, customDir)
+	if key.explicitEnv != "" {
+		raw = append(raw, key.explicitEnv)
 	}
-	if envDir := scopedAntigravityAppDataDirEnv(home); envDir != "" {
-		raw = append(raw, envDir)
+	if key.scopedEnv != "" {
+		raw = append(raw, key.scopedEnv)
 	}
-	if activeDir := getActiveAntigravityDataDirForHome(home); activeDir != "" {
-		raw = append(raw, activeDir)
+	if key.activeDir != "" {
+		raw = append(raw, key.activeDir)
 	}
 	if home != "" {
 		desktopDir := filepath.Join(home, ".gemini", "antigravity")
 		cliDir := filepath.Join(home, ".gemini", "antigravity-cli")
-		if preferCLITargetEnv() {
+		if key.preferCLI {
 			raw = append(raw, cliDir, desktopDir)
 		} else {
 			raw = append(raw, desktopDir, cliDir)
@@ -113,17 +160,59 @@ func antigravityHomeCandidatesForHome(home string) []string {
 	seen := make(map[string]struct{}, len(raw))
 	out := make([]string, 0, len(raw))
 	for _, dir := range raw {
-		key := filepath.Clean(dir)
+		cleanKey := filepath.Clean(dir)
 		if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved != "" {
-			key = filepath.Clean(resolved)
+			cleanKey = filepath.Clean(resolved)
 		}
-		if _, dup := seen[key]; dup {
+		if _, dup := seen[cleanKey]; dup {
 			continue
 		}
-		seen[key] = struct{}{}
+		seen[cleanKey] = struct{}{}
 		out = append(out, dir)
 	}
-	return out
+
+	primary := ""
+	if key.explicitEnv != "" {
+		primary = key.explicitEnv
+	} else if key.scopedEnv != "" {
+		primary = key.scopedEnv
+	} else {
+		for _, dir := range out {
+			if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+				primary = dir
+				break
+			}
+		}
+		if primary == "" && len(out) > 0 {
+			primary = out[0]
+		}
+	}
+
+	entry := agPathCacheEntry{
+		candidates: out,
+		primaryDir: primary,
+		fetchedAt:  now,
+	}
+	agPathCacheMu.Lock()
+	if len(agPathCache) > 32 {
+		agPathCache = make(map[agPathCacheKey]agPathCacheEntry)
+	}
+	agPathCache[key] = entry
+	agPathCacheMu.Unlock()
+	return entry
+}
+
+// antigravityHomeCandidatesForHome returns the ordered, symlink-deduplicated list of candidate
+// Antigravity data directories:
+//  1. MGY_ANTIGRAVITY_DATA_DIR / MULTIGRAVITY_ANTIGRAVITY_DATA_DIR (explicit user override)
+//  2. ANTIGRAVITY_APP_DATA_DIR (when scoped under the current $HOME)
+//  3. The active upstream's discovered data dir (when under the current $HOME and existing)
+//  4. ~/.gemini/antigravity and ~/.gemini/antigravity-cli (CLI first when MGY_PREFER_TARGET=cli)
+func antigravityHomeCandidatesForHome(home string) []string {
+	entry := getOrBuildAntigravityPathEntry(home)
+	cp := make([]string, len(entry.candidates))
+	copy(cp, entry.candidates)
+	return cp
 }
 
 func antigravityHomeCandidates() []string {
@@ -136,22 +225,7 @@ func antigravityHomeCandidates() []string {
 // the active discovered data dir, and ~/.gemini/antigravity, falling back to
 // ~/.gemini/antigravity-cli when ~/.gemini/antigravity does not exist.
 func resolveAntigravityHomeDirForHome(home string) string {
-	if customDir := explicitAntigravityDataDirEnv(); customDir != "" {
-		return customDir
-	}
-	if envDir := scopedAntigravityAppDataDirEnv(home); envDir != "" {
-		return envDir
-	}
-	candidates := antigravityHomeCandidatesForHome(home)
-	for _, dir := range candidates {
-		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
-			return dir
-		}
-	}
-	if len(candidates) > 0 {
-		return candidates[0]
-	}
-	return ""
+	return getOrBuildAntigravityPathEntry(home).primaryDir
 }
 
 // resolveAntigravityHomeDir resolves the active Antigravity data root for the current user.
