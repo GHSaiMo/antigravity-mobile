@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	windowsBackendTaskScheduler = "Windows Task Scheduler"
-	windowsBackendHKCURun       = "Windows Startup Registry (HKCU Run)"
+	windowsBackendTaskScheduler = WindowsBackendTaskScheduler
+	windowsBackendHKCURun       = WindowsBackendHKCURun
 
 	winCreateNoWindow        = 0x08000000
 	winCreateNewProcessGroup = 0x00000200
@@ -673,11 +673,43 @@ func (m *windowsManager) queryTaskXML(ctx context.Context) ([]byte, error) {
 	return cmd.Output()
 }
 
+// IsWindowsScheduledTaskRunning reports whether the named Windows Task Scheduler task
+// exists and is currently in the Running (TASK_STATE_RUNNING = 4) state.
+// Unlike Manager.Status, it performs a single lightweight Schedule.Service COM lookup
+// without invoking schtasks /xml or enumerating processes.
+func IsWindowsScheduledTaskRunning(ctx context.Context, taskName string) bool {
+	name := strings.TrimSpace(taskName)
+	if name == "" {
+		name = DefaultWindowsTaskName
+	}
+	return strings.EqualFold(queryTaskStateByName(ctx, name), "Running")
+}
+
 func (m *windowsManager) queryTaskState(ctx context.Context) string {
-	script := fmt.Sprintf("(Get-ScheduledTask -TaskName '%s' -ErrorAction Stop).State.ToString()", m.taskName)
-	out, err := runHiddenCmd(ctx, 6*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	return queryTaskStateByName(ctx, m.taskName)
+}
+
+func queryTaskStateByName(ctx context.Context, taskName string) string {
+	name := strings.TrimSpace(taskName)
+	if name == "" {
+		return ""
+	}
+	encoded := EncodePowerShellCommand(BuildWindowsTaskStateCOMScript(name))
+	if out, err := runHiddenStdout(ctx, 8*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded); err == nil {
+		if state, _, ok := ParseWindowsTaskStateOutput(out); ok {
+			return state
+		}
+	}
+
+	// Fallback to the ScheduledTasks cmdlet if COM activation fails in an unusual host environment.
+	escaped := strings.ReplaceAll(name, "'", "''")
+	script := fmt.Sprintf("$ProgressPreference = 'SilentlyContinue'; (Get-ScheduledTask -TaskName '%s' -ErrorAction Stop).State.ToString()", escaped)
+	out, err := runHiddenStdout(ctx, 8*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
 	if err != nil {
 		return ""
+	}
+	if state, _, ok := ParseWindowsTaskStateOutput(out); ok {
+		return state
 	}
 	return strings.TrimSpace(out)
 }
@@ -692,8 +724,13 @@ func findOtherMgyPID(ctx context.Context) int {
 
 func findOtherMgyPIDs(ctx context.Context) []int {
 	selfPID := os.Getpid()
-	script := fmt.Sprintf("(Get-CimInstance Win32_Process -Filter \"Name='mgy.exe'\" | Where-Object { $_.ProcessId -ne %d } | Select-Object -ExpandProperty ProcessId)", selfPID)
-	out, err := runHiddenCmd(ctx, 5*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	if pids, err := findOtherMgyPIDsNative(selfPID); err == nil {
+		return pids
+	}
+
+	// Fallback to PowerShell CIM query if CreateToolhelp32Snapshot fails.
+	script := fmt.Sprintf("$ProgressPreference = 'SilentlyContinue'; (Get-CimInstance Win32_Process -Filter \"Name='mgy.exe'\" | Where-Object { $_.ProcessId -ne %d } | Select-Object -ExpandProperty ProcessId)", selfPID)
+	out, err := runHiddenStdout(ctx, 5*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
 	if err != nil {
 		return nil
 	}
@@ -707,10 +744,45 @@ func findOtherMgyPIDs(ctx context.Context) []int {
 	return pids
 }
 
+func findOtherMgyPIDsNative(selfPID int) ([]int, error) {
+	snap, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer syscall.CloseHandle(snap)
+
+	var entry syscall.ProcessEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	if err := syscall.Process32First(snap, &entry); err != nil {
+		return nil, err
+	}
+
+	var pids []int
+	for {
+		exe := syscall.UTF16ToString(entry.ExeFile[:])
+		pid := int(entry.ProcessID)
+		if pid > 0 && pid != selfPID && strings.EqualFold(exe, "mgy.exe") {
+			pids = append(pids, pid)
+		}
+		if err := syscall.Process32Next(snap, &entry); err != nil {
+			break
+		}
+	}
+	return pids, nil
+}
+
 func runHiddenCmd(ctx context.Context, timeout time.Duration, name string, args ...string) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := procutil.HideWindow(exec.CommandContext(cctx, name, args...))
 	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func runHiddenStdout(ctx context.Context, timeout time.Duration, name string, args ...string) (string, error) {
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := procutil.HideWindow(exec.CommandContext(cctx, name, args...))
+	out, err := cmd.Output()
 	return string(out), err
 }

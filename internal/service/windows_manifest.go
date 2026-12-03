@@ -1,17 +1,24 @@
 package service
 
 import (
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 )
 
 const (
+	// WindowsBackendTaskScheduler identifies the Windows Task Scheduler service backend.
+	WindowsBackendTaskScheduler = "Windows Task Scheduler"
+	// WindowsBackendHKCURun identifies the zero-admin HKCU Run fallback service backend.
+	WindowsBackendHKCURun = "Windows Startup Registry (HKCU Run)"
+
 	// DefaultWindowsRunRegSubKey is the per-user startup registry subkey under HKEY_CURRENT_USER.
 	DefaultWindowsRunRegSubKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 	// DefaultWindowsRunRegKey is the human-readable HKCU Run registry key path.
@@ -403,4 +410,80 @@ func ParseWindowsTaskXMLMetadata(raw []byte) (WindowsTaskMetadata, error) {
 		meta.WorkingDirectory = strings.TrimSpace(doc.Actions.Exec[0].WorkingDirectory)
 	}
 	return meta, nil
+}
+
+// EncodePowerShellCommand encodes a PowerShell script as UTF-16LE Base64 for -EncodedCommand.
+func EncodePowerShellCommand(script string) string {
+	units := utf16.Encode([]rune(script))
+	raw := make([]byte, len(units)*2)
+	for i, u := range units {
+		binary.LittleEndian.PutUint16(raw[i*2:], u)
+	}
+	return base64.StdEncoding.EncodeToString(raw)
+}
+
+// BuildWindowsTaskStateCOMScript builds a lightweight locale-independent PowerShell script
+// that queries the Task Scheduler 2.0 COM object (Schedule.Service) directly without loading
+// the heavy ScheduledTasks CIM module. It outputs either the numeric TASK_STATE (0..4) or
+// "NOT_FOUND" when the task is absent so callers can avoid slow fallback retries.
+func BuildWindowsTaskStateCOMScript(taskName string) string {
+	escaped := strings.ReplaceAll(strings.TrimSpace(taskName), "'", "''")
+	return fmt.Sprintf(
+		"$ProgressPreference = 'SilentlyContinue'\n"+
+			"$svc = New-Object -ComObject Schedule.Service\n"+
+			"$svc.Connect()\n"+
+			"$folder = $svc.GetFolder('\\')\n"+
+			"try {\n"+
+			"  $task = $folder.GetTask('%s')\n"+
+			"  Write-Output ([int]$task.State)\n"+
+			"} catch {\n"+
+			"  Write-Output 'NOT_FOUND'\n"+
+			"}\n",
+		escaped,
+	)
+}
+
+// ParseWindowsTaskStateOutput maps a Task Scheduler COM TASK_STATE integer (0..4),
+// "NOT_FOUND", or Get-ScheduledTask enum name into a canonical English state string
+// and running flag. When the task is explicitly missing ("NOT_FOUND"), state is ""
+// and ok is true so callers know the query succeeded definitively.
+func ParseWindowsTaskStateOutput(raw string) (state string, running bool, ok bool) {
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		token := strings.TrimSpace(lines[i])
+		if token == "" || strings.HasPrefix(token, "#<") || strings.HasPrefix(token, "<") {
+			continue
+		}
+		if strings.EqualFold(token, "NOT_FOUND") {
+			return "", false, true
+		}
+		if code, err := strconv.Atoi(token); err == nil {
+			switch code {
+			case 0:
+				return "Unknown", false, true
+			case 1:
+				return "Disabled", false, true
+			case 2:
+				return "Queued", false, true
+			case 3:
+				return "Ready", false, true
+			case 4:
+				return "Running", true, true
+			}
+			continue
+		}
+		switch strings.ToLower(token) {
+		case "unknown":
+			return "Unknown", false, true
+		case "disabled":
+			return "Disabled", false, true
+		case "queued":
+			return "Queued", false, true
+		case "ready":
+			return "Ready", false, true
+		case "running":
+			return "Running", true, true
+		}
+	}
+	return "", false, false
 }

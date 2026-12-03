@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/xml"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 func TestBuildServiceArgsModesAndFlags(t *testing.T) {
@@ -333,5 +336,69 @@ func TestTailAndFollowLogs(t *testing.T) {
 	}
 	if buf.String() != "line4\nline5\n" {
 		t.Fatalf("FollowLogs initial output = %q, want %q", buf.String(), "line4\nline5\n")
+	}
+}
+
+func TestEncodePowerShellCommandAndTaskStateCOMScript(t *testing.T) {
+	script := BuildWindowsTaskStateCOMScript("My'Task")
+	for _, want := range []string{
+		"$ProgressPreference = 'SilentlyContinue'",
+		"New-Object -ComObject Schedule.Service",
+		"$folder.GetTask('My''Task')",
+		"Write-Output ([int]$task.State)",
+		"Write-Output 'NOT_FOUND'",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("COM script missing %q:\n%s", want, script)
+		}
+	}
+
+	encoded := EncodePowerShellCommand(script)
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatalf("base64 decode failed: %v", err)
+	}
+	if len(raw)%2 != 0 {
+		t.Fatalf("UTF-16LE byte length must be even, got %d", len(raw))
+	}
+	units := make([]uint16, len(raw)/2)
+	for i := range units {
+		units[i] = binary.LittleEndian.Uint16(raw[i*2:])
+	}
+	decoded := string(utf16.Decode(units))
+	if decoded != script {
+		t.Fatalf("round-trip decoded script mismatch:\ngot:  %q\nwant: %q", decoded, script)
+	}
+}
+
+func TestParseWindowsTaskStateOutput(t *testing.T) {
+	cases := []struct {
+		name        string
+		raw         string
+		wantState   string
+		wantRunning bool
+		wantOK      bool
+	}{
+		{name: "numeric running", raw: "4\r\n", wantState: "Running", wantRunning: true, wantOK: true},
+		{name: "numeric ready", raw: "3\n", wantState: "Ready", wantRunning: false, wantOK: true},
+		{name: "numeric disabled", raw: "1", wantState: "Disabled", wantRunning: false, wantOK: true},
+		{name: "numeric queued", raw: "2", wantState: "Queued", wantRunning: false, wantOK: true},
+		{name: "numeric unknown", raw: "0", wantState: "Unknown", wantRunning: false, wantOK: true},
+		{name: "explicit not found", raw: "NOT_FOUND\r\n", wantState: "", wantRunning: false, wantOK: true},
+		{name: "clixml noise around state", raw: "#< CLIXML\r\n<Objs></Objs>\r\n4\r\n", wantState: "Running", wantRunning: true, wantOK: true},
+		{name: "text running", raw: "Running\r\n", wantState: "Running", wantRunning: true, wantOK: true},
+		{name: "text ready lower", raw: "ready", wantState: "Ready", wantRunning: false, wantOK: true},
+		{name: "empty", raw: "   \r\n", wantState: "", wantRunning: false, wantOK: false},
+		{name: "invalid code", raw: "99", wantState: "", wantRunning: false, wantOK: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotState, gotRunning, gotOK := ParseWindowsTaskStateOutput(tc.raw)
+			if gotState != tc.wantState || gotRunning != tc.wantRunning || gotOK != tc.wantOK {
+				t.Fatalf("ParseWindowsTaskStateOutput(%q) = (%q, %v, %v), want (%q, %v, %v)",
+					tc.raw, gotState, gotRunning, gotOK, tc.wantState, tc.wantRunning, tc.wantOK)
+			}
+		})
 	}
 }
