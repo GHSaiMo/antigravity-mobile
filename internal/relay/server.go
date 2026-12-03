@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -25,7 +26,7 @@ import (
 
 const (
 	TunnelUpgradePath        = "/_mgy_tunnel"
-	RelayVersion             = "1.2.1"
+	RelayVersion             = "1.2.2"
 	HeaderPoolMaxConns       = "X-Mgy-Relay-Pool-Max"
 	defaultMaxConnsPerTunnel = 4
 	relayWSReadBufferSize    = 16 << 10 // TLS records cap at 16 KiB; avoids 64 KiB idle per-conn bloat
@@ -71,6 +72,16 @@ type ServerConfig struct {
 	MaxConnsPerTunnel   int           // max parallel yamux connections per gateway domain (default 4)
 	TokenMaxAge         time.Duration // 0 = no expiry (tokens are long-lived until rotated)
 	Logger              *slog.Logger
+
+	// Per-SID anti-abuse guards (0 = safe default; < 0 = disabled).
+	MaxRequestBodyBytes           int64   // per-request HTTP body cap (default 80 MiB; WebSocket exempt)
+	PerTunnelRateBytesPerSec      int64   // sustained per-SID bandwidth cap (default 2.5 MB/s = 20 Mbps)
+	PerTunnelBurstBytes           int64   // burst allowance per SID (default 16 MiB)
+	PerTunnelDailySoftBytes       int64   // rolling 24h bytes triggering automatic soft-throttle (default 2 GiB)
+	PerTunnelDailyHardBytes       int64   // rolling 24h bytes triggering hard 429 cutoff (default 10 GiB)
+	PerTunnelThrottledBytesPerSec int64   // downgraded bandwidth when soft-throttled (default 256 KiB/s)
+	PerTunnelRPS                  float64 // sustained per-SID HTTP request rate limit (default 30 req/s)
+	PerTunnelRPSBurst             int     // per-SID request burst allowance (default 60)
 }
 
 var errGatewayOffline = errors.New("gateway_offline")
@@ -86,15 +97,106 @@ type tunnelConn struct {
 type trackedStreamConn struct {
 	net.Conn
 	tc        *tunnelConn
+	quota     *sidQuotaState
+	closed    chan struct{}
 	closeOnce sync.Once
+
+	deadlineMu    sync.Mutex
+	readDeadline  time.Time
+	writeDeadline time.Time
+}
+
+func (c *trackedStreamConn) SetDeadline(t time.Time) error {
+	c.deadlineMu.Lock()
+	c.readDeadline = t
+	c.writeDeadline = t
+	c.deadlineMu.Unlock()
+	return c.Conn.SetDeadline(t)
+}
+
+func (c *trackedStreamConn) SetReadDeadline(t time.Time) error {
+	c.deadlineMu.Lock()
+	c.readDeadline = t
+	c.deadlineMu.Unlock()
+	return c.Conn.SetReadDeadline(t)
+}
+
+func (c *trackedStreamConn) SetWriteDeadline(t time.Time) error {
+	c.deadlineMu.Lock()
+	c.writeDeadline = t
+	c.deadlineMu.Unlock()
+	return c.Conn.SetWriteDeadline(t)
+}
+
+func (c *trackedStreamConn) getReadDeadline() time.Time {
+	c.deadlineMu.Lock()
+	t := c.readDeadline
+	c.deadlineMu.Unlock()
+	return t
+}
+
+func (c *trackedStreamConn) getWriteDeadline() time.Time {
+	c.deadlineMu.Lock()
+	t := c.writeDeadline
+	c.deadlineMu.Unlock()
+	return t
+}
+
+func (c *trackedStreamConn) paceBytes(total int64, dl time.Time) error {
+	rem := total
+	for rem > 0 {
+		step := rem
+		if step > ratePaceChunkSize {
+			step = ratePaceChunkSize
+		}
+		if err := c.quota.accountAndPace(step, c.closed, dl); err != nil {
+			return err
+		}
+		rem -= step
+	}
+	return nil
+}
+
+func (c *trackedStreamConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n > 0 && c.quota != nil {
+		if qerr := c.paceBytes(int64(n), c.getReadDeadline()); qerr != nil {
+			return n, qerr
+		}
+	}
+	return n, err
+}
+
+func (c *trackedStreamConn) Write(p []byte) (int, error) {
+	if c.quota == nil || len(p) == 0 {
+		return c.Conn.Write(p)
+	}
+	written := 0
+	dl := c.getWriteDeadline()
+	for written < len(p) {
+		end := written + ratePaceChunkSize
+		if end > len(p) {
+			end = len(p)
+		}
+		chunk := p[written:end]
+		if qerr := c.quota.accountAndPace(int64(len(chunk)), c.closed, dl); qerr != nil {
+			return written, qerr
+		}
+		n, err := c.Conn.Write(chunk)
+		written += n
+		if err != nil {
+			return written, err
+		}
+	}
+	return written, nil
 }
 
 func (c *trackedStreamConn) Close() error {
-	err := c.Conn.Close()
 	c.closeOnce.Do(func() {
+		close(c.closed)
 		c.tc.active.Add(-1)
 	})
-	return err
+	return c.Conn.Close()
 }
 
 type tunnelGroup struct {
@@ -102,6 +204,7 @@ type tunnelGroup struct {
 	shortID   string
 	ownerHash string
 	sem       chan struct{}
+	quota     *sidQuotaState
 	proxy     *httputil.ReverseProxy
 
 	mu    sync.RWMutex
@@ -170,7 +273,12 @@ func (g *tunnelGroup) openStream(ctx context.Context) (net.Conn, error) {
 		stream, err := cand.tc.session.OpenStream()
 		if err == nil {
 			cand.tc.active.Add(1)
-			return &trackedStreamConn{Conn: stream, tc: cand.tc}, nil
+			return &trackedStreamConn{
+				Conn:   stream,
+				tc:     cand.tc,
+				quota:  g.quota,
+				closed: make(chan struct{}),
+			}, nil
 		}
 		lastErr = err
 	}
@@ -200,6 +308,10 @@ type Server struct {
 
 	rateMu  sync.Mutex
 	ipRates map[string]*ipBucket
+
+	quotaCfg   sidQuotaConfig
+	sidStatsMu sync.Mutex
+	sidStats   map[string]*sidQuotaState
 }
 
 type ipBucket struct {
@@ -223,6 +335,56 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 	if cfg.MaxConnsPerTunnel > 8 {
 		cfg.MaxConnsPerTunnel = 8
+	}
+	if cfg.MaxRequestBodyBytes == 0 {
+		cfg.MaxRequestBodyBytes = defaultMaxRequestBodyBytes
+	}
+	if cfg.PerTunnelRateBytesPerSec == 0 {
+		cfg.PerTunnelRateBytesPerSec = defaultPerTunnelRateBytesPerSec
+	}
+	if cfg.PerTunnelBurstBytes == 0 {
+		cfg.PerTunnelBurstBytes = defaultPerTunnelBurstBytes
+	}
+	if cfg.PerTunnelDailySoftBytes == 0 {
+		cfg.PerTunnelDailySoftBytes = defaultPerTunnelDailySoftBytes
+	}
+	if cfg.PerTunnelDailyHardBytes == 0 {
+		cfg.PerTunnelDailyHardBytes = defaultPerTunnelDailyHardBytes
+	}
+	if cfg.PerTunnelThrottledBytesPerSec == 0 {
+		cfg.PerTunnelThrottledBytesPerSec = defaultPerTunnelThrottledBytesPerSec
+	}
+	if cfg.PerTunnelRPS == 0 {
+		cfg.PerTunnelRPS = defaultPerTunnelRPS
+	}
+	if cfg.PerTunnelRPS > 0 && cfg.PerTunnelRPSBurst == 0 {
+		if cfg.PerTunnelRPS == defaultPerTunnelRPS {
+			cfg.PerTunnelRPSBurst = defaultPerTunnelRPSBurst
+		} else {
+			cfg.PerTunnelRPSBurst = int(math.Ceil(cfg.PerTunnelRPS * 2))
+			if cfg.PerTunnelRPSBurst < 1 {
+				cfg.PerTunnelRPSBurst = 1
+			}
+		}
+	}
+	throttledBurst := cfg.PerTunnelThrottledBytesPerSec
+	if throttledBurst > 0 {
+		if throttledBurst < 4<<10 {
+			throttledBurst = 4 << 10
+		}
+		if cfg.PerTunnelBurstBytes > 0 && throttledBurst > cfg.PerTunnelBurstBytes {
+			throttledBurst = cfg.PerTunnelBurstBytes
+		}
+	}
+	quotaCfg := sidQuotaConfig{
+		normalRate:     cfg.PerTunnelRateBytesPerSec,
+		normalBurst:    cfg.PerTunnelBurstBytes,
+		dailySoftBytes: cfg.PerTunnelDailySoftBytes,
+		dailyHardBytes: cfg.PerTunnelDailyHardBytes,
+		throttledRate:  cfg.PerTunnelThrottledBytesPerSec,
+		throttledBurst: throttledBurst,
+		rps:            cfg.PerTunnelRPS,
+		rpsBurst:       cfg.PerTunnelRPSBurst,
 	}
 	logger := cfg.Logger
 	if logger == nil {
@@ -317,8 +479,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 			},
 		},
 		proxyBufPool: newRelayBufferPool(relayProxyCopyBufferSize),
-		tunnels: make(map[string]*tunnelGroup),
-		ipRates: make(map[string]*ipBucket),
+		tunnels:      make(map[string]*tunnelGroup),
+		ipRates:      make(map[string]*ipBucket),
+		quotaCfg:     quotaCfg,
+		sidStats:     make(map[string]*sidQuotaState),
 	}, nil
 }
 
@@ -439,16 +603,68 @@ func (s *Server) allowRegisterIP(ip string) bool {
 	return b.count <= 30
 }
 
+// LegacyCFTunnels returns the number of active tunnels registered on legacy orange-cloud fallback domains.
+func (s *Server) LegacyCFTunnels() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	n := 0
+	for domain := range s.tunnels {
+		if isLegacyCFTunnelDomain(domain) {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *Server) getOrCreateSIDQuota(key, sid string) *sidQuotaState {
+	now := time.Now()
+	s.sidStatsMu.Lock()
+	defer s.sidStatsMu.Unlock()
+	if st, ok := s.sidStats[key]; ok {
+		st.lastActiveUnix.Store(now.Unix())
+		return st
+	}
+	st := newSIDQuotaState(sid, s.quotaCfg, s.logger, now)
+	s.sidStats[key] = st
+	return st
+}
+
+func (s *Server) quotaMetrics(now time.Time) (throttled int, topMB float64) {
+	s.sidStatsMu.Lock()
+	defer s.sidStatsMu.Unlock()
+	var maxBytes int64
+	for key, st := range s.sidStats {
+		isThrottled, sum := st.isSoftThrottled(now)
+		if isThrottled {
+			throttled++
+		}
+		if sum > maxBytes {
+			maxBytes = sum
+		}
+		if sum == 0 && now.Unix()-st.lastActiveUnix.Load() > int64(sidQuotaIdleEvictWindow.Seconds()) {
+			delete(s.sidStats, key)
+		}
+	}
+	if maxBytes > 0 {
+		topMB = round1(float64(maxBytes) / (1024 * 1024))
+	}
+	return throttled, topMB
+}
+
 func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
+	throttled, topMB := s.quotaMetrics(time.Now())
 	writeRelayJSON(w, http.StatusOK, map[string]any{
-		"status":         "ok",
-		"service":        "mgy-relay",
-		"version":        RelayVersion,
-		"active_tunnels": s.ActiveTunnels(),
-		"active_conns":   s.ActiveConns(),
-		"active_streams": s.activeStreams.Load(),
-		"total_streams":  s.totalStreams.Load(),
-		"uptime_sec":     int64(time.Since(s.startedAt).Seconds()),
+		"status":                  "ok",
+		"service":                 "mgy-relay",
+		"version":                 RelayVersion,
+		"active_tunnels":          s.ActiveTunnels(),
+		"active_conns":            s.ActiveConns(),
+		"active_streams":          s.activeStreams.Load(),
+		"total_streams":           s.totalStreams.Load(),
+		"uptime_sec":              int64(time.Since(s.startedAt).Seconds()),
+		"throttled_tunnels":       throttled,
+		"top_tunnel_bytes_24h_mb": topMB,
+		"legacy_cf_tunnels":       s.LegacyCFTunnels(),
 	})
 }
 
@@ -608,11 +824,16 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) newTunnelGroup(claims *TokenClaims) *tunnelGroup {
+	quotaKey := claims.ShortID
+	if quotaKey == "" {
+		quotaKey = claims.Domain
+	}
 	g := &tunnelGroup{
 		domain:    claims.Domain,
 		shortID:   claims.ShortID,
 		ownerHash: claims.OwnerHash,
 		sem:       make(chan struct{}, s.cfg.MaxStreamsPerTunnel),
+		quota:     s.getOrCreateSIDQuota(quotaKey, claims.ShortID),
 	}
 
 	targetURL := &url.URL{Scheme: "http", Host: "mgy.local"}
@@ -662,6 +883,23 @@ func (s *Server) newTunnelGroup(claims *TokenClaims) *tunnelGroup {
 					appendVaryHeader(rw.Header(), "Origin")
 				}
 			}
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(err, &maxBytesErr) {
+				writeRelayJSON(rw, http.StatusRequestEntityTooLarge, map[string]any{
+					"error":     "request_body_too_large",
+					"max_bytes": maxBytesErr.Limit,
+				})
+				return
+			}
+			if errors.Is(err, errTunnelQuotaExceeded) {
+				if g.quota != nil {
+					rw.Header().Set("Retry-After", strconv.Itoa(g.quota.retryAfterSeconds(time.Now())))
+				}
+				writeRelayJSON(rw, http.StatusTooManyRequests, map[string]string{
+					"error": "tunnel_quota_exceeded",
+				})
+				return
+			}
 			if errors.Is(err, errGatewayOffline) {
 				if sid := extractRelayHostSID(normalizeHost(req.Host)); sid != "" && shouldServeOfflineAutoHealHTML(req) {
 					writeOfflineAutoHealHTML(rw, sid, normalizeHost(req.Host))
@@ -704,13 +942,17 @@ func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host 
 	g := s.tunnels[host]
 	s.mu.RUnlock()
 
-	if g == nil || !g.hasLiveConn() {
+	applyPublicCORS := func() {
 		if isRelayCORSPath(r.URL.Path) {
 			if allowedOrigin := allowedRelayCORSOrigin(host, r.Header.Get("Origin")); allowedOrigin != "" {
 				w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
 				appendVaryHeader(w.Header(), "Origin")
 			}
 		}
+	}
+
+	if g == nil || !g.hasLiveConn() {
+		applyPublicCORS()
 		if sid := extractRelayHostSID(host); sid != "" && shouldServeOfflineAutoHealHTML(r) {
 			writeOfflineAutoHealHTML(w, sid, host)
 			return
@@ -721,14 +963,49 @@ func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host 
 		return
 	}
 
+	wsUpgrade := isWebSocketUpgrade(r)
+	if !wsUpgrade && s.cfg.MaxRequestBodyBytes > 0 && r.ContentLength > s.cfg.MaxRequestBodyBytes {
+		applyPublicCORS()
+		writeRelayJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+			"error":     "request_body_too_large",
+			"max_bytes": s.cfg.MaxRequestBodyBytes,
+		})
+		return
+	}
+
+	if g.quota != nil {
+		now := time.Now()
+		if g.quota.isHardCapped(now) {
+			applyPublicCORS()
+			w.Header().Set("Retry-After", strconv.Itoa(g.quota.retryAfterSeconds(now)))
+			writeRelayJSON(w, http.StatusTooManyRequests, map[string]string{
+				"error": "tunnel_quota_exceeded",
+			})
+			return
+		}
+		if !g.quota.allowRequest(now) {
+			applyPublicCORS()
+			w.Header().Set("Retry-After", "1")
+			writeRelayJSON(w, http.StatusTooManyRequests, map[string]string{
+				"error": "tunnel_rate_limited",
+			})
+			return
+		}
+	}
+
 	select {
 	case g.sem <- struct{}{}:
 		defer func() { <-g.sem }()
 	default:
+		applyPublicCORS()
 		writeRelayJSON(w, http.StatusTooManyRequests, map[string]string{
 			"error": "tunnel_busy",
 		})
 		return
+	}
+
+	if !wsUpgrade && s.cfg.MaxRequestBodyBytes > 0 && r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxRequestBodyBytes)
 	}
 
 	s.activeStreams.Add(1)

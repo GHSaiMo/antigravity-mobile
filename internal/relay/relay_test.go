@@ -1,10 +1,12 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1044,5 +1047,436 @@ func TestRelayServer_BufferPoolsAndLargePayloadIntegrity(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusOK || len(got) != len(payload) || sha256.Sum256(got) != wantSum {
 		t.Fatalf("pooled relay blob mismatch: status=%d len=%d wantLen=%d", resp.StatusCode, len(got), len(payload))
+	}
+}
+
+func TestRelayServer_MaxRequestBodyLimit(t *testing.T) {
+	secret := "body-limit-secret"
+	var backendHits atomic.Int64
+	localBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+			c, err := up.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer c.Close()
+			mt, msg, err := c.ReadMessage()
+			if err == nil {
+				_ = c.WriteMessage(mt, msg)
+			}
+			return
+		}
+		backendHits.Add(1)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, "read_err", http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprintf(w, "len=%d", len(body))
+	}))
+	defer localBackend.Close()
+
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:       secret,
+		ControlHosts:        []string{"ctl.lim.multigravity.app"},
+		AllowedSuffixes:     []string{".lim.multigravity.app"},
+		MaxRequestBodyBytes: 4096,
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+	relayHTTP := httptest.NewServer(srv)
+	defer relayHTTP.Close()
+
+	domain := "r-a1b2c3d4.lim.multigravity.app"
+	tok, err := SignToken(secret, TokenClaims{
+		Version:   1,
+		ShortID:   "a1b2c3d4",
+		OwnerHash: "0123456789abcdef0123456789abcdef",
+		Domain:    domain,
+		Region:    "ap",
+		IssuedAt:  time.Now().Unix(),
+	})
+	if err != nil {
+		t.Fatalf("SignToken: %v", err)
+	}
+
+	connected := make(chan struct{}, 1)
+	client, err := NewClient(ClientConfig{
+		RelayEndpoint: "ws" + strings.TrimPrefix(relayHTTP.URL, "http") + TunnelUpgradePath,
+		Token:         tok,
+		LocalAddr:     strings.TrimPrefix(localBackend.URL, "http://"),
+		PublicURL:     "https://" + domain,
+		Subdomain:     domain,
+		OnConnected: func() {
+			select {
+			case connected <- struct{}{}:
+			default:
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := client.Start(ctx); err != nil {
+		t.Fatalf("client.Start: %v", err)
+	}
+	defer client.Stop()
+	select {
+	case <-connected:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for tunnel connect")
+	}
+
+	// 1. Known Content-Length > 4096 rejected immediately with 413 without hitting backend
+	big := bytes.Repeat([]byte("a"), 8192)
+	req, _ := http.NewRequest(http.MethodPost, relayHTTP.URL+"/upload", bytes.NewReader(big))
+	req.Host = domain
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("known-len big POST: %v", err)
+	}
+	bodyBytes, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(string(bodyBytes), "request_body_too_large") {
+		t.Fatalf("expected 413 request_body_too_large, got %d body=%s", resp.StatusCode, string(bodyBytes))
+	}
+	if backendHits.Load() != 0 {
+		t.Fatalf("expected fast-path 413 before backend hit, got %d hits", backendHits.Load())
+	}
+
+	// 2. Chunked streaming body (unknown Content-Length) > 4096 rejected with 413 via MaxBytesReader
+	pr, pw := io.Pipe()
+	go func() {
+		_, _ = pw.Write(bytes.Repeat([]byte("b"), 16384))
+		_ = pw.Close()
+	}()
+	chunkReq, _ := http.NewRequest(http.MethodPost, relayHTTP.URL+"/upload-chunked", pr)
+	chunkReq.Host = domain
+	chunkReq.ContentLength = -1
+	chunkResp, err := http.DefaultClient.Do(chunkReq)
+	if err != nil {
+		t.Fatalf("chunked big POST: %v", err)
+	}
+	chunkBody, _ := io.ReadAll(chunkResp.Body)
+	chunkResp.Body.Close()
+	if chunkResp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(string(chunkBody), "request_body_too_large") {
+		t.Fatalf("expected chunked 413 request_body_too_large, got %d body=%s", chunkResp.StatusCode, string(chunkBody))
+	}
+
+	// 3. Within-limit POST succeeds
+	okReq, _ := http.NewRequest(http.MethodPost, relayHTTP.URL+"/upload", bytes.NewReader(bytes.Repeat([]byte("c"), 1024)))
+	okReq.Host = domain
+	okResp, err := http.DefaultClient.Do(okReq)
+	if err != nil {
+		t.Fatalf("small POST: %v", err)
+	}
+	okBody, _ := io.ReadAll(okResp.Body)
+	okResp.Body.Close()
+	if okResp.StatusCode != http.StatusOK || string(okBody) != "len=1024" {
+		t.Fatalf("expected 200 len=1024, got %d body=%s", okResp.StatusCode, string(okBody))
+	}
+
+	// 4. WebSocket upgrade remains exempt from HTTP MaxBytesReader
+	wsURL := "ws" + strings.TrimPrefix(relayHTTP.URL, "http") + "/ws"
+	wsConn, _, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"Host": []string{domain}})
+	if err != nil {
+		t.Fatalf("ws dial failed: %v", err)
+	}
+	defer wsConn.Close()
+	if err := wsConn.WriteMessage(websocket.TextMessage, []byte("hello-ws")); err != nil {
+		t.Fatalf("ws write: %v", err)
+	}
+	_, echoed, err := wsConn.ReadMessage()
+	if err != nil || string(echoed) != "hello-ws" {
+		t.Fatalf("ws echo mismatch: got=%q err=%v", string(echoed), err)
+	}
+}
+
+func TestRelayServer_PerSIDRateLimitSoftThrottleAndHardCap(t *testing.T) {
+	secret := "quota-test-secret"
+	blob64K := bytes.Repeat([]byte("z"), 64<<10)
+	localBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ping":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("pong"))
+		case "/blob":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(blob64K)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer localBackend.Close()
+
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:                 secret,
+		ControlHosts:                  []string{"ctl.q.multigravity.app"},
+		AllowedSuffixes:               []string{".q.multigravity.app"},
+		PerTunnelRPS:                  2,
+		PerTunnelRPSBurst:             2,
+		PerTunnelRateBytesPerSec:      20 << 20, // fast normal speed
+		PerTunnelBurstBytes:           256 << 10,
+		PerTunnelDailySoftBytes:       100 << 10, // soft-throttle after 100 KiB
+		PerTunnelThrottledBytesPerSec: 64 << 10,  // downgrade to 64 KiB/s
+		PerTunnelDailyHardBytes:       240 << 10, // hard cap at 240 KiB
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+	relayHTTP := httptest.NewServer(srv)
+	defer relayHTTP.Close()
+
+	domain := "r-feed1234.q.multigravity.app"
+	tok, err := SignToken(secret, TokenClaims{
+		Version:   1,
+		ShortID:   "feed1234",
+		OwnerHash: "0123456789abcdef0123456789abcdef",
+		Domain:    domain,
+		Region:    "ap",
+		IssuedAt:  time.Now().Unix(),
+	})
+	if err != nil {
+		t.Fatalf("SignToken: %v", err)
+	}
+
+	startClient := func() (*Client, context.CancelFunc) {
+		connected := make(chan struct{}, 1)
+		cl, err := NewClient(ClientConfig{
+			RelayEndpoint: "ws" + strings.TrimPrefix(relayHTTP.URL, "http") + TunnelUpgradePath,
+			Token:         tok,
+			LocalAddr:     strings.TrimPrefix(localBackend.URL, "http://"),
+			PublicURL:     "https://" + domain,
+			Subdomain:     domain,
+			OnConnected: func() {
+				select {
+				case connected <- struct{}{}:
+				default:
+				}
+			},
+		})
+		if err != nil {
+			t.Fatalf("NewClient: %v", err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		if err := cl.Start(ctx); err != nil {
+			cancel()
+			t.Fatalf("client.Start: %v", err)
+		}
+		select {
+		case <-connected:
+		case <-time.After(3 * time.Second):
+			cl.Stop()
+			cancel()
+			t.Fatalf("timed out waiting for client connect")
+		}
+		return cl, cancel
+	}
+
+	cl1, cancel1 := startClient()
+	defer func() {
+		cl1.Stop()
+		cancel1()
+	}()
+
+	doGet := func(path string) (int, string, http.Header) {
+		req, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+path, nil)
+		req.Host = domain
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return resp.StatusCode, string(b), resp.Header
+	}
+
+	// 1. QPS burst=2: 2 rapid requests succeed, 3rd returns 429 tunnel_rate_limited
+	if code, _, _ := doGet("/ping"); code != http.StatusOK {
+		t.Fatalf("req1 status=%d want 200", code)
+	}
+	if code, _, _ := doGet("/ping"); code != http.StatusOK {
+		t.Fatalf("req2 status=%d want 200", code)
+	}
+	if code, body, hdr := doGet("/ping"); code != http.StatusTooManyRequests || !strings.Contains(body, "tunnel_rate_limited") || hdr.Get("Retry-After") == "" {
+		t.Fatalf("req3 expected 429 tunnel_rate_limited with Retry-After, got %d body=%s", code, body)
+	}
+
+	// Wait for RPS tokens to replenish (> 1.1s for 2 req/s)
+	time.Sleep(1150 * time.Millisecond)
+
+	// 2. Two 64 KiB downloads exceed 100 KiB soft threshold -> triggers soft-throttle
+	if code, body, _ := doGet("/blob"); code != http.StatusOK || len(body) != len(blob64K) {
+		t.Fatalf("blob1 status=%d len=%d", code, len(body))
+	}
+	if code, body, _ := doGet("/blob"); code != http.StatusOK || len(body) != len(blob64K) {
+		t.Fatalf("blob2 status=%d len=%d", code, len(body))
+	}
+
+	// Verify /healthz reports throttled_tunnels=1 and top_tunnel_bytes_24h_mb > 0
+	hReq, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/healthz", nil)
+	hReq.Host = "ctl.q.multigravity.app"
+	hResp, err := http.DefaultClient.Do(hReq)
+	if err != nil {
+		t.Fatalf("healthz: %v", err)
+	}
+	var hz map[string]any
+	if err := json.NewDecoder(hResp.Body).Decode(&hz); err != nil {
+		hResp.Body.Close()
+		t.Fatalf("decode healthz: %v", err)
+	}
+	hResp.Body.Close()
+	if hz["version"] != RelayVersion {
+		t.Fatalf("healthz version = %v, want %s", hz["version"], RelayVersion)
+	}
+	if got := int(hz["throttled_tunnels"].(float64)); got != 1 {
+		t.Fatalf("throttled_tunnels = %d, want 1", got)
+	}
+	if got := hz["top_tunnel_bytes_24h_mb"].(float64); got <= 0 {
+		t.Fatalf("top_tunnel_bytes_24h_mb = %v, want > 0", got)
+	}
+
+	// 3. Push past 240 KiB hard cap -> subsequent requests return 429 tunnel_quota_exceeded
+	time.Sleep(1150 * time.Millisecond)
+	_, _, _ = doGet("/blob") // ~192 KiB total
+	_, _, _ = doGet("/blob") // >= 240 KiB total (hits hard cap)
+	time.Sleep(600 * time.Millisecond)
+	if code, body, hdr := doGet("/ping"); code != http.StatusTooManyRequests || !strings.Contains(body, "tunnel_quota_exceeded") || hdr.Get("Retry-After") == "" {
+		t.Fatalf("expected 429 tunnel_quota_exceeded with Retry-After, got %d body=%s", code, body)
+	}
+
+	// 4. Reconnecting the same SID must NOT reset 24h hard quota!
+	cl1.Stop()
+	cancel1()
+	cl2, cancel2 := startClient()
+	defer func() {
+		cl2.Stop()
+		cancel2()
+	}()
+	time.Sleep(600 * time.Millisecond)
+	if code, body, _ := doGet("/ping"); code != http.StatusTooManyRequests || !strings.Contains(body, "tunnel_quota_exceeded") {
+		t.Fatalf("expected 429 tunnel_quota_exceeded after reconnect, got %d body=%s", code, body)
+	}
+}
+
+func TestRelayServer_LegacyCFTunnelMetricsAndRolling24h(t *testing.T) {
+	for _, tc := range []struct {
+		domain string
+		want   bool
+	}{
+		{"r-12345678.jiuge.space", true},
+		{"r-abcdef01.multigravity.app", true},
+		{"r-abcdef01.la1.multigravity.app", false},
+		{"r-abcdef01.tw2.multigravity.app", false},
+		{"ctl.la1.multigravity.app", false},
+		{"relay.jiuge.space", false},
+		{"dev.example.com", false},
+	} {
+		if got := isLegacyCFTunnelDomain(tc.domain); got != tc.want {
+			t.Errorf("isLegacyCFTunnelDomain(%q) = %v, want %v", tc.domain, got, tc.want)
+		}
+	}
+
+	// Rolling 24h counter expires buckets older than 24h
+	var rc rolling24hCounter
+	t0 := time.Unix(1_700_000_000, 0)
+	if got := rc.add(1000, t0); got != 1000 {
+		t.Fatalf("rc.add(t0) = %d, want 1000", got)
+	}
+	if got := rc.add(500, t0.Add(23*time.Hour)); got != 1500 {
+		t.Fatalf("rc.add(t0+23h) = %d, want 1500", got)
+	}
+	if got := rc.sum(t0.Add(24 * time.Hour)); got != 500 {
+		t.Fatalf("rc.sum(t0+24h) = %d, want 500 (t0 bucket expired)", got)
+	}
+
+	// Live /healthz legacy_cf_tunnels count vs direct regional tunnel
+	secret := "legacy-cf-metric-secret"
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:   secret,
+		ControlHosts:    []string{"ctl.la1.multigravity.app", "relay.jiuge.space"},
+		AllowedSuffixes: []string{".la1.multigravity.app", ".jiuge.space", ".multigravity.app"},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+	relayHTTP := httptest.NewServer(srv)
+	defer relayHTTP.Close()
+
+	localBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer localBackend.Close()
+
+	connect := func(sid, domain string) (*Client, context.CancelFunc) {
+		tok, err := SignToken(secret, TokenClaims{
+			Version:   1,
+			ShortID:   sid,
+			OwnerHash: "0123456789abcdef0123456789abcdef",
+			Domain:    domain,
+			Region:    "us",
+			IssuedAt:  time.Now().Unix(),
+		})
+		if err != nil {
+			t.Fatalf("SignToken(%s): %v", domain, err)
+		}
+		ch := make(chan struct{}, 1)
+		cl, err := NewClient(ClientConfig{
+			RelayEndpoint: "ws" + strings.TrimPrefix(relayHTTP.URL, "http") + TunnelUpgradePath,
+			Token:         tok,
+			LocalAddr:     strings.TrimPrefix(localBackend.URL, "http://"),
+			PublicURL:     "https://" + domain,
+			Subdomain:     domain,
+			OnConnected: func() {
+				select {
+				case ch <- struct{}{}:
+				default:
+				}
+			},
+		})
+		if err != nil {
+			t.Fatalf("NewClient: %v", err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		if err := cl.Start(ctx); err != nil {
+			cancel()
+			t.Fatalf("Start: %v", err)
+		}
+		select {
+		case <-ch:
+		case <-time.After(3 * time.Second):
+			cl.Stop()
+			cancel()
+			t.Fatalf("timeout connecting %s", domain)
+		}
+		return cl, cancel
+	}
+
+	c1, k1 := connect("11112222", "r-11112222.jiuge.space")
+	defer func() { c1.Stop(); k1() }()
+	c2, k2 := connect("33334444", "r-33334444.la1.multigravity.app")
+	defer func() { c2.Stop(); k2() }()
+
+	req, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/healthz", nil)
+	req.Host = "ctl.la1.multigravity.app"
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("healthz: %v", err)
+	}
+	defer resp.Body.Close()
+	var hz map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&hz); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if int(hz["active_tunnels"].(float64)) != 2 || int(hz["legacy_cf_tunnels"].(float64)) != 1 {
+		t.Fatalf("unexpected healthz counts: active=%v legacy_cf=%v", hz["active_tunnels"], hz["legacy_cf_tunnels"])
 	}
 }

@@ -44,6 +44,13 @@ func main() {
 	reservedHosts := flag.String("reserved-hosts", strings.TrimSpace(os.Getenv("MGY_RELAY_RESERVED_HOSTS")), "Comma-separated additional reserved hostnames forbidden as user tunnels")
 	maxTunnels := flag.Int("max-tunnels", envIntOrDefault("MGY_RELAY_MAX_TUNNELS", 10000), "Maximum concurrent gateway tunnels")
 	maxStreams := flag.Int("max-streams", envIntOrDefault("MGY_RELAY_MAX_STREAMS_PER_TUNNEL", 64), "Maximum concurrent streams per tunnel")
+	maxReqBodyMB := flag.Int("max-req-body-mb", envIntAllowDisable("MGY_RELAY_MAX_REQ_BODY_MB", 80), "Maximum HTTP request body size in MiB (<=0 disables)")
+	perTunnelMbps := flag.Float64("per-tunnel-mbps", envFloatAllowDisable("MGY_RELAY_PER_TUNNEL_MBPS", 20), "Sustained per-tunnel bandwidth limit in Mbps (<=0 disables)")
+	perTunnelBurstMB := flag.Int("per-tunnel-burst-mb", envIntAllowDisable("MGY_RELAY_PER_TUNNEL_BURST_MB", 16), "Per-tunnel bandwidth burst allowance in MiB")
+	dailySoftGB := flag.Float64("daily-soft-gb", envFloatAllowDisable("MGY_RELAY_PER_TUNNEL_DAILY_SOFT_GB", 2), "Rolling 24h per-tunnel GiB triggering soft-throttle (<=0 disables)")
+	dailyHardGB := flag.Float64("daily-hard-gb", envFloatAllowDisable("MGY_RELAY_PER_TUNNEL_DAILY_HARD_GB", 10), "Rolling 24h per-tunnel GiB triggering hard 429 cutoff (<=0 disables)")
+	throttleKBps := flag.Int("throttle-kbps", envIntAllowDisable("MGY_RELAY_PER_TUNNEL_THROTTLE_KBPS", 256), "Downgraded per-tunnel rate in KiB/s when soft-throttled")
+	perTunnelRPS := flag.Float64("per-tunnel-rps", envFloatAllowDisable("MGY_RELAY_PER_TUNNEL_RPS", 30), "Sustained per-tunnel HTTP requests per second (<=0 disables)")
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -53,14 +60,32 @@ func main() {
 		os.Exit(1)
 	}
 
+	toBytesOrDisable := func(v float64, unit float64) int64 {
+		if v <= 0 {
+			return -1
+		}
+		return int64(v * unit)
+	}
+	rpsVal := *perTunnelRPS
+	if rpsVal <= 0 {
+		rpsVal = -1
+	}
+
 	relaySrv, err := relay.NewServer(relay.ServerConfig{
-		SigningSecret:       secret,
-		ControlHosts:        splitCSV(*controlHosts),
-		AllowedSuffixes:     splitCSV(*allowedSuffixes),
-		ReservedHosts:       splitCSV(*reservedHosts),
-		MaxTunnels:          *maxTunnels,
-		MaxStreamsPerTunnel: *maxStreams,
-		Logger:              logger,
+		SigningSecret:                 secret,
+		ControlHosts:                  splitCSV(*controlHosts),
+		AllowedSuffixes:               splitCSV(*allowedSuffixes),
+		ReservedHosts:                 splitCSV(*reservedHosts),
+		MaxTunnels:                    *maxTunnels,
+		MaxStreamsPerTunnel:           *maxStreams,
+		MaxRequestBodyBytes:           toBytesOrDisable(float64(*maxReqBodyMB), 1<<20),
+		PerTunnelRateBytesPerSec:      toBytesOrDisable(*perTunnelMbps, 125_000),
+		PerTunnelBurstBytes:           toBytesOrDisable(float64(*perTunnelBurstMB), 1<<20),
+		PerTunnelDailySoftBytes:       toBytesOrDisable(*dailySoftGB, 1<<30),
+		PerTunnelDailyHardBytes:       toBytesOrDisable(*dailyHardGB, 1<<30),
+		PerTunnelThrottledBytesPerSec: toBytesOrDisable(float64(*throttleKBps), 1<<10),
+		PerTunnelRPS:                  rpsVal,
+		Logger:                        logger,
 	})
 	if err != nil {
 		logger.Error("failed to initialize relay server", "err", err)
@@ -85,10 +110,32 @@ func main() {
 	go func() {
 		var srvErr error
 		if strings.TrimSpace(*tlsCert) != "" && strings.TrimSpace(*tlsKey) != "" {
-			logger.Info("mgy-relay starting (TLS)", "listen", *listenAddr, "control_hosts", *controlHosts, "allowed_suffixes", *allowedSuffixes)
+			logger.Info("mgy-relay starting (TLS)",
+				"version", relay.RelayVersion,
+				"listen", *listenAddr,
+				"control_hosts", *controlHosts,
+				"allowed_suffixes", *allowedSuffixes,
+				"max_streams", *maxStreams,
+				"max_req_body_mb", *maxReqBodyMB,
+				"per_tunnel_mbps", *perTunnelMbps,
+				"daily_soft_gb", *dailySoftGB,
+				"daily_hard_gb", *dailyHardGB,
+				"per_tunnel_rps", *perTunnelRPS,
+			)
 			srvErr = httpSrv.ListenAndServeTLS(*tlsCert, *tlsKey)
 		} else {
-			logger.Info("mgy-relay starting (plain HTTP)", "listen", *listenAddr, "control_hosts", *controlHosts, "allowed_suffixes", *allowedSuffixes)
+			logger.Info("mgy-relay starting (plain HTTP)",
+				"version", relay.RelayVersion,
+				"listen", *listenAddr,
+				"control_hosts", *controlHosts,
+				"allowed_suffixes", *allowedSuffixes,
+				"max_streams", *maxStreams,
+				"max_req_body_mb", *maxReqBodyMB,
+				"per_tunnel_mbps", *perTunnelMbps,
+				"daily_soft_gb", *dailySoftGB,
+				"daily_hard_gb", *dailyHardGB,
+				"per_tunnel_rps", *perTunnelRPS,
+			)
 			srvErr = httpSrv.ListenAndServe()
 		}
 		if srvErr != nil && srvErr != http.ErrServerClosed {
@@ -123,8 +170,15 @@ Server Flags:
   -control-hosts     Comma-separated control hostnames (env: MGY_RELAY_CONTROL_HOSTS)
   -allowed-suffixes  Comma-separated allowed tunnel domain suffixes (env: MGY_RELAY_ALLOWED_SUFFIXES)
   -reserved-hosts    Comma-separated additional reserved hostnames (env: MGY_RELAY_RESERVED_HOSTS)
-  -max-tunnels       Maximum concurrent gateway tunnels (default 10000)
-  -max-streams       Maximum concurrent streams per tunnel (default 64)`)
+  -max-tunnels        Maximum concurrent gateway tunnels (default 10000, env: MGY_RELAY_MAX_TUNNELS)
+  -max-streams        Maximum concurrent streams per tunnel (default 64, env: MGY_RELAY_MAX_STREAMS_PER_TUNNEL)
+  -max-req-body-mb    Maximum HTTP request body size in MiB (default 80, env: MGY_RELAY_MAX_REQ_BODY_MB)
+  -per-tunnel-mbps    Sustained per-tunnel bandwidth in Mbps (default 20, env: MGY_RELAY_PER_TUNNEL_MBPS)
+  -per-tunnel-burst-mb Per-tunnel burst allowance in MiB (default 16, env: MGY_RELAY_PER_TUNNEL_BURST_MB)
+  -daily-soft-gb      Rolling 24h GiB triggering soft-throttle (default 2, env: MGY_RELAY_PER_TUNNEL_DAILY_SOFT_GB)
+  -daily-hard-gb      Rolling 24h GiB triggering hard 429 cutoff (default 10, env: MGY_RELAY_PER_TUNNEL_DAILY_HARD_GB)
+  -throttle-kbps      Soft-throttled rate in KiB/s (default 256, env: MGY_RELAY_PER_TUNNEL_THROTTLE_KBPS)
+  -per-tunnel-rps     Per-tunnel HTTP req/s limit (default 30, env: MGY_RELAY_PER_TUNNEL_RPS)`)
 }
 
 func runTokenCmd(args []string, stdout, stderr io.Writer) error {
@@ -250,6 +304,24 @@ func envIntOrDefault(key string, fallback int) int {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			return n
+		}
+	}
+	return fallback
+}
+
+func envIntAllowDisable(key string, fallback int) int {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return fallback
+}
+
+func envFloatAllowDisable(key string, fallback float64) float64 {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			return f
 		}
 	}
 	return fallback
