@@ -290,6 +290,10 @@ Scan the QR code below to join the **mgy WeChat User Group** (valid for 7 days; 
 - 🍎 **Apple Developer Program annual membership** (for official iOS App Store & TestFlight distribution)
 
 <p align="center">
+  <img src="images/wechat_sponsor.jpg" alt="WeChat Sponsor QR Code" width="240" />
+</p>
+
+<p align="center">
   <a href="https://afdian.com/a/multigravity">
     <img src="https://img.shields.io/badge/Afdian-Sponsor_Multigravity-5E5CE6?style=for-the-badge" alt="Sponsor Multigravity on Afdian" />
   </a>

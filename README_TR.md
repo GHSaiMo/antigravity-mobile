@@ -290,6 +290,10 @@ Hata bildirimleri, özellik istekleri, tartışmalar ve sürüm duyuruları içi
 - 🍎 **Apple Developer Program yıllık üyeliği** (resmi iOS App Store ve TestFlight dağıtımı için)
 
 <p align="center">
+  <img src="images/wechat_sponsor.jpg" alt="WeChat Sponsorluk QR Kodu" width="240" />
+</p>
+
+<p align="center">
   <a href="https://afdian.com/a/multigravity">
     <img src="https://img.shields.io/badge/Afdian-Sponsor_Multigravity-5E5CE6?style=for-the-badge" alt="Afdian üzerinden Multigravity'ye destek ol" />
   </a>

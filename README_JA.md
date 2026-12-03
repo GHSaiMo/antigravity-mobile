@@ -290,6 +290,10 @@ make test           # Go のユニットテストおよび結合テストを実�
 - 🍎 **Apple Developer Program 年間メンバーシップ費**（iOS App Store 正式配信・TestFlight パブリックベータ維持のため）
 
 <p align="center">
+  <img src="images/wechat_sponsor.jpg" alt="WeChat スポンサー QR コード" width="240" />
+</p>
+
+<p align="center">
   <a href="https://afdian.com/a/multigravity">
     <img src="https://img.shields.io/badge/Afdian-Sponsor_Multigravity-5E5CE6?style=for-the-badge" alt="Afdian で Multigravity を支援" />
   </a>

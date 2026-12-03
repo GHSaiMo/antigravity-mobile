@@ -282,6 +282,10 @@ make test           # 运行 Go 单元与集成测试
 - 🍎 **Apple Developer 开发者年费**（用于 iOS App Store 正式分发与 TestFlight 公测）
 
 <p align="center">
+  <img src="images/wechat_sponsor.jpg" alt="微信赞赏码" width="240" />
+</p>
+
+<p align="center">
   <a href="https://afdian.com/a/multigravity">
     <img src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5_Afdian-%E6%94%AF%E6%8C%81_Multigravity-5E5CE6?style=for-the-badge" alt="在爱发电支持 Multigravity" />
   </a>
