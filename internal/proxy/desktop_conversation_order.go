@@ -1,0 +1,232 @@
+package proxy
+
+import (
+	"bytes"
+	_ "embed"
+	"log/slog"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+//go:embed desktop_conversation_order.js
+var desktopConversationOrderJS string
+
+type desktopOrderPatch struct {
+	name string
+	re   *regexp.Regexp
+	repl string
+}
+
+// The desktop workbench is served by Antigravity. These structural regex signatures target the
+// 2.36.0/2.37.0+ list comparators, settings, and sidebar reordering hooks while capturing
+// minified identifiers dynamically so routine upstream minifier renames do not break injection.
+// Leave the bundle intact (with an explicit warning log) when any signature misses or is ambiguous.
+var desktopConversationOrderPatches = []desktopOrderPatch{
+	{
+		name: "sortRows_custom_hook",
+		re:   regexp.MustCompile(`function ([a-zA-Z0-9_$]+)\(a,b,c\)\{return b==="custom"\?`),
+		repl: `function ${1}(a,b,c){if(mgyDesktopConversationOrder.byCreation)return mgyDesktopConversationOrder.sortRows(a,c??[]);return b==="custom"?`,
+	},
+	{
+		name: "sortRows_group_hook",
+		re:   regexp.MustCompile(`function ([a-zA-Z0-9_$]+)\(a,b,c\)\{return ([a-zA-Z0-9_$]+)\(a,\{sortMode:b,`),
+		repl: `function ${1}(a,b,c){if(mgyDesktopConversationOrder.byCreation)return mgyDesktopConversationOrder.sortRows(a,c??[]);return ${2}(a,{sortMode:b,`,
+	},
+	{
+		name: "pinned_custom_selector_guard",
+		re:   regexp.MustCompile(`\[d\]=([a-zA-Z0-9_$]+)\(\),f=([a-zA-Z0-9_$]+)\(g=>\{if\(d==="custom"\)return ([a-zA-Z0-9_$]+);`),
+		repl: `[d]=${1}(),f=${2}(g=>{if(d==="custom"&&!mgyDesktopConversationOrder.byCreation)return ${3};`,
+	},
+	{
+		name: "pinned_time_selector",
+		re:   regexp.MustCompile(`\(g\[l\]=d==="last_user_prompt"\?([a-zA-Z0-9_$]+)\(k\)\?\?0:([a-zA-Z0-9_$]+)\(k\)\?\?0\);`),
+		repl: `(g[l]=mgyDesktopConversationOrder.byCreation?mgyDesktopConversationOrder.creationTime(k):d==="last_user_prompt"?${1}(k)??0:${2}(k)??0);`,
+	},
+	{
+		name: "pinned_sort_memo",
+		re:   regexp.MustCompile(`return d!=="custom"\?([a-zA-Z0-9_$]+)\(g,\{sortMode:d,conversationIds:\[\]\},h=>h,h=>f\[h\]\?\?0\):([a-zA-Z0-9_$]+)\(g,c\)`),
+		repl: `if(mgyDesktopConversationOrder.byCreation)return ${1}(g,{sortMode:"custom",conversationIds:c},h=>h,h=>f[h]??-Infinity);return d!=="custom"?${1}(g,{sortMode:d,conversationIds:[]},h=>h,h=>f[h]??0):${2}(g,c)`,
+	},
+	{
+		name: "sortIDs_hook",
+		re:   regexp.MustCompile(`function ([a-zA-Z0-9_$]+)\(a,b,c\)\{return c==="last_user_prompt"\?`),
+		repl: `function ${1}(a,b,c){if(mgyDesktopConversationOrder.byCreation)return mgyDesktopConversationOrder.sortIDs(b,d=>mgyDesktopConversationOrder.creationTime(a?.summaries?.[d]));return c==="last_user_prompt"?`,
+	},
+	{
+		name: "general_settings_control",
+		re:   regexp.MustCompile(`title:"General",description:"Configure agent execution, queued message delivery, and permissions\."\},([a-zA-Z0-9_$]+)\.createElement\("div",\{className:"space-y-6"\},`),
+		repl: `title:"General",description:"Configure agent execution, queued message delivery, and permissions."},${1}.createElement("div",{className:"space-y-6"},mgyDesktopConversationOrder.control(${1}.createElement),`,
+	},
+	{
+		name: "sidebar_sort_lock_flag",
+		re:   regexp.MustCompile(`("projectsSortBy",[^,]+,[^,]+,"last_updated"\),([a-zA-Z0-9_$]+)=)([a-zA-Z0-9_$]+&&a==="sidebar"&&)`),
+		repl: `${1}!mgyDesktopConversationOrder.byCreation&&${3}`,
+	},
+	{
+		name: "sidebar_effective_sort_mode",
+		re:   regexp.MustCompile(`,([a-zA-Z0-9_$]+)=([a-zA-Z0-9_$]+)\?([a-zA-Z0-9_$]+)\?"last_user_prompt":"last_updated":([a-zA-Z0-9_$]+),`),
+		repl: `,${1}=mgyDesktopConversationOrder.byCreation?"custom":${2}?${3}?"last_user_prompt":"last_updated":${4},`,
+	},
+	{
+		name: "group_sort_mode_override",
+		re:   regexp.MustCompile(`var ([a-zA-Z0-9_$]+)=([a-zA-Z0-9_$]+\([a-zA-Z0-9_$]+\[[a-zA-Z0-9_$]+\.id\]\?\.sortMode\)\?\?"last_updated");`),
+		repl: `var ${1}=mgyDesktopConversationOrder.byCreation?"custom":${2};`,
+	},
+	{
+		name: "sort_mode_change_callback",
+		re:   regexp.MustCompile(`var ([a-zA-Z0-9_$]+)=\(0,([a-zA-Z0-9_$]+)\.useCallback\)\(([a-zA-Z0-9_$]+)=>\{([a-zA-Z0-9_$]+)==="custom"&&([a-zA-Z0-9_$]+)\.length===0&&([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)\.map\(([a-zA-Z0-9_$]+)=>[a-zA-Z0-9_$]+\.cascadeId\)\);([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+\)\}`),
+		repl: `var ${1}=(0,${2}.useCallback)(${3}=>{if(mgyDesktopConversationOrder.byCreation&&${3}!=="custom"){${12}(${3});mgyDesktopConversationOrder.changeMode("activity");return}${4}==="custom"&&${5}.length===0&&${6}(${7}(${8},${9},${10}).map(${11}=>${11}.cascadeId));${12}(${3})}`,
+	},
+	{
+		name: "drag_drop_target_guard",
+		re:   regexp.MustCompile(`getReorder:([a-zA-Z0-9_$]+)=>\{if\(([a-zA-Z0-9_$]+\.dropTarget)\)return(\{kind:"(?:split|zone)",target:[a-zA-Z0-9_$]+\.dropTarget\});`),
+		repl: `getReorder:${1}=>{if(${2})return mgyDesktopConversationOrder.byCreation?null:${3};`,
+	},
+	{
+		name: "drag_cross_section_guard",
+		re:   regexp.MustCompile(`var ([a-zA-Z0-9_$]+)=([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\),([a-zA-Z0-9_$]+)=([a-zA-Z0-9_$]+===[a-zA-Z0-9_$]+);if\((![a-zA-Z0-9_$]+\|\|[a-zA-Z0-9_$]+&&[a-zA-Z0-9_$]+!==[a-zA-Z0-9_$]+)\)\{`),
+		repl: `var ${1}=${2}(${3}),${4}=${5};if((!mgyDesktopConversationOrder.byCreation||${4})&&(${6})){`,
+	},
+	{
+		name: "keyboard_cross_section_move_guard",
+		re:   regexp.MustCompile(`c=c\[d\+h\];if\(!c\)return null;b=b==="up"\?c\.rowIds\.length:0;`),
+		repl: `if(mgyDesktopConversationOrder.byCreation)return null;c=c[d+h];if(!c)return null;b=b==="up"?c.rowIds.length:0;`,
+	},
+	{
+		name: "folder_sort_by_creation_hook",
+		re:   regexp.MustCompile(`var ([a-zA-Z0-9_$]+)=\(a,b,c,d,f=\(\)=>!1\)=>\{`),
+		repl: `var ${1}=(a,b,c,d,f=()=>!1)=>{if(mgyDesktopConversationOrder.byCreation)return mgyDesktopConversationOrder.sortFoldersByCreation(a,b,d,f);`,
+	},
+	{
+		name: "folder_sort_default_mode",
+		re:   regexp.MustCompile(`(\[[a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\]=[a-zA-Z0-9_$]+\("projectsFolderSortBy",[a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+,)"custom"\)`),
+		repl: `${1}"last_updated")`,
+	},
+	{
+		name: "folder_initial_seed_guard",
+		re:   regexp.MustCompile(`(![a-zA-Z0-9_$]+\|\|[a-zA-Z0-9_$]+\|\|[a-zA-Z0-9_$]+!=="custom"\|\|)([a-zA-Z0-9_$]+\.length>0\|\|[a-zA-Z0-9_$]+\.length===0\|\|[a-zA-Z0-9_$]+\([a-zA-Z0-9_$]+\([^)]+\)\))`),
+		repl: `${1}!mgyDesktopConversationOrder.hasExplicitFolderOrder()||${2}`,
+	},
+	{
+		name: "folder_order_sticky_memo",
+		re:   regexp.MustCompile(`var ([a-zA-Z0-9_$]+)=\(0,([a-zA-Z0-9_$]+)\.useMemo\)\(\(\)=>\{if\(([a-zA-Z0-9_$]+)==="last_updated"\|\|[a-zA-Z0-9_$]+==="last_user_prompt"\)return ([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+),[a-zA-Z0-9_$]+,([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)\.map\(([a-zA-Z0-9_$]+)\);if\(([a-zA-Z0-9_$]+)\.length===0\)`),
+		repl: `var ${1}=(0,${2}.useMemo)(()=>{if(mgyDesktopConversationOrder.lockFolderOrder)return mgyDesktopConversationOrder.orderFoldersSticky(${5},${6},${7},${8},${10}).map(${9});if(${3}==="last_updated"||${3}==="last_user_prompt")return ${4}(${5},${6},${3},${7},${8}).map(${9});if(${10}.length===0)`,
+	},
+	{
+		name: "repo_group_sort_lock",
+		re:   regexp.MustCompile(`(h==="last_updated"\|\|h==="last_user_prompt"\?A\.sort\(\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)=>[a-zA-Z0-9_$]+\.lastUpdated!==[a-zA-Z0-9_$]+\.lastUpdated\?[a-zA-Z0-9_$]+\.lastUpdated-[a-zA-Z0-9_$]+\.lastUpdated:[a-zA-Z0-9_$]+\.label\.localeCompare\([a-zA-Z0-9_$]+\.label\)\):A\.sort\(\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\)=>[a-zA-Z0-9_$]+\.label\.localeCompare\([a-zA-Z0-9_$]+\.label\)\));`),
+		repl: `mgyDesktopConversationOrder.lockFolderOrder||(${1});`,
+	},
+	{
+		name: "unindexed_folder_sort_lock",
+		re:   regexp.MustCompile(`(h==="last_updated"\|\|h==="last_user_prompt"\?v\.sort\(\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)=>[a-zA-Z0-9_$]+\.lastUpdated!==[a-zA-Z0-9_$]+\.lastUpdated\?[a-zA-Z0-9_$]+\.lastUpdated-[a-zA-Z0-9_$]+\.lastUpdated:[a-zA-Z0-9_$]+\.sortLabel\.localeCompare\([a-zA-Z0-9_$]+\.sortLabel\)\):v\.sort\(\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\)=>[a-zA-Z0-9_$]+\.sortLabel\.localeCompare\([a-zA-Z0-9_$]+\.sortLabel\)\))`),
+		repl: `mgyDesktopConversationOrder.lockFolderOrder?mgyDesktopConversationOrder.sortUnindexedFolders(v,d):(${1})`,
+	},
+	{
+		name: "pinned_workspaces_sidebar_flag",
+		re:   regexp.MustCompile(`(\[[a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\]=[a-zA-Z0-9_$]+\(\),([a-zA-Z0-9_$]+)=a==="sidebar")&&[a-zA-Z0-9_$]+(,[a-zA-Z0-9_$]+=\(0,[a-zA-Z0-9_$]+\.useMemo\)\(\(\)=>)`),
+		repl: `${1}${3}`,
+	},
+	{
+		name: "pinned_workspace_context_flag",
+		re:   regexp.MustCompile(`([a-zA-Z0-9_$]+=)[a-zA-Z0-9_$]+\(\)&&([a-zA-Z0-9_$]+&&[a-zA-Z0-9_$]+&&[a-zA-Z0-9_$]+!=="outside-of-project"\?[a-zA-Z0-9_$]+:void 0)`),
+		repl: `${1}${2}`,
+	},
+	{
+		name: "sortable_list_flag_enable",
+		re:   regexp.MustCompile(`(function [a-zA-Z0-9_$]+\(a,b,c=!1,d\)\{var f=)[a-zA-Z0-9_$]+\(\),`),
+		repl: `${1}!0,`,
+	},
+	{
+		name: "sortable_project_ids_ref",
+		re:   regexp.MustCompile(`([a-zA-Z0-9_$]+\.current=)[a-zA-Z0-9_$]+\?([a-zA-Z0-9_$]+\.map\([a-zA-Z0-9_$]+=>[a-zA-Z0-9_$]+\.id\)):\[\];`),
+		repl: `${1}${2};`,
+	},
+	{
+		name: "sortable_project_filter_memo",
+		re:   regexp.MustCompile(`(var [a-zA-Z0-9_$]+=\(0,[a-zA-Z0-9_$]+\.useMemo\)\(\(\)=>)\([a-zA-Z0-9_$]+\?([a-zA-Z0-9_$]+):d\)(\.filter\([a-zA-Z0-9_$]+=>[a-zA-Z0-9_$]+\.has\([a-zA-Z0-9_$]+\.id\)\),)`),
+		repl: `${1}${2}${3}`,
+	},
+	{
+		name: "sortable_projects_hook_enable",
+		re:   regexp.MustCompile(`(new Map\([a-zA-Z0-9_$]+\.map\(\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\)=>\[[a-zA-Z0-9_$]+\.id,[a-zA-Z0-9_$]+\]\)\),\[[a-zA-Z0-9_$]+\]\),([a-zA-Z0-9_$]+)=([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+),)[a-zA-Z0-9_$]+(,([a-zA-Z0-9_$]+)\))`),
+		repl: `${1}!0${6}`,
+	},
+	{
+		name: "merged_project_groups_memo",
+		re:   regexp.MustCompile(`([a-zA-Z0-9_$]+=\(0,[a-zA-Z0-9_$]+\.useMemo\)\(\(\)=>)[a-zA-Z0-9_$]+\?([a-zA-Z0-9_$]+\(([a-zA-Z0-9_$]+),d\)):d,\[[a-zA-Z0-9_$]+,([a-zA-Z0-9_$]+),d\]\)`),
+		repl: `${1}${2},[${4},d])`,
+	},
+	{
+		name: "pinned_row_subtitle_indented_guard",
+		re:   regexp.MustCompile(`([a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\(a,([a-zA-Z0-9_$]+)&&)(!U&&b==="sidebar",d\))`),
+		repl: `${1}!f&&${3}`,
+	},
+	{
+		name: "pinned_row_indicator_indented",
+		re:   regexp.MustCompile(`(b==="sidebar"&&[a-zA-Z0-9_$]+&&)U(&&[a-zA-Z0-9_$]+\.createElement\([a-zA-Z0-9_$]+,\{name:"keep",size:14,className:"text-muted-foreground shrink-0","data-testid":"conversation-pinned-indicator"\}\))`),
+		repl: `${1}(U||f)${2}`,
+	},
+	{
+		// Auto-collapse ALL sidebar folders (projects, unindexed/repo groups, and pinned workspaces)
+		// whenever dragging a folder, and automatically restore the user's prior expand state on drop.
+		name: "folder_drag_collapse_all_guard",
+		re:   regexp.MustCompile(`=\(0,([a-zA-Z0-9_$]+)\.useMemo\)\(\(\)=>\{if\(([a-zA-Z0-9_$]+)\)\{var ([a-zA-Z0-9_$]+)=\{\.\.\.([a-zA-Z0-9_$]+)\};for\(var ([a-zA-Z0-9_$]+) of ([a-zA-Z0-9_$]+)\)[a-zA-Z0-9_$]+\[[a-zA-Z0-9_$]+\]=!0;return [a-zA-Z0-9_$]+\}if\(!([a-zA-Z0-9_$]+)\)return [a-zA-Z0-9_$]+;[a-zA-Z0-9_$]+=\{\.\.\.[a-zA-Z0-9_$]+\};for\([a-zA-Z0-9_$]+ of ([a-zA-Z0-9_$]+)\)[a-zA-Z0-9_$]+\[[a-zA-Z0-9_$]+\.id\]=!0;return [a-zA-Z0-9_$]+\},\[[a-zA-Z0-9_$,]+\]\)`),
+		repl: `=(0,${1}.useMemo)(()=>{if(!${2}&&!${7})return ${4};var ${3}={...${4}};for(var ${5} of ${6})${3}[${5}]=!0;for(var ${5} of ${8})${3}[${5}.id]=!0;return new Proxy(${3},{get:(t,k)=>typeof k==="string"&&!(k in Object.prototype)&&k!=="then"&&k!=="toJSON"?!0:t[k]})},[${7},${2},${6},${4},${8}])`,
+	},
+	{
+		// Re-sync listTop, scrollTop, slotHeight, bounds, and slotOffsets after auto-collapsing all folders
+		// on drag start. Because khd applies `transition: transform 150ms` as soon as dragging starts,
+		// getBoundingClientRect().top lags behind mid-transition; read the target virtualizer translateY
+		// directly from inline style.transform (+ parent top) so slotOffsets & listTop are exact immediately
+		// and immune to both CSS transition lag and D(I) drag-shift transforms.
+		name: "folder_drag_remeasure_sync",
+		re:   regexp.MustCompile(`(([a-zA-Z0-9_$]+)=[a-zA-Z0-9_$]+;[a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\?\.getBoundingClientRect\(\);[a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\?\.scrollTop\?\?0;let [a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+\?\.top\?\?[a-zA-Z0-9_$]+\?\.top\?\?0,\{topBound:[a-zA-Z0-9_$]+,bottomBound:[a-zA-Z0-9_$]+\}=([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+,([a-zA-Z0-9_$]+)\);[\s\S]{0,420}?[a-zA-Z0-9_$]+\.current\?\.\(!0\);)([a-zA-Z0-9_$]+)&&requestAnimationFrame\(\(\)=>\{([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+=>\{if\(![a-zA-Z0-9_$]+\)return [a-zA-Z0-9_$]+;var [a-zA-Z0-9_$]+=([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\.current\.map\([a-zA-Z0-9_$]+=>([a-zA-Z0-9_$]+)\.current\.get\([a-zA-Z0-9_$]+\)\?\.getBoundingClientRect\(\)\.top\),[a-zA-Z0-9_$]+\.slotHeight\);[a-zA-Z0-9_$]+=\{\.\.\.[a-zA-Z0-9_$]+,slotOffsets:[a-zA-Z0-9_$]+,clickOffset:[a-zA-Z0-9_$]+\.clickOffset-\(\([a-zA-Z0-9_$]+\[[a-zA-Z0-9_$]+\.draggedIndex\]\?\?0\)-\([a-zA-Z0-9_$]+\.slotOffsets\[[a-zA-Z0-9_$]+\.draggedIndex\]\?\?0\)\)\};return\{\.\.\.[a-zA-Z0-9_$]+,dropIndex:([a-zA-Z0-9_$]+)\([a-zA-Z0-9_$]+\)\}\}\)\}\)`),
+		repl: `${1}${5}&&(()=>{var _yt=_e=>{if(!_e)return void 0;if(_e.style&&_e.style.position==="absolute"){var _m=/^translateY\((-?[\d.]+)px\)/.exec(_e.style.transform||""),_p=_e.parentElement?.getBoundingClientRect();if(_m&&_p)return _p.top+parseFloat(_m[1])}return _e.getBoundingClientRect().top},_mr=()=>{${6}(_v=>{if(!_v)return _v;var _fe=${9}.current.get(${8}.current[0]),_fr=_fe?.getBoundingClientRect(),_pr=_fe?.parentElement?.getBoundingClientRect(),_se=${2},_sr=_se?.getBoundingClientRect(),_st=_se?.scrollTop??_v.currentScrollTop,_sh=_fr&&_fr.height>0?_fr.height:_v.slotHeight,_tops=${8}.current.map(_id=>_yt(${9}.current.get(_id))),_lt=_tops[0];if(_lt===void 0){for(var _i=1;_i<_tops.length;_i++){if(_tops[_i]!==void 0){_lt=_tops[_i]-_i*_sh;break}}}if(_lt===void 0)_lt=_pr?.top??_v.listTop;var _b=${3}(_sr,{top:_lt},_pr,${4}),_so=${7}(_tops,_sh);_v={..._v,slotHeight:_sh,slotOffsets:_so,listTop:_lt,initialScrollTop:_st,currentScrollTop:_st,topBound:_b.topBound,bottomBound:_b.bottomBound};return{..._v,dropIndex:${10}(_v)}})};requestAnimationFrame(()=>{_mr();requestAnimationFrame(_mr)});setTimeout(_mr,180)})()`,
+	},
+}
+
+func patchDesktopConversationOrder(raw []byte, lang string) []byte {
+	type replacement struct {
+		old string
+		new string
+	}
+	replacements := make([]replacement, 0, len(desktopConversationOrderPatches))
+	var missed []string
+	for _, patch := range desktopConversationOrderPatches {
+		matches := patch.re.FindAllSubmatchIndex(raw, 2)
+		if len(matches) != 1 {
+			missed = append(missed, patch.name+"(count="+strconv.Itoa(len(matches))+")")
+			continue
+		}
+		loc := matches[0]
+		matched := raw[loc[0]:loc[1]]
+		expanded := patch.re.Expand(nil, []byte(patch.repl), raw, loc)
+		replacements = append(replacements, replacement{old: string(matched), new: string(expanded)})
+	}
+	if len(missed) > 0 {
+		slog.Warn("[DesktopConvOrder] Skipping bundle injection because upstream signatures drifted",
+			"missed_count", len(missed),
+			"total_patches", len(desktopConversationOrderPatches),
+			"missed", strings.Join(missed, ", "),
+		)
+		return raw
+	}
+
+	pairs := make([]string, 0, len(replacements)*2)
+	for _, r := range replacements {
+		if bytes.Count(raw, []byte(r.old)) != 1 {
+			slog.Warn("[DesktopConvOrder] Skipping bundle injection due to ambiguous matched literal", "snippet_len", len(r.old))
+			return raw
+		}
+		pairs = append(pairs, r.old, r.new)
+	}
+
+	var result strings.Builder
+	result.Grow(len(raw) + len(desktopConversationOrderJS) + 1024)
+	result.WriteString(strings.TrimSpace(desktopConversationOrderJS))
+	result.WriteString("(" + strconv.Quote(lang) + ");\n")
+	_, _ = strings.NewReplacer(pairs...).WriteString(&result, string(raw))
+	return []byte(result.String())
+}

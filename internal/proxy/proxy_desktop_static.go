@@ -81,7 +81,7 @@ type desktopBundleCache struct {
 
 func getDesktopBundle() *desktopBundleCache {
 	desktopBundleOnce.Do(func() {
-		raw := []byte(desktopAIAssistScriptRaw + "\n")
+		raw := []byte(desktopAIAssistScriptRaw + "\n" + desktopPowerToolsScriptRaw + "\n")
 		sum := sha256.Sum256(raw)
 		ver := fmt.Sprintf("%x", sum[:4])
 		etag := fmt.Sprintf(`"%x"`, sum[:8])
@@ -176,7 +176,7 @@ func ClearDesktopStaticCache() {
 }
 
 func buildMainJSVariant(rawUpstream []byte, lang string) *desktopStaticCacheItem {
-	localized := localizeMainJSCheckedForLang(patchDesktopFileLimits(rawUpstream), lang)
+	localized := localizeMainJSCheckedForLang(patchDesktopConversationOrder(patchDesktopFileLimits(rawUpstream), lang), lang)
 	h := sha256.Sum256(localized)
 	etag := fmt.Sprintf(`W/"%x-%s"`, h[:8], lang)
 

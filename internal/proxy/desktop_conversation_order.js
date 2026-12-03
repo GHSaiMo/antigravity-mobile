@@ -1,0 +1,820 @@
+const mgyDesktopConversationOrder = ((language) => {
+  const key = "mgy_conversation_order";
+  const explicitFolderFlagKey = "mgy_explicit_folder_order";
+  const folderAnchoredKey = "mgy_folder_order_anchored";
+  const unindexedOrderKey = "mgy_unindexed_folder_order";
+  const endpoint = "/gateway/conversation-order";
+
+  let mode = "activity";
+  let explicitFolderOrder = false;
+  let folderOrderAnchored = false;
+  let customFolderIdsCache = [];
+  let lastSeenReactProjectsOrderSig = "";
+  let unindexedFolderIdsCache = [];
+  let customConversationOrderCache = {};
+  let applyingRemote = false;
+  let lastKnownUpdatedAtMs = 0;
+  let pushTimer = null;
+  let pushing = false;
+  let pullInFlight = false;
+  const rawSetItem = (typeof Storage !== "undefined" && Storage.prototype) ? Storage.prototype.setItem : null;
+  const rawRemoveItem = (typeof Storage !== "undefined" && Storage.prototype) ? Storage.prototype.removeItem : null;
+
+  function safeParseArray(raw) {
+    if (!raw || typeof raw !== "string") return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string" && x.trim() !== "") : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function safeParseOrderMap(raw) {
+    if (!raw || typeof raw !== "string") return {};
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+      const out = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof k === "string" && k.trim() && Array.isArray(v)) {
+          const clean = dedupeStrings(v);
+          if (clean.length > 0) out[k.trim()] = clean;
+        }
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function mergeRelativeOrder(baseOrder, subsetOrder) {
+    const cleanBase = dedupeStrings(baseOrder);
+    const cleanSubset = dedupeStrings(subsetOrder);
+    if (cleanSubset.length === 0) return cleanBase;
+    const subsetSet = new Set(cleanSubset);
+    let cursor = 0;
+    const out = [];
+    for (const id of cleanBase) {
+      if (subsetSet.has(id)) {
+        if (cursor < cleanSubset.length) {
+          out.push(cleanSubset[cursor++]);
+        }
+      } else {
+        out.push(id);
+      }
+    }
+    while (cursor < cleanSubset.length) {
+      out.push(cleanSubset[cursor++]);
+    }
+    return dedupeStrings(out);
+  }
+
+  function dedupeStrings(arr) {
+    const seen = new Set();
+    const out = [];
+    for (const item of arr || []) {
+      const s = typeof item === "string" ? item.trim() : "";
+      if (!s || seen.has(s)) continue;
+      seen.add(s);
+      out.push(s);
+    }
+    return out;
+  }
+
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved === "creation" || saved === "manual") mode = "creation";
+    if (saved === "manual") localStorage.setItem(key, mode);
+    folderOrderAnchored = localStorage.getItem(folderAnchoredKey) === "1";
+    explicitFolderOrder = folderOrderAnchored ||
+      localStorage.getItem(explicitFolderFlagKey) === "1" ||
+      localStorage.getItem("projectsFolderSortBy") === "custom";
+    customFolderIdsCache = safeParseArray(localStorage.getItem("projectsOrder"));
+    lastSeenReactProjectsOrderSig = customFolderIdsCache.join("|");
+    unindexedFolderIdsCache = safeParseArray(localStorage.getItem(unindexedOrderKey));
+  } catch (_) {}
+
+  function timestamp(value) {
+    if (typeof value === "string") return Date.parse(value);
+    if (value?.seconds == null) return NaN;
+    return Number(value.seconds) * 1000 + Number(value.nanos ?? 0) / 1e6;
+  }
+
+  function creationTime(summary) {
+    for (const value of [summary?.createdTime, summary?.trajectoryMetadata?.createdAt]) {
+      const date = timestamp(value);
+      if (Number.isFinite(date)) return date;
+    }
+    return -Infinity;
+  }
+
+  function compare(aID, aTime, bID, bTime) {
+    if (aTime !== bTime) return aTime > bTime ? -1 : 1;
+    return aID < bID ? -1 : aID > bID ? 1 : 0;
+  }
+
+  function sortIDs(ids, timeForID) {
+    return [...ids].sort((a, b) => compare(a, timeForID(a), b, timeForID(b)));
+  }
+
+  function sortRows(rows, rankedIDs = []) {
+    const ranks = new Map(rankedIDs.map((id, index) => [id, index]));
+    return rows
+      .map((row) => ({ row, time: creationTime(row.summary), rank: ranks.get(row.cascadeId) }))
+      .sort((a, b) => {
+        if (a.rank !== b.rank) {
+          if (a.rank === undefined) return -1;
+          if (b.rank === undefined) return 1;
+          return a.rank - b.rank;
+        }
+        return compare(a.row.cascadeId, a.time, b.row.cascadeId, b.time);
+      })
+      .map(({ row }) => row);
+  }
+
+  // Computes each folder's own creation time as the earliest conversation created inside it,
+  // so creating new conversations inside an existing folder never inflates that folder's creation time.
+  function computeFolderEarliestCreated(rows) {
+    const earliestCreated = new Map();
+    if (Array.isArray(rows)) {
+      for (const item of rows) {
+        const pid = item?.summary?.trajectoryMetadata?.projectId;
+        if (!pid) continue;
+        const created = creationTime(item.summary);
+        if (!Number.isFinite(created)) continue;
+        const prev = earliestCreated.get(pid);
+        if (prev === undefined || created < prev) {
+          earliestCreated.set(pid, created);
+        }
+      }
+    }
+    return earliestCreated;
+  }
+
+  function buildFolderCreationBaseline(projectIds, rows, titleForId, isCloud = () => false) {
+    const earliestCreated = computeFolderEarliestCreated(rows);
+    return [...projectIds].sort((a, b) => {
+      const ca = !!isCloud(a);
+      const cb = !!isCloud(b);
+      if (ca !== cb) return ca ? -1 : 1;
+      const ta = earliestCreated.get(a) ?? -Infinity;
+      const tb = earliestCreated.get(b) ?? -Infinity;
+      if (ta !== tb) return ta > tb ? -1 : 1;
+      const cmp = String(titleForId(a) || "").localeCompare(String(titleForId(b) || ""));
+      if (cmp !== 0) return cmp;
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+  }
+
+  function notifyReactProjectsOrderSoon(nextOrder) {
+    if (typeof window === "undefined") return;
+    const clean = dedupeStrings(nextOrder);
+    if (clean.length === 0) return;
+    const serialized = JSON.stringify(clean);
+    setTimeout(() => {
+      if (applyingRemote) return;
+      applyingRemote = true;
+      try {
+        lastSeenReactProjectsOrderSig = clean.join("|");
+        window.dispatchEvent(
+          new StorageEvent("storage", {
+            key: "projectsOrder",
+            oldValue: null,
+            newValue: serialized,
+            storageArea: window.localStorage,
+          })
+        );
+        window.dispatchEvent(
+          new StorageEvent("storage", {
+            key: "projectsFolderSortBy",
+            oldValue: null,
+            newValue: "custom",
+            storageArea: window.localStorage,
+          })
+        );
+      } catch (_) {
+      } finally {
+        applyingRemote = false;
+      }
+    }, 0);
+  }
+
+  function persistAnchoredFolderOrder(nextOrder, markAnchored = true) {
+    const cleaned = dedupeStrings(nextOrder);
+    customFolderIdsCache = cleaned;
+    explicitFolderOrder = cleaned.length > 0;
+    if (markAnchored) {
+      folderOrderAnchored = true;
+    }
+    try {
+      const origSet = rawSetItem || Storage.prototype.setItem;
+      if (markAnchored) {
+        origSet.call(window.localStorage, folderAnchoredKey, "1");
+      }
+      if (explicitFolderOrder) {
+        origSet.call(window.localStorage, explicitFolderFlagKey, "1");
+        origSet.call(window.localStorage, "projectsOrder", JSON.stringify(cleaned));
+        origSet.call(window.localStorage, "projectsFolderSortBy", "custom");
+        notifyReactProjectsOrderSoon(cleaned);
+      }
+    } catch (_) {}
+    schedulePushToGateway({
+      folderOrderAnchored: folderOrderAnchored,
+      webProjectsFolderSortBy: explicitFolderOrder ? "custom" : "last_updated",
+      webProjectsOrder: cleaned,
+    });
+  }
+
+  // Preserves existing folder order on upgrade, prepends any subsequently added new folders to the top,
+  // immediately reflects live React drag reorders (before pk's microtask localStorage flush),
+  // and keeps folders completely immune to conversation activity bumps unless manually dragged by the user.
+  function orderFoldersSticky(projectIds, rows, titleForId, isCloud = () => false, liveProjectsOrder = null) {
+    const cleanIds = dedupeStrings(projectIds);
+    if (cleanIds.length === 0) return [];
+    if (Array.isArray(liveProjectsOrder) && liveProjectsOrder.length > 0 && !applyingRemote) {
+      const liveClean = dedupeStrings(liveProjectsOrder);
+      const liveSig = liveClean.join("|");
+      if (liveSig && liveSig !== lastSeenReactProjectsOrderSig) {
+        lastSeenReactProjectsOrderSig = liveSig;
+        const merged = customFolderIdsCache.length > 0
+          ? mergeRelativeOrder(customFolderIdsCache, liveClean)
+          : liveClean;
+        customFolderIdsCache = merged;
+        explicitFolderOrder = true;
+        folderOrderAnchored = true;
+      }
+    }
+    const baseline = buildFolderCreationBaseline(cleanIds, rows, titleForId, isCloud);
+    const hasSummaries = Array.isArray(rows) && rows.length > 0;
+
+    if (hasSummaries) {
+      if (!folderOrderAnchored) {
+        // First run / upgrade: keep existing saved order intact and append any remaining current folders
+        // in their current baseline order so nothing unexpectedly jumps.
+        const savedSet = new Set(customFolderIdsCache);
+        const remaining = baseline.filter((id) => !savedSet.has(id));
+        const nextOrder = dedupeStrings([...customFolderIdsCache, ...remaining]);
+        persistAnchoredFolderOrder(nextOrder, true);
+      } else {
+        // Subsequent runs: any newly created folder not yet in customFolderIdsCache goes straight to index 0!
+        const savedSet = new Set(customFolderIdsCache);
+        const brandNew = baseline.filter((id) => !savedSet.has(id));
+        if (brandNew.length > 0) {
+          const nextOrder = dedupeStrings([...brandNew, ...customFolderIdsCache]);
+          persistAnchoredFolderOrder(nextOrder, true);
+        }
+      }
+    }
+
+    if (customFolderIdsCache.length === 0) {
+      return baseline;
+    }
+    const ranks = new Map(customFolderIdsCache.map((id, idx) => [id, idx]));
+    return baseline
+      .map((id, idx) => ({ id, idx, rank: ranks.get(id) ?? -1 }))
+      .sort((lhs, rhs) => (lhs.rank !== rhs.rank ? lhs.rank - rhs.rank : lhs.idx - rhs.idx))
+      .map((entry) => entry.id);
+  }
+
+  function sortFoldersByCreation(projectIds, rows, titleForId, isCloud = () => false) {
+    return orderFoldersSticky(projectIds, rows, titleForId, isCloud);
+  }
+
+  function sortUnindexedFolders(items, scopedRows) {
+    if (!Array.isArray(items) || items.length <= 1) return items;
+    const earliestByUri = new Map();
+    if (Array.isArray(scopedRows)) {
+      const byCid = new Map(scopedRows.map((r) => [r.cascadeId, r.summary]));
+      for (const entry of items) {
+        let minTs = Infinity;
+        for (const cid of entry.items || []) {
+          const t = creationTime(byCid.get(cid));
+          if (Number.isFinite(t) && t < minTs) minTs = t;
+        }
+        earliestByUri.set(entry.id, Number.isFinite(minTs) ? minTs : -Infinity);
+      }
+    }
+    const baseline = [...items].sort((a, b) => {
+      const ta = earliestByUri.get(a.id) ?? -Infinity;
+      const tb = earliestByUri.get(b.id) ?? -Infinity;
+      if (ta !== tb) return ta > tb ? -1 : 1;
+      return String(a.sortLabel || a.label || "").localeCompare(String(b.sortLabel || b.label || ""));
+    });
+    const knownSet = new Set(unindexedFolderIdsCache);
+    if (unindexedFolderIdsCache.length === 0) {
+      unindexedFolderIdsCache = baseline.map((x) => x.id);
+      try { localStorage.setItem(unindexedOrderKey, JSON.stringify(unindexedFolderIdsCache)); } catch (_) {}
+    } else {
+      const brandNew = baseline.map((x) => x.id).filter((id) => !knownSet.has(id));
+      if (brandNew.length > 0) {
+        unindexedFolderIdsCache = dedupeStrings([...brandNew, ...unindexedFolderIdsCache]);
+        try { localStorage.setItem(unindexedOrderKey, JSON.stringify(unindexedFolderIdsCache)); } catch (_) {}
+      }
+    }
+    const ranks = new Map(unindexedFolderIdsCache.map((id, idx) => [id, idx]));
+    items.sort((a, b) => {
+      const ra = ranks.get(a.id) ?? -1;
+      const rb = ranks.get(b.id) ?? -1;
+      if (ra !== rb) return ra - rb;
+      return String(a.sortLabel || a.label || "").localeCompare(String(b.sortLabel || b.label || ""));
+    });
+    return items;
+  }
+
+  function hasExplicitFolderOrder() {
+    return (explicitFolderOrder || folderOrderAnchored) && customFolderIdsCache.length > 0;
+  }
+
+  function setStorageWithNotify(storageKey, nextValue) {
+    try {
+      const prev = window.localStorage.getItem(storageKey);
+      if (nextValue === null || nextValue === undefined) {
+        if (prev === null) return false;
+        window.localStorage.removeItem(storageKey);
+      } else {
+        if (prev === nextValue) return false;
+        window.localStorage.setItem(storageKey, nextValue);
+      }
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: storageKey,
+          oldValue: prev,
+          newValue: nextValue ?? null,
+          storageArea: window.localStorage,
+        })
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function forceSidebarRefresh() {
+    try {
+      const curSort = window.localStorage.getItem("projectsSortBy") || "last_updated";
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "projectsSortBy",
+          oldValue: curSort,
+          newValue: curSort,
+          storageArea: window.localStorage,
+        })
+      );
+      const selectEl = document.getElementById("mgy-desktop-conversation-order");
+      if (selectEl && selectEl.value !== mode) {
+        selectEl.value = mode;
+      }
+    } catch (_) {}
+  }
+
+  function applyRemoteStatus(status) {
+    if (!status || typeof status !== "object") return;
+    if (typeof status.updatedAtMs === "number" && status.updatedAtMs > 0) {
+      lastKnownUpdatedAtMs = status.updatedAtMs;
+    }
+    applyingRemote = true;
+    try {
+      const nextMode = status.orderMode === "creation" ? "creation" : "activity";
+      const modeChanged = nextMode !== mode;
+      mode = nextMode;
+      try {
+        window.localStorage.setItem(key, mode);
+      } catch (_) {}
+
+      const remoteProjectsOrder = Array.isArray(status.webProjectsOrder) ? dedupeStrings(status.webProjectsOrder) : [];
+      if (typeof status.folderOrderAnchored === "boolean") {
+        folderOrderAnchored = status.folderOrderAnchored;
+        try {
+          if (folderOrderAnchored) {
+            window.localStorage.setItem(folderAnchoredKey, "1");
+          } else {
+            window.localStorage.removeItem(folderAnchoredKey);
+          }
+        } catch (_) {}
+      }
+      explicitFolderOrder = remoteProjectsOrder.length > 0 || folderOrderAnchored;
+      customFolderIdsCache = remoteProjectsOrder;
+      lastSeenReactProjectsOrderSig = remoteProjectsOrder.join("|");
+      try {
+        if (remoteProjectsOrder.length > 0) {
+          window.localStorage.setItem(explicitFolderFlagKey, "1");
+        } else {
+          window.localStorage.removeItem(explicitFolderFlagKey);
+        }
+      } catch (_) {}
+
+      const remotePinnedProjects = Array.isArray(status.webPinnedProjectIds)
+        ? dedupeStrings(status.webPinnedProjectIds)
+        : [];
+      setStorageWithNotify(
+        "pinnedProjectIds",
+        JSON.stringify(remotePinnedProjects)
+      );
+      if (remoteProjectsOrder.length > 0) {
+        setStorageWithNotify("projectsOrder", JSON.stringify(remoteProjectsOrder));
+        setStorageWithNotify("projectsFolderSortBy", "custom");
+      } else if (!folderOrderAnchored) {
+        setStorageWithNotify("projectsOrder", null);
+        setStorageWithNotify("projectsFolderSortBy", "last_updated");
+      }
+      if (status.customConversationOrder && typeof status.customConversationOrder === "object") {
+        const nextCache = {};
+        const pinnedRowOrder = {};
+        const pinnedSet = new Set(remotePinnedProjects);
+        for (const [fk, ids] of Object.entries(status.customConversationOrder)) {
+          if (!Array.isArray(ids)) continue;
+          const cleanIds = dedupeStrings(ids);
+          if (cleanIds.length === 0) continue;
+          nextCache[fk] = cleanIds;
+          if (fk.startsWith("project:")) {
+            const pid = fk.slice(8);
+            if (pid && pinnedSet.has(pid)) {
+              pinnedRowOrder[pid] = cleanIds;
+            }
+          }
+        }
+        customConversationOrderCache = nextCache;
+        setStorageWithNotify("pinned_workspace_row_order", JSON.stringify(pinnedRowOrder));
+      }
+      if (Array.isArray(status.webProjectsConversationOrder)) {
+        setStorageWithNotify("projectsConversationOrder", JSON.stringify(status.webProjectsConversationOrder));
+      }
+      if (Array.isArray(status.pinnedConversationOrder)) {
+        setStorageWithNotify("pinned_conversations_order", JSON.stringify(status.pinnedConversationOrder));
+      }
+      if (modeChanged) {
+        forceSidebarRefresh();
+      }
+    } finally {
+      applyingRemote = false;
+    }
+  }
+
+  function schedulePushToGateway(extraPatch = null) {
+    if (applyingRemote || typeof window === "undefined" || typeof fetch !== "function") return;
+    if (pushTimer) clearTimeout(pushTimer);
+    pushTimer = setTimeout(async () => {
+      pushTimer = null;
+      pushing = true;
+      try {
+        const folderSortBy = window.localStorage.getItem("projectsFolderSortBy") || (explicitFolderOrder ? "custom" : "last_updated");
+        const projectsOrder = folderSortBy === "custom"
+          ? safeParseArray(window.localStorage.getItem("projectsOrder"))
+          : customFolderIdsCache;
+        explicitFolderOrder = projectsOrder.length > 0 || folderOrderAnchored;
+        customFolderIdsCache = projectsOrder;
+        const pinnedProjects = safeParseArray(window.localStorage.getItem("pinnedProjectIds"));
+        const pinnedRowMap = safeParseOrderMap(window.localStorage.getItem("pinned_workspace_row_order"));
+        const mergedConvoMap = { ...(customConversationOrderCache || {}) };
+        let hasPinnedRowOverrides = false;
+        for (const [pid, ids] of Object.entries(pinnedRowMap)) {
+          if (pid && ids.length > 0) {
+            mergedConvoMap["project:" + pid] = ids;
+            hasPinnedRowOverrides = true;
+          }
+        }
+        const flatConvos = safeParseArray(window.localStorage.getItem("projectsConversationOrder"));
+        const payload = {
+          orderMode: mode,
+          folderOrderAnchored: folderOrderAnchored,
+          webPinnedProjectIds: pinnedProjects,
+          webProjectsFolderSortBy: projectsOrder.length > 0 ? "custom" : "last_updated",
+          webProjectsOrder: projectsOrder,
+          webProjectsConversationOrder: flatConvos,
+          pinnedConversationOrder: safeParseArray(window.localStorage.getItem("pinned_conversations_order")),
+          ...(hasPinnedRowOverrides ? { customConversationOrder: mergedConvoMap } : {}),
+          ...(extraPatch || {}),
+        };
+        const res = await fetch(endpoint, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (typeof data?.updatedAtMs === "number") {
+            lastKnownUpdatedAtMs = data.updatedAtMs;
+          }
+        }
+      } catch (_) {
+      } finally {
+        pushing = false;
+      }
+    }, 180);
+  }
+
+  async function pullFromGateway(initial = false) {
+    if (typeof window === "undefined" || typeof fetch !== "function") return;
+    if (pullInFlight || (!initial && (pushTimer || pushing))) return;
+    pullInFlight = true;
+    try {
+      const res = await fetch(endpoint, { credentials: "same-origin" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || typeof data !== "object") return;
+      if (initial && (!data.updatedAtMs || data.updatedAtMs === 0)) {
+        const pinned = safeParseArray(window.localStorage.getItem("pinnedProjectIds"));
+        const convoOrder = safeParseArray(window.localStorage.getItem("projectsConversationOrder"));
+        if (mode === "creation" || pinned.length > 0 || explicitFolderOrder || convoOrder.length > 0) {
+          schedulePushToGateway({ ifUnsetOnly: true });
+        }
+        return;
+      }
+      if (!initial && (pushTimer || pushing)) return;
+      if (!initial && typeof data.updatedAtMs === "number" && data.updatedAtMs <= lastKnownUpdatedAtMs) {
+        return;
+      }
+      applyRemoteStatus(data);
+    } catch (_) {
+    } finally {
+      pullInFlight = false;
+    }
+  }
+
+  // Hook localStorage writes from Workbench pk(...) hooks so folder/conversation drag & pin sync immediately
+  if (typeof window !== "undefined" && typeof Storage !== "undefined") {
+    try {
+      const watchedKeys = new Set([
+        "pinnedProjectIds",
+        "projectsOrder",
+        "projectsFolderSortBy",
+        "projectsConversationOrder",
+        "pinned_conversations_order",
+        "pinned_workspace_row_order",
+      ]);
+      const origSetItem = Storage.prototype.setItem;
+      const origRemoveItem = Storage.prototype.removeItem;
+      Storage.prototype.setItem = function (k, v) {
+        origSetItem.call(this, k, v);
+        if (this === window.localStorage && !applyingRemote && watchedKeys.has(k)) {
+          if (k === "pinnedProjectIds") {
+            const pinnedIds = safeParseArray(String(v));
+            if (pinnedIds.length > 1 && customFolderIdsCache.length > 0) {
+              const merged = mergeRelativeOrder(customFolderIdsCache, pinnedIds);
+              customFolderIdsCache = merged;
+              explicitFolderOrder = merged.length > 0;
+              folderOrderAnchored = true;
+              origSetItem.call(this, folderAnchoredKey, "1");
+              origSetItem.call(this, explicitFolderFlagKey, "1");
+              origSetItem.call(this, "projectsOrder", JSON.stringify(merged));
+              origSetItem.call(this, "projectsFolderSortBy", "custom");
+              notifyReactProjectsOrderSoon(merged);
+            }
+          } else if (k === "pinned_workspace_row_order") {
+            const parsedMap = safeParseOrderMap(String(v));
+            for (const [pid, ids] of Object.entries(parsedMap)) {
+              if (pid && ids.length > 0) {
+                customConversationOrderCache["project:" + pid] = ids;
+              }
+            }
+          } else if (k === "projectsOrder") {
+            const parsed = safeParseArray(String(v));
+            explicitFolderOrder = parsed.length > 0;
+            if (parsed.length > 0) {
+              folderOrderAnchored = true;
+              origSetItem.call(this, folderAnchoredKey, "1");
+            }
+            const merged = (parsed.length > 0 && customFolderIdsCache.length > 0)
+              ? mergeRelativeOrder(customFolderIdsCache, parsed)
+              : parsed;
+            customFolderIdsCache = merged;
+            lastSeenReactProjectsOrderSig = parsed.join("|");
+            if (merged.length > parsed.length) {
+              origSetItem.call(this, "projectsOrder", JSON.stringify(merged));
+            }
+            origSetItem.call(this, explicitFolderFlagKey, explicitFolderOrder ? "1" : "0");
+            if (explicitFolderOrder && window.localStorage.getItem("projectsFolderSortBy") !== "custom") {
+              origSetItem.call(this, "projectsFolderSortBy", "custom");
+            }
+          } else if (k === "projectsFolderSortBy" && v !== "custom") {
+            if (mode !== "creation") {
+              explicitFolderOrder = false;
+              folderOrderAnchored = false;
+              customFolderIdsCache = [];
+              origRemoveItem.call(this, explicitFolderFlagKey);
+              origRemoveItem.call(this, folderAnchoredKey);
+            }
+          }
+          schedulePushToGateway();
+        }
+      };
+      Storage.prototype.removeItem = function (k) {
+        origRemoveItem.call(this, k);
+        if (this === window.localStorage && !applyingRemote && watchedKeys.has(k)) {
+          if (k === "projectsOrder" && mode !== "creation") {
+            explicitFolderOrder = false;
+            folderOrderAnchored = false;
+            customFolderIdsCache = [];
+            origRemoveItem.call(this, explicitFolderFlagKey);
+            origRemoveItem.call(this, folderAnchoredKey);
+          }
+          schedulePushToGateway();
+        }
+      };
+
+      function ensureSharedEventsBus() {
+        if (typeof window.__MGY_GET_EVENTS_BUS__ === "function") {
+          return window.__MGY_GET_EVENTS_BUS__();
+        }
+        let busInstance = null;
+        window.__MGY_GET_EVENTS_BUS__ = function () {
+          if (busInstance) return busInstance;
+          const subscribers = new Set();
+          let ws = null;
+          let reconnectTimer = null;
+          let retryDelay = 2000;
+
+          function scheduleReconnect() {
+            if (reconnectTimer || document.hidden || subscribers.size === 0) return;
+            const delay = retryDelay;
+            retryDelay = Math.min(30000, Math.round(retryDelay * 1.8));
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              if (!document.hidden && subscribers.size > 0) connect();
+            }, delay);
+          }
+
+          function connect() {
+            if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+            if (reconnectTimer) {
+              clearTimeout(reconnectTimer);
+              reconnectTimer = null;
+            }
+            try {
+              const proto = location.protocol === "https:" ? "wss:" : "ws:";
+              const sock = new WebSocket(`${proto}//${location.host}/gateway/events`);
+              ws = sock;
+              sock.onopen = () => {
+                retryDelay = 2000;
+              };
+              sock.onmessage = (ev) => {
+                let msg = null;
+                try { msg = JSON.parse(ev.data); } catch (_) { return; }
+                if (!msg || typeof msg !== "object") return;
+                subscribers.forEach((fn) => {
+                  try { fn(msg); } catch (_) {}
+                });
+              };
+              sock.onclose = () => {
+                if (ws === sock) ws = null;
+                scheduleReconnect();
+              };
+              sock.onerror = () => {
+                try { sock.close(); } catch (_) {}
+              };
+            } catch (_) {
+              scheduleReconnect();
+            }
+          }
+
+          document.addEventListener("visibilitychange", () => {
+            if (!document.hidden && subscribers.size > 0 && (!ws || ws.readyState === WebSocket.CLOSED)) {
+              retryDelay = 2000;
+              connect();
+            }
+          });
+          window.addEventListener("online", () => {
+            if (!document.hidden && subscribers.size > 0 && (!ws || ws.readyState === WebSocket.CLOSED)) {
+              retryDelay = 2000;
+              connect();
+            }
+          });
+
+          busInstance = {
+            subscribe(fn) {
+              if (typeof fn !== "function") return () => {};
+              subscribers.add(fn);
+              if (!document.hidden) connect();
+              return () => {
+                subscribers.delete(fn);
+              };
+            },
+            isOpen() {
+              return Boolean(ws && ws.readyState === WebSocket.OPEN);
+            },
+            reconnect() {
+              retryDelay = 2000;
+              if (reconnectTimer) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+              }
+              if (ws && ws.readyState !== WebSocket.OPEN && ws.readyState !== WebSocket.CONNECTING) {
+                ws = null;
+              }
+              connect();
+            }
+          };
+          return busInstance;
+        };
+        return window.__MGY_GET_EVENTS_BUS__();
+      }
+
+      let wsEverConnected = false;
+      let lastFocusPullAt = 0;
+      function pullOnResume() {
+        const now = Date.now();
+        if (now - lastFocusPullAt < 1200) return;
+        lastFocusPullAt = now;
+        pullFromGateway(false);
+      }
+
+      const eventsBus = ensureSharedEventsBus();
+      if (eventsBus && typeof eventsBus.subscribe === "function") {
+        eventsBus.subscribe((msg) => {
+          if (!msg || typeof msg !== "object") return;
+          if (msg.type === "conversation_order_changed") {
+            pullFromGateway(false);
+            return;
+          }
+          if (msg.type === "hello") {
+            if (wsEverConnected) {
+              pullFromGateway(false);
+            }
+            wsEverConnected = true;
+          }
+        });
+      }
+
+      setTimeout(() => pullFromGateway(true), 60);
+      window.addEventListener("focus", pullOnResume);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") pullOnResume();
+      });
+    } catch (_) {}
+  }
+
+  const translations = {
+    en: {
+      title: "Conversation list order", activity: "Recent activity", creation: "Creation time",
+      description: "Synced across Web and Mobile. Existing folder order is preserved; newly created folders appear at the top unless manually moved.",
+    },
+    zh: {
+      title: "对话列表排序", activity: "最近活跃", creation: "创建时间",
+      description: "Web 与手机端自动同步。原有文件夹顺序保持不变，新建文件夹自动排在最顶部（除非手动拖动调整）。",
+    },
+    "zh-Hant": {
+      title: "對話列表排序", activity: "最近活躍", creation: "建立時間",
+      description: "Web 與手機端自動同步。原有資料夾順序保持不變，新增資料夾自動排在最頂部（除非手動拖曳調整）。",
+    },
+    ja: {
+      title: "会話一覧の並び順", activity: "最近の活動", creation: "作成日時",
+      description: "Web とモバイル間で自動同期。既存のフォルダ順は維持され、新規フォルダは手動移動しない限り先頭に配置されます。",
+    },
+  };
+  const labels = translations[language] ?? translations.en;
+
+  function changeMode(nextMode) {
+    const normalized = nextMode === "creation" ? "creation" : "activity";
+    try {
+      mode = normalized;
+      localStorage.setItem(key, mode);
+    } catch (_) {
+      return false;
+    }
+    forceSidebarRefresh();
+    schedulePushToGateway({ orderMode: mode });
+    return true;
+  }
+
+  function control(createElement) {
+    const id = "mgy-desktop-conversation-order";
+    return createElement("div", { className: "flex items-center justify-between gap-4 rounded-lg border border-border p-4" },
+      createElement("div", null,
+        createElement("label", { htmlFor: id, className: "text-sm font-medium" }, labels.title),
+        createElement("p", { id: id + "-description", className: "text-sm text-muted-foreground" }, labels.description)
+      ),
+      createElement("select", {
+        id,
+        className: "rounded-md border border-border bg-background p-2 text-sm text-foreground",
+        "aria-describedby": id + "-description",
+        defaultValue: mode,
+        onChange: (event) => {
+          if (!changeMode(event.target.value)) event.target.value = mode;
+        }
+      },
+      createElement("option", { value: "activity" }, labels.activity),
+      createElement("option", { value: "creation" }, labels.creation))
+    );
+  }
+
+  const api = {
+    get byCreation() { return mode === "creation"; },
+    get lockFolderOrder() { return mode === "creation" || explicitFolderOrder || folderOrderAnchored; },
+    creationTime,
+    sortIDs,
+    sortRows,
+    sortFoldersByCreation,
+    orderFoldersSticky,
+    sortUnindexedFolders,
+    hasExplicitFolderOrder,
+    control,
+    changeMode,
+    pullFromGateway,
+  };
+  if (typeof window !== "undefined") {
+    try { window.mgyDesktopConversationOrder = api; } catch (_) {}
+  }
+  return api;
+})

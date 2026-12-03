@@ -337,3 +337,114 @@ test("KaTeX strips \\label commands and ignores unformatted shell variables", ()
   assert.ok(mixed.includes("$HOME与$PATH"), `shell variables in mixed sentence must stay literal, got: ${mixed}`);
   assert.match(mixed, /<span class="math-inline katex-inline"><span class="katex">/);
 });
+
+test("Desktop Web power tools safely hooks iframe srcdoc & allow=clipboard-write without literal </script", () => {
+  const desktopSource = fs.readFileSync(
+    path.join(__dirname, "..", "internal", "proxy", "desktop_power_tools.js"),
+    "utf8"
+  );
+  assert.ok(
+    !desktopSource.toLowerCase().includes("</script"),
+    "desktop_power_tools.js is embedded inline inside <script> in HandleDesktopIndex and must never contain literal </script"
+  );
+
+  let storedSrcdoc = "";
+  const attrs = new Map();
+  class FakeElement {
+    constructor(tagName) {
+      this.tagName = tagName;
+    }
+    getAttribute(k) {
+      return attrs.get(k.toLowerCase()) ?? null;
+    }
+    setAttribute(k, v) {
+      attrs.set(k.toLowerCase(), String(v));
+    }
+  }
+  class FakeIframe extends FakeElement {
+    constructor() {
+      super("IFRAME");
+    }
+  }
+  Object.defineProperty(FakeIframe.prototype, "srcdoc", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      return storedSrcdoc;
+    },
+    set(v) {
+      storedSrcdoc = String(v);
+    },
+  });
+
+  const winListeners = [];
+  const ctx = {
+    window: {
+      __MGY_DESKTOP_LANG__: "zh",
+      isSecureContext: false,
+      location: { pathname: "/", href: "http://192.168.1.10:8080/" },
+      addEventListener(type, fn) {
+        winListeners.push({ type, fn });
+      },
+      matchMedia: () => ({ matches: true }),
+    },
+    document: {
+      readyState: "loading",
+      hidden: false,
+      addEventListener() {},
+      querySelectorAll: () => [],
+      getElementById: () => null,
+    },
+    localStorage: { getItem: () => null, setItem() {} },
+    Element: FakeElement,
+    HTMLIFrameElement: FakeIframe,
+    MutationObserver: class { observe() {} disconnect() {} },
+    fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }),
+    URL,
+    URLSearchParams,
+    Promise,
+    Object,
+    Array,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Math,
+    Date,
+    Map,
+    Set,
+    Error,
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval() {},
+  };
+  ctx.window.Element = FakeElement;
+  ctx.window.HTMLIFrameElement = FakeIframe;
+  ctx.globalThis = ctx.window;
+
+  vm.runInNewContext(desktopSource, ctx, { filename: "internal/proxy/desktop_power_tools.js" });
+
+  // 1. UCb interactive HTML artifact (unsafe-inline CSP) -> gets allow="clipboard-write" and bridge right after CSP meta
+  const frame = new FakeIframe();
+  frame.srcdoc = `<!DOCTYPE html><html class="dark"><head><meta http-equiv="Content-Security-Policy" content="script-src 'unsafe-inline' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; frame-src 'none'"><title>Vnext2 Blueprint</title></head><body><button onclick="copyBallot()">一键复制拍板结论</button></body></html>`;
+  assert.equal(frame.getAttribute("allow"), "clipboard-write");
+  assert.ok(storedSrcdoc.includes('<script id="mgy-iframe-clipboard-bridge">'));
+  assert.ok(
+    storedSrcdoc.indexOf('http-equiv="Content-Security-Policy"') <
+      storedSrcdoc.indexOf('id="mgy-iframe-clipboard-bridge"'),
+    "bridge script must appear after CSP meta tag"
+  );
+
+  // 2. Nonce-protected CSP -> preserves nonce attribute on injected script
+  storedSrcdoc = "";
+  frame.srcdoc = `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-abc123XYZ'"></head><body></body></html>`;
+  assert.ok(storedSrcdoc.includes('<script id="mgy-iframe-clipboard-bridge" nonce="abc123XYZ">'));
+
+  // 3. Scriptless sandbox (default-src 'none' without script-src) -> skipped cleanly without CSP violation
+  storedSrcdoc = "";
+  const strictHtml = `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"></head><body>static</body></html>`;
+  frame.srcdoc = strictHtml;
+  assert.equal(storedSrcdoc, strictHtml);
+});

@@ -87,8 +87,10 @@ func (p *Proxy) desktopState() string {
 }
 
 type eventSub struct {
-	wake      chan struct{}         // capacity 1: bursts of changes coalesce into one frame
-	alerts    chan EventsAlert      // verified task completion/approval/error alerts
+	wake      chan struct{}    // capacity 1: bursts of changes coalesce into one frame
+	alerts    chan EventsAlert // verified task completion/approval/error alerts
+	uiPrefs   chan int64       // capacity 1: coalesced ui_preferences_changed timestamp
+	convOrder chan int64       // capacity 1: coalesced conversation_order_changed timestamp
 }
 
 // eventsHub fans change notifications out to subscribers. The zero value is ready to use.
@@ -121,6 +123,8 @@ func (h *eventsHub) subscribe(start func(ctx context.Context, nudge <-chan struc
 	s := &eventSub{
 		wake:      make(chan struct{}, 1),
 		alerts:    make(chan EventsAlert, 16),
+		uiPrefs:   make(chan int64, 1),
+		convOrder: make(chan int64, 1),
 	}
 	h.mu.Lock()
 	if h.subs == nil {
@@ -196,6 +200,21 @@ func (h *eventsHub) broadcastAlert(al EventsAlert) {
 	for s := range h.subs {
 		select {
 		case s.alerts <- al:
+		default:
+		}
+	}
+}
+
+func sendCoalescedTimestamp(ch chan int64, ts int64) {
+	select {
+	case ch <- ts:
+	default:
+		select {
+		case <-ch:
+		default:
+		}
+		select {
+		case ch <- ts:
 		default:
 		}
 	}
@@ -390,7 +409,25 @@ func (p *Proxy) BroadcastAlertEventWithMeta(al EventsAlert) {
 	p.events.broadcastAlert(al)
 }
 
+// NotifyUIPreferencesChanged broadcasts a ui_preferences_changed frame to all connected /gateway/events subscribers.
+func (h *eventsHub) NotifyUIPreferencesChanged() {
+	ts := time.Now().UnixMilli()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s := range h.subs {
+		sendCoalescedTimestamp(s.uiPrefs, ts)
+	}
+}
 
+// NotifyConversationOrderChanged broadcasts a conversation_order_changed frame to all connected /gateway/events subscribers.
+func (h *eventsHub) NotifyConversationOrderChanged() {
+	ts := time.Now().UnixMilli()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s := range h.subs {
+		sendCoalescedTimestamp(s.convOrder, ts)
+	}
+}
 // listSignature hashes the visible-relevant state of every non-deleted cascade in a raw
 // GetAllCascadeTrajectories body. Any change to an entry (status, step count, timestamps,
 // title, ...) changes the signature; over-notifying is harmless, missing a change is not.
@@ -595,6 +632,14 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		case al := <-sub.alerts:
 			alCopy := al
 			if err := write(eventsFrame{Type: "alert", Rev: p.events.currentRev(), TS: time.Now().UnixMilli(), Alert: &alCopy}); err != nil {
+				return
+			}
+		case ts := <-sub.uiPrefs:
+			if err := write(eventsFrame{Type: "ui_preferences_changed", Rev: p.events.currentRev(), TS: ts}); err != nil {
+				return
+			}
+		case ts := <-sub.convOrder:
+			if err := write(eventsFrame{Type: "conversation_order_changed", Rev: p.events.currentRev(), TS: ts}); err != nil {
 				return
 			}
 		case <-beatTick.C:
