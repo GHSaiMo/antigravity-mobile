@@ -161,6 +161,12 @@ class ConnectionManager(private val context: Context) {
     val lastProbeTime: StateFlow<Long?> = _lastProbeTime.asStateFlow()
 
     private var isMonitoring = false
+    private var monitoringScope: CoroutineScope? = null
+    private var monitoringPrefs: PreferencesManager? = null
+    private val opportunisticLanLock = Any()
+    private var opportunisticLanJob: kotlinx.coroutines.Job? = null
+    @Volatile private var isAppForeground: Boolean = true
+    @Volatile private var opportunisticLanConsecutiveMisses: Int = 0
     private var lastWasCellular: Boolean? = null
     private var lastWasWifi: Boolean? = null
     private var lastHasVpn: Boolean? = null
@@ -202,9 +208,32 @@ class ConnectionManager(private val context: Context) {
         verifiedLanEndpointKey = null
     }
 
+    /** Updates foreground visibility so opportunistic direct-Wi-Fi LAN re-probing runs strictly while in foreground. */
+    fun setAppForeground(active: Boolean, prefs: PreferencesManager? = null) {
+        if (prefs != null) {
+            monitoringPrefs = prefs
+        }
+        val changed = (isAppForeground != active)
+        isAppForeground = active
+        if (active) {
+            opportunisticLanConsecutiveMisses = 0
+            synchronized(opportunisticLanLock) {
+                if (changed || opportunisticLanJob?.isActive != true) {
+                    startOpportunisticLanProbeLoopLocked()
+                }
+            }
+        } else {
+            synchronized(opportunisticLanLock) {
+                opportunisticLanJob?.cancel()
+                opportunisticLanJob = null
+            }
+        }
+    }
+
     /** Clears recent LAN probe failure cooldown when returning to foreground so walking back onto home Wi-Fi or toggling VPN re-checks LAN immediately. */
     fun noteForegroundResume() {
         lastFailedLanProbeAtMs = 0L
+        opportunisticLanConsecutiveMisses = 0
     }
 
     /** Resets cached endpoint health and detaches any in-flight probes when switching gateways. */
@@ -222,10 +251,71 @@ class ConnectionManager(private val context: Context) {
             lastFailedMigrationAtMs = 0L
         }
         lastFailedLanProbeAtMs = 0L
+        opportunisticLanConsecutiveMisses = 0
         clearVerifiedLanEndpoint()
         _endpointStatuses.value = emptyMap()
         _lastProbeTime.value = null
         _isProbing.value = false
+        if (isAppForeground) {
+            synchronized(opportunisticLanLock) {
+                startOpportunisticLanProbeLoopLocked()
+            }
+        }
+    }
+
+    private fun startOpportunisticLanProbeLoopLocked() {
+        opportunisticLanJob?.cancel()
+        val scope = monitoringScope
+        val prefs = monitoringPrefs
+        if (!isAppForeground || scope == null || prefs == null) {
+            opportunisticLanJob = null
+            return
+        }
+        opportunisticLanJob = scope.launch {
+            while (isAppForeground) {
+                val intervalMs = computeOpportunisticLanIntervalMs(opportunisticLanConsecutiveMisses)
+                delay(intervalMs)
+                if (!isAppForeground) break
+                runOpportunisticLanProbeIfEligible(prefs)
+            }
+        }
+    }
+
+    /**
+     * Lightweight periodic LAN `/healthz` re-check (90–120s) while staying in foreground on direct Wi-Fi
+     * but currently routed via cloud/custom (e.g., host woke up or started `mgy` later without any
+     * Wi-Fi path change).
+     */
+    private suspend fun runOpportunisticLanProbeIfEligible(prefs: PreferencesManager) {
+        val lan = prefs.lanServerUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+        if (lan != null && isSameEndpoint(prefs.gatewayBaseUrl, lan)) {
+            opportunisticLanConsecutiveMisses = 0
+            return
+        }
+        val eligible = isEligibleForOpportunisticLanProbe(
+            isAppForeground = isAppForeground,
+            isPaired = prefs.isPaired(),
+            isDemoMode = prefs.isDemoMode || DemoGateway.isEnabled,
+            isConnectedToNetwork = isConnectedToNetwork,
+            isDirectWifi = isDirectWifi,
+            isProbing = _isProbing.value,
+            lanServerUrl = lan,
+            activeServerUrl = prefs.gatewayBaseUrl
+        )
+        if (!eligible) return
+        val switched = probeLanFastIfNeeded(prefs, force = false)
+        if (switched || isSameEndpoint(prefs.gatewayBaseUrl, lan)) {
+            opportunisticLanConsecutiveMisses = 0
+            if (switched) {
+                Log.i("ConnectionManager", "Opportunistic Wi-Fi LAN probe promoted $lan")
+                DiagnosticLogStore.record(
+                    "Route",
+                    "Opportunistic Wi-Fi LAN probe promoted ${extractHost(lan.orEmpty())}"
+                )
+            }
+        } else {
+            opportunisticLanConsecutiveMisses = (opportunisticLanConsecutiveMisses + 1).coerceAtMost(2)
+        }
     }
 
     private fun failoverActiveLanRouteIfNeeded(prefs: PreferencesManager) {
@@ -255,6 +345,8 @@ class ConnectionManager(private val context: Context) {
         if (isMonitoring) return
         val cm = connectivityManager ?: return
         isMonitoring = true
+        monitoringScope = scope
+        monitoringPrefs = prefs
         lastWasCellular = isCellular
         lastWasWifi = isWifi
         lastHasVpn = isVpnActive
@@ -277,6 +369,7 @@ class ConnectionManager(private val context: Context) {
                     lastWasWifi = wifi
                     lastHasVpn = vpn
                     lastFailedLanProbeAtMs = 0L
+                    opportunisticLanConsecutiveMisses = 0
                     if (!nowDirectWifi && (wasDirectWifi || vpnChanged || !vpn)) {
                         // Require fresh /healthz confirmation under the new non-Wi-Fi/VPN path
                         // so stale Wi-Fi LAN reachability never stalls cellular proxy/Clash users.
@@ -302,6 +395,7 @@ class ConnectionManager(private val context: Context) {
                 lastWasWifi = wifi
                 lastHasVpn = vpn
                 lastFailedLanProbeAtMs = 0L
+                opportunisticLanConsecutiveMisses = 0
                 if (!nowDirectWifi) {
                     clearVerifiedLanEndpoint()
                     if (!vpn) {
@@ -337,9 +431,18 @@ class ConnectionManager(private val context: Context) {
                 probeEndpoints(prefs)
             }
         }
+        synchronized(opportunisticLanLock) {
+            startOpportunisticLanProbeLoopLocked()
+        }
     }
 
     fun stopMonitoring() {
+        synchronized(opportunisticLanLock) {
+            opportunisticLanJob?.cancel()
+            opportunisticLanJob = null
+        }
+        monitoringScope = null
+        monitoringPrefs = null
         if (!isMonitoring) return
         networkCallback?.let {
             try {
@@ -1045,6 +1148,31 @@ class ConnectionManager(private val context: Context) {
 
     companion object {
         private const val VPN_LAN_FAILURE_COOLDOWN_MS = 60_000L
+        internal const val OPPORTUNISTIC_LAN_BASE_INTERVAL_MS = 90_000L
+        internal const val OPPORTUNISTIC_LAN_STEP_INTERVAL_MS = 15_000L
+        internal const val OPPORTUNISTIC_LAN_MAX_INTERVAL_MS = 120_000L
+
+        internal fun computeOpportunisticLanIntervalMs(consecutiveMisses: Int): Long {
+            val steps = consecutiveMisses.coerceAtLeast(0).toLong()
+            return (OPPORTUNISTIC_LAN_BASE_INTERVAL_MS + steps * OPPORTUNISTIC_LAN_STEP_INTERVAL_MS)
+                .coerceAtMost(OPPORTUNISTIC_LAN_MAX_INTERVAL_MS)
+        }
+
+        internal fun isEligibleForOpportunisticLanProbe(
+            isAppForeground: Boolean,
+            isPaired: Boolean,
+            isDemoMode: Boolean,
+            isConnectedToNetwork: Boolean,
+            isDirectWifi: Boolean,
+            isProbing: Boolean,
+            lanServerUrl: String?,
+            activeServerUrl: String?
+        ): Boolean {
+            if (!isAppForeground || !isPaired || isDemoMode) return false
+            if (!isConnectedToNetwork || !isDirectWifi || isProbing) return false
+            val lanKey = normalizedEndpointKey(lanServerUrl) ?: return false
+            return normalizedEndpointKey(activeServerUrl) != lanKey
+        }
 
         fun normalizedEndpointKey(raw: String?): String? {
             val trimmed = raw?.trim()?.trimEnd('/')?.lowercase() ?: return null

@@ -43,18 +43,29 @@ public final class ConversationEventsClient {
 
     private var runTask: Task<Void, Never>?
     private var connectionWatchdogTask: Task<Void, Never>?
+    private var heartbeatWatchdogTask: Task<Void, Never>?
     private var pingTask: Task<Void, Never>?
+    private var pingTimeoutTask: Task<Void, Never>?
     private var attempt = 0
     private var generation = 0
+    private var activePingSeq: UInt64 = 0
+    private var completedPingSeq: UInt64 = 0
     private var currentOpenedAt: Date?
+    private var currentLastFrameAt: Date?
     private var currentReceivedValidFrame = false
     private var currentAuthRejected = false
+    private var currentAttemptNotifiedRouteProbe = false
     private var baseURLProvider: (() -> URL?)?
     private var lastRev: Int64 = 0
     private var lastRevHost: String?
     /// Resolves the in-flight `connectOnce` continuation; lets `stop()` end it without polling.
     private var finishCurrent: (@MainActor () -> Void)?
     private var currentTask: GatewayWebSocketTask?
+
+    private static let initialHelloTimeout: TimeInterval = 12.0
+    private static let heartbeatSilenceTimeout: TimeInterval = 20.0
+    private static let watchdogCheckIntervalNs: UInt64 = 5_000_000_000
+    private static let pingTimeout: TimeInterval = 10.0
 
     public init() {}
 
@@ -101,8 +112,10 @@ public final class ConversationEventsClient {
             while !Task.isCancelled {
                 guard let self, self.generation == gen else { return }
                 self.currentOpenedAt = nil
+                self.currentLastFrameAt = nil
                 self.currentReceivedValidFrame = false
                 self.currentAuthRejected = false
+                self.currentAttemptNotifiedRouteProbe = false
                 let opened = await self.connectOnce(generation: gen)
                 guard !Task.isCancelled, self.generation == gen else { return }
                 if self.currentAuthRejected {
@@ -115,7 +128,7 @@ public final class ConversationEventsClient {
                 }()
                 let wasHealthy = opened && (self.currentReceivedValidFrame || livedLongEnough)
                 self.attempt = wasHealthy ? 0 : min(self.attempt + 1, 6)
-                if !wasHealthy && (self.attempt == 1 || self.attempt % 2 == 1) {
+                if !wasHealthy && !self.currentAttemptNotifiedRouteProbe && (self.attempt == 1 || self.attempt % 2 == 1) {
                     self.onNeedRouteProbe?()
                 }
                 let baseDelay: Double = wasHealthy ? 1.0 : min(2.5 * pow(2.0, Double(max(self.attempt - 1, 0))), 60.0)
@@ -134,8 +147,10 @@ public final class ConversationEventsClient {
         isStarted = false
         attempt = 0
         currentOpenedAt = nil
+        currentLastFrameAt = nil
         currentReceivedValidFrame = false
         currentAuthRejected = false
+        currentAttemptNotifiedRouteProbe = false
         tearDown()
         setConnected(false)
         pending?() // resumes the suspended connectOnce so its task can exit
@@ -155,8 +170,12 @@ public final class ConversationEventsClient {
     private func tearDown() {
         connectionWatchdogTask?.cancel()
         connectionWatchdogTask = nil
+        heartbeatWatchdogTask?.cancel()
+        heartbeatWatchdogTask = nil
         pingTask?.cancel()
         pingTask = nil
+        pingTimeoutTask?.cancel()
+        pingTimeoutTask = nil
 
         if let task = currentTask {
             currentTask = nil
@@ -235,11 +254,15 @@ public final class ConversationEventsClient {
                 if !opened {
                     print("[EventsWS] WebSocket handshake established")
                     opened = true
+                    let openedNow = Date()
+                    self.currentOpenedAt = openedNow
+                    self.currentLastFrameAt = openedNow
                     self.hasEverConnected = true
                     self.connectionWatchdogTask?.cancel()
                     self.connectionWatchdogTask = nil
                     self.setConnected(true)
-                    self.startKeepAlivePing(generation: gen)
+                    self.startKeepAlivePing(generation: gen, finish: finish)
+                    self.startHeartbeatWatchdog(generation: gen, finish: finish)
                 }
             }
 
@@ -364,26 +387,120 @@ public final class ConversationEventsClient {
         }
     }
 
-    private func startKeepAlivePing(generation gen: Int) {
+    private func startKeepAlivePing(
+        generation gen: Int,
+        finish: @escaping @MainActor () -> Void
+    ) {
         pingTask?.cancel()
-        pingTask = Task { [weak self] in
+        pingTimeoutTask?.cancel()
+        pingTimeoutTask = nil
+        pingTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 20_000_000_000) // 20s
                 guard let self, !Task.isCancelled, self.generation == gen, let task = self.currentTask else { break }
-                task.sendPing { error in
-                    if let error {
-                        print("[EventsWS] Ping failure: \(error.localizedDescription)")
+                self.activePingSeq &+= 1
+                let pingSeq = self.activePingSeq
+                self.pingTimeoutTask?.cancel()
+                self.pingTimeoutTask = Task { @MainActor [weak self, weak task] in
+                    try? await Task.sleep(nanoseconds: UInt64(Self.pingTimeout * 1_000_000_000))
+                    guard let self, let task, !Task.isCancelled,
+                          self.generation == gen, self.currentTask === task,
+                          self.completedPingSeq < pingSeq else { return }
+                    print("[EventsWS] Keep-alive ping timed out (\(Int(Self.pingTimeout))s), forcing reconnect")
+                    DiagnosticLogStore.shared.record(
+                        tag: "EventsWS",
+                        message: "Keep-alive ping timed out (\(Int(Self.pingTimeout))s), forcing reconnect",
+                        level: "WARN"
+                    )
+                    self.currentAttemptNotifiedRouteProbe = true
+                    self.onNeedRouteProbe?()
+                    finish()
+                }
+                task.sendPing { [weak self, weak task] error in
+                    Task { @MainActor [weak self, weak task] in
+                        guard let self, let task,
+                              self.generation == gen, self.currentTask === task else { return }
+                        if self.completedPingSeq < pingSeq {
+                            self.completedPingSeq = pingSeq
+                        }
+                        self.pingTimeoutTask?.cancel()
+                        self.pingTimeoutTask = nil
+                        if let error {
+                            print("[EventsWS] Ping failure: \(error.localizedDescription), forcing reconnect")
+                            DiagnosticLogStore.shared.record(
+                                tag: "EventsWS",
+                                message: "Keep-alive ping failed: \(error.localizedDescription)",
+                                level: "WARN"
+                            )
+                            self.currentAttemptNotifiedRouteProbe = true
+                            self.onNeedRouteProbe?()
+                            finish()
+                        }
                     }
                 }
             }
         }
     }
 
+    /// Active foreground watchdog that tears down half-open zombie sockets (e.g. Tailscale/VPN/NAT stalls
+    /// where TCP stays superficially open and no frames arrive) before the link dot stays stuck indefinitely.
+    private func startHeartbeatWatchdog(
+        generation gen: Int,
+        finish: @escaping @MainActor () -> Void
+    ) {
+        heartbeatWatchdogTask?.cancel()
+        heartbeatWatchdogTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: Self.watchdogCheckIntervalNs)
+                guard let self, !Task.isCancelled, self.generation == gen, self.currentTask != nil else { break }
+                guard let openedAt = self.currentOpenedAt else { continue }
+                let now = Date()
+
+                // Every gateway sends `hello` right after upgrade; if nothing arrives, tear down and retry.
+                if !self.currentReceivedValidFrame {
+                    let elapsed = now.timeIntervalSince(openedAt)
+                    if elapsed >= Self.initialHelloTimeout {
+                        print("[EventsWS] No initial hello frame after \(Int(elapsed))s, forcing reconnect")
+                        DiagnosticLogStore.shared.record(
+                            tag: "EventsWS",
+                            message: "No initial hello frame after \(Int(elapsed))s, forcing reconnect",
+                            level: "WARN"
+                        )
+                        self.currentAttemptNotifiedRouteProbe = true
+                        self.onNeedRouteProbe?()
+                        finish()
+                        break
+                    }
+                    continue
+                }
+
+                // Modern gateways emit `beat` every 5s; legacy gateways without `beat` rely on Ping/Pong above.
+                guard self.supportsBeat else { continue }
+                let refDate = max(openedAt, self.currentLastFrameAt ?? openedAt)
+                let silence = now.timeIntervalSince(refDate)
+                if silence >= Self.heartbeatSilenceTimeout {
+                    print("[EventsWS] Heartbeat silence watchdog triggered (\(Int(silence))s without frames), forcing reconnect")
+                    DiagnosticLogStore.shared.record(
+                        tag: "EventsWS",
+                        message: "Heartbeat silence (\(Int(silence))s without frames), forcing reconnect",
+                        level: "WARN"
+                    )
+                    self.currentAttemptNotifiedRouteProbe = true
+                    self.onNeedRouteProbe?()
+                    finish()
+                    break
+                }
+            }
+        }
+    }
+
     private func noteFrame(_ frame: ConversationEventFrame) {
+        let now = Date()
         currentReceivedValidFrame = true
+        currentLastFrameAt = now
         if frame.rev > 0 { lastRev = frame.rev }
         guard frame.isHeartbeat else { return }
-        lastBeatAt = Date()
+        lastBeatAt = now
         beatCount &+= 1
         if let desktop = frame.desktop {
             supportsBeat = true

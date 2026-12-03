@@ -841,6 +841,7 @@ public final class ChatViewModel {
     let activityManager: ActivityManager
     let cacheManager: CacheManager
     var lastResumeTime: Date = .distantPast
+    @ObservationIgnored var lastConnectedRouteURL: String? = nil
     @ObservationIgnored var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored var backgroundDisconnectTask: Task<Void, Never>? = nil
     @ObservationIgnored var decodedStreamMediaCache: [String: (rawMedia: [String], decoded: [Data])] = [:]

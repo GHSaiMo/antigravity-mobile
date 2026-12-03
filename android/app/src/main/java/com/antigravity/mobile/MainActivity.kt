@@ -1146,6 +1146,9 @@ class MainActivity : ComponentActivity() {
             liveActivityManager.refreshActiveActivitiesNow()
             liveActivityManager.cleanUpOrphanedActivities()
         }
+        if (::connectionManager.isInitialized && ::prefs.isInitialized) {
+            connectionManager.setAppForeground(true, prefs)
+        }
         if (::connectionManager.isInitialized && ::prefs.isInitialized && prefs.isPaired()) {
             connectionManager.noteForegroundResume()
             if (::draftSyncManager.isInitialized) {
@@ -1188,6 +1191,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (::connectionManager.isInitialized) {
+            connectionManager.setAppForeground(false)
+        }
         if (::draftSyncManager.isInitialized) {
             draftSyncManager.flushAllDirtyNow()
         }

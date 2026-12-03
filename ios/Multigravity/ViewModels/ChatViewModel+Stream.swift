@@ -28,8 +28,11 @@ extension ChatViewModel {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self = self, !self.cascadeId.isEmpty else { return }
+                let newRoute = NetworkStatus.normalizedEndpointKey(self.settings.serverURL?.absoluteString)
+                guard newRoute != self.lastConnectedRouteURL else { return }
+                self.lastConnectedRouteURL = newRoute
                 print("[ChatViewModel] Network routing preference changed, reconnecting stream...")
-                self.connectStream(force: true)
+                self.connectStream(force: false)
                 await self.loadMessages(isBackgroundPoll: true)
             }
         }
@@ -545,6 +548,7 @@ extension ChatViewModel {
     
     public func connectStream(force: Bool = false) {
         guard !cascadeId.isEmpty, let url = settings.serverURL else { return }
+        lastConnectedRouteURL = NetworkStatus.normalizedEndpointKey(url.absoluteString)
         if DemoGateway.isEnabled {
             // The demo gateway has no WebSocket; poll over HTTP instead.
             startPollingFallback()
@@ -562,12 +566,41 @@ extension ChatViewModel {
         let now = Date()
         guard now.timeIntervalSince(lastResumeTime) > 1.0 else { return }
         lastResumeTime = now
-        
+
+        ConnectionManager.shared.ensureStarted()
+        ConnectionManager.shared.noteForegroundResume()
+        var switchedToLan = false
+        if settings.isPaired && !settings.isDemoMode {
+            switchedToLan = await ConnectionManager.shared.probeLanFastIfNeeded(timeout: 0.65)
+            if !switchedToLan {
+                let probeStale = ConnectionManager.shared.lastProbeDate.map { Date().timeIntervalSince($0) > 15 } ?? true
+                let needsVpnLanCheck: Bool = {
+                    guard ConnectionManager.shared.isVpnActive, !ConnectionManager.shared.isDirectWifi else {
+                        return false
+                    }
+                    guard let lanKey = NetworkStatus.normalizedEndpointKey(settings.lanServerURL) else {
+                        return false
+                    }
+                    return NetworkStatus.normalizedEndpointKey(settings.activeServerURL) != lanKey
+                }()
+                if probeStale || needsVpnLanCheck || (!cascadeId.isEmpty && streamClient.status != .connected) {
+                    Task {
+                        await ConnectionManager.shared.probeEndpoints()
+                    }
+                }
+            }
+        }
+
         guard !cascadeId.isEmpty else { return }
-        
-        // 1. If the WebSocket stayed healthy inside our background grace window, keep it open without tearing down;
-        //    otherwise force reconnect to discard stale/suspended socket and receive fresh snapshot.
-        let shouldForceReconnect = !(hadActiveGraceWindow && streamClient.status == .connected)
+
+        let currentRouteKey = NetworkStatus.normalizedEndpointKey(settings.serverURL?.absoluteString)
+        let routeChanged = (currentRouteKey != lastConnectedRouteURL)
+        lastConnectedRouteURL = currentRouteKey
+
+        // 1. If the WebSocket stayed healthy inside our background grace window and the active route
+        //    did not change, keep it open without tearing down; otherwise force reconnect to discard
+        //    stale/suspended sockets or migrate onto newly promoted LAN and receive a fresh snapshot.
+        let shouldForceReconnect = switchedToLan || routeChanged || !(hadActiveGraceWindow && streamClient.status == .connected)
         connectStream(force: shouldForceReconnect)
         
         // 2. Concurrently fetch latest trajectory and Desktop permission state for instantaneous UI refresh

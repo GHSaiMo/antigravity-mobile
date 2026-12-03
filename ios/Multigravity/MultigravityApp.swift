@@ -43,6 +43,7 @@ struct MultigravityApp: App {
                 .onAppear {
                     settings.applyAppearance()
                     ConnectionManager.shared.ensureStarted()
+                    ConnectionManager.shared.setAppForeground(true)
                     ActivityManager.shared.startRemoteTokenObservers()
                     AppReviewManager.shared.recordActiveDayIfEligible()
                     Task { await AIAssistManager.shared.fetchStatus() }
@@ -50,10 +51,14 @@ struct MultigravityApp: App {
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
                         settings.applyAppearance()
+                        ConnectionManager.shared.ensureStarted()
+                        ConnectionManager.shared.noteForegroundResume()
+                        ConnectionManager.shared.setAppForeground(true)
                         AppReviewManager.shared.recordActiveDayIfEligible()
                         Task { await AIAssistManager.shared.fetchStatus() }
                         Task { await RoamingDraftSyncManager.shared.pullIncrementalIfPaired() }
                     } else if newPhase == .background {
+                        ConnectionManager.shared.setAppForeground(false)
                         RoamingDraftSyncManager.shared.flushAllDirtyDraftsForBackground()
                     }
                 }

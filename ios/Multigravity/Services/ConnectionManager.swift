@@ -131,6 +131,9 @@ public final class ConnectionManager {
     private var networkLostTask: Task<Void, Never>?
     private var inFlightProbeTask: Task<String?, Never>?
     private var inFlightLanProbeTask: Task<Bool, Never>?
+    private var opportunisticLanProbeTask: Task<Void, Never>?
+    private var isAppForeground: Bool = true
+    private var opportunisticLanConsecutiveMisses: Int = 0
     private var lastFailedLanProbeDate: Date? = nil
     private var lastGatewaySignature: String? = nil
     private var lastVpnSignature: String = ""
@@ -141,6 +144,9 @@ public final class ConnectionManager {
     private static let lanProbeTimeout: TimeInterval = 1.2
     private static let vpnLanProbeTimeout: TimeInterval = 1.0
     private static let publicProbeTimeout: TimeInterval = 5.0
+    private static let opportunisticLanBaseInterval: TimeInterval = 90.0
+    private static let opportunisticLanStepInterval: TimeInterval = 15.0
+    private static let opportunisticLanMaxInterval: TimeInterval = 120.0
     
     private init() {
         startMonitoring()
@@ -151,10 +157,27 @@ public final class ConnectionManager {
         // Accessing `ConnectionManager.shared` starts `pathMonitor` in `init()`.
     }
 
+    /// Updates foreground visibility so opportunistic direct-Wi-Fi LAN re-probing runs strictly
+    /// while the user is actively using the app and never wakes in the background.
+    public func setAppForeground(_ active: Bool) {
+        let changed = (isAppForeground != active)
+        isAppForeground = active
+        if active {
+            opportunisticLanConsecutiveMisses = 0
+            if changed || opportunisticLanProbeTask == nil {
+                startOpportunisticLanProbeLoop()
+            }
+        } else {
+            opportunisticLanProbeTask?.cancel()
+            opportunisticLanProbeTask = nil
+        }
+    }
+
     /// Clears recent LAN probe failure cooldown when returning to foreground so walking back onto
     /// home Wi-Fi or toggling a VPN while suspended immediately re-evaluates LAN reachability.
     public func noteForegroundResume() {
         lastFailedLanProbeDate = nil
+        opportunisticLanConsecutiveMisses = 0
         refreshVpnStateIfChanged()
     }
 
@@ -166,8 +189,66 @@ public final class ConnectionManager {
         inFlightLanProbeTask = nil
         endpointStatuses.removeAll()
         lastFailedLanProbeDate = nil
+        opportunisticLanConsecutiveMisses = 0
         NetworkStatus.shared.clearVerifiedLanEndpoint()
         isProbing = false
+        if isAppForeground {
+            startOpportunisticLanProbeLoop()
+        }
+    }
+
+    private func opportunisticLanIntervalSeconds() -> TimeInterval {
+        min(
+            Self.opportunisticLanMaxInterval,
+            Self.opportunisticLanBaseInterval + Double(opportunisticLanConsecutiveMisses) * Self.opportunisticLanStepInterval
+        )
+    }
+
+    private func startOpportunisticLanProbeLoop() {
+        opportunisticLanProbeTask?.cancel()
+        guard isAppForeground else {
+            opportunisticLanProbeTask = nil
+            return
+        }
+        opportunisticLanProbeTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.isAppForeground else { break }
+                let interval = self.opportunisticLanIntervalSeconds()
+                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                guard !Task.isCancelled, self.isAppForeground else { break }
+                await self.runOpportunisticLanProbeIfEligible()
+            }
+        }
+    }
+
+    /// Lightweight periodic LAN `/healthz` re-check (90–120s) while staying in foreground on direct Wi-Fi
+    /// but currently routed via cloud/custom (e.g., host Mac woke up or started `mgy` later without any
+    /// Wi-Fi path change).
+    private func runOpportunisticLanProbeIfEligible() async {
+        let settings = AppSettings.shared
+        guard isAppForeground, settings.isPaired, !settings.isDemoMode else { return }
+        guard isConnectedToNetwork, isDirectWifi, !isProbing else { return }
+        guard let lan = settings.lanServerURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !lan.isEmpty,
+              let cleanLan = Self.normalizedEndpointKey(lan) else {
+            return
+        }
+        if Self.normalizedEndpointKey(settings.activeServerURL) == cleanLan {
+            opportunisticLanConsecutiveMisses = 0
+            return
+        }
+        let switched = await probeLanFastIfNeeded(force: false, timeout: 0.65)
+        if switched || Self.normalizedEndpointKey(settings.activeServerURL) == cleanLan {
+            opportunisticLanConsecutiveMisses = 0
+            if switched {
+                DiagnosticLogStore.shared.record(
+                    tag: "Route",
+                    message: "Opportunistic Wi-Fi LAN probe promoted \(NetworkTransport.extractHost(from: lan))"
+                )
+            }
+        } else {
+            opportunisticLanConsecutiveMisses = min(opportunisticLanConsecutiveMisses + 1, 2)
+        }
     }
 
     private static func normalizedEndpointKey(_ raw: String?) -> String? {
@@ -349,6 +430,7 @@ public final class ConnectionManager {
                             message: "Path changed: wifi=\(currentWifi) cell=\(currentCellular) vpn=\(vpnState.active)"
                         )
                         self.lastFailedLanProbeDate = nil
+                        self.opportunisticLanConsecutiveMisses = 0
                         let nowDirectWifi = currentWifi && !currentCellular
                         if !nowDirectWifi && (wasDirectWifi || vpnChanged || !vpnState.active) {
                             // Require fresh /healthz confirmation under the new non-Wi-Fi/VPN path
@@ -387,6 +469,7 @@ public final class ConnectionManager {
             self.isCellular = currentCellular
             self.isWifi = currentWifi
         }
+        startOpportunisticLanProbeLoop()
     }
 
     /// Ultra-fast LAN-only pre-probe on direct Wi-Fi when `activeServerURL` is not yet the LAN endpoint.

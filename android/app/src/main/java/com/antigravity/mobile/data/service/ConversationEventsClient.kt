@@ -79,7 +79,15 @@ internal fun parseConversationEventFrame(text: String): ConversationEventFrame? 
 class ConversationEventsClient(
     private val prefs: PreferencesManager,
     private val baseUrlProvider: () -> String?,
-    private val onRelayUnavailable: (() -> Unit)? = null
+    private val onRelayUnavailable: (() -> Unit)? = null,
+    internal val handshakeTimeoutMs: Long = DEFAULT_HANDSHAKE_TIMEOUT_MS,
+    internal val initialHelloTimeoutMs: Long = DEFAULT_INITIAL_HELLO_TIMEOUT_MS,
+    internal val heartbeatSilenceTimeoutMs: Long = DEFAULT_HEARTBEAT_SILENCE_TIMEOUT_MS,
+    internal val watchdogCheckIntervalMs: Long = DEFAULT_WATCHDOG_CHECK_INTERVAL_MS,
+    internal val healthyReconnectDelayMs: Long = 1_000L,
+    internal val failureReconnectBaseDelayMs: Long = 2_500L,
+    internal val clockMs: () -> Long = { System.currentTimeMillis() },
+    internal val socketOpener: ((OkHttpClient, Request, PreferencesManager, WebSocketListener) -> WebSocket)? = null
 ) {
     private val connectionPool = okhttp3.ConnectionPool()
     private val client = OkHttpClient.Builder()
@@ -134,7 +142,7 @@ class ConversationEventsClient(
     /** Drops the current socket (if any) and reconnects immediately. */
     fun reconnect() {
         if (!_snapshot.value.started) return
-        stop()
+        stop(forceCancel = true)
         start()
     }
 
@@ -143,7 +151,7 @@ class ConversationEventsClient(
         val s = _snapshot.value
         if (!s.started) return
         val last = s.lastBeatAtMs
-        if (!s.connected || (s.supportsBeat && last != null && System.currentTimeMillis() - last > maxAgeMs)) reconnect()
+        if (!s.connected || (s.supportsBeat && last != null && clockMs() - last > maxAgeMs)) reconnect()
     }
 
     private enum class SessionOutcome {
@@ -157,7 +165,7 @@ class ConversationEventsClient(
         if (prefs.isDemoMode || DemoGateway.isEnabled) {
             runJob?.cancel()
             runJob = null
-            val now = System.currentTimeMillis()
+            val now = clockMs()
             _connected.value = true
             _snapshot.value = LinkSnapshot(
                 started = true,
@@ -178,24 +186,28 @@ class ConversationEventsClient(
             return
         }
         if (runJob?.isActive == true) return
-        _snapshot.update { it.copy(started = true, startedAtMs = System.currentTimeMillis()) }
+        _snapshot.update { it.copy(started = true, startedAtMs = clockMs()) }
         runJob = scope.launch {
             var attempt = 0
             while (isActive) {
-                when (connectOnce()) {
+                val attemptNotifiedRouteProbe = java.util.concurrent.atomic.AtomicBoolean(false)
+                when (connectOnce(attemptNotifiedRouteProbe)) {
                     SessionOutcome.AUTH_REJECTED -> {
                         stop()
                         break
                     }
                     SessionOutcome.HEALTHY_CLOSED -> {
                         attempt = 0
-                        val jitter = (1_000L * (0.75 + Random.nextDouble() * 0.50)).toLong()
+                        val jitter = (healthyReconnectDelayMs * (0.75 + Random.nextDouble() * 0.50)).toLong().coerceAtLeast(10L)
                         delay(jitter)
                     }
                     SessionOutcome.FAILED_OR_PREMATURE -> {
                         attempt = (attempt + 1).coerceAtMost(6)
-                        val baseMs = (2_500L * (1 shl (attempt - 1).coerceAtLeast(0))).coerceAtMost(60_000L)
-                        val delayMs = (baseMs * (0.75 + Random.nextDouble() * 0.50)).toLong()
+                        if (!attemptNotifiedRouteProbe.get() && (attempt == 1 || attempt % 2 == 1)) {
+                            onRelayUnavailable?.invoke()
+                        }
+                        val baseMs = (failureReconnectBaseDelayMs * (1 shl (attempt - 1).coerceAtLeast(0))).coerceAtMost(60_000L)
+                        val delayMs = (baseMs * (0.75 + Random.nextDouble() * 0.50)).toLong().coerceAtLeast(10L)
                         delay(delayMs)
                     }
                 }
@@ -204,23 +216,29 @@ class ConversationEventsClient(
     }
 
     @Synchronized
-    fun stop() {
+    fun stop(forceCancel: Boolean = false) {
         DemoGateway.removeListListener(demoListListener)
         runJob?.cancel()
         runJob = null
-        try { webSocket?.close(1000, "stop") } catch (_: Exception) {}
+        try {
+            if (forceCancel) {
+                webSocket?.cancel()
+            } else {
+                webSocket?.close(1000, "stop")
+            }
+        } catch (_: Exception) {}
         webSocket = null
         _connected.value = false
         _snapshot.update { it.copy(started = false, connected = false) }
     }
 
     fun close() {
-        stop()
+        stop(forceCancel = true)
         scope.cancel()
     }
 
-    /** Runs one socket until it closes. */
-    private suspend fun connectOnce(): SessionOutcome {
+    /** Runs one socket until it closes or a foreground watchdog aborts a half-open zombie link. */
+    private suspend fun connectOnce(attemptNotifiedRouteProbe: java.util.concurrent.atomic.AtomicBoolean): SessionOutcome {
         val base = baseUrlProvider()?.trimEnd('/') ?: return SessionOutcome.FAILED_OR_PREMATURE
         val scheme = if (base.startsWith("https://", ignoreCase = true)) "wss" else "ws"
         val hostPart = base.substringAfter("://")
@@ -241,28 +259,34 @@ class ConversationEventsClient(
             builder.header("x-device-token", token)
         }
 
+        val startedAttemptAtMs = clockMs()
         val done = CompletableDeferred<SessionOutcome>()
         val opened = java.util.concurrent.atomic.AtomicBoolean(false)
         val openedAtMs = java.util.concurrent.atomic.AtomicLong(0L)
+        val lastSessionFrameAtMs = java.util.concurrent.atomic.AtomicLong(0L)
         val receivedValidFrame = java.util.concurrent.atomic.AtomicBoolean(false)
-        val ws = E2eeWebSocketHelper.openWebSocket(client, builder.build(), prefs, object : WebSocketListener() {
+        val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                val now = clockMs()
                 opened.set(true)
-                openedAtMs.set(System.currentTimeMillis())
+                openedAtMs.set(now)
+                lastSessionFrameAtMs.compareAndSet(0L, now)
                 _connected.value = true
                 _snapshot.update { it.copy(connected = true, hasEverConnected = true) }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val frame = parseConversationEventFrame(text) ?: return
+                val now = clockMs()
                 receivedValidFrame.set(true)
+                lastSessionFrameAtMs.set(now)
                 if (frame.rev > 0L) {
                     lastRev = frame.rev
                 }
                 if (frame.type == "hello" || frame.type == "beat" || frame.type == "changed") {
                     _snapshot.update {
                         it.copy(
-                            lastBeatAtMs = System.currentTimeMillis(),
+                            lastBeatAtMs = now,
                             beatCount = it.beatCount + 1,
                             supportsBeat = it.supportsBeat || frame.desktop != null,
                             desktop = frame.desktop ?: it.desktop
@@ -294,7 +318,7 @@ class ConversationEventsClient(
                 }
                 val isOpen = opened.get()
                 val tOpen = openedAtMs.get()
-                val livedLongEnough = isOpen && tOpen > 0L && (System.currentTimeMillis() - tOpen) >= 15_000L
+                val livedLongEnough = isOpen && tOpen > 0L && (clockMs() - tOpen) >= 15_000L
                 val outcome = if (isOpen && (receivedValidFrame.get() || livedLongEnough)) {
                     SessionOutcome.HEALTHY_CLOSED
                 } else {
@@ -329,11 +353,12 @@ class ConversationEventsClient(
                     return
                 }
                 if (httpCode == 502 || httpCode == 503 || httpCode == 530) {
+                    attemptNotifiedRouteProbe.set(true)
                     onRelayUnavailable?.invoke()
                 }
                 val isOpen = opened.get()
                 val tOpen = openedAtMs.get()
-                val livedLongEnough = isOpen && tOpen > 0L && (System.currentTimeMillis() - tOpen) >= 15_000L
+                val livedLongEnough = isOpen && tOpen > 0L && (clockMs() - tOpen) >= 15_000L
                 val outcome = if (isOpen && (receivedValidFrame.get() || livedLongEnough)) {
                     SessionOutcome.HEALTHY_CLOSED
                 } else {
@@ -341,11 +366,82 @@ class ConversationEventsClient(
                 }
                 done.complete(outcome)
             }
-        })
+        }
+        val opener = socketOpener ?: E2eeWebSocketHelper::openWebSocket
+        val ws = opener(client, builder.build(), prefs, listener)
         synchronized(this) { webSocket = ws }
+
+        // Active foreground watchdog: aborts stalled handshakes, missing initial `hello`, and
+        // half-open zombie sockets (e.g. Tailscale/VPN/relay tunnels where frames stop arriving).
+        val watchdogJob = scope.launch {
+            while (isActive && !done.isCompleted) {
+                delay(watchdogCheckIntervalMs)
+                if (!isActive || done.isCompleted) break
+                val now = clockMs()
+                if (!opened.get()) {
+                    val waitMs = now - startedAttemptAtMs
+                    if (waitMs >= handshakeTimeoutMs) {
+                        Log.w("ConvEvents", "Handshake watchdog timed out (${waitMs}ms), aborting attempt")
+                        DiagnosticLogStore.record(
+                            "EventsWS",
+                            "Handshake watchdog timed out (${waitMs / 1000}s), forcing reconnect",
+                            level = "WARN"
+                        )
+                        if (done.complete(SessionOutcome.FAILED_OR_PREMATURE)) {
+                            runCatching { ws.cancel() }
+                        }
+                        break
+                    }
+                    continue
+                }
+
+                val tOpen = openedAtMs.get()
+                if (tOpen <= 0L) continue
+
+                if (!receivedValidFrame.get()) {
+                    val elapsed = now - tOpen
+                    if (elapsed >= initialHelloTimeoutMs) {
+                        Log.w("ConvEvents", "No initial hello frame after ${elapsed}ms, forcing reconnect")
+                        DiagnosticLogStore.record(
+                            "EventsWS",
+                            "No initial hello frame after ${elapsed / 1000}s, forcing reconnect",
+                            level = "WARN"
+                        )
+                        attemptNotifiedRouteProbe.set(true)
+                        onRelayUnavailable?.invoke()
+                        if (done.complete(SessionOutcome.FAILED_OR_PREMATURE)) {
+                            runCatching { ws.cancel() }
+                        }
+                        break
+                    }
+                    continue
+                }
+
+                if (_snapshot.value.supportsBeat) {
+                    val refMs = maxOf(tOpen, lastSessionFrameAtMs.get())
+                    val silentMs = now - refMs
+                    if (silentMs >= heartbeatSilenceTimeoutMs) {
+                        Log.w("ConvEvents", "Heartbeat silence watchdog triggered (${silentMs}ms without frames), forcing reconnect")
+                        DiagnosticLogStore.record(
+                            "EventsWS",
+                            "Heartbeat silence (${silentMs / 1000}s without frames), forcing reconnect",
+                            level = "WARN"
+                        )
+                        attemptNotifiedRouteProbe.set(true)
+                        onRelayUnavailable?.invoke()
+                        if (done.complete(SessionOutcome.HEALTHY_CLOSED)) {
+                            runCatching { ws.cancel() }
+                        }
+                        break
+                    }
+                }
+            }
+        }
+
         return try {
             done.await()
         } finally {
+            watchdogJob.cancel()
             val wasCurrent = synchronized(this) {
                 if (webSocket === ws) {
                     webSocket = null
@@ -359,5 +455,12 @@ class ConversationEventsClient(
                 _snapshot.update { it.copy(connected = false) }
             }
         }
+    }
+
+    companion object {
+        internal const val DEFAULT_HANDSHAKE_TIMEOUT_MS = 12_000L
+        internal const val DEFAULT_INITIAL_HELLO_TIMEOUT_MS = 12_000L
+        internal const val DEFAULT_HEARTBEAT_SILENCE_TIMEOUT_MS = 20_000L
+        internal const val DEFAULT_WATCHDOG_CHECK_INTERVAL_MS = 5_000L
     }
 }

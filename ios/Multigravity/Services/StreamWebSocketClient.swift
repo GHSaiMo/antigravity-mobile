@@ -90,6 +90,10 @@ public final class StreamWebSocketClient {
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 if self.activeCascadeId != nil && !self.isIntentionallyClosed {
+                    let latestURL = AppSettings.shared.serverURL
+                    if latestURL == self.activeURL && (self.status == .connected || self.status == .connecting) {
+                        return
+                    }
                     print("[StreamWS] Network route changed, reconnecting stream...")
                     self.disconnect(intentional: false)
                     self.startConnection()
