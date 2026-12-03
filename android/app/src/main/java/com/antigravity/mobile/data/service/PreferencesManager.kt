@@ -42,6 +42,16 @@ class PreferencesManager(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("agy_standard_prefs", Context.MODE_PRIVATE)
 
+    // Keep backing helpers initialized before any StateFlow initializers or init blocks read them.
+    private val draftJson = JsonConfig.instance
+    private val memDraftImages = android.util.LruCache<String, List<ByteArray>>(16)
+    private val deletedTombstoneTTL = 600_000L
+    private val roamingSyncScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
+    )
+    @Volatile private var isApplyingRemoteUIPrefs: Boolean = false
+    @Volatile private var lastRemoteUIPrefsUpdatedAtMs: Long = 0L
+
     init {
         if (!prefs.getBoolean(KEY_DISPLAY_OPTIONS_MIGRATED_V1, false)) {
             val legacyCompact = prefs.getBoolean(KEY_KNOWLEDGE_MODE, false)
@@ -721,12 +731,6 @@ class PreferencesManager(context: Context) {
     private val _showAlwaysContextMeterFlow = MutableStateFlow(showAlwaysContextMeter)
     val showAlwaysContextMeterFlow: StateFlow<Boolean> = _showAlwaysContextMeterFlow.asStateFlow()
 
-    private val roamingSyncScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
-    )
-    @Volatile private var isApplyingRemoteUIPrefs: Boolean = false
-    @Volatile private var lastRemoteUIPrefsUpdatedAtMs: Long = 0L
-
     private fun pushRoamingPref(call: suspend (ApiClient) -> Result<com.antigravity.mobile.data.model.RoamingUIPreferences>) {
         if (isApplyingRemoteUIPrefs || !isPaired()) return
         val client = ApiClient.defaultInstance ?: return
@@ -1310,8 +1314,6 @@ class PreferencesManager(context: Context) {
         } catch (_: Exception) {}
     }
 
-    private val memDraftImages = android.util.LruCache<String, List<ByteArray>>(16)
-
     fun getMemoryDraftImages(cascadeId: String): List<ByteArray>? {
         if (cascadeId.isBlank()) return emptyList()
         return memDraftImages.get(cascadeId)
@@ -1513,8 +1515,6 @@ class PreferencesManager(context: Context) {
         }
     }
 
-    private val draftJson = JsonConfig.instance
-
     fun getLocalDraftSessions(): List<LocalDraftSession> {
         val jsonStr = cachedDraftSessionsJson ?: return emptyList()
         return try {
@@ -1586,7 +1586,6 @@ class PreferencesManager(context: Context) {
     }
 
     // MARK: - Deletion Tombstone Persistence (TTL 10 min, aligned with iOS CacheManager)
-    private val deletedTombstoneTTL = 600_000L
 
     private fun loadDeletedConversationsMap(): Map<String, Long> {
         memDeletedConversations?.let { return it }

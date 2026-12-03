@@ -1,0 +1,224 @@
+package com.antigravity.mobile.ui.viewmodel
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
+import com.antigravity.mobile.data.model.ConversationItem
+import com.antigravity.mobile.data.model.ConversationStatus
+import com.antigravity.mobile.data.model.GatewayRuntimeState
+import com.antigravity.mobile.data.model.ModelOption
+import com.antigravity.mobile.data.model.ModelsResponse
+import com.antigravity.mobile.data.service.ApiClient
+import com.antigravity.mobile.data.service.DraftSyncManager
+import com.antigravity.mobile.data.service.JsonConfig
+import com.antigravity.mobile.data.service.PreferencesManager
+import com.antigravity.mobile.data.service.StreamWebSocketClient
+import kotlinx.serialization.encodeToString
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+class StartupInitializationTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Before
+    fun resetRuntimeState() {
+        GatewayRuntimeState.sync(null, emptyList())
+    }
+
+    @Test
+    fun `fresh unpaired launch initializes core services and ViewModels without NPE`() {
+        val fakeCtx = FakeAppContext(tempFolder.newFolder("fresh"))
+        val prefs = PreferencesManager(fakeCtx)
+        val apiClient = ApiClient(fakeCtx, prefs, connectionManager = null)
+        val wsClient = StreamWebSocketClient(prefs, connectionManager = null)
+        val draftSyncManager = DraftSyncManager(apiClient, prefs)
+
+        val listVm = ConversationListViewModel(
+            apiClient = apiClient,
+            prefs = prefs,
+            draftSyncManager = draftSyncManager
+        )
+        val chatVm = ChatViewModel(
+            apiClient = apiClient,
+            wsClient = wsClient,
+            prefs = prefs,
+            draftSyncManager = draftSyncManager
+        )
+
+        assertTrue(listVm.uiState.value is ConversationListUiState.Success)
+        assertEquals("", chatVm.inputText.value)
+        assertNotNull(ApiClient.defaultInstance)
+
+        draftSyncManager.close()
+    }
+
+    @Test
+    fun `launch with cached conversations and cached model catalog hydrates cleanly`() {
+        val fakeCtx = FakeAppContext(tempFolder.newFolder("cached"))
+        val seedConversations = listOf(
+            ConversationItem(
+                id = "conv-1",
+                title = "Pinned task",
+                workspaceName = "antigravity-mobile",
+                status = ConversationStatus.IDLE,
+                isPinned = true,
+                lastModifiedTime = "2026-12-03T12:00:00Z"
+            ),
+            ConversationItem(
+                id = "conv-2",
+                title = "Regular task",
+                workspaceName = "antigravity-mobile",
+                status = ConversationStatus.RUNNING,
+                isPinned = false,
+                lastModifiedTime = "2026-12-03T12:05:00Z"
+            )
+        )
+        val seedCatalog = ModelsResponse(
+            live = true,
+            models = listOf(
+                ModelOption(
+                    id = "gemini-4-neon",
+                    name = "Gemini 4 Neon",
+                    provider = "gemini"
+                )
+            )
+        )
+        fakeCtx.standardPrefs.edit()
+            .putString("cached_conversations_json", JsonConfig.instance.encodeToString(seedConversations))
+            .putString("cached_model_catalog_json", JsonConfig.instance.encodeToString(seedCatalog))
+            .apply()
+
+        val prefs = PreferencesManager(fakeCtx)
+        assertNotNull(
+            "PreferencesManager should hydrate cachedModelCatalog into modelCatalogFlow during init",
+            prefs.modelCatalogFlow.value
+        )
+        assertEquals(1, prefs.modelCatalogFlow.value?.models?.size)
+
+        val apiClient = ApiClient(fakeCtx, prefs, connectionManager = null)
+        val draftSyncManager = DraftSyncManager(apiClient, prefs)
+        val listVm = ConversationListViewModel(
+            apiClient = apiClient,
+            prefs = prefs,
+            draftSyncManager = draftSyncManager
+        )
+
+        // Cached conversations are decoded & sorted during init (pinned first), without crashing on uninitialized order fields.
+        assertEquals(listOf("conv-1", "conv-2"), listVm.allConversations().map { it.id })
+
+        draftSyncManager.close()
+    }
+
+    @Test
+    fun `demo mode launch initializes paired ViewModel paths without crashing`() {
+        val fakeCtx = FakeAppContext(tempFolder.newFolder("demo"))
+        val prefs = PreferencesManager(fakeCtx)
+        prefs.enterDemoMode()
+        try {
+            val apiClient = ApiClient(fakeCtx, prefs, connectionManager = null)
+            val wsClient = StreamWebSocketClient(prefs, connectionManager = null)
+            val draftSyncManager = DraftSyncManager(apiClient, prefs)
+
+            val listVm = ConversationListViewModel(
+                apiClient = apiClient,
+                prefs = prefs,
+                draftSyncManager = draftSyncManager
+            )
+            val chatVm = ChatViewModel(
+                apiClient = apiClient,
+                wsClient = wsClient,
+                prefs = prefs,
+                draftSyncManager = draftSyncManager
+            )
+
+            assertNotNull(listVm.uiState.value)
+            assertEquals("", chatVm.inputText.value)
+            draftSyncManager.close()
+        } finally {
+            prefs.exitDemoMode()
+        }
+    }
+
+    private class FakeAppContext(private val rootDir: File) : ContextWrapper(null) {
+        val standardPrefs = InMemorySharedPreferences()
+        private val filesRoot = File(rootDir, "files").apply { mkdirs() }
+        private val cacheRoot = File(rootDir, "cache").apply { mkdirs() }
+
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = filesRoot
+        override fun getCacheDir(): File = cacheRoot
+        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = standardPrefs
+    }
+
+    private class InMemorySharedPreferences : SharedPreferences {
+        private val map = ConcurrentHashMap<String, Any>()
+
+        override fun getAll(): MutableMap<String, *> = HashMap(map)
+        override fun getString(key: String?, defValue: String?): String? =
+            if (key == null) defValue else (map[key] as? String) ?: defValue
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            if (key == null) defValues else (map[key] as? Set<String>)?.toMutableSet() ?: defValues
+        override fun getInt(key: String?, defValue: Int): Int =
+            if (key == null) defValue else (map[key] as? Int) ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long =
+            if (key == null) defValue else (map[key] as? Long) ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float =
+            if (key == null) defValue else (map[key] as? Float) ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean =
+            if (key == null) defValue else (map[key] as? Boolean) ?: defValue
+        override fun contains(key: String?): Boolean = key != null && map.containsKey(key)
+        override fun edit(): SharedPreferences.Editor = InMemoryEditor(map)
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+
+        private class InMemoryEditor(private val target: ConcurrentHashMap<String, Any>) : SharedPreferences.Editor {
+            private val pending = LinkedHashMap<String, Any?>()
+            private var clearAll = false
+
+            override fun putString(key: String?, value: String?): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = value
+            }
+            override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = values?.toSet()
+            }
+            override fun putInt(key: String?, value: Int): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = value
+            }
+            override fun putLong(key: String?, value: Long): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = value
+            }
+            override fun putFloat(key: String?, value: Float): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = value
+            }
+            override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = value
+            }
+            override fun remove(key: String?): SharedPreferences.Editor = apply {
+                if (key != null) pending[key] = null
+            }
+            override fun clear(): SharedPreferences.Editor = apply {
+                clearAll = true
+            }
+            override fun commit(): Boolean {
+                apply()
+                return true
+            }
+            override fun apply() {
+                if (clearAll) target.clear()
+                for ((k, v) in pending) {
+                    if (v == null) target.remove(k) else target[k] = v
+                }
+            }
+        }
+    }
+}

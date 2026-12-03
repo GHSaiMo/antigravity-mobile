@@ -289,92 +289,6 @@ class ChatViewModel(
         )
     }
 
-    init {
-        // 新会话首选「设置 › 常用模型」中的常用模型 1
-        val defaultModel = prefs?.favoriteModel1 ?: favoriteModel1
-        _uiState.value = _uiState.value.copy(activeModel = defaultModel)
-
-        draftSyncManager?.let { mgr ->
-            viewModelScope.launch {
-                mgr.conflicts.collect { map ->
-                    val cid = _uiState.value.cascadeId
-                    val sk = if (cid.isNotBlank()) mgr.scopeKeyFor(cid) else null
-                    _activeDraftConflict.value = if (sk != null) map[sk] else null
-                }
-            }
-            viewModelScope.launch {
-                mgr.activeDraftUpdates.collect { update ->
-                    val currentCid = _uiState.value.cascadeId
-                    when (update) {
-                        is RemoteDraftUpdate.Adopted -> {
-                            if (currentCid == update.localCascadeId) {
-                                _inputText.value = update.text
-                                val existingByAttId = _uiState.value.selectedImages
-                                    .mapNotNull { img -> img.attachmentId?.lowercase()?.let { id -> id to img } }
-                                    .toMap()
-                                val mappedImages = update.images.mapIndexed { idx, h ->
-                                    val attId = h.meta.attachmentId?.trim()?.lowercase()
-                                    val reused = attId?.let { existingByAttId[it] }
-                                    AttachmentImage(
-                                        id = reused?.id ?: (attId?.let { "remote_$it" } ?: "remote_img_$idx"),
-                                        uri = reused?.uri ?: Uri.EMPTY,
-                                        bitmap = if (reused != null && reused.byteArray.contentEquals(h.bytes)) reused.bitmap else null,
-                                        byteArray = h.bytes,
-                                        mimeType = h.meta.mimeType.ifBlank { "image/jpeg" },
-                                        attachmentId = attId,
-                                        sha256 = h.meta.sha256,
-                                        filename = h.meta.filename,
-                                        gatewayPath = h.meta.gatewayPath,
-                                        sizeBytes = h.meta.sizeBytes,
-                                        estimatedTokens = h.meta.estimatedTokens,
-                                        isThumbOnly = h.meta.isThumbOnly
-                                    )
-                                }
-                                _uiState.value = _uiState.value.copy(
-                                    selectedImages = mappedImages,
-                                    selectedFiles = update.files
-                                )
-                            }
-                        }
-                        is RemoteDraftUpdate.Cleared -> {
-                            if (currentCid == update.localCascadeId) {
-                                _inputText.value = ""
-                                _uiState.value = _uiState.value.copy(
-                                    selectedImages = emptyList(),
-                                    selectedFiles = emptyList()
-                                )
-                            }
-                        }
-                        is RemoteDraftUpdate.ImageUploaded -> {
-                            if (currentCid == update.localCascadeId) {
-                                val updatedList = _uiState.value.selectedImages.map { img ->
-                                    val imgSha = img.sha256.ifBlank {
-                                        if (img.byteArray.isNotEmpty()) DraftSyncHelpers.sha256Hex(img.byteArray) else ""
-                                    }
-                                    if (img.attachmentId.isNullOrBlank() && imgSha.equals(update.sha256, ignoreCase = true)) {
-                                        img.copy(
-                                            attachmentId = update.uploaded.id,
-                                            sha256 = update.uploaded.sha256.ifBlank { imgSha },
-                                            filename = update.uploaded.name.ifBlank { img.filename },
-                                            mimeType = update.uploaded.mime.ifBlank { img.mimeType },
-                                            sizeBytes = update.uploaded.size.takeIf { it > 0L } ?: img.sizeBytes,
-                                            gatewayPath = update.uploaded.path,
-                                            estimatedTokens = update.uploaded.estimatedTokens.toInt(),
-                                            isThumbOnly = false
-                                        )
-                                    } else {
-                                        img
-                                    }
-                                }
-                                _uiState.value = _uiState.value.copy(selectedImages = updatedList)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     internal val _inputText = MutableStateFlow("")
     val inputText: StateFlow<String> = _inputText.asStateFlow()
 
@@ -548,6 +462,96 @@ class ChatViewModel(
     internal val cancelledQueueClientIds: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     internal val stoppedTaskKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     internal val fileUploadJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    internal var documentDownloadJob: Job? = null
+
+    var hasUserManuallySelectedModel: Boolean = false
+        internal set
+
+    init {
+        // 新会话首选「设置 › 常用模型」中的常用模型 1
+        val defaultModel = prefs?.favoriteModel1 ?: favoriteModel1
+        _uiState.value = _uiState.value.copy(activeModel = defaultModel)
+
+        draftSyncManager?.let { mgr ->
+            viewModelScope.launch {
+                mgr.conflicts.collect { map ->
+                    val cid = _uiState.value.cascadeId
+                    val sk = if (cid.isNotBlank()) mgr.scopeKeyFor(cid) else null
+                    _activeDraftConflict.value = if (sk != null) map[sk] else null
+                }
+            }
+            viewModelScope.launch {
+                mgr.activeDraftUpdates.collect { update ->
+                    val currentCid = _uiState.value.cascadeId
+                    when (update) {
+                        is RemoteDraftUpdate.Adopted -> {
+                            if (currentCid == update.localCascadeId) {
+                                _inputText.value = update.text
+                                val existingByAttId = _uiState.value.selectedImages
+                                    .mapNotNull { img -> img.attachmentId?.lowercase()?.let { id -> id to img } }
+                                    .toMap()
+                                val mappedImages = update.images.mapIndexed { idx, h ->
+                                    val attId = h.meta.attachmentId?.trim()?.lowercase()
+                                    val reused = attId?.let { existingByAttId[it] }
+                                    AttachmentImage(
+                                        id = reused?.id ?: (attId?.let { "remote_$it" } ?: "remote_img_$idx"),
+                                        uri = reused?.uri ?: Uri.EMPTY,
+                                        bitmap = if (reused != null && reused.byteArray.contentEquals(h.bytes)) reused.bitmap else null,
+                                        byteArray = h.bytes,
+                                        mimeType = h.meta.mimeType.ifBlank { "image/jpeg" },
+                                        attachmentId = attId,
+                                        sha256 = h.meta.sha256,
+                                        filename = h.meta.filename,
+                                        gatewayPath = h.meta.gatewayPath,
+                                        sizeBytes = h.meta.sizeBytes,
+                                        estimatedTokens = h.meta.estimatedTokens,
+                                        isThumbOnly = h.meta.isThumbOnly
+                                    )
+                                }
+                                _uiState.value = _uiState.value.copy(
+                                    selectedImages = mappedImages,
+                                    selectedFiles = update.files
+                                )
+                            }
+                        }
+                        is RemoteDraftUpdate.Cleared -> {
+                            if (currentCid == update.localCascadeId) {
+                                _inputText.value = ""
+                                _uiState.value = _uiState.value.copy(
+                                    selectedImages = emptyList(),
+                                    selectedFiles = emptyList()
+                                )
+                            }
+                        }
+                        is RemoteDraftUpdate.ImageUploaded -> {
+                            if (currentCid == update.localCascadeId) {
+                                val updatedList = _uiState.value.selectedImages.map { img ->
+                                    val imgSha = img.sha256.ifBlank {
+                                        if (img.byteArray.isNotEmpty()) DraftSyncHelpers.sha256Hex(img.byteArray) else ""
+                                    }
+                                    if (img.attachmentId.isNullOrBlank() && imgSha.equals(update.sha256, ignoreCase = true)) {
+                                        img.copy(
+                                            attachmentId = update.uploaded.id,
+                                            sha256 = update.uploaded.sha256.ifBlank { imgSha },
+                                            filename = update.uploaded.name.ifBlank { img.filename },
+                                            mimeType = update.uploaded.mime.ifBlank { img.mimeType },
+                                            sizeBytes = update.uploaded.size.takeIf { it > 0L } ?: img.sizeBytes,
+                                            gatewayPath = update.uploaded.path,
+                                            estimatedTokens = update.uploaded.estimatedTokens.toInt(),
+                                            isThumbOnly = false
+                                        )
+                                    } else {
+                                        img
+                                    }
+                                }
+                                _uiState.value = _uiState.value.copy(selectedImages = updatedList)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     internal fun cancelInFlightQueueUpload(clientMessageId: String?) {
         val cid = clientMessageId?.trim().orEmpty()
@@ -585,9 +589,6 @@ class ChatViewModel(
             }
         }
     }
-
-    var hasUserManuallySelectedModel: Boolean = false
-        internal set
 
     /** 单击胶囊在「设置 › 常用模型」的两个常用模型间快速切换；若当前是第 3 个模型则切回常用模型 1。 */
     fun toggleModel() {
@@ -785,8 +786,6 @@ class ChatViewModel(
     fun resolveMediaUrl(raw: String): String {
         return apiClient.resolveMediaURL(raw)
     }
-
-    internal var documentDownloadJob: Job? = null
 
     fun closeDocumentPreview() {
         _uiState.value = _uiState.value.copy(previewDocumentFile = null)

@@ -62,10 +62,6 @@ class ApiClient(
     private val prefs: PreferencesManager,
     private val connectionManager: ConnectionManager? = null
 ) {
-    init {
-        defaultInstance = this
-    }
-
     companion object {
         const val IMAGE_PREVIEW_THUMB = "thumb"
         const val IMAGE_PREVIEW_FULL = "1"
@@ -203,6 +199,10 @@ class ApiClient(
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val messagesEtagCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, StreamUpdatePayload>>()
+
+    init {
+        defaultInstance = this
+    }
 
     private sealed class PairAttemptOutcome {
         data class Success(val response: PairResponse) : PairAttemptOutcome()

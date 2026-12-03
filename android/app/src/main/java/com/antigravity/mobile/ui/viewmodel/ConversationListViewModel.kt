@@ -200,6 +200,30 @@ class ConversationListViewModel(
     private var lastReorderAtMs: Long = 0L
     private var pendingReorderJob: kotlinx.coroutines.Job? = null
 
+    @Volatile
+    private var suppressOrderSyncPush = false
+
+    @Volatile
+    private var lastRemoteOrderUpdatedAtMs: Long = 0L
+
+    @Volatile
+    private var gatewayFolderOrderAnchored: Boolean = false
+
+    @Volatile
+    private var gatewayCustomConvOrder: Map<String, List<String>> = emptyMap()
+
+    @Volatile
+    private var gatewayCustomFolderOrder: List<String> = emptyList()
+
+    @Volatile
+    private var gatewayPinnedFolderIds: List<String> = emptyList()
+
+    @Volatile
+    private var gatewayPinnedConvOrder: List<String> = emptyList()
+
+    @Volatile
+    private var isLazyRefreshingQuota = false
+
     /** Gateway push hints for list changes; polling below is the fallback and a slow safety net. */
     private val eventsClient = ConversationEventsClient(
         prefs = prefs,
@@ -281,27 +305,6 @@ class ConversationListViewModel(
             _uiState.value = ConversationListUiState.Success(emptyList())
         }
     }
-
-    @Volatile
-    private var suppressOrderSyncPush = false
-
-    @Volatile
-    private var lastRemoteOrderUpdatedAtMs: Long = 0L
-
-    @Volatile
-    private var gatewayFolderOrderAnchored: Boolean = false
-
-    @Volatile
-    private var gatewayCustomConvOrder: Map<String, List<String>> = emptyMap()
-
-    @Volatile
-    private var gatewayCustomFolderOrder: List<String> = emptyList()
-
-    @Volatile
-    private var gatewayPinnedFolderIds: List<String> = emptyList()
-
-    @Volatile
-    private var gatewayPinnedConvOrder: List<String> = emptyList()
 
     fun syncConversationOrderFromGateway() {
         if (!prefs.isPaired()) return
@@ -1052,9 +1055,6 @@ class ConversationListViewModel(
             }
         }
     }
-
-    @Volatile
-    private var isLazyRefreshingQuota = false
 
     fun refreshQuotas(lazy: Boolean = false) {
         if (!prefs.isPaired()) return

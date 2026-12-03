@@ -141,6 +141,9 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.all {
+            it.systemProperty("kotlinx.coroutines.fast.service.loader", "false")
+        }
     }
     lint {
         abortOnError = false

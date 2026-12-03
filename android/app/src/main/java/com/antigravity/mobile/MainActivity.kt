@@ -1189,6 +1189,8 @@ class MainActivity : ComponentActivity() {
         if (::draftSyncManager.isInitialized) {
             draftSyncManager.close()
         }
-        connectionManager.stopMonitoring()
+        if (::connectionManager.isInitialized) {
+            connectionManager.stopMonitoring()
+        }
     }
 }
