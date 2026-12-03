@@ -14,6 +14,7 @@ extension ChatView {
                         Task { await viewModel.trustCurrentProject() }
                     }
                 )
+                .zIndex(1)
             }
             Group {
                 if viewModel.isLoading && viewModel.messages.isEmpty && !viewModel.isNewConversation {
@@ -279,7 +280,6 @@ extension ChatView {
                     )
                 )
         }
-        .scrollClipDisabled()
         // 进场目标为「最底边」或「最新一轮未读 Agent 回复开头（位于列表尾部）」时，首帧默认从底部挂载；
         // 仅当存在历史书签且无新未读时，取消底部初始锚点交由单一控制器直达书签。
         .defaultScrollAnchor((entryBookmark == nil || entryIsUnread) ? .bottom : nil, for: .initialOffset)

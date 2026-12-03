@@ -304,8 +304,10 @@ public struct ChatView: View {
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 6)
+                            .zIndex(2)
                         }
                         contentArea
+                            .clipped()
                         errorBanner
                         floatingCards
                             .readableChatWidth(horizontalSizeClass == .regular)
