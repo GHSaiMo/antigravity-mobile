@@ -21,6 +21,7 @@ import (
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/e2ee"
+	"antigravity-mobile/internal/i18n"
 )
 
 const (
@@ -1452,8 +1453,15 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusRequestEntityTooLarge)
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error":   "relay_response_too_large",
-			"message": "文件超过中继 64MB 传输上限，请切换局域网直连后预览或下载",
+			"error": "relay_response_too_large",
+			"message": i18n.T5For(
+				resolveRequestUILang(r),
+				"文件超过中继 64MB 传输上限，请切换局域网直连后预览或下载",
+				"檔案超過中繼 64MB 傳輸上限，請切換區域網路直連後預覽或下載",
+				"File exceeds the 64MB relay transfer limit. Please switch to a direct LAN connection to preview or download.",
+				"ファイルがリレー転送上限（64MB）を超えています。LAN 直接接続に切り替えてプレビューまたはダウンロードしてください。",
+				"Dosya 64 MB aktarım sınırını aşıyor. Önizlemek veya indirmek için lütfen doğrudan LAN bağlantısına geçin.",
+			),
 		})
 		return
 	}

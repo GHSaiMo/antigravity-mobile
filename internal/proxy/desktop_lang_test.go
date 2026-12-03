@@ -288,7 +288,7 @@ func TestHandleDesktopBundleAndIndexContracts(t *testing.T) {
 		t.Fatalf("read gzip body: %v", err)
 	}
 	bundleStr := string(unzipped)
-	for _, marker := range []string{"__MGY_DESKTOP_AI_ASSIST_INIT__", "__MGY_DESKTOP_POWER_TOOLS_LOADED__"} {
+	for _, marker := range []string{"__MGY_DESKTOP_AI_ASSIST_INIT__", "__MGY_DESKTOP_POWER_TOOLS_LOADED__", "__MGY_DESKTOP_DRAFTS_SYNC_LOADED__"} {
 		if !strings.Contains(bundleStr, marker) {
 			t.Fatalf("HandleDesktopBundle missing combined script marker %q", marker)
 		}

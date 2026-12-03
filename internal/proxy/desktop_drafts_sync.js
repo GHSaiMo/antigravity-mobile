@@ -3,9 +3,11 @@
   window.__MGY_DESKTOP_DRAFTS_SYNC_LOADED__ = true;
 
   const UI_LANG = String(window.__MGY_DESKTOP_LANG__ || "zh").toLowerCase();
-  const IS_EN = UI_LANG === "en";
-  const IS_JA = UI_LANG === "ja";
+  const IS_ZH = UI_LANG === "zh" || UI_LANG === "zh-hans";
   const IS_ZH_HANT = UI_LANG === "zh-hant";
+  const IS_JA = UI_LANG === "ja";
+  const IS_TR = UI_LANG === "tr";
+  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR;
 
   const STORAGE_KEY = "conversation-input-drafts";
   const DEVICE_ID_KEY = "mgy_draft_device_id";
@@ -57,6 +59,42 @@
     uploadErrTooLarge: "File exceeds gateway size limit",
     uploadErrStorageFull: "Gateway attachment storage is full",
     uploadErrGeneric: (code) => `Upload failed (${code})`,
+  } : IS_TR ? {
+    inboxBtn: "Cihazlar Arası Taslaklar",
+    inboxTitle: "Cihazlar Arası Taslaklar",
+    inboxEmpty: "Eşitlenmiş taslak yok",
+    inboxCount: (n) => `${n}`,
+    refresh: "Yenile",
+    close: "Kapat",
+    resumeBtn: "Giriş Kutusuna Yükle",
+    openConvBtn: "Sohbeti Aç",
+    deleteBtn: "Sil",
+    unlinkSession: "Uzak taslak bağlantısını kaldır",
+    resumedPrefix: "Bağlı Taslak",
+    scopeSession: "Çoklu Taslak",
+    scopeNew: "Yeni Sohbet",
+    scopeConv: "Sohbet",
+    attachmentsOnly: "(Yalnızca ekler)",
+    attachmentsCount: (n) => `${n} ek`,
+    syncedHint: "Cihazlar arasında eşitlendi · Gönderirken otomatik eklenir",
+    removeAttTip: "Eki kaldır",
+    previewAttTip: "Tam görseli önizle",
+    conflictTitle: (dev) => `${dev || "başka bir cihaz"} üzerinden taslak güncellendi`,
+    conflictCleared: (dev) => `Taslak ${dev || "başka bir cihaz"} üzerinde temizlendi`,
+    useRemoteBtn: "Uzak Sürümü Kullan",
+    keepLocalBtn: "Yereli Koru ve Üzerine Yaz",
+    mergeBothBtn: "İkisini Birleştir",
+    justNow: "az önce",
+    minsAgo: (m) => `${m}dk önce`,
+    hoursAgo: (h) => `${h}sa önce`,
+    daysAgo: (d) => `${d}g önce`,
+    otherDevice: "başka bir cihaz",
+    sentCleared: "Taslak başka bir cihazdan gönderildi",
+    uploadingAtt: "Ek eşitleniyor...",
+    uploadErrPrefix: "Ek yüklenemedi",
+    uploadErrTooLarge: "Dosya ağ geçidi boyut sınırını aşıyor",
+    uploadErrStorageFull: "Ağ geçidi ek depolama alanı dolu",
+    uploadErrGeneric: (code) => `Yükleme başarısız (${code})`,
   } : IS_JA ? {
     inboxBtn: "クロスデバイス下書き",
     inboxTitle: "クロスデバイス下書き",
