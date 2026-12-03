@@ -163,11 +163,11 @@ fun ChatAttachmentGlassPopover(
         modifier = modifier.fillMaxSize()
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Full-screen dismissible transparent scrim
+            // Full-screen dismissible scrim
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = if (colors.isDark) 0.14f else 0.04f))
+                    .background(Color.Black.copy(alpha = if (colors.isDark) 0.38f else 0.16f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -257,7 +257,7 @@ fun ChatAttachmentGlassPopover(
                                 spotColor = Color.Black.copy(alpha = if (colors.isDark) 0.44f else 0.18f)
                             )
                             .clip(cardShape)
-                            .background(colors.surface.copy(alpha = if (colors.isDark) 0.92f else 0.95f))
+                            .background(if (colors.isDark) Color(0xFF222328) else colors.surface)
                             .border(0.9.dp, borderBrush, cardShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },

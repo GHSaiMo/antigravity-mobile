@@ -350,12 +350,12 @@ fun ChatActivityFloatingHub(
 
     if (shouldRenderContainer) {
         Box(modifier = modifier.fillMaxSize()) {
-            // Dismissible transparent scrim when expanded
+            // Dismissible scrim when expanded
             if (isExpanded) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = if (colors.isDark) 0.18f else 0.06f))
+                        .background(Color.Black.copy(alpha = if (colors.isDark) 0.42f else 0.18f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -404,7 +404,7 @@ fun ChatActivityFloatingHub(
                             spotColor = Color.Black.copy(alpha = if (colors.isDark) 0.34f else 0.14f)
                         )
                         .clip(RoundedCornerShape(999.dp))
-                        .background(colors.surface.copy(alpha = if (colors.isDark) 0.90f else 0.94f))
+                        .background(if (colors.isDark) Color(0xFF222328) else colors.surface)
                         .border(0.8.dp, colors.border, RoundedCornerShape(999.dp))
                         .clickable {
                             haptic.light()
@@ -470,7 +470,7 @@ fun ChatActivityFloatingHub(
                             spotColor = Color.Black.copy(alpha = if (colors.isDark) 0.46f else 0.18f)
                         )
                         .clip(cardShape)
-                        .background(colors.surface.copy(alpha = if (colors.isDark) 0.94f else 0.97f))
+                        .background(if (colors.isDark) Color(0xFF1F2024) else colors.surface)
                         .border(0.8.dp, colors.border, cardShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
