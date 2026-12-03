@@ -886,11 +886,18 @@ object ErrorDiagnostics {
 
     fun formatReport(guide: FriendlyErrorGuide, hops: List<DiagnosticHopResult>): String {
         val sb = StringBuilder()
+        sb.appendLine("Help me diagnose and fix this Multigravity issue on my computer (Multigravity connects my phone/browser to the local `mgy` gateway and Antigravity).")
+        sb.appendLine("Start with read-only checks, explain the likely root cause, and ask before running any destructive command (never run `mgy clear` or reveal tokens/secrets in `~/.multigravity`).")
+        sb.appendLine()
         sb.appendLine("[Multigravity Diagnostic]")
         sb.appendLine("Category: ${guide.category.code}")
-        sb.appendLine("Summary: ${guide.title}")
+        val reason = guide.upstreamReason?.trim().orEmpty()
+        if (reason.isNotEmpty()) {
+            sb.appendLine("Upstream-Reason: ${sanitizeForReport(reason)}")
+        }
+        sb.appendLine("Summary: ${sanitizeForReport(guide.title)}")
         if (guide.technicalDetail.isNotBlank()) {
-            sb.appendLine("Detail: ${guide.technicalDetail}")
+            sb.appendLine("Detail: ${sanitizeForReport(guide.technicalDetail)}")
         }
         if (hops.isNotEmpty()) {
             sb.appendLine("Link Probe:")
@@ -902,10 +909,79 @@ object ErrorDiagnostics {
                     DiagnosticHopStatus.RUNNING, DiagnosticHopStatus.PENDING -> "SKIP"
                 }
                 val lat = hop.latencyMs?.let { " (${it}ms)" }.orEmpty()
-                sb.appendLine("- [$mark] ${hop.title}$lat: ${hop.detail}")
+                sb.appendLine("- [$mark] ${hop.title}$lat: ${sanitizeForReport(hop.detail)}")
+            }
+        }
+        val agentChecks = suggestedAgentChecks(guide)
+        if (agentChecks.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("Suggested Agent Checks:")
+            agentChecks.forEachIndexed { idx, step ->
+                sb.appendLine("${idx + 1}. $step")
             }
         }
         return sb.toString().trim()
+    }
+
+    private fun suggestedAgentChecks(guide: FriendlyErrorGuide): List<String> = when (guide.category) {
+        ErrorCategory.GATEWAY_OFFLINE, ErrorCategory.TUNNEL_OFFLINE -> listOf(
+            "Check if the local `mgy` gateway is running: `mgy service status` and `curl -s http://127.0.0.1:58900/healthz`.",
+            "If stopped, start it with `mgy service start` (or `mgy`); recommend `mgy service install` so closing the terminal will not stop the gateway.",
+            "If local `/healthz` succeeds but remote access still fails (503), inspect `mgy service logs` and verify outbound TCP 443 to `*.multigravity.app`."
+        )
+        ErrorCategory.UPSTREAM_NOT_CONNECTED -> when (guide.upstreamReason?.trim()?.lowercase()) {
+            "ls_access_denied" -> listOf(
+                "Antigravity and `mgy` are running with mismatched privileges (e.g. Administrator vs normal user). Check process owners for both.",
+                "Restart Antigravity and `mgy` under the same standard user account, then verify `mgy service status` and `mgy service logs`."
+            )
+            "cli_missing_csrf" -> listOf(
+                "A manually started `agy` process is missing `--csrf_token`, so `mgy` cannot attach to it.",
+                "Stop the manual `agy` process and start via `mgy -cli` (or set `MGY_AUTO_START_CLI=1` in `~/.multigravity/.env`), then verify `mgy service logs`."
+            )
+            "ls_not_ready" -> listOf(
+                "Antigravity was detected but is still initializing or waiting on sign-in / a startup prompt.",
+                "Wait for the Antigravity main window to finish loading, then check `curl -s http://127.0.0.1:58900/healthz` and `mgy service logs`."
+            )
+            else -> listOf(
+                "Check whether Antigravity desktop app or `agy` CLI is running and signed in on this computer.",
+                "Verify gateway connectivity with `mgy service status`, `curl -s http://127.0.0.1:58900/healthz`, and `mgy service logs` (for headless CLI mode, run `mgy -cli`)."
+            )
+        }
+        ErrorCategory.AUTH_EXPIRED, ErrorCategory.PROTOCOL_MISMATCH -> listOf(
+            "Check `mgy version` (update via `mgy update` if outdated) and `mgy list` to inspect paired devices and E2EE status.",
+            "Inspect `mgy service logs` for 401/426/E2EE errors. Do NOT run `mgy clear` without confirmation; if keys are out of sync, guide re-pairing via `mgy pair`."
+        )
+        ErrorCategory.NETWORK_UNAVAILABLE, ErrorCategory.GATEWAY_TIMEOUT -> listOf(
+            "Check `mgy service status`, `curl -s http://127.0.0.1:58900/healthz`, and `mgy lan status` to confirm local reachability and firewall rules for port 58900.",
+            "Inspect `mgy service logs` for relay disconnects, proxy/VPN interference, or computer sleep interruptions."
+        )
+        ErrorCategory.CONTEXT_OVERFLOW, ErrorCategory.REQUEST_REJECTED,
+        ErrorCategory.ATTACHMENT_INVALID, ErrorCategory.PAYLOAD_TOO_LARGE, ErrorCategory.NOT_FOUND -> listOf(
+            "Check `mgy version` and `mgy service logs` to confirm whether this error came from upstream Antigravity or a local payload/size limit.",
+            "If it is a conversation/payload issue (e.g. context overflow, stale session, or oversized/corrupted attachment), explain the cause and recommend starting a new conversation or resending a smaller attachment."
+        )
+        ErrorCategory.RATE_LIMITED, ErrorCategory.UPSTREAM_OVERLOADED -> listOf(
+            "Inspect `mgy service logs` to distinguish upstream model quota/rate-limit, enterprise policy block, or relay anti-abuse throttling.",
+            "Advise waiting, switching model/account, or checking upstream policy instead of changing gateway pairing config."
+        )
+        ErrorCategory.GENERIC -> listOf(
+            "Run read-only checks first: `mgy version`, `mgy service status`, `curl -s http://127.0.0.1:58900/healthz`, and `mgy service logs`.",
+            "Identify the failing hop (phone/browser -> relay/LAN -> mgy -> Antigravity) and propose the minimal safe fix."
+        )
+    }
+
+    private val reportBearerRegex = Regex("""(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]+""")
+    private val reportHeaderSecretRegex = Regex("""(?i)((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device)\s*:\s*)[^\r\n]+""")
+    private val reportQuerySecretRegex = Regex("""(?i)([?&]|\b)(token|t|pk|secret|key|auth|csrf|password|authorization)=([^&\s,;]+)""")
+    private val reportRelaySidRegex = Regex("""(?i)\br-[a-f0-9]{6,}\.""")
+
+    private fun sanitizeForReport(input: String): String {
+        if (input.isEmpty()) return input
+        var out = reportBearerRegex.replace(input, "$1[REDACTED]")
+        out = reportHeaderSecretRegex.replace(out, "$1[REDACTED]")
+        out = reportQuerySecretRegex.replace(out, "$1$2=[REDACTED]")
+        out = reportRelaySidRegex.replace(out, "r-[REDACTED].")
+        return out
     }
 
     fun formatProbeReport(routeSummary: String, hops: List<DiagnosticHopResult>): String {

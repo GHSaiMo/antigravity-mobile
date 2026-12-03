@@ -245,4 +245,84 @@ class ErrorDiagnosticsTest {
         assertFalse(csrfGuide.canLaunchUpstream)
         assertTrue(csrfGuide.checks.any { it.contains("--csrf_token") })
     }
+
+    @Test
+    fun `formatReport wraps diagnostic as safe Agent self-heal prompt with category checks`() {
+        val offlineGuide = ErrorDiagnostics.diagnose(503, "gateway_offline", "Gateway offline")
+        val hops = listOf(
+            DiagnosticHopResult(
+                id = "net",
+                title = "1. Network",
+                status = DiagnosticHopStatus.OK,
+                detail = "Wi-Fi"
+            ),
+            DiagnosticHopResult(
+                id = "gateway",
+                title = "2. Gateway",
+                status = DiagnosticHopStatus.FAILED,
+                detail = "HTTP 503",
+                latencyMs = 128
+            )
+        )
+        val offlineReport = ErrorDiagnostics.formatReport(offlineGuide, hops)
+        assertTrue(offlineReport.contains("Help me diagnose and fix this Multigravity issue"))
+        assertTrue(offlineReport.contains("never run `mgy clear`"))
+        assertTrue(offlineReport.contains("[Multigravity Diagnostic]"))
+        assertTrue(offlineReport.contains("Category: gateway_offline"))
+        assertTrue(offlineReport.contains("- [FAIL] 2. Gateway (128ms): HTTP 503"))
+        assertTrue(offlineReport.contains("Suggested Agent Checks:"))
+        assertTrue(offlineReport.contains("mgy service status"))
+        assertTrue(offlineReport.contains("mgy service install"))
+
+        val csrfGuide = ErrorDiagnostics.diagnose(
+            statusCode = 503,
+            mgyError = "upstream_not_connected",
+            rawMessage = "cli_missing_csrf",
+            upstreamReason = "cli_missing_csrf"
+        )
+        val csrfReport = ErrorDiagnostics.formatReport(csrfGuide, emptyList())
+        assertTrue(csrfReport.contains("Upstream-Reason: cli_missing_csrf"))
+        assertTrue(csrfReport.contains("mgy -cli"))
+
+        val deniedGuide = ErrorDiagnostics.diagnose(
+            statusCode = 503,
+            mgyError = "upstream_not_connected",
+            rawMessage = "ls_access_denied",
+            upstreamReason = "ls_access_denied"
+        )
+        val deniedReport = ErrorDiagnostics.formatReport(deniedGuide, emptyList())
+        assertTrue(deniedReport.contains("Upstream-Reason: ls_access_denied"))
+        assertTrue(deniedReport.contains("mismatched privileges"))
+    }
+
+    @Test
+    fun `formatReport redacts bearer tokens query secrets headers and relay SIDs`() {
+        val leakyGuide = ErrorDiagnostics.diagnose(
+            statusCode = 401,
+            mgyError = "auth_expired",
+            rawMessage = "GET https://r-a1b2c3d4.tw2.multigravity.app/api?token=supersecret123&pk=pubval999 Authorization: Bearer eyJhbGciOiJIUzI1NiJ9"
+        )
+        val report = ErrorDiagnostics.formatReport(
+            leakyGuide,
+            listOf(
+                DiagnosticHopResult(
+                    id = "gateway",
+                    title = "2. Gateway",
+                    status = DiagnosticHopStatus.FAILED,
+                    detail = "Host https://r-deadbeef.hk1.multigravity.app X-Mgy-Token: leakedtok"
+                )
+            )
+        )
+        assertFalse(report.contains("supersecret123"))
+        assertFalse(report.contains("pubval999"))
+        assertFalse(report.contains("eyJhbGciOiJIUzI1NiJ9"))
+        assertFalse(report.contains("r-a1b2c3d4."))
+        assertFalse(report.contains("r-deadbeef."))
+        assertFalse(report.contains("leakedtok"))
+        assertTrue(report.contains("r-[REDACTED].tw2.multigravity.app"))
+        assertTrue(report.contains("r-[REDACTED].hk1.multigravity.app"))
+        assertTrue(report.contains("token=[REDACTED]"))
+        assertTrue(report.contains("pk=[REDACTED]"))
+        assertTrue(report.contains("mgy pair"))
+    }
 }

@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const diagSource = fs.readFileSync(path.join(__dirname, "js/error_diagnostics.js"), "utf8");
+
+function loadErrorDiagnostics() {
+  const sandbox = {
+    console,
+    Date,
+    RegExp,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Math,
+    Promise,
+    Error,
+    URL,
+    setTimeout,
+    clearTimeout,
+    window: {},
+    navigator: { onLine: true },
+    location: { origin: "https://example.invalid" },
+    document: {
+      getElementById: () => null,
+      createElement: () => ({}),
+      body: { appendChild: () => {} },
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.t = (s) => s;
+  vm.runInNewContext(diagSource, sandbox, { filename: "web/js/error_diagnostics.js" });
+  return sandbox.window.ErrorDiagnostics;
+}
+
+test("formatReport wraps diagnostic as safe Agent self-heal prompt with category checks", () => {
+  const ED = loadErrorDiagnostics();
+  const guide = ED.diagnose({
+    statusCode: 503,
+    mgyError: "gateway_offline",
+    rawMessage: "Gateway offline",
+  });
+  const report = ED.formatReport(guide, [
+    { id: "net", title: "1. Network", status: "ok", detail: "Online" },
+    { id: "gateway", title: "2. Gateway", status: "failed", detail: "HTTP 503", latencyMs: 142 },
+  ]);
+
+  assert.match(report, /Help me diagnose and fix this Multigravity issue/);
+  assert.match(report, /never run `mgy clear`/);
+  assert.match(report, /\[Multigravity Diagnostic\]/);
+  assert.match(report, /Category: gateway_offline/);
+  assert.match(report, /- \[FAIL\] 2\. Gateway \(142ms\): HTTP 503/);
+  assert.match(report, /Suggested Agent Checks:/);
+  assert.match(report, /mgy service status/);
+  assert.match(report, /mgy service install/);
+});
+
+test("formatReport includes upstreamReason-specific checks for cli_missing_csrf and ls_access_denied", () => {
+  const ED = loadErrorDiagnostics();
+
+  const csrfGuide = ED.diagnose({
+    statusCode: 503,
+    mgyError: "upstream_not_connected",
+    rawMessage: "cli_missing_csrf",
+    upstreamReason: "cli_missing_csrf",
+  });
+  const csrfReport = ED.formatReport(csrfGuide, []);
+  assert.match(csrfReport, /Upstream-Reason: cli_missing_csrf/);
+  assert.match(csrfReport, /mgy -cli/);
+
+  const deniedGuide = ED.diagnose({
+    statusCode: 503,
+    mgyError: "upstream_not_connected",
+    rawMessage: "ls_access_denied",
+    upstreamReason: "ls_access_denied",
+  });
+  const deniedReport = ED.formatReport(deniedGuide, []);
+  assert.match(deniedReport, /Upstream-Reason: ls_access_denied/);
+  assert.match(deniedReport, /mismatched privileges/);
+});
+
+test("formatReport redacts bearer tokens, query secrets, headers, and relay SIDs", () => {
+  const ED = loadErrorDiagnostics();
+  const guide = ED.diagnose({
+    statusCode: 401,
+    mgyError: "auth_expired",
+    rawMessage:
+      "GET https://r-a1b2c3d4.tw2.multigravity.app/api?token=supersecret123&pk=pubval999 Authorization: Bearer eyJhbGciOiJIUzI1NiJ9",
+  });
+  const report = ED.formatReport(guide, [
+    {
+      id: "gateway",
+      title: "2. Gateway",
+      status: "failed",
+      detail: "Host https://r-deadbeef.hk1.multigravity.app X-Mgy-Token: leakedtok",
+    },
+  ]);
+
+  assert.doesNotMatch(report, /supersecret123/);
+  assert.doesNotMatch(report, /pubval999/);
+  assert.doesNotMatch(report, /eyJhbGciOiJIUzI1NiJ9/);
+  assert.doesNotMatch(report, /r-a1b2c3d4\./);
+  assert.doesNotMatch(report, /r-deadbeef\./);
+  assert.doesNotMatch(report, /leakedtok/);
+  assert.match(report, /r-\[REDACTED\]\.tw2\.multigravity\.app/);
+  assert.match(report, /r-\[REDACTED\]\.hk1\.multigravity\.app/);
+  assert.match(report, /token=\[REDACTED\]/);
+  assert.match(report, /pk=\[REDACTED\]/);
+  assert.match(report, /mgy pair/);
+});

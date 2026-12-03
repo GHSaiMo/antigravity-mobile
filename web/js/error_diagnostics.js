@@ -781,20 +781,113 @@
     return hops;
   }
 
+  function sanitizeForReport(input) {
+    const str = String(input || "");
+    if (!str) return "";
+    return str
+      .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[REDACTED]")
+      .replace(/((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device)\s*:\s*)[^\r\n]+/gi, "$1[REDACTED]")
+      .replace(/([?&]|\b)(token|t|pk|secret|key|auth|csrf|password|authorization)=([^&\s,;]+)/gi, "$1$2=[REDACTED]")
+      .replace(/\br-[a-f0-9]{6,}\./gi, "r-[REDACTED].");
+  }
+
+  function suggestedAgentChecks(guide) {
+    const cat = String(guide?.category || "generic");
+    if (cat === "gateway_offline" || cat === "tunnel_offline") {
+      return [
+        "Check if the local `mgy` gateway is running: `mgy service status` and `curl -s http://127.0.0.1:58900/healthz`.",
+        "If stopped, start it with `mgy service start` (or `mgy`); recommend `mgy service install` so closing the terminal will not stop the gateway.",
+        "If local `/healthz` succeeds but remote access still fails (503), inspect `mgy service logs` and verify outbound TCP 443 to `*.multigravity.app`."
+      ];
+    }
+    if (cat === "upstream_not_connected") {
+      const reason = String(guide?.upstreamReason || "").trim().toLowerCase();
+      if (reason === "ls_access_denied") {
+        return [
+          "Antigravity and `mgy` are running with mismatched privileges (e.g. Administrator vs normal user). Check process owners for both.",
+          "Restart Antigravity and `mgy` under the same standard user account, then verify `mgy service status` and `mgy service logs`."
+        ];
+      }
+      if (reason === "cli_missing_csrf") {
+        return [
+          "A manually started `agy` process is missing `--csrf_token`, so `mgy` cannot attach to it.",
+          "Stop the manual `agy` process and start via `mgy -cli` (or set `MGY_AUTO_START_CLI=1` in `~/.multigravity/.env`), then verify `mgy service logs`."
+        ];
+      }
+      if (reason === "ls_not_ready") {
+        return [
+          "Antigravity was detected but is still initializing or waiting on sign-in / a startup prompt.",
+          "Wait for the Antigravity main window to finish loading, then check `curl -s http://127.0.0.1:58900/healthz` and `mgy service logs`."
+        ];
+      }
+      return [
+        "Check whether Antigravity desktop app or `agy` CLI is running and signed in on this computer.",
+        "Verify gateway connectivity with `mgy service status`, `curl -s http://127.0.0.1:58900/healthz`, and `mgy service logs` (for headless CLI mode, run `mgy -cli`)."
+      ];
+    }
+    if (cat === "auth_expired" || cat === "protocol_mismatch") {
+      return [
+        "Check `mgy version` (update via `mgy update` if outdated) and `mgy list` to inspect paired devices and E2EE status.",
+        "Inspect `mgy service logs` for 401/426/E2EE errors. Do NOT run `mgy clear` without confirmation; if keys are out of sync, guide re-pairing via `mgy pair`."
+      ];
+    }
+    if (cat === "network_unavailable" || cat === "gateway_timeout") {
+      return [
+        "Check `mgy service status`, `curl -s http://127.0.0.1:58900/healthz`, and `mgy lan status` to confirm local reachability and firewall rules for port 58900.",
+        "Inspect `mgy service logs` for relay disconnects, proxy/VPN interference, or computer sleep interruptions."
+      ];
+    }
+    if (
+      cat === "context_overflow" ||
+      cat === "request_rejected" ||
+      cat === "attachment_invalid" ||
+      cat === "payload_too_large" ||
+      cat === "not_found"
+    ) {
+      return [
+        "Check `mgy version` and `mgy service logs` to confirm whether this error came from upstream Antigravity or a local payload/size limit.",
+        "If it is a conversation/payload issue (e.g. context overflow, stale session, or oversized/corrupted attachment), explain the cause and recommend starting a new conversation or resending a smaller attachment."
+      ];
+    }
+    if (cat === "rate_limited" || cat === "upstream_overloaded" || cat === "policy_blocked") {
+      return [
+        "Inspect `mgy service logs` to distinguish upstream model quota/rate-limit, enterprise policy block, or relay anti-abuse throttling.",
+        "Advise waiting, switching model/account, or checking upstream policy instead of changing gateway pairing config."
+      ];
+    }
+    return [
+      "Run read-only checks first: `mgy version`, `mgy service status`, `curl -s http://127.0.0.1:58900/healthz`, and `mgy service logs`.",
+      "Identify the failing hop (phone/browser -> relay/LAN -> mgy -> Antigravity) and propose the minimal safe fix."
+    ];
+  }
+
   function formatReport(guide, hops = []) {
     const lines = [
+      "Help me diagnose and fix this Multigravity issue on my computer (Multigravity connects my phone/browser to the local `mgy` gateway and Antigravity).",
+      "Start with read-only checks, explain the likely root cause, and ask before running any destructive command (never run `mgy clear` or reveal tokens/secrets in `~/.multigravity`).",
+      "",
       "[Multigravity Diagnostic]",
-      `Category: ${guide.category}`,
-      `Summary: ${guide.title}`
+      `Category: ${guide.category}`
     ];
-    if (guide.technicalDetail) lines.push(`Detail: ${guide.technicalDetail}`);
+    const reason = String(guide.upstreamReason || "").trim();
+    if (reason) lines.push(`Upstream-Reason: ${sanitizeForReport(reason)}`);
+    lines.push(`Summary: ${sanitizeForReport(guide.title)}`);
+    if (guide.technicalDetail) lines.push(`Detail: ${sanitizeForReport(guide.technicalDetail)}`);
     if (hops && hops.length) {
       lines.push("Link Probe:");
       for (const h of hops) {
         const mark = h.status === "ok" ? "OK" : h.status === "failed" ? "FAIL" : h.status === "warning" ? "WARN" : "SKIP";
         const lat = h.latencyMs ? ` (${h.latencyMs}ms)` : "";
-        lines.push(`- [${mark}] ${h.title}${lat}: ${h.detail}`);
+        lines.push(`- [${mark}] ${h.title}${lat}: ${sanitizeForReport(h.detail)}`);
       }
+    }
+    const agentChecks = suggestedAgentChecks(guide);
+    if (agentChecks.length) {
+      lines.push("");
+      lines.push("Suggested Agent Checks:");
+      agentChecks.forEach((step, idx) => {
+        lines.push(`${idx + 1}. ${step}`);
+      });
     }
     return lines.join("\n");
   }
