@@ -726,14 +726,18 @@ public final class ChatViewModel {
     /// ID of the latest agent response message (the actual text bubble from the agent, not tool batches).
     /// Strictly checks AFTER the latest user message, or falls back to the latest agent bubble (never the oldest).
     public var latestAgentMessageId: String? {
-        if let lastUserIdx = messages.lastIndex(where: { $0.sender == .user }) {
-            let subsequent = messages.suffix(from: lastUserIdx + 1)
-            if let agentMsg = subsequent.first(where: { $0.sender == .agent }) {
-                return agentMsg.id
-            }
-            return nil
+        latestAgentMessageId(in: messages)
+    }
+
+    /// 返回指定渲染切片内最新一轮 Agent 回复的起始消息 ID（最后一条用户消息之后的首条 Agent 气泡）。
+    /// 若最后一条本身就是用户消息（Agent 尚未产出回复），返回 nil；若最后一条用户消息已滚出尾窗，退回尾窗内最后一条 Agent 气泡。
+    public func latestAgentMessageId(in rendered: [ChatMessage]) -> String? {
+        guard !rendered.isEmpty, rendered.last?.sender != .user else { return nil }
+        if let lastUserIdx = rendered.lastIndex(where: { $0.sender == .user }) {
+            let subsequent = rendered.suffix(from: lastUserIdx + 1)
+            return subsequent.first(where: { $0.sender == .agent })?.id
         }
-        return messages.last(where: { $0.sender == .agent })?.id
+        return rendered.last(where: { $0.sender == .agent })?.id
     }
     
     public var activeModel: String {
@@ -953,6 +957,8 @@ public final class ChatViewModel {
         if let cached = memCachedSession {
             self.applyCachedSessionSnapshot(cached, cascadeId: cascadeId, resolvedCacheManager: resolvedCacheManager)
         } else if !cascadeId.isEmpty && !isDraftCascade && !isNewConversation {
+            // 首帧即进入加载态，避免无内存缓存时先闪出空 ScrollView 消耗掉 .defaultScrollAnchor(.bottom)
+            self.isLoading = true
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard let coldCached = await resolvedCacheManager.loadSessionAsync(for: cascadeId) else { return }
@@ -976,6 +982,9 @@ public final class ChatViewModel {
         }
         let healed = self.sanitizeMessageOrder(cached.messages)
         self.messages = healed
+        if !healed.isEmpty {
+            self.isLoading = false
+        }
         if let outline = cached.turnOutline, !outline.isEmpty {
             self.turnOutline = outline
         }
@@ -1233,6 +1242,7 @@ public final class ChatViewModel {
         }
         
         guard let url = settings.serverURL else {
+            self.isLoading = false
             if messages.isEmpty {
                 errorMessage = String(localized: "未配置服务器地址")
             }

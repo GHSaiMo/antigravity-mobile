@@ -69,6 +69,8 @@ public struct ChatView: View {
     let initialStatus: ConversationItem.ConversationStatus?
     /// 进入会话瞬间锁存的内存级阅读位置书签（用 @State 锁定本次挂载周期，防止父视图重绘覆盖）。
     @State var entryBookmark: ChatScrollBookmark?
+    /// 进入会话瞬间锁存的未读标记（仅首次点进非运行中的未读对话时为 true，避免 markConversationAsRead 后丢失）。
+    @State var entryIsUnread: Bool
     /// 区分真正的新挂载与父视图重绘/子页面返回（防止在 ChatView.init 中误重置正在活跃的 scrollHUD）。
     @State var hasMountedScrollSession: Bool
     let sessionStore: ChatSessionStore
@@ -109,7 +111,12 @@ public struct ChatView: View {
         let resolvedBookmark: ChatScrollBookmark? = (!conversation.isDraft && !conversation.id.isEmpty)
             ? ChatScrollBookmarkStore.shared.bookmark(for: conversation.id)
             : nil
+        let resolvedIsUnread: Bool = !conversation.isDraft
+            && !isNewConversation
+            && conversation.status != .running
+            && conversation.isUnread
         _entryBookmark = State(initialValue: resolvedBookmark)
+        _entryIsUnread = State(initialValue: resolvedIsUnread)
         self.sessionStore = resolvedStore
         self.sessionKey = conversation.id
         self.initialLaunchAction = initialLaunchAction
@@ -131,7 +138,7 @@ public struct ChatView: View {
 
         self.restoredFromSessionStore = false
         let initialHUD = ChatScrollHUDState()
-        initialHUD.prepareForFreshVisit(bookmark: resolvedBookmark)
+        initialHUD.prepareForFreshVisit(bookmark: resolvedBookmark, preferUnreadReplyStart: resolvedIsUnread)
         _hasMountedScrollSession = State(initialValue: true)
         _scrollHUD = State(initialValue: initialHUD)
         if conversation.isDraft {
@@ -191,16 +198,17 @@ public struct ChatView: View {
     }
 
     /// 根据实际渲染消息数与正文字符数判定是否启用 LazyVStack：
-    /// 折叠态工具批次在 AccordionRevealContainer 下为 O(1) 单行视图，不再因 toolCount 误切 LazyVStack；
-    /// 短会话与常规尾窗（15 条）保持确定性零估算误差的 VStack，中长会话及时启用 LazyVStack 避免首帧和滚动全量常驻。
+    /// 折叠态工具批次在 AccordionRevealContainer 下为 O(1) 单行视图，且富文本/表格均已做内存缓存；
+    /// 常规尾窗（15 条）与中短会话保持确定性零估算误差的 VStack，避免普通会话误入 LazyVStack 产生测高漂移，
+    /// 仅超长历史或超大文本会话启用 LazyVStack。
     static func shouldUseLazyStack(for messages: [ChatMessage]) -> Bool {
-        if messages.count > 30 {
+        if messages.count > 60 {
             return true
         }
         var totalChars = 0
         for msg in messages {
             totalChars += msg.content.count
-            if totalChars > 20_000 {
+            if totalChars > 50_000 {
                 return true
             }
         }
@@ -212,6 +220,7 @@ public struct ChatView: View {
         self.initialConversation = nil
         self.initialStatus = nil
         _entryBookmark = State(initialValue: nil)
+        _entryIsUnread = State(initialValue: false)
         self.sessionStore = resolvedStore
         self.sessionKey = draftSession.id
         self.initialLaunchAction = nil
@@ -229,7 +238,7 @@ public struct ChatView: View {
             self.shouldAutoFocus = true
             _initialKeyboardLatch = State(initialValue: true)
             let initialHUD = ChatScrollHUDState()
-            initialHUD.prepareForFreshVisit(bookmark: nil)
+            initialHUD.prepareForFreshVisit(bookmark: nil, preferUnreadReplyStart: false)
             _hasMountedScrollSession = State(initialValue: true)
             _scrollHUD = State(initialValue: initialHUD)
             _viewModel = State(initialValue: ChatViewModel(
@@ -243,6 +252,7 @@ public struct ChatView: View {
         self.initialConversation = nil
         self.initialStatus = nil
         _entryBookmark = State(initialValue: nil)
+        _entryIsUnread = State(initialValue: false)
         self.sessionStore = resolvedStore
         self.sessionKey = ""
         self.restoredFromSessionStore = false
@@ -251,7 +261,7 @@ public struct ChatView: View {
         self.shouldAutoFocus = true
         _initialKeyboardLatch = State(initialValue: true)
         let initialHUD = ChatScrollHUDState()
-        initialHUD.prepareForFreshVisit(bookmark: nil)
+        initialHUD.prepareForFreshVisit(bookmark: nil, preferUnreadReplyStart: false)
         _hasMountedScrollSession = State(initialValue: true)
         _scrollHUD = State(initialValue: initialHUD)
         _viewModel = State(initialValue: ChatViewModel(
@@ -722,7 +732,7 @@ public struct ChatView: View {
     func ensureFreshVisitPrepared() {
         guard !hasMountedScrollSession else { return }
         hasMountedScrollSession = true
-        scrollHUD.prepareForFreshVisit(bookmark: entryBookmark)
+        scrollHUD.prepareForFreshVisit(bookmark: entryBookmark, preferUnreadReplyStart: entryIsUnread)
     }
 
     private func runInitialChatTask() async {

@@ -15,17 +15,32 @@ enum ChatScrollMode: Equatable {
 enum ChatEntryPhase: Equatable {
     /// 尚未挂载或等待首份可渲染消息到达。
     case waitingData
-    /// 进场目标为最底部：首帧与极短初始排版窗口内同帧原子贴底。
+    /// 进场目标为最底部：首帧与初始排版窗口内同帧原子贴底。
     case settlingBottom
-    /// 进场目标为用户记忆书签：等待锚点行坐标到达后同帧原子落位，并在极短排版期保持该锚点像素不动。
-    case anchoringBookmark
+    /// 进场目标为指定锚点（新未读 Agent 回复开头，或用户上次离开的手动停留位置）：
+    /// 等待锚点行坐标到达后同帧原子落位，并在极短排版期保持该锚点像素不动。
+    case anchoringTarget
     /// 进场定位已完结，由用户自由浏览或常规流式跟底接管。
     case settled
 }
 
-/// 进场目标位置（极简二元规则：有书签且锚点存在 → 恢复用户停留高度；否则一律落最底部）。
+/// 进场待对齐的单一消息锚点（新未读 Agent 回复开头与用户手动书签共用同一原子落位引擎）。
+struct ChatPendingAnchor: Equatable {
+    let messageId: String
+    /// 锚点顶边相对可见视口顶边（扣除 adjustedContentInset.top 后）的目标偏移量（pt）。
+    let offsetFromTop: CGFloat
+    /// 是否是「新未读 Agent 回复开头」（短回复自然贴底时自动切回跟底态，且不写入书签）。
+    let isUnreadReplyStart: Bool
+}
+
+/// 进场目标位置（三档极简确定性规则）：
+/// 1. 正在运行 / 流式输出 → `.bottom`
+/// 2. 新未读对话首次点进来 → `.unreadAgentStart`（本轮 Agent 回复开头）
+/// 3. 上次手动打断停留位置（书签）→ `.bookmark`
+/// 4. 默认兜底 → `.bottom`
 enum ChatEntryScrollTarget: Equatable {
     case bottom
+    case unreadAgentStart(messageId: String)
     case bookmark(ChatScrollBookmark)
 }
 
@@ -47,13 +62,15 @@ final class ChatScrollHUDState {
     @ObservationIgnored var mode: ChatScrollMode = .followingBottom
     /// 单向进场阶段状态机。
     @ObservationIgnored var entryPhase: ChatEntryPhase = .waitingData
-    /// 进场待恢复的书签（仅在 `.anchoringBookmark` 阶段有效）。
-    @ObservationIgnored var pendingBookmark: ChatScrollBookmark? = nil
-    /// 是否已经至少成功按真实锚点坐标落位过一次书签。
-    @ObservationIgnored var hasAppliedBookmarkOnce: Bool = false
+    /// 进场待定位的锚点（仅在 `.anchoringTarget` 阶段有效）。
+    @ObservationIgnored var pendingAnchor: ChatPendingAnchor? = nil
+    /// 是否已经至少成功按真实锚点坐标落位过一次进场锚点（书签或未读 Agent 回复开头）。
+    @ObservationIgnored var hasAppliedEntryAnchorOnce: Bool = false
+    /// 本次进场已成功落位的锚点消息 ID（用于区分“缓存里旧 Agent”与“网络新拉回的最新未读 Agent”）。
+    @ObservationIgnored var lastAppliedEntryAnchorId: String? = nil
     /// 是否已经触发过 LazyVStack 的单次锚点唤醒（防止重复调用 proxy.scrollTo）。
-    @ObservationIgnored var hasTriggeredLazyBookmarkWake: Bool = false
-    /// 本次进入会话后，用户是否**亲手**触摸/拖动/跳轮干预过滚动。
+    @ObservationIgnored var hasTriggeredLazyAnchorWake: Bool = false
+    /// 本次进入会话后，用户是否**亲手**触摸/拖动/滚轮/目录跳轮干预过滚动。
     @ObservationIgnored var hasUserManuallyScrolledThisVisit: Bool = false
     /// 各消息行在 `ChatScrollContentSpace` 内的精确纵向坐标。
     @ObservationIgnored var rowFramesInContent: [String: RowVerticalSpan] = [:]
@@ -77,32 +94,45 @@ final class ChatScrollHUDState {
     }
 
     /// 每次真正全新挂载一个 ChatView 时调用一次（严禁在 `ChatView.init` 中调用）。
-    func prepareForFreshVisit(bookmark: ChatScrollBookmark?) {
+    func prepareForFreshVisit(bookmark: ChatScrollBookmark?, preferUnreadReplyStart: Bool = false) {
         bottomPinner?.stopAllAnimations()
         cancelEntryPhaseTask()
         cancelScrollHealAndJumpTasks()
         hasUserManuallyScrolledThisVisit = false
-        hasAppliedBookmarkOnce = false
-        hasTriggeredLazyBookmarkWake = false
+        hasAppliedEntryAnchorOnce = false
+        lastAppliedEntryAnchorId = nil
+        hasTriggeredLazyAnchorWake = false
         isUserDragging = false
         isScrollMoving = false
         lastRowMaterialized = false
         isBottomAnchorMaterialized = false
         materializedMessageIds.removeAll()
+        rowFramesInContent.removeAll()
+        lastKnownVisibleMessageId = nil
         lastTurnCheckOffsetY = -.greatestFiniteMagnitude
         lastQuantizedOffsetY = -1
         lastQuantizedDistanceFromBottom = 0
+        lastKnownContentHeight = 0
         wasScrollingDownward = false
         lockedTurnIndex = nil
-        if let bm = bookmark {
+        if preferUnreadReplyStart {
+            mode = .followingBottom
+            entryPhase = .waitingData
+            pendingAnchor = nil
+            isNearBottom = true
+        } else if let bm = bookmark {
             mode = .userBrowsing
-            entryPhase = .anchoringBookmark
-            pendingBookmark = bm
+            entryPhase = .anchoringTarget
+            pendingAnchor = ChatPendingAnchor(
+                messageId: bm.anchorMessageId,
+                offsetFromTop: bm.offsetFromTop,
+                isUnreadReplyStart: false
+            )
             isNearBottom = false
         } else {
             mode = .followingBottom
             entryPhase = .waitingData
-            pendingBookmark = nil
+            pendingAnchor = nil
             isNearBottom = true
         }
     }
@@ -139,15 +169,15 @@ final class ChatScrollHUDState {
         cancelScrollHealAndJumpTasks()
     }
 
-    /// 启动极短的进场落底排版稳定窗（仅用于首帧与初始图片/Markdown 排版收口，用户触屏立即终止）。
-    func beginBottomEntrySettle(maxDuration: TimeInterval = 0.35) {
+    /// 启动进场落底排版稳定窗（覆盖推入动画与初始图片/Markdown 测高，用户触屏立即终止）。
+    func beginBottomEntrySettle(maxDuration: TimeInterval = 0.65) {
         guard !hasUserManuallyScrolledThisVisit,
               mode == .followingBottom,
               entryPhase == .waitingData || entryPhase == .settlingBottom else {
             return
         }
         entryPhase = .settlingBottom
-        pendingBookmark = nil
+        pendingAnchor = nil
         entrySettleTask?.cancel()
         let delayNs = UInt64(max(0.1, maxDuration) * 1_000_000_000)
         entrySettleTask = Task { @MainActor [weak self] in
@@ -160,9 +190,9 @@ final class ChatScrollHUDState {
         }
     }
 
-    /// 书签首次精准落位后开启极短的排版补偿窗口（若上方气泡异步排版变高，保持锚点视觉不动；超时后永久收口）。
-    func beginBookmarkSettleWindowIfNeeded(maxDuration: TimeInterval = 0.35) {
-        guard entryPhase == .anchoringBookmark,
+    /// 进场锚点首次精准落位后开启短排版补偿窗口（上方气泡异步排版变高时保持锚点像素不动；超时后永久收口）。
+    func beginAnchorSettleWindowIfNeeded(maxDuration: TimeInterval = 0.6) {
+        guard entryPhase == .anchoringTarget,
               entrySettleTask == nil,
               !hasUserManuallyScrolledThisVisit else {
             return
@@ -171,9 +201,9 @@ final class ChatScrollHUDState {
         entrySettleTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: delayNs)
             guard !Task.isCancelled, let self else { return }
-            if self.entryPhase == .anchoringBookmark {
+            if self.entryPhase == .anchoringTarget {
                 self.entryPhase = .settled
-                self.pendingBookmark = nil
+                self.pendingAnchor = nil
             }
             self.entrySettleTask = nil
         }
@@ -181,7 +211,7 @@ final class ChatScrollHUDState {
 
     func finishEntryPhase() {
         entryPhase = .settled
-        pendingBookmark = nil
+        pendingAnchor = nil
         cancelEntryPhaseTask()
     }
 
@@ -204,6 +234,7 @@ final class ChatScrollHUDState {
     @ObservationIgnored var lastAnchorMaxY: CGFloat = 0
     @ObservationIgnored var lastQuantizedOffsetY: CGFloat = -1
     @ObservationIgnored var lastQuantizedDistanceFromBottom: CGFloat = 0
+    @ObservationIgnored var lastKnownContentHeight: CGFloat = 0
     @ObservationIgnored var wasScrollingDownward: Bool = false
     @ObservationIgnored var isKeyboardPinningBottom: Bool = false
     @ObservationIgnored var lastKeyboardOverlapHeight: CGFloat = 0
@@ -258,15 +289,17 @@ final class ChatScrollHUDState {
     func resetForUnmount() {
         mode = .followingBottom
         entryPhase = .waitingData
-        pendingBookmark = nil
-        hasAppliedBookmarkOnce = false
-        hasTriggeredLazyBookmarkWake = false
+        pendingAnchor = nil
+        hasAppliedEntryAnchorOnce = false
+        lastAppliedEntryAnchorId = nil
+        hasTriggeredLazyAnchorWake = false
         isNearBottom = true
         hasUserManuallyScrolledThisVisit = false
         isBottomAnchorMaterialized = false
         materializedMessageIds.removeAll()
         rowFramesInContent.removeAll()
         messagesContentHeight = 0
+        lastKnownContentHeight = 0
         lastKnownVisibleMessageId = nil
         lastTurnCheckOffsetY = -.greatestFiniteMagnitude
         cancelEntryPhaseTask()
@@ -277,7 +310,7 @@ final class ChatScrollHUDState {
 /// 挂在消息列表内部的单一权威 UIKit 滚动控制器（唯一方向盘）：
 /// 1. 监听外层 `UIScrollView.panGestureRecognizer`，用户手指触屏立刻中止一切进场定位与自动跟底；
 /// 2. 监听 `UIScrollView.contentSize` KVO：
-///    - 进场书签锚定期（`.anchoringBookmark`）内按真实内容坐标同帧原子对齐书签，零双跳；
+///    - 进场锚定期（`.anchoringTarget`）内按真实内容坐标同帧原子对齐新未读 Agent 回复或用户书签，零双跳；
 ///    - 进场落底稳定期（`.settlingBottom`）内直接同帧原子贴底；
 ///    - 正常流式增长与新消息到达时，交由 120Hz `CADisplayLink` 做严格单向的亚像素指数阻尼平滑追底；
 /// 3. 监听 `UIScrollView.bounds` 高度变化（键盘弹起/收起、多行输入撑高、浮卡显隐与折叠），
@@ -337,9 +370,9 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         }
         if preserveScrollOnReturn {
             coord.stopAllAnimations()
-        } else if scrollHUD.entryPhase == .anchoringBookmark {
+        } else if scrollHUD.entryPhase == .anchoringTarget {
             coord.stopAllAnimations()
-            _ = coord.applyPendingBookmarkIfReady()
+            _ = coord.applyPendingAnchorIfReady()
         } else if !scrollHUD.isAutoFollowing {
             coord.stopAllAnimations()
         } else {
@@ -400,6 +433,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         private var targetOffsetY: CGFloat = 0
         private var isApplyingOffset = false
         private var lastTickTimestamp: CFTimeInterval = 0
+        private var lastLazyBottomSyncAt: Date = .distantPast
 
         var isAnimatingFollow: Bool {
             displayLink != nil
@@ -465,11 +499,28 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 }
             }
 
-            // 首帧挂接：按当前唯一进场状态单次原子落位（书签优先；无书签则贴底）。
-            if scrollHUD.entryPhase == .anchoringBookmark {
-                _ = applyPendingBookmarkIfReady()
+            // 首帧挂接：按当前唯一进场状态单次原子落位（锚点优先；无锚点则贴底）。
+            if scrollHUD.entryPhase == .anchoringTarget {
+                _ = applyPendingAnchorIfReady()
             } else {
                 snapBottomDuringInitialSettleIfNeeded()
+            }
+        }
+
+        private func requestThrottledLazyBottomSync() {
+            let now = Date()
+            guard now.timeIntervalSince(lastLazyBottomSyncAt) >= 0.06 else { return }
+            lastLazyBottomSyncAt = now
+            DispatchQueue.main.async { [weak self] in
+                guard let self,
+                      !self.preserveScrollOnReturn,
+                      self.scrollHUD.isAutoFollowing,
+                      !self.scrollHUD.isUserDragging,
+                      self.scrollView?.isTracking != true,
+                      self.scrollView?.isDragging != true else {
+                    return
+                }
+                self.onNeedLazyBottomSync()
             }
         }
 
@@ -481,14 +532,15 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             return av.convert(CGPoint.zero, to: sv).y
         }
 
-        /// 单步原子恢复用户书签位置：完全基于同源内容坐标一次算出目标 `contentOffset.y`，绝不做两段式异步跳动。
+        /// 单步原子对齐进场锚点（新未读 Agent 回复开头或用户手动书签）：
+        /// 完全基于同源内容坐标一次算出目标 `contentOffset.y`，严禁使用失真的估算 fallback 偏移误跳。
         @discardableResult
-        func applyPendingBookmarkIfReady(using spanOverride: RowVerticalSpan? = nil) -> Bool {
+        func applyPendingAnchorIfReady(using spanOverride: RowVerticalSpan? = nil) -> Bool {
             guard let sv = scrollView,
                   !isApplyingOffset,
                   !preserveScrollOnReturn,
-                  scrollHUD.entryPhase == .anchoringBookmark,
-                  let bm = scrollHUD.pendingBookmark,
+                  scrollHUD.entryPhase == .anchoringTarget,
+                  let anchor = scrollHUD.pendingAnchor,
                   !scrollHUD.hasUserManuallyScrolledThisVisit,
                   !scrollHUD.isUserDragging,
                   !sv.isTracking,
@@ -498,20 +550,33 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 return false
             }
 
-            if let span = spanOverride ?? scrollHUD.rowFramesInContent[bm.anchorMessageId] {
-                let originY = contentOriginYInScrollView()
-                let desiredY = originY + span.minY - bm.offsetFromTop - sv.adjustedContentInset.top
-                _ = applyClampedOffsetY(desiredY)
-                scrollHUD.hasAppliedBookmarkOnce = true
-                scrollHUD.beginBookmarkSettleWindowIfNeeded(maxDuration: 0.35)
-                return true
+            guard let span = spanOverride ?? scrollHUD.rowFramesInContent[anchor.messageId] else {
+                return false
             }
 
-            // LazyVStack 尚未挂载目标锚点行时，先用上次记录的 contentOffset 一次将视口带至锚点附近以唤醒挂载。
-            if !scrollHUD.hasAppliedBookmarkOnce, let fbY = bm.fallbackContentOffsetY {
-                _ = applyClampedOffsetY(fbY)
+            let originY = contentOriginYInScrollView()
+            let minY = -sv.adjustedContentInset.top
+            let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+            let desiredY = originY + span.minY - anchor.offsetFromTop - sv.adjustedContentInset.top
+            let clamped = min(max(desiredY, minY), maxY)
+            stopAllAnimations()
+            if abs(sv.contentOffset.y - clamped) >= 0.5 {
+                applyOffsetY(clamped, on: sv)
             }
-            return false
+
+            // 若是新未读 Agent 回复开头且该回复短到对齐后已自然触底，直接归位跟底态、不弹回底按钮
+            if anchor.isUnreadReplyStart && (maxY <= minY + 1 || maxY - clamped <= 24) {
+                scrollHUD.mode = .followingBottom
+                scrollHUD.isNearBottom = true
+            } else {
+                scrollHUD.mode = .userBrowsing
+                scrollHUD.isNearBottom = (maxY <= minY + 1 || maxY - clamped <= 48)
+            }
+
+            scrollHUD.hasAppliedEntryAnchorOnce = true
+            scrollHUD.lastAppliedEntryAnchorId = anchor.messageId
+            scrollHUD.beginAnchorSettleWindowIfNeeded(maxDuration: 0.6)
+            return true
         }
 
         func snapBottomDuringInitialSettleIfNeeded() {
@@ -519,7 +584,6 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                   !isApplyingOffset,
                   hasScrollableContent,
                   !preserveScrollOnReturn,
-                  !useLazyStack,
                   scrollHUD.isAutoFollowing,
                   scrollHUD.entryPhase == .settlingBottom,
                   !scrollHUD.isPacingActive,
@@ -536,6 +600,9 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             if maxY > minY + 1 && abs(sv.contentOffset.y - maxY) >= 0.5 {
                 stopAllAnimations()
                 applyOffsetY(maxY, on: sv)
+            }
+            if useLazyStack && !isBottomReady(for: sv) {
+                requestThrottledLazyBottomSync()
             }
         }
 
@@ -647,10 +714,10 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 return
             }
 
-            // 书签锚定期内视口高度就绪或变化时，只做书签单步补偿，绝不拉回底部。
-            if scrollHUD.entryPhase == .anchoringBookmark {
+            // 锚定期内视口高度就绪或变化时，只做锚点单步补偿，绝不拉回底部。
+            if scrollHUD.entryPhase == .anchoringTarget {
                 if newHeight > 1 {
-                    _ = applyPendingBookmarkIfReady()
+                    _ = applyPendingAnchorIfReady()
                 }
                 return
             }
@@ -661,23 +728,24 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             let newMaxY = max(minY, contentH - newHeight + bottomInset)
             let currentY = scrollView.contentOffset.y
 
-            // 进场落底稳定期内：同帧原子贴底，不产生任何可见漂移。
+            // 进场落底稳定期内：同帧原子贴底，不产生任何可见漂移（含 LazyVStack）。
             if scrollHUD.isAutoFollowing
                 && scrollHUD.entryPhase == .settlingBottom
                 && !scrollHUD.isPacingActive
                 && !scrollHUD.hasUserManuallyScrolledThisVisit
                 && newHeight > 1 {
-                if !useLazyStack || isBottomReady(for: scrollView) {
-                    stopAllAnimations()
-                    if newMaxY > minY + 1 {
-                        if abs(currentY - newMaxY) >= 0.5 {
-                            applyOffsetY(newMaxY, on: scrollView)
-                        }
-                    } else if contentH > 1 && currentY > minY + 0.5 {
-                        applyOffsetY(minY, on: scrollView)
+                stopAllAnimations()
+                if newMaxY > minY + 1 {
+                    if abs(currentY - newMaxY) >= 0.5 {
+                        applyOffsetY(newMaxY, on: scrollView)
                     }
-                    return
+                } else if contentH > 1 && currentY > minY + 0.5 {
+                    applyOffsetY(minY, on: scrollView)
                 }
+                if useLazyStack && !isBottomReady(for: scrollView) {
+                    requestThrottledLazyBottomSync()
+                }
+                return
             }
 
             guard canPin, oldHeight > 1, newHeight > 1 else { return }
@@ -839,11 +907,11 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 return
             }
 
-            // 书签锚定期内：仅负责维持锚点精确对齐，绝不进入跟底分支。
-            if scrollHUD.entryPhase == .anchoringBookmark {
+            // 锚定期内：仅负责维持锚点精确对齐，绝不进入跟底分支。
+            if scrollHUD.entryPhase == .anchoringTarget {
                 stopFollowAnimation()
                 if !scrollHUD.isUserDragging && !scrollView.isTracking && !scrollView.isDecelerating {
-                    _ = applyPendingBookmarkIfReady()
+                    _ = applyPendingAnchorIfReady()
                 }
                 return
             }
@@ -870,21 +938,22 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             let newMaxY = max(minY, newH - boundsH + bottomInset)
             let currentY = scrollView.contentOffset.y
 
-            // 1. 进场落底稳定期（且非逐字流式播放）：首帧测高统一同帧原子贴底，零闪动。
+            // 1. 进场落底稳定期（且非逐字流式播放）：首帧与图片/表格异步测高统一同帧原子贴底，零闪动。
             if scrollHUD.entryPhase == .settlingBottom
                 && !scrollHUD.isPacingActive
                 && !scrollHUD.hasUserManuallyScrolledThisVisit {
-                if !useLazyStack || (canPin && isBottomReady(for: scrollView)) {
-                    stopAllAnimations()
-                    if newMaxY > minY + 1 {
-                        if abs(currentY - newMaxY) >= 0.5 {
-                            applyOffsetY(newMaxY, on: scrollView)
-                        }
-                    } else if newH > 1 && currentY > minY + 0.5 {
-                        applyOffsetY(minY, on: scrollView)
+                stopAllAnimations()
+                if newMaxY > minY + 1 {
+                    if abs(currentY - newMaxY) >= 0.5 {
+                        applyOffsetY(newMaxY, on: scrollView)
                     }
-                    return
+                } else if newH > 1 && currentY > minY + 0.5 {
+                    applyOffsetY(minY, on: scrollView)
                 }
+                if useLazyStack && !isBottomReady(for: scrollView) {
+                    requestThrottledLazyBottomSync()
+                }
+                return
             }
 
             guard canPin else { return }
@@ -897,14 +966,18 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             let oldMaxY = oldH > 1 ? max(minY, oldH - boundsH + bottomInset) : minY
             let distFromOldBottom = oldMaxY - currentY
 
-            // 2. 内容净增长（流式吐字、新消息气泡、步骤计划/思考行增高）：
-            //    120Hz CADisplayLink 严格单向亚像素平滑追底。
+            // 2. 内容净增长（流式吐字、新消息气泡、异步图片/Mermaid 撑高、步骤计划增高）：
+            //    只要仍处于自动跟底态且未被用户打断，无论增长幅度多大都严格追底。
             if newH > oldH + 0.5 {
                 guard newMaxY > minY + 1 else { return }
                 let wasFittingBefore = oldMaxY <= minY + 1
-                guard wasFittingBefore || distFromOldBottom <= 180 || displayLink != nil else { return }
+                let untouchedAutoFollow = !scrollHUD.hasUserManuallyScrolledThisVisit
+                guard untouchedAutoFollow || wasFittingBefore || distFromOldBottom <= 180 || displayLink != nil else { return }
                 guard newMaxY > currentY + 0.5 else { return }
 
+                if useLazyStack && !isBottomReady(for: scrollView) {
+                    requestThrottledLazyBottomSync()
+                }
                 targetOffsetY = max(targetOffsetY, newMaxY)
                 startFollowAnimationIfNeeded()
                 return

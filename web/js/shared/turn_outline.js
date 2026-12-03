@@ -239,9 +239,20 @@
       target = userRows[fallbackIdx] || null;
     }
     if (target) {
+      if (typeof interruptAutoFollow === "function") {
+        interruptAutoFollow(streamEl);
+      }
+      if (typeof markProgrammaticStreamScroll === "function") {
+        markProgrammaticStreamScroll(450);
+      }
       target.scrollIntoView({ behavior: "smooth", block: "start" });
       target.classList.add("mgy-turn-landed-highlight");
       setTimeout(() => target.classList.remove("mgy-turn-landed-highlight"), 1400);
+      setTimeout(() => {
+        if (typeof scheduleLiveChatBookmarkCapture === "function" && typeof activeCascadeId !== "undefined" && activeCascadeId) {
+          scheduleLiveChatBookmarkCapture(activeCascadeId);
+        }
+      }, 500);
       state.currentTurnIndex = Math.max(0, (turn.turnNumber || 1) - 1);
       updatePill();
     } else {

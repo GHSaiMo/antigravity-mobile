@@ -44,6 +44,7 @@ function saveCurrentChatScrollBookmark(cascadeId) {
   if (!cascadeId || !hasInitiallyAligned) return;
   const streamEl = document.getElementById("messages-stream");
   if (!streamEl || streamEl.__currentCascadeId !== cascadeId) return;
+  if (streamEl.clientHeight <= 0) return;
   const rows = Array.from(streamEl.querySelectorAll(".message-row[id]")).filter(
     (r) => r.id && r.id !== "agent-thinking-indicator" && !r.id.startsWith("temp-user-") && r.offsetParent !== null
   );
@@ -54,6 +55,18 @@ function saveCurrentChatScrollBookmark(cascadeId) {
 
   if (!prevWasRunning && typeof markConversationAsRead === "function") {
     markConversationAsRead(cascadeId);
+  }
+
+  // 铁律：仅在用户本次亲手手动滑动/跳轮打断跟底时才写入书签；
+  // 自动跟底态绝不因异步 Mermaid/KaTeX/图片撑高产生幽灵书签。
+  const ctx = chatEntryScrollContext && chatEntryScrollContext.cascadeId === cascadeId
+    ? chatEntryScrollContext
+    : null;
+  if (autoFollowStream || !ctx?.hasUserManuallyScrolled) {
+    if (isAtBottomNow && autoFollowStream) {
+      chatScrollBookmarks.delete(cascadeId);
+    }
+    return;
   }
 
   if (isAtBottomNow) {
@@ -99,7 +112,7 @@ function scheduleLiveChatBookmarkCapture(cascadeId) {
   }, 140);
 }
 
-function prepareChatEntryScrollContext(cascadeId, _summary) {
+function prepareChatEntryScrollContext(cascadeId, summary) {
   if (chatBookmarkSaveDebounceTimer) {
     clearTimeout(chatBookmarkSaveDebounceTimer);
     chatBookmarkSaveDebounceTimer = null;
@@ -108,24 +121,68 @@ function prepareChatEntryScrollContext(cascadeId, _summary) {
     chatEntryScrollContext = null;
     return;
   }
+  const isRunningSummary = summary?.status === "CASCADE_RUN_STATUS_RUNNING" || Boolean(summary?.hasRunningTasks);
+  const isUnreadOnEntry = Boolean(
+    summary &&
+    !isRunningSummary &&
+    typeof isConversationUnread === "function" &&
+    isConversationUnread(summary)
+  );
   chatEntryScrollContext = {
     cascadeId,
     bookmark: chatScrollBookmarks.get(cascadeId) || null,
+    isUnreadOnEntry,
     hasUserManuallyScrolled: false,
-    hasAppliedBookmark: false,
+    hasAppliedAnchor: false,
+    lastAppliedAnchorId: null,
     appliedServerUpgrade: false,
   };
 }
 
 /**
- * 极简进场目标解析（方案 A + 选项 1）：
- * 仅当存在用户上次离开时手动停留的阅读书签且锚点仍在当前 DOM 内时，恢复该书签高度；
- * 其余所有情况一律落最底部。
+ * 统一进场目标解析（三档极简确定性规则，与 iOS / Android 完全对齐）：
+ * 0. 运行中 / 流式输出 → 最底部；
+ * 1. 有新未读对话且第一次点进来 → 最新一轮 Agent 回复开头（优先于旧书签）；
+ * 2. 上次手动滑动停留在非底部位置（书签）且锚点仍在当前 DOM 内 → 恢复该书签高度；
+ * 3. 默认兜底 → 最底部。
  */
-function resolveWebEntryScrollTarget(streamEl, items) {
+function resolveWebEntryScrollTarget(streamEl, items, isRunning = false) {
   if (!Array.isArray(items) || items.length === 0) return { type: "bottom" };
   const ctx = chatEntryScrollContext;
   if (!ctx || ctx.cascadeId !== activeCascadeId) return { type: "bottom" };
+  if (isRunning) return { type: "bottom" };
+
+  if (ctx.isUnreadOnEntry && items[items.length - 1]?.type !== "user") {
+    let lastUserIdx = -1;
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i]?.type === "user") {
+        lastUserIdx = i;
+        break;
+      }
+    }
+    let agentItem = null;
+    if (lastUserIdx >= 0) {
+      for (let i = lastUserIdx + 1; i < items.length; i++) {
+        if (items[i]?.type === "agent" && items[i]?.id) {
+          agentItem = items[i];
+          break;
+        }
+      }
+    } else {
+      for (let i = items.length - 1; i >= 0; i--) {
+        if (items[i]?.type === "agent" && items[i]?.id) {
+          agentItem = items[i];
+          break;
+        }
+      }
+    }
+    if (agentItem?.id) {
+      const agentEl = document.getElementById(agentItem.id);
+      if (agentEl && streamEl.contains(agentEl) && agentEl.offsetParent !== null) {
+        return { type: "unreadAgentStart", messageId: agentItem.id, offsetFromTop: 8 };
+      }
+    }
+  }
 
   const bm = ctx.bookmark;
   if (bm && bm.anchorMessageId) {
@@ -146,6 +203,8 @@ function applyWebEntryScrollTarget(streamEl, target) {
     userIsNearBottom = true;
     markProgrammaticStreamScroll(220);
     streamEl.scrollTop = streamEl.scrollHeight;
+    pjsLastScrollTop = streamEl.scrollTop;
+    pjsLastScrollHeight = streamEl.scrollHeight;
     hidePromptJumpStepperImmediately();
     return;
   }
@@ -156,21 +215,37 @@ function applyWebEntryScrollTarget(streamEl, target) {
     userIsNearBottom = true;
     markProgrammaticStreamScroll(220);
     streamEl.scrollTop = streamEl.scrollHeight;
+    pjsLastScrollTop = streamEl.scrollTop;
+    pjsLastScrollHeight = streamEl.scrollHeight;
     return;
   }
 
-  autoFollowStream = false;
+  if (target.type === "unreadAgentStart" && activeCascadeId) {
+    // 新未读回复优先生效，清理过时旧书签
+    chatScrollBookmarks.delete(activeCascadeId);
+  }
+
   markProgrammaticStreamScroll(240);
   const streamRect = streamEl.getBoundingClientRect();
   const rowRect = row.getBoundingClientRect();
   const desiredOffsetFromTop = target.offsetFromTop || 0;
   const desiredTop = streamEl.scrollTop + (rowRect.top - streamRect.top) - desiredOffsetFromTop;
   streamEl.scrollTop = Math.min(Math.max(0, desiredTop), maxScrollTop);
+  pjsLastScrollTop = streamEl.scrollTop;
+  pjsLastScrollHeight = streamEl.scrollHeight;
 
   const remainingDist = Math.max(0, streamEl.scrollHeight - streamEl.scrollTop - streamEl.clientHeight);
-  userIsNearBottom = remainingDist <= 48;
-  if (userIsNearBottom) {
+  if (target.type === "unreadAgentStart" && remainingDist <= 24) {
+    // 未读 Agent 回复较短、对齐后已自然触底：保持自动跟底态且不弹出回底按钮
+    autoFollowStream = true;
+    userIsNearBottom = true;
     hidePromptJumpStepperImmediately();
+  } else {
+    autoFollowStream = false;
+    userIsNearBottom = remainingDist <= 48;
+    if (userIsNearBottom) {
+      hidePromptJumpStepperImmediately();
+    }
   }
 }
 
@@ -1142,6 +1217,7 @@ async function handleInteractionSubmitDirect(optionId, writeInText) {
 let pjsDimTimer = null;
 let pjsHideTimer = null;
 let pjsLastScrollTop = 0;
+let pjsLastScrollHeight = 0;
 
 function wakePromptJumpStepper() {
   const stepperEl = document.getElementById("prompt-jump-stepper");
@@ -1226,7 +1302,10 @@ function initPromptJumpStepper() {
       const targetIdx = Math.max(0, currentIdx - 1);
       markProgrammaticStreamScroll(450);
       userRows[targetIdx]?.scrollIntoView({ behavior: "smooth", block: "start" });
-      setTimeout(() => updatePromptJumpStepperStateOnly(), 350);
+      setTimeout(() => {
+        updatePromptJumpStepperStateOnly();
+        if (activeCascadeId) scheduleLiveChatBookmarkCapture(activeCascadeId);
+      }, 480);
     });
   }
 
@@ -1254,10 +1333,14 @@ function initPromptJumpStepper() {
       const currentIdx = getVisibleTurnIndex(userRows, streamEl);
       if (currentIdx < userRows.length - 1) {
         autoFollowStream = false;
+        if (chatEntryScrollContext) chatEntryScrollContext.hasUserManuallyScrolled = true;
         const targetIdx = currentIdx + 1;
         markProgrammaticStreamScroll(450);
         userRows[targetIdx]?.scrollIntoView({ behavior: "smooth", block: "start" });
-        setTimeout(() => updatePromptJumpStepperStateOnly(), 350);
+        setTimeout(() => {
+          updatePromptJumpStepperStateOnly();
+          if (activeCascadeId) scheduleLiveChatBookmarkCapture(activeCascadeId);
+        }, 480);
       } else {
         scrollSmoothToBottom();
       }
@@ -1383,11 +1466,16 @@ function initScrollListener() {
     const dist = streamEl.scrollHeight - streamEl.scrollTop - streamEl.clientHeight;
     const isAtBottom = dist <= 24;
     userIsNearBottom = isAtBottom;
+    const ctx = chatEntryScrollContext && chatEntryScrollContext.cascadeId === activeCascadeId
+      ? chatEntryScrollContext
+      : null;
     if (isAtBottom) {
-      autoFollowStream = true;
-      markChatScrollBookmarkAtBottom(activeCascadeId);
+      if (ctx?.hasUserManuallyScrolled) {
+        autoFollowStream = true;
+        markChatScrollBookmarkAtBottom(activeCascadeId);
+      }
       hidePromptJumpStepperImmediately();
-    } else if (hasInitiallyAligned && activeCascadeId) {
+    } else if (hasInitiallyAligned && activeCascadeId && ctx?.hasUserManuallyScrolled) {
       autoFollowStream = false;
       scheduleLiveChatBookmarkCapture(activeCascadeId);
     }
@@ -1401,7 +1489,8 @@ function initScrollListener() {
       scrollRafPending = false;
       // Phase 1: Batch all layout/geometry reads together (zero interleaved DOM writes)
       const currentScrollTop = streamEl.scrollTop;
-      const dist = streamEl.scrollHeight - currentScrollTop - streamEl.clientHeight;
+      const currentScrollHeight = streamEl.scrollHeight;
+      const dist = currentScrollHeight - currentScrollTop - streamEl.clientHeight;
       const streamOffsetTop = streamEl.offsetTop;
       const userRows = streamEl.querySelectorAll(".message-row.user");
       const totalTurns = userRows.length;
@@ -1412,22 +1501,35 @@ function initScrollListener() {
         : 0;
 
       const deltaY = currentScrollTop - pjsLastScrollTop;
+      const deltaH = currentScrollHeight - pjsLastScrollHeight;
       pjsLastScrollTop = currentScrollTop;
+      pjsLastScrollHeight = currentScrollHeight;
 
       if (!isProgrammaticScroll) {
-        if (Math.abs(deltaY) > 3 && chatEntryScrollContext) {
-          chatEntryScrollContext.hasUserManuallyScrolled = true;
-        }
-        if (deltaY < -3 || dist > 48) {
-          // 用户向上滚动或通过滚动条/键盘离开底部：立即中断自动跟底
-          autoFollowStream = false;
-        } else if (deltaY > 3 && isAtBottom) {
-          // 用户主动下滑回到真正底部边缘：恢复自动跟底并清除历史阅读锚点
-          autoFollowStream = true;
-          markChatScrollBookmarkAtBottom(activeCascadeId);
-        }
-        if (hasInitiallyAligned && activeCascadeId) {
-          scheduleLiveChatBookmarkCapture(activeCascadeId);
+        const ctx = chatEntryScrollContext && chatEntryScrollContext.cascadeId === activeCascadeId
+          ? chatEntryScrollContext
+          : null;
+        if (Math.abs(deltaY) > 3) {
+          if (ctx) ctx.hasUserManuallyScrolled = true;
+          if (deltaY < -3) {
+            // 用户主动向上滚动：立即中断自动跟底
+            autoFollowStream = false;
+          } else if (deltaY > 3 && isAtBottom) {
+            // 用户主动下滑回到真正底部边缘：恢复自动跟底并清除历史阅读锚点
+            autoFollowStream = true;
+            markChatScrollBookmarkAtBottom(activeCascadeId);
+          }
+          if (hasInitiallyAligned && activeCascadeId) {
+            scheduleLiveChatBookmarkCapture(activeCascadeId);
+          }
+        } else if (autoFollowStream && !isUserTouching && !ctx?.hasUserManuallyScrolled && deltaH > 2 && dist > 2) {
+          // 异步图片/Mermaid/KaTeX 渲染增高内容但用户从未手动滚动：保持贴底而非误判离底
+          markProgrammaticStreamScroll(180);
+          streamEl.scrollTop = streamEl.scrollHeight;
+          pjsLastScrollTop = streamEl.scrollTop;
+          userIsNearBottom = true;
+          hidePromptJumpStepperImmediately();
+          return;
         }
       }
       userIsNearBottom = isAtBottom;
@@ -1452,6 +1554,9 @@ function initScrollListener() {
 
   // 桌面端滚轮上滚：毫秒级中断自动跟底（即便距底不足 120px）
   streamEl.addEventListener("wheel", (e) => {
+    if (Math.abs(e.deltaY) > 2 && chatEntryScrollContext) {
+      chatEntryScrollContext.hasUserManuallyScrolled = true;
+    }
     if (e.deltaY < -2) {
       interruptAutoFollow(streamEl);
     }
@@ -1464,6 +1569,9 @@ function initScrollListener() {
   streamEl.addEventListener("touchmove", (e) => {
     if (lastTouchClientY !== null && e.touches && e.touches.length > 0) {
       const dy = e.touches[0].clientY - lastTouchClientY;
+      if (Math.abs(dy) > 6 && chatEntryScrollContext) {
+        chatEntryScrollContext.hasUserManuallyScrolled = true;
+      }
       // 手指向下拖动内容 = 页面向上翻阅前文：立即中断自动跟底
       if (dy > 6) {
         interruptAutoFollow(streamEl);
@@ -4373,13 +4481,15 @@ function renderMessages(steps, isRunning = false, options = null) {
     return;
   }
 
-  // 1. First-time render on entering a conversation: bookmark if present, else bottom
+  // 1. First-time render on entering a conversation: running -> bottom; unread -> Agent reply start; bookmark -> saved height; else bottom
   if (!hasInitiallyAligned) {
     hasInitiallyAligned = true;
     prevWasRunning = isRunning;
-    const target = resolveWebEntryScrollTarget(streamEl, items);
+    const target = resolveWebEntryScrollTarget(streamEl, items, isRunning);
     if (chatEntryScrollContext && chatEntryScrollContext.cascadeId === activeCascadeId) {
-      chatEntryScrollContext.hasAppliedBookmark = (target.type === "bookmark");
+      const isAnchored = target.type === "bookmark" || target.type === "unreadAgentStart";
+      chatEntryScrollContext.hasAppliedAnchor = isAnchored;
+      chatEntryScrollContext.lastAppliedAnchorId = isAnchored ? (target.messageId || null) : null;
       if (!isFromCache) {
         chatEntryScrollContext.appliedServerUpgrade = true;
       }
@@ -4391,7 +4501,7 @@ function renderMessages(steps, isRunning = false, options = null) {
   }
 
   // 1b. First fresh server snapshot after stale cache:
-  //     Never jump again if bookmark was already applied; only restore missed bookmark or pin bottom on real content change.
+  //     Upgrade unread Agent reply start if server delivered a newer reply; restore missed bookmark; or pin bottom on real content change.
   if (
     !isFromCache &&
     chatEntryScrollContext &&
@@ -4400,10 +4510,23 @@ function renderMessages(steps, isRunning = false, options = null) {
     !chatEntryScrollContext.appliedServerUpgrade
   ) {
     chatEntryScrollContext.appliedServerUpgrade = true;
-    if (!chatEntryScrollContext.hasAppliedBookmark) {
-      const upgradedTarget = resolveWebEntryScrollTarget(streamEl, items);
+    const upgradedTarget = resolveWebEntryScrollTarget(streamEl, items, isRunning);
+    if (
+      upgradedTarget.type === "unreadAgentStart" &&
+      upgradedTarget.messageId !== chatEntryScrollContext.lastAppliedAnchorId
+    ) {
+      chatEntryScrollContext.hasAppliedAnchor = true;
+      chatEntryScrollContext.lastAppliedAnchorId = upgradedTarget.messageId;
+      prevWasRunning = isRunning;
+      applyWebEntryScrollTarget(streamEl, upgradedTarget);
+      clearTimeout(renderMessages._stepperTimer);
+      renderMessages._stepperTimer = setTimeout(() => updatePromptJumpStepper(), 50);
+      return;
+    }
+    if (!chatEntryScrollContext.hasAppliedAnchor) {
       if (upgradedTarget.type === "bookmark") {
-        chatEntryScrollContext.hasAppliedBookmark = true;
+        chatEntryScrollContext.hasAppliedAnchor = true;
+        chatEntryScrollContext.lastAppliedAnchorId = upgradedTarget.messageId;
         prevWasRunning = isRunning;
         applyWebEntryScrollTarget(streamEl, upgradedTarget);
         clearTimeout(renderMessages._stepperTimer);

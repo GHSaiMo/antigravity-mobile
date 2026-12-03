@@ -200,6 +200,7 @@ private val BracketPlaceholderRegex = Regex("\\[[^\\[\\]\\n]+\\]")
 
 private sealed interface EntryScrollTarget {
     data object Bottom : EntryScrollTarget
+    data class UnreadAgentStart(val messageId: String) : EntryScrollTarget
     data class Bookmark(val messageId: String, val scrollOffsetPx: Int) : EntryScrollTarget
 }
 
@@ -508,7 +509,16 @@ fun ChatScreen(
             com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.get(cascadeId)
         }
     }
+    val entryIsUnread = remember(cascadeId) {
+        !isNewConversation
+            && cascadeId.isNotBlank()
+            && !cascadeId.startsWith("local_draft_")
+            && !cascadeId.startsWith("draft_")
+            && initialStatus?.isRunning != true
+            && isUnreadOnEntry
+    }
     var hasAppliedEntryBookmark by remember(cascadeId) { mutableStateOf(false) }
+    var lastAppliedEntryAnchorId by remember(cascadeId) { mutableStateOf<String?>(null) }
     var wasUserScrollingDown by remember(cascadeId) { mutableStateOf(false) }
     var preserveScrollOnReturn by rememberSaveable(cascadeId) { mutableStateOf(false) }
     var savedScrollIndex by rememberSaveable(cascadeId) { mutableIntStateOf(0) }
@@ -673,6 +683,7 @@ fun ChatScreen(
     val latestOnOpenSubagent by rememberUpdatedState(onOpenSubagent)
     val latestHasInitiallyAligned by rememberUpdatedState(hasInitiallyAligned)
     val latestHasUserInteracted by rememberUpdatedState(hasUserInteracted)
+    val latestHasUserManuallyScrolled by rememberUpdatedState(hasUserManuallyScrolledThisVisit)
     val latestIsNearBottom by rememberUpdatedState(isNearBottom)
     val openSubagent: (com.antigravity.mobile.data.model.SubagentItem) -> Unit = remember(listState) {
         { sub ->
@@ -1259,6 +1270,15 @@ fun ChatScreen(
             viewModel.markLocallyViewedNow(activeId)
         }
 
+        // 铁律：仅在用户本次亲手手动滑动/跳轮打断跟底时才写入书签；
+        // 自动跟底态绝不因布局测高/异步图片/网络追加误存“幽灵书签”。
+        if (!latestHasUserInteracted || !latestHasUserManuallyScrolled) {
+            if (isAtBottomNow && !latestHasUserInteracted) {
+                com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(activeId)
+            }
+            return
+        }
+
         if (isAtBottomNow) {
             com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(activeId)
             return
@@ -1334,9 +1354,10 @@ fun ChatScreen(
         val returningFromChild = preserveScrollOnReturn
         if (!returningFromChild) {
             hasInitiallyAligned = false
-            hasUserInteracted = (entryBookmark != null)
+            hasUserInteracted = (entryBookmark != null && !entryIsUnread)
             hasUserManuallyScrolledThisVisit = false
             hasAppliedEntryBookmark = false
+            lastAppliedEntryAnchorId = null
             previousMessageCount = 0
         }
         lastTrigger = scrollToBottomTrigger
@@ -1483,13 +1504,36 @@ fun ChatScreen(
     }
 
     /**
-     * 极简进场目标解析（方案 A + 选项 1）：
-     * 仅当存在用户上次离开时手动停留的阅读书签且锚点仍在当前渲染列表内时，恢复该书签高度；
-     * 其余所有情况一律落最底部。
+     * 统一进场目标解析（三档极简确定性规则，与 iOS / Web 完全对齐）：
+     * 0. 运行中 / 流式输出 → 最底部；
+     * 1. 有新未读对话且第一次点进来 → 最新一轮 Agent 回复开头（优先于旧书签）；
+     * 2. 上次手动滑动停留在非底部位置（书签）且锚点仍在当前渲染列表内 → 恢复该书签高度；
+     * 3. 默认兜底 → 最底部。
      */
     fun resolveEntryTarget(): EntryScrollTarget {
+        val state = viewModel.uiState.value
         val (renderedMessages, _) = resolveRenderedMessagesAndItemIndex(null)
         if (renderedMessages.isEmpty()) return EntryScrollTarget.Bottom
+
+        val isActivelyRunning = state.isRunning
+            || state.isAwaitingResponse
+            || state.runningTasks.hasBlockingTasks
+            || (initialStatus?.isRunning == true)
+        if (isActivelyRunning) return EntryScrollTarget.Bottom
+
+        if (entryIsUnread && renderedMessages.lastOrNull()?.isUser != true) {
+            val lastUserIdx = renderedMessages.indexOfLast { it.isUser }
+            val agentId = if (lastUserIdx >= 0) {
+                renderedMessages.subList(lastUserIdx + 1, renderedMessages.size)
+                    .firstOrNull { it.isAgent }?.id
+            } else {
+                renderedMessages.lastOrNull { it.isAgent }?.id
+            }
+            if (agentId != null) {
+                val (_, idx) = resolveRenderedMessagesAndItemIndex(agentId)
+                if (idx >= 0) return EntryScrollTarget.UnreadAgentStart(agentId)
+            }
+        }
 
         val bookmark = entryBookmark
         if (bookmark != null) {
@@ -1506,12 +1550,22 @@ fun ChatScreen(
         if (state.cascadeId != cascadeId || state.messages.isEmpty() || preserveScrollOnReturn || hasUserManuallyScrolledThisVisit) {
             return
         }
-        // 已成功恢复书签后，网络快照回包绝不再做二次跳动
-        if (isPostNetworkRefresh && hasAppliedEntryBookmark) {
-            return
-        }
 
         val target = resolveEntryTarget()
+        if (isPostNetworkRefresh) {
+            when (target) {
+                is EntryScrollTarget.UnreadAgentStart -> {
+                    if (hasAppliedEntryBookmark && lastAppliedEntryAnchorId == target.messageId) return
+                }
+                is EntryScrollTarget.Bookmark -> {
+                    if (hasAppliedEntryBookmark) return
+                }
+                is EntryScrollTarget.Bottom -> {
+                    if (hasAppliedEntryBookmark && hasUserInteracted) return
+                }
+            }
+        }
+
         val totalCount = listState.layoutInfo.totalItemsCount
         val (renderedMessages, _) = resolveRenderedMessagesAndItemIndex(null)
         val fallbackLastIndex = maxOf(0, renderedMessages.size + (if (state.hasMore) 1 else 0) + (if (state.branchOrigin != null) 1 else 0))
@@ -1532,12 +1586,29 @@ fun ChatScreen(
                         }
                     }
                 }
+                is EntryScrollTarget.UnreadAgentStart -> {
+                    // 新未读回复优先生效，清理过时旧书签
+                    com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clear(cascadeId)
+                    val (_, idx) = resolveRenderedMessagesAndItemIndex(target.messageId)
+                    if (idx >= 0) {
+                        listState.scrollToItem(idx, 0)
+                        hasAppliedEntryBookmark = true
+                        lastAppliedEntryAnchorId = target.messageId
+                        androidx.compose.runtime.withFrameNanos { }
+                        // 若未读 Agent 回复较短、对齐后已自然触底，直接保持自动跟底态，不弹回底按钮
+                        hasUserInteracted = listState.canScrollForward && !isNearBottom
+                    } else if (defaultBottomIndex >= 0) {
+                        hasUserInteracted = false
+                        listState.scrollToItem(defaultBottomIndex, 0)
+                    }
+                }
                 is EntryScrollTarget.Bookmark -> {
                     val (_, idx) = resolveRenderedMessagesAndItemIndex(target.messageId)
                     if (idx >= 0) {
                         hasUserInteracted = true
                         listState.scrollToItem(idx, target.scrollOffsetPx.coerceAtLeast(0))
                         hasAppliedEntryBookmark = true
+                        lastAppliedEntryAnchorId = target.messageId
                     } else if (defaultBottomIndex >= 0) {
                         hasUserInteracted = false
                         listState.scrollToItem(defaultBottomIndex, 0)
@@ -1559,7 +1630,7 @@ fun ChatScreen(
             if (!hasUserManuallyScrolledThisVisit && !preserveScrollOnReturn) {
                 performInitialAlignment(isPostNetworkRefresh = false)
                 // 仅当目标为底部且首帧末条超长气泡测高后仍未触底时，单帧补齐到末尾 chat_bottom_spacer
-                if (entryBookmark == null && !hasUserManuallyScrolledThisVisit && !preserveScrollOnReturn) {
+                if (!hasAppliedEntryBookmark && !hasUserManuallyScrolledThisVisit && !preserveScrollOnReturn) {
                     androidx.compose.runtime.withFrameNanos { }
                     if (!hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
                         val total = listState.layoutInfo.totalItemsCount
@@ -1579,7 +1650,7 @@ fun ChatScreen(
         }
     }
 
-    // Phase 2: 网络首包返回后的单次补齐（仅在尚未恢复书签或目标为底部且服务端有新增内容时生效；已恢复书签零跳动）
+    // Phase 2: 网络首包返回后的单次补齐（新未读回复更新、书签未命中缓存、或底部新增内容时补齐；已精准落位则零跳动）
     LaunchedEffect(entryLoadCompletedTick) {
         if (entryLoadCompletedTick > 0
             && uiState.cascadeId == cascadeId
@@ -1588,6 +1659,21 @@ fun ChatScreen(
             && !hasUserManuallyScrolledThisVisit
         ) {
             performInitialAlignment(isPostNetworkRefresh = true)
+            if (!hasAppliedEntryBookmark && !hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (!hasUserManuallyScrolledThisVisit && !hasUserInteracted && listState.canScrollForward) {
+                    val total = listState.layoutInfo.totalItemsCount
+                    if (total > 0) {
+                        isProgrammaticScrolling = true
+                        try {
+                            listState.scrollToItem(total - 1, 0)
+                        } finally {
+                            delay(50)
+                            isProgrammaticScrolling = false
+                        }
+                    }
+                }
+            }
             hasInitiallyAligned = true
         }
     }
@@ -1676,7 +1762,7 @@ fun ChatScreen(
             if (isImeVisible || isInputFocused) {
                 keyboardController?.hide()
             }
-            if (hasInitiallyAligned && !isNearBottom) {
+            if (hasInitiallyAligned && hasUserManuallyScrolledThisVisit && !isNearBottom) {
                 hasUserInteracted = true
             }
         }
@@ -1691,13 +1777,12 @@ fun ChatScreen(
         }
     }
 
-    // 滚动停稳时实时采集/清除阅读书签，避免页面销毁瞬间采集失真
+    // 滚动停稳时实时采集/清除阅读书签（仅在真实用户手动滚动后触发，绝不因异步测高伪造用户打断）
     LaunchedEffect(listState.isScrollInProgress, hasInitiallyAligned) {
         if (hasInitiallyAligned && !listState.isScrollInProgress && !isProgrammaticScrolling && !preserveScrollOnReturn) {
-            if (!isNearBottom && listState.canScrollForward && !hasUserInteracted) {
-                hasUserInteracted = true
+            if (hasUserManuallyScrolledThisVisit) {
+                saveCurrentScrollBookmarkAndReadState()
             }
-            saveCurrentScrollBookmarkAndReadState()
         }
     }
 
