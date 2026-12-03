@@ -27,9 +27,14 @@ enum DesktopToolSummaryFormatter {
         let m = clamped / 60
         let s = clamped % 60
         switch DesktopToolLocale.current {
-        case .zhHans, .zhHant:
+        case .zhHans:
             if m > 0 {
                 return s > 0 ? "\(m)分\(s)秒" : "\(m)分钟"
+            }
+            return "\(clamped)秒"
+        case .zhHant:
+            if m > 0 {
+                return s > 0 ? "\(m)分\(s)秒" : "\(m)分鐘"
             }
             return "\(clamped)秒"
         case .ja:

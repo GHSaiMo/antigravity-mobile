@@ -2875,7 +2875,8 @@ public struct ConversationListView: View {
                     .foregroundStyle(.indigo)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 9)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 8.5)
             .padding(.vertical, 5)
             .background(Color.indigo.opacity(colorScheme == .dark ? 0.16 : 0.11), in: Capsule())
             .overlay(
@@ -2955,7 +2956,7 @@ public struct ConversationListView: View {
         let allCollapsed = isGrouped && viewModel.areAllFoldersCollapsed(in: sections)
         let isCreation = settings.conversationListOrder == .creationTime
 
-        return HStack(spacing: 6) {
+        let leadingControl = Group {
             if isGrouped && sections.count > 1 {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -2970,6 +2971,7 @@ public struct ConversationListView: View {
                             .foregroundStyle(.primary.opacity(0.88))
                             .lineLimit(1)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 9.5)
                     .padding(.vertical, 5)
                     .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
@@ -2993,14 +2995,11 @@ public struct ConversationListView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
+        }
 
-            if !viewModel.globalBackgroundTasks.isEmpty {
-                compactBackgroundTasksPill
-            }
-
-            Spacer(minLength: 4)
-
+        let collapseControl = Group {
             if isGrouped && sections.count > 1 && viewModel.selectedStatusFilter == .all {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -3016,6 +3015,7 @@ public struct ConversationListView: View {
                             .font(.system(size: 11.5, weight: .medium))
                             .lineLimit(1)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8.5)
                     .padding(.vertical, 5)
@@ -3029,70 +3029,96 @@ public struct ConversationListView: View {
                 .buttonStyle(.borderless)
                 .accessibilityLabel(allCollapsed ? String(localized: "全部展开") : String(localized: "全部收起"))
             }
+        }
 
-            Menu {
-                Section(String(localized: "会话列表排序")) {
-                    Button {
-                        guard settings.conversationListOrder != .creationTime else { return }
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
-                            settings.conversationListOrder = .creationTime
-                        }
-                    } label: {
-                        Label(
-                            String(localized: "创建时间（支持拖动排序）"),
-                            systemImage: isCreation ? "checkmark" : "arrow.up.arrow.down"
-                        )
-                    }
-
-                    Button {
-                        guard settings.conversationListOrder != .recentActivity else { return }
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
-                            settings.conversationListOrder = .recentActivity
-                        }
-                    } label: {
-                        Label(
-                            String(localized: "最近活动"),
-                            systemImage: !isCreation ? "checkmark" : "clock.arrow.circlepath"
-                        )
-                    }
-                }
-
-                Divider()
-
+        let sortMenu = Menu {
+            Section(String(localized: "会话列表排序")) {
                 Button {
+                    guard settings.conversationListOrder != .creationTime else { return }
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
-                        settings.groupConversationsByWorkspace.toggle()
+                        settings.conversationListOrder = .creationTime
                     }
                 } label: {
                     Label(
-                        String(localized: "按工作区折叠分组"),
-                        systemImage: settings.groupConversationsByWorkspace ? "checkmark" : "folder"
+                        String(localized: "创建时间（支持拖动排序）"),
+                        systemImage: isCreation ? "checkmark" : "arrow.up.arrow.down"
                     )
                 }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: isCreation ? "arrow.up.arrow.down" : "clock.arrow.circlepath")
-                        .font(.system(size: 10, weight: .semibold))
-                    Text(isCreation ? String(localized: "创建时间") : String(localized: "最近活动"))
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8.5, weight: .bold))
+
+                Button {
+                    guard settings.conversationListOrder != .recentActivity else { return }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                        settings.conversationListOrder = .recentActivity
+                    }
+                } label: {
+                    Label(
+                        String(localized: "最近活动"),
+                        systemImage: !isCreation ? "checkmark" : "clock.arrow.circlepath"
+                    )
                 }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
-                .overlay(
-                    Capsule()
-                        .stroke(Color.primary.opacity(0.06), lineWidth: 0.7)
-                )
-                .contentShape(Capsule())
             }
-            .buttonStyle(.borderless)
+
+            Divider()
+
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                    settings.groupConversationsByWorkspace.toggle()
+                }
+            } label: {
+                Label(
+                    String(localized: "按工作区折叠分组"),
+                    systemImage: settings.groupConversationsByWorkspace ? "checkmark" : "folder"
+                )
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: isCreation ? "arrow.up.arrow.down" : "clock.arrow.circlepath")
+                    .font(.system(size: 10, weight: .semibold))
+                Text(isCreation ? String(localized: "创建时间") : String(localized: "最近活动"))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .bold))
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Color.primary.opacity(0.06), lineWidth: 0.7)
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.borderless)
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                leadingControl
+                if !viewModel.globalBackgroundTasks.isEmpty {
+                    compactBackgroundTasksPill
+                }
+                Spacer(minLength: 4)
+                collapseControl
+                sortMenu
+            }
+            .padding(.vertical, 1)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    leadingControl
+                    if !viewModel.globalBackgroundTasks.isEmpty {
+                        compactBackgroundTasksPill
+                    }
+                    collapseControl
+                    sortMenu
+                }
+                .padding(.vertical, 1)
+            }
         }
     }
 
@@ -3133,10 +3159,10 @@ public struct ConversationListView: View {
         case .draft:
             Text(ConversationStatusBadgeStrings.draft)
                 .font(.system(size: 9.5, weight: .bold))
-                .foregroundStyle(.yellow)
+                .foregroundStyle(colorScheme == .dark ? Color.yellow : Color(red: 0.70, green: 0.43, blue: 0.0))
                 .padding(.horizontal, 5.5)
                 .padding(.vertical, 2)
-                .background(Color.yellow.opacity(0.15), in: Capsule())
+                .background(colorScheme == .dark ? Color.yellow.opacity(0.15) : Color.orange.opacity(0.14), in: Capsule())
         case .unread:
             HStack(spacing: 4) {
                 Circle()
@@ -3958,10 +3984,10 @@ public struct ConversationListView: View {
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .layoutPriority(1)
-                        .foregroundColor(.yellow)
+                        .foregroundColor(colorScheme == .dark ? .yellow : Color(red: 0.70, green: 0.43, blue: 0.0))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(Color.yellow.opacity(0.15))
+                        .background(colorScheme == .dark ? Color.yellow.opacity(0.15) : Color.orange.opacity(0.14))
                         .cornerRadius(6)
                 } else if item.isUnread {
                     ZStack {
@@ -4057,6 +4083,7 @@ public struct ConversationListView: View {
                                 Text(branch)
                                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                                     .lineLimit(1)
+                                    .truncationMode(.middle)
                             }
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
@@ -6226,11 +6253,13 @@ private struct WorkspaceDrawerPanelContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Text(String(localized: "工作区"))
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.76)
+                    .allowsTightening(true)
 
                 Text("\(sections.count)")
                     .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
@@ -6238,6 +6267,7 @@ private struct WorkspaceDrawerPanelContent: View {
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .background(Color.primary.opacity(0.08), in: Capsule())
+                    .fixedSize()
 
                 Spacer(minLength: 4)
 
@@ -6248,9 +6278,12 @@ private struct WorkspaceDrawerPanelContent: View {
                                 .font(.system(size: 9.5, weight: .bold))
                             Text(allCollapsed ? String(localized: "展开") : String(localized: "收起"))
                                 .font(.system(size: 11.5, weight: .medium))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.80)
+                                .allowsTightening(true)
                         }
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 9)
+                        .padding(.horizontal, 8.5)
                         .padding(.vertical, 5)
                         .background(Color.primary.opacity(0.07), in: Capsule())
                     }
@@ -6412,10 +6445,10 @@ private struct WorkspaceDrawerPanelContent: View {
         case .draft:
             Text(ConversationStatusBadgeStrings.draft)
                 .font(.system(size: 9.5, weight: .bold))
-                .foregroundColor(.yellow)
+                .foregroundColor(colorScheme == .dark ? .yellow : Color(red: 0.70, green: 0.43, blue: 0.0))
                 .padding(.horizontal, 5.5)
                 .padding(.vertical, 2)
-                .background(Color.yellow.opacity(0.15), in: Capsule())
+                .background(colorScheme == .dark ? Color.yellow.opacity(0.15) : Color.orange.opacity(0.14), in: Capsule())
         case .unread:
             HStack(spacing: 4) {
                 Circle()

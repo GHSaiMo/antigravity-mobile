@@ -501,7 +501,10 @@ public struct ErrorTroubleshootSheet: View {
                                     onRetry()
                                 } label: {
                                     Text("重试")
-                                        .frame(maxWidth: .infinity)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.76)
+                                        .allowsTightening(true)
+                                        .frame(maxWidth: .infinity, minHeight: 24)
                                 }
                                 .buttonStyle(.bordered)
                                 .disabled(isLaunchingUpstream)
@@ -515,7 +518,10 @@ public struct ErrorTroubleshootSheet: View {
                                         isProbing ? String(localized: "检测中...") : String(localized: "链路自检"),
                                         systemImage: "stethoscope"
                                     )
-                                    .frame(maxWidth: .infinity)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.76)
+                                    .allowsTightening(true)
+                                    .frame(maxWidth: .infinity, minHeight: 24)
                                 }
                                 .buttonStyle(.bordered)
                                 .disabled(isProbing || isLaunchingUpstream)
@@ -529,7 +535,10 @@ public struct ErrorTroubleshootSheet: View {
                                     onStartNewSession()
                                 } label: {
                                     Text("新建对话测试")
-                                        .frame(maxWidth: .infinity)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.76)
+                                        .allowsTightening(true)
+                                        .frame(maxWidth: .infinity, minHeight: 24)
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .tint(.indigo)
@@ -539,7 +548,10 @@ public struct ErrorTroubleshootSheet: View {
                                     onRetry()
                                 } label: {
                                     Text("重试")
-                                        .frame(maxWidth: .infinity)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.76)
+                                        .allowsTightening(true)
+                                        .frame(maxWidth: .infinity, minHeight: 24)
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .tint(.indigo)
@@ -553,7 +565,10 @@ public struct ErrorTroubleshootSheet: View {
                                         isProbing ? String(localized: "检测中...") : String(localized: "链路自检"),
                                         systemImage: "stethoscope"
                                     )
-                                    .frame(maxWidth: .infinity)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.76)
+                                    .allowsTightening(true)
+                                    .frame(maxWidth: .infinity, minHeight: 24)
                                 }
                                 .buttonStyle(.bordered)
                                 .disabled(isProbing)
@@ -564,7 +579,10 @@ public struct ErrorTroubleshootSheet: View {
                                     onStartNewSession()
                                 } label: {
                                     Text("新建对话")
-                                        .frame(maxWidth: .infinity)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.76)
+                                        .allowsTightening(true)
+                                        .frame(maxWidth: .infinity, minHeight: 24)
                                 }
                                 .buttonStyle(.bordered)
                             }

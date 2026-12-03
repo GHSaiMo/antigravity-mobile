@@ -220,7 +220,7 @@ public struct MarkdownViewerSheet: View {
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundColor(showOriginalMarkdown ? .primary : .indigo)
                         }
-                        .accessibilityLabel(showOriginalMarkdown ? "查看译文" : "查看原文")
+                        .accessibilityLabel(showOriginalMarkdown ? String(localized: "查看译文") : String(localized: "查看原文"))
                     }
                     if artifactSnapshots.count > 1 {
                         Button {

@@ -782,8 +782,7 @@ public enum ModelDefaultsLogic {
             let parsed = parseOrchestratorName(trimmed)
             let base = parsed.modelName.isEmpty ? "Orch" : "Orch \(parsed.modelName)"
             if let effort = parsed.effort {
-                let shortEffort = effort == .medium ? "Med" : effort.displayLabel
-                return "\(base) · \(shortEffort)"
+                return "\(base) · \(effort.shortLabel)"
             }
             return base
         }

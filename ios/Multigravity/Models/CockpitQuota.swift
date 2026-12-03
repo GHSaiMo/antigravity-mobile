@@ -59,10 +59,10 @@ public enum QuotaBucketKind: String, CaseIterable, Codable, Sendable {
     public var displayTitle: String {
         switch self {
         case .auto: return String(localized: "自动最紧")
-        case .gemini5h: return "Gemini · 5h"
-        case .geminiWeekly: return "Gemini · Weekly"
-        case .claude5h: return "Claude · 5h"
-        case .claudeWeekly: return "Claude · Weekly"
+        case .gemini5h: return String(localized: "Gemini · 5h")
+        case .geminiWeekly: return String(localized: "Gemini · Weekly")
+        case .claude5h: return String(localized: "Claude · 5h")
+        case .claudeWeekly: return String(localized: "Claude · Weekly")
         }
     }
 }

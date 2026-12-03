@@ -684,7 +684,8 @@ public final class AppSettings {
                 modelPickerQuotaWindow: modelPickerQuotaWeekly ? "weekly" : "5h",
                 showInputBarPermissionChip: showInputBarPermissionChip,
                 confirmBeforeStop: confirmBeforeStop,
-                groupByWorkspace: groupConversationsByWorkspace,
+                // Keep mobile home workspace workbench mode device-local so iOS's default false never flips Desktop Web's default true on fresh gateways.
+                groupByWorkspace: nil,
                 selectedQuotaBucket: selectedQuotaBucket.rawValue,
                 cockpitEmailMasked: masked,
                 shareCardSkinId: shareCardSkinID,

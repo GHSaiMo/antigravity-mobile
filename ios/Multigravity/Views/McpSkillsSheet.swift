@@ -2161,9 +2161,10 @@ public struct McpSkillsSheet: View {
         isLoading = false
     }
     
-    private static func demoT(_ zh: String, _ en: String, _ ja: String, _ tr: String) -> String {
+    private static func demoT(_ zh: String, _ zhHant: String, _ en: String, _ ja: String, _ tr: String) -> String {
         switch AppUILanguage.current {
-        case .zhHans, .zhHant: return zh
+        case .zhHans: return zh
+        case .zhHant: return zhHant
         case .ja: return ja
         case .tr: return tr
         case .en: return en
@@ -2180,6 +2181,7 @@ public struct McpSkillsSheet: View {
                         name: "search_repositories",
                         description: Self.demoT(
                             "检索 GitHub 开源仓库、Issue 与 Pull Request 上下文",
+                            "檢索 GitHub 開源儲存庫、Issue 與 Pull Request 上下文",
                             "Search GitHub repositories, issues, and pull requests",
                             "GitHub リポジトリ・Issue・Pull Request のコンテキストを検索",
                             "GitHub depolarında, Issue ve PR bağlamında arama yapar"
@@ -2191,6 +2193,7 @@ public struct McpSkillsSheet: View {
                         name: "get_file_contents",
                         description: Self.demoT(
                             "按分支与路径读取仓库源码文件内容",
+                            "依分支與路徑讀取儲存庫原始碼檔案內容",
                             "Read file contents by branch and path from a repository",
                             "ブランチとパスを指定してリポジトリのソースファイルを読み取り",
                             "Depodaki kaynak dosya içeriğini branch ve yola göre okur"
@@ -2202,6 +2205,7 @@ public struct McpSkillsSheet: View {
                 serverInfo: McpServerInfoDetail(name: "github-mcp", version: "2.4.0"),
                 instructions: Self.demoT(
                     "GitHub 仓库检索与 PR 协作工具集",
+                    "GitHub 儲存庫檢索與 PR 協作工具組",
                     "GitHub repository search and pull request integration",
                     "GitHub リポジトリ検索および PR 連携ツールセット",
                     "GitHub depo arama ve PR entegrasyon araç seti"
@@ -2215,6 +2219,7 @@ public struct McpSkillsSheet: View {
                         name: "get_current_weather",
                         description: Self.demoT(
                             "获取指定城市的当前实时天气情况",
+                            "取得指定城市的目前即時天氣狀況",
                             "Fetch current weather conditions for a city",
                             "指定した都市の現在の天気情報を取得",
                             "Belirtilen şehir için anlık hava durumunu getirir"
@@ -2226,6 +2231,7 @@ public struct McpSkillsSheet: View {
                 serverInfo: McpServerInfoDetail(name: "weather-service", version: "1.2.0"),
                 instructions: Self.demoT(
                     "全球实时与未来天气查询",
+                    "全球即時與未來天氣查詢",
                     "Global real-time and forecast weather service",
                     "世界のリアルタイム天気・予報検索サービス",
                     "Küresel anlık hava durumu ve tahmin servisi"
@@ -2239,6 +2245,7 @@ public struct McpSkillsSheet: View {
                         name: "explain_query",
                         description: Self.demoT(
                             "执行只读 EXPLAIN ANALYZE 查询计划诊断",
+                            "執行唯讀 EXPLAIN ANALYZE 查詢計畫診斷",
                             "Run read-only EXPLAIN ANALYZE query plan diagnostics",
                             "読み取り専用の EXPLAIN ANALYZE 実行計画診断を実行",
                             "Salt okunur EXPLAIN ANALYZE sorgu planı tanılama çalıştırır"
@@ -2250,6 +2257,7 @@ public struct McpSkillsSheet: View {
                 serverInfo: McpServerInfoDetail(name: "postgres-mcp", version: "1.8.0"),
                 instructions: Self.demoT(
                     "PostgreSQL 只读 Schema 与执行计划排查",
+                    "PostgreSQL 唯讀 Schema 與執行計畫排查",
                     "Read-only PostgreSQL schema and query-plan inspector",
                     "PostgreSQL 読み取り専用スキーマ＆実行計画インスペクター",
                     "Salt okunur PostgreSQL şema ve sorgu planı inceleyici"
@@ -2261,6 +2269,7 @@ public struct McpSkillsSheet: View {
                 name: "chart-generator",
                 description: Self.demoT(
                     "自动化图表生成与多维度可视化分析",
+                    "自動化圖表產生與多維度視覺化分析",
                     "Automated data visualization and chart rendering",
                     "自動グラフ生成と多次元データ可視化",
                     "Otomatik veri görselleştirme ve grafik oluşturma"
@@ -2268,6 +2277,7 @@ public struct McpSkillsSheet: View {
                 path: "builtin/skills/chart-generator/SKILL.md",
                 content: Self.demoT(
                     "# Chart Generator\n自动根据输入数据渲染交互图表",
+                    "# Chart Generator\n自動根據輸入資料繪製互動圖表",
                     "# Chart Generator\nRender interactive charts directly from structured datasets.",
                     "# Chart Generator\n構造化データからインタラクティブなグラフを自動描画します。",
                     "# Chart Generator\nYapılandırılmış veri kümelerinden doğrudan etkileşimli grafikler oluşturur."
@@ -2277,6 +2287,7 @@ public struct McpSkillsSheet: View {
                 name: "sql-inspector",
                 description: Self.demoT(
                     "SQL 查询调优与执行计划诊断",
+                    "SQL 查詢調校與執行計畫診斷",
                     "SQL query tuning and execution plan diagnostics",
                     "SQL クエリチューニングと実行計画診断",
                     "SQL sorgu optimizasyonu ve yürütme planı tanılama"
@@ -2284,6 +2295,7 @@ public struct McpSkillsSheet: View {
                 path: "builtin/skills/sql-inspector/SKILL.md",
                 content: Self.demoT(
                     "# SQL Inspector\n分析 SQL 慢查询并提出索引优化方案",
+                    "# SQL Inspector\n分析 SQL 慢查詢並提出索引最佳化方案",
                     "# SQL Inspector\nAnalyze slow SQL queries and recommend safe indexing strategies.",
                     "# SQL Inspector\nスロークエリを解析し、安全なインデックス最適化案を提案します。",
                     "# SQL Inspector\nYavaş SQL sorgularını analiz eder ve güvenli indeks stratejileri önerir."
@@ -2293,6 +2305,7 @@ public struct McpSkillsSheet: View {
                 name: "swift-concurrency-audit",
                 description: Self.demoT(
                     "Swift 6 并发模型与 Actor 隔离静态审查",
+                    "Swift 6 並行模型與 Actor 隔離靜態審查",
                     "Swift 6 concurrency and actor-isolation audit workflow",
                     "Swift 6 並行処理モデルと Actor 分離の静的監査",
                     "Swift 6 eşzamanlılık ve Actor izolasyon denetimi"
@@ -2300,6 +2313,7 @@ public struct McpSkillsSheet: View {
                 path: "config/skills/swift-concurrency-audit/SKILL.md",
                 content: Self.demoT(
                     "# Swift Concurrency Audit\n检查 @MainActor 隔离、Sendable 合规性与取消传递",
+                    "# Swift Concurrency Audit\n檢查 @MainActor 隔離、Sendable 合規性與取消傳遞",
                     "# Swift Concurrency Audit\nVerify @MainActor isolation, Sendable conformance, and task cancellation.",
                     "# Swift Concurrency Audit\n@MainActor 分離・Sendable 準拠・キャンセル伝播を検証します。",
                     "# Swift Concurrency Audit\n@MainActor izolasyonunu, Sendable uyumluluğunu ve görev iptalini doğrular."

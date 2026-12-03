@@ -1855,24 +1855,28 @@ public enum SubagentTypeLocalizer {
         switch raw.lowercased() {
         case "browser":
             switch AppUILanguage.current {
+            case .zhHant: return "瀏覽器"
             case .ja: return "ブラウザ"
             case .tr: return "Tarayıcı"
             default: return "浏览器"
             }
         case "research":
             switch AppUILanguage.current {
+            case .zhHant: return "調研"
             case .ja: return "調査"
             case .tr: return "Araştırma"
             default: return "调研"
             }
         case "self":
             switch AppUILanguage.current {
+            case .zhHant: return "通用"
             case .ja: return "汎用"
             case .tr: return "Genel"
             default: return "通用"
             }
         case "image-generator", "image_generator":
             switch AppUILanguage.current {
+            case .zhHant: return "圖像"
             case .ja: return "画像生成"
             case .tr: return "Görsel"
             default: return "图像"

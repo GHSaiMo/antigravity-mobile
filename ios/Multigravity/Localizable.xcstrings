@@ -26,6 +26,12 @@
             "state": "translated",
             "value": ""
           }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ""
+          }
         }
       }
     },
@@ -5252,7 +5258,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cache %@"
+            "value": "Önbellek %@"
           }
         },
         "zh-Hans": {
@@ -6112,7 +6118,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Git Branch"
+            "value": "Git Dalı"
           }
         },
         "zh-Hans": {
@@ -16885,7 +16891,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tümünü Aç"
+            "value": "Tümü Açık"
           }
         },
         "zh-Hans": {
@@ -39302,7 +39308,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Commit & Push"
+            "value": "Commit ve Push"
           }
         },
         "zh-Hans": {
@@ -48513,7 +48519,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Standart (100%)"
+            "value": "Standart (%100)"
           }
         },
         "zh-Hans": {
@@ -72639,7 +72645,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kullanılabilir"
+            "value": "Hazır"
           }
         },
         "zh-Hans": {
@@ -72707,7 +72713,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kullanılamıyor"
+            "value": "Hazır değil"
           }
         },
         "zh-Hans": {
@@ -73301,7 +73307,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bağlantı kontrolü"
+            "value": "Bağlantı Kontrolü"
           }
         },
         "zh-Hans": {
@@ -77116,7 +77122,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hangi adımda kesinti olduğunu görmek için aşağıdaki Bağlantıyı Kontrol Et'i kullanın."
+            "value": "Hangi adımda kesinti olduğunu görmek için aşağıdaki Bağlantı Kontrolü'nü kullanın."
           }
         },
         "zh-Hans": {
@@ -77571,7 +77577,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hangi adımda kesildiğini görmek için aşağıdaki Bağlantıyı Kontrol Et'e dokunun."
+            "value": "Hangi adımda kesildiğini görmek için aşağıdaki Bağlantı Kontrolü'ne dokunun."
           }
         },
         "zh-Hans": {
@@ -83664,7 +83670,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "API Key 僅以 0600 權限保存在您的電腦本機網關（~/.multigravity/ai_assist_prefs.json），不會回傳明文，也不消耗 Antigravity 帳號額度。"
+            "value": "API Key 僅以 0600 權限儲存在您的電腦本機閘道（~/.multigravity/ai_assist_prefs.json），不會回傳明文，也不消耗 Antigravity 帳號額度。"
           }
         },
         "tr": {
@@ -83936,7 +83942,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "會話列表排序"
+            "value": "對話清單排序"
           }
         },
         "tr": {
@@ -84378,13 +84384,13 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "取消置頂工作區"
+            "value": "取消釘選工作區"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Çalışma Alanı Sabitlemesini Kaldır"
+            "value": "Sabitlemeyi Kaldır"
           }
         }
       }
@@ -84412,7 +84418,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在列表頂部切換為「建立時間」後，開啟或回覆會話不會打亂位置；按住卡片右側「≡」把手即可零延遲上下拖曳自訂順序，新會話自動排在資料夾頂部。"
+            "value": "在清單頂部切換為「建立時間」後，開啟或回覆對話不會打亂位置；按住卡片右側「≡」把手即可零延遲上下拖曳自訂順序，新對話自動排在資料夾頂部。"
           }
         },
         "tr": {
@@ -84446,7 +84452,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在此工作區新建會話"
+            "value": "在此工作區新增對話"
           }
         },
         "tr": {
@@ -84684,7 +84690,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已保存在網關，留空保持不變"
+            "value": "已加密儲存在閘道，留空保持不變"
           }
         },
         "tr": {
@@ -84854,7 +84860,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "打開左側工作區快速定位抽屜，也可從螢幕左邊緣右滑喚出"
+            "value": "開啟左側工作區快速定位抽屜，也可從螢幕左邊緣右滑喚出"
           }
         },
         "tr": {
@@ -84922,7 +84928,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "按住會話卡片或工作區標題待震動後上下拖動（即使已彈出捷徑選單也可直接拖走），即可自由排序且慢滑不誤觸；在首頁右緣或空白處左滑可快速呼出工作區抽屜。"
+            "value": "按住會話卡片或工作區標題待震動後上下拖曳（即使已彈出捷徑選單也可直接拖走），即可自由排序且慢滑不誤觸；在首頁右緣或空白處左滑可快速呼出工作區抽屜。"
           }
         },
         "tr": {
@@ -84956,7 +84962,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "按住會話卡片或工作區標題觸發原生震動後即可上下拖動排序（即使已彈出捷徑選單也可直接拖走）；從首頁左側邊緣向右滑拉出工作區抽屜，非邊緣右滑卡片則觸發置頂。"
+            "value": "按住對話卡片或工作區標題觸發原生震動後即可上下拖曳排序（即使已彈出捷徑選單也可直接拖走）；從首頁左側邊緣向右滑拉出工作區抽屜，非邊緣右滑卡片則觸發釘選。"
           }
         },
         "tr": {
@@ -85706,7 +85712,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "置頂工作區"
+            "value": "釘選工作區"
           }
         },
         "tr": {
@@ -85878,7 +85884,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輕點工作區標題即可摺疊或展開對應專案的會話，點擊標題右側「+」直接在該工作區發起新對話；長按工作區標題還可置頂工作區或一鍵收起全部。"
+            "value": "輕點工作區標題即可摺疊或展開對應專案的對話，點擊標題右側「+」直接在該工作區發起新對話；長按工作區標題還可釘選工作區或一鍵收起全部。"
           }
         },
         "tr": {
@@ -85980,7 +85986,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "長按拖動排序與左緣工作區抽屜"
+            "value": "長按拖曳排序與左緣工作區抽屜"
           }
         },
         "tr": {
@@ -86418,7 +86424,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "以上選項僅套用於目前裝置，預設維持極簡扁平列表；按需開啟後可獲得與電腦端工作台一致的分組與篩選體驗。"
+            "value": "以上選項僅套用於目前裝置，預設維持極簡扁平清單；按需開啟後可獲得與電腦端工作台一致的分組與篩選體驗。"
           }
         },
         "ja": {
@@ -87416,7 +87422,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Onay"
+            "value": "İncele"
           }
         }
       }
@@ -88194,7 +88200,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "依工作區折疊分組，啟用頂部工具膠囊、左側工作區抽屜與長按拖動排序"
+            "value": "依工作區摺疊分組，啟用頂部工具膠囊、左側工作區抽屜與長按拖曳排序"
           }
         },
         "ja": {
@@ -88274,7 +88280,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İstem Öneri Motoru"
+            "value": "Prompt Öneri Motoru"
           }
         }
       }
@@ -88682,7 +88688,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ cihazından taslak güncellemesi algılandı"
+            "value": "Taslak %@ üzerinde güncellendi"
           }
         }
       }
@@ -89690,7 +89696,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "首頁列表"
+            "value": "首頁清單"
           }
         },
         "ja": {
@@ -89804,7 +89810,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "開啟後，點擊對話停止、終止工作流、背景任務或子代理等任意停止按鈕時，均會先彈窗二次確認，防止誤觸中斷任務。"
+            "value": "開啟後，點擊對話停止、終止工作流、背景任務或子代理等任意停止按鈕時，均會先彈出視窗二次確認，防止誤觸中斷任務。"
           }
         }
       }
@@ -90064,7 +90070,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gerilim Tonu"
+            "value": "Gerilim"
           }
         },
         "zh-Hans": {
@@ -90383,6 +90389,278 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yakında %@"
+          }
+        }
+      }
+    },
+    "%@ · %lld 项附件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$lld attachments"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 添付 %2$lld 件"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$lld ek"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$lld 项附件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$lld 項附件"
+          }
+        }
+      }
+    },
+    "部分节点响应超时（%@），列表可能不完整": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some nodes timed out (%@); the list may be incomplete"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部ノードがタイムアウトしました（%@）。一覧が不完全な可能性があります"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bazı düğümler zaman aşımına uğradı (%@); liste eksik olabilir"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分节点响应超时（%@），列表可能不完整"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分節點回應逾時（%@），清單可能不完整"
+          }
+        }
+      }
+    },
+    "列表同步失败，当前显示本地缓存：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to sync list; showing local cache: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一覧の同期に失敗しました。ローカルキャッシュを表示中：%@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liste eşitlenemedi, yerel önbellek gösteriliyor: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列表同步失败，当前显示本地缓存：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清單同步失敗，目前顯示本機快取：%@"
+          }
+        }
+      }
+    },
+    "占用最高步骤（前 %lld 项）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top context steps (Top %lld)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンテキスト消費上位（上位 %lld 件）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En çok bağlam tüketen adımlar (İlk %lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "占用最高步骤（前 %lld 项）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "佔用最高步驟（前 %lld 項）"
+          }
+        }
+      }
+    },
+    "还有 %lld 项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld more"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "他 %lld 件"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld öğe daha"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还有 %lld 项"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還有 %lld 項"
+          }
+        }
+      }
+    },
+    "待处理 · %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queued · %lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待機中 · %lld"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekleyen · %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待处理 · %lld"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待處理 · %lld"
+          }
+        }
+      }
+    },
+    "需关注 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attention (%lld)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要確認 (%lld)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dikkat (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需关注 (%lld)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需關注 (%lld)"
+          }
+        }
+      }
+    },
+    "将从第 %lld 步处分叉，不携带后续消息。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Will fork from Step #%lld without carrying later messages."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステップ #%lld から分岐し、以降のメッセージは引き継ぎません。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld. adımdan dallanır, sonraki mesajlar taşınmaz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将从第 %lld 步处分叉，不携带后续消息。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將從第 %lld 步處分岔，不攜帶後續訊息。"
           }
         }
       }

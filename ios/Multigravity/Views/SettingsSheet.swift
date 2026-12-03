@@ -359,15 +359,18 @@ public struct SettingsSheet: View {
                     NavigationLink {
                         NotificationSoundSettingsView()
                     } label: {
-                        HStack {
+                        HStack(spacing: 8) {
                             Text("通知提示音")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.88)
                                 .layoutPriority(1)
-                            Spacer(minLength: 8)
+                            Spacer(minLength: 6)
                             Text(notificationSoundSummary)
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.75)
+                                .minimumScaleFactor(0.68)
+                                .allowsTightening(true)
                         }
                     }
                 }

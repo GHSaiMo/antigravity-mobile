@@ -2583,7 +2583,7 @@ private struct DraftConflictBannerHost: View {
             .replacingOccurrences(of: "\n", with: " ")
         let attCount = conflict.remoteDraft.attachments.count
         if !trimmed.isEmpty && attCount > 0 {
-            return "\(trimmed) · \(attCount) 项附件"
+            return String(localized: "\(trimmed) · \(attCount) 项附件")
         }
         if !trimmed.isEmpty {
             return trimmed
@@ -2627,7 +2627,7 @@ private struct DraftConflictBannerHost: View {
                         Spacer(minLength: 0)
                     }
 
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
@@ -2638,8 +2638,9 @@ private struct DraftConflictBannerHost: View {
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                                .padding(.horizontal, 10)
+                                .minimumScaleFactor(0.72)
+                                .allowsTightening(true)
+                                .padding(.horizontal, 8.5)
                                 .frame(height: 27)
                                 .background(Color.indigo, in: Capsule())
                         }
@@ -2655,8 +2656,9 @@ private struct DraftConflictBannerHost: View {
                                 .font(.system(size: 11.5, weight: .medium))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                                .padding(.horizontal, 10)
+                                .minimumScaleFactor(0.72)
+                                .allowsTightening(true)
+                                .padding(.horizontal, 8.5)
                                 .frame(height: 27)
                                 .background(Color.primary.opacity(0.08), in: Capsule())
                                 .overlay(
@@ -2677,8 +2679,9 @@ private struct DraftConflictBannerHost: View {
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(.orange)
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.85)
-                                    .padding(.horizontal, 10)
+                                    .minimumScaleFactor(0.72)
+                                    .allowsTightening(true)
+                                    .padding(.horizontal, 8.5)
                                     .frame(height: 27)
                                     .background(Color.orange.opacity(0.14), in: Capsule())
                                     .overlay(

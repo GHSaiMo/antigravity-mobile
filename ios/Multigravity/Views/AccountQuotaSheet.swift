@@ -754,7 +754,7 @@ public struct AccountQuotaSheet: View {
         let amberWarn = isDark
             ? Color(red: 245.0 / 255.0, green: 158.0 / 255.0, blue: 11.0 / 255.0)
             : Color(red: 217.0 / 255.0, green: 119.0 / 255.0, blue: 6.0 / 255.0)
-        let stubWidth: CGFloat = 72
+        let stubWidth: CGFloat = 80
         let notchRadius: CGFloat = 5
         let ticketShape = BankedResetTicketShape(
             cornerRadius: 10,
@@ -843,9 +843,10 @@ public struct AccountQuotaSheet: View {
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundColor(stubAccent)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.72)
+                            .minimumScaleFactor(0.68)
+                            .allowsTightening(true)
                     }
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 5)
                     .padding(.vertical, 7)
                     .frame(width: stubWidth)
                     .frame(maxHeight: .infinity)
@@ -1751,15 +1752,23 @@ extension AccountQuotaSheet {
                                     .font(.system(size: 11, design: .monospaced))
                             }
                             if isExpanded, let detail {
-                                HStack {
+                                HStack(spacing: 4) {
                                     Text("\(String(localized: "Input")) \(Self.formatTokensCompact(detail.input))")
-                                    Spacer()
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.78)
+                                    Spacer(minLength: 2)
                                     Text("\(String(localized: "缓存")) \(Self.formatTokensCompact(detail.cacheRead))")
-                                    Spacer()
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.78)
+                                    Spacer(minLength: 2)
                                     Text("\(String(localized: "Output")) \(Self.formatTokensCompact(detail.output))")
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.78)
                                     if detail.thinking > 0 {
-                                        Spacer()
+                                        Spacer(minLength: 2)
                                         Text("\(String(localized: "Thinking")) \(Self.formatTokensCompact(detail.thinking))")
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.78)
                                     }
                                 }
                                 .font(.system(size: 10, design: .monospaced))

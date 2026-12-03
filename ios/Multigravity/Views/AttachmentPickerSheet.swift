@@ -1624,7 +1624,7 @@ struct ChatAttachmentGlassPopover: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 12)
-            .frame(width: 232)
+            .frame(width: 268)
             .background {
                 ZStack {
                     cardShape
@@ -1689,6 +1689,8 @@ struct ChatAttachmentGlassPopover: View {
                         .font(.system(size: 15.5, weight: .medium))
                         .foregroundStyle(isDisabled ? Color.secondary : Color.primary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.84)
+                        .allowsTightening(true)
 
                     Spacer(minLength: 0)
                 }

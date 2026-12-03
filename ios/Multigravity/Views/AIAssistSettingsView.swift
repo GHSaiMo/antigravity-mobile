@@ -1230,7 +1230,7 @@ private struct AIAssistTranslationLogsSheet: View {
                                     entry.model ?? "",
                                     entry.targetLang ?? "",
                                     "\(entry.durationMs)ms",
-                                    "\(entry.translated)/\(entry.requested)" + (entry.cacheHits > 0 ? " (cache \(entry.cacheHits))" : ""),
+                                    "\(entry.translated)/\(entry.requested)" + (entry.cacheHits > 0 ? " (\(String(localized: "缓存")) \(entry.cacheHits))" : ""),
                                     shortTime(entry.timestamp)
                                 ].filter { !$0.isEmpty }.joined(separator: " · ")
 
