@@ -1866,7 +1866,7 @@ async function connectStreamWs(cascadeId, opts = {}) {
 
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const webLangTag = window.AIAssist?.getTargetLangTag?.() || navigator.language || "";
-  let wsUrl = `${proto}//${location.host}/gateway/cascade/stream?cascadeId=${encodeURIComponent(cascadeId)}&delta=1&messages=0`;
+  let wsUrl = `${proto}//${location.host}/gateway/cascade/stream?cascadeId=${encodeURIComponent(cascadeId)}&delta=1&messages=0&paged=1`;
   if (webLangTag) {
     wsUrl += `&lang=${encodeURIComponent(webLangTag)}`;
   }

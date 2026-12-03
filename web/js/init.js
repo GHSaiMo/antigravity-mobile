@@ -2115,6 +2115,21 @@ function initApp() {
     const activeModelEl = document.getElementById("settings-ai-engine-active-model");
     if (activeModelEl) activeModelEl.textContent = getEngineSummaryLabelWeb();
 
+    const builtinNoticeEl = document.getElementById("ai-engine-builtin-notice");
+    if (builtinNoticeEl) {
+      const showBuiltinNotice = draft.mode === "builtin";
+      builtinNoticeEl.classList.toggle("hidden", !showBuiltinNotice);
+      if (showBuiltinNotice) {
+        builtinNoticeEl.textContent = p4AI(
+          "说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。",
+          "說明：Antigravity 內建引擎透過本機 language_server 的 GetModelResponse RPC 呼叫輕量模型執行翻譯／推理，會消耗少量 Antigravity 訂閱額度。如果您擔心額度或帳號風控風險，建議選擇 OpenAI 相容、Gemini 或 Anthropic 等自訂推理／翻譯引擎。",
+          "Note: Antigravity Built-in calls a lightweight model via the local language_server GetModelResponse RPC and consumes a small amount of your Antigravity subscription quota. If you are concerned about quota usage or account risk, choose a custom inference/translation engine (OpenAI-compatible, Gemini, or Anthropic).",
+          "注意：Antigravity 内蔵エンジンはローカル language_server の GetModelResponse RPC を通じて軽量モデルを呼び出し、Antigravity サブスクリプション枠を少量消費します。枠消費やアカウントリスクが気になる場合は、OpenAI 互換・Gemini・Anthropic などのカスタム推論／翻訳エンジンをご利用ください。",
+          "Not: Antigravity Dahili motoru, yerel language_server üzerindeki GetModelResponse RPC çağrısıyla hafif bir model kullanır ve Antigravity abonelik kotanızdan az miktarda tüketir. Kota tüketimi veya hesap riski konusunda endişeliyseniz OpenAI uyumlu, Gemini veya Anthropic gibi özel bir çıkarım/çeviri motoru seçebilirsiniz."
+        );
+      }
+    }
+
     const switchWrap = document.getElementById("ai-engine-switch-builtin-wrap");
     const switchBtn = document.getElementById("btn-ai-engine-switch-builtin");
     const savedIsBuiltin = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() === "builtin";

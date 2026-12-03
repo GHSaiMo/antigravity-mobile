@@ -107,6 +107,9 @@
     const render = () => {
       const isCustom = mode !== "inherit" && mode !== "builtin";
       const curSpec = providers.find((p) => p.id === mode) || {};
+      const builtinNotice = mode === "builtin"
+        ? (curSpec.notice || _t("说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。"))
+        : "";
       bodyEl.innerHTML = `
         <div style="font-size:12.5px;color:var(--ios-secondary-label,#8e8e93);line-height:1.45;">
           ${_esc(_t("可为「下一步提示词建议」单独指定更快的模型通道；选择「跟随翻译通道」则与智能翻译共用同一引擎。"))}
@@ -118,6 +121,7 @@
             ${providers.map((p) => `<option value="${_esc(p.id)}"${mode === p.id ? " selected" : ""}>${_esc(p.name || p.id)}</option>`).join("")}
           </select>
         </div>
+        ${builtinNotice ? `<div class="ai-engine-builtin-notice" style="margin:2px 0;">${_esc(builtinNotice)}</div>` : ""}
         ${isCustom ? `
           <div style="display:flex;flex-direction:column;gap:6px;">
             <label style="font-size:12px;color:var(--ios-secondary-label,#8e8e93);">Base URL</label>

@@ -745,7 +745,9 @@ async function fetchFileContent(uri, cascadeId) {
       const err = await resp.json();
       if (err.error) msg = err.error;
     } catch (_) {}
-    throw new Error(msg);
+    const httpErr = new Error(msg);
+    httpErr.status = resp.status;
+    throw httpErr;
   }
   return resp.json();
 }
@@ -938,17 +940,20 @@ async function openMarkdownViewer(uri, title) {
       errorEl.classList.remove("hidden");
       const errText = document.getElementById("md-viewer-error-text");
       const rawErrMsg = String(err && err.message ? err.message : err || "");
-      const exceededPreview = /exceeds .*preview limit|exceeds .*limit/i.test(rawErrMsg);
+      const exceededPreview =
+        (err && err.status === 413) ||
+        /exceeds .*preview limit|exceeds .*limit|超过.*上限|超過.*上限|上限.*超|sınırını aşıyor|\b413\b/i.test(rawErrMsg);
       if (errText) {
         if (exceededPreview && currentViewerUri) {
+          const _t = (s) => (typeof t === "function" ? t(s) : s);
           const dlParams = new URLSearchParams();
           dlParams.set("uri", currentViewerUri);
           if (activeCascadeId) dlParams.set("cascade_id", activeCascadeId);
           dlParams.set("download", "1");
           const dlHref = `/api/v1/files/raw?${dlParams.toString()}`;
-          errText.innerHTML = `${escapeHtml("文件超过当前在线预览上限，已禁止在线预览，请直接下载查看。")}<div style="margin-top:12px;"><a href="${escapeHtml(dlHref)}" download style="display:inline-flex;align-items:center;padding:8px 16px;border-radius:9px;background:var(--ios-blue,#007aff);color:#fff;font-size:13px;font-weight:600;text-decoration:none;">直接下载原文件</a></div>`;
+          errText.innerHTML = `${escapeHtml(_t("文件超过当前在线预览上限，已禁止在线预览，请直接下载查看。"))}<div style="margin-top:12px;"><a href="${escapeHtml(dlHref)}" download style="display:inline-flex;align-items:center;padding:8px 16px;border-radius:9px;background:var(--ios-blue,#007aff);color:#fff;font-size:13px;font-weight:600;text-decoration:none;">${escapeHtml(_t("直接下载原文件"))}</a></div>`;
         } else {
-          errText.textContent = `加载失败: ${rawErrMsg}`;
+          errText.textContent = `${typeof t === "function" ? t("加载失败: ") : "加载失败: "}${rawErrMsg}`;
         }
       }
     }

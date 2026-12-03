@@ -54,6 +54,7 @@
     if (low === "zh" || low === "zh-cn" || low.startsWith("zh-hans")) return "zh-CN";
     if (low === "en" || low.startsWith("en-")) return "en";
     if (low === "ja" || low.startsWith("ja-")) return "ja";
+    if (low === "tr" || low.startsWith("tr-")) return "tr";
     return "system";
   }
 
