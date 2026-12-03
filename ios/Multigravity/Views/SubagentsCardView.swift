@@ -162,10 +162,30 @@ public struct SubagentsCardView: View {
     private static func localizedTypeBadge(_ raw: String) -> String {
         guard AppUILanguage.current != .en else { return raw }
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "browser": return AppUILanguage.current == .ja ? "ブラウザ" : "浏览器"
-        case "research": return AppUILanguage.current == .ja ? "調査" : "调研"
-        case "self": return AppUILanguage.current == .ja ? "汎用" : "通用"
-        case "image-generator", "image_generator": return AppUILanguage.current == .ja ? "画像生成" : "图像"
+        case "browser":
+            switch AppUILanguage.current {
+            case .ja: return "ブラウザ"
+            case .tr: return "Tarayıcı"
+            default: return "浏览器"
+            }
+        case "research":
+            switch AppUILanguage.current {
+            case .ja: return "調査"
+            case .tr: return "Araştırma"
+            default: return "调研"
+            }
+        case "self":
+            switch AppUILanguage.current {
+            case .ja: return "汎用"
+            case .tr: return "Genel"
+            default: return "通用"
+            }
+        case "image-generator", "image_generator":
+            switch AppUILanguage.current {
+            case .ja: return "画像生成"
+            case .tr: return "Görsel"
+            default: return "图像"
+            }
         default: return raw
         }
     }

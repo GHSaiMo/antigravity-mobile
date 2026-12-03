@@ -205,6 +205,31 @@ public struct AIAssistProviderSpec: Codable, Equatable, Identifiable, Sendable {
     public let endpointPresets: [AIAssistEndpointPreset]?
     public let supportsModelFetch: Bool?
     public let requiresApiKey: Bool?
+    public let notice: String?
+
+    public init(
+        id: String,
+        name: String,
+        defaultBaseUrl: String?,
+        defaultModel: String?,
+        keyPlaceholder: String?,
+        recommendedModels: [String]?,
+        endpointPresets: [AIAssistEndpointPreset]?,
+        supportsModelFetch: Bool?,
+        requiresApiKey: Bool?,
+        notice: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.defaultBaseUrl = defaultBaseUrl
+        self.defaultModel = defaultModel
+        self.keyPlaceholder = keyPlaceholder
+        self.recommendedModels = recommendedModels
+        self.endpointPresets = endpointPresets
+        self.supportsModelFetch = supportsModelFetch
+        self.requiresApiKey = requiresApiKey
+        self.notice = notice
+    }
 }
 
 public struct AIAssistRemoteModelItem: Codable, Equatable, Identifiable, Sendable {

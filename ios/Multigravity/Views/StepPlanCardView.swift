@@ -491,6 +491,10 @@ public enum ElapsedTimerFormatter {
             if h > 0 { return "\(h)h \(m)m \(s)s" }
             if m > 0 { return "\(m)m \(s)s" }
             return "\(s)s"
+        case .tr:
+            if h > 0 { return "\(h)sa \(m)dk \(s)sn" }
+            if m > 0 { return "\(m)dk \(s)sn" }
+            return "\(s)sn"
         }
     }
 }

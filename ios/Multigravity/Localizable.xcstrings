@@ -11133,7 +11133,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "\"%@\" içinde henüz sohbet yok"
+            "value": "\"%@\" içinde sohbet yok"
           }
         },
         "zh-Hans": {
@@ -23676,7 +23676,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ İçinde Yeni Sohbet"
+            "value": "%@ içinde yeni sohbet"
           }
         },
         "zh-Hans": {
@@ -55941,7 +55941,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu sohbet silinsin mi?\nBu işlem sohbeti kalıcı olarak siler ve geri alınamaz."
+            "value": "Bu sohbet silinsin mi?\nSohbet geçmişi kalıcı olarak silinir ve geri alınamaz."
           }
         },
         "zh-Hans": {
@@ -55975,7 +55975,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu taslak sohbet silinsin mi?\nYerel taslak silinir ve geri alınamaz."
+            "value": "Bu taslak sohbet silinsin mi?\nYerel geçici sohbet silinir ve geri alınamaz."
           }
         },
         "zh-Hans": {
@@ -56077,7 +56077,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu sohbet arşivlensin mi?\nArşivlenen sohbetler Arşivlendi bölümüne taşınır ve istediğiniz zaman geri yüklenebilir."
+            "value": "Bu sohbet arşivlensin mi?\nArşivlenenler bölümüne taşınır ve istediğiniz zaman geri yüklenebilir."
           }
         },
         "zh-Hans": {
@@ -56179,7 +56179,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu sohbet sabitlensin mi?\nSabitlenen sohbetler listenin en üstünde kalır."
+            "value": "Bu sohbet sabitlensin mi?\nSohbet listesinin en üstünde sabit kalır."
           }
         },
         "zh-Hans": {
@@ -65030,7 +65030,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Genel Varsayılan (%@)"
+            "value": "Genel Varsayılanı İzle (%@)"
           }
         },
         "zh-Hans": {
@@ -83562,6 +83562,12 @@
             "state": "translated",
             "value": "%1$lld 字 · %2$lld 行"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld karakter · %2$lld satır"
+          }
         }
       }
     },
@@ -83589,6 +83595,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "API Key 僅以 0600 權限保存在您的電腦本機網關（~/.multigravity/ai_assist_prefs.json），不會回傳明文，也不消耗 Antigravity 帳號額度。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API anahtarınız yalnızca yerel ağ geçidinizde (~/.multigravity/ai_assist_prefs.json, 0600 izinleriyle) saklanır, düz metin olarak geri gönderilmez ve Antigravity kotası tüketmez."
           }
         }
       }
@@ -83618,6 +83630,12 @@
             "state": "translated",
             "value": "上移"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yukarı Taşı"
+          }
         }
       }
     },
@@ -83645,6 +83663,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "上移工作區"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma Alanını Yukarı Taşı"
           }
         }
       }
@@ -83674,6 +83698,12 @@
             "state": "translated",
             "value": "下移"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aşağı Taşı"
+          }
         }
       }
     },
@@ -83701,6 +83731,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "下移工作區"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma Alanını Aşağı Taşı"
           }
         }
       }
@@ -83730,6 +83766,12 @@
             "state": "translated",
             "value": "嚴格審批（指令/修改需確認）"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Katı Onay (Komut ve düzenlemelerde sor)"
+          }
         }
       }
     },
@@ -83757,6 +83799,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "僅看此工作區"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca Bu Çalışma Alanı"
           }
         }
       }
@@ -83786,6 +83834,12 @@
             "state": "translated",
             "value": "程式碼區塊"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kod"
+          }
         }
       }
     },
@@ -83813,6 +83867,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "會話列表排序"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet Listesi Sıralaması"
           }
         }
       }
@@ -83842,6 +83902,12 @@
             "state": "translated",
             "value": "修改全域預設 (%@)"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genel Varsayılan (%@)"
+          }
         }
       }
     },
@@ -83869,6 +83935,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "全螢幕編輯"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tam Ekran Düzenleyici"
           }
         }
       }
@@ -83898,6 +83970,12 @@
             "state": "translated",
             "value": "全螢幕編輯指令"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İstem düzenleyiciyi genişlet"
+          }
         }
       }
     },
@@ -83925,6 +84003,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "全展開"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümünü Genişlet"
           }
         }
       }
@@ -83954,6 +84038,12 @@
             "state": "translated",
             "value": "全收合"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümünü Daralt"
+          }
         }
       }
     },
@@ -83981,6 +84071,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "全自動 Turbo（無沙箱全放行）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turbo Otomatik (Korumalı alansız tam otomatik)"
           }
         }
       }
@@ -84010,6 +84106,12 @@
             "state": "translated",
             "value": "全部展開"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümünü Genişlet"
+          }
         }
       }
     },
@@ -84037,6 +84139,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "全部收起"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümünü Daralt"
           }
         }
       }
@@ -84066,6 +84174,12 @@
             "state": "translated",
             "value": "關閉工作區抽屜"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma alanı çekmecesini kapat"
+          }
         }
       }
     },
@@ -84093,6 +84207,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "建立 %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oluşturulma: %@"
           }
         }
       }
@@ -84122,6 +84242,12 @@
             "state": "translated",
             "value": "建立時間固定與自訂拖曳排序"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oluşturma Zamanı Sabitleme ve Sürükleyerek Sıralama"
+          }
         }
       }
     },
@@ -84149,6 +84275,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "建立時間（支援拖曳排序）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oluşturma Zamanı (Sürükleyerek Sırala)"
           }
         }
       }
@@ -84178,6 +84310,12 @@
             "state": "translated",
             "value": "取消置頂工作區"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma Alanı Sabitlemesini Kaldır"
+          }
         }
       }
     },
@@ -84205,6 +84343,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "在列表頂部切換為「建立時間」後，開啟或回覆會話不會打亂位置；按住卡片右側「≡」把手即可零延遲上下拖曳自訂順序，新會話自動排在資料夾頂部。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liste üstünden Oluşturma Zamanı'na geçtiğinizde sohbetleri açmak veya yanıtlamak sırayı bozmaz; sağdaki ≡ tutamacını sürükleyerek sırayı özelleştirebilirsiniz, yeni sohbetler en üstte görünür."
           }
         }
       }
@@ -84234,6 +84378,12 @@
             "state": "translated",
             "value": "在此工作區新建會話"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Çalışma Alanında Yeni Sohbet"
+          }
         }
       }
     },
@@ -84261,6 +84411,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "在此暢快編寫長指令、貼上程式碼或整理需求..."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uzun istemler yazın, kod parçaları yapıştırın veya gereksinimleri düzenleyin..."
           }
         }
       }
@@ -84290,6 +84446,12 @@
             "state": "translated",
             "value": "展開全部工作區"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm Çalışma Alanlarını Genişlet"
+          }
         }
       }
     },
@@ -84317,6 +84479,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "展開其餘 %lld 個會話"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld sohbet daha göster"
           }
         }
       }
@@ -84346,6 +84514,12 @@
             "state": "translated",
             "value": "展開翻譯"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genişletince Çevir"
+          }
         }
       }
     },
@@ -84373,6 +84547,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "工作區快速定位"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma Alanları"
           }
         }
       }
@@ -84402,6 +84582,12 @@
             "state": "translated",
             "value": "工作區摺疊分組與秒開新會話"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daraltılabilir Çalışma Alanları ve Hızlı Yeni Sohbet"
+          }
         }
       }
     },
@@ -84429,6 +84615,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "已保存在網關，留空保持不變"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ağ geçidinde kayıtlı; değiştirmemek için boş bırakın"
           }
         }
       }
@@ -84458,6 +84650,12 @@
             "state": "translated",
             "value": "快捷服務商預設"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hızlı Sağlayıcı Ön Ayarları"
+          }
         }
       }
     },
@@ -84485,6 +84683,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢復預設建立時間順序"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oluşturma Sırasına Sıfırla"
           }
         }
       }
@@ -84514,6 +84718,12 @@
             "state": "translated",
             "value": "恢復預設工作區順序"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma Alanı Sırasını Sıfırla"
+          }
         }
       }
     },
@@ -84541,6 +84751,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "開啟工作區快速定位抽屜，也可在首頁左滑喚出"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma alanı hızlı geçiş çekmecesini açın veya ana ekranda sola kaydırın"
           }
         }
       }
@@ -84570,6 +84786,12 @@
             "state": "translated",
             "value": "打開左側工作區快速定位抽屜，也可從螢幕左邊緣右滑喚出"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sol çalışma alanı çekmecesini açın veya sol kenardan sağa kaydırın"
+          }
         }
       }
     },
@@ -84597,6 +84819,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "摺疊全部工作區"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm Çalışma Alanlarını Daralt"
           }
         }
       }
@@ -84626,6 +84854,12 @@
             "state": "translated",
             "value": "按住會話卡片或工作區標題待震動後上下拖動（即使已彈出捷徑選單也可直接拖走），即可自由排序且慢滑不誤觸；在首頁右緣或空白處左滑可快速呼出工作區抽屜。"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herhangi bir sohbet kartına veya çalışma alanı başlığına titreşim hissedene kadar basılı tutup sürükleyerek sıralayın; çalışma alanı çekmecesini açmak için sağ kenardan veya boş alandan sola kaydırın."
+          }
         }
       }
     },
@@ -84653,6 +84887,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "按住會話卡片或工作區標題觸發原生震動後即可上下拖動排序（即使已彈出捷徑選單也可直接拖走）；從首頁左側邊緣向右滑拉出工作區抽屜，非邊緣右滑卡片則觸發置頂。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titreşim tetiklenene kadar bir sohbet kartına veya çalışma alanı başlığına basılı tutup sürükleyerek sıralayın; çekmeceyi açmak için sol kenardan sağa, kartı sabitlemek için kart içinden sağa kaydırın."
           }
         }
       }
@@ -84682,6 +84922,12 @@
             "state": "translated",
             "value": "按住並上下拖曳以調整同一資料夾內的會話順序"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu klasör içindeki sohbetleri yeniden sıralamak için basılı tutup yukarı veya aşağı sürükleyin"
+          }
         }
       }
     },
@@ -84709,6 +84955,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "按工作區摺疊分組"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma Alanına Göre Grupla"
           }
         }
       }
@@ -84738,6 +84990,12 @@
             "state": "translated",
             "value": "排隊"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıra"
+          }
         }
       }
     },
@@ -84765,6 +85023,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "推論引擎與自有 API Key"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çıkarım Motoru ve Özel API Anahtarı"
           }
         }
       }
@@ -84794,6 +85058,12 @@
             "state": "translated",
             "value": "收起較早會話"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daha Az Göster"
+          }
         }
       }
     },
@@ -84821,6 +85091,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "智慧自動（沙箱保護自動推進）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akıllı Otomatik (Korumalı alanda otonom)"
           }
         }
       }
@@ -84850,6 +85126,12 @@
             "state": "translated",
             "value": "最近活動"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son Etkinlik"
+          }
         }
       }
     },
@@ -84877,6 +85159,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "本機 AI Agent 行動伴侶\n隨時隨地監控任務狀態、下發指令"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerel AI Ajanları için Mobil Eşlikçi\nGörevleri her yerden izleyin ve yönetin"
           }
         }
       }
@@ -84906,6 +85194,12 @@
             "state": "translated",
             "value": "本對話 Agent 審核模式%@"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajan Onay Modu (Bu Sohbet)%@"
+          }
         }
       }
     },
@@ -84933,6 +85227,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "清單"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liste"
           }
         }
       }
@@ -84962,6 +85262,12 @@
             "state": "translated",
             "value": "清空草稿"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taslağı Temizle"
+          }
         }
       }
     },
@@ -84989,6 +85295,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "點擊跳轉定位 · 長按清單內標題或卡片可拖曳排序"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atlamak için dokunun · Sürükleyip sıralamak için başlığa veya karta basılı tutun"
           }
         }
       }
@@ -85018,6 +85330,12 @@
             "state": "translated",
             "value": "獨立會話"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağımsız Sohbetler"
+          }
         }
       }
     },
@@ -85046,6 +85364,12 @@
             "state": "translated",
             "value": "暢快輸入長指令、鍵入 / 呼叫命令或點左上 + 新增圖片檔案..."
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayrıntılı istemler yazın, komutlar için / girin veya fotoğraf/dosya eklemek için + dokunun..."
+          }
         }
       }
     },
@@ -85073,6 +85397,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "短按開啟工具與任務看板，長按切換目前對話或全域審核模式"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Araçlar ve görevler için dokunun; bu sohbetin veya genel onay modunu değiştirmek için basılı tutun"
           }
         }
       }
@@ -85103,6 +85433,12 @@
             "state": "translated",
             "value": "短按開啟設定，長按切換對話排序"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayarlar için dokunun, sohbet sıralamasını değiştirmek için basılı tutun"
+          }
         }
       }
     },
@@ -85132,6 +85468,12 @@
             "state": "translated",
             "value": "短按首頁左上角齒輪開啟設定；長按可快速切換清單排序（最近活躍 / 建立時間），多任務並行時切為「建立時間」可固定順序不跳動。"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayarları açmak için sol üstteki dişliye dokunun; Son Etkinlik / Oluşturma Zamanı arasında hızlıca geçiş yapmak için basılı tutun. Oluşturma Zamanı paralel sohbetlerin yerini sabit tutar."
+          }
         }
       }
     },
@@ -85159,6 +85501,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "確定清空目前編輯的草稿嗎？"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mevcut taslak temizlensin mi?"
           }
         }
       }
@@ -85188,6 +85536,12 @@
             "state": "translated",
             "value": "移至資料夾頂部"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klasörün En Üstüne Taşı"
+          }
         }
       }
     },
@@ -85215,6 +85569,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "精準輕按卡片左下角的資料夾或氣泡圖示，一鍵聚合篩選此專案的所有對話；在聚合模式下，點擊「新增對話」即可直接在此專案中新增對話。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir çalışma alanını filtrelemek için kartın sol altındaki klasör veya sohbet simgesine dokunun. Filtrelenmişken Yeni Sohbet doğrudan o çalışma alanında başlar."
           }
         }
       }
@@ -85244,6 +85604,12 @@
             "state": "translated",
             "value": "繼續新增附件"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daha Fazla Ek Ekle"
+          }
         }
       }
     },
@@ -85272,6 +85638,12 @@
             "state": "translated",
             "value": "置頂工作區"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma Alanını Sabitle"
+          }
         }
       }
     },
@@ -85299,6 +85671,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "自有 Key"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Özel Anahtar"
           }
         }
       }
@@ -85329,6 +85707,12 @@
             "state": "translated",
             "value": "設定（長按切換對話排序）"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayarlar (sıralama için basılı tutun)"
+          }
         }
       }
     },
@@ -85356,6 +85740,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "調整會話順序"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet sırasını değiştir"
           }
         }
       }
@@ -85386,6 +85776,12 @@
             "state": "translated",
             "value": "調整外觀模式、字級縮放與對話排序；點進「介面顯示」可依需求自訂對話詳情、啟動台與額度指示。"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görünümü, yazı boyutunu ve sohbet sıralamasını ayarlayın; sohbet ayrıntıları, başlangıç ekranı ve kota göstergeleri için Arayüz Görünümü'ne dokunun."
+          }
         }
       }
     },
@@ -85413,6 +85809,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "輕點工作區標題即可摺疊或展開對應專案的會話，點擊標題右側「+」直接在該工作區發起新對話；長按工作區標題還可置頂工作區或一鍵收起全部。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbetleri daraltmak veya genişletmek için çalışma alanı başlığına, doğrudan yeni sohbet açmak için + simgesine dokunun. Sabitlemek veya tümünü daraltmak için başlığa basılı tutun."
           }
         }
       }
@@ -85442,6 +85844,12 @@
             "state": "translated",
             "value": "長按任意對話卡片或工作區標題並上下拖曳，即可在資料夾內或資料夾之間自由排序；在首頁右緣或非卡片空白處左滑，可快速呼出工作區抽屜一鍵定位。"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden sıralamak için herhangi bir sohbet kartına veya çalışma alanı başlığına basılı tutup sürükleyin; hızlı geçiş çekmecesi için sağ kenardan veya boş alandan sola kaydırın."
+          }
         }
       }
     },
@@ -85470,6 +85878,12 @@
             "state": "translated",
             "value": "長按拖曳排序與左滑工作區抽屜"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Basılı Tutup Sıralama ve Çalışma Alanı Çekmecesi"
+          }
         }
       }
     },
@@ -85497,6 +85911,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "長按拖動排序與左緣工作區抽屜"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Basılı Tutup Sıralama ve Sol Kenar Çekmecesi"
           }
         }
       }
@@ -85527,6 +85947,12 @@
             "state": "translated",
             "value": "長按設定切換對話排序"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıralama için Ayarlar'a Basılı Tutun"
+          }
         }
       }
     },
@@ -85556,6 +85982,12 @@
             "state": "translated",
             "value": "長按設定可切換對話排序"
           }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbetleri sıralamak için Ayarlar'a basılı tutun"
+          }
         }
       }
     },
@@ -85583,6 +86015,3344 @@
           "stringUnit": {
             "state": "translated",
             "value": "預設沙箱（安全指令自動執行）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varsayılan Korumalı Alan (Güvenli komutları otomatik çalıştır)"
+          }
+        }
+      }
+    },
+    "%@ 已清空草稿": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ cleared the draft"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已清空草稿"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已清空草稿"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ が下書きを消去しました"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ taslağı temizledi"
+          }
+        }
+      }
+    },
+    "%lld 后台": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld bg"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 后台"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 背景"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行中 %lld"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld görev"
+          }
+        }
+      }
+    },
+    "「%@」暂无%@会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No %2$@ chats in \"%1$@\""
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」暂无%@会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」暫無%2$@對話"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」に%2$@の会話はありません"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%1$@\" içinde %2$@ sohbet yok"
+          }
+        }
+      }
+    },
+    "不限制": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlimited"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不限制"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不限制"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無制限"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sınırsız"
+          }
+        }
+      }
+    },
+    "与桌面端和网页端共享同一套限额。超过在线预览上限的文件将提示直接下载，避免占用客户端内存。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared with desktop and web clients. Files larger than the preview limit will prompt a direct download to avoid high memory usage."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与桌面端和网页端共享同一套限额。超过在线预览上限的文件将提示直接下载，避免占用客户端内存。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "與電腦端和網頁端共享同一套限額。超過線上預覽上限的檔案將提示直接下載，避免佔用用戶端記憶體。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デスクトップ・Web クライアントと上限を共有します。プレビュー上限を超えるファイルはメモリ消費を抑えるため直接ダウンロードを案内します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masaüstü ve web istemcileriyle ortak sınır. Önizleme sınırını aşan dosyalar, yüksek bellek kullanımını önlemek için doğrudan indirme seçeneği sunar."
+          }
+        }
+      }
+    },
+    "主对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Main Chat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主對話"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メイン会話"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana Sohbet"
+          }
+        }
+      }
+    },
+    "主对话（%lld 步）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Main Chat (%lld steps)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主对话（%lld 步）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主對話（%lld 步）"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メイン会話（%lld ステップ）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana Sohbet (%lld adım)"
+          }
+        }
+      }
+    },
+    "交付工件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artifacts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交付工件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交付工件"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成果物"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çıktılar"
+          }
+        }
+      }
+    },
+    "仅看失败记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Errors Only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅看失败记录"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅看失敗記錄"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エラーのみ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca Hatalar"
+          }
+        }
+      }
+    },
+    "以上选项仅作用于当前设备，默认保持极简扁平列表；按需开启后可获得与桌面工作台一致的分组与筛选体验。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These options apply only to this device. A clean flat list is used by default; enable them on demand for desktop-style grouping and filtering."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以上选项仅作用于当前设备，默认保持极简扁平列表；按需开启后可获得与桌面工作台一致的分组与筛选体验。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以上選項僅套用於目前裝置，預設維持極簡扁平列表；按需開啟後可獲得與電腦端工作台一致的分組與篩選體驗。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらの設定はこのデバイスのみに適用されます。既定はシンプルなフラット一覧で、必要に応じてデスクトップ風のグループ化やフィルターを有効にできます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu seçenekler yalnızca bu cihaz için geçerlidir. Varsayılan olarak sade düz liste kullanılır; masaüstü tarzı gruplama ve filtreleme için isteğe bağlı açabilirsiniz."
+          }
+        }
+      }
+    },
+    "任务与工具面板": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks & Tools Panel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任务与工具面板"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任務與工具面板"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タスク＆ツールパネル"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Görev ve Araç Paneli"
+          }
+        }
+      }
+    },
+    "使用远端版本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Remote"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用远端版本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用遠端版本"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リモートを使用"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uzak Sürümü Kullan"
+          }
+        }
+      }
+    },
+    "保存为跟随翻译通道": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save as Follow Translation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存为跟随翻译通道"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存為跟隨翻譯通道"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻訳エンジンに追従して保存"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çeviri Kanalını İzle Olarak Kaydet"
+          }
+        }
+      }
+    },
+    "保存文件传输限额失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to save file transfer limits"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存文件传输限额失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存檔案傳輸限額失敗"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイル転送上限の保存に失敗しました"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosya aktarım sınırları kaydedilemedi"
+          }
+        }
+      }
+    },
+    "保存漫游偏好失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to save synced preferences"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存漫游偏好失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存漫遊偏好失敗"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同期設定の保存に失敗しました"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eşitlenen tercihler kaydedilemedi"
+          }
+        }
+      }
+    },
+    "保留当前并覆盖": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Local"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留当前并覆盖"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留目前並覆蓋"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルを維持"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerel Sürümü Koru"
+          }
+        }
+      }
+    },
+    "兜底成功": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fallback OK"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "兜底成功"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "備援成功"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォールバック成功"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yedek Başarılı"
+          }
+        }
+      }
+    },
+    "全部": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümü"
+          }
+        }
+      }
+    },
+    "全部 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部 (%lld)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部 (%lld)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて (%lld)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümü (%lld)"
+          }
+        }
+      }
+    },
+    "全部会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Chats"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部對話"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべての会話"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm Sohbetler"
+          }
+        }
+      }
+    },
+    "其他设备": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "another device"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他设备"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他裝置"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "他のデバイス"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "başka bir cihaz"
+          }
+        }
+      }
+    },
+    "分配指令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assigned Task"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分配指令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分配指令"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "割当タスク"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atanan Görev"
+          }
+        }
+      }
+    },
+    "切换为 Antigravity 内置通道": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Antigravity Built-in"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换为 Antigravity 内置通道"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切換為 Antigravity 內建通道"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 内蔵を使用"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity Yerleşik Kullan"
+          }
+        }
+      }
+    },
+    "包含 %lld 项附件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld attachments"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含 %lld 项附件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含 %lld 項附件"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件の添付"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ek"
+          }
+        }
+      }
+    },
+    "单文件下载上限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Single-File Download Limit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单文件下载上限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "單檔下載上限"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "単一ファイルダウンロード上限"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tek Dosya İndirme Sınırı"
+          }
+        }
+      }
+    },
+    "可交互": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interactive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可交互"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可互動"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対話可能"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etkileşimli"
+          }
+        }
+      }
+    },
+    "合并两版": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge Both"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合并两版"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合併兩版"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "両方をマージ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İkisini Birleştir"
+          }
+        }
+      }
+    },
+    "后台任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background Tasks"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后台任务"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "背景任務"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックグラウンドタスク"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arka Plan Görevleri"
+          }
+        }
+      }
+    },
+    "命中缓存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache Hit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命中缓存"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命中快取"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャッシュ命中"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önbellek İsabeti"
+          }
+        }
+      }
+    },
+    "在二级页配置自有 API Key；除非主动选择 Antigravity 内置，否则不会默认启用内置通道。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure your own API key in the subpage; Antigravity Built-in is not enabled by default unless explicitly selected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在二级页配置自有 API Key；除非主动选择 Antigravity 内置，否则不会默认启用内置通道。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在二級頁設定自有 API Key；除非主動選擇 Antigravity 內建，否則不會預設啟用內建通道。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "詳細ページで独自の API キーを設定してください。明示的に選択しない限り Antigravity 内蔵は既定では有効になりません。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alt sayfadan kendi API anahtarınızı yapılandırın; açıkça seçilmedikçe Antigravity Yerleşik varsayılan olarak etkinleştirilmez."
+          }
+        }
+      }
+    },
+    "在线预览上限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Online Preview Limit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在线预览上限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "線上預覽上限"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンラインプレビュー上限"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çevrimiçi Önizleme Sınırı"
+          }
+        }
+      }
+    },
+    "在输入栏上方直观展示运行中任务与子代理卡片，顶栏保持极简工具入口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show running tasks and subagents directly above the input bar while keeping the top bar clean"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在输入栏上方直观展示运行中任务与子代理卡片，顶栏保持极简工具入口"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在輸入列上方直覺顯示執行中任務與子智慧體卡片，頂列維持極簡工具入口"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力バーの上に実行中タスクとサブエージェントカードを直接表示し、上部バーをシンプルに保ちます"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışan görevleri ve alt ajan kartlarını giriş çubuğunun üstünde gösterir, üst çubuğu sade tutar"
+          }
+        }
+      }
+    },
+    "在首页顶部显示全部、运行中、待处理与草稿快捷筛选胶囊": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show All, Running, Attention, and Draft quick-filter pills at the top of Home"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在首页顶部显示全部、运行中、待处理与草稿快捷筛选胶囊"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在首頁頂部顯示全部、執行中、待處理與草稿快捷篩選膠囊"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホーム上部にすべて・実行中・対応待ち・下書きのフィルターピルを表示"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana ekranın üstünde Tümü, Çalışıyor, Bekleyen ve Taslak hızlı filtre düğmelerini gösterir"
+          }
+        }
+      }
+    },
+    "失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "失敗"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "失敗"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başarısız"
+          }
+        }
+      }
+    },
+    "子智能体": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subagents"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "子智能体"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "子智慧體"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サブエージェント"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alt Ajanlar"
+          }
+        }
+      }
+    },
+    "子智能体 ×%lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subagents ×%lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "子智能体 ×%lld"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "子智慧體 ×%lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サブエージェント ×%lld"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alt Ajanlar ×%lld"
+          }
+        }
+      }
+    },
+    "子智能体 ×%lld（%lld 步）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subagents ×%1$lld (%2$lld steps)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "子智能体 ×%lld（%lld 步）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "子智慧體 ×%1$lld（%2$lld 步）"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サブエージェント ×%1$lld（%2$lld ステップ）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alt Ajanlar ×%1$lld (%2$lld adım)"
+          }
+        }
+      }
+    },
+    "实施方案": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Implementation Plan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实施方案"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "實施方案"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実装計画"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulama Planı"
+          }
+        }
+      }
+    },
+    "审核": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "审核"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "審核"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "レビュー"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onay"
+          }
+        }
+      }
+    },
+    "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consolidate running tasks, subagents, and tools into the top-right Overview hub to maximize chat reading space"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將執行中任務、子智慧體與工具收納至右上角「概覽」浮層，釋放底部正文閱讀空間"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行中タスク・サブエージェント・ツールを右上の概要ハブに集約し、チャット閲覧領域を広く保ちます"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışan görevleri, alt ajanları ve araçları sağ üstteki Özet panelinde toplayarak sohbet alanını genişletir"
+          }
+        }
+      }
+    },
+    "工作区": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspaces"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作區"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペース"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma Alanı"
+          }
+        }
+      }
+    },
+    "工作区共有 %lld 个后台任务运行中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld background tasks running across workspaces"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区共有 %lld 个后台任务运行中"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作區共有 %lld 個背景任務執行中"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全ワークスペースで %lld 件のバックグラウンドタスクを実行中"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma alanlarında %lld arka plan görevi çalışıyor"
+          }
+        }
+      }
+    },
+    "工作区工作台模式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace Workbench Mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区工作台模式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作區工作台模式"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペース作業モード"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma Alanı Modu"
+          }
+        }
+      }
+    },
+    "工作区文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace Files"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作區檔案"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースファイル"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma Alanı Dosyaları"
+          }
+        }
+      }
+    },
+    "已完成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完了"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamamlandı"
+          }
+        }
+      }
+    },
+    "已跳过": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skipped"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已跳过"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已略過"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atlandı"
+          }
+        }
+      }
+    },
+    "底部辅助栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bottom Bar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "底部辅助栏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "底部輔助列"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下部バー"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alt Çubuk"
+          }
+        }
+      }
+    },
+    "当前已手动选择 Antigravity 内置通道执行；建议优先配置自有 API Key 独立计费。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Currently set to Antigravity Built-in manually; configuring your own API key is recommended for independent quota."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前已手动选择 Antigravity 内置通道执行；建议优先配置自有 API Key 独立计费。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前已手動選擇 Antigravity 內建通道執行；建議優先設定自有 API Key 獨立計費。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在手動で Antigravity 内蔵が選択されています。独立したクォータ管理のため独自 API キーの設定をおすすめします。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şu anda manuel olarak Antigravity Yerleşik seçili; bağımsız kullanım için kendi API anahtarınızı yapılandırmanız önerilir."
+          }
+        }
+      }
+    },
+    "待处理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attention"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待处理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待處理"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対応待ち"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekleyen"
+          }
+        }
+      }
+    },
+    "成功": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Success"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成功"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成功"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成功"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başarılı"
+          }
+        }
+      }
+    },
+    "或提交授权码": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "or submit code"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "或提交授权码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "或提交授權碼"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "または認証コードを送信"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "veya doğrulama kodu gönderin"
+          }
+        }
+      }
+    },
+    "打开会话概览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Session Overview"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开会话概览"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟對話概覽"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セッション概要を開く"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oturum Özetini Aç"
+          }
+        }
+      }
+    },
+    "打开插件与任务中心": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Plugins & Tasks Hub"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开插件与任务中心"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟外掛與任務中心"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プラグイン＆タスクセンターを開く"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklenti ve Görev Merkezini Aç"
+          }
+        }
+      }
+    },
+    "按工作区折叠分组，启用顶部工具胶囊、左侧工作区抽屉与长按拖动排序": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group chats into collapsible workspace folders with top toolbar pills, left workspace drawer, and long-press drag reorder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按工作区折叠分组，启用顶部工具胶囊、左侧工作区抽屉与长按拖动排序"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依工作區折疊分組，啟用頂部工具膠囊、左側工作區抽屜與長按拖動排序"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペース別の折りたたみグループ、上部ツールバー、左ドロワー、長押しドラッグ並び替えを有効化"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbetleri çalışma alanına göre daraltılabilir klasörlere gruplar; üst araç çubuğu, sol çekmece ve sürükleyerek sıralamayı etkinleştirir"
+          }
+        }
+      }
+    },
+    "按触发模块筛选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter by Module"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按触发模块筛选"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "依觸發模組篩選"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モジュールで絞り込み"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modüle Göre Filtrele"
+          }
+        }
+      }
+    },
+    "提示词建议通道": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next-Prompt Engine"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提示词建议通道"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提示詞建議通道"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロンプト提案チャネル"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İstem Öneri Motoru"
+          }
+        }
+      }
+    },
+    "插件中心": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugins"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "插件中心"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外掛中心"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プラグイン"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklentiler"
+          }
+        }
+      }
+    },
+    "收起概览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse Overview"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起概览"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起概覽"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "概要を閉じる"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Özeti Daralt"
+          }
+        }
+      }
+    },
+    "文件传输限额": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File Transfer Limits"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件传输限额"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檔案傳輸限額"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイル転送上限"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosya Aktarım Sınırları"
+          }
+        }
+      }
+    },
+    "新会话还没有关联工作区文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No workspace files linked to this new chat yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新会话还没有关联工作区文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新對話尚未關聯工作區檔案"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この新しい会話にはワークスペースファイルがありません"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu yeni sohbete henüz çalışma alanı dosyası bağlı değil"
+          }
+        }
+      }
+    },
+    "暂无「%@」状态的会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No \"%@\" conversations"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无「%@」状态的会话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暫無「%@」狀態的對話"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」の会話はありません"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" durumunda sohbet yok"
+          }
+        }
+      }
+    },
+    "暂无翻译日志记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No translation logs yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无翻译日志记录"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暫無翻譯日誌記錄"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻訳ログはまだありません。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz çeviri günlüğü yok."
+          }
+        }
+      }
+    },
+    "最近记录 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近记录 (%lld)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近記錄 (%lld)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近の記録 (%lld)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son Kayıtlar (%lld)"
+          }
+        }
+      }
+    },
+    "未配置 API": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API Not Configured"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未配置 API"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未設定 API"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API 未設定"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API Yapılandırılmadı"
+          }
+        }
+      }
+    },
+    "查看原文": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Original"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看原文"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢視原文"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原文を表示"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orijinali Göster"
+          }
+        }
+      }
+    },
+    "查看每次翻译的来源端、触发模块、模型通道、耗时、缓存命中与原文译文样本（不含 API Key）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect source client, trigger module, model channel, latency, cache hits, and text samples for each translation (API keys excluded)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看每次翻译的来源端、触发模块、模型通道、耗时、缓存命中与原文译文样本（不含 API Key）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢視每次翻譯的來源端、觸發模組、模型通道、耗時、快取命中與原文譯文樣本（不含 API Key）。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各翻訳のクライアント・モジュール・モデル・所要時間・キャッシュ命中・サンプルを確認できます（API キーは含まれません）。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her çeviri için istemci, modül, model kanalı, gecikme, önbellek isabeti ve metin örneklerini inceleyin (API anahtarı içermez)."
+          }
+        }
+      }
+    },
+    "查看译文": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Translation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看译文"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢視譯文"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訳文を表示"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çeviriyi Göster"
+          }
+        }
+      }
+    },
+    "检测到来自 %@ 的草稿更新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draft updated on %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测到来自 %@ 的草稿更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "偵測到來自 %@ 的草稿更新"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ からの下書き更新を検出"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ cihazından taslak güncellemesi algılandı"
+          }
+        }
+      }
+    },
+    "概览浮层": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overview Hub"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "概览浮层"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "概覽浮層"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "概要ハブ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Özet Paneli"
+          }
+        }
+      }
+    },
+    "气泡菜单": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glass Popover"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "气泡菜单"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "氣泡選單"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ポップオーバー"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balon Menü"
+          }
+        }
+      }
+    },
+    "消耗偏快（超速透支）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Burning Fast (Over Pace)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "消耗偏快（超速透支）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "消耗偏快（超速透支）"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "消費ペース超過"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hızlı Tüketim"
+          }
+        }
+      }
+    },
+    "清除状态筛选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Status Filter"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除状态筛选"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除狀態篩選"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステータスフィルターを解除"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durum Filtresini Temizle"
+          }
+        }
+      }
+    },
+    "演练总结": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Walkthrough"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "演练总结"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "演練總結"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウォークスルー"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Özet Rehber"
+          }
+        }
+      }
+    },
+    "点 + 展开半高抽屉，一步直选最近相册照片与文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap + to open the half-height drawer and pick recent photos or files in one tap"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点 + 展开半高抽屉，一步直选最近相册照片与文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點 + 展開半高抽屜，一步直選最近相簿照片與檔案"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ をタップでハーフシートを開き、最近の写真やファイルをワンタップで選択"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ dokunuşuyla yarım ekran çekmece açarak son fotoğrafları ve dosyaları tek dokunuşla seçer"
+          }
+        }
+      }
+    },
+    "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap + for a compact glass popover using the system photo picker without requiring full photo library access"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點 + 彈出輕巧玻璃氣泡選單，透過系統選擇器選圖，無需完整相簿權限"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ をタップで軽快なガラスメニューを表示し、フル写真権限不要のシステムピッカーで選択"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ dokunuşuyla kompakt balon menü açar; tam fotoğraf erişimi istemeden sistem seçicisini kullanır"
+          }
+        }
+      }
+    },
+    "点击一键预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to preview"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击一键预览"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點擊一鍵預覽"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップしてプレビュー"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önizlemek için dokunun"
+          }
+        }
+      }
+    },
+    "状态快捷筛选条": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status Quick Filter Bar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态快捷筛选条"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "狀態快捷篩選列"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステータスクイックフィルター"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hızlı Durum Filtresi"
+          }
+        }
+      }
+    },
+    "相册抽屉": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo Drawer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相册抽屉"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相簿抽屜"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写真ドロワー"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotoğraf Çekmecesi"
+          }
+        }
+      }
+    },
+    "确认执行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proceed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认执行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認執行"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "続行"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onayla"
+          }
+        }
+      }
+    },
+    "端口号": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Port"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口号"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連接埠號"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ポート番号"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Port"
+          }
+        }
+      }
+    },
+    "终端命令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal Commands"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "终端命令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終端命令"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルコマンド"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal Komutları"
+          }
+        }
+      }
+    },
+    "缓存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缓存"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快取"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャッシュ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önbellek"
+          }
+        }
+      }
+    },
+    "网关 IP 或域名": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway IP or Hostname"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网关 IP 或域名"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "閘道 IP 或網域"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲートウェイ IP / ホスト名"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ağ Geçidi IP veya Alan Adı"
+          }
+        }
+      }
+    },
+    "翻译推理通道": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation Engine"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻译推理通道"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻譯推論通道"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻訳推論チャネル"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çeviri Motoru"
+          }
+        }
+      }
+    },
+    "翻译日志": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation Logs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻译日志"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻譯日誌"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻訳ログ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çeviri Günlükleri"
+          }
+        }
+      }
+    },
+    "翻译日志与触发模块诊断": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translation Logs & Diagnostics"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻译日志与触发模块诊断"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻譯日誌與觸發模組診斷"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻訳ログ・モジュール診断"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çeviri Günlükleri ve Tanılama"
+          }
+        }
+      }
+    },
+    "节奏健康（额度充裕）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Healthy Pace"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "节奏健康（额度充裕）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "節奏健康（額度充裕）"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "良好なペース"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dengeli Hız"
+          }
+        }
+      }
+    },
+    "获取文件传输限额失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to load file transfer limits"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取文件传输限额失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取得檔案傳輸限額失敗"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイル転送上限の取得に失敗しました"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dosya aktarım sınırları alınamadı"
+          }
+        }
+      }
+    },
+    "蜂群协作": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swarm"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "蜂群协作"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "蜂群協作"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スウォーム"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sürü"
+          }
+        }
+      }
+    },
+    "说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note: Antigravity Built-in calls a lightweight model via the local language_server GetModelResponse RPC and consumes a small amount of your Antigravity subscription quota. If you prefer to avoid quota usage or account risk, choose a custom OpenAI-compatible, Gemini, or Anthropic engine instead."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "說明：Antigravity 內建引擎透過本機 language_server 的 GetModelResponse RPC 呼叫輕量模型執行翻譯／推論，會消耗少量 Antigravity 訂閱額度。如果您擔心額度或帳號風控風險，建議改選 OpenAI 相容、Gemini 或 Anthropic 等自訂推論／翻譯引擎。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "注意：Antigravity 内蔵エンジンはローカル language_server の GetModelResponse RPC を通じて軽量モデルを呼び出し、Antigravity サブスクリプション枠を少量消費します。枠消費やアカウント制限が気になる場合は、OpenAI 互換・Gemini・Anthropic などのカスタムエンジンをご利用ください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not: Antigravity Yerleşik motoru, çeviri/çıkarım için yerel language_server GetModelResponse RPC üzerinden hafif bir model çağırır ve Antigravity abonelik kotanızdan az miktarda tüketir. Kota veya hesap riskinden kaçınmak isterseniz OpenAI uyumlu, Gemini veya Anthropic gibi özel bir motor seçin."
+          }
+        }
+      }
+    },
+    "请点进上方配置自有 API Key 后开启翻译；除非您主动选择 Antigravity 内置通道，否则不会使用内置接口。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap above to configure your own API key before enabling translation. Antigravity Built-in is only used if you explicitly select it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请点进上方配置自有 API Key 后开启翻译；除非您主动选择 Antigravity 内置通道，否则不会使用内置接口。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請點進上方設定自有 API Key 後開啟翻譯；除非您主動選擇 Antigravity 內建通道，否則不會使用內建介面。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上から独自の API キーを設定してから翻訳を有効にしてください。明示的に選択しない限り Antigravity 内蔵は使用されません。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çeviriyi etkinleştirmeden önce yukarıdan kendi API anahtarınızı yapılandırın. Açıkça seçmedikçe Antigravity Yerleşik kullanılmaz."
+          }
+        }
+      }
+    },
+    "读取漫游偏好失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to load synced preferences"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取漫游偏好失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讀取漫遊偏好失敗"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同期設定の読み込みに失敗しました"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eşitlenen tercihler okunamadı"
+          }
+        }
+      }
+    },
+    "跟随翻译通道": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow Translation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随翻译通道"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟隨翻譯通道"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻訳エンジンに追従"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çeviri Kanalını İzle"
+          }
+        }
+      }
+    },
+    "轻点展开或收起会话概览浮窗，长按快捷切换审核模式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to toggle session overview hub; long-press to switch review mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点展开或收起会话概览浮窗，长按快捷切换审核模式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點展開或收起對話概覽浮窗，長按快捷切換審核模式"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップでセッション概要ハブを開閉、長押しでレビューモード切替"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oturum özetini açıp kapatmak için dokunun; onay modunu değiştirmek için basılı tutun"
+          }
+        }
+      }
+    },
+    "配对码": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing Code"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配對碼"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングコード"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eşleştirme Kodu"
+          }
+        }
+      }
+    },
+    "附件选择方式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attachment Picker"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附件选择方式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附件選擇方式"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添付ファイルの選択"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ek Seçici"
+          }
+        }
+      }
+    },
+    "集成终端": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "集成终端"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整合終端"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナル"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminal"
+          }
+        }
+      }
+    },
+    "首页列表": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home List"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首页列表"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首頁列表"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホーム一覧"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana Ekran Listesi"
           }
         }
       }

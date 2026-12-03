@@ -229,12 +229,35 @@ public final class AppSettings {
     }
 
     private let groupConversationsByWorkspaceKey = "antigravity.group_conversations_by_workspace"
+    private let showHomeStatusFilterBarKey = "antigravity.show_home_status_filter_bar"
+    private let useFloatingOverviewHubKey = "antigravity.use_floating_overview_hub"
+    private let useGlassAttachmentPopoverKey = "antigravity.use_glass_attachment_popover"
 
-    /// 是否将首页会话按工作区折叠为文件夹分组（对齐桌面 Web 工作台体验，默认开启）
+    /// 首页工作区工作台模式（工作区折叠分组 + 顶部工具胶囊 + 左侧工作区抽屉 + 长按拖动排序；本机偏好，默认关闭以维持极简扁平列表）
     public var groupConversationsByWorkspace: Bool {
         didSet {
             UserDefaults.standard.set(groupConversationsByWorkspace, forKey: groupConversationsByWorkspaceKey)
-            pushRoamingUIPrefPatch(.init(groupByWorkspace: groupConversationsByWorkspace))
+        }
+    }
+
+    /// 首页状态快捷筛选条（全部 / 运行中 / 待处理 / 已完成 / 草稿；本机偏好，默认关闭）
+    public var showHomeStatusFilterBar: Bool {
+        didSet {
+            UserDefaults.standard.set(showHomeStatusFilterBar, forKey: showHomeStatusFilterBarKey)
+        }
+    }
+
+    /// 对话页任务与工具面板形态：false = 经典底部任务辅助栏（默认），true = 右上角「概览」浮层 Hub
+    public var useFloatingOverviewHub: Bool {
+        didSet {
+            UserDefaults.standard.set(useFloatingOverviewHub, forKey: useFloatingOverviewHubKey)
+        }
+    }
+
+    /// 对话页附件选择方式：false = 经典相册直选抽屉（默认），true = 轻量玻璃气泡菜单（免完整相册权限）
+    public var useGlassAttachmentPopover: Bool {
+        didSet {
+            UserDefaults.standard.set(useGlassAttachmentPopover, forKey: useGlassAttachmentPopoverKey)
         }
     }
 
@@ -497,10 +520,13 @@ public final class AppSettings {
         if low == "ja" || low.hasPrefix("ja-") {
             return "ja"
         }
+        if low == "tr" || low.hasPrefix("tr-") {
+            return "tr"
+        }
         return "system"
     }
 
-    /// 跨端漫游应用语言偏好："system" | "zh-CN" | "zh-Hant" | "en" | "ja"（与 Gateway / Web / Android 对齐）
+    /// 跨端漫游应用语言偏好："system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr"（与 Gateway / Web / Android 对齐）
     public var appLanguage: String {
         didSet {
             let normalized = Self.normalizeAppLanguage(appLanguage)
@@ -671,9 +697,8 @@ public final class AppSettings {
         if showInputBarPermissionChip != remote.showInputBarPermissionChip {
             showInputBarPermissionChip = remote.showInputBarPermissionChip
         }
-        if groupConversationsByWorkspace != remote.groupByWorkspace {
-            groupConversationsByWorkspace = remote.groupByWorkspace
-        }
+        // Keep mobile home workspace workbench mode device-local so Desktop Web's default
+        // groupByWorkspace=true never hijacks iOS's minimalist default home feed.
         if let bucket = QuotaBucketKind(rawValue: remote.selectedQuotaBucket), selectedQuotaBucket != bucket {
             selectedQuotaBucket = bucket
         }
@@ -1542,11 +1567,10 @@ public final class AppSettings {
         self.workspaceNotes = (UserDefaults.standard.dictionary(forKey: workspaceNotesKey) as? [String: String]) ?? [:]
         self.cachedPermissionPreset = UserDefaults.standard.string(forKey: cachedPermissionPresetKey) ?? "strict"
         self.showInputBarPermissionChip = UserDefaults.standard.bool(forKey: showInputBarPermissionChipKey)
-        if UserDefaults.standard.object(forKey: groupConversationsByWorkspaceKey) == nil {
-            self.groupConversationsByWorkspace = true
-        } else {
-            self.groupConversationsByWorkspace = UserDefaults.standard.bool(forKey: groupConversationsByWorkspaceKey)
-        }
+        self.groupConversationsByWorkspace = UserDefaults.standard.bool(forKey: groupConversationsByWorkspaceKey)
+        self.showHomeStatusFilterBar = UserDefaults.standard.bool(forKey: showHomeStatusFilterBarKey)
+        self.useFloatingOverviewHub = UserDefaults.standard.bool(forKey: useFloatingOverviewHubKey)
+        self.useGlassAttachmentPopover = UserDefaults.standard.bool(forKey: useGlassAttachmentPopoverKey)
         syncWidgetConfiguration(reloadWidget: false)
     }
 }

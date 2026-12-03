@@ -310,7 +310,9 @@ public struct ChatView: View {
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    floatingActivityHub
+                    if AppSettings.shared.useFloatingOverviewHub {
+                        floatingActivityHub
+                    }
                 }
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
@@ -442,7 +444,7 @@ public struct ChatView: View {
                     .zIndex(420)
             }
 
-            if showAttachmentSheet {
+            if showAttachmentSheet && AppSettings.shared.useGlassAttachmentPopover {
                 ChatAttachmentGlassPopover(
                     isPresented: $showAttachmentSheet,
                     bottomOffset: isInputExpanded ? max(chatBottomPadding + 56, 72) : max(chatBottomPadding + 58, 66),
@@ -645,36 +647,54 @@ public struct ChatView: View {
                     Label("打开插件与任务中心", systemImage: "puzzlepiece.extension")
                 }
             } label: {
-                let hasLiveHubActivity = !viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning) || viewModel.isSwarmActive
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: isOverviewHubExpanded ? "sidebar.trailing" : (isTurboPermission ? "bolt.shield.fill" : "sidebar.trailing"))
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(isOverviewHubExpanded ? .accentColor : (isTurboPermission ? .orange : .primary))
-                        .frame(width: 28, height: 28)
-                    if hasLiveHubActivity && !isOverviewHubExpanded {
-                        Circle()
-                            .fill(Color.green)
-                            .frame(width: 7, height: 7)
-                            .overlay(
-                                Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.4)
-                            )
-                            .offset(x: 1, y: 2)
+                if AppSettings.shared.useFloatingOverviewHub {
+                    let hasLiveHubActivity = !viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning) || viewModel.isSwarmActive
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: isOverviewHubExpanded ? "sidebar.trailing" : (isTurboPermission ? "bolt.shield.fill" : "sidebar.trailing"))
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(isOverviewHubExpanded ? .accentColor : (isTurboPermission ? .orange : .primary))
+                            .frame(width: 28, height: 28)
+                        if hasLiveHubActivity && !isOverviewHubExpanded {
+                            Circle()
+                                .fill(Color.green)
+                                .frame(width: 7, height: 7)
+                                .overlay(
+                                    Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.4)
+                                )
+                                .offset(x: 1, y: 2)
+                        }
                     }
+                } else {
+                    let iconName: String = {
+                        if viewModel.hasAnyBackgroundTasks { return "terminal" }
+                        return isTurboPermission ? "bolt.shield.fill" : "wrench.and.screwdriver"
+                    }()
+                    Image(systemName: iconName)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(isTurboPermission ? .orange : .indigo)
                 }
             } primaryAction: {
                 dismissToolsPermissionTip()
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                if isInputFocused {
-                    isInputFocused = false
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                }
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                    isOverviewHubExpanded.toggle()
+                if AppSettings.shared.useFloatingOverviewHub {
+                    if isInputFocused {
+                        isInputFocused = false
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        isOverviewHubExpanded.toggle()
+                    }
+                } else {
+                    showMcpSkillsSheet = true
                 }
             }
-            .accessibilityLabel(String(localized: "打开会话概览"))
+            .accessibilityLabel(AppSettings.shared.useFloatingOverviewHub
+                                ? String(localized: "打开会话概览")
+                                : (viewModel.hasAnyBackgroundTasks ? String(localized: "打开后台任务与工具看板") : String(localized: "打开已连接工具与技能看板")))
             .accessibilityValue(viewModel.conversationPermissionLabel)
-            .accessibilityHint(String(localized: "轻点展开或收起会话概览浮窗，长按快捷切换审核模式"))
+            .accessibilityHint(AppSettings.shared.useFloatingOverviewHub
+                               ? String(localized: "轻点展开或收起会话概览浮窗，长按快捷切换审核模式")
+                               : String(localized: "短按打开工具与任务看板，长按切换当前对话审核模式"))
         }
     }
 
@@ -933,7 +953,32 @@ public struct ChatView: View {
 
     @ViewBuilder
     private func applyPrimarySheets<Content: View>(_ content: Content) -> some View {
+        let showClassicAttachmentSheet = Binding<Bool>(
+            get: { showAttachmentSheet && !AppSettings.shared.useGlassAttachmentPopover },
+            set: { newValue in
+                if !AppSettings.shared.useGlassAttachmentPopover {
+                    showAttachmentSheet = newValue
+                }
+            }
+        )
         content
+            .sheet(isPresented: showClassicAttachmentSheet) {
+                AttachmentPickerSheet(
+                    remainingImageSlots: max(0, ChatViewModel.maxDraftImages - viewModel.selectedImageData.count),
+                    remainingFileSlots: max(0, AttachmentRules.maxFilesPerMessage - viewModel.selectedFiles.count),
+                    onPhotosPicked: { assets in handlePickedAssets(assets) },
+                    onOpenAudioRecorder: {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { handleAudioRecordAction() }
+                    },
+                    onOpenCamera: {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { handleCameraAction() }
+                    },
+                    onOpenDocumentScanner: {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { handleDocumentScannerAction() }
+                    },
+                    onFilesPicked: { urls in viewModel.addFiles(from: urls) }
+                )
+            }
             .alert("无法添加文件", isPresented: isAttachmentNoticePresented) {
                 Button("好", role: .cancel) {}
             } message: {

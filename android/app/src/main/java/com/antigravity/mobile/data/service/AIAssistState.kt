@@ -52,7 +52,8 @@ data class AIAssistProviderSpec(
     val recommendedModels: List<String> = emptyList(),
     val endpointPresets: List<AIAssistEndpointPreset> = emptyList(),
     val supportsModelFetch: Boolean = false,
-    val requiresApiKey: Boolean = true
+    val requiresApiKey: Boolean = true,
+    val notice: String = ""
 )
 
 @Serializable
@@ -272,11 +273,11 @@ object AIAssistCache {
         val id = spec.id.trim().lowercase(Locale.ROOT)
         return when (id) {
             "builtin" -> when (L10n.currentLang) {
-                L10n.AppLang.EN -> "Antigravity Built-in (Default)"
-                L10n.AppLang.JA -> "Antigravity 内蔵（既定）"
-                L10n.AppLang.TR -> "Antigravity Yerleşik (Varsayılan)"
-                L10n.AppLang.ZH_HANT -> "Antigravity 內建（預設）"
-                L10n.AppLang.ZH -> "Antigravity 内置（默认）"
+                L10n.AppLang.EN -> "Antigravity Built-in"
+                L10n.AppLang.JA -> "Antigravity 内蔵"
+                L10n.AppLang.TR -> "Antigravity Yerleşik"
+                L10n.AppLang.ZH_HANT -> "Antigravity 內建"
+                L10n.AppLang.ZH -> "Antigravity 内置"
             }
             "gemini" -> when (L10n.currentLang) {
                 L10n.AppLang.EN, L10n.AppLang.JA, L10n.AppLang.TR -> "Google Gemini API"
@@ -295,22 +296,21 @@ object AIAssistCache {
     }
 
     fun defaultProvidersFallback(): List<AIAssistProviderSpec> {
-        val builtinSpec = AIAssistProviderSpec(id = "builtin", requiresApiKey = false)
-        val geminiSpec = AIAssistProviderSpec(
-            id = "gemini",
-            defaultBaseUrl = "https://generativelanguage.googleapis.com",
-            defaultModel = "gemini-flash-lite-latest",
-            keyPlaceholder = "AIza...",
-            recommendedModels = listOf("gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-flash-latest"),
-            supportsModelFetch = true,
-            requiresApiKey = true
-        )
         val openaiSpec = AIAssistProviderSpec(
             id = "openai",
             defaultBaseUrl = "https://api.openai.com/v1",
             defaultModel = "gpt-6-luna",
             keyPlaceholder = "sk-...",
             recommendedModels = listOf("gpt-6-luna", "deepseek-flash", "qwen3.8-flash", "glm-5.3-flashx"),
+            supportsModelFetch = true,
+            requiresApiKey = true
+        )
+        val geminiSpec = AIAssistProviderSpec(
+            id = "gemini",
+            defaultBaseUrl = "https://generativelanguage.googleapis.com",
+            defaultModel = "gemini-flash-lite-latest",
+            keyPlaceholder = "AIza...",
+            recommendedModels = listOf("gemini-flash-lite-latest", "gemini-3.8-flash", "gemini-flash-latest"),
             supportsModelFetch = true,
             requiresApiKey = true
         )
@@ -323,11 +323,12 @@ object AIAssistCache {
             supportsModelFetch = true,
             requiresApiKey = true
         )
+        val builtinSpec = AIAssistProviderSpec(id = "builtin", requiresApiKey = false)
         return listOf(
-            builtinSpec.copy(name = localizedProviderName(builtinSpec)),
-            geminiSpec.copy(name = localizedProviderName(geminiSpec)),
             openaiSpec.copy(name = localizedProviderName(openaiSpec)),
-            anthropicSpec.copy(name = localizedProviderName(anthropicSpec))
+            geminiSpec.copy(name = localizedProviderName(geminiSpec)),
+            anthropicSpec.copy(name = localizedProviderName(anthropicSpec)),
+            builtinSpec.copy(name = localizedProviderName(builtinSpec))
         )
     }
 
@@ -336,7 +337,7 @@ object AIAssistCache {
         baseUrl: String,
         providers: List<AIAssistProviderSpec>
     ): String {
-        val m = mode.trim().lowercase(Locale.ROOT).ifEmpty { "builtin" }
+        val m = mode.trim().lowercase(Locale.ROOT).ifEmpty { "openai" }
         if (m == "builtin") return ""
         val fallbackUrl = providers.firstOrNull { it.id == m }?.defaultBaseUrl ?: when (m) {
             "gemini" -> "https://generativelanguage.googleapis.com"
@@ -370,7 +371,7 @@ object AIAssistCache {
         }
         // Backward compatibility with gateways that only return legacy hasCustomApiKey/maskedApiKey
         if (status.savedKeySlots.isEmpty() && status.hasCustomApiKey) {
-            val activeMode = status.prefs.engineMode.trim().lowercase(Locale.ROOT).ifEmpty { "builtin" }
+            val activeMode = status.prefs.engineMode.trim().lowercase(Locale.ROOT).ifEmpty { "openai" }
             val activeSlot = originSlotKey(activeMode, status.prefs.customBaseUrl, availableProviders(status))
             if (slot.isNotEmpty() && slot == activeSlot) {
                 return status.maskedApiKey.ifBlank { "••••••••" }
@@ -393,12 +394,22 @@ object AIAssistCache {
                 }
             }
         }
+        val rawMode = status.prefs.engineMode.trim().lowercase(Locale.ROOT).ifEmpty { "openai" }
+        if (rawMode == "builtin") {
+            return when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Antigravity Built-in"
+                L10n.AppLang.JA -> "Antigravity 内蔵"
+                L10n.AppLang.TR -> "Antigravity Yerleşik"
+                L10n.AppLang.ZH_HANT -> "Antigravity 內建"
+                L10n.AppLang.ZH -> "Antigravity 内置"
+            }
+        }
         return when (L10n.currentLang) {
-            L10n.AppLang.EN -> "Antigravity Built-in"
-            L10n.AppLang.JA -> "Antigravity 内蔵"
-            L10n.AppLang.TR -> "Antigravity Yerleşik"
-            L10n.AppLang.ZH_HANT -> "Antigravity 內建"
-            L10n.AppLang.ZH -> "Antigravity 内置"
+            L10n.AppLang.EN -> "API Not Configured"
+            L10n.AppLang.JA -> "API 未設定"
+            L10n.AppLang.TR -> "API Yapılandırılmadı"
+            L10n.AppLang.ZH_HANT -> "未設定 API"
+            L10n.AppLang.ZH -> "未配置 API"
         }
     }
 
@@ -408,6 +419,7 @@ object AIAssistCache {
             return when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Follow Translation"
                 L10n.AppLang.JA -> "翻訳エンジンに追従"
+                L10n.AppLang.TR -> "Çeviri Kanalını İzle"
                 L10n.AppLang.ZH_HANT -> "跟隨翻譯通道"
                 L10n.AppLang.ZH -> "跟随翻译通道"
             }
@@ -416,18 +428,29 @@ object AIAssistCache {
             return when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Antigravity Built-in"
                 L10n.AppLang.JA -> "Antigravity 内蔵"
+                L10n.AppLang.TR -> "Antigravity Yerleşik"
                 L10n.AppLang.ZH_HANT -> "Antigravity 內建"
                 L10n.AppLang.ZH -> "Antigravity 内置"
             }
         }
-        val rawModel = status.prefs.nextPromptCustomModel.trim()
-        if (rawModel.isNotEmpty()) return rawModel
-        if (status.nextPromptModelName.isNotBlank()) return status.nextPromptModelName
+        if (status.nextPromptUsingCustomEngine) {
+            val rawModel = status.prefs.nextPromptCustomModel.trim()
+            if (rawModel.isNotEmpty()) return rawModel
+            if (status.nextPromptModelName.isNotBlank()) return status.nextPromptModelName
+            return when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Custom API"
+                L10n.AppLang.JA -> "カスタム API"
+                L10n.AppLang.TR -> "Özel API"
+                L10n.AppLang.ZH_HANT -> "自訂 API"
+                L10n.AppLang.ZH -> "自有 API"
+            }
+        }
         return when (L10n.currentLang) {
-            L10n.AppLang.EN -> "Custom API"
-            L10n.AppLang.JA -> "カスタム API"
-            L10n.AppLang.ZH_HANT -> "自訂 API"
-            L10n.AppLang.ZH -> "自有 API"
+            L10n.AppLang.EN -> "API Not Configured"
+            L10n.AppLang.JA -> "API 未設定"
+            L10n.AppLang.TR -> "API Yapılandırılmadı"
+            L10n.AppLang.ZH_HANT -> "未設定 API"
+            L10n.AppLang.ZH -> "未配置 API"
         }
     }
 

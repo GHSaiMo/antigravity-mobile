@@ -3217,12 +3217,19 @@ private fun NotificationAlertsSubpageContent(
         }
 
         SettingsSection(
-            title = t4("锁屏与通知摘要隐私", "鎖定畫面與通知摘要隱私", "Lock-Screen & Notification Privacy", "ロック画面と通知のプライバシー"),
-            footer = t4(
+            title = t5(
+                "锁屏与通知摘要隐私",
+                "鎖定畫面與通知摘要隱私",
+                "Lock-Screen & Notification Privacy",
+                "ロック画面と通知のプライバシー",
+                "Kilit Ekranı ve Bildirim Gizliliği"
+            ),
+            footer = t5(
                 "控制实时任务通知与提醒横幅在锁屏及通知栏中是否隐藏会话标题与命令摘要。",
                 "控制即時任務通知與提醒橫幅在鎖定畫面及通知列中是否隱藏對話標題與命令摘要。",
                 "Control whether session titles and command snippets are redacted on the lock screen or in all notifications.",
-                "ロック画面や通知でセッション名・コマンド概要を隠すかどうかを設定します。"
+                "ロック画面や通知でセッション名・コマンド概要を隠すかどうかを設定します。",
+                "Oturum başlıklarının ve komut özetlerinin kilit ekranında veya tüm bildirimlerde gizlenip gizlenmeyeceğini kontrol edin."
             )
         ) {
             Column(
@@ -3235,18 +3242,36 @@ private fun NotificationAlertsSubpageContent(
                 val privacyOptions = listOf(
                     Triple(
                         PreferencesManager.SUMMARY_VISIBILITY_ALWAYS,
-                        t4("始终显示摘要", "始終顯示摘要", "Always Show Summary", "常に概要を表示"),
-                        t4("锁屏与解锁状态均展示会话标题与步骤摘要", "鎖定與解鎖皆顯示對話標題與步驟摘要", "Show session title and step summary on lock screen", "ロック画面でもタイトルと進捗を表示")
+                        t5("始终显示摘要", "始終顯示摘要", "Always Show Summary", "常に概要を表示", "Özeti Her Zaman Göster"),
+                        t5(
+                            "锁屏与解锁状态均展示会话标题与步骤摘要",
+                            "鎖定與解鎖皆顯示對話標題與步驟摘要",
+                            "Show session title and step summary on lock screen",
+                            "ロック画面でもタイトルと進捗を表示",
+                            "Kilit ekranında oturum başlığını ve adım özetini göster"
+                        )
                     ),
                     Triple(
                         PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN,
-                        t4("仅锁屏隐藏（推荐）", "僅鎖定畫面隱藏（推薦）", "Hide on Lock Screen (Recommended)", "ロック画面のみ非表示（推奨）"),
-                        t4("锁屏仅显示通用进度，解锁后展示完整详情", "鎖定畫面僅顯示通用進度，解鎖後顯示完整詳情", "Redact details while locked; reveal after unlocking", "ロック時は汎用表示、解除後に詳細を表示")
+                        t5("仅锁屏隐藏（推荐）", "僅鎖定畫面隱藏（推薦）", "Hide on Lock Screen (Recommended)", "ロック画面のみ非表示（推奨）", "Kilit Ekranında Gizle (Önerilen)"),
+                        t5(
+                            "锁屏仅显示通用进度，解锁后展示完整详情",
+                            "鎖定畫面僅顯示通用進度，解鎖後顯示完整詳情",
+                            "Redact details while locked; reveal after unlocking",
+                            "ロック時は汎用表示、解除後に詳細を表示",
+                            "Kilitliyken ayrıntıları gizle; kilit açılınca tam içeriği göster"
+                        )
                     ),
                     Triple(
                         PreferencesManager.SUMMARY_VISIBILITY_NEVER,
-                        t4("始终隐藏摘要", "始終隱藏摘要", "Always Hide Summary", "常に概要を非表示"),
-                        t4("通知栏始终仅显示「Multigravity」与通用状态", "通知列始終僅顯示「Multigravity」與通用狀態", "Always mask title and snippet in notifications", "通知欄でも常に汎用ステータスのみ表示")
+                        t5("始终隐藏摘要", "始終隱藏摘要", "Always Hide Summary", "常に概要を非表示", "Özeti Her Zaman Gizle"),
+                        t5(
+                            "通知栏始终仅显示「Multigravity」与通用状态",
+                            "通知列始終僅顯示「Multigravity」與通用狀態",
+                            "Always mask title and snippet in notifications",
+                            "通知欄でも常に汎用ステータスのみ表示",
+                            "Bildirimlerde başlık ve özetleri her zaman gizle"
+                        )
                     )
                 )
                 privacyOptions.forEachIndexed { idx, (value, titleText, descText) ->
@@ -3921,11 +3946,11 @@ private fun AIAssistSubpageContent(
                     L10n.AppLang.ZH -> "当前 Antigravity 版本不支持原生 GetModelResponse，可点进上方切换自有 API Key。"
                 }
                 else -> when (L10n.currentLang) {
-                    L10n.AppLang.EN -> "Defaults to local Antigravity native RPC. Tap above to configure a custom Gemini / OpenAI / Anthropic API key."
-                    L10n.AppLang.JA -> "既定ではローカルの Antigravity ネイティブ API を使用します。上から Gemini / OpenAI / Anthropic などの独自 API キーに切り替えられます。"
-                    L10n.AppLang.TR -> "Varsayılan olarak yerel Antigravity RPC kullanılır. Özel Gemini / OpenAI / Anthropic API anahtarı yapılandırmak için yukarı dokunun."
-                    L10n.AppLang.ZH_HANT -> "預設透過本機 Antigravity 原生介面無狀態執行；如需獨立額度或自訂模型，可點進上方設定自訂 API Key。"
-                    L10n.AppLang.ZH -> "默认通过本机 Antigravity 原生接口无状态执行；如需独立额度或自定义模型，可点进上方配置自有 API Key。"
+                    L10n.AppLang.EN -> "Defaults to a custom OpenAI-compatible API engine (bring your own API key). You can also switch to Gemini, Anthropic, or Antigravity Built-in above."
+                    L10n.AppLang.JA -> "既定では独自の OpenAI 互換 API エンジンを使用します（API キーを設定してください）。上から Gemini / Anthropic / Antigravity 内蔵にも切り替えられます。"
+                    L10n.AppLang.TR -> "Varsayılan olarak özel OpenAI uyumlu API motoru kullanılır (kendi API anahtarınızı girin). Yukarıdan Gemini, Anthropic veya Antigravity Yerleşik seçeneğine de geçebilirsiniz."
+                    L10n.AppLang.ZH_HANT -> "預設使用自訂 OpenAI 相容 API 通道（請設定自有 API Key）；也可點進上方切換 Gemini、Anthropic 或 Antigravity 內建通道。"
+                    L10n.AppLang.ZH -> "默认使用自定义 OpenAI 兼容 API 通道（请配置自有 API Key）；也可点进上方切换 Gemini、Anthropic 或 Antigravity 内置通道。"
                 }
             }
         ) {
@@ -3951,6 +3976,7 @@ private fun AIAssistSubpageContent(
                         text = when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Translation Engine"
                             L10n.AppLang.JA -> "翻訳エンジン"
+                            L10n.AppLang.TR -> "Çeviri Motoru"
                             L10n.AppLang.ZH_HANT -> "翻譯推理通道"
                             L10n.AppLang.ZH -> "翻译推理通道"
                         },
@@ -3998,6 +4024,7 @@ private fun AIAssistSubpageContent(
                         text = when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Next-Prompt Engine"
                             L10n.AppLang.JA -> "プロンプト提案エンジン"
+                            L10n.AppLang.TR -> "İstem Öneri Motoru"
                             L10n.AppLang.ZH_HANT -> "提示詞建議通道"
                             L10n.AppLang.ZH -> "提示词建议通道"
                         },
@@ -4045,6 +4072,7 @@ private fun AIAssistSubpageContent(
                         text = when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Translation & Diagnostic Logs"
                             L10n.AppLang.JA -> "翻訳ログ・モジュール診断"
+                            L10n.AppLang.TR -> "Çeviri ve Tanılama Günlükleri"
                             L10n.AppLang.ZH_HANT -> "翻譯日誌與模組診斷"
                             L10n.AppLang.ZH -> "翻译日志与模块诊断"
                         },
@@ -4093,7 +4121,7 @@ private fun AIAssistEngineSubpageContent(
             listOf(
                 com.antigravity.mobile.data.service.AIAssistProviderSpec(
                     id = "inherit",
-                    name = t4("跟随翻译通道", "跟隨翻譯通道", "Follow Translation Engine", "翻訳エンジンに追従"),
+                    name = t5("跟随翻译通道", "跟隨翻譯通道", "Follow Translation Engine", "翻訳エンジンに追従", "Çeviri Kanalını İzle"),
                     requiresApiKey = false
                 )
             ) + baseProviders
@@ -4104,7 +4132,7 @@ private fun AIAssistEngineSubpageContent(
     val savedMode = if (isNextPromptTarget) {
         status.prefs.nextPromptEngineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "inherit" }
     } else {
-        status.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "builtin" }
+        status.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "openai" }
     }
     val savedBaseUrl = if (isNextPromptTarget) status.prefs.nextPromptCustomBaseUrl else status.prefs.customBaseUrl
     val savedModel = if (isNextPromptTarget) status.prefs.nextPromptCustomModel else status.prefs.customModel
@@ -4146,8 +4174,9 @@ private fun AIAssistEngineSubpageContent(
 
     val currentProvider = remember(providers, draftMode) {
         providers.firstOrNull { it.id == draftMode }
-            ?: providers.firstOrNull { it.id == "builtin" }
-            ?: com.antigravity.mobile.data.service.AIAssistProviderSpec(id = "builtin", name = "Antigravity", requiresApiKey = false)
+            ?: providers.firstOrNull { it.id == "openai" }
+            ?: providers.firstOrNull()
+            ?: com.antigravity.mobile.data.service.AIAssistProviderSpec(id = "openai", name = "OpenAI-Compatible API", requiresApiKey = true)
     }
     val currentSlotKey = remember(draftMode, draftBaseUrl, providers) {
         com.antigravity.mobile.data.service.AIAssistCache.originSlotKey(draftMode, draftBaseUrl, providers)
@@ -4204,7 +4233,7 @@ private fun AIAssistEngineSubpageContent(
                 draftMode = if (isNextPromptTarget) {
                     updated.prefs.nextPromptEngineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "inherit" }
                 } else {
-                    updated.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "builtin" }
+                    updated.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "openai" }
                 }
                 draftBaseUrl = if (isNextPromptTarget) updated.prefs.nextPromptCustomBaseUrl else updated.prefs.customBaseUrl
                 draftModel = if (isNextPromptTarget) updated.prefs.nextPromptCustomModel else updated.prefs.customModel
@@ -4230,7 +4259,7 @@ private fun AIAssistEngineSubpageContent(
     }
 
     fun triggerFetchRemoteModels(openPickerOnSuccess: Boolean) {
-        if (!isPaired || draftMode == "builtin") return
+        if (!isPaired || draftMode == "builtin" || draftMode == "inherit") return
         val targetSlot = currentSlotKey
         fetchModelsJob?.cancel()
         isFetchingModels = true
@@ -4357,7 +4386,7 @@ private fun AIAssistEngineSubpageContent(
                         text = if (isNextPromptTarget) {
                             com.antigravity.mobile.data.service.AIAssistCache.nextPromptEngineSummaryLabel(status)
                         } else {
-                            status.modelName.ifBlank { "Gemini 3.8 Flash" }
+                            com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status)
                         },
                         color = colors.textPrimary,
                         fontSize = 13.sp,
@@ -4370,11 +4399,48 @@ private fun AIAssistEngineSubpageContent(
             }
         }
 
+        // Amber notice explaining GetModelResponse RPC & minor quota usage when Antigravity Built-in is selected
+        if (draftMode == "builtin") {
+            val builtinNotice = currentProvider.notice.trim().ifBlank {
+                t5(
+                    "说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。",
+                    "說明：Antigravity 內建引擎透過本機 language_server 的 GetModelResponse RPC 呼叫輕量模型執行翻譯／推論，會消耗少量 Antigravity 訂閱額度。如果您擔心額度或帳號風控風險，建議改選 OpenAI 相容、Gemini 或 Anthropic 等自訂推論／翻譯引擎。",
+                    "Note: Antigravity Built-in calls a lightweight model via the local language_server GetModelResponse RPC and consumes a small amount of your Antigravity subscription quota. If you prefer to avoid quota usage or account risk, choose a custom OpenAI-compatible, Gemini, or Anthropic engine instead.",
+                    "注意：Antigravity 内蔵エンジンはローカル language_server の GetModelResponse RPC を通じて軽量モデルを呼び出し、Antigravity サブスクリプション枠を少量消費します。枠消費やアカウント制限が気になる場合は、OpenAI 互換・Gemini・Anthropic などのカスタムエンジンをご利用ください。",
+                    "Not: Antigravity Yerleşik motoru, çeviri/çıkarım için yerel language_server GetModelResponse RPC üzerinden hafif bir model çağırır ve Antigravity abonelik kotanızdan az miktarda tüketir. Kota veya hesap riskinden kaçınmak isterseniz OpenAI uyumlu, Gemini veya Anthropic gibi özel bir motor seçin."
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.accentOrange.copy(alpha = if (colors.isDark) 0.14f else 0.10f))
+                    .border(0.7.dp, colors.accentOrange.copy(alpha = 0.38f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = null,
+                    tint = colors.accentOrange,
+                    modifier = Modifier.padding(top = 1.dp).size(16.dp)
+                )
+                Text(
+                    text = builtinNotice,
+                    color = colors.textPrimary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
         // Explicit switch button when draft is builtin or inherit while a different mode is active
         val showSwitchToSimpleMode = if (isNextPromptTarget) {
             (draftMode == "inherit" || draftMode == "builtin") && draftMode != savedMode
         } else {
-            draftMode == "builtin" && status.usingCustomEngine
+            draftMode == "builtin" && savedMode != "builtin"
         }
         if (showSwitchToSimpleMode) {
             Button(
@@ -5157,9 +5223,10 @@ private fun AIAssistLogsSubpageContent(
     var statusFilter by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    fun t4(zh: String, zhHant: String, en: String, ja: String): String = when (L10n.currentLang) {
+    fun t5(zh: String, zhHant: String, en: String, ja: String, tr: String): String = when (L10n.currentLang) {
         L10n.AppLang.EN -> en
         L10n.AppLang.JA -> ja
+        L10n.AppLang.TR -> tr
         L10n.AppLang.ZH_HANT -> zhHant
         L10n.AppLang.ZH -> zh
     }
@@ -5174,7 +5241,7 @@ private fun AIAssistLogsSubpageContent(
             if (res != null && res.isSuccess) {
                 logsResponse = res.getOrThrow()
             } else {
-                errorMsg = res?.exceptionOrNull()?.message ?: t4("加载失败", "載入失敗", "Failed to load", "読み込み失敗")
+                errorMsg = res?.exceptionOrNull()?.message ?: t5("加载失败", "載入失敗", "Failed to load", "読み込み失敗", "Yüklenemedi")
             }
         }
     }
@@ -5195,9 +5262,9 @@ private fun AIAssistLogsSubpageContent(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
-                    "" to t4("全部", "全部", "All", "すべて"),
-                    "error" to t4("仅错误", "僅錯誤", "Errors", "エラー"),
-                    "cache_hit" to t4("缓存命中", "快取命中", "Cache", "キャッシュ")
+                    "" to t5("全部", "全部", "All", "すべて", "Tümü"),
+                    "error" to t5("仅错误", "僅錯誤", "Errors", "エラー", "Hatalar"),
+                    "cache_hit" to t5("缓存命中", "快取命中", "Cache", "キャッシュ", "Önbellek")
                 ).forEach { (key, label) ->
                     val selected = statusFilter == key
                     Box(
@@ -5219,14 +5286,14 @@ private fun AIAssistLogsSubpageContent(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = t4("刷新", "重新整理", "Refresh", "更新"),
+                    text = t5("刷新", "重新整理", "Refresh", "更新", "Yenile"),
                     color = colors.accentBlue,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.clickable { reload() }.padding(4.dp)
                 )
                 Text(
-                    text = t4("清空", "清空", "Clear", "消去"),
+                    text = t5("清空", "清空", "Clear", "消去", "Temizle"),
                     color = colors.accentRed,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -5251,7 +5318,7 @@ private fun AIAssistLogsSubpageContent(
             if (entries.isEmpty()) {
                 Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = t4("暂无翻译日志记录", "暫無翻譯日誌記錄", "No translation logs yet.", "翻訳ログはまだありません。"),
+                        text = t5("暂无翻译日志记录", "暫無翻譯日誌記錄", "No translation logs yet.", "翻訳ログはまだありません。", "Henüz çeviri günlüğü yok."),
                         color = colors.textSecondary,
                         fontSize = 13.5.sp
                     )

@@ -621,6 +621,7 @@ public final class ChatViewModel {
         case .zhHans, .zhHant: return "提交"
         case .ja: return "コミット"
         case .en: return "Commit"
+        case .tr: return "Commit"
         }
     }()
     public var hasSessionChanges: Bool = false

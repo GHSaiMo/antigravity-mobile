@@ -550,6 +550,31 @@ struct AIAssistEngineSettingsView: View {
                         .multilineTextAlignment(.trailing)
                 }
 
+                if !followTranslationChannel && selectedEngineMode == .builtin {
+                    let serverNotice = (manager.providerSpec(for: .builtin)?.notice ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let noticeText = serverNotice.isEmpty
+                        ? String(localized: "说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。")
+                        : serverNotice
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "info.circle.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.orange)
+                            .padding(.top, 1)
+                        Text(noticeText)
+                            .font(.system(size: 12.5))
+                            .foregroundColor(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(Color.orange.opacity(0.35), lineWidth: 0.7)
+                    )
+                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                }
+
                 if isNextPromptTarget && followTranslationChannel && !manager.prefs.nextPromptFollowsTranslation {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()

@@ -110,6 +110,45 @@ extension ChatView {
     var floatingCards: some View {
         let suppressAuxCardsForVoiceTip = showVoiceTroubleshootBubble && !voiceCall.isInCall
 
+        if !AppSettings.shared.useFloatingOverviewHub {
+            if !viewModel.runningTasks.isEmpty && !suppressAuxCardsForVoiceTip {
+                RunningTasksCardView(
+                    cascadeId: viewModel.cascadeId,
+                    items: viewModel.runningTasks,
+                    onStop: { task in
+                        Task {
+                            await viewModel.stopTask(task)
+                        }
+                    },
+                    onSendToBackground: { task in
+                        Task {
+                            await viewModel.sendTaskToBackground(stepIndices: [task.stepIndex])
+                        }
+                    },
+                    onToggleExpand: { isExpanded in
+                        handleFloatingCardToggle(isExpanded: isExpanded)
+                    }
+                )
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            // 底部只放仍在运行的子代理（方便随时关停）；已结束的留在消息流里的内联卡片中，不占底部位置
+            let runningSubagents = viewModel.subagents.filter(\.isRunning)
+            if !runningSubagents.isEmpty && !suppressAuxCardsForVoiceTip {
+                SubagentsCardView(
+                    items: runningSubagents,
+                    canStop: GatewayCompatStore.shared.isAvailable(GatewayFeature.subagents),
+                    onStop: { item in
+                        Task { await viewModel.stopSubagent(item) }
+                    },
+                    onToggleExpand: { isExpanded in
+                        handleFloatingCardToggle(isExpanded: isExpanded)
+                    }
+                )
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+
         if !viewModel.queuedMessages.isEmpty && !suppressAuxCardsForVoiceTip {
             let activeSubagents = viewModel.subagents.filter { $0.isRunning }
             let blockingTasks = viewModel.runningTasks.filter { $0.isDaemon != true }

@@ -42,6 +42,11 @@ enum DesktopToolSummaryFormatter {
                 return s > 0 ? "\(m)m \(s)s" : "\(m)m"
             }
             return "\(clamped)s"
+        case .tr:
+            if m > 0 {
+                return s > 0 ? "\(m)dk \(s)sn" : "\(m)dk"
+            }
+            return "\(clamped)sn"
         }
     }
 

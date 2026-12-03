@@ -27,9 +27,339 @@ extension ChatView {
     }
 
     var inputBar: some View {
-        let composerShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        VStack(alignment: .leading, spacing: 8) {
+            // Quick action chips at top of input box (100% full width)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 8) {
+                    // 1. Add ➕ Button (opens the attachment panel: camera, recent photos, add file; long-press opens @ mentions)
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        isInputFocused = false
+                        if AppSettings.shared.useGlassAttachmentPopover {
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                showAttachmentSheet.toggle()
+                            }
+                        } else {
+                            showAttachmentSheet = true
+                        }
+                    } label: {
+                        Image(systemName: (showAttachmentSheet && AppSettings.shared.useGlassAttachmentPopover) ? "xmark" : "plus")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.indigo)
+                            .frame(width: 34, height: 32)
+                            .background(Color(uiColor: .secondarySystemBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .simultaneousGesture(
+                        LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            viewModel.openMentionPicker(manual: true)
+                        }
+                    )
+                    .accessibilityLabel("添加附件")
+                    .accessibilityHint("轻点选择照片、文件、录音或拍照；长按打开 @ 上下文引用")
+                    .accessibilityAction(named: String(localized: "打开 @ 上下文引用")) {
+                        viewModel.openMentionPicker(manual: true)
+                    }
 
-        return VStack(alignment: .leading, spacing: 6) {
+                    // 1a. Continue & Proceed primary CTAs immediately after ➕ (Suggested replies auto-hide while active)
+                    if viewModel.isLatestMessageError {
+                        Button(action: handleContinue) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.white)
+                                Text("Continue")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .background(Color.blue)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .shadow(color: Color.blue.opacity(0.35), radius: 4, x: 0, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                        .contextMenu {
+                            Button {
+                                insertContinue()
+                            } label: {
+                                Label("填入输入框", systemImage: "square.and.pencil")
+                            }
+                        }
+                    }
+
+                    if viewModel.canProceed {
+                        Button(action: handleProceed) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.white)
+                                Text("Proceed")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .background(Color.blue)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .shadow(color: Color.blue.opacity(0.35), radius: 4, x: 0, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    }
+
+                    // 1b. 建议回复气泡（短按填入输入框，长按 1 秒带进度条防呆直发；优先单行向右延伸挤出模型胶囊，占满可视宽度后再折行）
+                    ChatSuggestedReplyChipsHost(
+                        viewModel: viewModel,
+                        isInputFocused: $isInputFocused,
+                        maxChipWidth: suggestedChipMaxWidth,
+                        onSendSuggestion: { chosen in
+                            guard !viewModel.isSending else { return }
+                            guard viewModel.settings.serverURL != nil else { return }
+                            scrollHUD.enterFollowingBottom(clearEntrySettle: true)
+                            viewModel.suggestedResponses = []
+                            viewModel.suggestedResponseSource = ""
+                            viewModel.dismissedPredictedSuggestion = nil
+                            Task {
+                                _ = await viewModel.sendMessage(text: chosen)
+                            }
+                        }
+                    )
+
+                    // 2. Model Switch Button (Tap to cycle Gemini/Claude/Orchestrator, Long-press + slide up/right for custom menu)
+                    ModelSwitchChipButton(
+                        displayName: viewModel.activeModelDisplayName,
+                        foregroundColor: modelChipForegroundColor,
+                        backgroundColor: modelChipBackgroundColor,
+                        borderColor: modelChipBorderColor,
+                        providerKind: viewModel.activeModelProviderKind,
+                        activeModelID: viewModel.activeModel,
+                        pickerState: modelPickerState,
+                        onToggle: {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                viewModel.toggleModel()
+                            }
+                        },
+                        onSelectModel: { modelId in
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                viewModel.selectModel(modelId)
+                            }
+                        },
+                        onChipInteracted: {
+                            dismissModelLongPressTip()
+                        },
+                        onLongPressUsed: {
+                            markModelLongPressTipSeen()
+                        }
+                    )
+
+                    // 2.1 当前对话 Agent 审核模式快捷胶囊（默认关闭，需在「设置 → Agent 权限模式」中开启；轻点单会话循环四种权限，长按上滑快捷直选）
+                    if AppSettings.shared.showInputBarPermissionChip {
+                        PermissionChipButton(
+                            effectiveMode: viewModel.effectiveConversationPermissionMode,
+                            compactLabel: viewModel.conversationPermissionCompactLabel,
+                            isOverridden: viewModel.isConversationPermissionOverridden,
+                            globalMode: viewModel.permissionState.effectiveGlobalMode,
+                            pickerState: permissionPickerState,
+                            onCycleMode: {
+                                markChatToolsPermissionTipSeen()
+                                if modelPickerState.isPresented { modelPickerState.dismiss() }
+                                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                                if commitPickerState.isPresented { commitPickerState.dismiss() }
+                                let nextMode = PermissionSlidePickerState.nextMode(after: viewModel.effectiveConversationPermissionMode)
+                                Task {
+                                    await viewModel.updateConversationPermissionMode(nextMode, triggerHaptic: false)
+                                }
+                            },
+                            onSelectMode: { chosen in
+                                markChatToolsPermissionTipSeen()
+                                Task {
+                                    await viewModel.updateConversationPermissionMode(chosen, triggerHaptic: false)
+                                }
+                            },
+                            onWillOpen: {
+                                if modelPickerState.isPresented { modelPickerState.dismiss() }
+                                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                                if commitPickerState.isPresented { commitPickerState.dismiss() }
+                            }
+                        )
+                    }
+
+                    // 2a. 已选中的斜杠命令胶囊（按选择顺序排在模型与 Workflow 之间，样式同高对齐，右上角带小叉，轻点移除单个）
+                    ForEach(viewModel.selectedSlashCommands) { command in
+                        SlashCommandChipView(command: command) {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                viewModel.removeSlashCommand(command)
+                            }
+                        }
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    }
+
+                    // 2b. Workflow: 单击打开满屏模板页，长按上滑快捷输入（纯文字无 logo，视觉与 Commit/Changes 对齐）
+                    WorkflowChipButton(
+                        pickerState: workflowPickerState,
+                        onOpenSheet: {
+                            isInputFocused = false
+                            workflowSheetStartInEditMode = false
+                            showWorkflowTemplateSheet = true
+                        },
+                        onSelectTemplate: { templatePrompt in
+                            viewModel.applyWorkflowTemplate(templatePrompt)
+                            isInputFocused = true
+                        },
+                        onOpenSetup: {
+                            isInputFocused = false
+                            workflowSheetStartInEditMode = true
+                            showWorkflowTemplateSheet = true
+                        },
+                        onWillOpen: {
+                            if modelPickerState.isPresented {
+                                modelPickerState.dismiss()
+                            }
+                            if permissionPickerState.isPresented {
+                                permissionPickerState.dismiss()
+                            }
+                        }
+                    )
+                    
+                    // 3. Commit：打开 Git 提交浮窗（长按上滑快捷填充 Commit 命令，仅在有工作区变动时可上滑）
+                    if viewModel.hasGitChanges {
+                        CommitChipButton(
+                            label: viewModel.gitChipLabel,
+                            canCommit: viewModel.hasUncommittedFiles,
+                            pickerState: commitPickerState,
+                            onTap: {
+                                isInputFocused = false
+                                viewModel.openGitSheet()
+                            },
+                            onSelectAction: { action in
+                                viewModel.inputText = action
+                                isInputFocused = true
+                            },
+                            onWillOpen: {
+                                if modelPickerState.isPresented { modelPickerState.dismiss() }
+                                if permissionPickerState.isPresented { permissionPickerState.dismiss() }
+                                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                            }
+                        )
+                    }
+
+                    // 3b. Changes：本会话累计改动的 diff（当前 Antigravity 缺少所需接口时隐藏）
+                    if viewModel.hasSessionChanges {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            isInputFocused = false
+                            viewModel.openChangesSheet()
+                        } label: {
+                            Text("Changes")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundColor(.primary)
+                                .padding(.horizontal, 14)
+                                .frame(height: 32)
+                                .background(Color(uiColor: .secondarySystemBackground))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+                // The chips' 1pt borders and the slash chip's top-right badge need vertical breathing
+                // room inside the ScrollView so they are never clipped and never stick to the top divider.
+                .padding(.top, 10)
+                .padding(.bottom, 2)
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { newWidth in
+                if newWidth > 0, abs(inputBarRowWidth - newWidth) > 0.5 {
+                    inputBarRowWidth = newWidth
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: viewModel.isLatestMessageError)
+            .animation(.easeInOut(duration: 0.2), value: viewModel.canProceed)
+            .animation(.easeInOut(duration: 0.15), value: viewModel.selectedSlashCommands)
+            .animation(.easeInOut(duration: 0.15), value: viewModel.suggestedResponses)
+            .animation(.easeInOut(duration: 0.15), value: viewModel.dismissedPredictedSuggestion)
+
+            // Image thumbnails strip (kept outside ChatInputTextAndSendRow so typing never re-decodes JPEGs)
+            if !viewModel.selectedImageData.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(viewModel.selectedImageData.enumerated()), id: \.offset) { index, data in
+                            if let uiImage = UIImage(data: data) {
+                                ZStack(alignment: .topTrailing) {
+                                    Button {
+                                        isInputFocused = false
+                                        let draftImages = viewModel.selectedImageData.compactMap { UIImage(data: $0) }.map { IdentifiableImage(image: $0) }
+                                        previewDraftGallery = ImageGalleryData(items: draftImages, initialIndex: index)
+                                    } label: {
+                                        Image(uiImage: uiImage)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 52, height: 52)
+                                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                    .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        removeImage(at: index)
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.system(size: 16))
+                                            .foregroundColor(.white)
+                                            .background(Circle().fill(Color.black.opacity(0.65)))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .offset(x: 4, y: -4)
+                                    .accessibilityLabel(String(localized: "移除图片"))
+                                }
+                                .padding(.top, 4)
+                                .padding(.trailing, 4)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 2)
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+
+            // File chips strip (documents / archives / source files)
+            if !viewModel.selectedFiles.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(viewModel.selectedFiles) { file in
+                            DraftFileChipView(
+                                file: file,
+                                onRemove: { viewModel.removeFile(file.id) },
+                                onRetry: { viewModel.retryFileUpload(file.id) }
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 2)
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+
             if narrationPlayer.isPlaying {
                 NarrationPlayerBar(player: narrationPlayer)
             }
@@ -40,343 +370,50 @@ extension ChatView {
                 }
             }
 
-            // Non-blocking cross-device roaming draft conflict banner (isolated child view for zero typing re-render overhead)
             DraftConflictBannerHost(viewModel: viewModel)
 
-            // Contextual CTAs (Continue / Proceed) & AI Suggested Reply Chips above the glass card (0pt height when idle)
-            ChatContextualTopStripHost(
+            if !viewModel.selectedContextItems.isEmpty {
+                ContextMentionsChipBar(
+                    items: viewModel.selectedContextItems,
+                    onRemove: { id in viewModel.removeContextItem(id: id) }
+                )
+            }
+
+            // Input field and send/stop button (isolated into child View so typing never invalidates ChatView.body)
+            ChatInputTextAndSendRow(
                 viewModel: viewModel,
+                voiceCall: voiceCall,
+                dictationManager: dictationManager,
                 isInputFocused: $isInputFocused,
-                maxChipWidth: suggestedChipMaxWidth,
-                onContinue: handleContinue,
-                onInsertContinue: insertContinue,
-                onProceed: handleProceed,
-                onSendSuggestion: { chosen in
-                    guard !viewModel.isSending else { return }
-                    guard viewModel.settings.serverURL != nil else { return }
-                    scrollHUD.enterFollowingBottom(clearEntrySettle: true)
-                    viewModel.suggestedResponses = []
-                    viewModel.suggestedResponseSource = ""
-                    viewModel.dismissedPredictedSuggestion = nil
-                    Task {
-                        _ = await viewModel.sendMessage(text: chosen)
+                isInputExpanded: $isInputExpanded,
+                isSlashPickerDismissed: $isSlashPickerDismissed,
+                bottomPadding: chatBottomPadding,
+                onPasteImages: { images in handlePickedImages(images) },
+                onSend: handleSend,
+                onCancel: handleCancel,
+                onStartVoiceCall: handleStartVoiceCall,
+                onStartDictation: {
+                    if let gwUrl = AppSettings.shared.gatewayURL {
+                        dictationManager.start(
+                            cascadeId: viewModel.cascadeId,
+                            baseURL: gwUrl,
+                            initialText: viewModel.inputText,
+                            onTranscriptUpdate: { fullText in
+                                viewModel.inputText = fullText
+                            },
+                            onError: { err in
+                                viewModel.errorMessage = err
+                            }
+                        )
                     }
                 }
             )
-
-            // Unified Frosted-Glass Composer Card (blurs live chat behind images, text, and bottom controls)
-            VStack(alignment: .leading, spacing: 0) {
-                // 1. Top Attachment Preview Area inside the frosted-glass card (图片后方毛玻璃)
-                if !viewModel.selectedImageData.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(Array(viewModel.selectedImageData.enumerated()), id: \.offset) { index, data in
-                                if let uiImage = UIImage(data: data) {
-                                    ZStack(alignment: .topTrailing) {
-                                        Button {
-                                            isInputFocused = false
-                                            let draftImages = viewModel.selectedImageData.compactMap { UIImage(data: $0) }.map { IdentifiableImage(image: $0) }
-                                            previewDraftGallery = ImageGalleryData(items: draftImages, initialIndex: index)
-                                        } label: {
-                                            Image(uiImage: uiImage)
-                                                .resizable()
-                                                .scaledToFill()
-                                                .frame(width: 68, height: 68)
-                                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                                .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                                        .stroke(Color.white.opacity(0.16), lineWidth: 0.8)
-                                                )
-                                        }
-                                        .buttonStyle(.plain)
-
-                                        Button {
-                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                            removeImage(at: index)
-                                        } label: {
-                                            ZStack {
-                                                Circle()
-                                                    .fill(Color.black.opacity(0.68))
-                                                    .frame(width: 21, height: 21)
-                                                Image(systemName: "xmark")
-                                                    .font(.system(size: 9.5, weight: .bold))
-                                                    .foregroundColor(.white)
-                                            }
-                                        }
-                                        .buttonStyle(.plain)
-                                        .padding(4.5)
-                                        .accessibilityLabel(String(localized: "移除图片"))
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.top, 11)
-                        .padding(.bottom, 4)
-                    }
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
-                }
-
-                if !viewModel.selectedFiles.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(viewModel.selectedFiles) { file in
-                                DraftFileChipView(
-                                    file: file,
-                                    onRemove: { viewModel.removeFile(file.id) },
-                                    onRetry: { viewModel.retryFileUpload(file.id) }
-                                )
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.top, viewModel.selectedImageData.isEmpty ? 10 : 4)
-                        .padding(.bottom, 2)
-                    }
-                    .transition(.opacity)
-                }
-
-                if !viewModel.selectedContextItems.isEmpty {
-                    ContextMentionsChipBar(
-                        items: viewModel.selectedContextItems,
-                        onRemove: { id in viewModel.removeContextItem(id: id) }
-                    )
-                    .padding(.top, (viewModel.selectedImageData.isEmpty && viewModel.selectedFiles.isEmpty) ? 10 : 4)
-                    .padding(.bottom, 2)
-                }
-
-                // 2. Multiline Text Area + Unclipped Conditional Fullscreen Button (全屏在字多才出现)
-                ChatInputTextAndSendRow(
-                    viewModel: viewModel,
-                    isInputFocused: $isInputFocused,
-                    isInputExpanded: $isInputExpanded,
-                    isSlashPickerDismissed: $isSlashPickerDismissed,
-                    onPasteImages: { images in handlePickedImages(images) }
-                )
-
-                // 3. Integrated Bottom Control Bar (+, Model · 高, Quick Chips, Voice & Send/Stop)
-                HStack(alignment: .center, spacing: 8) {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
-                            showAttachmentSheet.toggle()
-                        }
-                    } label: {
-                        ZStack {
-                            Circle()
-                                .fill(Color.primary.opacity(showAttachmentSheet ? 0.14 : 0.07))
-                                .frame(width: 32, height: 32)
-                            Image(systemName: "plus")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(.primary)
-                                .rotationEffect(.degrees(showAttachmentSheet ? 45 : 0))
-                        }
-                        .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .simultaneousGesture(
-                        LongPressGesture(minimumDuration: 0.45).onEnded { _ in
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            showAttachmentSheet = false
-                            viewModel.openMentionPicker(manual: true)
-                        }
-                    )
-                    .accessibilityLabel("添加附件")
-                    .accessibilityHint("轻点打开附件浮窗；长按打开 @ 上下文引用")
-                    .accessibilityAction(named: String(localized: "打开 @ 上下文引用")) {
-                        viewModel.openMentionPicker(manual: true)
-                    }
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .center, spacing: 6) {
-                            ModelSwitchChipButton(
-                                displayName: viewModel.activeModelDisplayName,
-                                foregroundColor: modelChipForegroundColor,
-                                backgroundColor: modelChipBackgroundColor,
-                                borderColor: modelChipBorderColor,
-                                providerKind: viewModel.activeModelProviderKind,
-                                activeModelID: viewModel.activeModel,
-                                pickerState: modelPickerState,
-                                onToggle: {
-                                    withAnimation(.easeInOut(duration: 0.15)) {
-                                        viewModel.toggleModel()
-                                    }
-                                },
-                                onSelectModel: { modelId in
-                                    withAnimation(.easeInOut(duration: 0.15)) {
-                                        viewModel.selectModel(modelId)
-                                    }
-                                },
-                                onChipInteracted: {
-                                    dismissModelLongPressTip()
-                                },
-                                onLongPressUsed: {
-                                    markModelLongPressTipSeen()
-                                }
-                            )
-
-                            if AppSettings.shared.showInputBarPermissionChip {
-                                PermissionChipButton(
-                                    effectiveMode: viewModel.effectiveConversationPermissionMode,
-                                    compactLabel: viewModel.conversationPermissionCompactLabel,
-                                    isOverridden: viewModel.isConversationPermissionOverridden,
-                                    globalMode: viewModel.permissionState.effectiveGlobalMode,
-                                    pickerState: permissionPickerState,
-                                    onCycleMode: {
-                                        markChatToolsPermissionTipSeen()
-                                        if modelPickerState.isPresented { modelPickerState.dismiss() }
-                                        if workflowPickerState.isPresented { workflowPickerState.dismiss() }
-                                        if commitPickerState.isPresented { commitPickerState.dismiss() }
-                                        let nextMode = PermissionSlidePickerState.nextMode(after: viewModel.effectiveConversationPermissionMode)
-                                        Task {
-                                            await viewModel.updateConversationPermissionMode(nextMode, triggerHaptic: false)
-                                        }
-                                    },
-                                    onSelectMode: { chosen in
-                                        markChatToolsPermissionTipSeen()
-                                        Task {
-                                            await viewModel.updateConversationPermissionMode(chosen, triggerHaptic: false)
-                                        }
-                                    },
-                                    onWillOpen: {
-                                        if modelPickerState.isPresented { modelPickerState.dismiss() }
-                                        if workflowPickerState.isPresented { workflowPickerState.dismiss() }
-                                        if commitPickerState.isPresented { commitPickerState.dismiss() }
-                                    }
-                                )
-                            }
-
-                            ForEach(viewModel.selectedSlashCommands) { command in
-                                SlashCommandChipView(command: command) {
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    withAnimation(.easeInOut(duration: 0.15)) {
-                                        viewModel.removeSlashCommand(command)
-                                    }
-                                }
-                                .transition(.scale(scale: 0.9).combined(with: .opacity))
-                            }
-
-                            WorkflowChipButton(
-                                pickerState: workflowPickerState,
-                                onOpenSheet: {
-                                    isInputFocused = false
-                                    workflowSheetStartInEditMode = false
-                                    showWorkflowTemplateSheet = true
-                                },
-                                onSelectTemplate: { templatePrompt in
-                                    viewModel.inputText = templatePrompt
-                                    viewModel.pendingSelectFirstPlaceholder = true
-                                    isInputFocused = true
-                                },
-                                onOpenSetup: {
-                                    isInputFocused = false
-                                    workflowSheetStartInEditMode = true
-                                    showWorkflowTemplateSheet = true
-                                },
-                                onWillOpen: {
-                                    if modelPickerState.isPresented {
-                                        modelPickerState.dismiss()
-                                    }
-                                    if permissionPickerState.isPresented {
-                                        permissionPickerState.dismiss()
-                                    }
-                                }
-                            )
-
-                            if viewModel.hasGitChanges {
-                                CommitChipButton(
-                                    label: viewModel.gitChipLabel,
-                                    canCommit: viewModel.hasUncommittedFiles,
-                                    pickerState: commitPickerState,
-                                    onTap: {
-                                        isInputFocused = false
-                                        viewModel.openGitSheet()
-                                    },
-                                    onSelectAction: { action in
-                                        viewModel.inputText = action
-                                        isInputFocused = true
-                                    },
-                                    onWillOpen: {
-                                        if modelPickerState.isPresented { modelPickerState.dismiss() }
-                                        if permissionPickerState.isPresented { permissionPickerState.dismiss() }
-                                        if workflowPickerState.isPresented { workflowPickerState.dismiss() }
-                                    }
-                                )
-                            }
-
-                            if viewModel.hasSessionChanges {
-                                Button {
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    isInputFocused = false
-                                    viewModel.openChangesSheet()
-                                } label: {
-                                    Text(AppUILanguage.current == .en ? "Changes" : (AppUILanguage.current == .ja ? "変更" : (AppUILanguage.current == .zhHant ? "變更" : "变更")))
-                                        .font(.system(size: 12.5, weight: .medium))
-                                        .foregroundColor(.primary.opacity(0.88))
-                                        .padding(.horizontal, 12)
-                                        .frame(height: 30)
-                                        .background(Color.primary.opacity(0.07))
-                                        .clipShape(Capsule())
-                                        .overlay(
-                                            Capsule()
-                                                .stroke(Color.primary.opacity(0.10), lineWidth: 0.7)
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.vertical, 2)
-                    }
-
-                    ChatComposerBottomTrailingCluster(
-                        viewModel: viewModel,
-                        voiceCall: voiceCall,
-                        dictationManager: dictationManager,
-                        onSend: handleSend,
-                        onCancel: handleCancel,
-                        onStartVoiceCall: handleStartVoiceCall,
-                        onStartDictation: {
-                            if let gwUrl = AppSettings.shared.gatewayURL {
-                                dictationManager.start(
-                                    cascadeId: viewModel.cascadeId,
-                                    baseURL: gwUrl,
-                                    initialText: viewModel.inputText,
-                                    onTranscriptUpdate: { fullText in
-                                        viewModel.inputText = fullText
-                                    },
-                                    onError: { err in
-                                        viewModel.errorMessage = err
-                                    }
-                                )
-                            }
-                        }
-                    )
-                }
-                .padding(.horizontal, 10)
-                .padding(.top, 2)
-                .padding(.bottom, 9)
-            }
-            .background {
-                ComposerGlassCardBackground(shape: composerShape)
-            }
-            .clipShape(composerShape)
-            .overlay {
-                ComposerGlassCardBorder(shape: composerShape)
-            }
-            .shadow(color: Color.black.opacity(0.22), radius: 16, x: 0, y: 5)
-            .padding(.horizontal, 12)
-            .padding(.bottom, chatBottomPadding)
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.width
-            } action: { newWidth in
-                if newWidth > 0, abs(inputBarRowWidth - newWidth) > 0.5 {
-                    inputBarRowWidth = newWidth
-                }
-            }
-            .animation(.easeInOut(duration: 0.15), value: viewModel.selectedSlashCommands)
         }
-        .padding(.top, 4)
         .readableChatWidth(horizontalSizeClass == .regular)
+        .background(Color(uiColor: .systemBackground))
+        .overlay(
+            Divider(), alignment: .top
+        )
         .fullScreenCover(item: $previewDraftGallery) { gallery in
             ImageViewerSheet(gallery: gallery)
                 .presentationBackground(.clear)
@@ -402,9 +439,8 @@ extension ChatView {
                 showWorkflowTemplateSheet = true
             },
             onOpenAttachmentSheet: {
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
-                    showAttachmentSheet.toggle()
-                }
+                isInputFocused = false
+                showAttachmentSheet = true
             },
             onPreviewImageAt: { index in
                 isInputFocused = false
@@ -414,9 +450,7 @@ extension ChatView {
             onRemoveImageAt: { index in
                 removeImage(at: index)
             },
-            onPasteImages: { images in
-                handlePickedImages(images)
-            },
+            onPasteImages: { images in handlePickedImages(images) },
             onSend: handleSend,
             onCancel: handleCancel,
             onStartVoiceCall: handleStartVoiceCall,
@@ -666,141 +700,15 @@ private struct ChatComposerActionButton: View {
     }
 }
 
-private struct ComposerGlassCardBackground<S: Shape>: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let shape: S
-
-    var body: some View {
-        ZStack {
-            shape.fill(.ultraThinMaterial)
-            shape.fill(
-                colorScheme == .dark
-                    ? Color(red: 0.105, green: 0.11, blue: 0.13).opacity(0.68)
-                    : Color.white.opacity(0.76)
-            )
-        }
-    }
-}
-
-private struct ComposerGlassCardBorder<S: InsettableShape>: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let shape: S
-
-    var body: some View {
-        shape
-            .strokeBorder(
-                LinearGradient(
-                    colors: colorScheme == .dark
-                        ? [Color.white.opacity(0.18), Color.white.opacity(0.07)]
-                        : [Color.black.opacity(0.10), Color.black.opacity(0.05)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 0.85
-            )
-            .allowsHitTesting(false)
-    }
-}
-
-/// 仅在存在 Continue / Proceed 或 AI 建议气泡时才挂载在输入框毛玻璃卡片上方，平时高度为 0。
-private struct ChatContextualTopStripHost: View {
-    @Bindable var viewModel: ChatViewModel
-    @Binding var isInputFocused: Bool
-    let maxChipWidth: CGFloat
-    let onContinue: () -> Void
-    let onInsertContinue: () -> Void
-    let onProceed: () -> Void
-    let onSendSuggestion: (String) -> Void
-
-    private var hasVisibleSuggestions: Bool {
-        guard !viewModel.suggestedResponses.isEmpty,
-              viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              viewModel.selectedFiles.isEmpty,
-              viewModel.selectedImageData.isEmpty,
-              viewModel.selectedSlashCommands.isEmpty,
-              viewModel.selectedContextItems.isEmpty,
-              !viewModel.isActivelyRunning,
-              viewModel.pendingInteraction == nil,
-              !viewModel.canProceed,
-              !viewModel.isLatestMessageError,
-              !viewModel.showMentionPicker else {
-            return false
-        }
-        return viewModel.suggestedResponses.contains { text in
-            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                && text != viewModel.dismissedPredictedSuggestion
-        }
-    }
-
-    var body: some View {
-        if viewModel.isLatestMessageError || viewModel.canProceed || hasVisibleSuggestions {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 8) {
-                    if viewModel.isLatestMessageError {
-                        Button(action: onContinue) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(.white)
-                                Text(AppUILanguage.current == .en ? "Continue" : (AppUILanguage.current == .ja ? "続行" : (AppUILanguage.current == .zhHant ? "繼續" : "继续")))
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(.white)
-                            }
-                            .padding(.horizontal, 14)
-                            .frame(height: 32)
-                            .background(Color.blue)
-                            .clipShape(Capsule())
-                            .shadow(color: Color.blue.opacity(0.32), radius: 4, x: 0, y: 2)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button {
-                                onInsertContinue()
-                            } label: {
-                                Label("填入输入框", systemImage: "square.and.pencil")
-                            }
-                        }
-                    }
-
-                    if viewModel.canProceed {
-                        Button(action: onProceed) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(.white)
-                                Text(AppUILanguage.current == .en ? "Proceed" : (AppUILanguage.current == .ja ? "実行" : (AppUILanguage.current == .zhHant ? "繼續執行" : "继续执行")))
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(.white)
-                            }
-                            .padding(.horizontal, 14)
-                            .frame(height: 32)
-                            .background(Color.blue)
-                            .clipShape(Capsule())
-                            .shadow(color: Color.blue.opacity(0.32), radius: 4, x: 0, y: 2)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    ChatSuggestedReplyChipsHost(
-                        viewModel: viewModel,
-                        isInputFocused: $isInputFocused,
-                        maxChipWidth: maxChipWidth,
-                        onSendSuggestion: onSendSuggestion
-                    )
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 8)
-                .padding(.bottom, 2)
-            }
-            .transition(.opacity.combined(with: .move(edge: .bottom)))
-        }
-    }
-}
-
-private struct ChatComposerBottomTrailingCluster: View {
+private struct ChatInputTextAndSendRow: View {
     @Bindable var viewModel: ChatViewModel
     @ObservedObject var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
+    @Binding var isInputFocused: Bool
+    @Binding var isInputExpanded: Bool
+    @Binding var isSlashPickerDismissed: Bool
+    let bottomPadding: CGFloat
+    var onPasteImages: (([UIImage]) -> Void)? = nil
     let onSend: () -> Void
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
@@ -820,69 +728,9 @@ private struct ChatComposerBottomTrailingCluster: View {
             || !hasSendableDraft
     }
 
-    var body: some View {
-        HStack(spacing: 8) {
-            if hasSendableDraft && AppSettings.shared.enableVoiceMode && !dictationManager.isDictating && !voiceCall.isInCall {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onStartDictation()
-                } label: {
-                    Image(systemName: "mic")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 30, height: 30)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "语音输入"))
-            }
-
-            ChatComposerActionButton(
-                viewModel: viewModel,
-                voiceCall: voiceCall,
-                dictationManager: dictationManager,
-                compact: true,
-                hasSendableDraft: hasSendableDraft,
-                isSendDisabled: isSendDisabled,
-                onSend: onSend,
-                onCancel: onCancel,
-                onStartVoiceCall: onStartVoiceCall,
-                onStartDictation: onStartDictation
-            )
-        }
-        .animation(.easeInOut(duration: 0.18), value: hasSendableDraft)
-        .animation(.easeInOut(duration: 0.2), value: viewModel.isActivelyRunning)
-        .animation(.easeInOut(duration: 0.2), value: voiceCall.isInCall)
-    }
-}
-
-private struct ChatInputTextAndSendRow: View {
-    @Bindable var viewModel: ChatViewModel
-    @Binding var isInputFocused: Bool
-    @Binding var isInputExpanded: Bool
-    @Binding var isSlashPickerDismissed: Bool
-    var onPasteImages: (([UIImage]) -> Void)? = nil
-
-    /// 仅当输入内容超过约 4 行（较长多行草稿）时才在文本区右上角露出全屏展开按钮，且置于独立安全内边距中永不裁切。
+    /// 仅当输入内容超过单行（含换行或较长草稿）时才在输入框右上角按需露出轻量的全屏展开图标；空框/短句保持零多余控件。
     private var shouldShowInlineExpandButton: Bool {
-        guard !isInputExpanded else { return false }
-        let text = viewModel.inputText
-        guard !text.isEmpty else { return false }
-        let explicitLines = text.reduce(into: 1) { count, ch in
-            if ch == "\n" { count += 1 }
-        }
-        if explicitLines >= 5 {
-            return true
-        }
-        var visualUnits = 0
-        for scalar in text.unicodeScalars {
-            if scalar.value == 10 {
-                visualUnits = ((visualUnits / 38) + 1) * 38
-            } else {
-                visualUnits += scalar.value > 0x2E7F ? 2 : 1
-            }
-        }
-        return visualUnits >= 156
+        !isInputExpanded && (viewModel.inputText.contains("\n") || viewModel.inputText.count >= 38)
     }
 
     private var placeholderText: String {
@@ -896,52 +744,78 @@ private struct ChatInputTextAndSendRow: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            BracketPlaceholderUITextView(
-                text: $viewModel.inputText,
-                placeholder: placeholderText,
-                isFocused: $isInputFocused,
-                pendingSelectFirstPlaceholder: $viewModel.pendingSelectFirstPlaceholder,
-                pendingPlaceholderSearchStartUTF16: $viewModel.pendingPlaceholderSearchStartUTF16,
-                selectionUTF16: $viewModel.inputSelectionUTF16,
-                isMarkedTextActive: $viewModel.isInputMarkedTextActive,
-                pendingCursorUTF16Offset: $viewModel.pendingCursorUTF16Offset,
-                isExpanded: false,
-                isActiveHost: !isInputExpanded,
-                fontSize: 16,
-                textContainerInset: UIEdgeInsets(
-                    top: 11,
-                    left: 14,
-                    bottom: 6,
-                    right: shouldShowInlineExpandButton ? 42 : 14
-                ),
-                onPasteImages: onPasteImages
-            )
-            .frame(maxWidth: .infinity)
+        HStack(alignment: .bottom, spacing: 10) {
+            ZStack(alignment: .topTrailing) {
+                BracketPlaceholderUITextView(
+                    text: $viewModel.inputText,
+                    placeholder: placeholderText,
+                    isFocused: $isInputFocused,
+                    pendingSelectFirstPlaceholder: $viewModel.pendingSelectFirstPlaceholder,
+                    pendingPlaceholderSearchStartUTF16: $viewModel.pendingPlaceholderSearchStartUTF16,
+                    selectionUTF16: $viewModel.inputSelectionUTF16,
+                    isMarkedTextActive: $viewModel.isInputMarkedTextActive,
+                    pendingCursorUTF16Offset: $viewModel.pendingCursorUTF16Offset,
+                    isExpanded: false,
+                    isActiveHost: !isInputExpanded,
+                    fontSize: 16,
+                    textContainerInset: UIEdgeInsets(
+                        top: 11,
+                        left: 14,
+                        bottom: 11,
+                        right: shouldShowInlineExpandButton ? 38 : 14
+                    ),
+                    onPasteImages: onPasteImages
+                )
+                .frame(maxWidth: .infinity)
 
-            if shouldShowInlineExpandButton {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                        isInputExpanded = true
+                if shouldShowInlineExpandButton {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                            isInputExpanded = true
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.secondary)
+                            .frame(width: 24, height: 24)
+                            .background(Color(uiColor: .tertiarySystemFill).opacity(0.8), in: Circle())
+                            .contentShape(Circle())
                     }
-                } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(Color.primary.opacity(0.07), in: Circle())
-                        .contentShape(Circle())
+                    .buttonStyle(.plain)
+                    .padding(.top, 7)
+                    .padding(.trailing, 7)
+                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                    .accessibilityLabel(String(localized: "展开全屏编辑"))
                 }
-                .buttonStyle(.plain)
-                .padding(.top, 8)
-                .padding(.trailing, 10)
-                .transition(.opacity.combined(with: .scale(scale: 0.86)))
-                .accessibilityLabel(String(localized: "展开全屏编辑"))
             }
+            .frame(minHeight: 44)
+            .background(Color(uiColor: .secondarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(Color.primary.opacity(0.06), lineWidth: 0.8)
+            )
+            .animation(.easeOut(duration: 0.16), value: shouldShowInlineExpandButton)
+
+            ChatComposerActionButton(
+                viewModel: viewModel,
+                voiceCall: voiceCall,
+                dictationManager: dictationManager,
+                compact: false,
+                hasSendableDraft: hasSendableDraft,
+                isSendDisabled: isSendDisabled,
+                onSend: onSend,
+                onCancel: onCancel,
+                onStartVoiceCall: onStartVoiceCall,
+                onStartDictation: onStartDictation
+            )
         }
-        .frame(minHeight: 40)
-        .animation(.easeOut(duration: 0.16), value: shouldShowInlineExpandButton)
+        .padding(.horizontal, 16)
+        .padding(.bottom, bottomPadding)
+        .animation(.easeInOut(duration: 0.2), value: viewModel.isActivelyRunning)
+        .animation(.easeInOut(duration: 0.2), value: voiceCall.isInCall)
+        .animation(.easeInOut(duration: 0.18), value: hasSendableDraft)
         .onChange(of: viewModel.inputText) { oldText, newText in
             let len = (newText as NSString).length
             let cursor = viewModel.inputSelectionUTF16.length == 0
@@ -1023,11 +897,11 @@ private struct ChatExpandedAttachmentStrip: View {
                                             Image(uiImage: uiImage)
                                                 .resizable()
                                                 .scaledToFill()
-                                                .frame(width: 54, height: 54)
-                                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                                .frame(width: 44, height: 44)
+                                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                                                 .overlay(
-                                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                                        .stroke(Color.primary.opacity(0.16), lineWidth: 0.8)
+                                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                        .stroke(Color.primary.opacity(0.14), lineWidth: 0.8)
                                                 )
                                         }
                                         .buttonStyle(.plain)
@@ -1036,19 +910,17 @@ private struct ChatExpandedAttachmentStrip: View {
                                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                             onRemoveImageAt(index)
                                         } label: {
-                                            ZStack {
-                                                Circle()
-                                                    .fill(Color.black.opacity(0.68))
-                                                    .frame(width: 19, height: 19)
-                                                Image(systemName: "xmark")
-                                                    .font(.system(size: 9, weight: .bold))
-                                                    .foregroundColor(.white)
-                                            }
+                                            Image(systemName: "xmark.circle.fill")
+                                                .font(.system(size: 14))
+                                                .foregroundColor(.white)
+                                                .background(Circle().fill(Color.black.opacity(0.68)))
                                         }
                                         .buttonStyle(.plain)
-                                        .padding(3.5)
+                                        .offset(x: 4, y: -4)
                                         .accessibilityLabel(String(localized: "移除图片"))
                                     }
+                                    .padding(.top, 4)
+                                    .padding(.trailing, 4)
                                 }
                             }
                         }
@@ -1086,9 +958,8 @@ private struct ChatExpandedAttachmentStrip: View {
     }
 }
 
-/// 非破坏性全屏长文编辑浮层（叠加在对话上方，完整保留对话滚动位置、审批卡与所有 Sheet 宿主，支持全屏模型筛选切换）
+/// 非破坏性全屏长文编辑浮层（叠加在对话上方，完整保留对话滚动位置、审批卡与所有 Sheet 宿主）
 private struct ChatExpandedComposerOverlay: View {
-    @Environment(\.colorScheme) private var colorScheme
     @Bindable var viewModel: ChatViewModel
     @ObservedObject var voiceCall: VoiceCallManager
     let dictationManager: AudioDictationManager
@@ -1107,10 +978,6 @@ private struct ChatExpandedComposerOverlay: View {
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: () -> Void
-
-    @State private var showModelFilterPanel: Bool = false
-    @State private var selectedModelProviderFilter: String = "all"
-    @State private var modelFilterQuery: String = ""
 
     private var hasSendableDraft: Bool {
         !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1155,8 +1022,8 @@ private struct ChatExpandedComposerOverlay: View {
                 }
 
             VStack(spacing: 0) {
-                // 顶部极简栏：标题 + 模型筛选胶囊 + 收起按钮
-                HStack(spacing: 8) {
+                // 顶部极简栏：标题 + 收起按钮
+                HStack(spacing: 10) {
                     Text(String(localized: "长文本编辑"))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.primary)
@@ -1165,36 +1032,22 @@ private struct ChatExpandedComposerOverlay: View {
 
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.90)) {
-                            showModelFilterPanel.toggle()
-                        }
+                        onOpenAttachmentSheet()
                     } label: {
-                        let accent = viewModel.activeModelProviderKind.accentColor
-                        HStack(spacing: 4) {
-                            Text(viewModel.activeModelDisplayName)
-                                .font(.system(size: 12, weight: .semibold))
-                                .lineLimit(1)
-                            Image(systemName: showModelFilterPanel ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 9.5, weight: .bold))
-                        }
-                        .foregroundStyle(accent)
-                        .padding(.horizontal, 10)
-                        .frame(height: 28)
-                        .background(accent.opacity(0.13), in: Capsule())
-                        .overlay(
-                            Capsule()
-                                .stroke(accent.opacity(0.32), lineWidth: 0.8)
-                        )
+                        Image(systemName: "paperclip")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(.secondary)
+                            .frame(width: 28, height: 28)
+                            .background(Color(uiColor: .tertiarySystemFill).opacity(0.7), in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "切换与筛选模型"))
+                    .accessibilityLabel(String(localized: "添加附件"))
 
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 8)
 
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         withAnimation(.spring(response: 0.26, dampingFraction: 0.90)) {
-                            showModelFilterPanel = false
                             isInputExpanded = false
                         }
                     } label: {
@@ -1217,15 +1070,9 @@ private struct ChatExpandedComposerOverlay: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
 
-                if showModelFilterPanel {
-                    expandedModelFilterPanel
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-
                 Divider().opacity(0.35)
 
                 DraftConflictBannerHost(viewModel: viewModel)
-                    .padding(.top, 6)
 
                 ChatExpandedAttachmentStrip(
                     viewModel: viewModel,
@@ -1269,21 +1116,8 @@ private struct ChatExpandedComposerOverlay: View {
 
                 Divider().opacity(0.3)
 
-                // 克制的底栏：+ 附件 + @ 引用 + / 命令 + 字数 + 收起键盘 + 发送/停止按钮（375pt 小屏同样从容不挤）
+                // 克制的底栏：@ 引用 / 命令 + 字数 + 收起键盘 + 发送/停止按钮（375pt 小屏同样从容不挤）
                 HStack(spacing: 8) {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        onOpenAttachmentSheet()
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 14.5, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 28, height: 28)
-                            .background(Color(uiColor: .tertiarySystemFill).opacity(0.75), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "添加附件"))
-
                     quickTriggerButton(symbol: "@", label: String(localized: "引用")) {
                         viewModel.isMentionPickerDismissedForCurrentAt = false
                         insertTriggerAtCursor("@")
@@ -1350,160 +1184,6 @@ private struct ChatExpandedComposerOverlay: View {
                 isInputFocused = true
             }
         }
-    }
-
-    @ViewBuilder
-    private var expandedModelFilterPanel: some View {
-        let store = ModelCatalogStore.shared
-        let allFamilies = store.modelFamilies
-        let hasOrch = allFamilies.contains(where: { $0.provider.lowercased() == "orchestrator" })
-        let filterTabs: [(id: String, title: String)] = {
-            var tabs: [(String, String)] = [
-                ("all", String(localized: "全部")),
-                ("gemini", "Gemini"),
-                ("claude", "Claude")
-            ]
-            if hasOrch {
-                tabs.append(("orchestrator", "Orch"))
-            }
-            return tabs
-        }()
-
-        let query = modelFilterQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let filteredFamilies = allFamilies.filter { family in
-            let providerOK = selectedModelProviderFilter == "all" || family.provider.lowercased() == selectedModelProviderFilter
-            guard providerOK else { return false }
-            guard !query.isEmpty else { return true }
-            if family.name.lowercased().contains(query) { return true }
-            return family.variants.contains {
-                $0.id.lowercased().contains(query) || $0.rawName.lowercased().contains(query)
-            }
-        }
-
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(filterTabs, id: \.id) { tab in
-                            let selected = selectedModelProviderFilter == tab.id
-                            Button {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                withAnimation(.snappy(duration: 0.2, extraBounce: 0)) {
-                                    selectedModelProviderFilter = tab.id
-                                }
-                            } label: {
-                                Text(tab.title)
-                                    .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-                                    .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.78))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4.5)
-                                    .background(selected ? Color.indigo : Color.primary.opacity(0.07), in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                HStack(spacing: 4) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    TextField(String(localized: "筛选模型"), text: $modelFilterQuery)
-                        .font(.system(size: 12))
-                        .textFieldStyle(.plain)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                    if !modelFilterQuery.isEmpty {
-                        Button {
-                            modelFilterQuery = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .frame(width: 122, height: 27)
-                .background(Color.primary.opacity(0.06), in: Capsule())
-            }
-            .padding(.horizontal, 14)
-
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(spacing: 6) {
-                    ForEach(filteredFamilies) { family in
-                        let isActiveFamily = family.variants.contains(where: { $0.id == viewModel.activeModel })
-                        HStack(spacing: 8) {
-                            Text(family.name)
-                                .font(.system(size: 13, weight: isActiveFamily ? .semibold : .medium))
-                                .foregroundStyle(isActiveFamily ? Color.indigo : Color.primary)
-                                .lineLimit(1)
-
-                            Spacer(minLength: 4)
-
-                            HStack(spacing: 5) {
-                                ForEach(family.variants) { variant in
-                                    let isSelected = variant.id == viewModel.activeModel
-                                    let pillLabel = Self.localizedVariantShortLabel(variant)
-                                    Button {
-                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                        withAnimation(.easeInOut(duration: 0.15)) {
-                                            viewModel.selectModel(variant.id)
-                                            showModelFilterPanel = false
-                                        }
-                                    } label: {
-                                        Text(pillLabel)
-                                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                                            .foregroundStyle(isSelected ? Color.white : Color.secondary)
-                                            .padding(.horizontal, 8.5)
-                                            .padding(.vertical, 4)
-                                            .background(
-                                                isSelected ? Color.indigo : Color.primary.opacity(0.07),
-                                                in: Capsule()
-                                            )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 7)
-                        .background(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .fill(Color.primary.opacity(isActiveFamily ? 0.07 : 0.035))
-                        )
-                    }
-                }
-                .padding(.horizontal, 14)
-            }
-            .frame(maxHeight: 176)
-        }
-        .padding(.vertical, 8)
-        .background(Color(uiColor: .secondarySystemBackground).opacity(0.55))
-    }
-
-    private static func localizedVariantShortLabel(_ variant: ModelVariant) -> String {
-        let lang = AppUILanguage.current
-        if let rank = variant.effortRank {
-            if lang == .en {
-                return rank.shortLabel
-            }
-            switch rank {
-            case .low: return "低"
-            case .medium: return "中"
-            case .high: return "高"
-            case .extra: return lang == .zhHant ? "極高" : (lang == .ja ? "最高" : "极高")
-            }
-        }
-        let raw = variant.label.trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw.isEmpty || raw.lowercased() == "default" {
-            return lang == .en ? "Select" : (lang == .ja ? "選択" : "选择")
-        }
-        if raw.lowercased() == "thinking" || raw.lowercased() == "think" {
-            return lang == .en ? "Think" : "思考"
-        }
-        return raw
     }
 
     private func quickTriggerButton(symbol: String, label: String, action: @escaping () -> Void) -> some View {

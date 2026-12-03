@@ -626,8 +626,16 @@ public struct ConversationListView: View {
             viewModel.refreshConversationOrder()
             viewModel.handleLocalOrderModeChanged()
         }
-        .onChange(of: settings.groupConversationsByWorkspace) { _, _ in
+        .onChange(of: settings.groupConversationsByWorkspace) { _, newValue in
             conversationDragState.reset()
+            if !newValue && (workspaceDrawer.isPresented || workspaceDrawer.isMounted) {
+                workspaceDrawer.close(animated: false)
+            }
+        }
+        .onChange(of: settings.showHomeStatusFilterBar) { _, newValue in
+            if !newValue && viewModel.selectedStatusFilter != .all {
+                viewModel.selectedStatusFilter = .all
+            }
         }
         .onChange(of: settings.selectedQuotaBucket) { _, _ in
             viewModel.publishQuotaToWidget()
@@ -1937,7 +1945,8 @@ public struct ConversationListView: View {
     }
 
     private var canOpenWorkspaceDrawer: Bool {
-        !workspaceDrawer.isPresented
+        settings.groupConversationsByWorkspace
+            && !workspaceDrawer.isPresented
             && (usesSplitLayout || navigationPath.isEmpty)
             && !hasBlockingModalPresented
             && viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -2017,23 +2026,34 @@ public struct ConversationListView: View {
                 : []
             let headerSections = allUnfilteredSections.isEmpty ? workspaceSections : allUnfilteredSections
 
-            if isQueryEmpty && !viewModel.conversations.isEmpty {
+            let showWorkbenchToolbar = settings.groupConversationsByWorkspace && viewModel.selectedWorkspaceFilter == nil
+            let showStatusFilter = settings.showHomeStatusFilterBar
+
+            if isQueryEmpty && !viewModel.conversations.isEmpty && (showWorkbenchToolbar || showStatusFilter) {
                 VStack(alignment: .leading, spacing: 8) {
-                    if viewModel.selectedWorkspaceFilter == nil {
+                    if showWorkbenchToolbar {
                         workspaceSectionsToolbar(sections: headerSections)
                     } else if !viewModel.globalBackgroundTasks.isEmpty {
-                        compactBackgroundTasksPill
+                        globalBackgroundTasksCapsule
                     }
-                    statusQuickFilterBar(counts: statusCounts)
+                    if showStatusFilter {
+                        statusQuickFilterBar(counts: statusCounts)
+                    }
                 }
                 .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 4, trailing: 16))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
             } else if !viewModel.globalBackgroundTasks.isEmpty {
-                compactBackgroundTasksPill
-                    .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 4, trailing: 16))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
+                Group {
+                    if settings.groupConversationsByWorkspace {
+                        compactBackgroundTasksPill
+                    } else {
+                        globalBackgroundTasksCapsule
+                    }
+                }
+                .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 4, trailing: 16))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             }
 
             if let activeFilter = viewModel.selectedWorkspaceFilter,
@@ -5764,6 +5784,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans: return "待确认"
         case .zhHant: return "待確認"
         case .ja: return "確認待ち"
+        case .tr: return "Onay gerekli"
         case .en: return "Action required"
         }
     }
@@ -5773,6 +5794,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans: return "待确认"
         case .zhHant: return "待確認"
         case .ja: return "確認待ち"
+        case .tr: return "Onay"
         case .en: return "Action"
         }
     }
@@ -5782,6 +5804,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans: return "异常"
         case .zhHant: return "異常"
         case .ja: return "エラー"
+        case .tr: return "Hata"
         case .en: return "Error"
         }
     }
@@ -5791,6 +5814,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans: return "运行中"
         case .zhHant: return "執行中"
         case .ja: return "実行中"
+        case .tr: return "Çalışıyor"
         case .en: return "Working"
         }
     }
@@ -5800,6 +5824,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans: return "执行命令"
         case .zhHant: return "執行命令"
         case .ja: return "コマンド実行中"
+        case .tr: return "Komut çalışıyor"
         case .en: return "Running command"
         }
     }
@@ -5808,6 +5833,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         switch AppUILanguage.current {
         case .zhHans, .zhHant: return "草稿"
         case .ja: return "下書き"
+        case .tr: return "TASLAK"
         case .en: return "DRAFT"
         }
     }

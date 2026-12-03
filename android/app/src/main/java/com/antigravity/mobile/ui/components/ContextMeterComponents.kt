@@ -403,6 +403,7 @@ fun ContextAuditSheet(
                             text = when (L10n.currentLang) {
                                 L10n.AppLang.EN -> "Session Token Breakdown"
                                 L10n.AppLang.JA -> "累計トークン内訳"
+                                L10n.AppLang.TR -> "Oturum Token Dökümü"
                                 L10n.AppLang.ZH_HANT -> "累計消耗分項明細"
                                 L10n.AppLang.ZH -> "累计消耗分项明细"
                             },
@@ -419,6 +420,7 @@ fun ContextAuditSheet(
                                 text = when (L10n.currentLang) {
                                     L10n.AppLang.EN -> "Main Chat ($mainSteps steps)"
                                     L10n.AppLang.JA -> "メイン会話 ($mainSteps ステップ)"
+                                    L10n.AppLang.TR -> "Ana Sohbet ($mainSteps adım)"
                                     L10n.AppLang.ZH_HANT -> "主對話（$mainSteps 步）"
                                     L10n.AppLang.ZH -> "主对话（$mainSteps 步）"
                                 },
@@ -446,6 +448,7 @@ fun ContextAuditSheet(
                                 text = when (L10n.currentLang) {
                                     L10n.AppLang.EN -> "Subagents ×$subCount (${meter.subagentSteps} steps)"
                                     L10n.AppLang.JA -> "サブエージェント ×$subCount (${meter.subagentSteps} ステップ)"
+                                    L10n.AppLang.TR -> "Alt Ajanlar ×$subCount (${meter.subagentSteps} adım)"
                                     L10n.AppLang.ZH_HANT -> "子智慧體 ×$subCount（${meter.subagentSteps} 步）"
                                     L10n.AppLang.ZH -> "子代理 ×$subCount（${meter.subagentSteps} 步）"
                                 },

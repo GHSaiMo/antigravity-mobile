@@ -765,10 +765,14 @@ extension ChatView {
             return ([], viewModel.messages)
         }()
 
+        let shouldReserveFloatingHubTopClearance = AppSettings.shared.useFloatingOverviewHub
+            && (!viewModel.runningTasks.isEmpty
+                || viewModel.subagents.contains(where: \.isRunning)
+                || viewModel.isSwarmActive)
         messagesStack {
             Color.clear
                 .frame(maxWidth: .infinity)
-                .frame(height: 1)
+                .frame(height: shouldReserveFloatingHubTopClearance ? 40 : 1)
                 .id("TOP_ANCHOR")
 
             if let origin = branchOrigin {

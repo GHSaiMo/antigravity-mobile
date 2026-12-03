@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import AVFoundation
+import Photos
 import VisionKit
 
 extension ChatView {
@@ -103,6 +104,23 @@ extension ChatView {
         }
     }
     
+    /// Converts the photos and videos picked in the classic "+" drawer and adds them to the draft.
+    func handlePickedAssets(_ assets: [PHAsset]) {
+        let imageAssets = assets.filter { $0.mediaType != .video }
+        let videoAssets = assets.filter { $0.mediaType == .video }
+        if !videoAssets.isEmpty {
+            viewModel.addVideoAssets(videoAssets)
+        }
+        if !imageAssets.isEmpty {
+            Task {
+                let images = await PhotoAssetLoader.loadImages(imageAssets)
+                let compressed = images.compactMap { compressAndResizeImage($0) }
+                guard !compressed.isEmpty else { return }
+                viewModel.appendDraftImages(compressed)
+            }
+        }
+    }
+
     /// Compresses and adds privacy-picked UIImage items to the current draft.
     func handlePickedImages(_ images: [UIImage]) {
         let compressed = images.compactMap { compressAndResizeImage($0) }
