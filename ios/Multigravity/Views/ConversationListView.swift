@@ -5775,6 +5775,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans: return "待确认"
         case .zhHant: return "待確認"
         case .ja: return "確認待ち"
+        case .tr: return "Onay gerekli"
         case .en: return "Action required"
         }
     }
@@ -5784,6 +5785,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans: return "待确认"
         case .zhHant: return "待確認"
         case .ja: return "確認待ち"
+        case .tr: return "İşlem"
         case .en: return "Action"
         }
     }
@@ -5793,6 +5795,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans: return "异常"
         case .zhHant: return "異常"
         case .ja: return "エラー"
+        case .tr: return "Hata"
         case .en: return "Error"
         }
     }
@@ -5802,6 +5805,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans: return "运行中"
         case .zhHant: return "執行中"
         case .ja: return "実行中"
+        case .tr: return "Çalışıyor"
         case .en: return "Working"
         }
     }
@@ -5811,6 +5815,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .zhHans: return "执行命令"
         case .zhHant: return "執行命令"
         case .ja: return "コマンド実行中"
+        case .tr: return "Komut çalışıyor"
         case .en: return "Running command"
         }
     }
@@ -5819,6 +5824,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         switch AppUILanguage.current {
         case .zhHans, .zhHant: return "草稿"
         case .ja: return "下書き"
+        case .tr: return "TASLAK"
         case .en: return "DRAFT"
         }
     }

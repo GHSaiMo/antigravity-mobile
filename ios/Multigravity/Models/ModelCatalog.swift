@@ -746,7 +746,7 @@ public enum ModelDefaultsLogic {
 
     private static func localizeCompactEffortSuffix(_ compact: String) -> String {
         let lang = AppUILanguage.current
-        guard lang != .en else { return compact }
+        guard lang != .en && lang != .tr else { return compact }
         guard let sepRange = compact.range(of: " · ", options: .backwards) else { return compact }
         let base = String(compact[..<sepRange.lowerBound])
         let suffix = String(compact[sepRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -763,7 +763,7 @@ public enum ModelDefaultsLogic {
             case .zhHans: mapped = "极高"
             case .zhHant: mapped = "極高"
             case .ja: mapped = "最高"
-            case .en: mapped = nil
+            case .en, .tr: mapped = nil
             }
         case "think", "thinking":
             mapped = "思考"

@@ -801,6 +801,14 @@ public struct ChatActivityFloatingHubView: View {
                 return "ターミナル \(taskCount)"
             }
             return "サブAgent \(activeSubCount)"
+        case .tr:
+            if taskCount > 0 && activeSubCount > 0 {
+                return "Görevler \(taskCount) · Ajanlar \(activeSubCount)"
+            }
+            if taskCount > 0 {
+                return "Görevler \(taskCount)"
+            }
+            return "Alt Ajanlar \(activeSubCount)"
         case .en:
             if taskCount > 0 && activeSubCount > 0 {
                 return "Tasks \(taskCount) · Agents \(activeSubCount)"

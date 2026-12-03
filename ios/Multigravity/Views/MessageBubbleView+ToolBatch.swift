@@ -37,6 +37,11 @@ enum DesktopToolSummaryFormatter {
                 return s > 0 ? "\(m)分\(s)秒" : "\(m)分"
             }
             return "\(clamped)秒"
+        case .tr:
+            if m > 0 {
+                return s > 0 ? "\(m)dk \(s)sn" : "\(m)dk"
+            }
+            return "\(clamped)sn"
         case .en:
             if m > 0 {
                 return s > 0 ? "\(m)m \(s)s" : "\(m)m"

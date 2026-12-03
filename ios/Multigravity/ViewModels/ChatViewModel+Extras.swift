@@ -93,6 +93,7 @@ extension ChatViewModel {
             switch AppUILanguage.current {
             case .zhHans, .zhHant: return "提交"
             case .ja: return "コミット"
+            case .tr: return "Commit"
             case .en: return "Commit"
             }
         }()

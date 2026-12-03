@@ -408,6 +408,7 @@ object AIAssistCache {
             return when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Follow Translation"
                 L10n.AppLang.JA -> "翻訳エンジンに追従"
+                L10n.AppLang.TR -> "Çeviriyi İzle"
                 L10n.AppLang.ZH_HANT -> "跟隨翻譯通道"
                 L10n.AppLang.ZH -> "跟随翻译通道"
             }
@@ -416,6 +417,7 @@ object AIAssistCache {
             return when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Antigravity Built-in"
                 L10n.AppLang.JA -> "Antigravity 内蔵"
+                L10n.AppLang.TR -> "Antigravity Yerleşik"
                 L10n.AppLang.ZH_HANT -> "Antigravity 內建"
                 L10n.AppLang.ZH -> "Antigravity 内置"
             }
@@ -426,6 +428,7 @@ object AIAssistCache {
         return when (L10n.currentLang) {
             L10n.AppLang.EN -> "Custom API"
             L10n.AppLang.JA -> "カスタム API"
+            L10n.AppLang.TR -> "Özel API"
             L10n.AppLang.ZH_HANT -> "自訂 API"
             L10n.AppLang.ZH -> "自有 API"
         }

@@ -94,10 +94,10 @@ struct ChatAttachmentGlassPopover: View {
             VStack(alignment: .leading, spacing: 4) {
                 glassMenuRow(
                     icon: "camera",
-                    title: localized("相机", "相機", "カメラ", "Camera"),
+                    title: localized("相机", "相機", "カメラ", "Camera", "Kamera"),
                     isDisabled: remainingImageSlots <= 0,
                     trailingIcon: VNDocumentCameraViewController.isSupported ? "doc.viewfinder" : nil,
-                    trailingAccessibilityLabel: localized("扫描文稿", "掃描文件", "書類スキャン", "Scan Document"),
+                    trailingAccessibilityLabel: localized("扫描文稿", "掃描文件", "書類スキャン", "Scan Document", "Belge Tara"),
                     onTap: {
                         guard remainingImageSlots > 0 else {
                             UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
@@ -116,7 +116,7 @@ struct ChatAttachmentGlassPopover: View {
 
                 glassMenuRow(
                     icon: "photo",
-                    title: localized("照片与视频", "照片與影片", "写真・ビデオ", "Photos & Videos"),
+                    title: localized("照片与视频", "照片與影片", "写真・ビデオ", "Photos & Videos", "Fotoğraflar ve Videolar"),
                     isDisabled: !canPickMedia,
                     onTap: {
                         guard canPickMedia else {
@@ -140,7 +140,7 @@ struct ChatAttachmentGlassPopover: View {
 
                 glassMenuRow(
                     icon: "doc.text",
-                    title: localized("文档与表格", "文件與試算表", "ドキュメント", "Documents"),
+                    title: localized("文档与表格", "文件與試算表", "ドキュメント", "Documents", "Belgeler"),
                     onTap: {
                         openDocumentPicker(types: Self.documentContentTypes)
                     }
@@ -148,9 +148,9 @@ struct ChatAttachmentGlassPopover: View {
 
                 glassMenuRow(
                     icon: "curlybraces",
-                    title: localized("代码与媒体", "程式碼與媒體", "コード・メディア", "Code & Media"),
+                    title: localized("代码与媒体", "程式碼與媒體", "コード・メディア", "Code & Media", "Kod ve Medya"),
                     trailingIcon: "mic",
-                    trailingAccessibilityLabel: localized("录制语音", "錄製語音", "音声録音", "Record Audio"),
+                    trailingAccessibilityLabel: localized("录制语音", "錄製語音", "音声録音", "Record Audio", "Ses Kaydet"),
                     onTap: {
                         openDocumentPicker(types: Self.codeAndMediaContentTypes)
                     },
@@ -163,9 +163,9 @@ struct ChatAttachmentGlassPopover: View {
 
                 glassMenuRow(
                     icon: "paperclip",
-                    title: localized("全部文件", "所有檔案", "すべてのファイル", "All Files"),
+                    title: localized("全部文件", "所有檔案", "すべてのファイル", "All Files", "Tüm Dosyalar"),
                     trailingIcon: "at",
-                    trailingAccessibilityLabel: localized("引用上下文", "引用上下文", "コンテキスト参照", "Mention Context"),
+                    trailingAccessibilityLabel: localized("引用上下文", "引用上下文", "コンテキスト参照", "Mention Context", "Bağlam Ekle"),
                     onTap: {
                         openDocumentPicker(types: [.item])
                     },
@@ -279,11 +279,12 @@ struct ChatAttachmentGlassPopover: View {
         )
     }
 
-    private func localized(_ zhHans: String, _ zhHant: String, _ ja: String, _ en: String) -> String {
+    private func localized(_ zhHans: String, _ zhHant: String, _ ja: String, _ en: String, _ tr: String? = nil) -> String {
         switch AppUILanguage.current {
         case .zhHans: return zhHans
         case .zhHant: return zhHant
         case .ja: return ja
+        case .tr: return tr ?? en
         case .en: return en
         }
     }

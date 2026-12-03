@@ -3217,12 +3217,13 @@ private fun NotificationAlertsSubpageContent(
         }
 
         SettingsSection(
-            title = t4("锁屏与通知摘要隐私", "鎖定畫面與通知摘要隱私", "Lock-Screen & Notification Privacy", "ロック画面と通知のプライバシー"),
-            footer = t4(
+            title = t5("锁屏与通知摘要隐私", "鎖定畫面與通知摘要隱私", "Lock-Screen & Notification Privacy", "ロック画面と通知のプライバシー", "Kilit Ekranı ve Bildirim Gizliliği"),
+            footer = t5(
                 "控制实时任务通知与提醒横幅在锁屏及通知栏中是否隐藏会话标题与命令摘要。",
                 "控制即時任務通知與提醒橫幅在鎖定畫面及通知列中是否隱藏對話標題與命令摘要。",
                 "Control whether session titles and command snippets are redacted on the lock screen or in all notifications.",
-                "ロック画面や通知でセッション名・コマンド概要を隠すかどうかを設定します。"
+                "ロック画面や通知でセッション名・コマンド概要を隠すかどうかを設定します。",
+                "Kilit ekranında veya tüm bildirimlerde oturum başlıklarının ve komut özetlerinin gizlenip gizlenmeyeceğini kontrol eder."
             )
         ) {
             Column(
@@ -3235,18 +3236,18 @@ private fun NotificationAlertsSubpageContent(
                 val privacyOptions = listOf(
                     Triple(
                         PreferencesManager.SUMMARY_VISIBILITY_ALWAYS,
-                        t4("始终显示摘要", "始終顯示摘要", "Always Show Summary", "常に概要を表示"),
-                        t4("锁屏与解锁状态均展示会话标题与步骤摘要", "鎖定與解鎖皆顯示對話標題與步驟摘要", "Show session title and step summary on lock screen", "ロック画面でもタイトルと進捗を表示")
+                        t5("始终显示摘要", "始終顯示摘要", "Always Show Summary", "常に概要を表示", "Özeti Her Zaman Göster"),
+                        t5("锁屏与解锁状态均展示会话标题与步骤摘要", "鎖定與解鎖皆顯示對話標題與步驟摘要", "Show session title and step summary on lock screen", "ロック画面でもタイトルと進捗を表示", "Kilit ekranında oturum başlığını ve adım özetini göster")
                     ),
                     Triple(
                         PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN,
-                        t4("仅锁屏隐藏（推荐）", "僅鎖定畫面隱藏（推薦）", "Hide on Lock Screen (Recommended)", "ロック画面のみ非表示（推奨）"),
-                        t4("锁屏仅显示通用进度，解锁后展示完整详情", "鎖定畫面僅顯示通用進度，解鎖後顯示完整詳情", "Redact details while locked; reveal after unlocking", "ロック時は汎用表示、解除後に詳細を表示")
+                        t5("仅锁屏隐藏（推荐）", "僅鎖定畫面隱藏（推薦）", "Hide on Lock Screen (Recommended)", "ロック画面のみ非表示（推奨）", "Kilit Ekranında Gizle (Önerilen)"),
+                        t5("锁屏仅显示通用进度，解锁后展示完整详情", "鎖定畫面僅顯示通用進度，解鎖後顯示完整詳情", "Redact details while locked; reveal after unlocking", "ロック時は汎用表示、解除後に詳細を表示", "Kilitliyken ayrıntıları gizle; kilit açıldığında göster")
                     ),
                     Triple(
                         PreferencesManager.SUMMARY_VISIBILITY_NEVER,
-                        t4("始终隐藏摘要", "始終隱藏摘要", "Always Hide Summary", "常に概要を非表示"),
-                        t4("通知栏始终仅显示「Multigravity」与通用状态", "通知列始終僅顯示「Multigravity」與通用狀態", "Always mask title and snippet in notifications", "通知欄でも常に汎用ステータスのみ表示")
+                        t5("始终隐藏摘要", "始終隱藏摘要", "Always Hide Summary", "常に概要を非表示", "Özeti Her Zaman Gizle"),
+                        t5("通知栏始终仅显示「Multigravity」与通用状态", "通知列始終僅顯示「Multigravity」與通用狀態", "Always mask title and snippet in notifications", "通知欄でも常に汎用ステータスのみ表示", "Bildirimlerde başlık ve özeti her zaman gizle")
                     )
                 )
                 privacyOptions.forEachIndexed { idx, (value, titleText, descText) ->
@@ -3999,6 +4000,7 @@ private fun AIAssistSubpageContent(
                         text = when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Next-Prompt Engine"
                             L10n.AppLang.JA -> "プロンプト提案エンジン"
+                            L10n.AppLang.TR -> "Sonraki İstem Motoru"
                             L10n.AppLang.ZH_HANT -> "提示詞建議通道"
                             L10n.AppLang.ZH -> "提示词建议通道"
                         },
@@ -4046,6 +4048,7 @@ private fun AIAssistSubpageContent(
                         text = when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Translation & Diagnostic Logs"
                             L10n.AppLang.JA -> "翻訳ログ・モジュール診断"
+                            L10n.AppLang.TR -> "Çeviri ve Tanılama Günlükleri"
                             L10n.AppLang.ZH_HANT -> "翻譯日誌與模組診斷"
                             L10n.AppLang.ZH -> "翻译日志与模块诊断"
                         },
@@ -4094,7 +4097,7 @@ private fun AIAssistEngineSubpageContent(
             listOf(
                 com.antigravity.mobile.data.service.AIAssistProviderSpec(
                     id = "inherit",
-                    name = t4("跟随翻译通道", "跟隨翻譯通道", "Follow Translation Engine", "翻訳エンジンに追従"),
+                    name = t5("跟随翻译通道", "跟隨翻譯通道", "Follow Translation Engine", "翻訳エンジンに追従", "Çeviri Motorunu İzle"),
                     requiresApiKey = false
                 )
             ) + baseProviders
@@ -5158,9 +5161,10 @@ private fun AIAssistLogsSubpageContent(
     var statusFilter by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    fun t4(zh: String, zhHant: String, en: String, ja: String): String = when (L10n.currentLang) {
+    fun t5(zh: String, zhHant: String, en: String, ja: String, tr: String): String = when (L10n.currentLang) {
         L10n.AppLang.EN -> en
         L10n.AppLang.JA -> ja
+        L10n.AppLang.TR -> tr
         L10n.AppLang.ZH_HANT -> zhHant
         L10n.AppLang.ZH -> zh
     }
@@ -5175,7 +5179,7 @@ private fun AIAssistLogsSubpageContent(
             if (res != null && res.isSuccess) {
                 logsResponse = res.getOrThrow()
             } else {
-                errorMsg = res?.exceptionOrNull()?.message ?: t4("加载失败", "載入失敗", "Failed to load", "読み込み失敗")
+                errorMsg = res?.exceptionOrNull()?.message ?: t5("加载失败", "載入失敗", "Failed to load", "読み込み失敗", "Yüklenemedi")
             }
         }
     }
@@ -5196,9 +5200,9 @@ private fun AIAssistLogsSubpageContent(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
-                    "" to t4("全部", "全部", "All", "すべて"),
-                    "error" to t4("仅错误", "僅錯誤", "Errors", "エラー"),
-                    "cache_hit" to t4("缓存命中", "快取命中", "Cache", "キャッシュ")
+                    "" to t5("全部", "全部", "All", "すべて", "Tümü"),
+                    "error" to t5("仅错误", "僅錯誤", "Errors", "エラー", "Hatalar"),
+                    "cache_hit" to t5("缓存命中", "快取命中", "Cache", "キャッシュ", "Önbellek")
                 ).forEach { (key, label) ->
                     val selected = statusFilter == key
                     Box(
@@ -5220,14 +5224,14 @@ private fun AIAssistLogsSubpageContent(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = t4("刷新", "重新整理", "Refresh", "更新"),
+                    text = t5("刷新", "重新整理", "Refresh", "更新", "Yenile"),
                     color = colors.accentBlue,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.clickable { reload() }.padding(4.dp)
                 )
                 Text(
-                    text = t4("清空", "清空", "Clear", "消去"),
+                    text = t5("清空", "清空", "Clear", "消去", "Temizle"),
                     color = colors.accentRed,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -5252,7 +5256,7 @@ private fun AIAssistLogsSubpageContent(
             if (entries.isEmpty()) {
                 Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = t4("暂无翻译日志记录", "暫無翻譯日誌記錄", "No translation logs yet.", "翻訳ログはまだありません。"),
+                        text = t5("暂无翻译日志记录", "暫無翻譯日誌記錄", "No translation logs yet.", "翻訳ログはまだありません。", "Henüz çeviri günlüğü yok."),
                         color = colors.textSecondary,
                         fontSize = 13.5.sp
                     )
