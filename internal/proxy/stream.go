@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"compress/flate"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -14,6 +16,11 @@ import (
 	"github.com/gorilla/websocket"
 
 	"antigravity-mobile/internal/i18n"
+)
+
+const (
+	streamInitialStepWindow = 120
+	maxCascadeStepsPageSize = 500
 )
 
 // streamRunningKeepaliveInterval bounds silent periods while RUNNING so proxies/tunnels stay alive across >5 min thinking.
@@ -30,6 +37,8 @@ type StreamUpdatePayload struct {
 	ErrorMessage       string               `json:"errorMessage,omitempty"`
 	Duration           string               `json:"duration"`
 	TotalSteps         int                  `json:"totalSteps"`
+	StepsOffset        int                  `json:"stepsOffset,omitempty"`
+	HasMoreSteps       bool                 `json:"hasMoreSteps,omitempty"`
 	TotalTools         int                  `json:"totalTools"`
 	TotalMessages      int                  `json:"totalMessages"`
 	HasMore            bool                 `json:"hasMore"`
@@ -215,11 +224,94 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 	} else {
 		contentHash = hashStrings(last.Content)
 	}
-	return fmt.Sprintf("%s:%t:%d:%d:%s:%s:%d:%s:%t:%t:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%x", p.Status, p.HasError, p.TotalSteps, p.TotalTools, last.Type, last.Status, lastLen, msgsKey, p.CanProceed, p.ProceedDismissed, piKey, queuedKey, tasksKey, p.ActiveModel, p.DesktopActiveModel, p.Title, swarmKey, cmKey, sugKey, tpKey, contentHash)
+	stepsHash := hashStepsLightSummary(p.Steps)
+	return fmt.Sprintf("%s:%t:%d:%d:%t:%d:%s:%s:%d:%s:%t:%t:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%x:%x", p.Status, p.HasError, p.TotalSteps, p.StepsOffset, p.HasMoreSteps, p.TotalTools, last.Type, last.Status, lastLen, msgsKey, p.CanProceed, p.ProceedDismissed, piKey, queuedKey, tasksKey, p.ActiveModel, p.DesktopActiveModel, p.Title, swarmKey, cmKey, sugKey, tpKey, contentHash, stepsHash)
 }
 
-// rawTrajectorySignature computes an O(1) lightweight fingerprint of the raw upstream response
-// to skip expensive ParseTrajectoryDetails and regex scans during 250ms stream polling when unchanged.
+// hashStepsLightSummary computes a fast, allocation-free FNV-64 fingerprint across ALL steps
+// (index + type + status + interaction presence + output/content lengths) so mutations in
+// earlier steps[0..n-2] (parallel tools, background tasks, subagent calls) are always detected.
+func hashStepsLightSummary(steps []TrajectoryStep) uint64 {
+	h := newFNV64()
+	h.num(len(steps))
+	for i := range steps {
+		s := &steps[i]
+		h.num(i)
+		h.str(s.Type)
+		h.str(s.Status)
+		h.num(len(s.Content))
+		h.flag(s.RequestedInteraction != nil)
+		if s.PlannerResponse != nil {
+			h.num(len(s.PlannerResponse.Response))
+			h.num(len(s.PlannerResponse.Thinking))
+			h.num(len(s.PlannerResponse.RawThinking))
+		}
+		if s.RunCommand != nil {
+			h.num(len(s.RunCommand.CommandLine))
+			h.num(len(s.RunCommand.StdoutBuffer))
+			h.num(len(s.RunCommand.StderrBuffer))
+			h.flag(s.RunCommand.UserRejected)
+			if s.RunCommand.ExitCode != nil {
+				h.u8(1)
+				h.num(*s.RunCommand.ExitCode)
+			}
+			if s.RunCommand.CombinedOutput != nil {
+				h.num(len(s.RunCommand.CombinedOutput.Full))
+				h.num(len(s.RunCommand.CombinedOutput.Truncated))
+			}
+			if s.RunCommand.StdoutOutput != nil {
+				h.num(len(s.RunCommand.StdoutOutput.Full))
+				h.num(len(s.RunCommand.StdoutOutput.Truncated))
+			}
+			if s.RunCommand.StderrOutput != nil {
+				h.num(len(s.RunCommand.StderrOutput.Full))
+				h.num(len(s.RunCommand.StderrOutput.Truncated))
+			}
+		}
+		if s.ToolCall != nil {
+			h.num(len(s.ToolCall.Name))
+			h.num(len(s.ToolCall.ToolSummary))
+			h.num(len(s.ToolCall.ArgumentsJson))
+		}
+		if s.Metadata.ToolCall != nil {
+			h.num(len(s.Metadata.ToolCall.Name))
+			h.num(len(s.Metadata.ToolCall.ArgumentsJson))
+		}
+		if s.Generic != nil && s.Generic.Result != nil && s.Generic.Result.StepRenderInfo != nil {
+			ri := s.Generic.Result.StepRenderInfo
+			h.num(len(ri.Title))
+			h.num(len(ri.Markdown))
+			h.num(len(ri.TitleParts))
+			h.num(len(ri.ContentBlocks))
+			for j := range ri.ContentBlocks {
+				cb := &ri.ContentBlocks[j]
+				if cb.Terminal != nil {
+					h.num(len(cb.Terminal.Output))
+					h.num(len(cb.Terminal.Command))
+				}
+				h.num(len(cb.Markdown))
+			}
+		}
+		if s.TaskDetails != nil {
+			h.num(len(s.TaskDetails.ID))
+			h.num(len(s.TaskDetails.Description))
+		}
+		if s.ErrorMessage != nil {
+			h.num(len(s.ErrorMessage.Error.ShortError))
+			h.num(len(s.ErrorMessage.Error.UserErrorMessage))
+		}
+		if s.InvokeSubagent != nil {
+			h.num(len(s.InvokeSubagent.Subagents))
+			h.num(len(s.InvokeSubagent.Results))
+		}
+	}
+	return uint64(h)
+}
+
+// rawTrajectorySignature computes a lightweight fingerprint of the raw upstream response
+// across all steps (plus tail content hash) to skip expensive ParseTrajectoryDetails and
+// regex scans during 250ms stream polling when unchanged, while still catching earlier-step
+// mutations during parallel tool execution or background tasks.
 func rawTrajectorySignature(raw *upstreamTrajectoryResp) string {
 	if raw == nil {
 		return ""
@@ -245,39 +337,8 @@ func rawTrajectorySignature(raw *upstreamTrajectoryResp) string {
 		return fmt.Sprintf("%s:%d:%s:%d:%s:%d", raw.Status, n, title, pamCount, lastPamID, lastPamLen)
 	}
 
+	allStepsHash := hashStepsLightSummary(steps)
 	last := steps[n-1]
-	lastContentLen := len(last.Content)
-	if last.PlannerResponse != nil {
-		lastContentLen += len(last.PlannerResponse.Response) + len(last.PlannerResponse.Thinking) + len(last.PlannerResponse.RawThinking)
-	}
-	if last.RunCommand != nil {
-		lastContentLen += len(last.RunCommand.CommandLine) + len(last.RunCommand.StdoutBuffer) + len(last.RunCommand.StderrBuffer)
-		if last.RunCommand.CombinedOutput != nil {
-			lastContentLen += len(last.RunCommand.CombinedOutput.Full) + len(last.RunCommand.CombinedOutput.Truncated)
-		}
-		if last.RunCommand.StdoutOutput != nil {
-			lastContentLen += len(last.RunCommand.StdoutOutput.Full) + len(last.RunCommand.StdoutOutput.Truncated)
-		}
-	}
-	if last.ToolCall != nil {
-		lastContentLen += len(last.ToolCall.Name) + len(last.ToolCall.ArgumentsJson)
-	}
-	if last.Metadata.ToolCall != nil {
-		lastContentLen += len(last.Metadata.ToolCall.Name) + len(last.Metadata.ToolCall.ArgumentsJson)
-	}
-	if last.Generic != nil && last.Generic.Result != nil && last.Generic.Result.StepRenderInfo != nil {
-		ri := last.Generic.Result.StepRenderInfo
-		lastContentLen += len(ri.Title) + len(ri.Markdown) + len(ri.TitleParts) + len(ri.ContentBlocks)
-		for _, cb := range ri.ContentBlocks {
-			if cb.Terminal != nil {
-				lastContentLen += len(cb.Terminal.Output) + len(cb.Terminal.Command)
-			}
-			lastContentLen += len(cb.Markdown)
-		}
-	}
-	if last.TaskDetails != nil {
-		lastContentLen += len(last.TaskDetails.Description)
-	}
 	hasPI := (last.RequestedInteraction != nil)
 
 	var contentHash uint64
@@ -289,8 +350,44 @@ func rawTrajectorySignature(raw *upstreamTrajectoryResp) string {
 	} else {
 		contentHash = hashStrings(last.Content)
 	}
-	return fmt.Sprintf("%s:%d:%s:%s:%d:%t:%s:%d:%s:%d:%x",
-		raw.Status, n, last.Type, last.Status, lastContentLen, hasPI, title, pamCount, lastPamID, lastPamLen, contentHash)
+	return fmt.Sprintf("%s:%d:%s:%s:%x:%t:%s:%d:%s:%d:%x",
+		raw.Status, n, last.Type, last.Status, allStepsHash, hasPI, title, pamCount, lastPamID, lastPamLen, contentHash)
+}
+
+var (
+	streamStepsOffsetMu    sync.Mutex
+	streamStepsOffsetByRev = make(map[uint64]int)
+)
+
+func saveStreamStepsOffset(rev uint64, offset int) {
+	if rev == 0 {
+		return
+	}
+	streamStepsOffsetMu.Lock()
+	if len(streamStepsOffsetByRev) >= maxStreamResumeEntries {
+		// Evict oldest revision key
+		var minRev uint64
+		for k := range streamStepsOffsetByRev {
+			if minRev == 0 || k < minRev {
+				minRev = k
+			}
+		}
+		if minRev != 0 {
+			delete(streamStepsOffsetByRev, minRev)
+		}
+	}
+	streamStepsOffsetByRev[rev] = offset
+	streamStepsOffsetMu.Unlock()
+}
+
+func lookupStreamStepsOffset(rev uint64) (int, bool) {
+	if rev == 0 {
+		return 0, false
+	}
+	streamStepsOffsetMu.Lock()
+	off, ok := streamStepsOffsetByRev[rev]
+	streamStepsOffsetMu.Unlock()
+	return off, ok
 }
 
 // HandleCascadeStream serves a WebSocket connection for continuous real-time trajectory updates.
@@ -308,6 +405,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		((strings.Contains(ua, "CFNetwork") || strings.Contains(ua, "Darwin") || strings.Contains(ua, "Antigravity")) && !strings.Contains(ua, "Mozilla"))
 
 	wantDelta := r.URL.Query().Get("delta") == "1"
+	wantFullSteps := r.URL.Query().Get("full") == "1"
 	sinceRev, _ := strconv.ParseUint(r.URL.Query().Get("sinceRev"), 10, 64)
 	// Step-rendering clients (the web app) never read the messages window; messages=0 drops it so
 	// every frame (and the large init frame) is not sent twice in two shapes.
@@ -397,12 +495,18 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	lastJSONWriteAt := time.Now()
 	var connStreamRev uint64
 	resumedFromRev := false
+	stepsBaseOffset := 0
+	stepsBaseOffsetSet := false
 	if wantDelta && sinceRev > 0 {
 		if savedDelta, savedFP, ok := p.streamResume.lookup(sinceRev, cascadeID, isMessagesOnly, omitMessages); ok {
 			deltaState = savedDelta
 			lastFingerprint = savedFP
 			connStreamRev = sinceRev
 			resumedFromRev = true
+			if savedOff, hasOff := lookupStreamStepsOffset(sinceRev); hasOff {
+				stepsBaseOffset = savedOff
+				stepsBaseOffsetSet = true
+			}
 		}
 	}
 	cachedStreamTitle := streamTitle
@@ -481,7 +585,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			return true
 		}
 
-		rawSig := rawTrajectorySignature(rawResp) + "|" + p.subagentLiveSignature(rawResp) + "|" + p.sideQuestionLiveSignature(cascadeID) + "|" + GetSwarmSignature(cascadeID) + "|" + desktopModel + "|" + p.liveStreamAuxSignature(cascadeID) + "|" + p.nextPromptSignature(cascadeID) + "|" + p.liveTextTranslateSignature(cascadeID)
+		rawSig := rawTrajectorySignature(rawResp) + "|" + p.subagentLiveSignature(rawResp) + "|" + p.sideQuestionLiveSignature(cascadeID) + "|" + GetSwarmSignature(cascadeID) + "|" + desktopModel + "|" + p.liveStreamAuxSignature(cascadeID) + "|" + p.proceedDismissedSignature(cascadeID, len(rawResp.Trajectory.Steps)) + "|" + p.nextPromptSignature(cascadeID) + "|" + p.liveTextTranslateSignature(cascadeID)
 		if !firstPush && rawSig == lastRawSig && (time.Since(lastTitleLookupTime) < 2*time.Second || cachedStreamTitle != "") {
 			// Fast path: Upstream trajectory has not changed at all.
 			// Keep L7 stream alive across >5 minute silent thinking via lightweight JSON noop every 25s.
@@ -535,6 +639,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		details.AllMessages = p.enrichSubagentMessages(details.AllMessages)
+		registerTrajectorySubagentLinks(cascadeID, details.ParentConversation, details.Subagents, details.AllMessages)
 		if details.BranchOrigin != nil && details.BranchOrigin.ParentCascadeID != "" && details.BranchOrigin.ParentTitle == "" {
 			originCopy := *details.BranchOrigin
 			if pt := p.lookupCascadeTitle(originCopy.ParentCascadeID, port, token); pt != "" {
@@ -641,7 +746,38 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if !isMessagesOnly {
-			payload.Steps = details.Steps
+			totalSteps := len(details.Steps)
+			if payload.TotalSteps < totalSteps {
+				payload.TotalSteps = totalSteps
+			}
+			if !wantFullSteps && totalSteps > streamInitialStepWindow {
+				if !stepsBaseOffsetSet {
+					stepsBaseOffset = totalSteps - streamInitialStepWindow
+					stepsBaseOffsetSet = true
+				}
+				if stepsBaseOffset > totalSteps {
+					stepsBaseOffset = totalSteps
+				}
+				payload.Steps = details.Steps[stepsBaseOffset:]
+				payload.StepsOffset = stepsBaseOffset
+				payload.HasMoreSteps = stepsBaseOffset > 0
+			} else {
+				if !stepsBaseOffsetSet {
+					stepsBaseOffset = 0
+					stepsBaseOffsetSet = true
+				} else if stepsBaseOffset > totalSteps {
+					stepsBaseOffset = totalSteps
+				}
+				if !wantFullSteps && stepsBaseOffset > 0 {
+					payload.Steps = details.Steps[stepsBaseOffset:]
+					payload.StepsOffset = stepsBaseOffset
+					payload.HasMoreSteps = true
+				} else {
+					payload.Steps = details.Steps
+					payload.StepsOffset = 0
+					payload.HasMoreSteps = false
+				}
+			}
 			if len(liveTranslations) > 0 {
 				payload.LiveTextTranslations = liveTranslations
 			}
@@ -672,6 +808,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			if wantDelta {
 				deltaState.apply(&payload)
 				connStreamRev = p.streamResume.save(connStreamRev, cascadeID, isMessagesOnly, omitMessages, fp, &deltaState)
+				saveStreamStepsOffset(connStreamRev, stepsBaseOffset)
 				payload.Rev = connStreamRev
 			}
 			firstPush = false
@@ -731,4 +868,121 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// CascadeStepsResponse is returned by GET /gateway/cascade/steps for on-demand step pagination.
+type CascadeStepsResponse struct {
+	Steps      []TrajectoryStep `json:"steps"`
+	TotalSteps int              `json:"totalSteps"`
+	Offset     int              `json:"offset"`
+	HasMore    bool             `json:"hasMore"`
+}
+
+// HandleCascadeSteps serves GET /gateway/cascade/steps?cascadeId=<id>&offset=<int>&limit=<int>
+// so Web PWA clients receiving a windowed init slice (latest 120 steps) can fetch earlier steps on demand.
+func (p *Proxy) HandleCascadeSteps(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	q := r.URL.Query()
+	cascadeID := strings.TrimSpace(q.Get("cascadeId"))
+	if cascadeID == "" {
+		w.Header().Set(HeaderMgyError, ErrCodeInvalidCascadeID)
+		http.Error(w, `{"error":"missing cascadeId"}`, http.StatusBadRequest)
+		return
+	}
+
+	limit := streamInitialStepWindow
+	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
+		if val, err := strconv.Atoi(rawLimit); err == nil && val > 0 {
+			limit = val
+			if limit > maxCascadeStepsPageSize {
+				limit = maxCascadeStepsPageSize
+			}
+		}
+	}
+
+	hasOffset := q.Has("offset") && strings.TrimSpace(q.Get("offset")) != ""
+	reqOffset := 0
+	if hasOffset {
+		if val, err := strconv.Atoi(strings.TrimSpace(q.Get("offset"))); err == nil && val >= 0 {
+			reqOffset = val
+		}
+	}
+
+	port, token, _ := p.ensureActiveUpstream(r.Context())
+	if port == 0 {
+		p.writeUpstreamUnavailable(w)
+		return
+	}
+	if IsDeletedCascade(cascadeID) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set(HeaderMgyError, ErrCodeUpstreamNotFound)
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"cascade trajectory has been deleted"}`))
+		return
+	}
+
+	rawResp, err := p.fetchUpstreamTrajectory(cascadeID, port, token)
+	if err != nil {
+		errBytes, _ := json.Marshal(map[string]string{"error": err.Error()})
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		annotateUpstreamErrorHeader(w.Header(), http.StatusBadGateway, errBytes)
+		w.Header().Set("Content-Length", strconv.Itoa(len(errBytes)))
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write(errBytes)
+		return
+	}
+
+	details := p.ParseTrajectoryDetailsCached(rawResp)
+	allSteps := details.Steps
+	total := len(allSteps)
+
+	var start, end int
+	if !hasOffset {
+		start = total - limit
+		if start < 0 {
+			start = 0
+		}
+		end = total
+	} else {
+		start = reqOffset
+		if start > total {
+			start = total
+		}
+		end = start + limit
+		if end > total {
+			end = total
+		}
+	}
+
+	sliced := allSteps[start:end]
+	if sliced == nil {
+		sliced = []TrajectoryStep{}
+	}
+	respBytes, err := json.Marshal(CascadeStepsResponse{
+		Steps:      sliced,
+		TotalSteps: total,
+		Offset:     start,
+		HasMore:    start > 0,
+	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	sum := sha256.Sum256(respBytes)
+	etag := fmt.Sprintf(`W/"steps-%x"`, sum[:12])
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, no-cache")
+	if ifNoneMatchMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Length", strconv.Itoa(len(respBytes)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(respBytes)
 }

@@ -783,8 +783,7 @@ func isHubRoutablePath(path string) bool {
 		strings.HasPrefix(path, "/exa.remoting.") ||
 		strings.HasPrefix(path, "/product.v1.") ||
 		path == "/connect-websocket" ||
-		path == "/voice/ws" ||
-		path == "/voice/health" {
+		strings.HasPrefix(path, "/voice/") {
 		return true
 	}
 	if strings.HasPrefix(path, "/api/exa.") || strings.HasPrefix(path, "/api/product.") {

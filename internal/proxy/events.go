@@ -7,8 +7,12 @@ import (
 	"hash/fnv"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"path"
+	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,12 +51,26 @@ const (
 	eventsWriteTimeout = 5 * time.Second
 )
 
+// EventsAlert carries a verified task-lifecycle notification from notifier.Watcher to Web clients.
+type EventsAlert struct {
+	Kind              string `json:"kind"` // "done" | "action" | "error"
+	CascadeID         string `json:"cascadeId,omitempty"`
+	Title             string `json:"title,omitempty"`
+	Body              string `json:"body,omitempty"`
+	ConversationTitle string `json:"conversationTitle,omitempty"`
+	WorkspaceName     string `json:"workspaceName,omitempty"`
+	Summary           string `json:"summary,omitempty"`
+	StepCount         int    `json:"stepCount,omitempty"`
+}
+
 type eventsFrame struct {
-	Type      string `json:"type"`
-	Rev       uint64 `json:"rev"`
-	TS        int64  `json:"ts,omitempty"`        // server unix ms (beat/hello)
-	Desktop   string `json:"desktop,omitempty"`   // ok | down | unknown (beat/hello)
-	Unchanged bool   `json:"unchanged,omitempty"` // true on hello when client's sinceRev matches current rev
+	Type      string            `json:"type"`
+	Rev       uint64            `json:"rev"`
+	TS        int64             `json:"ts,omitempty"`        // server unix ms (beat/hello/alert/drafts_changed/ui_preferences_changed/conversation_order_changed)
+	Desktop   string            `json:"desktop,omitempty"`   // ok | down | unknown (beat/hello)
+	Unchanged bool              `json:"unchanged,omitempty"` // true on hello when client's sinceRev matches current rev
+	Alert     *EventsAlert      `json:"alert,omitempty"`     // present when Type == "alert"
+	BgTaskSig string            `json:"bgTaskSig,omitempty"` // short hash of active background tasks on beat/changed frames
 }
 
 // desktopState reports whether the desktop language_server is reachable: "ok", "down" or "unknown"
@@ -68,7 +86,8 @@ func (p *Proxy) desktopState() string {
 }
 
 type eventSub struct {
-	wake chan struct{} // capacity 1: bursts of changes coalesce into one frame
+	wake      chan struct{}         // capacity 1: bursts of changes coalesce into one frame
+	alerts    chan EventsAlert      // verified task completion/approval/error alerts
 }
 
 // eventsHub fans change notifications out to subscribers. The zero value is ready to use.
@@ -98,7 +117,10 @@ func (h *eventsHub) currentRevAndHasSig() (uint64, bool) {
 
 // subscribe registers a subscriber; the first one starts the detector via start.
 func (h *eventsHub) subscribe(start func(ctx context.Context, nudge <-chan struct{})) (*eventSub, func()) {
-	s := &eventSub{wake: make(chan struct{}, 1)}
+	s := &eventSub{
+		wake:      make(chan struct{}, 1),
+		alerts:    make(chan EventsAlert, 16),
+	}
 	h.mu.Lock()
 	if h.subs == nil {
 		h.subs = make(map[*eventSub]struct{})
@@ -166,6 +188,201 @@ func (h *eventsHub) requestCheck() {
 	default:
 	}
 }
+
+func (h *eventsHub) broadcastAlert(al EventsAlert) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s := range h.subs {
+		select {
+		case s.alerts <- al:
+		default:
+		}
+	}
+}
+
+// notifyEnrichedChange advances rev and wakes subscribers when async trajectory enrichment
+// populates fresh needsInput / hasError / title metadata into the in-memory trajectory cache.
+func (h *eventsHub) notifyEnrichedChange() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.subs) == 0 {
+		return
+	}
+	h.rev++
+	for s := range h.subs {
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+var (
+	reAlertCodeFence    = regexp.MustCompile("(?s)```[a-zA-Z0-9_-]*\\n?(.*?)```")
+	reAlertMarkdownLink = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]+\)`)
+	reAlertInlineCode   = regexp.MustCompile("`([^`]+)`")
+	reAlertHeading      = regexp.MustCompile(`(?m)^[ \t]*#{1,6}[ \t]+`)
+	reAlertQuoteBullet  = regexp.MustCompile(`(?m)^[ \t]*(?:>+[ \t]*|[-*+][ \t]+|\d+\.[ \t]+)`)
+	reAlertMultiSpace   = regexp.MustCompile(`\s+`)
+)
+
+func stripMarkdownForAlertSummary(raw string, maxRunes int) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	s = reAlertCodeFence.ReplaceAllString(s, " ")
+	s = reAlertMarkdownLink.ReplaceAllString(s, "$1")
+	s = reAlertInlineCode.ReplaceAllString(s, "$1")
+	s = reAlertHeading.ReplaceAllString(s, "")
+	s = reAlertQuoteBullet.ReplaceAllString(s, "")
+	s = strings.NewReplacer("**", "", "__", "", "~~", "", "|", " ").Replace(s)
+	s = reAlertMultiSpace.ReplaceAllString(s, " ")
+	s = strings.TrimSpace(s)
+	if maxRunes <= 0 {
+		maxRunes = 140
+	}
+	runes := []rune(s)
+	if len(runes) > maxRunes {
+		return strings.TrimSpace(string(runes[:maxRunes-1])) + "…"
+	}
+	return s
+}
+
+func workspaceNameFromURI(rawURI string) string {
+	s := strings.TrimSpace(rawURI)
+	if s == "" {
+		return ""
+	}
+	if u, err := url.Parse(s); err == nil && u.Path != "" {
+		s = u.Path
+	}
+	s = strings.TrimRight(s, "/\\")
+	if s == "" {
+		return ""
+	}
+	base := path.Base(strings.ReplaceAll(s, "\\", "/"))
+	if base == "." || base == "/" {
+		return ""
+	}
+	return base
+}
+
+func extractAlertMetaFromDetails(kind string, details *TrajectoryDetails) (convTitle, workspaceName, summary string, stepCount int) {
+	if details == nil {
+		return "", "", "", 0
+	}
+	if t := strings.TrimSpace(details.Title); t != "" && !isUntitledPlaceholderTitle(t) {
+		convTitle = t
+	}
+	workspaceName = workspaceNameFromURI(details.WorkspaceURI)
+	stepCount = details.TotalSteps
+
+	switch kind {
+	case "action":
+		if pi := details.PendingInteraction; pi != nil {
+			for _, cand := range []string{pi.Target, pi.Title, pi.Description} {
+				if cleaned := stripMarkdownForAlertSummary(cand, 140); cleaned != "" {
+					summary = cleaned
+					break
+				}
+			}
+			if summary == "" && len(pi.Questions) > 0 {
+				summary = stripMarkdownForAlertSummary(pi.Questions[0].Question, 140)
+			}
+		} else if details.CanProceed && !details.ProceedDismissed {
+			summary = "方案已就绪，等待确认 Proceed 继续执行"
+		}
+	case "error":
+		if cleaned := stripMarkdownForAlertSummary(details.ErrorMessage, 140); cleaned != "" {
+			summary = cleaned
+		}
+		if summary == "" {
+			for i := len(details.AllMessages) - 1; i >= 0; i-- {
+				m := details.AllMessages[i]
+				if m.Type == "error" {
+					cand := strings.TrimSpace(m.Text)
+					if cand == "" {
+						cand = strings.TrimSpace(m.Content)
+					}
+					if cleaned := stripMarkdownForAlertSummary(cand, 140); cleaned != "" {
+						summary = cleaned
+						break
+					}
+				}
+			}
+		}
+	}
+
+	if summary == "" {
+		for i := len(details.AllMessages) - 1; i >= 0; i-- {
+			m := details.AllMessages[i]
+			if m.Type != "agent" && m.Role != "assistant" {
+				continue
+			}
+			cand := strings.TrimSpace(m.Text)
+			if cand == "" {
+				cand = strings.TrimSpace(m.Content)
+			}
+			if cleaned := stripMarkdownForAlertSummary(cand, 140); cleaned != "" {
+				summary = cleaned
+				break
+			}
+		}
+	}
+	if summary == "" && details.TaskProgress != nil {
+		for _, cand := range []string{details.TaskProgress.TaskSummary, details.TaskProgress.TaskStatus} {
+			if cleaned := stripMarkdownForAlertSummary(cand, 140); cleaned != "" {
+				summary = cleaned
+				break
+			}
+		}
+	}
+	if summary == "" {
+		summary = stripMarkdownForAlertSummary(details.ActiveFocus, 140)
+	}
+	return convTitle, workspaceName, summary, stepCount
+}
+
+// EnrichAlert attaches conversation title, workspace name, step count, and a concise summary
+// excerpt from the local trajectory cache for authenticated Web /gateway/events clients.
+func (p *Proxy) EnrichAlert(kind, cascadeID, title, body string) EventsAlert {
+	al := EventsAlert{
+		Kind:      kind,
+		CascadeID: cascadeID,
+		Title:     title,
+		Body:      body,
+	}
+	if p == nil || cascadeID == "" {
+		return al
+	}
+	if details, err := p.FetchTrajectoryDetails(cascadeID, 30*time.Second); err == nil && details != nil {
+		al.ConversationTitle, al.WorkspaceName, al.Summary, al.StepCount = extractAlertMetaFromDetails(kind, details)
+	}
+	if al.ConversationTitle == "" {
+		if cachedTitle := strings.TrimSpace(getCachedCascadeTitleAny(cascadeID)); cachedTitle != "" && !isUntitledPlaceholderTitle(cachedTitle) {
+			al.ConversationTitle = cachedTitle
+		}
+	}
+	return al
+}
+
+// BroadcastAlertEvent fans a verified task alert out to all connected /gateway/events WebSocket clients.
+func (p *Proxy) BroadcastAlertEvent(kind, cascadeID, title, body string) {
+	if p == nil || kind == "" {
+		return
+	}
+	p.events.broadcastAlert(p.EnrichAlert(kind, cascadeID, title, body))
+}
+
+// BroadcastAlertEventWithMeta fans an already-enriched EventsAlert out to /gateway/events subscribers.
+func (p *Proxy) BroadcastAlertEventWithMeta(al EventsAlert) {
+	if p == nil || al.Kind == "" {
+		return
+	}
+	p.events.broadcastAlert(al)
+}
+
 
 // listSignature hashes the visible-relevant state of every non-deleted cascade in a raw
 // GetAllCascadeTrajectories body. Any change to an entry (status, step count, timestamps,
@@ -327,8 +544,28 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 
 	desktop := p.desktopState()
+	lastBgTaskSig := ""
+	resolveBgTaskSig := func() string {
+		cur := p.BackgroundTasksSignature()
+		if cur != "" {
+			lastBgTaskSig = cur
+			return cur
+		}
+		if lastBgTaskSig != "" {
+			lastBgTaskSig = ""
+			return "0"
+		}
+		return ""
+	}
 	beat := func(typ string, unchanged bool) error {
-		return write(eventsFrame{Type: typ, Rev: p.events.currentRev(), TS: time.Now().UnixMilli(), Desktop: desktop, Unchanged: unchanged})
+		return write(eventsFrame{
+			Type:      typ,
+			Rev:       p.events.currentRev(),
+			TS:        time.Now().UnixMilli(),
+			Desktop:   desktop,
+			Unchanged: unchanged,
+			BgTaskSig: resolveBgTaskSig(),
+		})
 	}
 	if err := beat("hello", helloUnchanged); err != nil {
 		return
@@ -345,7 +582,12 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		case <-closed:
 			return
 		case <-sub.wake:
-			if err := write(eventsFrame{Type: "changed", Rev: p.events.currentRev()}); err != nil {
+			if err := write(eventsFrame{Type: "changed", Rev: p.events.currentRev(), BgTaskSig: resolveBgTaskSig()}); err != nil {
+				return
+			}
+		case al := <-sub.alerts:
+			alCopy := al
+			if err := write(eventsFrame{Type: "alert", Rev: p.events.currentRev(), TS: time.Now().UnixMilli(), Alert: &alCopy}); err != nil {
 				return
 			}
 		case <-beatTick.C:

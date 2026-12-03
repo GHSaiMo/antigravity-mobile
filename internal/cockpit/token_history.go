@@ -859,16 +859,28 @@ type ConversationSessionUsage struct {
 }
 
 type sessionUsageCacheEntry struct {
-	dbPath    string
-	size      int64
-	modTime   int64
-	checkedAt time.Time
-	usage     *ConversationSessionUsage
+	dbPath        string
+	size          int64
+	modTime       int64
+	fallbackModel string
+	checkedAt     time.Time
+	usage         *ConversationSessionUsage
+}
+
+type subagentChildrenDBStamp struct {
+	path    string
+	size    int64
+	modTime int64
 }
 
 var (
 	sessionUsageCacheMu sync.Mutex
 	sessionUsageCache   = make(map[string]sessionUsageCacheEntry)
+
+	subagentChildrenCacheMu sync.Mutex
+	subagentChildrenBySrc   = make(map[string]map[string][]string)
+	subagentChildrenStamps  = make(map[string]subagentChildrenDBStamp)
+	subagentChildrenChecked = make(map[string]time.Time)
 )
 
 // ClearSessionUsageCache clears the in-memory per-conversation session token usage cache (used in tests).
@@ -876,6 +888,101 @@ func ClearSessionUsageCache() {
 	sessionUsageCacheMu.Lock()
 	sessionUsageCache = make(map[string]sessionUsageCacheEntry)
 	sessionUsageCacheMu.Unlock()
+	ClearSubagentChildrenCache()
+}
+
+// ClearSubagentChildrenCache clears the cached parent->children map loaded from conversation_summaries.db.
+func ClearSubagentChildrenCache() {
+	subagentChildrenCacheMu.Lock()
+	subagentChildrenBySrc = make(map[string]map[string][]string)
+	subagentChildrenStamps = make(map[string]subagentChildrenDBStamp)
+	subagentChildrenChecked = make(map[string]time.Time)
+	subagentChildrenCacheMu.Unlock()
+}
+
+func statSQLiteWithWAL(dbPath string) (size int64, modTime int64, ok bool) {
+	st, err := os.Stat(dbPath)
+	if err != nil || st.IsDir() {
+		return 0, 0, false
+	}
+	size = st.Size()
+	modTime = st.ModTime().UnixNano()
+	if walSt, walErr := os.Stat(dbPath + "-wal"); walErr == nil && !walSt.IsDir() {
+		size += walSt.Size()
+		if wm := walSt.ModTime().UnixNano(); wm > modTime {
+			modTime = wm
+		}
+	}
+	return size, modTime, true
+}
+
+// LookupDirectSubagentChildren returns direct child subagent conversation IDs whose parentConversationId
+// matches parentID in local conversation_summaries.db (cached by DB + WAL mtime and size).
+func LookupDirectSubagentChildren(parentID string) []string {
+	parentID = strings.TrimSpace(parentID)
+	if !isSafeConvID(parentID) {
+		return nil
+	}
+	now := time.Now()
+	var out []string
+	seen := make(map[string]struct{})
+	for _, src := range []string{"desktop", "cli"} {
+		childrenMap := loadSubagentChildrenMapForSource(src, now)
+		for _, cid := range childrenMap[parentID] {
+			if _, dup := seen[cid]; !dup {
+				seen[cid] = struct{}{}
+				out = append(out, cid)
+			}
+		}
+	}
+	return out
+}
+
+func loadSubagentChildrenMapForSource(source string, now time.Time) map[string][]string {
+	dbPath := summariesDBPathForSource(source)
+	var size, modTime int64
+	if dbPath != "" {
+		if s, m, ok := statSQLiteWithWAL(dbPath); ok {
+			size, modTime = s, m
+		} else {
+			dbPath = ""
+		}
+	}
+
+	subagentChildrenCacheMu.Lock()
+	lastChecked := subagentChildrenChecked[source]
+	stamp, hasStamp := subagentChildrenStamps[source]
+	if hasStamp && stamp.path == dbPath && stamp.size == size && stamp.modTime == modTime {
+		if dbPath != "" || now.Sub(lastChecked) < runtimeModelNegativeTTL {
+			cached := subagentChildrenBySrc[source]
+			subagentChildrenCacheMu.Unlock()
+			return cached
+		}
+	}
+	subagentChildrenCacheMu.Unlock()
+
+	var next map[string][]string
+	if dbPath != "" {
+		parentByChild := loadAllParentConvIDsFromSummariesDB(source)
+		if len(parentByChild) > 0 {
+			next = make(map[string][]string)
+			for cid, pid := range parentByChild {
+				if cid != "" && pid != "" && cid != pid {
+					next[pid] = append(next[pid], cid)
+				}
+			}
+			for pid := range next {
+				sort.Strings(next[pid])
+			}
+		}
+	}
+
+	subagentChildrenCacheMu.Lock()
+	subagentChildrenBySrc[source] = next
+	subagentChildrenStamps[source] = subagentChildrenDBStamp{path: dbPath, size: size, modTime: modTime}
+	subagentChildrenChecked[source] = now
+	subagentChildrenCacheMu.Unlock()
+	return next
 }
 
 func cloneConversationSessionUsage(u *ConversationSessionUsage) *ConversationSessionUsage {
@@ -894,32 +1001,53 @@ func cloneConversationSessionUsage(u *ConversationSessionUsage) *ConversationSes
 // SQLite gen_metadata table (pure Go, zero external deps, mtime+size-cached).
 // Returns nil when the conversation has no local DB or no recorded token usage yet.
 func ResolveConversationSessionUsage(convID string) *ConversationSessionUsage {
+	return ResolveConversationSessionUsageWithFallbackModel(convID, "")
+}
+
+// ResolveConversationSessionUsageWithFallbackModel behaves like ResolveConversationSessionUsage,
+// using fallbackModel for cost calculation when a child subagent step inherited the parent model
+// ("default" or empty model name).
+func ResolveConversationSessionUsageWithFallbackModel(convID, fallbackModel string) *ConversationSessionUsage {
 	convID = strings.TrimSpace(convID)
 	if !isSafeConvID(convID) {
 		return nil
+	}
+	normFallback := normalizeModelDisplayName(fallbackModel)
+	if strings.EqualFold(normFallback, "default") {
+		normFallback = ""
 	}
 	now := time.Now()
 
 	var dbPath string
 	var fileSize, modTime int64
-	for _, cand := range conversationDBCandidates(convID, "desktop") {
-		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
-			dbPath = cand
-			fileSize = st.Size()
-			modTime = st.ModTime().UnixNano()
+	for _, src := range []string{"desktop", "cli"} {
+		for _, cand := range conversationDBCandidates(convID, src) {
+			if s, m, ok := statSQLiteWithWAL(cand); ok {
+				dbPath = cand
+				fileSize = s
+				modTime = m
+				break
+			}
+		}
+		if dbPath != "" {
 			break
 		}
 	}
 
+	cacheKey := convID
+	if normFallback != "" {
+		cacheKey = convID + "|" + normFallback
+	}
+
 	sessionUsageCacheMu.Lock()
-	if ent, ok := sessionUsageCache[convID]; ok {
+	if ent, ok := sessionUsageCache[cacheKey]; ok {
 		if dbPath == "" {
 			if ent.dbPath == "" && now.Sub(ent.checkedAt) < runtimeModelNegativeTTL {
 				res := cloneConversationSessionUsage(ent.usage)
 				sessionUsageCacheMu.Unlock()
 				return res
 			}
-		} else if ent.dbPath == dbPath && ent.size == fileSize && ent.modTime == modTime {
+		} else if ent.dbPath == dbPath && ent.size == fileSize && ent.modTime == modTime && ent.fallbackModel == normFallback {
 			if ent.usage != nil || now.Sub(ent.checkedAt) < runtimeModelNegativeTTL {
 				res := cloneConversationSessionUsage(ent.usage)
 				sessionUsageCacheMu.Unlock()
@@ -936,7 +1064,7 @@ func ResolveConversationSessionUsage(convID string) *ConversationSessionUsage {
 			var totalInp, totalOut, totalCacheRead, totalThinking int64
 			var totalCost float64
 			var steps int
-			var lastModel string
+			lastModel := normFallback
 
 			for _, blob := range blobs {
 				entry := parseGenMetadataBlobDetailed(blob)
@@ -988,12 +1116,13 @@ func ResolveConversationSessionUsage(convID string) *ConversationSessionUsage {
 	if len(sessionUsageCache) >= runtimeModelCacheMaxEntries {
 		sessionUsageCache = make(map[string]sessionUsageCacheEntry)
 	}
-	sessionUsageCache[convID] = sessionUsageCacheEntry{
-		dbPath:    dbPath,
-		size:      fileSize,
-		modTime:   modTime,
-		checkedAt: now,
-		usage:     cloneConversationSessionUsage(resolved),
+	sessionUsageCache[cacheKey] = sessionUsageCacheEntry{
+		dbPath:        dbPath,
+		size:          fileSize,
+		modTime:       modTime,
+		fallbackModel: normFallback,
+		checkedAt:     now,
+		usage:         cloneConversationSessionUsage(resolved),
 	}
 	sessionUsageCacheMu.Unlock()
 	return resolved

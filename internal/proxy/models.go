@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -153,18 +154,20 @@ type orchestratorSpec struct {
 // modelRegistry caches the curated and the full model tables.
 type modelRegistry struct {
 	mu                sync.RWMutex
-	fetchedAt         time.Time // last successful refresh
-	lastAttempt       time.Time // last refresh attempt, successful or not (failure back-off)
-	inflight          bool
-	options           []ModelOption               // curated: the vendor's picker list (or a heuristic fallback)
-	officialDef       string                      // vendor's defaultAgentModelId
+	fetchedAt         time.Time     // last successful refresh
+	lastAttempt       time.Time     // last refresh attempt, successful or not (failure back-off)
+	inflightCh        chan struct{} // non-nil while a refresh is actively running; closed on endRefresh
+	inflightStart     time.Time     // when the currently active refresh began
+	generation        uint64        // incremented on invalidate() so stale refreshes never overwrite newer state
+	options           []ModelOption // curated: the vendor's picker list (or a heuristic fallback)
+	officialDef       string        // vendor's defaultAgentModelId
 	byID              map[string]ModelOption      // every named model, keyed by lower-case id
 	byEnum            map[string]ModelOption      // enum -> preferred option (never overwritten by synthetic orchestrator specs)
 	orchSpecs         map[string]orchestratorSpec // lower-case synthetic orchestrator id -> spec
 	orchByPlannerEnum map[string]string           // planner enum -> synthetic orchestrator id (for planExecute trajectory reverse-lookup)
 }
 
-var liveModels = &modelRegistry{}
+var liveModels = &modelRegistry{generation: 1}
 
 func providerOf(modelProvider, id, displayName string) string {
 	lower := strings.ToLower(modelProvider + " " + id)
@@ -441,16 +444,69 @@ func (r *modelRegistry) setWithOrchestrator(
 	r.fetchedAt = time.Now()
 }
 
+func (r *modelRegistry) setWithOrchestratorIfGen(
+	gen uint64,
+	options []ModelOption,
+	byID, byEnum map[string]ModelOption,
+	officialDefault string,
+	orchSpecs map[string]orchestratorSpec,
+	orchByPlannerEnum map[string]string,
+) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.generation != gen {
+		return false
+	}
+	r.options, r.byID, r.byEnum, r.officialDef = options, byID, byEnum, officialDefault
+	r.orchSpecs = orchSpecs
+	r.orchByPlannerEnum = orchByPlannerEnum
+	r.fetchedAt = time.Now()
+	return true
+}
+
 // invalidate drops cached picker options and freshness timestamps so the next query
 // fetches the newly active account's models instead of serving a stale 5-minute cache.
 // Existing byID/byEnum/orchSpecs entries remain as lookup fallback until the fresh fetch lands.
-func (r *modelRegistry) invalidate() {
+// Returns the new generation token used to reject obsolete in-flight writes.
+func (r *modelRegistry) invalidate() uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.options = nil
 	r.officialDef = ""
 	r.fetchedAt = time.Time{}
 	r.lastAttempt = time.Time{}
+	r.generation++
+	return r.generation
+}
+
+func (r *modelRegistry) currentGen() uint64 {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.generation
+}
+
+func (r *modelRegistry) fetchedAfter(t time.Time) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return len(r.options) > 0 && !r.fetchedAt.IsZero() && !r.fetchedAt.Before(t)
+}
+
+func (r *modelRegistry) waitIdle(timeout time.Duration) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		r.mu.RLock()
+		ch := r.inflightCh
+		r.mu.RUnlock()
+		if ch == nil {
+			return
+		}
+		select {
+		case <-ch:
+		case <-timer.C:
+			return
+		}
+	}
 }
 
 func (r *modelRegistry) orchestratorSpecForID(id string) (orchestratorSpec, bool) {
@@ -621,31 +677,39 @@ func (r *modelRegistry) snapshot() (ModelsResponse, bool) {
 	return out, live
 }
 
-// beginRefresh reserves a refresh slot. It refuses when the cache is fresh, another refresh is
-// running, or the last attempt failed less than liveModelsRetry ago.
-func (r *modelRegistry) beginRefresh(force bool) bool {
+// beginRefresh reserves a refresh slot or returns the wait channel for an active refresh.
+// When acquired is true, the caller owns the slot and MUST call endRefresh(ch) upon completion.
+// When acquired is false and ch != nil, another refresh is already running; callers should wait
+// on <-ch (respecting ctx) instead of immediately serving fallback models.
+func (r *modelRegistry) beginRefresh(force bool, expectedGen uint64) (acquired bool, ch chan struct{}, gen uint64, startedAt time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.inflight {
-		return false
+	if expectedGen != 0 && r.generation != expectedGen {
+		return false, nil, r.generation, time.Time{}
+	}
+	if r.inflightCh != nil {
+		return false, r.inflightCh, r.generation, r.inflightStart
 	}
 	fresh := len(r.options) > 0 && time.Since(r.fetchedAt) <= liveModelsTTL
 	if fresh && !force {
-		return false
+		return false, nil, r.generation, time.Time{}
 	}
 	if !force && time.Since(r.lastAttempt) < liveModelsRetry {
-		return false
+		return false, nil, r.generation, time.Time{}
 	}
-	r.inflight = true
-	r.lastAttempt = time.Now()
-	return true
+	now := time.Now()
+	ch = make(chan struct{})
+	r.inflightCh = ch
+	r.inflightStart = now
+	r.lastAttempt = now
+	return true, ch, r.generation, now
 }
 
 // needsRefresh is a cheap read-only check so hot paths can skip spawning a goroutine.
 func (r *modelRegistry) needsRefresh() bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if r.inflight {
+	if r.inflightCh != nil {
 		return false
 	}
 	if len(r.options) > 0 && time.Since(r.fetchedAt) <= liveModelsTTL {
@@ -654,10 +718,16 @@ func (r *modelRegistry) needsRefresh() bool {
 	return time.Since(r.lastAttempt) >= liveModelsRetry
 }
 
-func (r *modelRegistry) endRefresh() {
+func (r *modelRegistry) endRefresh(ch chan struct{}) {
 	r.mu.Lock()
-	r.inflight = false
+	if r.inflightCh == ch {
+		r.inflightCh = nil
+		r.inflightStart = time.Time{}
+	}
 	r.mu.Unlock()
+	if ch != nil {
+		close(ch)
+	}
 }
 
 // fetchUpstreamModels queries GetAvailableModels.
@@ -712,18 +782,70 @@ func (p *Proxy) fetchUpstreamModels(ctx context.Context, port int, token string)
 	return out, nil
 }
 
-// ensureLiveModels refreshes the registry when it is stale, blocking for at most liveModelsTimeout.
-// Cheap when the cache is fresh; failures keep whatever was cached before. Call it before resolving
-// a client-supplied model id.
-func (p *Proxy) ensureLiveModels(ctx context.Context) {
-	port, token := p.ActiveUpstream()
-	if port == 0 || !liveModels.beginRefresh(false) {
-		return
+// syncLiveModels ensures the live model registry is up to date, coalescing concurrent callers
+// onto any in-flight refresh (respecting ctx cancellation) instead of returning fallback data.
+// When expectedGen != 0 (background warmups spawned on upstream connect/switch), the refresh is
+// aborted if the registry generation has already advanced.
+func (p *Proxy) syncLiveModels(ctx context.Context, force bool, expectedGen uint64) error {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	defer liveModels.endRefresh()
-	ctx, cancel := context.WithTimeout(ctx, liveModelsTimeout)
-	defer cancel()
-	if err := p.refreshLiveModels(ctx, port, token); err != nil {
+	reqStart := time.Now()
+	const maxWaits = 4
+	for attempt := 0; attempt < maxWaits; attempt++ {
+		port, token := p.ActiveUpstream()
+		if port == 0 {
+			return nil
+		}
+		acquired, waitCh, gen, startedAt := liveModels.beginRefresh(force, expectedGen)
+		if !acquired {
+			if waitCh == nil {
+				return nil
+			}
+			select {
+			case <-waitCh:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			if expectedGen != 0 && liveModels.currentGen() != expectedGen {
+				return nil
+			}
+			if force {
+				// If the waited refresh began at/after our forced request arrived and succeeded,
+				// its snapshot already reflects the forced refresh; otherwise run our own refresh.
+				if !startedAt.Before(reqStart) && liveModels.fetchedAfter(startedAt) {
+					return nil
+				}
+				continue
+			}
+			// If the registry was invalidated while we waited (e.g. account/upstream switch),
+			// retry once so we don't return fallback models after the switch.
+			if liveModels.currentGen() != gen {
+				continue
+			}
+			return nil
+		}
+
+		rctx, cancel := context.WithTimeout(ctx, liveModelsTimeout)
+		err := p.refreshLiveModelsForGen(rctx, port, token, gen)
+		cancel()
+		liveModels.endRefresh(waitCh)
+		return err
+	}
+	return nil
+}
+
+// ensureLiveModels refreshes the registry when it is stale, blocking for at most liveModelsTimeout.
+// Cheap when the cache is fresh; concurrent callers wait for any in-flight refresh rather than
+// falling back to hardcoded models. Call it before resolving a client-supplied model id.
+func (p *Proxy) ensureLiveModels(ctx context.Context) {
+	if err := p.syncLiveModels(ctx, false, 0); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		slog.Warn("[Models] refresh failed, keeping previous list", "err", err)
+	}
+}
+
+func (p *Proxy) ensureLiveModelsForGen(ctx context.Context, expectedGen uint64) {
+	if err := p.syncLiveModels(ctx, false, expectedGen); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		slog.Warn("[Models] refresh failed, keeping previous list", "err", err)
 	}
 }
@@ -1169,6 +1291,10 @@ func expandOrchestratorOptions(
 
 // refreshLiveModels does the actual fetch + table build.
 func (p *Proxy) refreshLiveModels(ctx context.Context, port int, token string) error {
+	return p.refreshLiveModelsForGen(ctx, port, token, liveModels.currentGen())
+}
+
+func (p *Proxy) refreshLiveModelsForGen(ctx context.Context, port int, token string, gen uint64) error {
 	list, err := p.fetchUpstreamModels(ctx, port, token)
 	if err != nil {
 		return err
@@ -1180,7 +1306,10 @@ func (p *Proxy) refreshLiveModels(ctx context.Context, port int, token string) e
 	roles, _ := p.fetchOrchestratorRoles(ctx, port, token)
 	preferredExec := readDesktopOrchestratorExecutorModel()
 	options, orchSpecs, orchByPlannerEnum := expandOrchestratorOptions(options, byID, roles, preferredExec)
-	liveModels.setWithOrchestrator(options, byID, byEnum, list.DefaultAgentID, orchSpecs, orchByPlannerEnum)
+	if !p.IsActiveUpstream(port, token) {
+		return nil
+	}
+	liveModels.setWithOrchestratorIfGen(gen, options, byID, byEnum, list.DefaultAgentID, orchSpecs, orchByPlannerEnum)
 	return nil
 }
 
@@ -1188,6 +1317,7 @@ func (p *Proxy) refreshLiveModels(ctx context.Context, port int, token string) e
 // available models once Antigravity has relaunched and signed in.
 func (p *Proxy) RefreshLiveModelsAfterSwitch(ctx context.Context) {
 	liveModels.invalidate()
+	p.invalidateDesktopRPCCaches()
 	p.userStatusMu.Lock()
 	p.cachedUserEmail = ""
 	p.cachedUserName = ""
@@ -1200,16 +1330,15 @@ func (p *Proxy) RefreshLiveModelsAfterSwitch(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		port, token := p.ActiveUpstream()
-		if port != 0 && liveModels.beginRefresh(true) {
-			rctx, cancel := context.WithTimeout(ctx, liveModelsTimeout)
-			err := p.refreshLiveModels(rctx, port, token)
-			cancel()
-			liveModels.endRefresh()
+		if port, _ := p.ActiveUpstream(); port != 0 {
+			err := p.syncLiveModels(ctx, true, 0)
 			if err == nil {
-				return
+				if _, live := liveModels.snapshot(); live {
+					return
+				}
+			} else {
+				slog.Warn("[Models] post-switch refresh attempt failed", "attempt", attempt+1, "err", err)
 			}
-			slog.Warn("[Models] post-switch refresh attempt failed", "attempt", attempt+1, "err", err)
 		}
 		if time.Now().After(deadline) {
 			return
@@ -1373,13 +1502,8 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	forceRefresh := r.URL.Query().Get("refresh") == "1"
-	if port, token := p.ActiveUpstream(); port != 0 && liveModels.beginRefresh(forceRefresh) {
-		ctx, cancel := context.WithTimeout(r.Context(), liveModelsTimeout)
-		if err := p.refreshLiveModels(ctx, port, token); err != nil {
-			slog.Warn("[Models] refresh failed, serving cached/fallback list", "err", err)
-		}
-		cancel()
-		liveModels.endRefresh()
+	if err := p.syncLiveModels(r.Context(), forceRefresh, 0); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		slog.Warn("[Models] refresh failed, serving cached/fallback list", "err", err)
 	}
 	res, _ := liveModels.snapshot()
 	res.DesktopActiveModel, res.DesktopActiveModelName = readDesktopSelectedModel()

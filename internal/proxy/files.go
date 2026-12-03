@@ -268,7 +268,14 @@ func resolveLocalFilePathExactWithWorkspaces(rawURI, cascadeID string, workspace
 	// 1. Artifact static route: /static/artifacts/<cascadeId>/<filename>
 	if strings.HasPrefix(clean, "/static/artifacts/") {
 		sub := strings.TrimPrefix(clean, "/static/artifacts/")
-		return resolveAntigravityBrainPath(home, sub)
+		p, err := resolveAntigravityBrainPath(home, sub)
+		if err != nil {
+			return "", err
+		}
+		if !IsSafeReadableFilePath(p) {
+			return "", errAccessRestricted
+		}
+		return p, nil
 	}
 
 	// 2. file:// protocol
@@ -286,25 +293,40 @@ func resolveLocalFilePathExactWithWorkspaces(rawURI, cascadeID string, workspace
 		}
 	}
 
-	// 3. Brain path detection: if it points to .gemini/antigravity(-cli)/brain or /brain/
-	slashClean := filepath.ToSlash(clean)
-	if idx := strings.Index(slashClean, "/brain/"); idx != -1 {
-		sub := clean[idx+len("/brain/"):]
-		lowerSlash := strings.ToLower(slashClean[:idx])
-		if strings.HasSuffix(lowerSlash, "/.gemini/antigravity-cli") {
+	// Expand leading "~/" or "~\" before brain/absolute path checks.
+	if strings.HasPrefix(clean, "~/") || strings.HasPrefix(clean, "~\\") {
+		clean = filepath.Join(home, clean[2:])
+	}
+
+	// 3. Antigravity brain path detection: only match genuine Antigravity data-dir brain paths
+	//    (never hijack arbitrary project paths or $HOME paths merely containing "/brain/").
+	if sub, flavor, ok := extractAntigravityBrainSubPath(home, clean); ok {
+		var resolved string
+		switch flavor {
+		case "cli":
 			if p, err := joinUnder(filepath.Join(home, ".gemini", "antigravity-cli", "brain"), sub); err != nil {
 				return "", err
 			} else if _, stErr := os.Stat(p); stErr == nil {
-				return p, nil
+				resolved = p
 			}
-		} else if strings.HasSuffix(lowerSlash, "/.gemini/antigravity") {
+		case "desktop":
 			if p, err := joinUnder(filepath.Join(home, ".gemini", "antigravity", "brain"), sub); err != nil {
 				return "", err
 			} else if _, stErr := os.Stat(p); stErr == nil {
-				return p, nil
+				resolved = p
 			}
 		}
-		return resolveAntigravityBrainPath(home, sub)
+		if resolved == "" {
+			var err error
+			resolved, err = resolveAntigravityBrainPath(home, sub)
+			if err != nil {
+				return "", err
+			}
+		}
+		if !IsSafeReadableFilePath(resolved) {
+			return "", errAccessRestricted
+		}
+		return resolved, nil
 	}
 
 	// 4. Bare filename like "implementation_plan.md", "walkthrough.md", or "AGENTS.md" with cascadeID
@@ -314,20 +336,21 @@ func resolveLocalFilePathExactWithWorkspaces(rawURI, cascadeID string, workspace
 			return "", err
 		}
 		if _, stErr := os.Stat(planPath); stErr == nil {
+			if !IsSafeReadableFilePath(planPath) {
+				return "", errAccessRestricted
+			}
 			return planPath, nil
 		}
 		if wsPath, wsErr, matched := resolvePathUnderWorkspaces(clean, workspaceDirs); matched {
 			return wsPath, wsErr
 		}
+		if !IsSafeReadableFilePath(planPath) {
+			return "", errAccessRestricted
+		}
 		return planPath, nil
 	}
 
-	// 5. If clean path starts with "~"
-	if strings.HasPrefix(clean, "~/") || strings.HasPrefix(clean, "~\\") {
-		clean = filepath.Join(home, clean[2:])
-	}
-
-	// 6. Absolute path on local filesystem
+	// 5. Absolute path on local filesystem
 	if filepath.IsAbs(clean) {
 		cleanPath := filepath.Clean(clean)
 		if !IsSafeReadableFilePath(cleanPath) {
@@ -432,8 +455,10 @@ func shouldTryCascadeWorkspaceLookup(rawURI string, fastErr error) bool {
 			clean = unescaped
 		}
 	}
-	if strings.Contains(filepath.ToSlash(clean), "/brain/") {
-		return false
+	if home, err := os.UserHomeDir(); err == nil {
+		if _, _, isBrain := extractAntigravityBrainSubPath(home, clean); isBrain {
+			return false
+		}
 	}
 	if strings.HasPrefix(clean, "~/") || strings.HasPrefix(clean, `~\`) {
 		return false
@@ -442,6 +467,91 @@ func shouldTryCascadeWorkspaceLookup(rawURI string, fastErr error) bool {
 		return true
 	}
 	return errors.Is(fastErr, errAccessRestricted) && !hasSensitiveDirComponent(clean)
+}
+
+func hasSlashPathPrefix(path, prefix string) bool {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.HasPrefix(strings.ToLower(path), strings.ToLower(prefix))
+	}
+	return strings.HasPrefix(path, prefix)
+}
+
+// extractAntigravityBrainSubPath reports whether clean explicitly targets an Antigravity
+// brain artifact path (under an Antigravity data dir's brain/ directory), rather than an
+// unrelated workspace or $HOME path that happens to contain "/brain/".
+func extractAntigravityBrainSubPath(home, clean string) (sub string, flavor string, ok bool) {
+	if clean == "" {
+		return "", "", false
+	}
+	slashClean := filepath.ToSlash(clean)
+
+	// 1. Match configured local Antigravity data-dir brain roots first (including custom
+	//    MGY_ANTIGRAVITY_DATA_DIR / ANTIGRAVITY_APP_DATA_DIR and ~/.gemini/antigravity(-cli)).
+	for _, base := range antigravityHomeCandidatesForHome(home) {
+		brainBase := strings.TrimRight(filepath.ToSlash(filepath.Join(base, "brain")), "/") + "/"
+		if hasSlashPathPrefix(slashClean, brainBase) {
+			tail := slashClean[len(brainBase):]
+			lowerBase := strings.ToLower(strings.TrimRight(filepath.ToSlash(base), "/"))
+			switch {
+			case strings.HasSuffix(lowerBase, "/.gemini/antigravity-cli"):
+				flavor = "cli"
+			case strings.HasSuffix(lowerBase, "/.gemini/antigravity"):
+				flavor = "desktop"
+			}
+			return filepath.FromSlash(tail), flavor, true
+		}
+	}
+
+	// 2. If clean is already under $HOME (or its symlink-resolved prefix), any genuine local
+	//    Antigravity brain path was already matched above. Never hijack other $HOME paths
+	//    (such as ~/work/robot/brain/readme.md or a sandboxed $HOME inside a brain directory).
+	if home != "" {
+		if isPathWithinHome(home, clean) {
+			return "", "", false
+		}
+		if resolvedHome := evalSymlinksExistingPrefix(home); resolvedHome != "" && resolvedHome != home && isPathWithinHome(resolvedHome, clean) {
+			return "", "", false
+		}
+	}
+
+	// 3. Cross-user / cross-machine Antigravity brain paths (e.g. "/Users/other/.gemini/antigravity/brain/<sub...>")
+	//    or explicit Antigravity-relative brain paths (".gemini/antigravity/brain/<sub...>").
+	lowerSlash := strings.ToLower(slashClean)
+	for _, marker := range []struct {
+		prefix string
+		flavor string
+	}{
+		{"/.gemini/antigravity-cli/brain/", "cli"},
+		{"/.gemini/antigravity/brain/", "desktop"},
+	} {
+		if idx := strings.LastIndex(lowerSlash, marker.prefix); idx != -1 {
+			return filepath.FromSlash(slashClean[idx+len(marker.prefix):]), marker.flavor, true
+		}
+	}
+	for _, marker := range []struct {
+		prefix string
+		flavor string
+	}{
+		{".gemini/antigravity-cli/brain/", "cli"},
+		{".gemini/antigravity/brain/", "desktop"},
+	} {
+		if strings.HasPrefix(lowerSlash, marker.prefix) {
+			return filepath.FromSlash(slashClean[len(marker.prefix):]), marker.flavor, true
+		}
+	}
+
+	// 4. Bare relative "brain/<sub...>" only when it explicitly exists under an Antigravity
+	//    app data dir, so legitimate workspace paths like "brain/readme.md" are never hijacked.
+	if strings.HasPrefix(lowerSlash, "brain/") {
+		tail := filepath.FromSlash(slashClean[len("brain/"):])
+		if p, err := resolveAntigravityBrainPath(home, tail); err == nil {
+			if _, stErr := os.Stat(p); stErr == nil {
+				return tail, "", true
+			}
+		}
+	}
+
+	return "", "", false
 }
 
 // resolveCascadeWorkspaceDirs returns validated local workspace directories associated with cascadeID
@@ -1321,8 +1431,16 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 	if fi.IsDir() || !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("not a regular file")
 	}
-	if fi.Size() > maxReadSizeBytes {
-		return nil, fmt.Errorf("file size exceeds 10MB limit")
+	textPreviewMax := maxReadSizeBytes
+	if prefs := GetActiveFileTransferPrefs(); prefs.MaxPreviewMB > 0 {
+		customBytes := int64(prefs.MaxPreviewMB) * 1024 * 1024
+		if customBytes > 50*1024*1024 {
+			customBytes = 50 * 1024 * 1024
+		}
+		textPreviewMax = int(customBytes)
+	}
+	if fi.Size() > int64(textPreviewMax) {
+		return nil, fmt.Errorf("file size (%d MB) exceeds %dMB preview limit", (fi.Size()+1048575)/(1024*1024), textPreviewMax/(1024*1024))
 	}
 
 	ext := strings.ToLower(filepath.Ext(filePath))
@@ -1330,7 +1448,7 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 		return nil, fmt.Errorf("binary file %s cannot be viewed as text", filepath.Base(filePath))
 	}
 
-	contentBytes, err := io.ReadAll(io.LimitReader(f, maxReadSizeBytes+1))
+	contentBytes, err := io.ReadAll(io.LimitReader(f, int64(textPreviewMax)+1))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read file")
 	}
@@ -1510,6 +1628,42 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 
 	fileName := filepath.Base(filePath)
 	ext := strings.ToLower(filepath.Ext(filePath))
+	w.Header().Set("X-File-Size", strconv.FormatInt(fi.Size(), 10))
+	forceDownload := q.Get("download") == "1"
+
+	if r.Method != http.MethodHead && parseImagePreviewMode(q.Get("preview")) == imagePreviewNone {
+		limits := GetActiveFileTransferPrefs()
+		if !forceDownload && q.Get("inline_guard") == "1" && limits.MaxPreviewMB > 0 {
+			maxPrevBytes := int64(limits.MaxPreviewMB) * 1024 * 1024
+			if fi.Size() > maxPrevBytes {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-store")
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"error":        "preview_limit_exceeded",
+					"sizeBytes":    fi.Size(),
+					"maxPreviewMB": limits.MaxPreviewMB,
+					"message":      fmt.Sprintf("文件大小 (%d MB) 超过当前在线预览上限 (%d MB)，已禁止预览，请直接下载查看。", (fi.Size()+1048575)/(1024*1024), limits.MaxPreviewMB),
+				})
+				return
+			}
+		}
+		if limits.MaxDownloadMB > 0 {
+			maxDlBytes := int64(limits.MaxDownloadMB) * 1024 * 1024
+			if fi.Size() > maxDlBytes {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-store")
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"error":         "download_limit_exceeded",
+					"sizeBytes":     fi.Size(),
+					"maxDownloadMB": limits.MaxDownloadMB,
+					"message":       fmt.Sprintf("文件大小 (%d MB) 超过当前设置的最大下载上限 (%d MB)，可在设置中调高或设为不限制。", (fi.Size()+1048575)/(1024*1024), limits.MaxDownloadMB),
+				})
+				return
+			}
+		}
+	}
 
 	// Dual-tier mobile preview transcode: ?preview=thumb (bubble ~40-90KB) or ?preview=1 (viewer ~150-450KB).
 	// Unset preview or non-image/small/animated/unsupported files fall through untouched to raw streaming.
@@ -1646,9 +1800,13 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	encodedName := url.PathEscape(fileName)
 	// Force download for potentially dangerous file types to prevent stored XSS (SEC-04)
 	disposition := "inline"
-	switch ext {
-	case ".html", ".htm", ".svg", ".xml", ".xhtml", ".mhtml":
+	if forceDownload {
 		disposition = "attachment"
+	} else {
+		switch ext {
+		case ".html", ".htm", ".svg", ".xml", ".xhtml", ".mhtml":
+			disposition = "attachment"
+		}
 	}
 	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q; filename*=UTF-8''%s", disposition, fileName, encodedName))
 
@@ -1696,7 +1854,6 @@ func exceedsRelayRawDownloadLimit(fileSize int64, rangeHeader string, limit int6
 	}
 	return (end - start + 1) > limit
 }
-
 // buildFileRawETag derives a strong ETag from the canonical resolved path, modification time,
 // file size, and optional preview tier so in-place overwrites and symlink/directory retargets
 // always invalidate stale client caches.

@@ -1370,3 +1370,100 @@ func TestParseLocalWorkspaceURIs(t *testing.T) {
 		t.Fatalf("expected empty slice, got %#v", empty)
 	}
 }
+
+func TestResolveLocalFilePath_DoesNotHijackArbitraryBrainPathsOrBrainHome(t *testing.T) {
+	// Test both a plain "$HOME" containing "/brain/" and a sandboxed "$HOME" nested
+	// under "/.gemini/antigravity/brain/" (e.g. agent scratch homes).
+	cases := []struct {
+		name      string
+		homeParts []string
+	}{
+		{"plain_brain_home", []string{"fake", "brain", "home"}},
+		{"nested_antigravity_brain_home", []string{".gemini", "antigravity", "brain", "session-1", "scratch", "home"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			home := filepath.Join(append([]string{root}, tc.homeParts...)...)
+			if err := os.MkdirAll(home, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
+			t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
+			resetWorkspaceRootsForTest()
+			t.Cleanup(resetWorkspaceRootsForTest)
+
+			// 1. Legitimate workspace file under a "brain/" project directory must NOT be hijacked.
+			robotBrainDir := filepath.Join(home, "work", "robot", "brain")
+			if err := os.MkdirAll(robotBrainDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			robotReadme := filepath.Join(robotBrainDir, "readme.md")
+			const wantBody = "# Robot Brain Architecture\n"
+			if err := os.WriteFile(robotReadme, []byte(wantBody), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := ResolveLocalFilePath(robotReadme, "")
+			if err != nil {
+				t.Fatalf("ResolveLocalFilePath(%q) unexpected error: %v", robotReadme, err)
+			}
+			if got != robotReadme {
+				t.Fatalf("ResolveLocalFilePath(%q) = %q, want %q (hijacked!)", robotReadme, got, robotReadme)
+			}
+
+			// Verify HTTP handlers serve the legitimate /brain/ workspace file (200, not 404).
+			p := &Proxy{}
+			for _, ep := range []string{"/api/v1/files/content?uri=", "/api/v1/files/raw?uri="} {
+				rr := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, ep+url.QueryEscape(robotReadme), nil)
+				if strings.Contains(ep, "/content") {
+					p.HandleFileContent(rr, req)
+				} else {
+					p.HandleFileRaw(rr, req)
+				}
+				if rr.Code != http.StatusOK {
+					t.Fatalf("%s returned %d for %q: %s", ep, rr.Code, robotReadme, rr.Body.String())
+				}
+			}
+
+			// 2. Unsafe paths under $HOME containing "/brain/" must ALWAYS be rejected by ResolveLocalFilePath.
+			for _, unsafeRel := range []string{
+				".ssh/id_rsa",
+				".multigravity/auth_store.json",
+				".antigravity-mobile/auth_store.json",
+				".gemini/antigravity/brain/casc-1/.env",
+			} {
+				unsafePath := filepath.Join(home, filepath.FromSlash(unsafeRel))
+				if resolved, rerr := ResolveLocalFilePath(unsafePath, ""); rerr == nil {
+					t.Errorf("expected unsafe path %q to be rejected, got %q", unsafePath, resolved)
+				}
+			}
+			if resolved, rerr := ResolveLocalFilePath("~/.ssh/id_rsa", ""); rerr == nil {
+				t.Errorf("expected ~/.ssh/id_rsa to be rejected, got %q", resolved)
+			}
+
+			// 3. Genuine local & cross-user Antigravity brain artifact paths still resolve cleanly.
+			localArtifact := filepath.Join(home, ".gemini", "antigravity", "brain", "casc-42", "plan.md")
+			gotLocal, err := ResolveLocalFilePath(localArtifact, "")
+			if err != nil || gotLocal != localArtifact {
+				t.Errorf("local brain artifact: got (%q, %v), want (%q, nil)", gotLocal, err, localArtifact)
+			}
+			crossUserArtifact := "/Users/other-host/.gemini/antigravity/brain/casc-42/plan.md"
+			gotCross, err := ResolveLocalFilePath(crossUserArtifact, "")
+			if err != nil || gotCross != localArtifact {
+				t.Errorf("cross-user brain artifact: got (%q, %v), want (%q, nil)", gotCross, err, localArtifact)
+			}
+			// Traversal inside a cross-user Antigravity brain path must still be rejected.
+			if resolved, rerr := ResolveLocalFilePath("/Users/other-host/.gemini/antigravity/brain/casc-42/../../../../.ssh/id_rsa", ""); rerr == nil {
+				t.Errorf("expected brain traversal to be rejected, got %q", resolved)
+			}
+		})
+	}
+}

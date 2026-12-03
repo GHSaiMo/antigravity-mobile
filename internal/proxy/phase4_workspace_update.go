@@ -88,6 +88,48 @@ func parseDesktopUpdateStatusBody(body []byte) (currentVersion, latestVersion st
 	return "", "", false, false
 }
 
+func (p *Proxy) resolveDesktopChangelogVersion(ctx context.Context) string {
+	if p == nil {
+		return ""
+	}
+	if p.insp != nil {
+		if cur := p.insp.Current(); cur != nil {
+			if v := updater.NormalizeVersion(cur.Version); v != "" {
+				return v
+			}
+			if cur.PID > 0 {
+				if details := lookupProcessDetails(cur.PID); details.Version != "" {
+					if v := updater.NormalizeVersion(details.Version); v != "" {
+						return v
+					}
+				}
+			}
+		}
+	}
+	p.mu.RLock()
+	pid := p.lastConnectedPID
+	p.mu.RUnlock()
+	if pid > 0 {
+		if details := lookupProcessDetails(pid); details.Version != "" {
+			if v := updater.NormalizeVersion(details.Version); v != "" {
+				return v
+			}
+		}
+	}
+	if port, _ := p.ActiveUpstream(); port > 0 {
+		preCtx, preCancel := context.WithTimeout(ctx, 2*time.Second)
+		defer preCancel()
+		if upBody, upStatus, upErr := p.callUpstreamRPC(preCtx, "GetUpdateStatus", map[string]interface{}{}); upErr == nil && upStatus == http.StatusOK {
+			if upCur, upLat, _, ok := parseDesktopUpdateStatusBody(upBody); ok {
+				if v := firstNonEmpty(upCur, upLat); v != "" {
+					return v
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // HandleDesktopUpdate serves /gateway/desktop/{update,update/apply,changelog}.
 func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 	uiLang := resolveRequestUILang(r)
@@ -174,27 +216,41 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		version := strings.TrimSpace(r.URL.Query().Get("version"))
+		version := updater.NormalizeVersion(r.URL.Query().Get("version"))
 		if version == "" && r.Method == http.MethodPost && r.Body != nil {
 			var req struct {
 				Version string `json:"version"`
 			}
 			_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req)
-			version = strings.TrimSpace(req.Version)
-		}
-		payload := map[string]interface{}{}
-		if version != "" {
-			payload["version"] = version
+			version = updater.NormalizeVersion(req.Version)
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 9*time.Second)
 		defer cancel()
-		body, status, err := p.callUpstreamRPC(ctx, "GetChangelog", payload)
-		if err != nil {
-			writeRPCError(w, status, err.Error())
+		if version == "" {
+			version = p.resolveDesktopChangelogVersion(ctx)
+		}
+		if version == "" {
+			writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+				"ok":          true,
+				"version":     "",
+				"markdown":    "",
+				"path":        "",
+				"unavailable": true,
+			})
 			return
 		}
-		if status != http.StatusOK {
-			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T5For(uiLang, "获取更新日志失败", "取得更新日誌失敗", "Failed to load changelog", "更新履歴の取得に失敗しました", "Değişiklik günlüğü yüklenemedi")))
+		payload := map[string]interface{}{
+			"version": version,
+		}
+		body, status, err := p.callUpstreamRPC(ctx, "GetChangelog", payload)
+		if err != nil || status != http.StatusOK {
+			writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+				"ok":          true,
+				"version":     version,
+				"markdown":    "",
+				"path":        "",
+				"unavailable": true,
+			})
 			return
 		}
 		var up struct {

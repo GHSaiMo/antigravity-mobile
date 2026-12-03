@@ -529,8 +529,10 @@ func TestLiveOfficialProjects(t *testing.T) {
 	t.Logf("info: PID=%d Port=%d CSRF=%s IsHealthy=%v", info.PID, info.Port, info.CSRFToken, info.IsHealthy)
 
 	p := NewProxy(insp)
+	p.mu.Lock()
 	p.activePort = info.Port
 	p.activeToken = info.CSRFToken
+	p.mu.Unlock()
 
 	items, err := p.fetchOfficialProjects(info.Port, info.CSRFToken, nil)
 	t.Logf("fetchOfficialProjects err: %v, items count: %d", err, len(items))

@@ -238,3 +238,56 @@ func TestHandleEventsBeat(t *testing.T) {
 	}
 	t.Fatal("desktop flip to down was never reported")
 }
+
+func TestExtractAlertMetaAndSummary(t *testing.T) {
+	doneDetails := &TrajectoryDetails{
+		CascadeID:    "cid-done-1",
+		Title:        "REC vNext全栈重构计划",
+		WorkspaceURI: "file:///Users/baiya-mac/work/rec",
+		TotalSteps:   862,
+		AllMessages: []CascadeMessageItem{
+			{ID: "u1", Type: "user", Role: "user", Text: "请完成 Phase 3 重构"},
+			{ID: "a1", Type: "agent", Role: "assistant", Text: "### 已完成\n- **全栈接口改造**已完成并跑通 [tests.go](file:///tmp/tests.go)\n```go\nfmt.Println(\"ok\")\n```\n共通过 18 项单元测试。"},
+		},
+	}
+	title, ws, summary, steps := extractAlertMetaFromDetails("done", doneDetails)
+	if title != "REC vNext全栈重构计划" {
+		t.Fatalf("unexpected title: %q", title)
+	}
+	if ws != "rec" {
+		t.Fatalf("unexpected workspace: %q", ws)
+	}
+	if steps != 862 {
+		t.Fatalf("unexpected steps: %d", steps)
+	}
+	if !strings.Contains(summary, "全栈接口改造") || !strings.Contains(summary, "18 项单元测试") || strings.Contains(summary, "```") || strings.Contains(summary, "**") {
+		t.Fatalf("unexpected cleaned summary: %q", summary)
+	}
+
+	actionDetails := &TrajectoryDetails{
+		CascadeID:    "cid-act-1",
+		Title:        "部署网关",
+		WorkspaceURI: "file:///Users/baiya-mac/work/multigravity",
+		TotalSteps:   12,
+		PendingInteraction: &PendingInteraction{
+			Type:   "run_command",
+			Target: "go build -o bin/mgy ./cmd/gateway",
+		},
+	}
+	_, wsAct, sumAct, _ := extractAlertMetaFromDetails("action", actionDetails)
+	if wsAct != "multigravity" || sumAct != "go build -o bin/mgy ./cmd/gateway" {
+		t.Fatalf("unexpected action meta: ws=%q sum=%q", wsAct, sumAct)
+	}
+
+	errDetails := &TrajectoryDetails{
+		CascadeID:    "cid-err-1",
+		Title:        "构建失败排查",
+		ErrorMessage: "compile error: undefined symbol Foo",
+		TotalSteps:   5,
+	}
+	_, _, sumErr, _ := extractAlertMetaFromDetails("error", errDetails)
+	if sumErr != "compile error: undefined symbol Foo" {
+		t.Fatalf("unexpected error summary: %q", sumErr)
+	}
+}
+

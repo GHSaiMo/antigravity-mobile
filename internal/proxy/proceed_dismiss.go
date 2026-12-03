@@ -155,6 +155,20 @@ func IsProceedDismissed(cascadeID string, currentTotalSteps int) bool {
 	return currentTotalSteps <= dismissedAt
 }
 
+// IsProceedDismissed reports whether the plan-proceed reminder for cascadeID is currently dismissed.
+func (p *Proxy) IsProceedDismissed(cascadeID string, currentTotalSteps int) bool {
+	return IsProceedDismissed(cascadeID, currentTotalSteps)
+}
+
+// proceedDismissedSignature returns a compact state token for HandleCascadeStream's rawSig
+// so dismissing or clearing Proceed immediately breaks the rawSig short-circuit and pushes an update.
+func (p *Proxy) proceedDismissedSignature(cascadeID string, currentTotalSteps int) string {
+	if IsProceedDismissed(cascadeID, currentTotalSteps) {
+		return "pd:1"
+	}
+	return "pd:0"
+}
+
 // isSummaryArchived reports whether a trajectory summary map is archived either via
 // upstream annotations or local disk annotation backfill.
 func isSummaryArchived(s map[string]interface{}) bool {

@@ -92,11 +92,12 @@ func (m *muxConn) sendPing() error {
 
 // muxResponseWriter adapts a proxied RPC response onto mux frames.
 type muxResponseWriter struct {
-	mc     *muxConn
-	id     uint32
-	header http.Header
-	wrote  bool
-	failed bool
+	mc          *muxConn
+	id          uint32
+	header      http.Header
+	wrote       bool
+	failed      bool
+	onWriteFail func()
 }
 
 func (w *muxResponseWriter) Header() http.Header { return w.header }
@@ -117,6 +118,9 @@ func (w *muxResponseWriter) WriteHeader(status int) {
 	payload, _ := json.Marshal(map[string]any{"status": status, "headers": hdrs})
 	if err := w.mc.send(muxHead, w.id, payload); err != nil {
 		w.failed = true
+		if w.onWriteFail != nil {
+			w.onWriteFail()
+		}
 	}
 }
 
@@ -132,6 +136,9 @@ func (w *muxResponseWriter) Write(b []byte) (int, error) {
 	}
 	if err := w.mc.send(muxChunk, w.id, b); err != nil {
 		w.failed = true
+		if w.onWriteFail != nil {
+			w.onWriteFail()
+		}
 		return 0, err
 	}
 	return len(b), nil
@@ -271,13 +278,29 @@ func (p *Proxy) HandleRPCMux(w http.ResponseWriter, r *http.Request) {
 					req.Header.Set(k, v)
 				}
 				req.RemoteAddr = r.RemoteAddr
-				rw := &muxResponseWriter{mc: mc, id: id, header: make(http.Header)}
+				abortWedgedWS := func() {
+					cancelAll()
+					_ = conn.Close()
+				}
+				rw := &muxResponseWriter{mc: mc, id: id, header: make(http.Header), onWriteFail: abortWedgedWS}
 				p.ServeHTTP(rw, req)
+				if rw.failed {
+					// Slow/wedged consumer already failed a write; close the WS immediately
+					// instead of blocking another 15s holding writeMu to send muxEnd (T5-013).
+					abortWedgedWS()
+					return
+				}
 				if !rw.wrote {
 					rw.WriteHeader(http.StatusOK)
+					if rw.failed {
+						abortWedgedWS()
+						return
+					}
 				}
 				if reqCtx.Err() == nil {
-					_ = mc.send(muxEnd, id, nil)
+					if err := mc.send(muxEnd, id, nil); err != nil {
+						abortWedgedWS()
+					}
 				}
 			}(entry)
 		}

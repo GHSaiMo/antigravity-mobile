@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"antigravity-mobile/internal/cockpit"
@@ -381,18 +382,30 @@ func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
 	close(workCh)
 
 	// Collect successful loads via a buffered channel to batch-write under a single lock.
+	// Abort remaining eager preloads immediately if upstream encounters >= 4 consecutive errors/timeouts
+	// so an overloaded language_server is never hammered for minutes; deferred sessions load on-demand.
 	successCh := make(chan string, len(candidates))
+	var consecutiveErrs atomic.Int32
 	var wg sync.WaitGroup
 	for i := 0; i < concurrency; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for cid := range workCh {
+				if consecutiveErrs.Load() >= 4 {
+					continue
+				}
 				err := p.LoadTrajectory(cid, port, token)
 				if err == nil {
+					consecutiveErrs.Store(0)
 					successCh <- cid
-				} else if verboseRPC {
-					slog.Warn(fmt.Sprintf("[Proxy] Failed to load historical trajectory %s", cid), "err", err)
+				} else {
+					nErr := consecutiveErrs.Add(1)
+					if nErr == 4 {
+						slog.Warn("[Proxy] Aborting remaining eager historical trajectory preload due to upstream pressure; sessions will load on demand", "port", port, "err", err)
+					} else if verboseRPC {
+						slog.Warn(fmt.Sprintf("[Proxy] Failed to load historical trajectory %s", cid), "err", err)
+					}
 				}
 			}
 		}()
@@ -1279,6 +1292,10 @@ func (p *Proxy) FetchRawCascadeSummariesWithMaxAge(maxAge time.Duration) (map[st
 			subagentIDs[id] = true
 			if pid := extractSummaryParentID(s); pid != "" {
 				subagentParents[id] = pid
+				registerSubagentLink(pid, id)
+			}
+			if st, _ := s["status"].(string); st != "" {
+				noteSubagentRunStatus(id, st)
 			}
 			if rid := extractSummaryRootID(s); rid != "" {
 				subagentRoots[id] = rid
@@ -1509,7 +1526,7 @@ func (p *Proxy) fetchUpstreamGeneratorMetadata(cascadeID string, port int, token
 		if time.Since(entry.at) < 1200*time.Millisecond {
 			cached := entry.item
 			contextMeterCacheMu.Unlock()
-			return p.enrichContextMeter(cascadeID, cached)
+			return p.enrichContextMeterWithUpstream(cascadeID, port, token, cached)
 		}
 		reqOffset = entry.nextOffset
 		prevItem = entry.item
@@ -1562,18 +1579,18 @@ func (p *Proxy) fetchUpstreamGeneratorMetadata(cascadeID string, port int, token
 
 	item, sum, ok := doQuery(reqOffset)
 	if !ok {
-		return p.enrichContextMeter(cascadeID, prevItem)
+		return p.enrichContextMeterWithUpstream(cascadeID, port, token, prevItem)
 	}
 	// If trajectory reverted or tail slice had no chat model metrics, fall back to full offset=0 once.
 	if reqOffset > 0 && (item == nil || (!sum.hasMetrics && prevItem != nil)) {
 		reqOffset = 0
 		item, sum, ok = doQuery(0)
 		if !ok {
-			return p.enrichContextMeter(cascadeID, prevItem)
+			return p.enrichContextMeterWithUpstream(cascadeID, port, token, prevItem)
 		}
 	}
 	if item == nil {
-		return p.enrichContextMeter(cascadeID, nil)
+		return p.enrichContextMeterWithUpstream(cascadeID, port, token, nil)
 	}
 
 	if !sum.explicitMax && sum.model != "" {
@@ -1628,11 +1645,17 @@ func (p *Proxy) fetchUpstreamGeneratorMetadata(cascadeID string, port int, token
 	}
 	contextMeterCacheMu.Unlock()
 
-	return p.enrichContextMeter(cascadeID, item)
+	return p.enrichContextMeterWithUpstream(cascadeID, port, token, item)
 }
 
 func (p *Proxy) enrichContextMeter(cascadeID string, base *ContextMeterItem) *ContextMeterItem {
-	return overlaySessionTokenUsage(cascadeID, p.overlayLiveContextUsage(cascadeID, base))
+	port, token := p.ActiveUpstream()
+	return p.enrichContextMeterWithUpstream(cascadeID, port, token, base)
+}
+
+func (p *Proxy) enrichContextMeterWithUpstream(cascadeID string, port int, token string, base *ContextMeterItem) *ContextMeterItem {
+	mainItem := overlaySessionTokenUsage(cascadeID, p.overlayLiveContextUsage(cascadeID, base))
+	return p.overlaySubagentSessionUsage(cascadeID, port, token, mainItem)
 }
 
 func overlaySessionTokenUsage(cascadeID string, base *ContextMeterItem) *ContextMeterItem {

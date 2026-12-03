@@ -907,6 +907,70 @@ func TestFormatUpstreamBannerDesc(t *testing.T) {
 	}
 }
 
+func TestStandaloneHubStatusAndVoiceAndStepsRouting(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+
+	authStore, err := auth.NewAuthStore(filepath.Join(tmp, "devices.json"))
+	if err != nil {
+		t.Fatalf("NewAuthStore: %v", err)
+	}
+	defer authStore.Close()
+
+	const testTok = "tok-standalone-route-test"
+	if err := authStore.AddDevice(auth.PairedDevice{
+		DeviceID:   "dev-route-test",
+		DeviceName: "TestMac",
+		Platform:   "web",
+		TokenHash:  auth.HashToken(testTok),
+		CreatedAt:  time.Now(),
+	}); err != nil {
+		t.Fatalf("AddDevice: %v", err)
+	}
+
+	insp := noopInspector{}
+	p := proxy.NewProxy(insp)
+	pairingMgr := auth.NewPairingManager()
+	authHandler := auth.NewAuthHandler(authStore, pairingMgr, "127.0.0.1", 58900, false)
+	defer authHandler.Close()
+
+	policy := auth.AuthPolicy{TrustLAN: true, ListenLoopback: true}
+	router := buildRouterWithHub(authStore, authHandler, p, insp, time.Now(), web.Handler(), policy, nil, nil)
+
+	// 1. Standalone /gateway/hub/status returns 200 JSON (not 404)
+	hubReq := httptest.NewRequest(http.MethodGet, "/gateway/hub/status", nil)
+	hubReq.RemoteAddr = "127.0.0.1:50000"
+	hubReq.Header.Set("Authorization", "Bearer "+testTok)
+	hubRec := httptest.NewRecorder()
+	router.ServeHTTP(hubRec, hubReq)
+	if hubRec.Code != http.StatusOK {
+		t.Fatalf("standalone /gateway/hub/status code=%d body=%s", hubRec.Code, hubRec.Body.String())
+	}
+	if !strings.Contains(hubRec.Body.String(), `"mode":"standalone"`) || !strings.Contains(hubRec.Body.String(), `"enabled":false`) {
+		t.Fatalf("unexpected standalone hub status body: %s", hubRec.Body.String())
+	}
+
+	// 2. /voice/chats routes to proxy (NOT SPA index.html)
+	voiceReq := httptest.NewRequest(http.MethodGet, "/voice/chats", nil)
+	voiceReq.RemoteAddr = "127.0.0.1:50000"
+	voiceReq.Header.Set("Authorization", "Bearer "+testTok)
+	voiceRec := httptest.NewRecorder()
+	router.ServeHTTP(voiceRec, voiceReq)
+	if strings.Contains(strings.ToLower(voiceRec.Header().Get("Content-Type")), "text/html") || strings.Contains(voiceRec.Body.String(), "<!DOCTYPE html") {
+		t.Fatalf("/voice/chats must NOT fall through to SPA index.html; got status=%d ct=%q", voiceRec.Code, voiceRec.Header().Get("Content-Type"))
+	}
+
+	// 3. /gateway/cascade/steps routes to HandleCascadeSteps (400 missing cascadeId, NOT 404)
+	stepsReq := httptest.NewRequest(http.MethodGet, "/gateway/cascade/steps", nil)
+	stepsReq.RemoteAddr = "127.0.0.1:50000"
+	stepsReq.Header.Set("Authorization", "Bearer "+testTok)
+	stepsRec := httptest.NewRecorder()
+	router.ServeHTTP(stepsRec, stepsReq)
+	if stepsRec.Code != http.StatusBadRequest {
+		t.Fatalf("/gateway/cascade/steps missing cascadeId expected 400, got %d: %s", stepsRec.Code, stepsRec.Body.String())
+	}
+}
+
 
 
 

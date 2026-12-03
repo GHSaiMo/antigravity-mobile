@@ -11,6 +11,12 @@ import (
 )
 
 func TestCalculateCostUSD(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	t.Setenv("COCKPIT_DATA_DIR", "")
+	t.Setenv("MGY_DISABLE_PRICING_SYNC", "1")
+	ResetDynamicPricingCache()
+	t.Cleanup(ResetDynamicPricingCache)
 	tests := []struct {
 		name      string
 		model     string

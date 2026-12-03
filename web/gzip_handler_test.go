@@ -1,6 +1,9 @@
 package web
 
 import (
+	"compress/gzip"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -37,6 +40,7 @@ func TestGzipHandlerSkipsSmallAndCompressedBodies(t *testing.T) {
 		{"large json", "application/json", big, true, true},
 		{"large json without length", "application/json", big, false, true},
 		{"small json with length", "application/json", `{"status":"ok"}`, true, false},
+		{"small json without length", "application/json", `{"status":"ok"}`, false, false},
 		{"jpeg", "image/jpeg", big, true, false},
 		{"png", "image/png", big, false, false},
 		{"svg is text", "image/svg+xml", big, true, true},
@@ -76,4 +80,75 @@ func TestGzipHandlerSkipsRangeRequests(t *testing.T) {
 	if rec.Header().Get("Content-Encoding") != "" {
 		t.Fatal("range responses must not be gzipped")
 	}
+}
+
+func TestGzipHandlerSmartBufferingWithoutContentLength(t *testing.T) {
+	t.Run("small json.NewEncoder stays uncompressed with Content-Length", func(t *testing.T) {
+		h := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok", "count": 3})
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/gateway/status", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("small body must not be gzipped, got Content-Encoding=%q", rec.Header().Get("Content-Encoding"))
+		}
+		if gotCL := rec.Header().Get("Content-Length"); gotCL != strconv.Itoa(rec.Body.Len()) {
+			t.Fatalf("expected Content-Length=%d, got %q", rec.Body.Len(), gotCL)
+		}
+	})
+
+	t.Run("chunked writes crossing 1024B switch to gzip cleanly", func(t *testing.T) {
+		part1 := strings.Repeat("a", 600)
+		part2 := strings.Repeat("b", 600)
+		h := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(part1))
+			_, _ = w.Write([]byte(part2))
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/api/chunked", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatalf("expected gzip for 1200B chunked body, got %q", rec.Header().Get("Content-Encoding"))
+		}
+		gr, err := gzip.NewReader(rec.Body)
+		if err != nil {
+			t.Fatalf("gzip.NewReader: %v", err)
+		}
+		defer gr.Close()
+		plain, err := io.ReadAll(gr)
+		if err != nil {
+			t.Fatalf("read gunzipped: %v", err)
+		}
+		if string(plain) != part1+part2 {
+			t.Fatalf("decoded body length = %d, want %d", len(plain), len(part1)+len(part2))
+		}
+	})
+
+	t.Run("explicit Flush below 1024B flushes uncompressed immediately", func(t *testing.T) {
+		h := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte("ping"))
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/api/flush", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("flushed small body should not be gzipped")
+		}
+		if rec.Body.String() != "ping" {
+			t.Fatalf("got body %q, want ping", rec.Body.String())
+		}
+	})
 }

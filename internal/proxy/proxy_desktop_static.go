@@ -98,7 +98,7 @@ func ClearDesktopStaticCache() {
 }
 
 func buildMainJSVariant(rawUpstream []byte, lang string) *desktopStaticCacheItem {
-	localized := localizeMainJSCheckedForLang(rawUpstream, lang)
+	localized := localizeMainJSCheckedForLang(patchDesktopFileLimits(rawUpstream), lang)
 	h := sha256.Sum256(localized)
 	etag := fmt.Sprintf(`W/"%x-%s"`, h[:8], lang)
 
@@ -160,9 +160,18 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 
 	// Proactively pre-warm GetAuthStatus and GetCascadeNuxes in background so initial desktop load has 0ms latency
 	go func() {
+		isStillActive := func() bool {
+			curPort, curToken := p.ActiveUpstream()
+			return curPort == port && curToken == token
+		}
+		if !isStillActive() {
+			return
+		}
+
 		// 1. Pre-warm GetAuthStatus (upstream Google Auth latency is 3.5s - 6.5s)
 		authURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetAuthStatus", port)
-		authReq, err := http.NewRequestWithContext(context.Background(), http.MethodPost, authURL, strings.NewReader("{}"))
+		authCtx, authCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		authReq, err := http.NewRequestWithContext(authCtx, http.MethodPost, authURL, strings.NewReader("{}"))
 		if err == nil {
 			authReq.Header.Set("Content-Type", "application/json")
 			authReq.Header.Set("Connect-Protocol-Version", "1")
@@ -172,19 +181,26 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 			resp, err := p.mediumClient.Do(authReq)
 			if err == nil {
 				if resp.StatusCode == http.StatusOK {
-					if data, err := io.ReadAll(resp.Body); err == nil && len(data) > 0 {
+					if data, err := io.ReadAll(resp.Body); err == nil && len(data) > 0 && isStillActive() {
 						p.authStatusCacheMu.Lock()
-						p.authStatusCacheBody = data
-						p.authStatusCacheHeaders = resp.Header.Clone()
-						p.authStatusCachedAt = time.Now()
+						if isStillActive() {
+							p.authStatusCacheBody = data
+							p.authStatusCacheHeaders = resp.Header.Clone()
+							p.authStatusCachedAt = time.Now()
+							slog.Info("[Proxy] ⚡ Pre-warmed GetAuthStatus cache (0ms first load)")
+						}
 						p.authStatusCacheMu.Unlock()
-						slog.Info("[Proxy] ⚡ Pre-warmed GetAuthStatus cache (0ms first load)")
 					}
 				} else {
 					_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 				}
 				_ = resp.Body.Close()
 			}
+		}
+		authCancel()
+
+		if !isStillActive() {
+			return
 		}
 
 		// 2. Pre-warm GetCascadeNuxes (upstream latency 300-900ms)
@@ -196,7 +212,9 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 			return
 		}
 		nuxURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeNuxes", port)
-		nuxReq, err := http.NewRequestWithContext(context.Background(), http.MethodPost, nuxURL, strings.NewReader("{}"))
+		nuxCtx, nuxCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer nuxCancel()
+		nuxReq, err := http.NewRequestWithContext(nuxCtx, http.MethodPost, nuxURL, strings.NewReader("{}"))
 		if err == nil {
 			nuxReq.Header.Set("Content-Type", "application/json")
 			nuxReq.Header.Set("Connect-Protocol-Version", "1")
@@ -206,13 +224,15 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 			resp, err := nuxClient.Do(nuxReq)
 			if err == nil {
 				if resp.StatusCode == http.StatusOK {
-					if data, err := io.ReadAll(resp.Body); err == nil && len(data) > 0 {
+					if data, err := io.ReadAll(resp.Body); err == nil && len(data) > 0 && isStillActive() {
 						p.nuxCacheMu.Lock()
-						p.nuxCacheBody = data
-						p.nuxCacheHeaders = resp.Header.Clone()
-						p.nuxCachedAt = time.Now()
+						if isStillActive() {
+							p.nuxCacheBody = data
+							p.nuxCacheHeaders = resp.Header.Clone()
+							p.nuxCachedAt = time.Now()
+							slog.Info("[Proxy] ⚡ Pre-warmed GetCascadeNuxes cache (0ms first load)")
+						}
 						p.nuxCacheMu.Unlock()
-						slog.Info("[Proxy] ⚡ Pre-warmed GetCascadeNuxes cache (0ms first load)")
 					}
 				} else {
 					_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))

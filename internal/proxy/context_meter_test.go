@@ -300,6 +300,12 @@ func TestSanitizeContextMeterForClientShadowVsLive(t *testing.T) {
 }
 
 func TestContextMeterSessionUsageAccumulationAndIncrementalMerge(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	t.Setenv("COCKPIT_DATA_DIR", "")
+	t.Setenv("MGY_DISABLE_PRICING_SYNC", "1")
+	cockpit.ResetDynamicPricingCache()
+	t.Cleanup(cockpit.ResetDynamicPricingCache)
 	fullPayload := `{
 		"generatorMetadata": [
 			{

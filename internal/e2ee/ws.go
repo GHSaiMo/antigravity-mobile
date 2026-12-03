@@ -245,7 +245,19 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 			}
 			plain, dErr := Decrypt(key, encData, aad)
 			if dErr != nil || len(plain) < 1 {
-				errCh <- dErr
+				reason := "e2ee_decrypt_failed"
+				if dErr == nil {
+					reason = "e2ee_empty_frame"
+				}
+				outerWriteMu.Lock()
+				_ = outerWS.SetWriteDeadline(time.Now().Add(5 * time.Second))
+				_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, reason))
+				outerWriteMu.Unlock()
+				if dErr != nil {
+					errCh <- dErr
+				} else {
+					errCh <- fmt.Errorf("%s", reason)
+				}
 				return
 			}
 			innerType := int(plain[0])
@@ -253,6 +265,7 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 				innerType = websocket.TextMessage
 			}
 			innerWriteMu.Lock()
+			_ = innerWS.SetWriteDeadline(time.Now().Add(15 * time.Second))
 			wErr := innerWS.WriteMessage(innerType, plain[1:])
 			innerWriteMu.Unlock()
 			if wErr != nil {

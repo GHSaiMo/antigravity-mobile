@@ -3,6 +3,8 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -19,7 +22,59 @@ import (
 const (
 	defaultTaskLogTailBytes = 16 * 1024
 	maxTaskLogTailBytes     = 64 * 1024
+	bgTasksCacheTTL         = 2 * time.Second
+	bgTasksCommandMaxRunes  = 240
 )
+
+type bgTasksCacheEntry struct {
+	port      int
+	token     string
+	tasks     []GlobalBackgroundTaskItem
+	sig       string
+	fetchedAt time.Time
+}
+
+var (
+	bgTasksCacheMu sync.Mutex
+	bgTasksCache   = make(map[*Proxy]*bgTasksCacheEntry)
+)
+
+func computeBackgroundTasksSignature(tasks []GlobalBackgroundTaskItem) string {
+	if len(tasks) == 0 {
+		return ""
+	}
+	h := sha256.New()
+	for _, t := range tasks {
+		_, _ = fmt.Fprintf(h, "%s|%s|%d|%s|%s|%s|%t|%s\n",
+			t.ConversationID, t.TaskID, t.StepIndex, t.ToolName, t.ToolSummary, t.StartTime, t.IsDaemon, t.CommandLine)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:6])
+}
+
+func truncateBackgroundTaskCommand(s string, maxRunes int) string {
+	if maxRunes <= 0 || len(s) <= maxRunes {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return string(runes[:maxRunes-1]) + "…"
+}
+
+func cloneBackgroundTasks(src []GlobalBackgroundTaskItem, truncateCmd bool) []GlobalBackgroundTaskItem {
+	if len(src) == 0 {
+		return []GlobalBackgroundTaskItem{}
+	}
+	out := make([]GlobalBackgroundTaskItem, len(src))
+	copy(out, src)
+	if truncateCmd {
+		for i := range out {
+			out[i].CommandLine = truncateBackgroundTaskCommand(out[i].CommandLine, bgTasksCommandMaxRunes)
+		}
+	}
+	return out
+}
 
 // GlobalBackgroundTaskItem represents a running background task across any conversation,
 // returned by LanguageServerService/ListBackgroundTasks and enriched with conversation metadata.
@@ -61,6 +116,84 @@ type upstreamListBackgroundTasksResp struct {
 	} `json:"tasks"`
 }
 
+// fetchGlobalBackgroundTasksCached returns background tasks using a 2-second per-proxy snapshot cache.
+func (p *Proxy) fetchGlobalBackgroundTasksCached(ctx context.Context, port int, token string) ([]GlobalBackgroundTaskItem, string, error) {
+	now := time.Now()
+	bgTasksCacheMu.Lock()
+	if entry := bgTasksCache[p]; entry != nil && entry.port == port && entry.token == token && now.Sub(entry.fetchedAt) < bgTasksCacheTTL {
+		tasksCopy := cloneBackgroundTasks(entry.tasks, false)
+		sig := entry.sig
+		bgTasksCacheMu.Unlock()
+		return tasksCopy, sig, nil
+	}
+	bgTasksCacheMu.Unlock()
+
+	tasks, err := p.FetchGlobalBackgroundTasks(ctx, port, token)
+	if err != nil {
+		return nil, "", err
+	}
+	sig := computeBackgroundTasksSignature(tasks)
+	stored := cloneBackgroundTasks(tasks, false)
+
+	bgTasksCacheMu.Lock()
+	if len(bgTasksCache) > 64 {
+		// Prevent unbounded growth across ephemeral test proxies.
+		for k, v := range bgTasksCache {
+			if now.Sub(v.fetchedAt) > 30*time.Second {
+				delete(bgTasksCache, k)
+			}
+		}
+	}
+	bgTasksCache[p] = &bgTasksCacheEntry{
+		port:      port,
+		token:     token,
+		tasks:     stored,
+		sig:       sig,
+		fetchedAt: time.Now(),
+	}
+	bgTasksCacheMu.Unlock()
+
+	return cloneBackgroundTasks(stored, false), sig, nil
+}
+
+// BackgroundTasksSignature returns a short content hash of currently running background tasks
+// (backed by the 2-second snapshot cache) so /gateway/events frames can signal changes without polling.
+func (p *Proxy) BackgroundTasksSignature() string {
+	if p == nil || p.shortClient == nil {
+		return ""
+	}
+	port, token := p.ActiveUpstream()
+	if port <= 0 {
+		return ""
+	}
+	now := time.Now()
+	bgTasksCacheMu.Lock()
+	if entry := bgTasksCache[p]; entry != nil && entry.port == port && entry.token == token && now.Sub(entry.fetchedAt) < bgTasksCacheTTL {
+		sig := entry.sig
+		bgTasksCacheMu.Unlock()
+		return sig
+	}
+	bgTasksCacheMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	_, sig, err := p.fetchGlobalBackgroundTasksCached(ctx, port, token)
+	if err != nil {
+		// Cache empty result briefly on older upstreams without ListBackgroundTasks so heartbeats stay fast.
+		bgTasksCacheMu.Lock()
+		bgTasksCache[p] = &bgTasksCacheEntry{
+			port:      port,
+			token:     token,
+			tasks:     []GlobalBackgroundTaskItem{},
+			sig:       "",
+			fetchedAt: time.Now(),
+		}
+		bgTasksCacheMu.Unlock()
+		return ""
+	}
+	return sig
+}
+
 // HandleListBackgroundTasks handles GET/POST /gateway/tasks/background.
 func (p *Proxy) HandleListBackgroundTasks(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
@@ -68,28 +201,56 @@ func (p *Proxy) HandleListBackgroundTasks(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	q := r.URL.Query()
+	wantFull := q.Get("full") == "1" || strings.EqualFold(q.Get("full"), "true")
+	filterTaskID := strings.TrimSpace(q.Get("taskId"))
+	if filterTaskID != "" {
+		wantFull = true
+	}
+
 	port, token := p.ActiveUpstream()
-	if port == 0 {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"tasks":[]}`))
-		return
+	var tasks []GlobalBackgroundTaskItem
+	if port > 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+		fetched, _, err := p.fetchGlobalBackgroundTasksCached(ctx, port, token)
+		cancel()
+		if err == nil {
+			tasks = fetched
+		}
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
-	defer cancel()
-
-	tasks, err := p.FetchGlobalBackgroundTasks(ctx, port, token)
-	if err != nil {
-		// Graceful degradation on older Antigravity versions without ListBackgroundTasks
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"tasks":[]}`))
-		return
+	if filterTaskID != "" && len(tasks) > 0 {
+		filtered := make([]GlobalBackgroundTaskItem, 0, 1)
+		for _, t := range tasks {
+			if t.TaskID == filterTaskID {
+				filtered = append(filtered, t)
+			}
+		}
+		tasks = filtered
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"tasks": tasks,
+	outTasks := cloneBackgroundTasks(tasks, !wantFull)
+	respBytes, err := json.Marshal(map[string]interface{}{
+		"tasks": outTasks,
 	})
+	if err != nil {
+		writeJSONError(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	sum := sha256.Sum256(respBytes)
+	etag := fmt.Sprintf(`W/"bgt-%x"`, sum[:12])
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, no-cache")
+	if ifNoneMatchMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Length", strconv.Itoa(len(respBytes)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(respBytes)
 }
 
 // FetchGlobalBackgroundTasks calls LanguageServerService/ListBackgroundTasks and enriches
