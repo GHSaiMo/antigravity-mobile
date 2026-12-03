@@ -158,19 +158,14 @@ func (p *Proxy) validateAIAssistBaseURL(rawURL, reqHost string, lang string) err
 	return nil
 }
 
-// activeCustomAIAssistConfig resolves any user-configured custom API provider/key/endpoint/model.
-func (p *Proxy) activeCustomAIAssistConfig() (mode, apiKey, baseURL, modelID, displayName string, active bool) {
-	if p == nil {
-		return "", "", "", "", "", false
-	}
-	prefs, secret, _ := p.aiAssistPrefsWithSecret()
-	mode = normalizeAIAssistEngineMode(prefs.EngineMode)
+func resolveCustomProviderConfig(rawMode, secret, rawBaseURL, rawModelID string) (mode, apiKey, baseURL, modelID, displayName string, active bool) {
+	mode = normalizeAIAssistEngineMode(rawMode)
 	if mode == AIAssistEngineBuiltin {
 		return AIAssistEngineBuiltin, "", "", "", "", false
 	}
 	apiKey = strings.TrimSpace(secret)
-	baseURL = strings.TrimSpace(prefs.CustomBaseURL)
-	modelID = strings.TrimSpace(prefs.CustomModel)
+	baseURL = strings.TrimSpace(rawBaseURL)
+	modelID = strings.TrimSpace(rawModelID)
 
 	switch mode {
 	case AIAssistEngineGemini:
@@ -213,23 +208,33 @@ func (p *Proxy) activeCustomAIAssistConfig() (mode, apiKey, baseURL, modelID, di
 	return AIAssistEngineBuiltin, "", "", "", "", false
 }
 
-// ResolveAIAssistModel selects the custom model if a custom API Key is active, otherwise the lightest
-// live Flash model available from GetAvailableModels.
-func (p *Proxy) ResolveAIAssistModel(ctx context.Context) AIAssistModelInfo {
-	if mode, _, _, modelID, displayName, active := p.activeCustomAIAssistConfig(); active {
-		return AIAssistModelInfo{
-			ID:   modelID,
-			Enum: "CUSTOM_API_" + strings.ToUpper(mode),
-			Name: displayName,
-		}
-	} else if mode != "" && mode != AIAssistEngineBuiltin {
-		return AIAssistModelInfo{
-			ID:   modelID,
-			Enum: "CUSTOM_API_UNCONFIGURED",
-			Name: displayName,
-		}
+// activeCustomAIAssistConfig resolves any user-configured custom API provider/key/endpoint/model.
+func (p *Proxy) activeCustomAIAssistConfig() (mode, apiKey, baseURL, modelID, displayName string, active bool) {
+	if p == nil {
+		return "", "", "", "", "", false
 	}
+	prefs, secret, _ := p.aiAssistPrefsWithSecret()
+	return resolveCustomProviderConfig(prefs.EngineMode, secret, prefs.CustomBaseURL, prefs.CustomModel)
+}
 
+// activeCustomNextPromptConfig resolves an independent custom API provider/key/endpoint/model for Next-Prompt suggestions.
+func (p *Proxy) activeCustomNextPromptConfig() (mode, apiKey, baseURL, modelID, displayName string, active bool) {
+	if p == nil {
+		return "", "", "", "", "", false
+	}
+	prefs := p.AIAssistPrefs()
+	npMode := normalizeNextPromptEngineMode(prefs.NextPromptEngineMode)
+	if npMode == "" {
+		return p.activeCustomAIAssistConfig()
+	}
+	if npMode == AIAssistEngineBuiltin {
+		return AIAssistEngineBuiltin, "", "", "", "", false
+	}
+	secret := p.aiAssistPrefs.GetKeyForSlot(npMode, prefs.NextPromptCustomBaseURL)
+	return resolveCustomProviderConfig(npMode, secret, prefs.NextPromptCustomBaseURL, prefs.NextPromptCustomModel)
+}
+
+func (p *Proxy) resolveBuiltinAIAssistModel(ctx context.Context) AIAssistModelInfo {
 	// Ensure liveModels has had a chance to populate if an upstream is active.
 	if p != nil {
 		port, _ := p.ActiveUpstream()
@@ -282,6 +287,54 @@ func (p *Proxy) ResolveAIAssistModel(ctx context.Context) AIAssistModelInfo {
 	return preferredAIAssistModels[0]
 }
 
+// ResolveAIAssistModel selects the custom model if a custom API Key is active, otherwise the lightest
+// live Flash model available from GetAvailableModels.
+func (p *Proxy) ResolveAIAssistModel(ctx context.Context) AIAssistModelInfo {
+	if mode, _, _, modelID, displayName, active := p.activeCustomAIAssistConfig(); active {
+		return AIAssistModelInfo{
+			ID:   modelID,
+			Enum: "CUSTOM_API_" + strings.ToUpper(mode),
+			Name: displayName,
+		}
+	} else if mode != "" && mode != AIAssistEngineBuiltin {
+		return AIAssistModelInfo{
+			ID:   modelID,
+			Enum: "CUSTOM_API_UNCONFIGURED",
+			Name: displayName,
+		}
+	}
+	return p.resolveBuiltinAIAssistModel(ctx)
+}
+
+// ResolveNextPromptModel resolves the model used specifically for Next-Prompt suggestions.
+func (p *Proxy) ResolveNextPromptModel(ctx context.Context) AIAssistModelInfo {
+	if p == nil {
+		return preferredAIAssistModels[0]
+	}
+	prefs := p.AIAssistPrefs()
+	npMode := normalizeNextPromptEngineMode(prefs.NextPromptEngineMode)
+	if npMode == "" {
+		return p.ResolveAIAssistModel(ctx)
+	}
+	if npMode == AIAssistEngineBuiltin {
+		return p.resolveBuiltinAIAssistModel(ctx)
+	}
+	if mode, _, _, modelID, displayName, active := p.activeCustomNextPromptConfig(); active {
+		return AIAssistModelInfo{
+			ID:   modelID,
+			Enum: "CUSTOM_API_" + strings.ToUpper(mode),
+			Name: displayName,
+		}
+	} else if mode != "" && mode != AIAssistEngineBuiltin {
+		return AIAssistModelInfo{
+			ID:   modelID,
+			Enum: "CUSTOM_API_UNCONFIGURED",
+			Name: displayName,
+		}
+	}
+	return p.resolveBuiltinAIAssistModel(ctx)
+}
+
 // ResolveAIAssistFallbackModel picks a stronger non-Lite model (distinct from excludeEnum) for
 // automatic retry when the primary Flash Lite model echoes untranslated input or outputs bad JSON.
 func (p *Proxy) ResolveAIAssistFallbackModel(ctx context.Context, excludeEnum string) *AIAssistModelInfo {
@@ -324,14 +377,9 @@ func (p *Proxy) ResolveAIAssistFallbackModel(ctx context.Context, excludeEnum st
 	return nil
 }
 
-// IsAIAssistAvailable reports whether AI Assist can execute model calls (either via a configured
-// custom API Key or the connected language_server's GetModelResponse RPC).
-func (p *Proxy) IsAIAssistAvailable() bool {
+func (p *Proxy) isBuiltinAIAssistCompatible() bool {
 	if p == nil {
 		return false
-	}
-	if mode, _, _, _, _, active := p.activeCustomAIAssistConfig(); mode != "" && mode != AIAssistEngineBuiltin {
-		return active
 	}
 	c := p.currentCompatibility(nil)
 	if c == nil || !c.Checked {
@@ -343,6 +391,34 @@ func (p *Proxy) IsAIAssistAvailable() bool {
 		}
 	}
 	return true
+}
+
+// IsAIAssistAvailable reports whether AI Assist can execute model calls (either via a configured
+// custom API Key or the connected language_server's GetModelResponse RPC).
+func (p *Proxy) IsAIAssistAvailable() bool {
+	if p == nil {
+		return false
+	}
+	if mode, _, _, _, _, active := p.activeCustomAIAssistConfig(); mode != "" && mode != AIAssistEngineBuiltin {
+		return active
+	}
+	return p.isBuiltinAIAssistCompatible()
+}
+
+// IsNextPromptAvailable reports whether Next-Prompt suggestions can execute model calls.
+func (p *Proxy) IsNextPromptAvailable() bool {
+	if p == nil {
+		return false
+	}
+	npMode := normalizeNextPromptEngineMode(p.AIAssistPrefs().NextPromptEngineMode)
+	if npMode == "" {
+		return p.IsAIAssistAvailable()
+	}
+	if npMode == AIAssistEngineBuiltin {
+		return p.isBuiltinAIAssistCompatible()
+	}
+	_, _, _, _, _, active := p.activeCustomNextPromptConfig()
+	return active
 }
 
 // TestAIAssistConnection sends a minimal verification prompt through the currently selected engine.
@@ -362,46 +438,38 @@ func (p *Proxy) TestAIAssistConnectionForLang(ctx context.Context, reqHost strin
 	return p.CallLSModelResponse(ctx, "Reply with the single word OK.", nil)
 }
 
-// CallLSModelResponse invokes either the configured custom AI Assist API (Gemini / OpenAI-compatible /
-// Anthropic) or the local Antigravity language_server's stateless GetModelResponse RPC.
-func (p *Proxy) CallLSModelResponse(ctx context.Context, prompt string, modelOverride *AIAssistModelInfo) (string, AIAssistModelInfo, error) {
+func (p *Proxy) TestNextPromptConnectionForLang(ctx context.Context, reqHost string, lang string) (string, AIAssistModelInfo, error) {
+	if p == nil {
+		return "", preferredAIAssistModels[0], fmt.Errorf("proxy is nil")
+	}
+	npMode := normalizeNextPromptEngineMode(p.AIAssistPrefs().NextPromptEngineMode)
+	if npMode == "" {
+		return p.TestAIAssistConnectionForLang(ctx, reqHost, lang)
+	}
+	if npMode == AIAssistEngineBuiltin {
+		return p.callBuiltinLSModelResponse(ctx, "Reply with the single word OK.", nil)
+	}
+	if mode, _, baseURL, _, displayName, active := p.activeCustomNextPromptConfig(); mode != "" && mode != AIAssistEngineBuiltin {
+		if err := p.validateAIAssistBaseURL(baseURL, reqHost, lang); err != nil {
+			return "", AIAssistModelInfo{Name: displayName}, err
+		}
+		if !active {
+			return "", AIAssistModelInfo{Name: displayName}, fmt.Errorf("%s", i18n.T4For(lang, "该域名尚未保存 API Key，请先填写有效的 API Key", "此網域尚未儲存 API Key，請先填寫有效的 API Key", "No saved API key for this host. Please enter a valid API key", "このホストの API Key が未保存です。有効な API Key を入力してください"))
+		}
+	}
+	return p.CallNextPromptModelResponse(ctx, "Reply with the single word OK.")
+}
+
+func (p *Proxy) callBuiltinLSModelResponse(ctx context.Context, prompt string, modelOverride *AIAssistModelInfo) (string, AIAssistModelInfo, error) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
 		return "", preferredAIAssistModels[0], fmt.Errorf("empty prompt")
 	}
-
-	if p != nil {
-		if mode, apiKey, baseURL, modelID, displayName, active := p.activeCustomAIAssistConfig(); mode != "" && mode != AIAssistEngineBuiltin {
-			customInfo := AIAssistModelInfo{
-				ID:   modelID,
-				Enum: "CUSTOM_API_" + strings.ToUpper(mode),
-				Name: displayName,
-			}
-			if !active {
-				return "", customInfo, fmt.Errorf("custom AI Assist API key is not configured")
-			}
-			if err := p.validateAIAssistBaseURL(baseURL, "", i18n.LangEn); err != nil {
-				return "", customInfo, err
-			}
-			select {
-			case customAIAssistSem <- struct{}{}:
-				defer func() { <-customAIAssistSem }()
-			case <-ctx.Done():
-				return "", customInfo, ctx.Err()
-			}
-			reply, err := callCustomAIAssistEndpoint(ctx, mode, apiKey, baseURL, modelID, prompt)
-			if err != nil {
-				return "", customInfo, fmt.Errorf("%s", redactCustomAIAssistError(err, apiKey))
-			}
-			return strings.TrimSpace(reply), customInfo, nil
-		}
-	}
-
 	model := preferredAIAssistModels[0]
 	if modelOverride != nil && strings.TrimSpace(modelOverride.Enum) != "" {
 		model = *modelOverride
 	} else {
-		model = p.ResolveAIAssistModel(ctx)
+		model = p.resolveBuiltinAIAssistModel(ctx)
 	}
 
 	if p != nil && p.lsModelResponseHook != nil {
@@ -439,6 +507,86 @@ func (p *Proxy) CallLSModelResponse(ctx context.Context, prompt string, modelOve
 		return "", model, fmt.Errorf("parse GetModelResponse: %w", err)
 	}
 	return strings.TrimSpace(parsed.Response), model, nil
+}
+
+// CallLSModelResponse invokes either the configured custom AI Assist API (Gemini / OpenAI-compatible /
+// Anthropic) or the local Antigravity language_server's stateless GetModelResponse RPC.
+func (p *Proxy) CallLSModelResponse(ctx context.Context, prompt string, modelOverride *AIAssistModelInfo) (string, AIAssistModelInfo, error) {
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" {
+		return "", preferredAIAssistModels[0], fmt.Errorf("empty prompt")
+	}
+
+	if p != nil {
+		if mode, apiKey, baseURL, modelID, displayName, active := p.activeCustomAIAssistConfig(); mode != "" && mode != AIAssistEngineBuiltin {
+			customInfo := AIAssistModelInfo{
+				ID:   modelID,
+				Enum: "CUSTOM_API_" + strings.ToUpper(mode),
+				Name: displayName,
+			}
+			if !active {
+				return "", customInfo, fmt.Errorf("custom AI Assist API key is not configured")
+			}
+			if err := p.validateAIAssistBaseURL(baseURL, "", i18n.LangEn); err != nil {
+				return "", customInfo, err
+			}
+			select {
+			case customAIAssistSem <- struct{}{}:
+				defer func() { <-customAIAssistSem }()
+			case <-ctx.Done():
+				return "", customInfo, ctx.Err()
+			}
+			reply, err := callCustomAIAssistEndpoint(ctx, mode, apiKey, baseURL, modelID, prompt)
+			if err != nil {
+				return "", customInfo, fmt.Errorf("%s", redactCustomAIAssistError(err, apiKey))
+			}
+			return strings.TrimSpace(reply), customInfo, nil
+		}
+	}
+
+	return p.callBuiltinLSModelResponse(ctx, prompt, modelOverride)
+}
+
+// CallNextPromptModelResponse invokes the Next-Prompt suggestion model channel (which may inherit the
+// translation engine, explicitly use Antigravity built-in Flash Lite, or use a dedicated custom API).
+func (p *Proxy) CallNextPromptModelResponse(ctx context.Context, prompt string) (string, AIAssistModelInfo, error) {
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" {
+		return "", preferredAIAssistModels[0], fmt.Errorf("empty prompt")
+	}
+	if p == nil {
+		return "", preferredAIAssistModels[0], fmt.Errorf("proxy is nil")
+	}
+	npMode := normalizeNextPromptEngineMode(p.AIAssistPrefs().NextPromptEngineMode)
+	if npMode == "" {
+		return p.CallLSModelResponse(ctx, prompt, nil)
+	}
+	if npMode == AIAssistEngineBuiltin {
+		return p.callBuiltinLSModelResponse(ctx, prompt, nil)
+	}
+	mode, apiKey, baseURL, modelID, displayName, active := p.activeCustomNextPromptConfig()
+	customInfo := AIAssistModelInfo{
+		ID:   modelID,
+		Enum: "CUSTOM_API_" + strings.ToUpper(mode),
+		Name: displayName,
+	}
+	if !active {
+		return "", customInfo, fmt.Errorf("custom Next-Prompt API key is not configured")
+	}
+	if err := p.validateAIAssistBaseURL(baseURL, "", i18n.LangEn); err != nil {
+		return "", customInfo, err
+	}
+	select {
+	case customAIAssistSem <- struct{}{}:
+		defer func() { <-customAIAssistSem }()
+	case <-ctx.Done():
+		return "", customInfo, ctx.Err()
+	}
+	reply, err := callCustomAIAssistEndpoint(ctx, mode, apiKey, baseURL, modelID, prompt)
+	if err != nil {
+		return "", customInfo, fmt.Errorf("%s", redactCustomAIAssistError(err, apiKey))
+	}
+	return strings.TrimSpace(reply), customInfo, nil
 }
 
 func resolveGeminiGenerateURL(baseURL, modelID string) string {

@@ -1,6 +1,9 @@
 package proxy
 
-import "bytes"
+import (
+	"bytes"
+	"regexp"
+)
 
 // Japanese localization layer for the Antigravity Desktop Workbench bundle (main.js).
 // Mirrors the O(bundle size) single-pass architecture of l10n.go so Japanese browser users
@@ -27,21 +30,135 @@ var l10nExactPatchesJa = []staticReplacement{
 	{old: []byte(`files:["file","files"],folders:["folder","folders"],edits:["file","files"],searches:["search","searches"],terminal:["command","commands"],tasks:["task","tasks"],web:["page","pages"],browser:["browser","browsers"],images:["image","images"],actions:["action","actions"],artifacts:["artifact","artifacts"]`),
 		new: []byte(`files:["件のファイル","件のファイル"],folders:["件のフォルダ","件のフォルダ"],edits:["件のファイル","件のファイル"],searches:["回の検索","回の検索"],terminal:["件のコマンド","件のコマンド"],tasks:["件のタスク","件のタスク"],web:["ページ","ページ"],browser:["件のブラウザ","件のブラウザ"],images:["枚の画像","枚の画像"],actions:["件の操作","件の操作"],artifacts:["件のアーティファクト","件のアーティファクト"]`)},
 	{old: []byte(`===1?"command":"commands"`), new: []byte(`===1?"件のコマンド":"件のコマンド"`)},
+	{old: []byte(`{low:"Low",medium:"Medium",high:"High",xhigh:"Extra",max:"Max"}`), new: []byte(`{low:"低",medium:"中",high:"高",xhigh:"極高",max:"最大"}`)},
 	{old: []byte(`{low:"Low",medium:"Medium",high:"High",max:"Max"}`), new: []byte(`{low:"低",medium:"中",high:"高",max:"最大"}`)},
+	{old: []byte(`return"Narrow";case 3:return"Wide";case 4:return"Fill";default:return"Default"`), new: []byte(`return"狭い";case 3:return"広い";case 4:return"最大幅";default:return"標準"`)},
 	{old: []byte(`return"Narrow";case 3:return"Wide";default:return"Default"`), new: []byte(`return"狭い";case 3:return"広い";default:return"標準"`)},
+	{old: []byte(`case 2:return"Wide";case 3:return"Fill";default:return"Default"`), new: []byte(`case 2:return"広い";case 3:return"最大幅";default:return"標準"`)},
+	{old: []byte(`resolveOptionToString:g=>g?"Verbose":"Default"`), new: []byte(`resolveOptionToString:g=>g?"詳細":"標準"`)},
+	{old: []byte(`case "bottomPanel":return"Bottom Panel";default:return"Side Panel"`), new: []byte(`case "bottomPanel":return"下部パネル";default:return"サイドパネル"`)},
+	{old: []byte(`d=b?"Side Panel":"Built-in Browser",f=b?"New Tab":"External Browser"`), new: []byte(`d=b?"サイドパネル":"内蔵ブラウザ",f=b?"新しいタブ":"外部ブラウザ"`)},
+	{old: []byte(`case G.CascadeCommandsAutoExecution.AUTO:return"Auto"`), new: []byte(`case G.CascadeCommandsAutoExecution.AUTO:return"自動"`)},
+	{old: []byte(`pending:"Not started",in_progress:"In progress",done:"Done",skipped:"Skipped",failed:"Failed"`), new: []byte(`pending:"未開始",in_progress:"進行中",done:"完了",skipped:"スキップ",failed:"失敗"`)},
+	{old: []byte(`case 2:return"Strong";default:return"Default"`), new: []byte(`case 2:return"高コントラスト";default:return"標準"`)},
+	{old: []byte(`case 2:return"Light";case 3:return"Dark";default:return"System"`), new: []byte(`case 2:return"ライト";case 3:return"ダーク";default:return"システム"`)},
+	{old: []byte(`close:"Close",add:"Add",toc:"Table of contents",arrow_back:"Back",refresh:"Refresh"`), new: []byte(`close:"閉じる",add:"追加",toc:"目次",arrow_back:"戻る",refresh:"更新"`)},
+	{old: []byte(`{navigation:"Navigation",conversation:"Conversation",layout:"Layout Controls"}`), new: []byte(`{navigation:"ナビゲーション",conversation:"会話",layout:"レイアウト操作"}`)},
+	{old: []byte(`"Hey there, what should we build today?"`), new: []byte(`"こんにちは、今日は何を作りましょうか？"`)},
+	{old: []byte(`"Welcome back. Where should we pick up?"`), new: []byte(`"おかえりなさい。どこから続けましょうか？"`)},
+	{old: []byte(`"Good to see you. What's next?"`), new: []byte(`"またお会いできましたね。次は何をしましょうか？"`)},
+	{old: []byte(`auto:{label:"Auto",`), new: []byte(`auto:{label:"自動",`)},
+	{old: []byte(`{needsAttention:"Needs attention",running:"Working",done:"Completed",killed:"Cancelled"}`), new: []byte(`{needsAttention:"確認が必要",running:"実行中",done:"完了",killed:"キャンセル"}`)},
+	{old: []byte(`"Hide earlier steps"`), new: []byte(`"前のステップを折りたたむ"`)},
+	{old: []byte(`"Show 1 earlier step"`), new: []byte(`"前の 1 ステップを表示"`)},
+	{old: []byte(`"Browser steps"`), new: []byte(`"ブラウザステップ"`)},
+	{old: []byte(`:"Browser Use"`), new: []byte(`:"ブラウザ操作"`)},
+	{old: []byte(`"Using browser \u00b7 Thinking\u2026"`), new: []byte(`"ブラウザを使用中 · 思考中…"`)},
+	{old: []byte(`:"Using browser"`), new: []byte(`:"ブラウザを使用中"`)},
+	{old: []byte(`thinkingLabel:"Thinking\u2026"`), new: []byte(`thinkingLabel:"思考中…"`)},
+	{old: []byte(`prefix:"Analyzed"`), new: []byte(`prefix:"分析済み"`)},
+	{old: []byte(`prefix:k?"Analyzing":"Analyzed"`), new: []byte(`prefix:k?"分析中":"分析済み"`)},
+	{old: []byte(`prefix:"Run"`), new: []byte(`prefix:"実行"`)},
+	{old: []byte(`prefix:"Scrolled"`), new: []byte(`prefix:"スクロール済み"`)},
+	{old: []byte(`d?"Reading page":n>1?"Created outline":"Read page"`), new: []byte(`d?"ページを読み込み中":n>1?"アウトラインを作成":"ページを読み込みました"`)},
+	{old: []byte(`c?"Failed to execute":b?"Executing":"Executed"`), new: []byte(`c?"実行に失敗":b?"実行中":"実行済み"`)},
+	{old: []byte(`"Working directory: ",`), new: []byte(`"作業ディレクトリ：",`)},
 	{old: []byte("`Resets in ${"), new: []byte("`リセットまで ${")},
 	{old: []byte(`a.length," projects"`), new: []byte(`a.length," 件のプロジェクト"`)},
 	{old: []byte("`System default (${"), new: []byte("`システム既定 (${")},
+	{old: []byte(`:"Your plan"`), new: []byte(`:"現在のプラン"`)},
+	{old: []byte(`:"Running command"`), new: []byte(`:"コマンドを実行中"`)},
+	{old: []byte(`:"Exploring"`), new: []byte(`:"探索中"`)},
+	{old: []byte(`custom:"Custom Order"`), new: []byte(`custom:"カスタム順"`)},
+	{old: []byte(`custom:"Manual Order"`), new: []byte(`custom:"手動順"`)},
+	{old: []byte(`?"Sort Workspaces":"Sort Projects"`), new: []byte(`?"ワークスペースの並び替え":"プロジェクトの並び替え"`)},
+	{old: []byte(`repo:"Repo",location:"Environment",status:"Status",none:"None"`), new: []byte(`repo:"リポジトリ",location:"環境",status:"ステータス",none:"なし"`)},
+	{old: []byte(`"view-option-auto-pin"},"Auto Pin"`), new: []byte(`"view-option-auto-pin"},"自動ピン留め"`)},
+	{old: []byte(`,"Decorations")`), new: []byte(`,"装飾")`)},
+	{old: []byte(`buttonText:"OK"`), new: []byte(`buttonText:"決定"`)},
+	{old: []byte(`"Searching older messages\u2026":"Loading older messages\u2026"`), new: []byte(`"過去のメッセージを検索中…":"過去のメッセージを読み込み中…"`)},
+	{old: []byte(`"Loading messages\u2026"`), new: []byte(`"メッセージを読み込み中…"`)},
+	{old: []byte(`"Loading newer messages\u2026"`), new: []byte(`"新しいメッセージを読み込み中…"`)},
+	{old: []byte(`"Controls whether terminal commands require your approval before running.\n\nNote: A change to this setting will only apply to new messages sent to the agent. In-progress responses will use the previous setting value."`), new: []byte(`"ターミナルコマンドの実行前に承認を求めるかどうかを設定します。\n\n注意：この設定の変更は以降に送信する新しいメッセージにのみ適用され、進行中の応答には旧設定が使われます。"`)},
 }
 
-const l10nSettingsNavJa = `{Account:"アカウント",General:"一般",Appearance:"外観",Skin:"スキン",Editor:"エディター",Tab:"Tab 補完",Notifications:"通知",Customizations:"拡張・スキル",App:"アプリ設定",Shortcuts:"ショートカット",Models:"モデル",Developer:"開発者",Browser:"ブラウザ","Provide Feedback":"フィードバック","フィードバック":"フィードバック"}`
+const l10nSettingsNavJa = `{Account:"アカウント",General:"一般",Projects:"プロジェクト",Agents:"エージェント",Environments:"環境",Appearance:"外観",Skin:"スキン",Editor:"エディター",Tab:"Tab 補完",Notifications:"通知",Customizations:"拡張・スキル",App:"アプリ設定",Shortcuts:"ショートカット",Models:"モデル",Credentials:"認証情報",Developer:"開発者",Browser:"ブラウザ",Running:"実行中","Provide Feedback":"フィードバック","フィードバック":"フィードバック"}`
 
 var l10nPatchesJa = []l10nPatch{
 	rx(`" ago"`, `"in "\+(\w+):(\w+)\+" ago"`, `${1}+"後":${2}+"前"`),
+	rx(`"just now"`, `return (\w+)==="now"\?"just now":`+"`\\$\\{(\\w+)\\} ago`", `return ${1}==="now"?"たった今":`+"`$${${2}}前`"),
+	rx(`{startedAtMs:`, `([a-zA-Z0-9_$]+)=\(\{startedAtMs:(\w+)\}\)=>\{var \[(\w+),(\w+)\]=\(0,(\w+)\.useState\)\(\(\)=>Date\.now\(\)\);(\w+)\(\(\)=>\w+\(Date\.now\(\)\),1E3\);`, `${1}=({startedAtMs:${2}})=>{var _sn=()=>window.__mgyServerNow?window.__mgyServerNow():Date.now(),_m0=(0,${5}.useRef)(_sn()),[${3},${4}]=(0,${5}.useState)(_sn);${6}(()=>${4}(_sn()),1E3);${2}=Math.min(${2},_m0.current);`),
+	rx(`h ${`, `return (\w+)>0\?`+"`\\$\\{\\w+\\}h \\$\\{(\\w+)\\}m \\$\\{(\\w+)\\}s`:"+`\w+>0\?`+"`\\$\\{\\w+\\}m \\$\\{\\w+\\}s`:`\\$\\{\\w+\\}s`", `return ${1}>0?`+"`$${${1}}時間$${${2}}分$${${3}}秒`:${2}>0?`$${${2}}分$${${3}}秒`:`$${${3}}秒`"),
+	rx(`viewableAt;`, `(\w+)\(Math\.floor\(\(Date\.now\(\)-(\w+)\)/1E3\)\)`, `${1}(Math.floor(((window.__mgyServerNow?window.__mgyServerNow():Date.now())-${2})/1E3))`),
+	rx(`lowercasePlural:"workspaces"`, `\{lowercase:"workspace",lowercasePlural:"workspaces",capitalized:"Workspace"\}:\{lowercase:"project",lowercasePlural:"projects",capitalized:"Project"\}`, `{lowercase:"ワークスペース",lowercasePlural:"ワークスペース",capitalized:"ワークスペース"}:{lowercase:"プロジェクト",lowercasePlural:"プロジェクト",capitalized:"プロジェクト"}`),
+	rx("`Copy ${", "`Copy \\$\\{(\\w+\\.capitalized)\\} Name`", "`$${${1}}名をコピー`"),
+	rx(" Settings`", "`\\$\\{(\\w+\\.capitalized)\\} Settings`", "`$${${1}}設定`"),
+	rx("`Delete ${", "`Delete \\$\\{(\\w+\\.(?:capitalized|lowercase))\\}`", "`$${${1}}を削除`"),
+	rx("`Archive ${", "`Archive \\$\\{(\\w+\\.capitalized)\\}`", "`$${${1}}をアーカイブ`"),
+	rx("`New ${", "`New \\$\\{(\\w+\\.capitalized)\\}\\.\\.\\.`", "`新規$${${1}}...`"),
+	rx("`Remove from ${", "`Remove from \\$\\{(\\w+\\.capitalized)\\}`", "`$${${1}}から削除`"),
+	rx(`:"Pin"}`, `\?"(?:Unpin|ピン留め解除)":"Pin"\} \$\{(\w+\.capitalized)\}`, `?"ピン留め解除":"ピン留め"}: $${${1}}`),
+	rx(`" This Conversation":""`, `\$\{(\w+)\?"(?:Unpin|ピン留め解除)":"Pin"\}\$\{(\w+)\?" This Conversation":""\}`, `$${${1}?"ピン留め解除":"ピン留め"}$${${2}?"（この会話）":""}`),
+	rx(`Pin Entire `, `(\w+)\?`+"`Unpin \\$\\{(\\w+\\.capitalized)\\}`:`Pin Entire \\$\\{(\\w+\\.capitalized)\\}`", `${1}?`+"`$${${2}}のピン留め解除`:`$${${3}}全体をピン留め`"),
+	rx("`Move to ${", "`Move to \\$\\{(\\w+\\.capitalized)\\}`", "`$${${1}}へ移動`"),
+	rx(`:"Select model, current"}`, `\$\{([a-zA-Z0-9_$]+)\?"(?:Model|モデル)":"Select model, current"\}:`, `$${${1}?"モデル":"モデルを選択、現在"}：`),
+	rx(`Select project, current: `, "`Select project, current: \\$\\{", "`プロジェクトを選択、現在：$${"),
+	rx(`Branch, current: `, "`Branch, current: \\$\\{", "`ブランチ、現在：$${"),
+	rx(`?"Hide":"Show"}`, "`\\$\\{([a-zA-Z0-9_$]+)\\?\"(?:Hide|非表示)\":\"Show\"\\} \\$\\{([^}]+)\\}`", "`$${${1}?\"非表示\":\"表示\"} $${${2}}`"),
+	rx(`?"Resources":"Folders"`, `title:([a-zA-Z0-9_$]+)\?"Resources":"Folders"`, `title:${1}?"リソース":"フォルダ"`),
+	rx(`"No resources added yet."`, `([a-zA-Z0-9_$]+)\?"No resources added yet\.":"No folders added yet\."`, `${1}?"リソースはまだ追加されていません。":"フォルダはまだ追加されていません。"`),
+	rx(`="Thinking\u2026"`, `\(([a-zA-Z0-9_$]+)="Thinking\\u2026"\)`, `(${1}="思考中…")`),
+	rx(`?"Searching":"Searched"`, `([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\)\?"Searching":"Searched"`, `${1}(${2})?"検索中":"検索済み"`),
+	rx(`.CortexStepStatus.ERROR?"Failed to read"`, `([a-zA-Z0-9_$]+)===([a-zA-Z0-9_$]+)\.CortexStepStatus\.ERROR\?"Failed to read":([a-zA-Z0-9_$]+)\?"Reading":"Read"`, `${1}===${2}.CortexStepStatus.ERROR?"読み込み失敗":${3}?"読み込み中":"読み込み済み"`),
+	rx(`CortexStepStatus.CANCELED)return"Canceled"`, `if\(([a-zA-Z0-9_$]+)\)return"Rejected";if\(([a-zA-Z0-9_$]+)===([a-zA-Z0-9_$]+)\.CortexStepStatus\.CANCELED\)return"Canceled";if\(([a-zA-Z0-9_$]+)===[a-zA-Z0-9_$]+\.CortexStepStatus\.INTERRUPTED\)return"Interrupted";if\(([a-zA-Z0-9_$]+)===[a-zA-Z0-9_$]+\.CortexStepStatus\.ERROR\)return"Errored"`, `if(${1})return"拒否済み";if(${2}===${3}.CortexStepStatus.CANCELED)return"キャンセル済み";if(${4}===${3}.CortexStepStatus.INTERRUPTED)return"中断済み";if(${5}===${3}.CortexStepStatus.ERROR)return"エラー"`),
+	rx(`:"OK"`, `\?"(?:Creating\\u2026|Creating…|作成中…)":"OK"`, `?"作成中…":"作成して選択"`),
+	tpl("Hey {}, what should we build today?", "{1} さん、今日は何を作りましょうか？"),
+	tpl("Welcome back, {}. Where should we pick up?", "おかえりなさい、{1} さん。どこから続けましょうか？"),
+	tpl("Good to see you, {}. What's next?", "またお会いできましたね、{1} さん。次は何をしましょうか？"),
 	rx(`"Running":"running"`, `(\w+)=(\w+)\?(\w+)\?"Running":"running":(\w+)\?"Ran":"ran"`, `${1}=${2}?${3}?"実行中":"実行中":${4}?"実行済み":"実行済み"`),
-	rx(`.label]`, `(\.map\(\w+=>\[\w+\.screen,\w+\.label\]\)(?:\);|,\["Provide Feedback"[^\]]*\]\]\);)function \w+\((\w+)\)\{return )(\w+)\.get\(\w+\)\?\?\w+\}`, `${1}`+l10nSettingsNavJa+`[${2}]??${3}.get(${2})??${2}}`),
+	rx(`?"artifact":"artifacts":`, `return (\w+)>0\?\w+\+(\w+)===1\?"file":"files":\w+>0\?\w+===1\?"artifact":"artifacts":""`, "return ${1}>0?`$${${1}+${2}} 件のファイル`:${2}>0?`$${${2}} 件のアーティファクト`:\"\""),
+	rx(`:"Explored"`, `(\w+)\?`+"`Explored \\$\\{(\\w+)\\}`"+`:"Explored"`, `${1}?`+"`$${${2}} を探索`"+`:"探索済み"`),
+	rx(`?"Ran":"ran"`, "`\\$\\{\\w+\\.length===0\\?\"Ran\":\"ran\"\\} \\$\\{(\\w+)\\.length===1\\?(?:\"command\":\"commands\"|\"件のコマンド\":\"件のコマンド\")\\}`", "`$${${1}.length} 件のコマンドを実行`"),
+	rx(`?"Edited":"edited"`, "`\\$\\{\\w+\\.length===0\\?\"Edited\":\"edited\"\\} \\$\\{(\\w+)\\}`", "`$${${1}} を編集`"),
+	tpl("Editing {}", "{1} を編集中"),
+	tpl("Reading {}", "{1} を読み込み中"),
+	tpl("Listing {}", "{1} を一覧表示中"),
+	tpl("Searching {}", "{1} を検索中"),
+	rx(`"Hide breakdown"`, `([a-zA-Z0-9_$]+)\?"Hide breakdown":`+"`Show \\$\\{([a-zA-Z0-9_$]+)\\.length\\} breakdown\\$\\{[a-zA-Z0-9_$]+\\.length===1\\?\"\":\"s\"\\}`", `${1}?"内訳を隠す":`+"`$${${2}.length} 件の内訳を表示`"),
+	{
+		anchor: `.label]`,
+		re:     regexp.MustCompile(`(\.map\(\w+=>\[\w+\.screen,\w+\.label\]\)(?:\);|,\["Provide Feedback"[^\]]*\]\]\);)function \w+\((\w+)(?:,\{[^}]*\}=?\{?\}?)?\)\{return (?:[^:]*:)?)(\w+)\.get\(\w+\)\?\?\w+\}`),
+		repl:   `${1}` + l10nSettingsNavJa + `[${2}]??${3}.get(${2})??${2}}`,
+		window: 260,
+	},
+	rx(`?"Workspaces":"Projects"`, `(\?"Workspaces":)"Projects"(,[a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+==="none"\|\|[a-zA-Z0-9_$]+==="status"\|\|[a-zA-Z0-9_$]+==="location"\?)"Conversations"`, `${1}"プロジェクト"${2}"会話"`),
 	rx(`"file":"files"} changed`, `(\$\{\w+\}) \$\{\w+===1\?"file":"files"\} changed`, `${1} 件のファイルを変更`),
+	rx(`steps`+"`", "`\\$\\{(\\w+)\\}/\\$\\{(\\w+)\\} steps`", "`$${${1}}/$${${2}} ステップ`"),
+	rx(` failed`+"`", "`\\$\\{(\\w+)\\} failed`", "`$${${1}} 失敗`"),
+	rx(` skipped`+"`", "`\\$\\{(\\w+)\\} skipped`", "`$${${1}} スキップ`"),
+	rx(` running`+"`", "`\\$\\{(\\w+)\\} task\\$\\{\\w+===1\\?\"\":\"s\"\\} running`", "`$${${1}} 件のタスク実行中`"),
+	rx("`Updated ${", "`Updated \\$\\{([a-zA-Z0-9_$]+)\\}`:`Updated \\$\\{([a-zA-Z0-9_$]+)\\.toLocaleDateString\\(void 0,\\s*\\{month:\"short\",day:\"numeric\"\\}\\)\\}, \\$\\{([a-zA-Z0-9_$]+)\\}`", "`$${${1}} に更新`:`$${${2}.toLocaleDateString(\"ja-JP\",{month:\"short\",day:\"numeric\"})} $${${3}} に更新`"),
+	rx(`subagents/tasks`, "`\\$\\{(\\w+)\\} \\$\\{[^}]+\\} running`", "`$${${1}} 件のサブAgent/タスク実行中`"),
+	rx(`With Changes`, "`\\$\\{([a-zA-Z0-9_$]+)\\} File\\$\\{[a-zA-Z0-9_$]+===1\\?\"\":\"s\"\\} With Changes`", "`$${${1}} 件の変更ファイル`"),
+	rx(`earlier steps`, "`Show \\$\\{([a-zA-Z0-9_$]+)\\} earlier steps`", "`前の $${${1}} ステップを表示`"),
+	rx(`browser steps`, "`\\$\\{([a-zA-Z0-9_$]+)\\} browser steps`", "`$${${1}} 件のブラウザステップ`"),
+	tpl("Thinking ({}s)\\u2026", "思考中 ({1}秒)…"),
+	tpl("Working \\u00b7 {}s", "実行中 · {1}秒"),
+	tpl("Step {} of {}", "ステップ {1} / {2}"),
+	tpl("Plan, {} of {} steps done", "プラン、{1} / {2} ステップ完了"),
+	tpl("{} of {} steps done", "{1} / {2} ステップ完了"),
+	tpl("Turn {} of {}", "ターン {1} / {2}"),
+	tpl("Turn {}", "ターン {1}"),
+	tpl("{} color picker", "{1} カラーピッカー"),
+	tpl("Marked {} conversations as read", "{1} 件の会話を既読にしました"),
 	rx(`"Thinking for "`, `"Thinking for ",(Math\.max\(1,\w+\)),"s"`, `"思考 ",${1},"秒"`),
+	rx(`.thinkingDisplayName||`, `([a-zA-Z0-9_$]+)\.thinkingDisplayName\|\|\(Object\.hasOwn\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)\?([a-zA-Z0-9_$]+)\[([a-zA-Z0-9_$]+)\]:void 0\)`, `(Object.hasOwn(${2},${3})?${4}[${5}]:void 0)||${1}.thinkingDisplayName`),
+
+	tpl("Your plan: {}", "現在のプラン：{1}"),
+	tpl("Available AI credits: {}", "利用可能な AI クレジット：{1}"),
+	tpl("Thinking for {}s", "{1} 秒間思考中"),
+	tpl("Show {} More", "さらに {1} 件を表示"),
+	tpl("{} (Archived)", "{1}（アーカイブ済み）"),
 
 	tpl("Thought for {}s", "{1} 秒間思考しました"),
 	tpl("Worked for {}", "{1} 作業しました"),
@@ -267,7 +384,6 @@ var l10nAnywhereJa = map[string]string{
 	"Stop Task":                               "タスクを停止",
 	"Stop execution":                          "実行を停止",
 	"Strict Mode":                             "厳格モード",
-	"System Prompt":                           "システムプロンプト",
 	"Terminal Commands":                       "ターミナルコマンド",
 	"Terms of Service":                        "利用規約",
 	"Thinking Process":                        "思考プロセス",
@@ -438,8 +554,126 @@ var l10nUIPropJa = map[string]string{
 	"Working":        "実行中...",
 	"Working..":      "実行中...",
 	"Working...":     "実行中...",
-	"Workspace":      "ワークスペース",
-	"Worktree":       "ワークツリー",
+	"Workspace":        "ワークスペース",
+	"Worktree":         "ワークツリー",
+	"Toggle sidebar":   "サイドバーを切り替え",
+	"Close Sidebar":    "サイドバーを閉じる",
+	"Close Panel":      "パネルを閉じる",
+	"Customize Sidebar":"サイドバーをカスタマイズ",
+	"Pin Tab":          "タブを固定",
+	"Unpin Tab":        "タブの固定を解除",
+	"Return to Inbox":  "受信トレイに戻す",
+	"Resolve":               "解決済みにする",
+	"Show Less":             "折りたたむ",
+	"Unsent draft":          "未送信の下書き",
+	"System Prompt":         "システムプロンプト",
+	"Pinned Conversations":  "ピン留めした会話",
+	"Pinned Actions":        "ピン留め操作",
+	"Sidebar":               "サイドバー",
+	"Unpin conversation":    "会話のピン留め解除",
+	"More actions":          "その他の操作",
+	"Message input":         "メッセージ入力欄",
+	"Record voice memo":     "音声メモを録音",
+	"Start Voice mode":      "音声モードを開始",
+	"Show All":              "すべて表示",
+	"Not in Project":        "プロジェクト外",
+	"Outside of Project":    "プロジェクト外",
+	"Search settings":       "設定を検索",
+	"Interface Layout":      "画面レイアウト",
+	"Permissions":           "権限",
+	"Learn more":            "詳しく見る",
+	"Remote":                "リモート",
+	"Advanced":              "詳細設定",
+	"Input Box":             "入力欄",
+	"Queued messages":       "キュー内のメッセージ",
+	"Send Immediately":      "今すぐ送信",
+	"Keyboard shortcuts":    "キーボードショートカット",
+	"Send message":          "メッセージを送信",
+	"Voice mode":            "音声モード",
+	"Voice":                 "音声",
+	"Not set":               "未設定",
+	"Change":                "変更",
+	"Microphone":            "マイク",
+	"System default":        "システム既定",
+	"Volume":                "音量",
+	"Voice volume":          "音声の音量",
+	"Chat":                  "チャット",
+	"Conversation steps":    "会話ステップ",
+	"Verbose":               "詳細",
+	"Contrast":              "コントラスト",
+	"Strong":                "高コントラスト",
+	"Font":                  "フォント",
+	"Font size":             "フォントサイズ",
+	"Preset":                "プリセット",
+	"Foreground":            "前景色",
+	"Accent":                "アクセント",
+	"Code Preview":          "コードプレビュー",
+	"Reset to preset":       "プリセットに戻す",
+	"Auto":                  "自動",
+	"Sound":                 "サウンド",
+	"Desktop notifications": "デスクトップ通知",
+	"Browser notifications": "ブラウザ通知",
+	"Chime":                 "チャイム音",
+	"Last Updated":          "最終更新日時",
+	"Last Prompt":           "最終プロンプト",
+	"Bottom Panel":          "下部パネル",
+	"Side Panel":            "サイドパネル",
+	"Built-in Browser":      "内蔵ブラウザ",
+	"New Tab":               "新しいタブ",
+	"External Browser":      "外部ブラウザ",
+	"Terminal placement":    "ターミナル配置",
+}
+
+// l10nSafeJa holds unambiguous multi-word UI descriptions/labels safe in any non-comparison position
+// (object UI property, JSX text child, or standalone expression).
+var l10nSafeJa = map[string]string{
+	"Configure agent execution, queued message delivery, and permissions.": "エージェントの実行、キュー内メッセージの送信、権限を設定します。",
+	"Configure what the agent can do in local and remote conversations.":   "ローカルおよびリモートの会話でエージェントが実行できる操作を設定します。",
+	"Controls the actions the agent can take.":                             "エージェントが実行できる操作を制御します。",
+	"Controls permissions for remote conversations.":                       "リモートの会話に対する権限を制御します。",
+	"Configure when follow-up messages are sent.":                          "追加メッセージの送信タイミングを設定します。",
+	"Choose which key sends a message in the chat composer.":               "チャット入力欄でメッセージを送信するキーを選択します。",
+	"The voice used in Voice mode. Powered by Gemini Live.":                "音声モードで使用する音声（Gemini Live 搭載）。",
+	"Input device for voice mode and dictation.":                           "音声モードおよび音声入力に使用するマイクデバイス。",
+	"How loud Antigravity's voice is.":                                     "音声の読み上げ音量を調整します。",
+	"Queue until after the current turn.":                                  "現在のターンが完了するまでキューに待機させます。",
+	"Interrupt the agent and send immediately.":                            "エージェントを中断して今すぐ送信します。",
+	"Press Enter to send, Shift+Enter for a new line.":                     "Enter で送信、Shift+Enter で改行。",
+	"Press Cmd+Enter to send, Enter for a new line.":                       "Cmd+Enter で送信、Enter で改行。",
+	"Configure the agent's visual theme and display preferences.":          "エージェントのテーマや表示設定を構成します。",
+	"Choose how much detail is shown during a conversation.":               "会話中に表示するステップの詳細度を選択します。",
+	"Manage project folders and settings.":                                 "プロジェクトのフォルダと設定を管理します。",
+	"Manage workspace folders and settings.":                               "ワークスペースのフォルダと設定を管理します。",
+	"Pinned Conversations":                                                 "ピン留めした会話",
+	"Not in Project":                                                       "プロジェクト外",
+	"Outside of Project":                                                   "プロジェクト外",
+	"Search settings":                                                      "設定を検索",
+	"Interface Layout":                                                     "画面レイアウト",
+	"Input Box":                                                            "入力欄",
+	"Queued messages":                                                      "キュー内のメッセージ",
+	"Send Immediately":                                                     "今すぐ送信",
+	"Keyboard shortcuts":                                                   "キーボードショートカット",
+	"Send message":                                                         "メッセージを送信",
+	"Voice mode":                                                           "音声モード",
+	"System default":                                                       "システム既定",
+	"Conversation steps":                                                   "会話ステップ",
+	"Font size":                                                            "フォントサイズ",
+	"Code Preview":                                                         "コードプレビュー",
+	"Reset to preset":                                                      "プリセットに戻す",
+	"Record voice memo":                                                    "音声メモを録音",
+	"Start Voice mode":                                                     "音声モードを開始",
+	"Message input":                                                        "メッセージ入力欄",
+	"Pinned Actions":                                                       "ピン留め操作",
+	"Unpin conversation":                                                   "会話のピン留め解除",
+	"More actions":                                                         "その他の操作",
+	"Show All":                                                             "すべて表示",
+	"Learn more":                                                           "詳しく見る",
+	"Not set":                                                              "未設定",
+	"Voice volume":                                                         "音声の音量",
+	"Desktop notifications":                                                "デスクトップ通知",
+	"Browser notifications":                                                "ブラウザ通知",
+	"Last Updated":                                                         "最終更新日時",
+	"Last Prompt":                                                          "最終プロンプト",
 }
 
 var l10nHeaderPropJa = map[string]string{
@@ -467,24 +701,29 @@ func translateLiteralJa(data []byte, start, end int) (string, bool) {
 	jaAny, inAny := l10nAnywhereJa[string(content)]
 	jaProp, inProp := l10nUIPropJa[string(content)]
 	jaHdr, inHdr := l10nHeaderPropJa[string(content)]
-	if !inAny && !inProp && !inHdr {
+	jaSafe, inSafe := l10nSafeJa[string(content)]
+	if !inAny && !inProp && !inHdr && !inSafe {
 		return "", false
 	}
 	ctx := literalContext(data, start, end)
 	if ctx.call {
 		return "", false
 	}
-	if inAny {
+	if inAny && !isObjectPropertyKey(data, start, end) {
 		return jaAny, true
 	}
 	if ctx.compare {
 		return "", false
 	}
-	if inProp && (uiPropKeys[ctx.key] || ctx.child || ctx.tern) {
+	uiKey := ctx.key != "" && isUIKey(ctx.key)
+	if inProp && (uiKey || ctx.child || ctx.tern) {
 		return jaProp, true
 	}
 	if inHdr && ctx.key == "header" {
 		return jaHdr, true
+	}
+	if inSafe && (ctx.key == "" || uiKey) && !isObjectPropertyKey(data, start, end) {
+		return jaSafe, true
 	}
 	return "", false
 }

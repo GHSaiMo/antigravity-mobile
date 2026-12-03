@@ -1,6 +1,9 @@
 package proxy
 
-import "bytes"
+import (
+	"bytes"
+	"regexp"
+)
 
 // Traditional Chinese (zh-Hant, Taiwan/HK technical terminology) localization layer
 // for the Antigravity Desktop Workbench bundle (main.js).
@@ -28,21 +31,135 @@ var l10nExactPatchesZhHant = []staticReplacement{
 	{old: []byte(`files:["file","files"],folders:["folder","folders"],edits:["file","files"],searches:["search","searches"],terminal:["command","commands"],tasks:["task","tasks"],web:["page","pages"],browser:["browser","browsers"],images:["image","images"],actions:["action","actions"],artifacts:["artifact","artifacts"]`),
 		new: []byte(`files:["個檔案","個檔案"],folders:["個資料夾","個資料夾"],edits:["個檔案","個檔案"],searches:["次搜尋","次搜尋"],terminal:["條指令","條指令"],tasks:["項任務","項任務"],web:["個網頁","個網頁"],browser:["個瀏覽器","個瀏覽器"],images:["張圖片","張圖片"],actions:["項操作","項操作"],artifacts:["份成品","份成品"]`)},
 	{old: []byte(`===1?"command":"commands"`), new: []byte(`===1?"條指令":"條指令"`)},
-	{old: []byte(`{low:"Low",medium:"Medium",high:"High",max:"Max"}`), new: []byte(`{low:"低",medium:"中",high:"高",max:"最大"}`)},
+	{old: []byte(`{low:"Low",medium:"Medium",high:"High",xhigh:"Extra",max:"Max"}`), new: []byte(`{low:"低",medium:"中",high:"高",xhigh:"極高",max:"最高"}`)},
+	{old: []byte(`{low:"Low",medium:"Medium",high:"High",max:"Max"}`), new: []byte(`{low:"低",medium:"中",high:"高",max:"最高"}`)},
+	{old: []byte(`return"Narrow";case 3:return"Wide";case 4:return"Fill";default:return"Default"`), new: []byte(`return"窄版";case 3:return"寬版";case 4:return"填滿";default:return"預設"`)},
 	{old: []byte(`return"Narrow";case 3:return"Wide";default:return"Default"`), new: []byte(`return"窄版";case 3:return"寬版";default:return"預設"`)},
+	{old: []byte(`case 2:return"Wide";case 3:return"Fill";default:return"Default"`), new: []byte(`case 2:return"寬版";case 3:return"填滿";default:return"預設"`)},
+	{old: []byte(`resolveOptionToString:g=>g?"Verbose":"Default"`), new: []byte(`resolveOptionToString:g=>g?"詳細":"預設"`)},
+	{old: []byte(`case "bottomPanel":return"Bottom Panel";default:return"Side Panel"`), new: []byte(`case "bottomPanel":return"底部面板";default:return"側邊面板"`)},
+	{old: []byte(`d=b?"Side Panel":"Built-in Browser",f=b?"New Tab":"External Browser"`), new: []byte(`d=b?"側邊面板":"內建瀏覽器",f=b?"新分頁":"外部瀏覽器"`)},
+	{old: []byte(`case G.CascadeCommandsAutoExecution.AUTO:return"Auto"`), new: []byte(`case G.CascadeCommandsAutoExecution.AUTO:return"自動"`)},
+	{old: []byte(`pending:"Not started",in_progress:"In progress",done:"Done",skipped:"Skipped",failed:"Failed"`), new: []byte(`pending:"尚未開始",in_progress:"進行中",done:"已完成",skipped:"已略過",failed:"失敗"`)},
+	{old: []byte(`case 2:return"Strong";default:return"Default"`), new: []byte(`case 2:return"高對比";default:return"預設"`)},
+	{old: []byte(`case 2:return"Light";case 3:return"Dark";default:return"System"`), new: []byte(`case 2:return"淺色";case 3:return"深色";default:return"跟隨系統"`)},
+	{old: []byte(`close:"Close",add:"Add",toc:"Table of contents",arrow_back:"Back",refresh:"Refresh"`), new: []byte(`close:"關閉",add:"新增",toc:"目錄",arrow_back:"返回",refresh:"重新整理"`)},
+	{old: []byte(`{navigation:"Navigation",conversation:"Conversation",layout:"Layout Controls"}`), new: []byte(`{navigation:"導覽",conversation:"對話",layout:"版面配置"}`)},
+	{old: []byte(`"Hey there, what should we build today?"`), new: []byte(`"你好，今天想一起打造什麼？"`)},
+	{old: []byte(`"Welcome back. Where should we pick up?"`), new: []byte(`"歡迎回來。我們從哪裡繼續？"`)},
+	{old: []byte(`"Good to see you. What's next?"`), new: []byte(`"很高興見到你。下一步要做什麼？"`)},
+	{old: []byte(`auto:{label:"Auto",`), new: []byte(`auto:{label:"智慧自動",`)},
+	{old: []byte(`{needsAttention:"Needs attention",running:"Working",done:"Completed",killed:"Cancelled"}`), new: []byte(`{needsAttention:"需要關注",running:"執行中",done:"已完成",killed:"已終止"}`)},
+	{old: []byte(`"Hide earlier steps"`), new: []byte(`"收合較早步驟"`)},
+	{old: []byte(`"Show 1 earlier step"`), new: []byte(`"顯示 1 個較早步驟"`)},
+	{old: []byte(`"Browser steps"`), new: []byte(`"瀏覽器步驟"`)},
+	{old: []byte(`:"Browser Use"`), new: []byte(`:"瀏覽器操作"`)},
+	{old: []byte(`"Using browser \u00b7 Thinking\u2026"`), new: []byte(`"正在使用瀏覽器 · 思考中…"`)},
+	{old: []byte(`:"Using browser"`), new: []byte(`:"正在使用瀏覽器"`)},
+	{old: []byte(`thinkingLabel:"Thinking\u2026"`), new: []byte(`thinkingLabel:"思考中…"`)},
+	{old: []byte(`prefix:"Analyzed"`), new: []byte(`prefix:"已分析"`)},
+	{old: []byte(`prefix:k?"Analyzing":"Analyzed"`), new: []byte(`prefix:k?"正在分析":"已分析"`)},
+	{old: []byte(`prefix:"Run"`), new: []byte(`prefix:"執行"`)},
+	{old: []byte(`prefix:"Scrolled"`), new: []byte(`prefix:"已捲動"`)},
+	{old: []byte(`d?"Reading page":n>1?"Created outline":"Read page"`), new: []byte(`d?"正在讀取頁面":n>1?"已產生大綱":"已讀取頁面"`)},
+	{old: []byte(`c?"Failed to execute":b?"Executing":"Executed"`), new: []byte(`c?"執行失敗":b?"正在執行":"已執行"`)},
+	{old: []byte(`"Working directory: ",`), new: []byte(`"工作目錄：",`)},
 	{old: []byte("`Resets in ${"), new: []byte("`距離重設還有 ${")},
 	{old: []byte(`a.length," projects"`), new: []byte(`a.length," 個專案"`)},
 	{old: []byte("`System default (${"), new: []byte("`系統預設 (${")},
+	{old: []byte(`:"Your plan"`), new: []byte(`:"目前方案"`)},
+	{old: []byte(`:"Running command"`), new: []byte(`:"正在執行指令"`)},
+	{old: []byte(`:"Exploring"`), new: []byte(`:"正在探索"`)},
+	{old: []byte(`custom:"Custom Order"`), new: []byte(`custom:"自訂排序"`)},
+	{old: []byte(`custom:"Manual Order"`), new: []byte(`custom:"手動排序"`)},
+	{old: []byte(`?"Sort Workspaces":"Sort Projects"`), new: []byte(`?"工作區排序":"專案排序"`)},
+	{old: []byte(`repo:"Repo",location:"Environment",status:"Status",none:"None"`), new: []byte(`repo:"程式碼倉庫",location:"執行環境",status:"狀態",none:"不分組"`)},
+	{old: []byte(`"view-option-auto-pin"},"Auto Pin"`), new: []byte(`"view-option-auto-pin"},"自動釘選"`)},
+	{old: []byte(`,"Decorations")`), new: []byte(`,"附加標記")`)},
+	{old: []byte(`buttonText:"OK"`), new: []byte(`buttonText:"確定"`)},
+	{old: []byte(`"Searching older messages\u2026":"Loading older messages\u2026"`), new: []byte(`"正在搜尋較早的訊息…":"正在載入較早的訊息…"`)},
+	{old: []byte(`"Loading messages\u2026"`), new: []byte(`"正在載入訊息…"`)},
+	{old: []byte(`"Loading newer messages\u2026"`), new: []byte(`"正在載入較新的訊息…"`)},
+	{old: []byte(`"Controls whether terminal commands require your approval before running.\n\nNote: A change to this setting will only apply to new messages sent to the agent. In-progress responses will use the previous setting value."`), new: []byte(`"控制終端機指令在執行前是否需要您的確認。\n\n注意：修改此設定僅對後續傳送給代理的新訊息生效，進行中的回應仍沿用舊設定。"`)},
 }
 
-const l10nSettingsNavZhHant = `{Account:"帳號",General:"一般",Appearance:"外觀",Skin:"介面風格",Editor:"編輯器",Tab:"Tab 補全",Notifications:"通知",Customizations:"擴充與技能",App:"應用程式設定",Shortcuts:"快捷鍵",Models:"模型",Developer:"開發者",Browser:"瀏覽器","Provide Feedback":"意見回饋","意見回饋":"意見回饋"}`
+const l10nSettingsNavZhHant = `{Account:"帳號",General:"一般",Projects:"專案",Agents:"代理群",Environments:"環境",Appearance:"外觀",Skin:"介面風格",Editor:"編輯器",Tab:"Tab 補全",Notifications:"通知",Customizations:"擴充與技能",App:"應用程式設定",Shortcuts:"快捷鍵",Models:"模型",Credentials:"憑證",Developer:"開發者",Browser:"瀏覽器",Running:"執行中","Provide Feedback":"意見回饋","意見回饋":"意見回饋"}`
 
 var l10nPatchesZhHant = []l10nPatch{
 	rx(`" ago"`, `"in "\+(\w+):(\w+)\+" ago"`, `${1}+"後":${2}+"前"`),
+	rx(`"just now"`, `return (\w+)==="now"\?"just now":`+"`\\$\\{(\\w+)\\} ago`", `return ${1}==="now"?"剛剛":`+"`$${${2}}前`"),
+	rx(`{startedAtMs:`, `([a-zA-Z0-9_$]+)=\(\{startedAtMs:(\w+)\}\)=>\{var \[(\w+),(\w+)\]=\(0,(\w+)\.useState\)\(\(\)=>Date\.now\(\)\);(\w+)\(\(\)=>\w+\(Date\.now\(\)\),1E3\);`, `${1}=({startedAtMs:${2}})=>{var _sn=()=>window.__mgyServerNow?window.__mgyServerNow():Date.now(),_m0=(0,${5}.useRef)(_sn()),[${3},${4}]=(0,${5}.useState)(_sn);${6}(()=>${4}(_sn()),1E3);${2}=Math.min(${2},_m0.current);`),
+	rx(`h ${`, `return (\w+)>0\?`+"`\\$\\{\\w+\\}h \\$\\{(\\w+)\\}m \\$\\{(\\w+)\\}s`:"+`\w+>0\?`+"`\\$\\{\\w+\\}m \\$\\{\\w+\\}s`:`\\$\\{\\w+\\}s`", `return ${1}>0?`+"`$${${1}}時$${${2}}分$${${3}}秒`:${2}>0?`$${${2}}分$${${3}}秒`:`$${${3}}秒`"),
+	rx(`viewableAt;`, `(\w+)\(Math\.floor\(\(Date\.now\(\)-(\w+)\)/1E3\)\)`, `${1}(Math.floor(((window.__mgyServerNow?window.__mgyServerNow():Date.now())-${2})/1E3))`),
+	rx(`lowercasePlural:"workspaces"`, `\{lowercase:"workspace",lowercasePlural:"workspaces",capitalized:"Workspace"\}:\{lowercase:"project",lowercasePlural:"projects",capitalized:"Project"\}`, `{lowercase:"工作區",lowercasePlural:"工作區",capitalized:"工作區"}:{lowercase:"專案",lowercasePlural:"專案",capitalized:"專案"}`),
+	rx("`Copy ${", "`Copy \\$\\{(\\w+\\.capitalized)\\} Name`", "`複製$${${1}}名稱`"),
+	rx(" Settings`", "`\\$\\{(\\w+\\.capitalized)\\} Settings`", "`$${${1}}設定`"),
+	rx("`Delete ${", "`Delete \\$\\{(\\w+\\.(?:capitalized|lowercase))\\}`", "`刪除$${${1}}`"),
+	rx("`Archive ${", "`Archive \\$\\{(\\w+\\.capitalized)\\}`", "`封存$${${1}}`"),
+	rx("`New ${", "`New \\$\\{(\\w+\\.capitalized)\\}\\.\\.\\.`", "`新增$${${1}}...`"),
+	rx("`Remove from ${", "`Remove from \\$\\{(\\w+\\.capitalized)\\}`", "`從$${${1}}中移除`"),
+	rx(`:"Pin"}`, `\?"(?:Unpin|取消釘選)":"Pin"\} \$\{(\w+\.capitalized)\}`, `?"取消釘選":"釘選"}$${${1}}`),
+	rx(`" This Conversation":""`, `\$\{(\w+)\?"(?:Unpin|取消釘選)":"Pin"\}\$\{(\w+)\?" This Conversation":""\}`, `$${${1}?"取消釘選":"釘選"}$${${2}?"此對話":""}`),
+	rx(`Pin Entire `, `(\w+)\?`+"`Unpin \\$\\{(\\w+\\.capitalized)\\}`:`Pin Entire \\$\\{(\\w+\\.capitalized)\\}`", `${1}?`+"`取消釘選$${${2}}`:`釘選整個$${${3}}`"),
+	rx("`Move to ${", "`Move to \\$\\{(\\w+\\.capitalized)\\}`", "`移至$${${1}}`"),
+	rx(`:"Select model, current"}`, `\$\{([a-zA-Z0-9_$]+)\?"(?:Model|模型)":"Select model, current"\}:`, `$${${1}?"模型":"選擇模型，目前"}：`),
+	rx(`Select project, current: `, "`Select project, current: \\$\\{", "`選擇專案，目前：$${"),
+	rx(`Branch, current: `, "`Branch, current: \\$\\{", "`分支，目前：$${"),
+	rx(`?"Hide":"Show"}`, "`\\$\\{([a-zA-Z0-9_$]+)\\?\"(?:Hide|隱藏)\":\"Show\"\\} \\$\\{([^}]+)\\}`", "`$${${1}?\"隱藏\":\"顯示\"} $${${2}}`"),
+	rx(`?"Resources":"Folders"`, `title:([a-zA-Z0-9_$]+)\?"Resources":"Folders"`, `title:${1}?"資源":"資料夾"`),
+	rx(`"No resources added yet."`, `([a-zA-Z0-9_$]+)\?"No resources added yet\.":"No folders added yet\."`, `${1}?"尚未新增資源。":"尚未新增資料夾。"`),
+	rx(`="Thinking\u2026"`, `\(([a-zA-Z0-9_$]+)="Thinking\\u2026"\)`, `(${1}="思考中…")`),
+	rx(`?"Searching":"Searched"`, `([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\)\?"Searching":"Searched"`, `${1}(${2})?"正在搜尋":"已搜尋"`),
+	rx(`.CortexStepStatus.ERROR?"Failed to read"`, `([a-zA-Z0-9_$]+)===([a-zA-Z0-9_$]+)\.CortexStepStatus\.ERROR\?"Failed to read":([a-zA-Z0-9_$]+)\?"Reading":"Read"`, `${1}===${2}.CortexStepStatus.ERROR?"讀取失敗":${3}?"正在讀取":"已讀取"`),
+	rx(`CortexStepStatus.CANCELED)return"Canceled"`, `if\(([a-zA-Z0-9_$]+)\)return"Rejected";if\(([a-zA-Z0-9_$]+)===([a-zA-Z0-9_$]+)\.CortexStepStatus\.CANCELED\)return"Canceled";if\(([a-zA-Z0-9_$]+)===[a-zA-Z0-9_$]+\.CortexStepStatus\.INTERRUPTED\)return"Interrupted";if\(([a-zA-Z0-9_$]+)===[a-zA-Z0-9_$]+\.CortexStepStatus\.ERROR\)return"Errored"`, `if(${1})return"已拒絕";if(${2}===${3}.CortexStepStatus.CANCELED)return"已取消";if(${4}===${3}.CortexStepStatus.INTERRUPTED)return"已中斷";if(${5}===${3}.CortexStepStatus.ERROR)return"執行出錯"`),
+	rx(`:"OK"`, `\?"(?:Creating\\u2026|Creating…|建立中…)":"OK"`, `?"建立中…":"建立並選擇"`),
+	tpl("Hey {}, what should we build today?", "你好 {1}，今天想一起打造什麼？"),
+	tpl("Welcome back, {}. Where should we pick up?", "歡迎回來，{1}。我們從哪裡繼續？"),
+	tpl("Good to see you, {}. What's next?", "很高興見到你，{1}。下一步要做什麼？"),
 	rx(`"Running":"running"`, `(\w+)=(\w+)\?(\w+)\?"Running":"running":(\w+)\?"Ran":"ran"`, `${1}=${2}?${3}?"執行中":"執行中":${4}?"已執行":"已執行"`),
-	rx(`.label]`, `(\.map\(\w+=>\[\w+\.screen,\w+\.label\]\)(?:\);|,\["Provide Feedback"[^\]]*\]\]\);)function \w+\((\w+)\)\{return )(\w+)\.get\(\w+\)\?\?\w+\}`, `${1}`+l10nSettingsNavZhHant+`[${2}]??${3}.get(${2})??${2}}`),
+	rx(`?"artifact":"artifacts":`, `return (\w+)>0\?\w+\+(\w+)===1\?"file":"files":\w+>0\?\w+===1\?"artifact":"artifacts":""`, "return ${1}>0?`$${${1}+${2}} 個檔案`:${2}>0?`$${${2}} 份成品`:\"\""),
+	rx(`:"Explored"`, `(\w+)\?`+"`Explored \\$\\{(\\w+)\\}`"+`:"Explored"`, `${1}?`+"`已探索 $${${2}}`"+`:"已探索"`),
+	rx(`?"Ran":"ran"`, "`\\$\\{\\w+\\.length===0\\?\"Ran\":\"ran\"\\} \\$\\{(\\w+)\\.length===1\\?(?:\"command\":\"commands\"|\"條指令\":\"條指令\")\\}`", "`執行了 $${${1}.length} 條指令`"),
+	rx(`?"Edited":"edited"`, "`\\$\\{\\w+\\.length===0\\?\"Edited\":\"edited\"\\} \\$\\{(\\w+)\\}`", "`編輯了 $${${1}}`"),
+	tpl("Editing {}", "正在編輯 {1}"),
+	tpl("Reading {}", "正在讀取 {1}"),
+	tpl("Listing {}", "正在列出 {1}"),
+	tpl("Searching {}", "正在搜尋 {1}"),
+	rx(`"Hide breakdown"`, `([a-zA-Z0-9_$]+)\?"Hide breakdown":`+"`Show \\$\\{([a-zA-Z0-9_$]+)\\.length\\} breakdown\\$\\{[a-zA-Z0-9_$]+\\.length===1\\?\"\":\"s\"\\}`", `${1}?"收合明細":`+"`展開 $${${2}.length} 項明細`"),
+	{
+		anchor: `.label]`,
+		re:     regexp.MustCompile(`(\.map\(\w+=>\[\w+\.screen,\w+\.label\]\)(?:\);|,\["Provide Feedback"[^\]]*\]\]\);)function \w+\((\w+)(?:,\{[^}]*\}=?\{?\}?)?\)\{return (?:[^:]*:)?)(\w+)\.get\(\w+\)\?\?\w+\}`),
+		repl:   `${1}` + l10nSettingsNavZhHant + `[${2}]??${3}.get(${2})??${2}}`,
+		window: 260,
+	},
+	rx(`?"Workspaces":"Projects"`, `(\?"Workspaces":)"Projects"(,[a-zA-Z0-9_$]+=[a-zA-Z0-9_$]+==="none"\|\|[a-zA-Z0-9_$]+==="status"\|\|[a-zA-Z0-9_$]+==="location"\?)"Conversations"`, `${1}"專案"${2}"對話"`),
 	rx(`"file":"files"} changed`, `(\$\{\w+\}) \$\{\w+===1\?"file":"files"\} changed`, `${1} 個檔案已變更`),
+	rx(`steps`+"`", "`\\$\\{(\\w+)\\}/\\$\\{(\\w+)\\} steps`", "`$${${1}}/$${${2}} 步`"),
+	rx(` failed`+"`", "`\\$\\{(\\w+)\\} failed`", "`$${${1}} 失敗`"),
+	rx(` skipped`+"`", "`\\$\\{(\\w+)\\} skipped`", "`$${${1}} 已略過`"),
+	rx(` running`+"`", "`\\$\\{(\\w+)\\} task\\$\\{\\w+===1\\?\"\":\"s\"\\} running`", "`$${${1}} 項任務執行中`"),
+	rx("`Updated ${", "`Updated \\$\\{([a-zA-Z0-9_$]+)\\}`:`Updated \\$\\{([a-zA-Z0-9_$]+)\\.toLocaleDateString\\(void 0,\\s*\\{month:\"short\",day:\"numeric\"\\}\\)\\}, \\$\\{([a-zA-Z0-9_$]+)\\}`", "`更新於 $${${1}}`:`更新於 $${${2}.toLocaleDateString(\"zh-TW\",{month:\"short\",day:\"numeric\"})} $${${3}}`"),
+	rx(`subagents/tasks`, "`\\$\\{(\\w+)\\} \\$\\{[^}]+\\} running`", "`$${${1}} 個子智慧體/任務執行中`"),
+	rx(`With Changes`, "`\\$\\{([a-zA-Z0-9_$]+)\\} File\\$\\{[a-zA-Z0-9_$]+===1\\?\"\":\"s\"\\} With Changes`", "`$${${1}} 個檔案有變更`"),
+	rx(`earlier steps`, "`Show \\$\\{([a-zA-Z0-9_$]+)\\} earlier steps`", "`顯示較早的 $${${1}} 個步驟`"),
+	rx(`browser steps`, "`\\$\\{([a-zA-Z0-9_$]+)\\} browser steps`", "`$${${1}} 個瀏覽器步驟`"),
+	tpl("Thinking ({}s)\\u2026", "思考中 ({1}秒)…"),
+	tpl("Working \\u00b7 {}s", "執行中 · {1}秒"),
+	tpl("Step {} of {}", "第 {1} / {2} 步"),
+	tpl("Plan, {} of {} steps done", "步驟計畫，已完成 {1} / {2} 步"),
+	tpl("{} of {} steps done", "已完成 {1} / {2} 步"),
+	tpl("Turn {} of {}", "第 {1} / {2} 輪"),
+	tpl("Turn {}", "第 {1} 輪"),
+	tpl("{} color picker", "{1} 色彩選擇器"),
+	tpl("Marked {} conversations as read", "已將 {1} 則對話標記為已讀"),
 	rx(`"Thinking for "`, `"Thinking for ",(Math\.max\(1,\w+\)),"s"`, `"思考 ",${1}," 秒"`),
+	rx(`.thinkingDisplayName||`, `([a-zA-Z0-9_$]+)\.thinkingDisplayName\|\|\(Object\.hasOwn\(([a-zA-Z0-9_$]+),([a-zA-Z0-9_$]+)\)\?([a-zA-Z0-9_$]+)\[([a-zA-Z0-9_$]+)\]:void 0\)`, `(Object.hasOwn(${2},${3})?${4}[${5}]:void 0)||${1}.thinkingDisplayName`),
+
+	tpl("Your plan: {}", "目前方案：{1}"),
+	tpl("Available AI credits: {}", "可用 AI 點數：{1}"),
+	tpl("Thinking for {}s", "思考 {1} 秒"),
+	tpl("Show {} More", "展開其餘 {1} 項"),
+	tpl("{} (Archived)", "{1}（已封存）"),
 
 	tpl("Thought for {}s", "已思考 {1} 秒"),
 	tpl("Worked for {}", "已執行 {1}"),
@@ -268,7 +385,6 @@ var l10nAnywhereZhHant = map[string]string{
 	"Stop Task":                               "停止任務",
 	"Stop execution":                          "停止執行",
 	"Strict Mode":                             "嚴格模式",
-	"System Prompt":                           "系統提示詞",
 	"Terminal Commands":                       "終端機指令",
 	"Terms of Service":                        "服務條款",
 	"Thinking Process":                        "思考過程",
@@ -439,8 +555,126 @@ var l10nUIPropZhHant = map[string]string{
 	"Working":        "執行中...",
 	"Working..":      "執行中...",
 	"Working...":     "執行中...",
-	"Workspace":      "工作區",
-	"Worktree":       "工作樹",
+	"Workspace":        "工作區",
+	"Worktree":         "工作樹",
+	"Toggle sidebar":   "切換側邊欄",
+	"Close Sidebar":    "關閉側邊欄",
+	"Close Panel":      "關閉面板",
+	"Customize Sidebar":"自訂側邊欄",
+	"Pin Tab":          "固定分頁",
+	"Unpin Tab":        "取消固定分頁",
+	"Return to Inbox":  "移回收件匣",
+	"Resolve":            "標記已解決",
+	"Show Less":          "收起",
+	"Unsent draft":       "未傳送草稿",
+	"System Prompt":      "系統提示詞",
+	"Pinned Conversations": "已釘選對話",
+	"Pinned Actions":     "釘選操作",
+	"Sidebar":            "側邊欄",
+	"Unpin conversation": "取消釘選對話",
+	"More actions":       "更多操作",
+	"Message input":      "訊息輸入框",
+	"Record voice memo":  "錄製語音備忘錄",
+	"Start Voice mode":   "啟動語音模式",
+	"Show All":           "顯示全部",
+	"Not in Project":     "未關聯專案",
+	"Outside of Project": "專案外對話",
+	"Search settings":    "搜尋設定",
+	"Interface Layout":   "介面版面配置",
+	"Permissions":        "權限",
+	"Learn more":         "瞭解更多",
+	"Remote":             "遠端",
+	"Advanced":           "進階",
+	"Input Box":          "輸入框",
+	"Queued messages":    "佇列訊息",
+	"Send Immediately":   "立即傳送",
+	"Keyboard shortcuts": "鍵盤快捷鍵",
+	"Send message":       "傳送訊息",
+	"Voice mode":         "語音模式",
+	"Voice":              "語音",
+	"Not set":            "尚未設定",
+	"Change":             "變更",
+	"Microphone":         "麥克風",
+	"System default":     "系統預設",
+	"Volume":             "音量",
+	"Voice volume":       "語音音量",
+	"Chat":               "對話",
+	"Conversation steps": "對話步驟",
+	"Verbose":            "詳細",
+	"Contrast":           "對比度",
+	"Strong":             "高對比",
+	"Font":               "字型",
+	"Font size":          "字型大小",
+	"Preset":             "預設風格",
+	"Foreground":         "前景文字",
+	"Accent":             "強調色",
+	"Code Preview":       "程式碼預覽",
+	"Reset to preset":    "重設為預設風格",
+	"Auto":               "自動",
+	"Sound":              "音效",
+	"Desktop notifications": "桌面通知",
+	"Browser notifications": "瀏覽器通知",
+	"Chime":              "提示音",
+	"Last Updated":       "最近更新時間",
+	"Last Prompt":        "最後提問時間",
+	"Bottom Panel":       "底部面板",
+	"Side Panel":         "側邊面板",
+	"Built-in Browser":   "內建瀏覽器",
+	"New Tab":            "新分頁",
+	"External Browser":   "外部瀏覽器",
+	"Terminal placement": "終端機位置",
+}
+
+// l10nSafeZhHant holds unambiguous multi-word UI descriptions/labels safe in any non-comparison position
+// (object UI property, JSX text child, or standalone expression).
+var l10nSafeZhHant = map[string]string{
+	"Configure agent execution, queued message delivery, and permissions.":      "設定代理執行方式、佇列訊息傳送策略與操作權限。",
+	"Configure what the agent can do in local and remote conversations.":        "設定代理在本機與遠端對話中可執行的操作。",
+	"Controls the actions the agent can take.":                                  "控制代理可執行的操作範圍。",
+	"Controls permissions for remote conversations.":                            "控制遠端對話的權限。",
+	"Configure when follow-up messages are sent.":                               "設定後續追問訊息的傳送時機。",
+	"Choose which key sends a message in the chat composer.":                    "選擇在對話輸入框中傳送訊息的按鍵。",
+	"The voice used in Voice mode. Powered by Gemini Live.":                     "語音模式使用的語音，由 Gemini Live 提供支援。",
+	"Input device for voice mode and dictation.":                                "語音模式與語音輸入所使用的麥克風裝置。",
+	"How loud Antigravity's voice is.":                                          "調整語音播報音量大小。",
+	"Queue until after the current turn.":                                       "排入佇列，待目前回合結束後傳送。",
+	"Interrupt the agent and send immediately.":                                 "中斷代理並立即傳送。",
+	"Press Enter to send, Shift+Enter for a new line.":                          "按 Enter 傳送，Shift+Enter 換行。",
+	"Press Cmd+Enter to send, Enter for a new line.":                            "按 Cmd+Enter 傳送，Enter 換行。",
+	"Configure the agent's visual theme and display preferences.":               "設定代理的視覺主題與顯示偏好。",
+	"Choose how much detail is shown during a conversation.":                    "選擇對話過程中顯示的步驟詳細程度。",
+	"Manage project folders and settings.":                                      "管理專案資料夾與設定。",
+	"Manage workspace folders and settings.":                                    "管理工作區資料夾與設定。",
+	"Pinned Conversations":                                                      "已釘選對話",
+	"Not in Project":                                                            "未關聯專案",
+	"Outside of Project":                                                        "專案外對話",
+	"Search settings":                                                           "搜尋設定",
+	"Interface Layout":                                                          "介面版面配置",
+	"Input Box":                                                                 "輸入框",
+	"Queued messages":                                                           "佇列訊息",
+	"Send Immediately":                                                          "立即傳送",
+	"Keyboard shortcuts":                                                        "鍵盤快捷鍵",
+	"Send message":                                                              "傳送訊息",
+	"Voice mode":                                                                "語音模式",
+	"System default":                                                            "系統預設",
+	"Conversation steps":                                                        "對話步驟",
+	"Font size":                                                                 "字型大小",
+	"Code Preview":                                                              "程式碼預覽",
+	"Reset to preset":                                                           "重設為預設風格",
+	"Record voice memo":                                                         "錄製語音備忘錄",
+	"Start Voice mode":                                                          "啟動語音模式",
+	"Message input":                                                             "訊息輸入框",
+	"Pinned Actions":                                                            "釘選操作",
+	"Unpin conversation":                                                        "取消釘選對話",
+	"More actions":                                                              "更多操作",
+	"Show All":                                                                  "顯示全部",
+	"Learn more":                                                                "瞭解更多",
+	"Not set":                                                                   "尚未設定",
+	"Voice volume":                                                              "語音音量",
+	"Desktop notifications":                                                     "桌面通知",
+	"Browser notifications":                                                     "瀏覽器通知",
+	"Last Updated":                                                              "最近更新時間",
+	"Last Prompt":                                                               "最後提問時間",
 }
 
 var l10nHeaderPropZhHant = map[string]string{
@@ -468,24 +702,29 @@ func translateLiteralZhHant(data []byte, start, end int) (string, bool) {
 	hantAny, inAny := l10nAnywhereZhHant[string(content)]
 	hantProp, inProp := l10nUIPropZhHant[string(content)]
 	hantHdr, inHdr := l10nHeaderPropZhHant[string(content)]
-	if !inAny && !inProp && !inHdr {
+	hantSafe, inSafe := l10nSafeZhHant[string(content)]
+	if !inAny && !inProp && !inHdr && !inSafe {
 		return "", false
 	}
 	ctx := literalContext(data, start, end)
 	if ctx.call {
 		return "", false
 	}
-	if inAny {
+	if inAny && !isObjectPropertyKey(data, start, end) {
 		return hantAny, true
 	}
 	if ctx.compare {
 		return "", false
 	}
-	if inProp && (uiPropKeys[ctx.key] || ctx.child || ctx.tern) {
+	uiKey := ctx.key != "" && isUIKey(ctx.key)
+	if inProp && (uiKey || ctx.child || ctx.tern) {
 		return hantProp, true
 	}
 	if inHdr && ctx.key == "header" {
 		return hantHdr, true
+	}
+	if inSafe && (ctx.key == "" || uiKey) && !isObjectPropertyKey(data, start, end) {
+		return hantSafe, true
 	}
 	return "", false
 }

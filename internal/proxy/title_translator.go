@@ -484,10 +484,12 @@ func titleNeedsTranslation(title, targetLang string) bool {
 		if kanaCount > 0 {
 			return true
 		}
-		if hanCount >= 2 && (latinCount == 0 || hanCount*5 >= (hanCount+latinCount) || (hanCount >= 4 && !hasCommonEnglishGlueWord(t))) {
+		proseOnly := stripNonProseTokensForScriptCheck(t)
+		pc := countScripts(proseOnly)
+		if hanCount >= 2 && (pc.latin == 0 || hanCount*3 >= (hanCount+pc.latin) || (!hasCommonEnglishGlueWord(proseOnly) && !looksLikeEnglishPhrase(proseOnly))) {
 			return false
 		}
-		return latinCount >= 3 || hangulCount > 0 || cyrillicCount > 0 || arabicCount > 0 || thaiCount > 0
+		return pc.latin >= 3 || hangulCount > 0 || cyrillicCount > 0 || arabicCount > 0 || thaiCount > 0
 	case "ja":
 		if kanaCount >= 1 {
 			if latinCount >= 4 && hasCommonEnglishGlueWord(t) && (kanaCount+hanCount)*3 < (kanaCount+hanCount+latinCount) {
@@ -527,6 +529,21 @@ func titleNeedsTranslation(title, targetLang string) bool {
 	default:
 		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0
 	}
+}
+
+func isAutoTruncatedSummaryTitle(annTitle, summaryTitle string) bool {
+	if annTitle == "" || summaryTitle == "" || annTitle == summaryTitle {
+		return false
+	}
+	var prefix string
+	if strings.HasSuffix(annTitle, "...") {
+		prefix = strings.TrimSpace(strings.TrimSuffix(annTitle, "..."))
+	} else if strings.HasSuffix(annTitle, "…") {
+		prefix = strings.TrimSpace(strings.TrimSuffix(annTitle, "…"))
+	} else {
+		return false
+	}
+	return len(prefix) >= 8 && strings.HasPrefix(summaryTitle, prefix)
 }
 
 func extractFutureTitleCandidate(id string, s map[string]interface{}, raw *rawSummaryTitles, enabledAt time.Time, targetLang string) (titleCandidate, bool) {
@@ -584,18 +601,19 @@ func extractFutureTitleCandidate(id string, s map[string]interface{}, raw *rawSu
 	}
 	// If annotations.title already differs from upstream summary, the title was either
 	// manually renamed by the user or already overwritten by a prior translation.
-	// Exception: callers that ran SanitizeTitle on annotations.title without updating
-	// summary produce a 36-rune "..." truncation of summaryTitle; treat that as unedited
-	// and translate the full untruncated summaryTitle.
+	// Exception: callers that ran SanitizeTitle or upstream auto-truncated summary
+	// into annotations.title with "..." / "…"; treat that as unedited and translate
+	// the full untruncated summaryTitle.
+	isTruncatedFromSummary := isAutoTruncatedSummaryTitle(annTitle, summaryTitle)
 	if annTitle != "" && summaryTitle != "" && annTitle != summaryTitle {
-		if annTitle != SanitizeTitle(summaryTitle) {
+		if annTitle != SanitizeTitle(summaryTitle) && !isTruncatedFromSummary {
 			return titleCandidate{}, false
 		}
 		annTitle = summaryTitle
 	}
 
 	effectiveTitle := annTitle
-	if effectiveTitle == "" {
+	if effectiveTitle == "" || isTruncatedFromSummary {
 		effectiveTitle = summaryTitle
 	}
 	if !titleNeedsTranslation(effectiveTitle, targetLang) {
@@ -808,17 +826,92 @@ func cleanTranslatedTitleOutput(raw string) string {
 }
 
 func parseBatchTitleJSON(raw string) (map[string]string, error) {
-	s := strings.TrimSpace(raw)
-	if idx := strings.IndexByte(s, '{'); idx >= 0 {
-		if end := strings.LastIndexByte(s, '}'); end > idx {
-			s = s[idx : end+1]
+	cleaned := stripOuterMarkdownFence(strings.TrimSpace(raw))
+	if cleaned == "" {
+		return nil, fmt.Errorf("empty response")
+	}
+
+	// 1. Standard JSON object {"1": "...", "2": "..."}
+	if idx := strings.IndexByte(cleaned, '{'); idx >= 0 {
+		if end := strings.LastIndexByte(cleaned, '}'); end > idx {
+			objCandidate := cleaned[idx : end+1]
+			var out map[string]string
+			if err := json.Unmarshal([]byte(objCandidate), &out); err == nil && len(out) > 0 {
+				return out, nil
+			}
+			// 2. Comma/newline-separated objects emitted by local MT models: {"1":"..."},{"2":"..."}
+			wrapped := "[" + strings.ReplaceAll(objCandidate, "}\n{", "},{") + "]"
+			var objList []map[string]interface{}
+			if err2 := json.Unmarshal([]byte(wrapped), &objList); err2 == nil && len(objList) > 0 {
+				merged := make(map[string]string, len(objList))
+				for pos, m := range objList {
+					if idVal, hasID := m["id"]; hasID {
+						if txtVal, hasTxt := m["text"]; hasTxt {
+							merged[fmt.Sprintf("%v", idVal)] = fmt.Sprintf("%v", txtVal)
+							continue
+						}
+					}
+					if iVal, hasI := m["i"]; hasI {
+						if tVal, hasT := m["t"]; hasT {
+							if idxNum, nErr := strconv.Atoi(fmt.Sprintf("%v", iVal)); nErr == nil {
+								merged[strconv.Itoa(idxNum+1)] = fmt.Sprintf("%v", tVal)
+								continue
+							}
+						}
+					}
+					for k, v := range m {
+						if sVal, ok := v.(string); ok && strings.TrimSpace(sVal) != "" {
+							merged[k] = sVal
+						}
+					}
+					_ = pos
+				}
+				if len(merged) > 0 {
+					return merged, nil
+				}
+			}
 		}
 	}
-	var out map[string]string
-	if err := json.Unmarshal([]byte(s), &out); err != nil {
-		return nil, err
+
+	// 3. JSON array: either [{"id":"1","text":"..."}] or flat ["...", "..."]
+	if idx := strings.IndexByte(cleaned, '['); idx >= 0 {
+		if end := strings.LastIndexByte(cleaned, ']'); end > idx {
+			arrSlice := cleaned[idx : end+1]
+			var itemArr []struct {
+				ID   string `json:"id"`
+				Text string `json:"text"`
+			}
+			if err := json.Unmarshal([]byte(arrSlice), &itemArr); err == nil && len(itemArr) > 0 {
+				merged := make(map[string]string, len(itemArr))
+				for pos, it := range itemArr {
+					if strings.TrimSpace(it.Text) != "" {
+						key := strings.TrimSpace(it.ID)
+						if key == "" {
+							key = strconv.Itoa(pos + 1)
+						}
+						merged[key] = it.Text
+					}
+				}
+				if len(merged) > 0 {
+					return merged, nil
+				}
+			}
+			var strArr []string
+			if err := json.Unmarshal([]byte(arrSlice), &strArr); err == nil && len(strArr) > 0 {
+				merged := make(map[string]string, len(strArr))
+				for pos, sVal := range strArr {
+					if strings.TrimSpace(sVal) != "" {
+						merged[strconv.Itoa(pos+1)] = sVal
+					}
+				}
+				if len(merged) > 0 {
+					return merged, nil
+				}
+			}
+		}
 	}
-	return out, nil
+
+	return nil, fmt.Errorf("unparseable batch JSON")
 }
 
 func (p *Proxy) translateAndApplyCandidates(ctx context.Context, candidates []titleCandidate, targetLang, targetLangName string) (translated int, failed int, firstErr error) {
@@ -933,11 +1026,15 @@ func (p *Proxy) translateAndApplyCandidates(ctx context.Context, candidates []ti
 		}
 	}
 
+	var samples []TranslationLogSample
 	for i, c := range candidates {
 		newTitle, ok := results[i]
 		if !ok || !isTranslationAcceptable(c.SourceTitle, newTitle, targetLang) {
 			p.markTitleBackoff(c.CascadeID)
 			failed++
+			if len(samples) < translationLogMaxSamples {
+				samples = append(samples, TranslationLogSample{Source: c.SourceTitle})
+			}
 			continue
 		}
 		applied, err := p.applyTranslatedTitle(ctx, c, newTitle)
@@ -947,12 +1044,44 @@ func (p *Proxy) translateAndApplyCandidates(ctx context.Context, candidates []ti
 			if firstErr == nil {
 				firstErr = err
 			}
+			if len(samples) < translationLogMaxSamples {
+				samples = append(samples, TranslationLogSample{Source: c.SourceTitle})
+			}
 			continue
 		}
 		if applied {
 			translated++
+			if len(samples) < translationLogMaxSamples {
+				samples = append(samples, TranslationLogSample{Source: c.SourceTitle, Translated: newTitle})
+			}
 		}
 	}
+	engMode, prov, mdl := p.activeAIAssistEngineLogMeta(primaryModel)
+	logStatus := "ok"
+	errStr := ""
+	if translated == 0 && failed > 0 {
+		logStatus = "error"
+		if firstErr != nil {
+			errStr = firstErr.Error()
+		} else {
+			errStr = "title translation failed or rejected"
+		}
+	}
+	p.recordTranslationLog(TranslationLogEntry{
+		Client:     "gateway",
+		Module:     "gateway.title_auto",
+		Category:   "title",
+		Kind:       "title",
+		TargetLang: targetLang,
+		EngineMode: engMode,
+		Provider:   prov,
+		Model:      mdl,
+		Status:     logStatus,
+		Requested:  len(candidates),
+		Translated: translated,
+		Error:      errStr,
+		Samples:    samples,
+	})
 	slog.Info("[TitleTranslate] Auto-translate batch processed",
 		"model", primaryModel.ID, "target_lang", targetLang,
 		"candidates", len(candidates), "translated", translated, "failed", failed, "retried", len(retryIndices))

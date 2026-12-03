@@ -653,7 +653,7 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 	if len(details.SuggestedResponses) > 0 {
 		return details.SuggestedResponses, SuggestionSourceNative
 	}
-	if p == nil || !p.AIAssistPrefs().NextPromptEnabled || !p.IsAIAssistAvailable() {
+	if p == nil || !p.AIAssistPrefs().NextPromptEnabled || !p.IsNextPromptAvailable() {
 		return nil, ""
 	}
 
@@ -719,7 +719,7 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 		ctx, cancel := context.WithTimeout(context.Background(), nextPromptTimeout)
 		defer cancel()
 
-		rawText, usedModel, err := p.CallLSModelResponse(ctx, prompt, nil)
+		rawText, usedModel, err := p.CallNextPromptModelResponse(ctx, prompt)
 		tookMs := time.Since(startedAt).Milliseconds()
 		if err != nil {
 			slog.Warn("[NextPrompt] prediction failed",

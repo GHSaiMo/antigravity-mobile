@@ -130,32 +130,38 @@ const desktopRPCMuxJS = `
 })();
 `
 
-// desktopThemePresetFixJS normalises the theme preset names the workbench stores in localStorage.
-// The gateway localises preset names inside main.js ("Default Dark" -> "深邃炭黑", ...), so a value
-// saved before localisation (or any unknown value) makes the Appearance settings look up an
-// undefined preset and the whole React tree unmounts (blank page after opening system settings).
+// desktopThemePresetFixJS migrates any legacy Simplified Chinese theme preset names previously
+// stored in localStorage back to canonical English preset keys (e.g. "深邃炭黑" -> "Default Dark")
+// now that main_zh.js keeps canonical English keys in its theme lookup maps (d3d/c$/y0/kBc).
+// Injected ONLY for Simplified Chinese (lang == "zh"), and NEVER overwrites unknown/plugin
+// theme presets to null.
 //
 // NOTE: embedded in a Go raw string elsewhere; no backticks allowed.
 const desktopThemePresetFixJS = `
 (() => {
-  const LEGACY = {
-    "Default Light": "经典浅白", "Default Dark": "深邃炭黑",
-    "One Light": "One Light 亮色", "One Dark Pro": "One Dark Pro 深色",
-    "Tokyo Night": "Tokyo Night 东京之夜",
-    "Solarized Light": "Solarized 浅色", "Solarized Dark": "Solarized 深色"
+  const LEGACY_ZH_TO_EN = {
+    "经典浅白": "Default Light",
+    "深邃炭黑": "Default Dark",
+    "One Light 亮色": "One Light",
+    "One Dark Pro 深色": "One Dark Pro",
+    "Tokyo Night 东京之夜": "Tokyo Night",
+    "Solarized 浅色": "Solarized Light",
+    "Solarized 深色": "Solarized Dark",
+    "Dracula 经典紫": "Dracula",
+    "Monokai 代码高亮": "Monokai",
+    "Nord 极光蓝": "Nord",
+    "Vesper 暮色黑": "Vesper"
   };
-  const VALID = {
-    "theme-preset-light": ["经典浅白", "Catppuccin", "Everforest", "Everforest Light", "Gruvbox Material", "One Light 亮色", "Solarized 浅色", "Legacy Light"],
-    "theme-preset-dark": ["深邃炭黑", "Catppuccin", "Dracula", "Dracula 经典紫", "Everforest", "Everforest Dark", "Gruvbox Material", "Monokai", "Monokai 代码高亮", "Nord", "Nord 极光蓝", "One Dark Pro 深色", "Tokyo Night 东京之夜", "Solarized 深色", "Vesper", "Vesper 暮色黑", "Legacy Dark"]
+  const PRESET_KEYS = {
+    "theme-preset-light": true,
+    "theme-preset-dark": true
   };
   try {
     const proto = Storage.prototype, orig = proto.getItem;
     proto.getItem = function (key) {
       const v = orig.call(this, key);
-      if (this === window.localStorage && v !== null && VALID[key]) {
-        const fixed = LEGACY[v] || v;
-        if (VALID[key].indexOf(fixed) === -1) return null;
-        return fixed;
+      if (this === window.localStorage && v !== null && PRESET_KEYS[key]) {
+        return Object.prototype.hasOwnProperty.call(LEGACY_ZH_TO_EN, v) ? LEGACY_ZH_TO_EN[v] : v;
       }
       return v;
     };
