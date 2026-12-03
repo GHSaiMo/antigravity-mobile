@@ -24,6 +24,8 @@ nonisolated public enum QuotaWidgetConstants {
     public static let configFileName = "quota_widget_config.json"
     public static let liveActivitySummaryVisibilityKey = "antigravity.live_activity_summary_visibility"
     public static let liveActivitySummaryVisibilityFileName = "live_activity_summary_visibility.txt"
+    public static let appThemeModeKey = "antigravity.app_theme_mode"
+    public static let appThemeModeFileName = "app_theme_mode.txt"
 
     public static func cascadeDeepLinkURL(id: String) -> URL {
         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
@@ -60,6 +62,25 @@ nonisolated public enum LiveActivitySummaryVisibility: String, CaseIterable, Ide
 
     public var hidesDynamicIslandDetails: Bool {
         self == .never
+    }
+}
+
+// MARK: - Live Activity Appearance Preference (Mirrors App themeMode: system / light / dark)
+
+nonisolated public enum LiveActivityAppearancePreference: String, CaseIterable, Sendable {
+    case system = "system"
+    case light = "light"
+    case dark = "dark"
+
+    public static func fromStored(_ raw: String?) -> LiveActivityAppearancePreference? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        if trimmed == "nord" {
+            return .dark
+        }
+        return LiveActivityAppearancePreference(rawValue: trimmed)
     }
 }
 
@@ -912,6 +933,10 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         containerURL?.appendingPathComponent(QuotaWidgetConstants.liveActivitySummaryVisibilityFileName)
     }
 
+    private var appThemeModeURL: URL? {
+        containerURL?.appendingPathComponent(QuotaWidgetConstants.appThemeModeFileName)
+    }
+
     // MARK: Quota Snapshot Persistence
 
     public func loadSnapshot() -> QuotaWidgetSnapshot? {
@@ -1025,6 +1050,37 @@ nonisolated public final class QuotaWidgetStore: Sendable {
             try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             Self.markExcludedFromBackup(url)
         }
+    }
+
+    // MARK: App Appearance / Theme Mode Persistence (Device-local, survives unpair)
+
+    public func loadAppThemeMode() -> LiveActivityAppearancePreference {
+        if let url = appThemeModeURL,
+           let raw = try? String(contentsOf: url, encoding: .utf8),
+           let parsed = LiveActivityAppearancePreference.fromStored(raw) {
+            return parsed
+        }
+        if let sharedDefaults = UserDefaults(suiteName: QuotaWidgetConstants.appGroupID),
+           let raw = sharedDefaults.string(forKey: QuotaWidgetConstants.appThemeModeKey),
+           let parsed = LiveActivityAppearancePreference.fromStored(raw) {
+            return parsed
+        }
+        return .system
+    }
+
+    public func saveAppThemeMode(_ mode: LiveActivityAppearancePreference) {
+        if let sharedDefaults = UserDefaults(suiteName: QuotaWidgetConstants.appGroupID) {
+            sharedDefaults.set(mode.rawValue, forKey: QuotaWidgetConstants.appThemeModeKey)
+        }
+        if let url = appThemeModeURL,
+           let data = mode.rawValue.data(using: .utf8) {
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            Self.markExcludedFromBackup(url)
+        }
+    }
+
+    public func saveAppThemeMode(rawValue: String) {
+        saveAppThemeMode(LiveActivityAppearancePreference.fromStored(rawValue) ?? .system)
     }
 
     public func reloadWidgetTimelines() {

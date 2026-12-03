@@ -3,9 +3,6 @@ import Foundation
 import WidgetKit
 import ActivityKit
 import AppIntents
-#if canImport(UIKit)
-import UIKit
-#endif
 
 private func redactLiveActivityCommand(_ raw: String) -> String {
     var out = raw
@@ -541,21 +538,55 @@ private struct AgentSmallActivityView: View {
 
 struct AgentLockScreenView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
-    @Environment(\.colorScheme) var colorScheme
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
 
     private var shouldHideSummary: Bool {
         currentLiveActivitySummaryVisibility().hidesLockScreenDetails
     }
-    
+
+    private var appearancePreference: LiveActivityAppearancePreference {
+        currentLiveActivityAppearancePreference()
+    }
+
+    /// Resolves Lock Screen appearance deterministically from SwiftUI's environment (never
+    /// `UITraitCollection.current`, which stays frozen at the extension process launch trait
+    /// across `chronod`'s dual Light/Dark archive passes) plus the user's in-app theme override.
     private var isDark: Bool {
-        #if canImport(UIKit)
-        if UITraitCollection.current.userInterfaceStyle == .dark {
+        switch appearancePreference {
+        case .dark:
             return true
-        } else if UITraitCollection.current.userInterfaceStyle == .light {
-            return false
+        case .light:
+            return isLuminanceReduced
+        case .system:
+            return colorScheme == .dark
         }
-        #endif
-        return colorScheme == .dark
+    }
+
+    private var backgroundTintColor: Color {
+        switch appearancePreference {
+        case .system:
+            return Color("LiveActivityBackground")
+        case .dark:
+            return Color(red: 0.110, green: 0.110, blue: 0.118)
+        case .light:
+            return isLuminanceReduced
+                ? Color(red: 0.110, green: 0.110, blue: 0.118)
+                : Color.white
+        }
+    }
+
+    private var systemActionColor: Color {
+        switch appearancePreference {
+        case .system:
+            return Color("LiveActivitySystemAction")
+        case .dark:
+            return Color.white
+        case .light:
+            return isLuminanceReduced
+                ? Color.white
+                : Color(red: 0.10, green: 0.10, blue: 0.12)
+        }
     }
     
     // MARK: - Semantic Colors (Adaptive for Light and Dark)
@@ -741,14 +772,8 @@ struct AgentLockScreenView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .activityBackgroundTint(
-            isDark
-                ? Color(red: 0.110, green: 0.110, blue: 0.118)
-                : Color.white
-        )
-        .activitySystemActionForegroundColor(
-            isDark ? Color.white : Color(red: 0.10, green: 0.10, blue: 0.12)
-        )
+        .activityBackgroundTint(backgroundTintColor)
+        .activitySystemActionForegroundColor(systemActionColor)
     }
     
     // MARK: - Avatar Badge (Frameless Floating Logo)
@@ -918,6 +943,10 @@ struct AgentLockScreenView: View {
 
 private func currentLiveActivitySummaryVisibility() -> LiveActivitySummaryVisibility {
     QuotaWidgetStore.shared.loadLiveActivitySummaryVisibility()
+}
+
+private func currentLiveActivityAppearancePreference() -> LiveActivityAppearancePreference {
+    QuotaWidgetStore.shared.loadAppThemeMode()
 }
 
 private func hiddenLiveActivitySummaryText(

@@ -547,6 +547,7 @@ public final class AppSettings {
                 return
             }
             UserDefaults.standard.set(themeMode, forKey: themeModeKey)
+            QuotaWidgetStore.shared.saveAppThemeMode(rawValue: themeMode)
             applyAppearance()
         }
     }
@@ -1522,12 +1523,15 @@ public final class AppSettings {
         let savedQuotaBucket = UserDefaults.standard.string(forKey: selectedQuotaBucketKey) ?? QuotaBucketKind.gemini5h.rawValue
         self.selectedQuotaBucket = QuotaBucketKind(rawValue: savedQuotaBucket) ?? .gemini5h
         let rawThemeMode = UserDefaults.standard.string(forKey: themeModeKey) ?? "system"
+        let resolvedThemeMode: String
         if rawThemeMode == "nord" {
-            self.themeMode = "dark"
+            resolvedThemeMode = "dark"
             UserDefaults.standard.set("dark", forKey: themeModeKey)
         } else {
-            self.themeMode = rawThemeMode
+            resolvedThemeMode = rawThemeMode
         }
+        self.themeMode = resolvedThemeMode
+        QuotaWidgetStore.shared.saveAppThemeMode(rawValue: resolvedThemeMode)
         self.appLanguage = Self.normalizeAppLanguage(UserDefaults.standard.string(forKey: appLanguageKey))
         self.shareCardSkinID = UserDefaults.standard.string(forKey: shareCardSkinKey) ?? "auto"
         self.tokenHistoryChartType = UserDefaults.standard.string(forKey: tokenHistoryChartKey) ?? ""

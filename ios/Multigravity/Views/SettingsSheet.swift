@@ -393,6 +393,7 @@ public struct SettingsSheet: View {
                     .pickerStyle(.segmented)
                     .onChange(of: settings.themeMode) { _, _ in
                         settings.applyAppearance()
+                        ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
 
