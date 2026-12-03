@@ -392,7 +392,7 @@ private struct QuotaSmallHomeView: View {
                 Spacer(minLength: 5)
 
                 HStack(alignment: .lastTextBaseline, spacing: 5) {
-                    Text(String(format: "%.1f%%", primary.remainingPercent))
+                    Text(widgetFormatPercent(primary.remainingPercent, decimals: 1))
                         .font(.system(size: 25, weight: .bold, design: .rounded))
                         .foregroundStyle(isFullColor ? quotaTintColor(percent: primary.remainingPercent) : .primary)
                         .minimumScaleFactor(0.7)
@@ -833,15 +833,15 @@ private extension QuotaWidgetSnapshot {
             if hasBothProviders {
                 if isFreeTier {
                     return [
-                        WidgetQuotaCellSpec(id: "gemini_weekly", title: "Gemini · Weekly", bucket: geminiWeekly, windowHours: 168.0),
-                        WidgetQuotaCellSpec(id: "claude_weekly", title: "Claude · Weekly", bucket: claudeWeekly, windowHours: 168.0),
+                        WidgetQuotaCellSpec(id: "gemini_weekly", title: String(localized: "Gemini · Weekly"), bucket: geminiWeekly, windowHours: 168.0),
+                        WidgetQuotaCellSpec(id: "claude_weekly", title: String(localized: "Claude · Weekly"), bucket: claudeWeekly, windowHours: 168.0),
                     ]
                 }
                 return [
-                    WidgetQuotaCellSpec(id: "gemini_5h", title: "Gemini · 5h", bucket: geminiShort, windowHours: 5.0),
-                    WidgetQuotaCellSpec(id: "gemini_weekly", title: "Gemini · Weekly", bucket: geminiWeekly, windowHours: 168.0),
-                    WidgetQuotaCellSpec(id: "claude_5h", title: "Claude · 5h", bucket: claudeShort, windowHours: 5.0),
-                    WidgetQuotaCellSpec(id: "claude_weekly", title: "Claude · Weekly", bucket: claudeWeekly, windowHours: 168.0),
+                    WidgetQuotaCellSpec(id: "gemini_5h", title: String(localized: "Gemini · 5h"), bucket: geminiShort, windowHours: 5.0),
+                    WidgetQuotaCellSpec(id: "gemini_weekly", title: String(localized: "Gemini · Weekly"), bucket: geminiWeekly, windowHours: 168.0),
+                    WidgetQuotaCellSpec(id: "claude_5h", title: String(localized: "Claude · 5h"), bucket: claudeShort, windowHours: 5.0),
+                    WidgetQuotaCellSpec(id: "claude_weekly", title: String(localized: "Claude · Weekly"), bucket: claudeWeekly, windowHours: 168.0),
                 ]
             }
             if let single = resolvedProvider(for: .followApp) {
@@ -864,7 +864,7 @@ private extension QuotaWidgetSnapshot {
         if !isFreeTier, let short = provider.shortWindow {
             specs.append(WidgetQuotaCellSpec(
                 id: "\(prefix)_5h",
-                title: "\(provider.providerTitle) · 5h",
+                title: provider.isClaude ? String(localized: "Claude · 5h") : String(localized: "Gemini · 5h"),
                 bucket: short,
                 windowHours: 5.0
             ))
@@ -872,7 +872,7 @@ private extension QuotaWidgetSnapshot {
         if let weekly = provider.weeklyWindow {
             specs.append(WidgetQuotaCellSpec(
                 id: "\(prefix)_weekly",
-                title: "\(provider.providerTitle) · Weekly",
+                title: provider.isClaude ? String(localized: "Claude · Weekly") : String(localized: "Gemini · Weekly"),
                 bucket: weekly,
                 windowHours: 168.0
             ))
@@ -983,7 +983,7 @@ private struct WidgetQuotaMetricCell: View {
 
                 Spacer(minLength: 3)
 
-                Text(String(format: "%.1f%%", percent))
+                Text(widgetFormatPercent(percent, decimals: 1))
                     .font(.system(size: density.percentFontSize, weight: .bold, design: .monospaced))
                     .foregroundStyle(tint)
                     .lineLimit(1)
@@ -1557,6 +1557,18 @@ func compactRelativeTimeText(from date: Date, now: Date = Date()) -> String {
 
 // MARK: - Shared Formatting & Semantic Helpers
 
+private func isWidgetTurkishLocale() -> Bool {
+    let primary = (Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "")
+        .replacingOccurrences(of: "_", with: "-")
+        .lowercased()
+    return primary == "tr" || primary.hasPrefix("tr-")
+}
+
+func widgetFormatPercent(_ value: Double, decimals: Int = 1) -> String {
+    let num = String(format: "%.\(decimals)f", value)
+    return isWidgetTurkishLocale() ? "%\(num)" : "\(num)%"
+}
+
 func quotaTintColor(percent: Double) -> Color {
     if percent >= 50 {
         return Color(red: 0.20, green: 0.78, blue: 0.35)
@@ -1567,7 +1579,7 @@ func quotaTintColor(percent: Double) -> Color {
     }
 }
 
-/// Formats compact remaining duration (`6d 15h 23m`, `2h 49m`, `34m`, `<1m`) matching `AccountQuotaSheet`.
+/// Formats compact remaining duration (`6d 15h 23m`, `2h 49m`, `34m`, `<1m`; Turkish: `6g 15sa 23dk`, `2sa 49dk`, `<1dk`) matching `AccountQuotaSheet`.
 func panelShortCountdownText(for bucket: QuotaWidgetBucketSnapshot?, now: Date = Date()) -> String {
     if let resetAt = bucket?.resetAt {
         let diff = resetAt.timeIntervalSince(now)
@@ -1578,11 +1590,12 @@ func panelShortCountdownText(for bucket: QuotaWidgetBucketSnapshot?, now: Date =
         let days = totalMinutes / (24 * 60)
         let hours = (totalMinutes % (24 * 60)) / 60
         let minutes = totalMinutes % 60
+        let isTR = isWidgetTurkishLocale()
         var parts: [String] = []
-        if days > 0 { parts.append("\(days)d") }
-        if hours > 0 { parts.append("\(hours)h") }
-        if minutes > 0 { parts.append("\(minutes)m") }
-        return parts.isEmpty ? "<1m" : parts.joined(separator: " ")
+        if days > 0 { parts.append(isTR ? "\(days)g" : "\(days)d") }
+        if hours > 0 { parts.append(isTR ? "\(hours)sa" : "\(hours)h") }
+        if minutes > 0 { parts.append(isTR ? "\(minutes)dk" : "\(minutes)m") }
+        return parts.isEmpty ? (isTR ? "<1dk" : "<1m") : parts.joined(separator: " ")
     }
     if let friendly = bucket?.resetFriendly?.trimmingCharacters(in: .whitespacesAndNewlines), !friendly.isEmpty {
         if friendly == "已就绪" || friendly == "就绪" {

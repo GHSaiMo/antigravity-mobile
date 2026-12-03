@@ -1518,7 +1518,7 @@ extension DemoGateway {
                 Self.errorMsg(
                     id: "c02-e2",
                     step: 2,
-                    text: Self.t("连接远程风控测试库执行 `SHOW max_connections` 超时（已重试 3/3 次）：Postgres 连接池瞬时占满导致探针握手失败，你可以点击下方 **继续 (Continue)** 让我按本地代码分析完成修复补丁。", "連線遠端風控測試資料庫執行 `SHOW max_connections` 逾時（已重試 3/3 次）：Postgres 連線池瞬時佔滿導致探針握手失敗，你可以點擊下方 **繼續 (Continue)** 讓我依據本機程式碼分析完成修復補丁。", "Timed out connecting to remote staging DB for `SHOW max_connections` (3/3 retries): pool saturation blocked health probes. Tap **Continue** below to apply the local pool fix.", "ステージング DB への `SHOW max_connections` 実行がタイムアウトしました（リトライ 3/3 回）：Postgres 接続プール飽和でヘルスプローブがブロックされています。下の **Continue** をタップするとローカルのコード解析ベースで修正パッチを適用します。", "Uzak staging veritabanında `SHOW max_connections` çalıştırılırken zaman aşımı oluştu (3/3 deneme): havuz doluluğu sağlık sondalarını engelledi. Yerel kod analizine göre havuz düzeltme yamasını uygulamak için aşağıdaki **Continue** düğmesine dokunun."),
+                    text: Self.t("连接远程风控测试库执行 `SHOW max_connections` 超时（已重试 3/3 次）：Postgres 连接池瞬时占满导致探针握手失败，你可以点击下方 **继续 (Continue)** 让我按本地代码分析完成修复补丁。", "連線遠端風控測試資料庫執行 `SHOW max_connections` 逾時（已重試 3/3 次）：Postgres 連線池瞬時佔滿導致探針握手失敗，你可以點擊下方 **繼續 (Continue)** 讓我依據本機程式碼分析完成修復補丁。", "Timed out connecting to remote staging DB for `SHOW max_connections` (3/3 retries): pool saturation blocked health probes. Tap **Continue** below to apply the local pool fix.", "ステージング DB への `SHOW max_connections` 実行がタイムアウトしました（リトライ 3/3 回）：Postgres 接続プール飽和でヘルスプローブがブロックされています。下の **Continue** をタップするとローカルのコード解析ベースで修正パッチを適用します。", "Uzak staging veritabanında `SHOW max_connections` çalıştırılırken zaman aşımı oluştu (3/3 deneme): havuz doluluğu sağlık sondalarını engelledi. Yerel kod analizine göre havuz düzeltme yamasını uygulamak için aşağıdaki **Devam Et** düğmesine dokunun."),
                     attempts: 3,
                     max: 3,
                     errorKind: "network_timeout",
@@ -1834,7 +1834,7 @@ extension DemoGateway {
                 Self.userMsg(
                     id: "c05-u0",
                     step: 0,
-                    text: Self.t("/plan 帮我先梳理官网边缘缓存与首页 SSR 改造方案，输出 `implementation_plan.md` 列出基线指标、灰度切流拓扑和回滚门禁，我审完点 Proceed 再动手。", "/plan 幫我先梳理官網邊緣快取與首頁 SSR 改造方案，輸出 `implementation_plan.md` 列出基線指標、金絲雀切流拓樸與回滾門檻，我審完點 Proceed 再動手。", "/plan Draft an `implementation_plan.md` for our Edge SSR & canary caching rollout with real LCP baselines, routing topology, and rollback gates before editing code.", "/plan コード変更の前に、公式サイトの Edge SSR とカナリアキャッシュ導入に向けた `implementation_plan.md`（実測ベースライン・切替構成・ロールバック条件）を作って。レビューして Proceed を押したら実装に入ろう。", "/plan Kod değişikliğine başlamadan önce Edge SSR ve canary önbellek geçişi için gerçek LCP baz değerlerini, yönlendirme topolojisini ve geri alma kapılarını içeren `implementation_plan.md` hazırla; inceleyip Proceed'e basınca geçelim."),
+                    text: Self.t("/plan 帮我先梳理官网边缘缓存与首页 SSR 改造方案，输出 `implementation_plan.md` 列出基线指标、灰度切流拓扑和回滚门禁，我审完点 Proceed 再动手。", "/plan 幫我先梳理官網邊緣快取與首頁 SSR 改造方案，輸出 `implementation_plan.md` 列出基線指標、金絲雀切流拓樸與回滾門檻，我審完點 Proceed 再動手。", "/plan Draft an `implementation_plan.md` for our Edge SSR & canary caching rollout with real LCP baselines, routing topology, and rollback gates before editing code.", "/plan コード変更の前に、公式サイトの Edge SSR とカナリアキャッシュ導入に向けた `implementation_plan.md`（実測ベースライン・切替構成・ロールバック条件）を作って。レビューして Proceed を押したら実装に入ろう。", "/plan Kod değişikliğine başlamadan önce Edge SSR ve canary önbellek geçişi için gerçek LCP baz değerlerini, yönlendirme topolojisini ve geri alma kapılarını içeren `implementation_plan.md` hazırla; inceleyip Devam Et'e basınca geçelim."),
                     timestamp: isoAgo(minutes: 18),
                     slashCommands: [["name": "plan", "description": Self.t("先拆解架构、关键路径与风险，确认后再动手改代码", "先拆解架構、關鍵路徑與風險，確認後再動手修改程式碼", "Plan carefully before executing a task", "実装前に構成・マイルストーン・リスクを整理して合意形成", "Koda dokunmadan önce mimariyi, kritik yolu ve riskleri planlar")]]
                 ),
@@ -1948,13 +1948,13 @@ extension DemoGateway {
                         | Kritik JS | `184 KB` | **`95 KB`** |
                         | Geri Alma | `~8 dk` | **`5 s`** |
 
-                        Yukarıdaki plan çıktısını inceleyin ve aşamalı uygulamayı başlatmak için aşağıdaki **Proceed** düğmesine dokunun.
+                        Yukarıdaki plan çıktısını inceleyin ve aşamalı uygulamayı başlatmak için aşağıdaki **Devam Et** düğmesine dokunun.
                         """
                     ),
                     artifacts: [
                         [
                             "uri": "file:///Users/demo/.gemini/antigravity/brain/demo-0005/implementation_plan.md",
-                            "title": "Implementation Plan",
+                            "title": Self.t("Implementation Plan", "Implementation Plan", "Implementation Plan", "Implementation Plan", "Uygulama Planı"),
                             "summary": Self.t("官网 Edge Worker 10%→100% 灰度切流、Next.js 16 流式 SSR + 60s ISR 缓存与 5 秒自动熔断回滚实施方案（含验证计划）。", "官網 Edge Worker 10%→100% 金絲雀切流、Next.js 16 串流 SSR + 60s ISR 快取與 5 秒自動熔斷回滾執行方案（含驗證計畫）。", "Phased Edge Worker 10%→100% canary rollout, Next.js 16 streaming SSR + 60s ISR cache, and 5s automated rollback plan.", "Edge Worker 10%→100% カナリア配信・Next.js 16 ストリーミング SSR + 60秒 ISR キャッシュ・5秒自動ロールバック実装計画。", "Aşamalı Edge Worker %10→%100 canary dağıtımı, Next.js 16 akışlı SSR + 60 sn ISR önbelleği ve 5 sn otomatik geri alma planı."),
                             "requestFeedback": true,
                             "userFacing": true

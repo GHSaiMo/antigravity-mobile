@@ -42989,7 +42989,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Plan hazır — devam etmek için Proceed'e dokunun"
+            "value": "Plan hazır — devam etmek için Devam Et'e dokunun"
           }
         },
         "zh-Hans": {
@@ -54446,7 +54446,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Üretim canary yayını ve Redis TTL temizliği"
+            "value": "Canary dağıtım ve Redis TTL temizliği"
           }
         },
         "zh-Hans": {
@@ -62824,7 +62824,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kesintisiz orders indeks geçişi"
+            "value": "Kesintisiz sipariş indeksi geçişi"
           }
         },
         "zh-Hans": {
@@ -66643,7 +66643,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Edge SSR ve kanarya önbellekleme planı"
+            "value": "Edge SSR ve canary önbellek planı"
           }
         },
         "zh-Hans": {
