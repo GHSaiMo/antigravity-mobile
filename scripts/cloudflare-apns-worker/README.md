@@ -40,8 +40,10 @@
 ### 5. 验证部署
 ```bash
 curl -s https://push.example.com/healthz
-# 预期返回：{"status":"ok","service":"Multigravity APNs Stateless Push Relay","version":"1.3.0","configured":true}
+# 预期返回：{"status":"ok","service":"Multigravity APNs Stateless Push Relay","version":"1.3.1","configured":true,"metrics":false}
 ```
+
+> 可选可观测性：如需按端点与拦截原因统计推送构成（零 PII，不记录 token 或正文），可在 Worker 的 **Settings → Bindings** 添加 **Workers Analytics Engine** 绑定：变量名 `APNS_METRICS`、Dataset `mgy_apns_metrics`（Workers Paid 套餐含 1,000 万免费数据点/月）。
 
 ---
 
@@ -61,5 +63,6 @@ This stateless Cloudflare Worker forwards Apple Push Notification service (APNs)
 4. **Verify**:
    ```bash
    curl -s https://push.example.com/healthz
-   # {"status":"ok","service":"Multigravity APNs Stateless Push Relay","version":"1.3.0","configured":true}
+   # {"status":"ok","service":"Multigravity APNs Stateless Push Relay","version":"1.3.1","configured":true,"metrics":false}
    ```
+   *(Optional)* Bind a **Workers Analytics Engine** dataset named `mgy_apns_metrics` to `APNS_METRICS` for zero-PII endpoint/coalescing observability.

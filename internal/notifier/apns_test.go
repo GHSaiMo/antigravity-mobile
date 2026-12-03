@@ -869,3 +869,185 @@ func TestLiveActivityDispatcher_NonRateLimit4xxUsesExtendedBackoff(t *testing.T)
 	mu.Unlock()
 }
 
+func TestAPNsRelayClient_Routine429DoesNotBlockCriticalOrBackground(t *testing.T) {
+	var (
+		mu             sync.Mutex
+		paths          []string
+		laRequests     []APNsLiveActivityRequest
+		failRoutine429 = true
+	)
+
+	relaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		shouldFail := failRoutine429
+		mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/push/live-activity" {
+			var req APNsLiveActivityRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			laRequests = append(laRequests, req)
+			mu.Unlock()
+			if shouldFail && req.Event == "update" && req.Priority == 5 {
+				w.Header().Set("Retry-After", "15")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_ = json.NewEncoder(w).Encode(APNsRelayResponse{
+					OK:         false,
+					Status:     429,
+					Reason:     "RelayRateLimited",
+					Source:     "relay",
+					RetryAfter: 15,
+				})
+				return
+			}
+		}
+		_ = json.NewEncoder(w).Encode(APNsRelayResponse{OK: true, Status: 200})
+	}))
+	defer relaySrv.Close()
+
+	store, _ := NewPushDeviceStore("")
+	_ = store.UpsertAlertToken("dev-iso", "ios", sampleHexToken("1234"), "production", nil, nil)
+	_ = store.UpsertLiveActivityToken("dev-iso", "ios", "casc-iso", sampleHexToken("5678"), "production")
+
+	curTime := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	apns := NewAPNsRelayClient(relaySrv.URL, store)
+	apns.nowFunc = func() time.Time { return curTime }
+
+	target := APNsLiveActivityTarget{
+		DeviceID:  "dev-iso",
+		CascadeID: "casc-iso",
+		Token:     sampleHexToken("5678"),
+		Env:       "production",
+	}
+
+	// 1. Routine p=5 hits relay 429 -> marks ONLY routine backoff
+	err := apns.SendLiveActivity(context.Background(), target, APNsLiveActivityRequest{
+		Event:      "update",
+		Priority:   5,
+		CollapseID: "la-casc-iso",
+	})
+	if err == nil {
+		t.Fatalf("expected error on routine 429")
+	}
+
+	// 2. Second routine p=5 within 15s is locally skipped without hitting server
+	err = apns.SendLiveActivity(context.Background(), target, APNsLiveActivityRequest{
+		Event:    "update",
+		Priority: 5,
+	})
+	if err == nil || !strings.Contains(err.Error(), "routine rate-limited") {
+		t.Fatalf("expected local routine rate-limit backoff error, got: %v", err)
+	}
+
+	// 3. Critical p=10 Live Activity, /v1/push/alert, /v1/push/background, and end MUST ALL still pass!
+	if err := apns.SendLiveActivity(context.Background(), target, APNsLiveActivityRequest{
+		Event:      "update",
+		Priority:   10,
+		CollapseID: "la-casc-iso",
+	}); err != nil {
+		t.Fatalf("critical Live Activity update must NOT be blocked by routine 429: %v", err)
+	}
+	if err := apns.Send(context.Background(), PushPayload{
+		Title:     "Approval",
+		Body:      "Run command",
+		Level:     "timeSensitive",
+		CascadeID: "casc-iso",
+	}); err != nil {
+		t.Fatalf("alert push must NOT be blocked by routine 429: %v", err)
+	}
+	if err := apns.Send(context.Background(), PushPayload{
+		Silent:    true,
+		Action:    "dismiss_approval",
+		Category:  "dismiss_approval",
+		CascadeID: "casc-iso",
+	}); err != nil {
+		t.Fatalf("silent background push must NOT be blocked by routine 429: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	// Expect 4 server calls: 1 routine (429), 1 critical LA (200), 1 alert (200), 1 background (200)
+	if len(paths) != 4 {
+		t.Fatalf("expected 4 server calls (2nd routine skipped, critical/alert/bg allowed), got %d: %v", len(paths), paths)
+	}
+	if laRequests[0].CollapseID != "la-casc-iso" || laRequests[1].CollapseID != "la-casc-iso" {
+		t.Fatalf("expected collapse_id la-casc-iso on updates, got %+v", laRequests)
+	}
+}
+
+func TestAPNsRelayClient_UpstreamAPNs429HonorsExtendedRetryAfter(t *testing.T) {
+	var (
+		mu   sync.Mutex
+		hits int
+	)
+	relaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits++
+		h := hits
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if h == 1 {
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(APNsRelayResponse{
+				OK:         false,
+				Status:     429,
+				Reason:     "TooManyRequests",
+				Source:     "apns",
+				RetryAfter: 60,
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(APNsRelayResponse{OK: true, Status: 200})
+	}))
+	defer relaySrv.Close()
+
+	store, _ := NewPushDeviceStore("")
+	_ = store.UpsertLiveActivityToken("dev-apns429", "ios", "casc-a429", sampleHexToken("abcd"), "production")
+
+	curTime := time.Date(2026, 12, 3, 11, 0, 0, 0, time.UTC)
+	apns := NewAPNsRelayClient(relaySrv.URL, store)
+	apns.nowFunc = func() time.Time { return curTime }
+
+	target := APNsLiveActivityTarget{
+		DeviceID:  "dev-apns429",
+		CascadeID: "casc-a429",
+		Token:     sampleHexToken("abcd"),
+		Env:       "production",
+	}
+
+	// First call triggers Apple-side 429 with 60s Retry-After -> escalates critical backoff to 60s
+	if err := apns.SendLiveActivity(context.Background(), target, APNsLiveActivityRequest{Event: "update", Priority: 5}); err == nil {
+		t.Fatalf("expected error on upstream apns 429")
+	}
+
+	// At +20s (past legacy 15s, inside 60s Apple backoff), critical update still backs off
+	curTime = curTime.Add(20 * time.Second)
+	if err := apns.SendLiveActivity(context.Background(), target, APNsLiveActivityRequest{Event: "update", Priority: 10}); err == nil {
+		t.Fatalf("expected critical update to respect 60s upstream APNs Retry-After at +20s")
+	}
+	mu.Lock()
+	if hits != 1 {
+		mu.Unlock()
+		t.Fatalf("expected 1 total hit during 60s APNs backoff, got %d", hits)
+	}
+	mu.Unlock()
+
+	// At +61s, retry succeeds
+	curTime = curTime.Add(41 * time.Second)
+	if err := apns.SendLiveActivity(context.Background(), target, APNsLiveActivityRequest{Event: "update", Priority: 10}); err != nil {
+		t.Fatalf("expected retry after 60s APNs backoff to succeed, got: %v", err)
+	}
+	mu.Lock()
+	if hits != 2 {
+		mu.Unlock()
+		t.Fatalf("expected 2 total hits after backoff elapsed, got %d", hits)
+	}
+	mu.Unlock()
+}
+

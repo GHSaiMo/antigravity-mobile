@@ -777,6 +777,7 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 		priority = 10
 	}
 
+	collapseID := liveActivityCollapseID(cascadeID)
 	for _, item := range prepared {
 		target := item.target
 		targetState := item.state
@@ -785,6 +786,7 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 			Priority:     priority,
 			Timestamp:    now.Unix(),
 			StaleDate:    now.Add(liveActivityStaleTTL).Unix(),
+			CollapseID:   collapseID,
 			ContentState: targetState,
 		}
 		if target.IsStart {
@@ -792,6 +794,7 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 			d.client.Store().MarkLiveActivityStarted(target.DeviceID, cascadeID, now)
 			req.Event = "start"
 			req.Priority = 10
+			req.CollapseID = ""
 			req.AttributesType = "AgentActivityAttributes"
 			d.mu.Lock()
 			gwID := d.gatewayID
@@ -981,6 +984,7 @@ func (d *LiveActivityDispatcher) sendEndWithDismissDelay(ctx context.Context, ca
 			Priority:      10,
 			Timestamp:     now.Unix(),
 			DismissalDate: now.Add(dismissDelay).Unix(),
+			CollapseID:    liveActivityCollapseID(cascadeID),
 			ContentState:  finalState,
 		}
 		if err := d.client.SendLiveActivity(ctx, target, req); err != nil {
@@ -1013,6 +1017,18 @@ func (d *LiveActivityDispatcher) CleanupStaleTracks(maxAge time.Duration) {
 			delete(d.endedAt, cid)
 		}
 	}
+}
+
+func liveActivityCollapseID(cascadeID string) string {
+	clean := strings.TrimSpace(cascadeID)
+	if clean == "" {
+		return ""
+	}
+	id := "la-" + clean
+	if len(id) > 64 {
+		return id[:64]
+	}
+	return id
 }
 
 func hashContentState(s LiveActivityContentState) string {

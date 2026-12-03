@@ -240,3 +240,54 @@ func TestPushClients_RejectNonLoopbackPlainHTTP(t *testing.T) {
 		t.Fatal("expected APNsRelayClient to reject non-loopback http:// endpoint")
 	}
 }
+
+func TestFCMClientSend_PriorityForCompletionAndPassive(t *testing.T) {
+	var received []FCMPayload
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p FCMPayload
+		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		received = append(received, p)
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"success":1}`))
+	}))
+	defer server.Close()
+
+	client := NewFCMClient(config.NotificationConfig{
+		Enabled:        true,
+		FCMEnabled:     true,
+		FCMServerKey:   "key",
+		FCMDeviceToken: "tok",
+		FCMEndpoint:    server.URL,
+	})
+
+	if err := client.Send(context.Background(), PushPayload{
+		Title:    "Task Completed",
+		Body:     "All checks passed",
+		Level:    "active",
+		Category: "antigravity_complete",
+	}); err != nil {
+		t.Fatalf("completion send failed: %v", err)
+	}
+
+	if err := client.Send(context.Background(), PushPayload{
+		Title:    "Background Digest",
+		Body:     "Low priority info",
+		Level:    "passive",
+		Category: "antigravity_complete",
+	}); err != nil {
+		t.Fatalf("passive send failed: %v", err)
+	}
+
+	if len(received) != 2 {
+		t.Fatalf("expected 2 FCM payloads, got %d", len(received))
+	}
+	if received[0].Priority != "high" {
+		t.Errorf("expected high priority for active task completion to bypass Android Doze delay, got %q", received[0].Priority)
+	}
+	if received[1].Priority != "normal" {
+		t.Errorf("expected normal priority for passive notifications, got %q", received[1].Priority)
+	}
+}

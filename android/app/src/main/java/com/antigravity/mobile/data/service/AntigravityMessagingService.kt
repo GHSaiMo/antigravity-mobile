@@ -68,8 +68,18 @@ class AntigravityMessagingService : FirebaseMessagingService() {
         val body = remoteMessage.notification?.body ?: data["body"] ?: ""
         val level = data["level"] ?: "active"
 
-        val isAction = level == "timeSensitive" || category.contains("action") || category.contains("proceed") || category.contains("error")
-        val channelId = if (isAction) NotificationChannelManager.CHANNEL_ALERTS else NotificationChannelManager.CHANNEL_LIVE_ACTIVITY
+        val lowerCatForChannel = category.lowercase()
+        val isAction = level == "timeSensitive" || lowerCatForChannel.contains("action") || lowerCatForChannel.contains("proceed") || lowerCatForChannel.contains("error")
+        val isAlertDelivery = isAction || (
+            !level.equals("passive", ignoreCase = true) && (
+                lowerCatForChannel.contains("complete") ||
+                    lowerCatForChannel.contains("done") ||
+                    lowerCatForChannel.contains("quota") ||
+                    lowerCatForChannel.contains("stall") ||
+                    lowerCatForChannel.contains("cache_miss")
+                )
+            )
+        val channelId = if (isAlertDelivery) NotificationChannelManager.CHANNEL_ALERTS else NotificationChannelManager.CHANNEL_LIVE_ACTIVITY
 
         val intent = Intent(applicationContext, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
@@ -117,7 +127,7 @@ class AntigravityMessagingService : FirebaseMessagingService() {
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicNotif)
-            .setPriority(if (isAction) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(if (isAlertDelivery) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(if (isAction) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_EVENT)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
 

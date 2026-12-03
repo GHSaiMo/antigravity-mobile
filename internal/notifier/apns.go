@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -58,6 +59,7 @@ type APNsLiveActivityRequest struct {
 	Timestamp      int64                    `json:"timestamp"`
 	StaleDate      int64                    `json:"stale_date,omitempty"`
 	DismissalDate  int64                    `json:"dismissal_date,omitempty"`
+	CollapseID     string                   `json:"collapse_id,omitempty"`
 	AttributesType string                   `json:"attributes_type,omitempty"`
 	Attributes     *LiveActivityAttributes  `json:"attributes,omitempty"`
 	ContentState   LiveActivityContentState `json:"content_state"`
@@ -71,21 +73,24 @@ type APNsRelayResponse struct {
 	Status       int    `json:"status"`
 	APNsID       string `json:"apns_id,omitempty"`
 	Reason       string `json:"reason,omitempty"`
+	Source       string `json:"source,omitempty"`
+	RetryAfter   int    `json:"retry_after,omitempty"`
 	Unregistered bool   `json:"unregistered,omitempty"`
 	Error        string `json:"error,omitempty"`
 }
 
 // APNsRelayClient dispatches native iOS alerts and Live Activity updates through the stateless APNs relay Worker.
 type APNsRelayClient struct {
-	relayURL       string
-	store          *PushDeviceStore
-	client         *http.Client
-	nowFunc        func() time.Time
-	alertSem       chan struct{}
-	rateMu         sync.Mutex
-	rateLimitUntil time.Time
-	redactMu       sync.RWMutex
-	redact         bool
+	relayURL               string
+	store                  *PushDeviceStore
+	client                 *http.Client
+	nowFunc                func() time.Time
+	alertSem               chan struct{}
+	rateMu                 sync.Mutex
+	routineRateLimitUntil  time.Time
+	criticalRateLimitUntil time.Time
+	redactMu               sync.RWMutex
+	redact                 bool
 }
 
 // SetRedact toggles strict push redaction (stripping gateway labels/subtitles on outgoing APNs payloads).
@@ -256,7 +261,7 @@ func (c *APNsRelayClient) Send(ctx context.Context, payload PushPayload) error {
 				GatewayID:         strings.TrimSpace(payload.GatewayID),
 				URL:               payload.URL,
 			}
-			resp, err := c.postRelay(ctx, "/v1/push/alert", req)
+			resp, err := c.postRelay(ctx, "/v1/push/alert", req, true)
 			if err != nil {
 				errCh <- err
 				return
@@ -288,7 +293,7 @@ func (c *APNsRelayClient) Send(ctx context.Context, payload PushPayload) error {
 }
 
 func (c *APNsRelayClient) sendBackground(ctx context.Context, targets []APNsAlertTarget, payload PushPayload, cascadeID string) error {
-	if c.isRateLimited() {
+	if c.isCriticalRateLimited() {
 		return nil
 	}
 	action := strings.TrimSpace(payload.Action)
@@ -335,7 +340,7 @@ func (c *APNsRelayClient) sendBackground(ctx context.Context, targets []APNsAler
 				GatewayID:   strings.TrimSpace(payload.GatewayID),
 				CollapseID:  collapseID,
 			}
-			resp, err := c.postRelay(ctx, "/v1/push/background", req)
+			resp, err := c.postRelay(ctx, "/v1/push/background", req, false)
 			if err != nil {
 				errCh <- err
 				return
@@ -378,19 +383,70 @@ func (c *APNsRelayClient) now() time.Time {
 	return time.Now()
 }
 
-func (c *APNsRelayClient) isRateLimited() bool {
+func (c *APNsRelayClient) isRoutineRateLimited() bool {
 	c.rateMu.Lock()
 	defer c.rateMu.Unlock()
-	return !c.rateLimitUntil.IsZero() && c.now().Before(c.rateLimitUntil)
+	now := c.now()
+	return (!c.routineRateLimitUntil.IsZero() && now.Before(c.routineRateLimitUntil)) ||
+		(!c.criticalRateLimitUntil.IsZero() && now.Before(c.criticalRateLimitUntil))
 }
 
-func (c *APNsRelayClient) markRateLimited(d time.Duration) {
+func (c *APNsRelayClient) isCriticalRateLimited() bool {
+	c.rateMu.Lock()
+	defer c.rateMu.Unlock()
+	now := c.now()
+	return !c.criticalRateLimitUntil.IsZero() && now.Before(c.criticalRateLimitUntil)
+}
+
+func (c *APNsRelayClient) markRateLimited(critical bool, d time.Duration) {
 	c.rateMu.Lock()
 	defer c.rateMu.Unlock()
 	until := c.now().Add(d)
-	if until.After(c.rateLimitUntil) {
-		c.rateLimitUntil = until
+	if critical {
+		if until.After(c.criticalRateLimitUntil) {
+			c.criticalRateLimitUntil = until
+		}
+		if until.After(c.routineRateLimitUntil) {
+			c.routineRateLimitUntil = until
+		}
+		return
 	}
+	if until.After(c.routineRateLimitUntil) {
+		c.routineRateLimitUntil = until
+	}
+}
+
+func parseAPNsRetryAfter(resp *http.Response, parsed *APNsRelayResponse) time.Duration {
+	const (
+		defaultRelayBackoff = 15 * time.Second
+		defaultAPNsBackoff  = 60 * time.Second
+		minBackoff          = 5 * time.Second
+		maxBackoff          = 10 * time.Minute
+	)
+	clamp := func(sec int) time.Duration {
+		d := time.Duration(sec) * time.Second
+		if d < minBackoff {
+			return minBackoff
+		}
+		if d > maxBackoff {
+			return maxBackoff
+		}
+		return d
+	}
+	if parsed != nil && parsed.RetryAfter > 0 {
+		return clamp(parsed.RetryAfter)
+	}
+	if resp != nil {
+		if raw := strings.TrimSpace(resp.Header.Get("Retry-After")); raw != "" {
+			if sec, err := strconv.Atoi(raw); err == nil && sec > 0 {
+				return clamp(sec)
+			}
+		}
+	}
+	if parsed != nil && strings.EqualFold(strings.TrimSpace(parsed.Source), "apns") {
+		return defaultAPNsBackoff
+	}
+	return defaultRelayBackoff
 }
 
 // apnsRejectedError preserves the HTTP status code and APNs reason when a non-unregistered push is rejected.
@@ -413,13 +469,19 @@ func (c *APNsRelayClient) SendLiveActivity(ctx context.Context, target APNsLiveA
 	if c == nil || c.store == nil {
 		return nil
 	}
-	if req.Event != "end" && c.isRateLimited() {
-		return fmt.Errorf("apns relay rate-limited, backing off")
+	isRoutine := req.Event == "update" && req.Priority == 5
+	if req.Event != "end" {
+		if isRoutine && c.isRoutineRateLimited() {
+			return fmt.Errorf("apns relay routine rate-limited, backing off")
+		}
+		if !isRoutine && c.isCriticalRateLimited() {
+			return fmt.Errorf("apns relay rate-limited, backing off")
+		}
 	}
 	req.PushToken = target.Token
 	req.Env = target.Env
 
-	resp, err := c.postRelay(ctx, "/v1/push/live-activity", req)
+	resp, err := c.postRelay(ctx, "/v1/push/live-activity", req, !isRoutine)
 	if err != nil {
 		return err
 	}
@@ -443,7 +505,7 @@ func (c *APNsRelayClient) SendLiveActivity(ctx context.Context, target APNsLiveA
 	return nil
 }
 
-func (c *APNsRelayClient) postRelay(ctx context.Context, path string, body any) (*APNsRelayResponse, error) {
+func (c *APNsRelayClient) postRelay(ctx context.Context, path string, body any, critical bool) (*APNsRelayResponse, error) {
 	if err := validatePushEndpointURL(c.relayURL); err != nil {
 		return nil, err
 	}
@@ -495,7 +557,9 @@ func (c *APNsRelayClient) postRelay(ctx context.Context, path string, body any) 
 			return &parsed, nil
 		}
 		if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusForbidden && parsed.Reason == "") {
-			c.markRateLimited(15 * time.Second)
+			backoff := parseAPNsRetryAfter(resp, &parsed)
+			escalateCritical := critical || strings.EqualFold(strings.TrimSpace(parsed.Source), "apns")
+			c.markRateLimited(escalateCritical, backoff)
 			if parsed.Reason == "" {
 				parsed.Reason = "TooManyRequests"
 			}

@@ -244,7 +244,16 @@ func (f *FCMClient) sendOne(
 	} else {
 		priority := "normal"
 		channelID := "antigravity_alerts"
-		if payload.Level == "timeSensitive" || strings.Contains(payload.Category, "action") || strings.Contains(payload.Category, "proceed") || strings.Contains(payload.Category, "error") {
+		if !strings.EqualFold(payload.Level, "passive") &&
+			(strings.EqualFold(payload.Level, "timeSensitive") ||
+				strings.EqualFold(payload.Level, "active") ||
+				strings.Contains(payload.Category, "action") ||
+				strings.Contains(payload.Category, "proceed") ||
+				strings.Contains(payload.Category, "error") ||
+				strings.Contains(payload.Category, "complete") ||
+				strings.Contains(payload.Category, "quota") ||
+				strings.Contains(payload.Category, "stall") ||
+				strings.Contains(payload.Category, "cache_miss")) {
 			priority = "high"
 		}
 

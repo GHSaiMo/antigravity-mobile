@@ -2,13 +2,16 @@
  * Multigravity APNs Stateless Push Relay (Cloudflare Worker)
  *
  * 架构：零存储、无状态 APNs HTTP/2 签名中继
- * 安全与隐私边界 (MED-06 加固):
+ * 安全与隐私边界 (MED-06 / v1.3.1 加固):
  *   - 不建数据库、不落盘、不记录任何通知正文与设备映射；
  *   - apns-topic 严格锁定为 Worker Secret 中配置的 APNS_BUNDLE_ID，绝不接受客户端覆盖；
- *   - Alert 与 Live Activity 双路径均强制执行单 Token 突发限流 + 单 IP 滑动窗口限流（FIFO 淘汰防清表绕过）；
+ *   - Alert / Critical Live Activity 与 Routine Live Activity / Background 彻底分桶隔离限流，
+ *     常规进度刷屏绝不误伤关键审批/报错送达；
+ *   - 叠加单 Token 小时级持续预算、APNs apns-expiration 分层 TTL 与零 PII Analytics Engine 打点；
  *   - 移除浏览器跨域通配符 CORS (*)，且限制跳转 `url` 仅允许应用内安全协议 (`antigravity://`, `agy://`) 或站内相对路径 (`/`)。
  */
 
+const WORKER_VERSION = "1.3.1";
 const APNS_PROD_HOST = "https://api.push.apple.com";
 const APNS_SANDBOX_HOST = "https://api.sandbox.push.apple.com";
 const JWT_CACHE_TTL_MS = 45 * 60 * 1000; // 45 minutes (< Apple 50-minute refresh ceiling)
@@ -24,19 +27,42 @@ let cachedKeyFingerprint = "";
 let cachedJWT = "";
 let cachedJWTIssuedAt = 0;
 
+// Per-token coalescing & tiered rate limits
 const TOKEN_THROTTLE_MAX_ENTRIES = 2000;
-const TOKEN_ROUTINE_UPDATE_MIN_MS = 5_000;
-const TOKEN_IDENTICAL_STATE_TTL_MS = 60_000;
+const TOKEN_ROUTINE_UPDATE_MIN_MS = 45_000;   // Edge guard: clamps legacy <=v1.3.0 15s/30s gateways to >=45s
+const TOKEN_IDENTICAL_STATE_TTL_MS = 180_000; // Suppress unchanged routine Live Activity state for 3m
 const BG_DEDUP_WINDOW_MS = 2_000;
 const TOKEN_WINDOW_MS = 10_000;
+const TOKEN_HOUR_WINDOW_MS = 3_600_000;
+const TOKEN_ENTRY_IDLE_EVICT_MS = 300_000;
+
 const TOKEN_MAX_BURST_PER_WINDOW = 12;
 const ALERT_MAX_BURST_PER_WINDOW = 8;
-const tokenThrottleMap = new Map(); // tokenKey -> { lastRoutineAt, lastRoutineSig, lastRoutineSigAt, lastBgSig, lastBgAt, windowStartAt, count }
+const TOKEN_ROUTINE_MAX_PER_HOUR = 60;   // Routine p=5 Live Activity soft cap -> silent edge coalesce
+const TOKEN_CRITICAL_MAX_PER_HOUR = 120; // Critical Live Activity (start / p=10) hourly ceiling
+const TOKEN_END_MAX_PER_HOUR = 120;      // Separate end budget so stale cards always dismiss cleanly
+const ALERT_MAX_PER_HOUR = 120;          // Alert hourly ceiling per device token
+const BG_MAX_PER_HOUR = 120;             // Background silent push hourly cap -> silent edge coalesce
+const tokenThrottleMap = new Map();
 
+// Per-IP tiered sliding windows (separate critical vs routine buckets so routine spam never blocks alerts)
 const IP_THROTTLE_MAX_ENTRIES = 4096;
 const IP_WINDOW_MS = 10_000;
-const IP_MAX_REQUESTS_PER_WINDOW = 40;
-const ipThrottleMap = new Map(); // ipKey -> { windowStartAt, count }
+const IP_GLOBAL_ABUSE_MAX_PER_WINDOW = 160; // Pre-parse flood shield only
+const IP_CRITICAL_MAX_PER_WINDOW = 60;      // Dedicated bucket for /alert & critical Live Activity
+const IP_ROUTINE_MAX_PER_WINDOW = 40;       // Dedicated bucket for routine Live Activity & /background
+const ipThrottleMap = new Map();
+
+// APNs expiration TTLs (seconds)
+const APNS_TTL_ALERT_SEC = 3600;       // 1h: approvals/completions/errors survive brief offline periods
+const APNS_TTL_BACKGROUND_SEC = 300;   // 5m: silent dismiss_approval doesn't linger forever
+const APNS_TTL_LA_CRITICAL_SEC = 900;  // 15m: start/end/WAITING_APPROVAL Live Activity transitions
+const APNS_TTL_LA_ROUTINE_SEC = 120;   // 2m: short TTL avoids APNs offline queue buildup & wake storms
+
+// Retry-After hints (seconds)
+const RELAY_BURST_RETRY_AFTER_SEC = 15;
+const RELAY_HOURLY_RETRY_AFTER_SEC = 60;
+const APNS_UPSTREAM_RETRY_AFTER_SEC = 60;
 
 function canonicalizeValue(val) {
   if (val === null || typeof val !== "object") {
@@ -62,10 +88,11 @@ function contentStateSignature(state) {
   }
 }
 
-function evictMapFIFO(map, maxEntries, windowMs, now) {
+function evictMapFIFO(map, maxEntries, idleMs, now) {
   if (map.size < maxEntries) return;
   for (const [k, v] of map) {
-    if (now - v.windowStartAt > windowMs) {
+    const ts = v.lastSeenAt || v.windowStartAt || 0;
+    if (now - ts > idleMs) {
       map.delete(k);
     }
     if (map.size < maxEntries) return;
@@ -77,20 +104,48 @@ function evictMapFIFO(map, maxEntries, windowMs, now) {
   }
 }
 
-function checkIPThrottle(clientIP) {
+function checkIPBucket(clientIP, bucket, maxPerWindow) {
   const now = Date.now();
-  const key = String(clientIP || "unknown").slice(0, 64);
+  const ipPart = String(clientIP || "unknown").slice(0, 64);
+  const key = `${bucket}:${ipPart}`;
   if (!ipThrottleMap.has(key)) {
     evictMapFIFO(ipThrottleMap, IP_THROTTLE_MAX_ENTRIES, 60_000, now);
   }
   let entry = ipThrottleMap.get(key);
   if (!entry || now - entry.windowStartAt >= IP_WINDOW_MS) {
-    entry = { windowStartAt: now, count: 0 };
+    entry = { windowStartAt: now, lastSeenAt: now, count: 0 };
   }
   entry.count += 1;
+  entry.lastSeenAt = now;
   ipThrottleMap.delete(key);
   ipThrottleMap.set(key, entry);
-  return entry.count <= IP_MAX_REQUESTS_PER_WINDOW;
+  return entry.count <= maxPerWindow;
+}
+
+function newTokenEntry(now) {
+  return {
+    lastSeenAt: now,
+    // 10s burst windows
+    windowStartAt: now,
+    alertCount: 0,
+    bgCount: 0,
+    criticalCount: 0,
+    endCount: 0,
+    routineBurstCount: 0,
+    // 1h sustained windows
+    hourWindowStartAt: now,
+    alertHourCount: 0,
+    bgHourCount: 0,
+    criticalHourCount: 0,
+    endHourCount: 0,
+    routineHourCount: 0,
+    // Coalescing state
+    lastRoutineAt: 0,
+    lastRoutineSig: "",
+    lastRoutineSigAt: 0,
+    lastBgSig: "",
+    lastBgAt: 0,
+  };
 }
 
 function checkTokenThrottle(rawToken, event, priority, dedupSig = "") {
@@ -98,23 +153,36 @@ function checkTokenThrottle(rawToken, event, priority, dedupSig = "") {
   const kind = event === "alert" ? "a" : event === "background" ? "bg" : "la";
   const key = `${kind}:${rawToken.slice(0, 16)}:${rawToken.slice(-8)}`;
   if (!tokenThrottleMap.has(key)) {
-    evictMapFIFO(tokenThrottleMap, TOKEN_THROTTLE_MAX_ENTRIES, 60_000, now);
+    evictMapFIFO(tokenThrottleMap, TOKEN_THROTTLE_MAX_ENTRIES, TOKEN_ENTRY_IDLE_EVICT_MS, now);
   }
 
   let entry = tokenThrottleMap.get(key);
-  if (!entry || now - entry.windowStartAt >= TOKEN_WINDOW_MS) {
-    entry = {
-      lastRoutineAt: entry ? entry.lastRoutineAt : 0,
-      lastRoutineSig: entry ? entry.lastRoutineSig : "",
-      lastRoutineSigAt: entry ? entry.lastRoutineSigAt : 0,
-      lastBgSig: entry ? entry.lastBgSig : "",
-      lastBgAt: entry ? entry.lastBgAt : 0,
-      windowStartAt: now,
-      count: 0,
-    };
+  if (!entry) {
+    entry = newTokenEntry(now);
+  } else {
+    if (now - entry.windowStartAt >= TOKEN_WINDOW_MS) {
+      entry.windowStartAt = now;
+      entry.alertCount = 0;
+      entry.bgCount = 0;
+      entry.criticalCount = 0;
+      entry.endCount = 0;
+      entry.routineBurstCount = 0;
+    }
+    if (now - entry.hourWindowStartAt >= TOKEN_HOUR_WINDOW_MS) {
+      entry.hourWindowStartAt = now;
+      entry.alertHourCount = 0;
+      entry.bgHourCount = 0;
+      entry.criticalHourCount = 0;
+      entry.endHourCount = 0;
+      entry.routineHourCount = 0;
+    }
   }
+  entry.lastSeenAt = now;
+  tokenThrottleMap.delete(key);
+  tokenThrottleMap.set(key, entry);
 
-  // Coalesce identical or rapid low-priority routine Live Activity updates without hitting Apple APNs.
+  // 1. Routine Live Activity updates (event="update", priority="5"):
+  //    Coalesce unchanged state (3m), rapid interval (<45s), or hourly cap (>60/h) silently at edge.
   if (event === "update" && priority === "5") {
     if (
       dedupSig &&
@@ -126,44 +194,123 @@ function checkTokenThrottle(rawToken, event, priority, dedupSig = "") {
     if (now - entry.lastRoutineAt < TOKEN_ROUTINE_UPDATE_MIN_MS) {
       return { action: "coalesce", reason: "coalesced_interval" };
     }
-  }
-
-  // Coalesce duplicate silent background pushes (e.g. repeated dismiss_approval) within 10s.
-  if (
-    event === "background" &&
-    dedupSig &&
-    entry.lastBgSig === dedupSig &&
-    now - entry.lastBgAt < BG_DEDUP_WINDOW_MS
-  ) {
-    return { action: "coalesce", reason: "coalesced_background" };
-  }
-
-  entry.count += 1;
-  tokenThrottleMap.delete(key);
-  tokenThrottleMap.set(key, entry);
-
-  const maxBurst = (event === "alert" || event === "background") ? ALERT_MAX_BURST_PER_WINDOW : TOKEN_MAX_BURST_PER_WINDOW;
-  if (entry.count > maxBurst) {
-    return { action: "ratelimit" };
-  }
-
-  if (event === "update" && priority === "5") {
+    if (entry.routineHourCount >= TOKEN_ROUTINE_MAX_PER_HOUR) {
+      return { action: "coalesce", reason: "coalesced_hourly_cap" };
+    }
+    if (entry.routineBurstCount >= TOKEN_MAX_BURST_PER_WINDOW) {
+      return { action: "coalesce", reason: "coalesced_interval" };
+    }
+    entry.routineBurstCount += 1;
+    entry.routineHourCount += 1;
     entry.lastRoutineAt = now;
     if (dedupSig) {
       entry.lastRoutineSig = dedupSig;
       entry.lastRoutineSigAt = now;
     }
-  } else if (event === "end") {
+    return { action: "allow" };
+  }
+
+  // 2. Terminal Live Activity "end" events get a dedicated budget so cards always dismiss cleanly.
+  if (event === "end") {
+    if (entry.endCount >= TOKEN_MAX_BURST_PER_WINDOW) {
+      return { action: "ratelimit", reason: "RelayRateLimited", retryAfter: RELAY_BURST_RETRY_AFTER_SEC };
+    }
+    if (entry.endHourCount >= TOKEN_END_MAX_PER_HOUR) {
+      return { action: "ratelimit", reason: "RelayHourlyRateLimited", retryAfter: RELAY_HOURLY_RETRY_AFTER_SEC };
+    }
+    entry.endCount += 1;
+    entry.endHourCount += 1;
+    entry.lastRoutineAt = 0;
     entry.lastRoutineSig = "";
     entry.lastRoutineSigAt = 0;
-  } else if (event === "start" || (event === "update" && priority === "10")) {
+    return { action: "allow" };
+  }
+
+  // 3. Critical Live Activity events ("start" or priority="10" transitions)
+  if (event === "start" || event === "update") {
+    if (entry.criticalCount >= TOKEN_MAX_BURST_PER_WINDOW) {
+      return { action: "ratelimit", reason: "RelayRateLimited", retryAfter: RELAY_BURST_RETRY_AFTER_SEC };
+    }
+    if (entry.criticalHourCount >= TOKEN_CRITICAL_MAX_PER_HOUR) {
+      return { action: "ratelimit", reason: "RelayHourlyRateLimited", retryAfter: RELAY_HOURLY_RETRY_AFTER_SEC };
+    }
+    entry.criticalCount += 1;
+    entry.criticalHourCount += 1;
     entry.lastRoutineSig = dedupSig || "";
     entry.lastRoutineSigAt = dedupSig ? now : 0;
-  } else if (event === "background" && dedupSig) {
-    entry.lastBgSig = dedupSig;
-    entry.lastBgAt = now;
+    return { action: "allow" };
   }
+
+  // 4. Silent background pushes (e.g. dismiss_approval): dedup bursts within 2s & soft-cap hourly
+  if (event === "background") {
+    if (
+      dedupSig &&
+      entry.lastBgSig === dedupSig &&
+      now - entry.lastBgAt < BG_DEDUP_WINDOW_MS
+    ) {
+      return { action: "coalesce", reason: "coalesced_background" };
+    }
+    if (entry.bgHourCount >= BG_MAX_PER_HOUR) {
+      return { action: "coalesce", reason: "coalesced_hourly_cap" };
+    }
+    if (entry.bgCount >= ALERT_MAX_BURST_PER_WINDOW) {
+      return { action: "ratelimit", reason: "RelayRateLimited", retryAfter: RELAY_BURST_RETRY_AFTER_SEC };
+    }
+    entry.bgCount += 1;
+    entry.bgHourCount += 1;
+    if (dedupSig) {
+      entry.lastBgSig = dedupSig;
+      entry.lastBgAt = now;
+    }
+    return { action: "allow" };
+  }
+
+  // 5. High-priority user alerts (/v1/push/alert)
+  if (entry.alertCount >= ALERT_MAX_BURST_PER_WINDOW) {
+    return { action: "ratelimit", reason: "RelayRateLimited", retryAfter: RELAY_BURST_RETRY_AFTER_SEC };
+  }
+  if (entry.alertHourCount >= ALERT_MAX_PER_HOUR) {
+    return { action: "ratelimit", reason: "RelayHourlyRateLimited", retryAfter: RELAY_HOURLY_RETRY_AFTER_SEC };
+  }
+  entry.alertCount += 1;
+  entry.alertHourCount += 1;
   return { action: "allow" };
+}
+
+async function checkOptionalEdgeRateLimiter(limiter, key) {
+  if (!limiter || typeof limiter.limit !== "function") {
+    return true;
+  }
+  try {
+    const res = await limiter.limit({ key: String(key || "unknown").slice(0, 96) });
+    return res ? res.success !== false : true;
+  } catch {
+    return true;
+  }
+}
+
+function recordMetric(env, { endpoint, event = "", priority = "", outcome, status = 200, reason = "", apnsEnv = "" }) {
+  const ds = env && env.APNS_METRICS;
+  if (!ds || typeof ds.writeDataPoint !== "function") {
+    return;
+  }
+  try {
+    // Zero-PII telemetry: only operational dimensions, never tokens, IPs, titles, or bodies.
+    ds.writeDataPoint({
+      blobs: [
+        String(endpoint || ""),
+        String(event || ""),
+        String(priority || ""),
+        String(outcome || ""),
+        String(reason || "").slice(0, 64),
+        String(apnsEnv || ""),
+      ],
+      doubles: [1, Number(status) || 0],
+      indexes: [String(endpoint || "unknown").slice(0, 32)],
+    });
+  } catch {
+    // Never fail a push due to telemetry errors.
+  }
 }
 
 function isSafePushTargetURL(raw) {
@@ -203,6 +350,22 @@ async function verifyOptionalRelayAuth(request, env) {
   return diff === 0;
 }
 
+function relayRateLimitResponse(reason, retryAfterSec) {
+  const retryAfter = Math.max(1, Math.floor(Number(retryAfterSec) || RELAY_BURST_RETRY_AFTER_SEC));
+  return jsonResponse(
+    {
+      ok: false,
+      status: 429,
+      reason: reason || "RelayRateLimited",
+      source: "relay",
+      retry_after: retryAfter,
+      unregistered: false,
+    },
+    429,
+    { "Retry-After": String(retryAfter) }
+  );
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -217,8 +380,9 @@ export default {
       return jsonResponse({
         status: configured ? "ok" : "unconfigured",
         service: "Multigravity APNs Stateless Push Relay",
-        version: "1.3.0",
+        version: WORKER_VERSION,
         configured,
+        metrics: Boolean(env && env.APNS_METRICS && typeof env.APNS_METRICS.writeDataPoint === "function"),
       });
     }
 
@@ -231,16 +395,10 @@ export default {
     }
 
     const clientIP = request.headers.get("CF-Connecting-IP") || "unknown";
-    if (!checkIPThrottle(clientIP)) {
-      return jsonResponse(
-        {
-          ok: false,
-          status: 429,
-          reason: "TooManyRequests",
-          unregistered: false,
-        },
-        429
-      );
+    // Pre-parse flood shield only (high ceiling so normal NAT users & critical alerts are unaffected).
+    if (!checkIPBucket(clientIP, "g", IP_GLOBAL_ABUSE_MAX_PER_WINDOW)) {
+      recordMetric(env, { endpoint: url.pathname, outcome: "ratelimited", status: 429, reason: "GlobalIPFlood" });
+      return relayRateLimitResponse("RelayRateLimited", RELAY_BURST_RETRY_AFTER_SEC);
     }
 
     // Enforce strict request size cap before parsing
@@ -267,22 +425,23 @@ export default {
     }
 
     if (url.pathname === "/v1/push/alert") {
-      return handleAlertPush(body, env);
+      return handleAlertPush(body, env, clientIP);
     }
 
     if (url.pathname === "/v1/push/background") {
-      return handleBackgroundPush(body, env);
+      return handleBackgroundPush(body, env, clientIP);
     }
 
     if (url.pathname === "/v1/push/live-activity") {
-      return handleLiveActivityPush(body, env);
+      return handleLiveActivityPush(body, env, clientIP);
     }
 
     return jsonResponse({ ok: false, error: "not found" }, 404);
   },
 };
 
-async function handleAlertPush(body, env) {
+async function handleAlertPush(body, env, clientIP) {
+  const apnsEnv = normalizeAPNsEnv(body.env);
   const cfg = readAPNsConfig(env);
   if (!cfg) {
     return jsonResponse({ ok: false, error: "relay not configured" }, 500);
@@ -306,17 +465,19 @@ async function handleAlertPush(body, env) {
     }
   }
 
+  // Dedicated critical IP bucket (never shared with routine Live Activity traffic)
+  if (
+    !checkIPBucket(clientIP, "c", IP_CRITICAL_MAX_PER_WINDOW) ||
+    !(await checkOptionalEdgeRateLimiter(env.APNS_CRITICAL_LIMITER, `alert:${clientIP}`))
+  ) {
+    recordMetric(env, { endpoint: "alert", event: "alert", priority: "10", outcome: "ratelimited", status: 429, reason: "CriticalIPLimit", apnsEnv });
+    return relayRateLimitResponse("RelayRateLimited", RELAY_BURST_RETRY_AFTER_SEC);
+  }
+
   const throttle = checkTokenThrottle(deviceToken, "alert", "10");
   if (throttle.action === "ratelimit") {
-    return jsonResponse(
-      {
-        ok: false,
-        status: 429,
-        reason: "TooManyRequests",
-        unregistered: false,
-      },
-      429
-    );
+    recordMetric(env, { endpoint: "alert", event: "alert", priority: "10", outcome: "ratelimited", status: 429, reason: throttle.reason, apnsEnv });
+    return relayRateLimitResponse(throttle.reason, throttle.retryAfter);
   }
 
   const alert = {};
@@ -364,19 +525,26 @@ async function handleAlertPush(body, env) {
     return jsonResponse({ ok: false, error: "apns payload exceeds 4KB limit" }, 400);
   }
 
+  const nowSec = Math.floor(Date.now() / 1000);
   const extraHeaders = {
     "apns-push-type": "alert",
     "apns-topic": cfg.bundleId,
     "apns-priority": "10",
+    "apns-expiration": String(nowSec + APNS_TTL_ALERT_SEC),
   };
   if (body.collapse_id && String(body.collapse_id).trim()) {
     extraHeaders["apns-collapse-id"] = String(body.collapse_id).trim().slice(0, 64);
   }
 
-  return dispatchToAPNs(cfg, body.env, deviceToken, extraHeaders, payloadStr);
+  return dispatchToAPNs(cfg, env, apnsEnv, deviceToken, extraHeaders, payloadStr, {
+    endpoint: "alert",
+    event: "alert",
+    priority: "10",
+  });
 }
 
-async function handleBackgroundPush(body, env) {
+async function handleBackgroundPush(body, env, clientIP) {
+  const apnsEnv = normalizeAPNsEnv(body.env);
   const cfg = readAPNsConfig(env);
   if (!cfg) {
     return jsonResponse({ ok: false, error: "relay not configured" }, 500);
@@ -396,26 +564,34 @@ async function handleBackgroundPush(body, env) {
   const bgCollapseId = body.collapse_id ? String(body.collapse_id).trim().slice(0, 64) : "";
   const bgSig = `${action}|${bgCascadeId}|${bgCollapseId}`;
 
+  if (
+    !checkIPBucket(clientIP, "r", IP_ROUTINE_MAX_PER_WINDOW) ||
+    !(await checkOptionalEdgeRateLimiter(env.APNS_ROUTINE_LIMITER, `bg:${clientIP}`))
+  ) {
+    recordMetric(env, { endpoint: "background", event: "background", priority: "5", outcome: "coalesced", status: 200, reason: "coalesced_ip_limit", apnsEnv });
+    return jsonResponse({
+      ok: true,
+      status: 200,
+      throttled: true,
+      reason: "coalesced_ip_limit",
+      env: apnsEnv,
+    });
+  }
+
   const throttle = checkTokenThrottle(deviceToken, "background", "5", bgSig);
   if (throttle.action === "coalesce") {
+    recordMetric(env, { endpoint: "background", event: "background", priority: "5", outcome: "coalesced", status: 200, reason: throttle.reason, apnsEnv });
     return jsonResponse({
       ok: true,
       status: 200,
       throttled: true,
       reason: throttle.reason || "coalesced_background",
-      env: String(body.env || "").trim().toLowerCase() === "sandbox" ? "sandbox" : "production",
+      env: apnsEnv,
     });
   }
   if (throttle.action === "ratelimit") {
-    return jsonResponse(
-      {
-        ok: false,
-        status: 429,
-        reason: "TooManyRequests",
-        unregistered: false,
-      },
-      429
-    );
+    recordMetric(env, { endpoint: "background", event: "background", priority: "5", outcome: "ratelimited", status: 429, reason: throttle.reason, apnsEnv });
+    return relayRateLimitResponse(throttle.reason, throttle.retryAfter);
   }
 
   const apnsPayload = {
@@ -425,14 +601,14 @@ async function handleBackgroundPush(body, env) {
     action,
     category: action,
   };
-  if (body.cascade_id && String(body.cascade_id).trim()) {
-    apnsPayload.cascadeId = String(body.cascade_id).trim().slice(0, 128);
+  if (bgCascadeId) {
+    apnsPayload.cascadeId = bgCascadeId;
   }
   if (body.gateway_id && /^[a-zA-Z0-9_-]{4,64}$/.test(String(body.gateway_id).trim())) {
     apnsPayload.gatewayId = String(body.gateway_id).trim();
   }
-  if (body.collapse_id && String(body.collapse_id).trim()) {
-    apnsPayload.collapseId = String(body.collapse_id).trim().slice(0, 64);
+  if (bgCollapseId) {
+    apnsPayload.collapseId = bgCollapseId;
   }
 
   const payloadStr = JSON.stringify(apnsPayload);
@@ -440,19 +616,26 @@ async function handleBackgroundPush(body, env) {
     return jsonResponse({ ok: false, error: "apns payload exceeds 4KB limit" }, 400);
   }
 
+  const nowSec = Math.floor(Date.now() / 1000);
   const extraHeaders = {
     "apns-push-type": "background",
     "apns-topic": cfg.bundleId,
     "apns-priority": "5",
+    "apns-expiration": String(nowSec + APNS_TTL_BACKGROUND_SEC),
   };
-  if (body.collapse_id && String(body.collapse_id).trim()) {
-    extraHeaders["apns-collapse-id"] = String(body.collapse_id).trim().slice(0, 64);
+  if (bgCollapseId) {
+    extraHeaders["apns-collapse-id"] = bgCollapseId;
   }
 
-  return dispatchToAPNs(cfg, body.env, deviceToken, extraHeaders, payloadStr);
+  return dispatchToAPNs(cfg, env, apnsEnv, deviceToken, extraHeaders, payloadStr, {
+    endpoint: "background",
+    event: "background",
+    priority: "5",
+  });
 }
 
-async function handleLiveActivityPush(body, env) {
+async function handleLiveActivityPush(body, env, clientIP) {
+  const apnsEnv = normalizeAPNsEnv(body.env);
   const cfg = readAPNsConfig(env);
   if (!cfg) {
     return jsonResponse({ ok: false, error: "relay not configured" }, 500);
@@ -524,47 +707,79 @@ async function handleLiveActivityPush(body, env) {
   }
 
   const priority = body.priority === 5 || String(body.priority) === "5" ? "5" : "10";
+  const isRoutine = event === "update" && priority === "5";
+
+  // Split IP rate limiting by priority tier:
+  // routine p=5 floods silently coalesce at edge without blocking critical transitions or alerts.
+  if (isRoutine) {
+    if (
+      !checkIPBucket(clientIP, "r", IP_ROUTINE_MAX_PER_WINDOW) ||
+      !(await checkOptionalEdgeRateLimiter(env.APNS_ROUTINE_LIMITER, `la:${clientIP}`))
+    ) {
+      recordMetric(env, { endpoint: "live-activity", event, priority, outcome: "coalesced", status: 200, reason: "coalesced_ip_limit", apnsEnv });
+      return jsonResponse({
+        ok: true,
+        status: 200,
+        throttled: true,
+        reason: "coalesced_ip_limit",
+        env: apnsEnv,
+      });
+    }
+  } else {
+    if (
+      !checkIPBucket(clientIP, "c", IP_CRITICAL_MAX_PER_WINDOW) ||
+      !(await checkOptionalEdgeRateLimiter(env.APNS_CRITICAL_LIMITER, `lac:${clientIP}`))
+    ) {
+      recordMetric(env, { endpoint: "live-activity", event, priority, outcome: "ratelimited", status: 429, reason: "CriticalIPLimit", apnsEnv });
+      return relayRateLimitResponse("RelayRateLimited", RELAY_BURST_RETRY_AFTER_SEC);
+    }
+  }
+
   const stateSig = event === "end" ? "" : contentStateSignature(body.content_state);
   const throttle = checkTokenThrottle(pushToken, event, priority, stateSig);
   if (throttle.action === "coalesce") {
+    recordMetric(env, { endpoint: "live-activity", event, priority, outcome: "coalesced", status: 200, reason: throttle.reason, apnsEnv });
     return jsonResponse({
       ok: true,
       status: 200,
       throttled: true,
       reason: throttle.reason || "coalesced_interval",
-      env: String(body.env || "").trim().toLowerCase() === "sandbox" ? "sandbox" : "production",
+      env: apnsEnv,
     });
   }
   if (throttle.action === "ratelimit") {
-    return jsonResponse(
-      {
-        ok: false,
-        status: 429,
-        reason: "TooManyRequests",
-        unregistered: false,
-      },
-      429
-    );
+    recordMetric(env, { endpoint: "live-activity", event, priority, outcome: "ratelimited", status: 429, reason: throttle.reason, apnsEnv });
+    return relayRateLimitResponse(throttle.reason, throttle.retryAfter);
   }
 
+  const ttlSec = isRoutine ? APNS_TTL_LA_ROUTINE_SEC : APNS_TTL_LA_CRITICAL_SEC;
   const extraHeaders = {
     "apns-push-type": "liveactivity",
     "apns-topic": `${cfg.bundleId}.push-type.liveactivity`,
     "apns-priority": priority,
+    "apns-expiration": String(nowSec + ttlSec),
   };
+  if (event !== "start" && body.collapse_id && String(body.collapse_id).trim()) {
+    extraHeaders["apns-collapse-id"] = String(body.collapse_id).trim().slice(0, 64);
+  }
 
-  return dispatchToAPNs(cfg, body.env, pushToken, extraHeaders, payloadStr);
+  return dispatchToAPNs(cfg, env, apnsEnv, pushToken, extraHeaders, payloadStr, {
+    endpoint: "live-activity",
+    event,
+    priority,
+  });
 }
 
-async function dispatchToAPNs(cfg, apnsEnv, token, extraHeaders, payloadStr) {
+async function dispatchToAPNs(cfg, env, apnsEnv, token, extraHeaders, payloadStr, metricMeta) {
   let jwt;
   try {
     jwt = await getOrMintAPNsJWT(cfg);
   } catch (err) {
+    recordMetric(env, { ...metricMeta, outcome: "error", status: 500, reason: "JWTSignFailed", apnsEnv });
     return jsonResponse({ ok: false, error: `jwt sign failed: ${err.message}` }, 500);
   }
 
-  const isSandbox = String(apnsEnv || "").trim().toLowerCase() === "sandbox";
+  const isSandbox = apnsEnv === "sandbox";
   const host = isSandbox ? APNS_SANDBOX_HOST : APNS_PROD_HOST;
   const endpoint = `${host}/3/device/${token}`;
 
@@ -585,11 +800,12 @@ async function dispatchToAPNs(cfg, apnsEnv, token, extraHeaders, payloadStr) {
 
       const apnsId = resp.headers.get("apns-id") || "";
       if (resp.status === 200) {
+        recordMetric(env, { ...metricMeta, outcome: "sent", status: 200, reason: "", apnsEnv });
         return jsonResponse({
           ok: true,
           status: 200,
           apns_id: apnsId,
-          env: isSandbox ? "sandbox" : "production",
+          env: apnsEnv,
         });
       }
 
@@ -621,17 +837,33 @@ async function dispatchToAPNs(cfg, apnsEnv, token, extraHeaders, payloadStr) {
         reason === "TopicDisallowed" ||
         reason === "ExpiredToken";
 
-      return jsonResponse(
-        {
-          ok: false,
-          status: resp.status,
-          apns_id: apnsId,
-          reason,
-          unregistered,
-          env: isSandbox ? "sandbox" : "production",
-        },
-        resp.status >= 400 && resp.status < 600 ? resp.status : 502
-      );
+      const outStatus = resp.status >= 400 && resp.status < 600 ? resp.status : 502;
+      const outPayload = {
+        ok: false,
+        status: resp.status,
+        apns_id: apnsId,
+        reason,
+        source: "apns",
+        unregistered,
+        env: apnsEnv,
+      };
+      const extraRespHeaders = {};
+      if (resp.status === 429) {
+        const upstreamRetry = parseRetryAfterSeconds(resp.headers.get("retry-after"));
+        const retrySec = upstreamRetry > 0 ? upstreamRetry : APNS_UPSTREAM_RETRY_AFTER_SEC;
+        outPayload.retry_after = retrySec;
+        extraRespHeaders["Retry-After"] = String(retrySec);
+      }
+
+      recordMetric(env, {
+        ...metricMeta,
+        outcome: unregistered ? "unregistered" : resp.status === 429 ? "apns_429" : "apns_err",
+        status: resp.status,
+        reason: reason || `http_${resp.status}`,
+        apnsEnv,
+      });
+
+      return jsonResponse(outPayload, outStatus, extraRespHeaders);
     } catch (err) {
       lastErr = err;
       if (attempt === 0) {
@@ -640,14 +872,34 @@ async function dispatchToAPNs(cfg, apnsEnv, token, extraHeaders, payloadStr) {
     }
   }
 
+  recordMetric(env, { ...metricMeta, outcome: "upstream_error", status: 502, reason: "FetchFailed", apnsEnv });
   return jsonResponse(
     {
       ok: false,
       status: 502,
+      source: "apns",
       error: `apns upstream error: ${lastErr ? lastErr.message : "unknown"}`,
     },
     502
   );
+}
+
+function normalizeAPNsEnv(raw) {
+  return String(raw || "").trim().toLowerCase() === "sandbox" ? "sandbox" : "production";
+}
+
+function parseRetryAfterSeconds(raw) {
+  if (!raw) return 0;
+  const n = Number(String(raw).trim());
+  if (Number.isFinite(n) && n > 0) {
+    return Math.min(3600, Math.ceil(n));
+  }
+  const ts = Date.parse(String(raw));
+  if (Number.isFinite(ts)) {
+    const diff = Math.ceil((ts - Date.now()) / 1000);
+    if (diff > 0) return Math.min(3600, diff);
+  }
+  return 0;
 }
 
 function readAPNsConfig(env) {
@@ -735,12 +987,13 @@ function base64UrlEncodeBytes(bytes) {
   return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
-function jsonResponse(data, status = 200) {
+function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
+      ...extraHeaders,
     },
   });
 }
