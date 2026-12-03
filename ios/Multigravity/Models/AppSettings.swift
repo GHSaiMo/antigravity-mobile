@@ -94,6 +94,16 @@ public struct NotificationSoundOption: Identifiable, Hashable, Sendable {
         NotificationSoundOption(id: "silence", displayName: String(localized: "静音"), subtitle: String(localized: "仅横幅提醒不发声")),
     ]
 
+    public static let errorOptions: [NotificationSoundOption] = [
+        NotificationSoundOption(id: "suspense", displayName: String(localized: "悬疑低音"), subtitle: String(localized: "默认 · 低沉警示音效")),
+        NotificationSoundOption(id: "electronic", displayName: String(localized: "电子警示"), subtitle: String(localized: "科技感高频双音")),
+        NotificationSoundOption(id: "alarm", displayName: String(localized: "急促滴嘟"), subtitle: String(localized: "强提醒警报")),
+        NotificationSoundOption(id: "horn", displayName: String(localized: "号角提醒"), subtitle: String(localized: "穿透力强")),
+        NotificationSoundOption(id: "bell", displayName: String(localized: "经典铃铛"), subtitle: String(localized: "明亮单音提醒")),
+        NotificationSoundOption(id: "default", displayName: String(localized: "系统默认"), subtitle: String(localized: "跟随 iOS 系统提示音")),
+        NotificationSoundOption(id: "silence", displayName: String(localized: "静音"), subtitle: String(localized: "仅横幅提醒不发声")),
+    ]
+
     public static func displayName(for id: String, in options: [NotificationSoundOption]) -> String {
         options.first(where: { $0.id == id })?.displayName ?? id
     }
@@ -119,6 +129,7 @@ public final class AppSettings {
     private let enablePushNotificationsKey = "antigravity.enable_push_notifications"
     private let notificationCompleteSoundKey = "antigravity.notification_complete_sound"
     private let notificationActionSoundKey = "antigravity.notification_action_sound"
+    private let notificationErrorSoundKey = "antigravity.notification_error_sound"
     private let activeModelKey = "antigravity.active_model"
     private let favoriteModel1Key = "antigravity.favorite_model_1"
     private let favoriteModel2Key = "antigravity.favorite_model_2"
@@ -445,6 +456,12 @@ public final class AppSettings {
     public var notificationActionSound: String {
         didSet {
             UserDefaults.standard.set(notificationActionSound, forKey: notificationActionSoundKey)
+        }
+    }
+
+    public var notificationErrorSound: String {
+        didSet {
+            UserDefaults.standard.set(notificationErrorSound, forKey: notificationErrorSoundKey)
         }
     }
     
@@ -1503,6 +1520,8 @@ public final class AppSettings {
         self.notificationCompleteSound = NotificationSoundOption.completeOptions.contains(where: { $0.id == savedCompleteSound }) ? savedCompleteSound : "glass"
         let savedActionSound = UserDefaults.standard.string(forKey: notificationActionSoundKey).flatMap { $0.isEmpty ? nil : $0 } ?? "alarm"
         self.notificationActionSound = NotificationSoundOption.actionOptions.contains(where: { $0.id == savedActionSound }) ? savedActionSound : "alarm"
+        let savedErrorSound = UserDefaults.standard.string(forKey: notificationErrorSoundKey).flatMap { $0.isEmpty ? nil : $0 } ?? "suspense"
+        self.notificationErrorSound = NotificationSoundOption.errorOptions.contains(where: { $0.id == savedErrorSound }) ? savedErrorSound : "suspense"
         
         let legacyGemini = UserDefaults.standard.string(forKey: defaultGeminiModelKey).flatMap { $0.isEmpty ? nil : $0 } ?? ModelDefaultsLogic.fallbackGemini
         let legacyClaude = UserDefaults.standard.string(forKey: defaultClaudeModelKey).flatMap { $0.isEmpty ? nil : $0 } ?? ModelDefaultsLogic.fallbackClaude

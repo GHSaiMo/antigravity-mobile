@@ -344,7 +344,7 @@ func TestAPNsRelayClient_SoundPreferences(t *testing.T) {
 	tok2 := sampleHexToken("2222")
 	_ = store.UpsertAlertToken("dev-default", "ios", tok1, "production", nil, nil)
 	_ = store.UpsertAlertToken("dev-custom", "ios", tok2, "production", nil, nil)
-	if err := store.UpdateSoundPreferences("dev-custom", "chime", "electronic"); err != nil {
+	if err := store.UpdateSoundPreferences("dev-custom", "chime", "electronic", "horn"); err != nil {
 		t.Fatalf("UpdateSoundPreferences failed: %v", err)
 	}
 
@@ -370,12 +370,15 @@ func TestAPNsRelayClient_SoundPreferences(t *testing.T) {
 	if err := notif.NotifyFailed("casc-3", "Task 3", 4); err != nil {
 		t.Fatalf("NotifyFailed failed: %v", err)
 	}
+	if err := notif.NotifyStallAlert("casc-stall", "Task Stall", 10, 5); err != nil {
+		t.Fatalf("NotifyStallAlert failed: %v", err)
+	}
 
 	mu.Lock()
 	snap1 := append([]APNsRelayAlertRequest(nil), received...)
 	mu.Unlock()
-	if len(snap1) != 6 {
-		t.Fatalf("expected 6 requests (3 notifications x 2 devices), got %d", len(snap1))
+	if len(snap1) != 8 {
+		t.Fatalf("expected 8 requests (4 notifications x 2 devices), got %d", len(snap1))
 	}
 
 	soundByDeviceAndCat := make(map[string]string)
@@ -392,15 +395,24 @@ func TestAPNsRelayClient_SoundPreferences(t *testing.T) {
 	if got := soundByDeviceAndCat[tok1+"|antigravity_error"]; got != "suspense.caf" {
 		t.Errorf("dev-default error sound = %q, want suspense.caf", got)
 	}
+	if got := soundByDeviceAndCat[tok1+"|task_stall_alert"]; got != "alarm.caf" {
+		t.Errorf("dev-default stall sound = %q, want alarm.caf", got)
+	}
 	if got := soundByDeviceAndCat[tok2+"|antigravity_action"]; got != "electronic.caf" {
 		t.Errorf("dev-custom action sound = %q, want electronic.caf", got)
 	}
 	if got := soundByDeviceAndCat[tok2+"|antigravity_complete"]; got != "chime.caf" {
 		t.Errorf("dev-custom complete sound = %q, want chime.caf", got)
 	}
+	if got := soundByDeviceAndCat[tok2+"|antigravity_error"]; got != "horn.caf" {
+		t.Errorf("dev-custom error sound = %q, want horn.caf", got)
+	}
+	if got := soundByDeviceAndCat[tok2+"|task_stall_alert"]; got != "horn.caf" {
+		t.Errorf("dev-custom stall sound = %q, want horn.caf", got)
+	}
 
-	// Verify silence & default normalization
-	if err := reloaded.UpdateSoundPreferences("dev-custom", "silence", "default"); err != nil {
+	// Verify silence & default normalization (including empty soundError preserving previous value)
+	if err := reloaded.UpdateSoundPreferences("dev-custom", "silence", "default", ""); err != nil {
 		t.Fatalf("UpdateSoundPreferences silence/default failed: %v", err)
 	}
 	mu.Lock()
@@ -408,6 +420,7 @@ func TestAPNsRelayClient_SoundPreferences(t *testing.T) {
 	mu.Unlock()
 	_ = notif.NotifyAction("casc-4", "Task 4", &proxy.PendingInteraction{Type: "run_command", StepIndex: 2, Target: "pwd"})
 	_ = notif.NotifyCompleted("casc-5", "Task 5", 5)
+	_ = notif.NotifyFailed("casc-6", "Task 6", 6)
 
 	mu.Lock()
 	snap2 := append([]APNsRelayAlertRequest(nil), received...)
@@ -421,6 +434,36 @@ func TestAPNsRelayClient_SoundPreferences(t *testing.T) {
 	}
 	if got := soundByDeviceAndCat[tok2+"|antigravity_complete"]; got != "silence.caf" {
 		t.Errorf("dev-custom silence complete sound = %q, want silence.caf", got)
+	}
+	if got := soundByDeviceAndCat[tok2+"|antigravity_error"]; got != "horn.caf" {
+		t.Errorf("dev-custom preserved error sound = %q, want horn.caf", got)
+	}
+
+	// Verify explicit error sound silence override
+	if err := reloaded.UpdateSoundPreferences("dev-custom", "", "", "silence"); err != nil {
+		t.Fatalf("UpdateSoundPreferences error silence failed: %v", err)
+	}
+	mu.Lock()
+	received = nil
+	mu.Unlock()
+	_ = notif.NotifyFailed("casc-7", "Task 7", 7)
+	_ = notif.NotifyCockpitAlert("Cockpit Offline", "timeout")
+
+	mu.Lock()
+	snap3 := append([]APNsRelayAlertRequest(nil), received...)
+	mu.Unlock()
+	soundByDeviceAndCat = make(map[string]string)
+	for _, r := range snap3 {
+		soundByDeviceAndCat[r.DeviceToken+"|"+r.Category] = r.Sound
+	}
+	if got := soundByDeviceAndCat[tok2+"|antigravity_error"]; got != "silence.caf" {
+		t.Errorf("dev-custom silence error sound = %q, want silence.caf", got)
+	}
+	if got := soundByDeviceAndCat[tok2+"|cockpit_alert"]; got != "silence.caf" {
+		t.Errorf("dev-custom silence cockpit sound = %q, want silence.caf", got)
+	}
+	if got := soundByDeviceAndCat[tok1+"|cockpit_alert"]; got != "suspense.caf" {
+		t.Errorf("dev-default cockpit sound = %q, want suspense.caf", got)
 	}
 }
 

@@ -37,6 +37,7 @@ type PushDeviceRecord struct {
 	LiveActivitiesEnabled bool              `json:"live_activities_enabled"`
 	SoundComplete         string            `json:"sound_complete,omitempty"`
 	SoundAction           string            `json:"sound_action,omitempty"`
+	SoundError            string            `json:"sound_error,omitempty"`
 	Lang                  string            `json:"lang,omitempty"`
 	RawLocale             string            `json:"raw_locale,omitempty"`
 	ShowGatewayLabel      bool              `json:"show_gateway_label,omitempty"`
@@ -51,6 +52,7 @@ type APNsAlertTarget struct {
 	Env              string
 	SoundComplete    string
 	SoundAction      string
+	SoundError       string
 	Lang             string
 	RawLocale        string
 	ShowGatewayLabel bool
@@ -339,14 +341,15 @@ func (s *PushDeviceStore) UpdatePreferences(deviceID string, notifEnabled, liveE
 }
 
 // UpdateSoundPreferences updates per-device custom notification sound preferences.
-func (s *PushDeviceStore) UpdateSoundPreferences(deviceID, soundComplete, soundAction string) error {
+func (s *PushDeviceStore) UpdateSoundPreferences(deviceID, soundComplete, soundAction, soundError string) error {
 	deviceID = strings.TrimSpace(deviceID)
 	if deviceID == "" {
 		return nil
 	}
 	sc := normalizeSoundPreference(soundComplete)
 	sa := normalizeSoundPreference(soundAction)
-	if sc == "" && sa == "" {
+	se := normalizeSoundPreference(soundError)
+	if sc == "" && sa == "" && se == "" {
 		return nil
 	}
 	s.mu.Lock()
@@ -362,6 +365,10 @@ func (s *PushDeviceStore) UpdateSoundPreferences(deviceID, soundComplete, soundA
 	}
 	if sa != "" && rec.SoundAction != sa {
 		rec.SoundAction = sa
+		changed = true
+	}
+	if se != "" && rec.SoundError != se {
+		rec.SoundError = se
 		changed = true
 	}
 	if !changed {
@@ -676,6 +683,7 @@ func (s *PushDeviceStore) ListAlertTargets() []APNsAlertTarget {
 				Env:              normalizeAPNSEnv(rec.APNSEnv),
 				SoundComplete:    rec.SoundComplete,
 				SoundAction:      rec.SoundAction,
+				SoundError:       rec.SoundError,
 				Lang:             i18n.NormalizeLang(rec.Lang),
 				RawLocale:        rec.RawLocale,
 				ShowGatewayLabel: rec.ShowGatewayLabel,

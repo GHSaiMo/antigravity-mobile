@@ -375,6 +375,7 @@ public final class PushNotificationManager: NSObject {
                         "live_activities_enabled": settings.enableLiveActivities,
                         "sound_complete": settings.notificationCompleteSound,
                         "sound_action": settings.notificationActionSound,
+                        "sound_error": settings.notificationErrorSound,
                         "lang": Self.currentLanguageCode,
                         "device_id": ctx.deviceID ?? "",
                         "show_gateway_label": showLabel,
@@ -637,7 +638,7 @@ public final class PushNotificationManager: NSObject {
     ) async {
         let settings = AppSettings.shared
         let langCode = Self.currentLanguageCode
-        let signature = "\(context.profileId)|\(tokenType)|\(token)|\(Self.apnsEnvironment)|\(settings.enablePushNotifications)|\(settings.enableLiveActivities)|\(settings.notificationCompleteSound)|\(settings.notificationActionSound)|\(langCode)|\(showGatewayLabel)|\(context.displayName)"
+        let signature = "\(context.profileId)|\(tokenType)|\(token)|\(Self.apnsEnvironment)|\(settings.enablePushNotifications)|\(settings.enableLiveActivities)|\(settings.notificationCompleteSound)|\(settings.notificationActionSound)|\(settings.notificationErrorSound)|\(langCode)|\(showGatewayLabel)|\(context.displayName)"
 
         if !force {
             switch tokenType {
@@ -666,6 +667,7 @@ public final class PushNotificationManager: NSObject {
         if tokenType == "alert" {
             body["sound_complete"] = settings.notificationCompleteSound
             body["sound_action"] = settings.notificationActionSound
+            body["sound_error"] = settings.notificationErrorSound
         }
         if let cid = cascadeId, !cid.isEmpty {
             body["cascade_id"] = cid

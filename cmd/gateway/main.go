@@ -3064,6 +3064,7 @@ func buildRouterWithOptions(
 			LiveActivitiesEnabled *bool  `json:"live_activities_enabled"`
 			SoundComplete         string `json:"sound_complete"`
 			SoundAction           string `json:"sound_action"`
+			SoundError            string `json:"sound_error"`
 			Lang                  string `json:"lang"`
 			ShowGatewayLabel      *bool  `json:"show_gateway_label"`
 			GatewayLabel          string `json:"gateway_label"`
@@ -3124,8 +3125,8 @@ func buildRouterWithOptions(
 			switch tokenType {
 			case "alert":
 				err = store.UpsertAlertToken(deviceID, "ios", pushToken, req.APNSEnv, req.NotificationsEnabled, req.LiveActivitiesEnabled)
-				if err == nil && (req.SoundComplete != "" || req.SoundAction != "") {
-					err = store.UpdateSoundPreferences(deviceID, req.SoundComplete, req.SoundAction)
+				if err == nil && (req.SoundComplete != "" || req.SoundAction != "" || req.SoundError != "") {
+					err = store.UpdateSoundPreferences(deviceID, req.SoundComplete, req.SoundAction, req.SoundError)
 				}
 			case "live_activity_start":
 				err = store.UpsertLiveActivityStartToken(deviceID, "ios", pushToken, req.APNSEnv, req.LiveActivitiesEnabled)
@@ -3133,8 +3134,8 @@ func buildRouterWithOptions(
 				err = store.UpsertLiveActivityToken(deviceID, "ios", req.CascadeID, pushToken, req.APNSEnv)
 			case "preferences":
 				err = store.UpdatePreferences(deviceID, req.NotificationsEnabled, req.LiveActivitiesEnabled)
-				if err == nil && (req.SoundComplete != "" || req.SoundAction != "") {
-					err = store.UpdateSoundPreferences(deviceID, req.SoundComplete, req.SoundAction)
+				if err == nil && (req.SoundComplete != "" || req.SoundAction != "" || req.SoundError != "") {
+					err = store.UpdateSoundPreferences(deviceID, req.SoundComplete, req.SoundAction, req.SoundError)
 				}
 			default:
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported token_type"})

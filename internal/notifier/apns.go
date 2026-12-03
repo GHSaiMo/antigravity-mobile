@@ -618,6 +618,14 @@ func resolveAlertSound(target APNsAlertTarget, payload PushPayload) string {
 		if raw == "" {
 			raw = "glass"
 		}
+	case "antigravity_error", "cockpit_alert", "task_stall_alert", "cache_miss_alert":
+		raw = target.SoundError
+		if raw == "" {
+			raw = payload.Sound
+		}
+		if raw == "" {
+			raw = "suspense"
+		}
 	case "quota_alert":
 		if strings.EqualFold(payload.Level, "timeSensitive") || strings.EqualFold(payload.Level, "time-sensitive") {
 			raw = target.SoundAction

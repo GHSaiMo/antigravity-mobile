@@ -370,7 +370,7 @@ public struct SettingsSheet: View {
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.8)
+                                .minimumScaleFactor(0.75)
                         }
                     }
                 }
@@ -859,7 +859,11 @@ public struct SettingsSheet: View {
             for: settings.notificationActionSound,
             in: NotificationSoundOption.actionOptions
         )
-        return "\(completeName) · \(actionName)"
+        let errorName = NotificationSoundOption.displayName(
+            for: settings.notificationErrorSound,
+            in: NotificationSoundOption.errorOptions
+        )
+        return "\(completeName) · \(actionName) · \(errorName)"
     }
 
     private var appShareURL: URL? {
@@ -1631,15 +1635,32 @@ private struct NotificationSoundSettingsView: View {
                 }
             }
 
-            if settings.notificationCompleteSound != "glass" || settings.notificationActionSound != "alarm" {
+            Section(
+                header: Text("失败与异常"),
+                footer: Text("任务执行失败、长时间卡顿或服务离线异常时播放。")
+            ) {
+                ForEach(NotificationSoundOption.errorOptions) { option in
+                    soundRow(
+                        option: option,
+                        isSelected: settings.notificationErrorSound == option.id
+                    ) {
+                        selectErrorSound(option.id)
+                    }
+                }
+            }
+
+            if settings.notificationCompleteSound != "glass"
+                || settings.notificationActionSound != "alarm"
+                || settings.notificationErrorSound != "suspense" {
                 Section {
                     Button {
                         settings.notificationActionSound = "alarm"
+                        settings.notificationErrorSound = "suspense"
                         selectCompleteSound("glass")
                     } label: {
                         HStack {
                             Spacer()
-                            Text("恢复默认提示音（叮叮 / 滴嘟）")
+                            Text("恢复默认提示音")
                                 .foregroundColor(.indigo)
                             Spacer()
                         }
@@ -1696,6 +1717,13 @@ private struct NotificationSoundSettingsView: View {
     private func selectActionSound(_ soundId: String) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         settings.notificationActionSound = soundId
+        pushManager.previewNotificationSound(soundId)
+        pushManager.syncPreferencesWithGateway()
+    }
+
+    private func selectErrorSound(_ soundId: String) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        settings.notificationErrorSound = soundId
         pushManager.previewNotificationSound(soundId)
         pushManager.syncPreferencesWithGateway()
     }
