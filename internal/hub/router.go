@@ -1653,7 +1653,12 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 		go func() {
 			defer wg.Done()
 			rec := httptest.NewRecorder()
-			local.ServeHTTP(rec, cloneLocalRequest(r, bodyBytes))
+			localReq := cloneLocalRequest(r, bodyBytes)
+			// Strip conditional validators so local never returns 304 Not Modified and drops
+			// local conversations from the multi-node aggregated response.
+			localReq.Header.Del("If-None-Match")
+			localReq.Header.Del("If-Modified-Since")
+			local.ServeHTTP(rec, localReq)
 			if rec.Code != http.StatusOK {
 				return
 			}
