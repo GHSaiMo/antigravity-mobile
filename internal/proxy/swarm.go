@@ -579,6 +579,22 @@ type cachedSwarmMembersEntry struct {
 	members map[string]rawSwarmMemberEntry
 }
 
+type cachedSwarmMissEntry struct {
+	modTimeNano int64
+	checkedAt   time.Time
+}
+
+var (
+	swarmListMissMu    sync.RWMutex
+	swarmListMissCache = make(map[string]cachedSwarmMissEntry)
+)
+
+const (
+	maxSwarmListMissEntries = 4096
+	swarmMissIdleTTL        = 60 * time.Second
+	swarmMissRunningTTL     = 2 * time.Second
+)
+
 // SwarmListSummary is lightweight swarm metadata attached to conversation list entries.
 type SwarmListSummary struct {
 	HasSwarm           bool
@@ -651,10 +667,33 @@ func InspectSwarmCoordinatorForList(
 		return nil
 	}
 
+	candidates := antigravityHomeCandidates()
+	isRunning := rawMemberStatuses[coordID] == "CASCADE_RUN_STATUS_RUNNING"
+	var modNano int64
+	if mt, ok := rawMemberModTimes[coordID]; ok && !mt.IsZero() {
+		modNano = mt.UnixNano()
+	}
+	primaryBase := ""
+	if len(candidates) > 0 {
+		primaryBase = candidates[0]
+	}
+	missKey := primaryBase + "\x00" + coordID
+	now := time.Now()
+	missTTL := swarmMissIdleTTL
+	if isRunning {
+		missTTL = swarmMissRunningTTL
+	}
+	swarmListMissMu.RLock()
+	if miss, ok := swarmListMissCache[missKey]; ok && miss.modTimeNano == modNano && now.Sub(miss.checkedAt) < missTTL {
+		swarmListMissMu.RUnlock()
+		return nil
+	}
+	swarmListMissMu.RUnlock()
+
 	var brainBase, swarmDir, membersPath string
 	var fiMembers os.FileInfo
 	hasInitOnlySwarm := false
-	for _, agDir := range antigravityHomeCandidates() {
+	for _, agDir := range candidates {
 		candBase := filepath.Join(agDir, "brain")
 		candSwarm := filepath.Join(candBase, coordID, ".system_generated", "swarm")
 		candMembers := filepath.Join(candSwarm, "members.json")
@@ -673,6 +712,15 @@ func InspectSwarmCoordinatorForList(
 		if hasInitOnlySwarm {
 			return &SwarmListSummary{HasSwarm: true}
 		}
+		swarmListMissMu.Lock()
+		if len(swarmListMissCache) >= maxSwarmListMissEntries {
+			swarmListMissCache = make(map[string]cachedSwarmMissEntry)
+		}
+		swarmListMissCache[missKey] = cachedSwarmMissEntry{
+			modTimeNano: modNano,
+			checkedAt:   now,
+		}
+		swarmListMissMu.Unlock()
 		return nil
 	}
 

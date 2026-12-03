@@ -5702,9 +5702,11 @@
               body: JSON.stringify({ account_id: id })
             });
             if (res.ok) {
+              const payload = await res.json().catch(() => ({}));
               await loadCockpitQuotas(false);
               if (window.__mgyRefreshSidebarQuota) window.__mgyRefreshSidebarQuota();
-              flashCockpitSyncPill(IS_EN ? "Switched" : IS_TR ? "Değiştirildi" : IS_JA ? "切替済み" : IS_ZH_HANT ? "已切換" : "已切换", false);
+              flashCockpitSyncPill(IS_EN ? "Switched · Syncing…" : IS_TR ? "Değiştirildi · Eşitleniyor…" : IS_JA ? "切替済み・同期中…" : IS_ZH_HANT ? "已切換・同步中…" : "已切换 · 正在同步工作台…", false);
+              scheduleAccountSwitchSoftReload(payload && payload.account_epoch, payload && payload.email, "manual_switch");
             } else {
               flashCockpitSyncPill(IS_EN ? "Switch failed" : IS_TR ? "Değiştirme başarısız" : "切换失败", true);
             }
@@ -5788,7 +5790,7 @@
         }
         try {
           const proto = location.protocol === "https:" ? "wss:" : "ws:";
-          const sock = new WebSocket(`${proto}//${location.host}/gateway/events`);
+          const sock = new WebSocket(`${proto}//${location.host}/gateway/events?delta=1`);
           ws = sock;
           sock.onopen = () => {
             retryDelay = 2000;
@@ -5870,6 +5872,69 @@
     return String(s || "").replace(/^[^\w\u4e00-\u9fff\u3040-\u30ff\[【(（]+/u, "").trim();
   }
 
+  let accountReloadScheduled = false;
+
+  function showAccountReloadToast(text) {
+    try {
+      let el = document.getElementById("mgy-account-reload-toast");
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "mgy-account-reload-toast";
+        el.style.cssText = [
+          "position:fixed",
+          "top:16px",
+          "left:50%",
+          "transform:translateX(-50%)",
+          "z-index:2147483647",
+          "padding:8px 16px",
+          "border-radius:999px",
+          "background:rgba(15,23,42,0.92)",
+          "color:#f8fafc",
+          "font-size:12.5px",
+          "font-weight:600",
+          "box-shadow:0 8px 28px rgba(0,0,0,0.35)",
+          "border:1px solid rgba(148,163,184,0.28)",
+          "backdrop-filter:blur(10px)",
+          "pointer-events:none",
+          "white-space:nowrap",
+        ].join(";");
+        document.body.appendChild(el);
+      }
+      el.textContent = text;
+    } catch (_) {}
+  }
+
+  function scheduleAccountSwitchSoftReload(epoch, email, reason) {
+    if (accountReloadScheduled) return;
+    const epochNum = Number(epoch || 0) || 0;
+    try {
+      const lastEpoch = Number(sessionStorage.getItem("mgy_last_reload_account_epoch") || "0") || 0;
+      const lastTs = Number(sessionStorage.getItem("mgy_last_reload_account_ts") || "0") || 0;
+      if (epochNum > 0 && epochNum <= lastEpoch) return;
+      if (Date.now() - lastTs < 4000) return;
+      if (epochNum > 0) sessionStorage.setItem("mgy_last_reload_account_epoch", String(epochNum));
+      sessionStorage.setItem("mgy_last_reload_account_ts", String(Date.now()));
+    } catch (_) {}
+    accountReloadScheduled = true;
+    const label = IS_EN
+      ? "Account switched — syncing workbench…"
+      : IS_TR
+        ? "Hesap değiştirildi — çalışma alanı eşitleniyor…"
+        : IS_JA
+          ? "アカウントを切り替えました。ワークベンチを同期中…"
+          : IS_ZH_HANT
+            ? "帳號已切換，正在同步工作台…"
+            : "账号已切换，正在同步工作台…";
+    showAccountReloadToast(label);
+    setTimeout(() => {
+      try {
+        window.location.reload();
+      } catch (_) {
+        accountReloadScheduled = false;
+      }
+    }, 450);
+  }
+
   function connectEventsSocket() {
     if (eventsUnsub) return;
     eventsBus = ensureSharedEventsBus();
@@ -5879,9 +5944,22 @@
       if (msg.type === "alert" && msg.alert && msg.alert.kind) {
         dispatchConversationNotification(msg.alert.kind, msg.alert, msg.alert.cascadeId || "", false);
         scheduleSidebarStatusRefresh();
+      } else if (msg.type === "summaries_delta" && msg.summariesDelta) {
+        if (applySidebarTrajectoriesDelta(msg.summariesDelta)) {
+          scheduleActiveMetaRefresh();
+        } else {
+          scheduleActiveMetaRefresh();
+          scheduleSidebarStatusRefresh();
+        }
       } else if (msg.type === "hello" || msg.type === "changed") {
         scheduleActiveMetaRefresh();
         scheduleSidebarStatusRefresh();
+      } else if (msg.type === "account_switched") {
+        if (window.__mgyRefreshSidebarQuota) window.__mgyRefreshSidebarQuota();
+        scheduleAccountSwitchSoftReload(msg.account && msg.account.epoch, msg.account && msg.account.email, msg.account && msg.account.reason);
+      } else if (msg.type === "quota_changed") {
+        if (window.__mgyRefreshSidebarQuota) window.__mgyRefreshSidebarQuota();
+        if (getLiveCockpitModal()) loadCockpitQuotas(false);
       } else if (msg.type === "drafts_changed") {
         renderSidebarStatusUI();
       } else if (msg.type === "ui_preferences_changed") {
@@ -5899,6 +5977,7 @@
     trajectories: new Map(), // cascadeId -> { cascadeId, title, workspace, statusKind, rawStatus, stepCount, updatedAtMs, pinned, archived }
     inFlight: false,
     lastFetchedAt: 0,
+    lastEtag: "",
     refreshTimer: null,
     lastBarSig: "",
     lastViewSig: "",
@@ -5907,19 +5986,25 @@
   function classifyTrajectoryStatus(item) {
     if (!item || typeof item !== "object") return "done";
     const st = String(item.status || "").toUpperCase();
-    if (item.hasError || st === "CASCADE_RUN_STATUS_ERROR" || st === "CASCADE_RUN_STATUS_FAILED") {
+    const isRunning =
+      st === "CASCADE_RUN_STATUS_RUNNING" ||
+      st === "CASCADE_RUN_STATUS_TASK_RUNNING" ||
+      Boolean(item.hasRunningSubagents) ||
+      Number(item.swarmWorkingCount || 0) > 0;
+    if (isRunning) {
+      return "running";
+    }
+    const term = String(item.latestExecutorTerminationReason || "").toUpperCase();
+    if (
+      item.hasError ||
+      st === "CASCADE_RUN_STATUS_ERROR" ||
+      st === "CASCADE_RUN_STATUS_FAILED" ||
+      term === "EXECUTOR_TERMINATION_REASON_ERROR"
+    ) {
       return "error";
     }
     if (item.needsInput || st.includes("WAITING")) {
       return "waiting";
-    }
-    if (
-      st === "CASCADE_RUN_STATUS_RUNNING" ||
-      st === "CASCADE_RUN_STATUS_TASK_RUNNING" ||
-      Boolean(item.hasRunningSubagents) ||
-      Number(item.swarmWorkingCount || 0) > 0
-    ) {
-      return "running";
     }
     return "done";
   }
@@ -5990,22 +6075,80 @@
     return { list, byCascade: map };
   }
 
+  function buildSidebarTrajectoryRecord(cid, item) {
+    if (!item || typeof item !== "object" || item.isSideQuestion === true) return null;
+    const ann = item.annotations && typeof item.annotations === "object" ? item.annotations : {};
+    if (ann.archived) return null;
+    const title = String(ann.title || item.summary || "").trim() || T.sbUntitled;
+    const statusKind = classifyTrajectoryStatus(item);
+    const updatedAtMs = parseIsoOrProtoMs(item.lastModifiedTime) || parseIsoOrProtoMs(item.createdTime);
+    return {
+      cascadeId: cid,
+      title,
+      workspace: extractWorkspaceLabel(item) || T.sbStandaloneWs,
+      statusKind,
+      rawStatus: String(item.status || ""),
+      stepCount: Number(item.stepCount || 0) || 0,
+      updatedAtMs,
+      pinned: Boolean(ann.pinned),
+    };
+  }
+
+  function applySidebarTrajectoriesDelta(delta) {
+    if (!delta || typeof delta !== "object" || sidebarStatusState.trajectories.size === 0) {
+      return false;
+    }
+    let mutated = false;
+    if (Array.isArray(delta.removed)) {
+      for (const cid of delta.removed) {
+        if (sidebarStatusState.trajectories.delete(cid)) mutated = true;
+      }
+    }
+    if (delta.upserted && typeof delta.upserted === "object") {
+      for (const [cid, item] of Object.entries(delta.upserted)) {
+        const rec = buildSidebarTrajectoryRecord(cid, item);
+        if (rec) {
+          sidebarStatusState.trajectories.set(cid, rec);
+        } else {
+          sidebarStatusState.trajectories.delete(cid);
+        }
+        mutated = true;
+      }
+    }
+    if (mutated) {
+      sidebarStatusState.lastEtag = "";
+      sidebarStatusState.lastFetchedAt = Date.now();
+      renderSidebarStatusUI();
+    }
+    return true;
+  }
+
   async function fetchSidebarTrajectories(force) {
     if (sidebarStatusState.inFlight) return;
     const now = Date.now();
     if (!force && now - sidebarStatusState.lastFetchedAt < 2500) return;
     sidebarStatusState.inFlight = true;
     try {
+      const headers = {
+        "Content-Type": "application/json",
+        "Connect-Protocol-Version": "1",
+      };
+      if (sidebarStatusState.lastEtag) {
+        headers["If-None-Match"] = sidebarStatusState.lastEtag;
+      }
       const res = await fetch("/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", {
         method: "POST",
         credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          "Connect-Protocol-Version": "1",
-        },
+        headers,
         body: "{}",
       });
+      if (res.status === 304) {
+        sidebarStatusState.lastFetchedAt = Date.now();
+        return;
+      }
       if (!res.ok) return;
+      const nextEtag = res.headers.get("ETag") || "";
+      if (nextEtag) sidebarStatusState.lastEtag = nextEtag;
       const data = await res.json();
       const sums = data && data.trajectorySummaries && typeof data.trajectorySummaries === "object"
         ? data.trajectorySummaries
@@ -6013,22 +6156,8 @@
       if (!sums) return;
       const next = new Map();
       for (const [cid, item] of Object.entries(sums)) {
-        if (!item || typeof item !== "object") continue;
-        const ann = item.annotations && typeof item.annotations === "object" ? item.annotations : {};
-        if (ann.archived) continue;
-        const title = String(ann.title || item.summary || "").trim() || T.sbUntitled;
-        const statusKind = classifyTrajectoryStatus(item);
-        const updatedAtMs = parseIsoOrProtoMs(item.lastModifiedTime) || parseIsoOrProtoMs(item.createdTime);
-        next.set(cid, {
-          cascadeId: cid,
-          title,
-          workspace: extractWorkspaceLabel(item) || T.sbStandaloneWs,
-          statusKind,
-          rawStatus: String(item.status || ""),
-          stepCount: Number(item.stepCount || 0) || 0,
-          updatedAtMs,
-          pinned: Boolean(ann.pinned),
-        });
+        const rec = buildSidebarTrajectoryRecord(cid, item);
+        if (rec) next.set(cid, rec);
       }
       sidebarStatusState.trajectories = next;
       sidebarStatusState.lastFetchedAt = Date.now();
@@ -6114,16 +6243,20 @@
             draft.deviceLabel || ""
           )
         : "";
-      const sig = `${kind}|${hasDraft ? "1" : "0"}|${draftTip.slice(0, 48)}`;
+      const statusHost = row.querySelector(".agy-row-status");
+      if (!statusHost) continue;
+      // Avoid duplicating Antigravity's native red (!) SVG when the row is already read,
+      // while always surfacing our red (!) badge on unread errored rows where native UI only shows a blue dot.
+      const hasNativeStatusSvg = Boolean(statusHost.querySelector(":scope > svg, :scope > :not(.mgy-row-badges) svg"));
+      const showErrorBadge = kind === "error" && !hasNativeStatusSvg;
+      const sig = `${kind}|${showErrorBadge ? "1" : "0"}|${hasDraft ? "1" : "0"}|${draftTip.slice(0, 48)}`;
       if (row.dataset.mgyBadgeSig === sig) continue;
       row.dataset.mgyBadgeSig = sig;
 
-      const statusHost = row.querySelector(".agy-row-status");
-      if (!statusHost) continue;
       let holder = statusHost.querySelector(":scope > .mgy-row-badges");
       // Running state is already expressed natively by Antigravity's 4-dot animated indicator;
-      // only attach crisp restrained vector glyphs for unsent drafts, waiting approval, or error.
-      const wantAny = hasDraft || kind === "waiting" || kind === "error";
+      // only attach crisp restrained vector glyphs for unsent drafts, waiting approval, or unread error.
+      const wantAny = hasDraft || kind === "waiting" || showErrorBadge;
       if (!wantAny) {
         if (holder) holder.remove();
         continue;
@@ -6140,7 +6273,7 @@
       }
       if (kind === "waiting") {
         html += `<span class="mgy-ri mgy-ri-waiting is-live" title="${esc(T.sbBadgeWaiting)}">${ICONS.sfWaiting}</span>`;
-      } else if (kind === "error") {
+      } else if (showErrorBadge) {
         html += `<span class="mgy-ri mgy-ri-error" title="${esc(T.sbBadgeError)}">${ICONS.sfError}</span>`;
       }
       holder.innerHTML = html;

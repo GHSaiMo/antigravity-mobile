@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"antigravity-mobile/internal/inspector"
@@ -42,6 +43,9 @@ type QuotaMetric struct {
 	// failed so weekly buckets were not returned live). Alert evaluation, calibration, and
 	// auto-switch must ignore it so stale disk values never impersonate live readings.
 	IsCachedFallback bool `json:"-"`
+	// IsStale is the client-visible JSON counterpart of IsCachedFallback so Web/iOS UI can
+	// distinguish live language-server quota readings from stale disk-cache fallbacks.
+	IsStale bool `json:"is_stale,omitempty"`
 }
 
 // BankedQuotaReset represents a read-only banked quota reset card reported by
@@ -89,6 +93,9 @@ type CockpitQuotaResponse struct {
 	// "refreshed" | "in_flight" | "cooldown" | "cockpit_offline" | "no_backups".
 	RefreshStatus        string `json:"refresh_status,omitempty"`
 	CooldownRemainingSec int    `json:"cooldown_remaining_sec,omitempty"`
+	// AccountEpoch is a monotonic generation counter incremented on every account switch
+	// so clients can discard out-of-order pre-switch quota snapshots.
+	AccountEpoch uint64 `json:"account_epoch,omitempty"`
 }
 
 type accountsIndex struct {
@@ -741,6 +748,7 @@ func placeholderReadyMetric() *QuotaMetric {
 
 type quotaCacheEntry struct {
 	data      *CockpitQuotaResponse
+	epoch     uint64
 	expiresAt time.Time
 }
 
@@ -756,12 +764,53 @@ type rawQuotaFileCacheEntry struct {
 }
 
 var (
+	accountEpoch        atomic.Uint64
 	quotaCacheMu        sync.RWMutex
 	quotaCacheByEmail   = make(map[string]*quotaCacheEntry)
 	decryptedQuotaCache = make(map[string]decryptedQuotaCacheEntry)
 	rawQuotaFileCache   = make(map[string]rawQuotaFileCacheEntry)
 	quotaCacheTTL       = 3 * time.Second
 )
+
+func init() {
+	accountEpoch.Store(1)
+}
+
+// CurrentAccountEpoch returns the current monotonic account generation counter.
+func CurrentAccountEpoch() uint64 {
+	if v := accountEpoch.Load(); v > 0 {
+		return v
+	}
+	return 1
+}
+
+// BumpAccountEpoch increments the monotonic account generation counter so any in-flight
+// quota reads from the previous account cannot write stale snapshots into quotaCacheByEmail.
+func BumpAccountEpoch() uint64 {
+	return accountEpoch.Add(1)
+}
+
+// writeQuotaCacheIfEpoch stores resp into quotaCacheByEmail ONLY if the active AccountEpoch
+// still matches startEpoch, preventing concurrent pre-switch reads from poisoning the new epoch.
+func writeQuotaCacheIfEpoch(emailKey string, startEpoch uint64, resp *CockpitQuotaResponse, ttl time.Duration) bool {
+	if resp == nil {
+		return false
+	}
+	quotaCacheMu.Lock()
+	defer quotaCacheMu.Unlock()
+	if CurrentAccountEpoch() != startEpoch {
+		return false
+	}
+	if len(quotaCacheByEmail) > 16 {
+		quotaCacheByEmail = make(map[string]*quotaCacheEntry)
+	}
+	quotaCacheByEmail[emailKey] = &quotaCacheEntry{
+		data:      resp,
+		epoch:     startEpoch,
+		expiresAt: time.Now().Add(ttl),
+	}
+	return true
+}
 
 // InvalidateQuotaCache clears the memory cache of quota information.
 func InvalidateQuotaCache() {
@@ -853,8 +902,9 @@ func GetQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 		emailKey = strings.ToLower(strings.TrimSpace(activeEmails[0]))
 	}
 
+	startEpoch := CurrentAccountEpoch()
 	quotaCacheMu.RLock()
-	if entry := quotaCacheByEmail[emailKey]; entry != nil && time.Now().Before(entry.expiresAt) {
+	if entry := quotaCacheByEmail[emailKey]; entry != nil && entry.epoch == startEpoch && time.Now().Before(entry.expiresAt) {
 		cached := entry.data
 		quotaCacheMu.RUnlock()
 		return cached, nil
@@ -875,18 +925,11 @@ func GetQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 	}
 	if len(idx.Accounts) == 0 {
 		emptyResp := &CockpitQuotaResponse{
-			Accounts:  []AccountQuota{},
-			UpdatedAt: time.Now().Unix(),
+			Accounts:     []AccountQuota{},
+			UpdatedAt:    time.Now().Unix(),
+			AccountEpoch: startEpoch,
 		}
-		quotaCacheMu.Lock()
-		if len(quotaCacheByEmail) > 16 {
-			quotaCacheByEmail = make(map[string]*quotaCacheEntry)
-		}
-		quotaCacheByEmail[emailKey] = &quotaCacheEntry{
-			data:      emptyResp,
-			expiresAt: time.Now().Add(30 * time.Second),
-		}
-		quotaCacheMu.Unlock()
+		writeQuotaCacheIfEpoch(emailKey, startEpoch, emptyResp, 30*time.Second)
 		return emptyResp, nil
 	}
 
@@ -1170,17 +1213,10 @@ func GetQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 		CurrentAccount: currentAcc,
 		Accounts:       ordered,
 		UpdatedAt:      maxUpdatedAt,
+		AccountEpoch:   CurrentAccountEpoch(),
 	}
 
-	quotaCacheMu.Lock()
-	if len(quotaCacheByEmail) > 16 {
-		quotaCacheByEmail = make(map[string]*quotaCacheEntry)
-	}
-	quotaCacheByEmail[emailKey] = &quotaCacheEntry{
-		data:      resp,
-		expiresAt: time.Now().Add(quotaCacheTTL),
-	}
-	quotaCacheMu.Unlock()
+	writeQuotaCacheIfEpoch(emailKey, startEpoch, resp, quotaCacheTTL)
 
 	return resp, nil
 }

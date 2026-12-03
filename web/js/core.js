@@ -1213,6 +1213,10 @@ async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
   }
   const resp = await fetch(`/api/exa.language_server_pb.LanguageServerService/${method}`, fetchOpts);
 
+  if (resp.status === 304 && options && options.allowNotModified) {
+    return { _notModified: true, _etag: resp.headers.get("ETag") || "" };
+  }
+
   if (!resp.ok) {
     let errMsg = resp.statusText;
     let errObj = null;
@@ -1237,7 +1241,14 @@ async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
     }
     throw new Error(errMsg || `HTTP ${resp.status}`);
   }
-  return resp.json();
+  const parsed = await resp.json();
+  if (options && options.captureETag && parsed && typeof parsed === "object") {
+    const etag = resp.headers.get("ETag") || "";
+    if (etag) {
+      Object.defineProperty(parsed, "_etag", { value: etag, enumerable: false, configurable: true });
+    }
+  }
+  return parsed;
 }
 
 async function checkGatewayStatus() {

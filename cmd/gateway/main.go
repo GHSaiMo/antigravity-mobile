@@ -1008,6 +1008,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			}
 		}
 		alertCfg.OnSnapshot = func(q *cockpit.CockpitQuotaResponse, liveEmail string) {
+			p.ObserveLiveAccountEmail(liveEmail)
 			cockpit.EvaluateAutoSwitch(q, liveEmail, cockpit.AutoSwitchRuntime{
 				IsBusy: func() bool {
 					if watcher == nil {
@@ -1024,7 +1025,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 						insp.ResetBackoff()
 						insp.ForceScan()
 					}
-					p.RefreshLiveModelsAfterSwitch(watcherCtx)
+					p.FinalizeAccountSwitch(watcherCtx, accountID, "auto_switch")
 					return nil
 				},
 				Notify: alertCfg.Notify,
@@ -3311,6 +3312,9 @@ func buildRouterWithOptions(
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load quotas"})
 			return
 		}
+		if liveEmail != "" {
+			p.ObserveLiveAccountEmail(liveEmail)
+		}
 		writeJSON(w, http.StatusOK, quotas)
 		if hasLive && quotaAlerter != nil {
 			go quotaAlerter.ObserveSnapshot(quotas, liveEmail)
@@ -3353,6 +3357,12 @@ func buildRouterWithOptions(
 		quotas.RefreshStatus = outcome.Status
 		quotas.CooldownRemainingSec = outcome.CooldownRemainingSec
 		slog.Info("[Cockpit] Quota refresh handled", "mode", mode, "status", outcome.Status, "cooldown_remaining_sec", outcome.CooldownRemainingSec)
+		if liveEmail != "" {
+			p.ObserveLiveAccountEmail(liveEmail)
+		}
+		if outcome.Status == cockpit.RefreshStatusRefreshed {
+			p.BroadcastQuotaChanged(liveEmail, cockpit.CurrentAccountEpoch(), "manual_refresh")
+		}
 		writeJSON(w, http.StatusOK, quotas)
 		if live != nil && quotaAlerter != nil {
 			go quotaAlerter.ObserveSnapshot(quotas, liveEmail)
@@ -3392,12 +3402,14 @@ func buildRouterWithOptions(
 				insp.Scan()
 			}
 		}
-		p.RefreshLiveModelsAfterSwitch(r.Context())
-		slog.Info(fmt.Sprintf("[Cockpit] Account switched successfully to: %s", targetID))
+		switchedEmail, epoch := p.FinalizeAccountSwitch(r.Context(), targetID, "manual_switch")
+		slog.Info(fmt.Sprintf("[Cockpit] Account switched successfully to: %s (epoch=%d)", switchedEmail, epoch))
 		writeJSON(w, http.StatusOK, map[string]any{
-			"status":     "ok",
-			"message":    "account switched successfully",
-			"account_id": targetID,
+			"status":        "ok",
+			"message":       "account switched successfully",
+			"account_id":    targetID,
+			"email":         switchedEmail,
+			"account_epoch": epoch,
 		})
 	})
 	rootMux.HandleFunc("GET /api/v1/cockpit/auto-switch", func(w http.ResponseWriter, r *http.Request) {

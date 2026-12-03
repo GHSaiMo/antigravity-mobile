@@ -169,11 +169,16 @@ func switchAccountDirect(accountID string) (bool, error) {
 		slog.Warn("[Cockpit] Warning: SQLite state.vscdb injection error", "err", err)
 	}
 
-	// Apply Keychain, Jetski token file, relaunch IDE and verify with Language Server
+	// Apply Keychain, Jetski token file, relaunch IDE and verify with Language Server.
+	// Bump AccountEpoch & invalidate quota cache both BEFORE and AFTER relaunch so concurrent
+	// pre-switch reads during the 30s relaunch window cannot repopulate stale account data.
+	BumpAccountEpoch()
 	InvalidateQuotaCache()
 	if err := applyLanguageServerOAuth(detail.ID); err != nil {
 		return true, fmt.Errorf("apply language server oauth and relaunch: %w", err)
 	}
+	BumpAccountEpoch()
+	InvalidateQuotaCache()
 
 	slog.Info(fmt.Sprintf("[Cockpit] Direct native switch completed successfully for %s", detail.Email))
 	return true, nil
@@ -291,15 +296,23 @@ func SwitchAccount(accountID string) (err error) {
 			var p eventAccountSwitchedPayload
 			_ = json.Unmarshal(msg.Payload, &p)
 			if p.AccountID == accountID || (p.Email != "" && strings.EqualFold(p.Email, accountID)) {
+				BumpAccountEpoch()
 				InvalidateQuotaCache()
-				return applyLanguageServerOAuth(accountID)
+				err := applyLanguageServerOAuth(accountID)
+				BumpAccountEpoch()
+				InvalidateQuotaCache()
+				return err
 			}
 		case "response.success":
 			var p responseSuccessPayload
 			_ = json.Unmarshal(msg.Payload, &p)
 			if p.RequestID == reqID {
+				BumpAccountEpoch()
 				InvalidateQuotaCache()
-				return applyLanguageServerOAuth(accountID)
+				err := applyLanguageServerOAuth(accountID)
+				BumpAccountEpoch()
+				InvalidateQuotaCache()
+				return err
 			}
 		case "event.switch_error":
 			var p eventSwitchErrorPayload

@@ -438,16 +438,27 @@ type summarySub struct {
 	wake chan struct{}
 }
 
-// reactiveSummariesHub maintains a single upstream JetboxSubscribeToSummaries Connect stream
-// while at least one consumer (eventsHub or notifier.Watcher) is subscribed.
-// Incoming summary deltas patch Proxy.allTrajectories in-place and wake listeners in <5ms.
+const (
+	summariesInitialChunkSize = 100
+)
+
+var summariesBurstIdleDelay = 120 * time.Millisecond
+
+// reactiveSummariesHub maintains a single upstream JetboxSubscribeToSummaries Connect stream.
+// Once started via EnsureStarted (on upstream connect) or Acquire (events/watcher subscriber),
+// it accumulates the full chunked initial summary burst atomically and streams incremental deltas
+// so the gateway always has the complete conversation list (even beyond upstream's 200-item RAM window).
 type reactiveSummariesHub struct {
-	mu      sync.Mutex
-	subs    map[*summarySub]struct{}
-	live    bool
-	port    int
-	cancel  context.CancelFunc
-	entries map[string]json.RawMessage
+	mu          sync.Mutex
+	subs        map[*summarySub]struct{}
+	keepAlive   bool
+	live        bool
+	ready       bool
+	unsupported bool
+	readyCh     chan struct{}
+	port        int
+	cancel      context.CancelFunc
+	entries     map[string]json.RawMessage
 }
 
 // SubscribeSummaryUpdates registers a listener for real-time summary updates via JetboxSubscribeToSummaries.
@@ -466,6 +477,135 @@ func (h *reactiveSummariesHub) IsLive() bool {
 	return h.live
 }
 
+func (h *reactiveSummariesHub) resetStateLocked() {
+	h.live = false
+	h.ready = false
+	h.unsupported = false
+	h.entries = nil
+	if h.readyCh != nil {
+		select {
+		case <-h.readyCh:
+		default:
+			close(h.readyCh)
+		}
+	}
+	h.readyCh = make(chan struct{})
+}
+
+func (h *reactiveSummariesHub) signalReadyLocked(ready, unsupported bool) {
+	if ready {
+		h.ready = true
+	}
+	if unsupported {
+		h.unsupported = true
+	}
+	if h.readyCh != nil {
+		select {
+		case <-h.readyCh:
+		default:
+			close(h.readyCh)
+		}
+	}
+}
+
+// EnsureStarted keeps the JetboxSubscribeToSummaries stream running permanently for the active upstream port.
+func (h *reactiveSummariesHub) EnsureStarted(p *Proxy, port int) {
+	if p == nil || port <= 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.keepAlive = true
+	if h.cancel != nil && h.port == port {
+		return
+	}
+	if h.cancel != nil {
+		h.cancel()
+		h.cancel = nil
+	}
+	h.resetStateLocked()
+	h.startLocked(p, port)
+}
+
+// SnapshotEntries returns a shallow copy of the complete JetboxSubscribeToSummaries map for port.
+func (h *reactiveSummariesHub) SnapshotEntries(port int) (map[string]json.RawMessage, bool) {
+	if port <= 0 {
+		return nil, false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.port != port || !h.ready || len(h.entries) == 0 {
+		return nil, false
+	}
+	cp := make(map[string]json.RawMessage, len(h.entries))
+	for k, v := range h.entries {
+		cp[k] = v
+	}
+	return cp, true
+}
+
+// WaitReady blocks until the initial chunked summary burst finishes for port, unsupported is detected,
+// or timeout/ctx expires. Returns immediately if already ready.
+func (h *reactiveSummariesHub) WaitReady(ctx context.Context, port int, timeout time.Duration) bool {
+	if port <= 0 {
+		return false
+	}
+	h.mu.Lock()
+	if h.port != port {
+		h.mu.Unlock()
+		return false
+	}
+	if h.ready {
+		h.mu.Unlock()
+		return true
+	}
+	if h.unsupported || h.cancel == nil {
+		h.mu.Unlock()
+		return false
+	}
+	ch := h.readyCh
+	h.mu.Unlock()
+	if ch == nil || timeout <= 0 {
+		return false
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-ch:
+		h.mu.Lock()
+		ok := h.port == port && h.ready
+		h.mu.Unlock()
+		return ok
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return false
+	}
+}
+
+// IsUnsupportedForPort reports whether upstream explicitly rejected JetboxSubscribeToSummaries.
+func (h *reactiveSummariesHub) IsUnsupportedForPort(port int) bool {
+	if port <= 0 {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.port == port && h.unsupported
+}
+
+// DeleteEntry proactively removes a deleted cascade from the cached summaries map so an immediate
+// list refresh cannot resurrect it before the reactive null-tombstone frame arrives.
+func (h *reactiveSummariesHub) DeleteEntry(id string) {
+	if id == "" {
+		return
+	}
+	h.mu.Lock()
+	if h.entries != nil {
+		delete(h.entries, id)
+	}
+	h.mu.Unlock()
+}
+
 func (h *reactiveSummariesHub) Acquire(p *Proxy) (<-chan struct{}, func()) {
 	sub := &summarySub{wake: make(chan struct{}, 1)}
 	h.mu.Lock()
@@ -474,7 +614,8 @@ func (h *reactiveSummariesHub) Acquire(p *Proxy) (<-chan struct{}, func()) {
 	}
 	h.subs[sub] = struct{}{}
 	port, _ := p.ActiveUpstream()
-	if h.cancel == nil && len(h.subs) > 0 {
+	if h.cancel == nil && len(h.subs) > 0 && port > 0 {
+		h.resetStateLocked()
 		h.startLocked(p, port)
 	}
 	h.mu.Unlock()
@@ -484,13 +625,12 @@ func (h *reactiveSummariesHub) Acquire(p *Proxy) (<-chan struct{}, func()) {
 		once.Do(func() {
 			h.mu.Lock()
 			delete(h.subs, sub)
-			if len(h.subs) == 0 {
+			if len(h.subs) == 0 && !h.keepAlive {
 				if h.cancel != nil {
 					h.cancel()
 					h.cancel = nil
 				}
-				h.live = false
-				h.entries = nil
+				h.resetStateLocked()
 			}
 			h.mu.Unlock()
 		})
@@ -502,18 +642,22 @@ func (h *reactiveSummariesHub) startLocked(p *Proxy, port int) {
 	h.cancel = cancel
 	h.port = port
 	h.live = false
-	go h.run(ctx, p)
+	if h.readyCh == nil {
+		h.readyCh = make(chan struct{})
+	}
+	go h.run(ctx, p, port)
 }
 
 func (h *reactiveSummariesHub) StopAll() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.keepAlive = false
 	if h.cancel != nil {
 		h.cancel()
 		h.cancel = nil
 	}
-	h.live = false
-	h.entries = nil
+	h.port = 0
+	h.resetStateLocked()
 }
 
 func (h *reactiveSummariesHub) OnUpstreamChanged(p *Proxy, newPort int) {
@@ -526,9 +670,9 @@ func (h *reactiveSummariesHub) OnUpstreamChanged(p *Proxy, newPort int) {
 		h.cancel()
 		h.cancel = nil
 	}
-	h.live = false
-	h.entries = nil
-	if len(h.subs) > 0 {
+	h.port = newPort
+	h.resetStateLocked()
+	if newPort > 0 && (h.keepAlive || len(h.subs) > 0) {
 		h.startLocked(p, newPort)
 	}
 }
@@ -550,7 +694,7 @@ func (h *reactiveSummariesHub) broadcast() {
 	}
 }
 
-func (h *reactiveSummariesHub) run(ctx context.Context, p *Proxy) {
+func (h *reactiveSummariesHub) run(ctx context.Context, p *Proxy, expectedPort int) {
 	defer h.setLive(false)
 
 	backoff := reactiveRetryBaseDelay
@@ -559,7 +703,7 @@ func (h *reactiveSummariesHub) run(ctx context.Context, p *Proxy) {
 			return
 		}
 		port, token := p.ActiveUpstream()
-		if port <= 0 {
+		if port <= 0 || (expectedPort > 0 && port != expectedPort) {
 			if !sleepContext(ctx, backoff) {
 				return
 			}
@@ -571,6 +715,11 @@ func (h *reactiveSummariesHub) run(ctx context.Context, p *Proxy) {
 			return
 		}
 		if !supported {
+			h.mu.Lock()
+			if h.port == port {
+				h.signalReadyLocked(false, true)
+			}
+			h.mu.Unlock()
 			if !sleepContext(ctx, reactiveRetryMaxDelay) {
 				return
 			}
@@ -618,6 +767,48 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 		return 0, false
 	}
 
+	var (
+		burstMu        sync.Mutex
+		burstCommitted bool
+		burstTimer     *time.Timer
+		staging        = make(map[string]json.RawMessage)
+	)
+	commitBurstLocked := func() {
+		if burstCommitted {
+			return
+		}
+		burstCommitted = true
+		if burstTimer != nil {
+			burstTimer.Stop()
+			burstTimer = nil
+		}
+		snapCopy := make(map[string]json.RawMessage, len(staging))
+		for k, v := range staging {
+			snapCopy[k] = v
+		}
+		h.mu.Lock()
+		if h.port == port {
+			h.entries = staging
+			h.signalReadyLocked(true, false)
+		}
+		h.mu.Unlock()
+		if len(snapCopy) > 0 {
+			p.applyReactiveSummarySnapshot(port, token, snapCopy)
+		}
+		h.broadcast()
+	}
+	defer func() {
+		burstMu.Lock()
+		if burstTimer != nil {
+			burstTimer.Stop()
+			burstTimer = nil
+		}
+		if !burstCommitted && len(staging) > 0 && ctx.Err() == nil {
+			commitBurstLocked()
+		}
+		burstMu.Unlock()
+	}()
+
 	for {
 		flag, body, err := readConnectEnvelope(resp.Body)
 		if err != nil {
@@ -640,12 +831,95 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 		if frames == 1 {
 			h.setLive(true)
 		}
+
+		burstMu.Lock()
+		if !burstCommitted {
+			for id, raw := range env.Updates {
+				trimmed := bytes.TrimSpace(raw)
+				if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+					delete(staging, id)
+					continue
+				}
+				cp := make(json.RawMessage, len(trimmed))
+				copy(cp, trimmed)
+				staging[id] = cp
+			}
+			if len(env.Updates) < summariesInitialChunkSize {
+				commitBurstLocked()
+			} else {
+				delay := summariesBurstIdleDelay
+				if delay <= 0 {
+					delay = 120 * time.Millisecond
+				}
+				if burstTimer == nil {
+					burstTimer = time.AfterFunc(delay, func() {
+						burstMu.Lock()
+						defer burstMu.Unlock()
+						if !burstCommitted && ctx.Err() == nil {
+							commitBurstLocked()
+						}
+					})
+				} else {
+					burstTimer.Reset(delay)
+				}
+			}
+			burstMu.Unlock()
+			continue
+		}
+		burstMu.Unlock()
+
 		if len(env.Updates) == 0 {
 			continue
 		}
-
-		p.applyReactiveSummaryUpdates(port, token, env.Updates, frames == 1)
+		p.applyReactiveSummaryUpdates(port, token, env.Updates, false)
 		h.broadcast()
+	}
+}
+
+// applyReactiveSummarySnapshot atomically refreshes an already-warm p.allTrajectories snapshot
+// after a completed initial JetboxSubscribeToSummaries burst without intermediate partial storms.
+// On cold start (when s.entries is nil or a flight is already merging Jetbox + GetAllCascadeTrajectories),
+// it leaves s untouched so the merged snapshot preserves /btw side-question entries too.
+func (p *Proxy) applyReactiveSummarySnapshot(port int, token string, snapshot map[string]json.RawMessage) {
+	if len(snapshot) == 0 {
+		return
+	}
+	s := &p.allTrajectories
+	s.mu.Lock()
+	var (
+		observedSig uint64
+		hasSig      bool
+	)
+	if s.flight == nil && s.entries != nil && s.port == port && s.token == token {
+		merged := snapshot
+		added := false
+		for id, raw := range s.entries {
+			if _, exists := merged[id]; !exists && !IsDeletedCascade(id) {
+				if !added {
+					merged = make(map[string]json.RawMessage, len(snapshot)+4)
+					for k, v := range snapshot {
+						merged[k] = v
+					}
+					added = true
+				}
+				merged[id] = raw
+			}
+		}
+		parsed := buildTrajectoriesIndexFromMap(merged)
+		s.entries = merged
+		s.body = nil // lazily serialized on next fetchAllTrajectoriesRaw
+		s.parsed = parsed
+		s.fetchedAt = time.Now()
+		s.gen++
+		observedSig, hasSig = parsed.computeListSignature()
+	}
+	s.mu.Unlock()
+
+	p.invalidateEnrichedListCache()
+	if hasSig {
+		p.observeListSignature(context.Background(), observedSig)
+	} else {
+		p.events.requestCheck()
 	}
 }
 
@@ -746,7 +1020,7 @@ func (p *Proxy) applyReactiveSummaryUpdates(port int, token string, updates map[
 	s.mu.Unlock()
 
 	if hasSig {
-		p.events.observe(observedSig)
+		p.observeListSignature(context.Background(), observedSig)
 	} else {
 		p.events.requestCheck()
 	}
