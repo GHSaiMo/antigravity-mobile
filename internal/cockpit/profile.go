@@ -29,36 +29,70 @@ func validateSQLiteKey(key string) error {
 	return nil
 }
 
-func antigravityStateDBPaths() []string {
-	var paths []string
+func antigravityUserDataDirs() []string {
+	var dirs []string
 	seen := make(map[string]bool)
-	addPath := func(p string) {
+	addDir := func(p string) {
 		clean := filepath.Clean(p)
 		if !seen[clean] {
 			seen[clean] = true
-			paths = append(paths, clean)
+			dirs = append(dirs, clean)
 		}
 	}
 
-	if appData := os.Getenv("APPDATA"); appData != "" {
-		addPath(filepath.Join(appData, "Antigravity", "User", "globalStorage", "state.vscdb"))
-		addPath(filepath.Join(appData, "Antigravity IDE", "User", "globalStorage", "state.vscdb"))
+	if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
+		addDir(filepath.Join(appData, "Antigravity"))
+		addDir(filepath.Join(appData, "Antigravity IDE"))
 	}
-	if home, err := os.UserHomeDir(); err == nil {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		if runtime.GOOS == "darwin" {
-			addPath(filepath.Join(home, "Library", "Application Support", "Antigravity", "User", "globalStorage", "state.vscdb"))
-			addPath(filepath.Join(home, "Library", "Application Support", "Antigravity IDE", "User", "globalStorage", "state.vscdb"))
+			addDir(filepath.Join(home, "Library", "Application Support", "Antigravity"))
+			addDir(filepath.Join(home, "Library", "Application Support", "Antigravity IDE"))
 		} else if runtime.GOOS == "windows" {
-			addPath(filepath.Join(home, "AppData", "Roaming", "Antigravity", "User", "globalStorage", "state.vscdb"))
-			addPath(filepath.Join(home, "AppData", "Roaming", "Antigravity IDE", "User", "globalStorage", "state.vscdb"))
+			addDir(filepath.Join(home, "AppData", "Roaming", "Antigravity"))
+			addDir(filepath.Join(home, "AppData", "Roaming", "Antigravity IDE"))
 		} else {
-			configDir := os.Getenv("XDG_CONFIG_HOME")
+			configDir := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME"))
 			if configDir == "" {
 				configDir = filepath.Join(home, ".config")
 			}
-			addPath(filepath.Join(configDir, "Antigravity", "User", "globalStorage", "state.vscdb"))
-			addPath(filepath.Join(configDir, "Antigravity IDE", "User", "globalStorage", "state.vscdb"))
+			addDir(filepath.Join(configDir, "Antigravity"))
+			addDir(filepath.Join(configDir, "Antigravity IDE"))
 		}
+	}
+	return dirs
+}
+
+func antigravityStateDBPaths() []string {
+	dirs := antigravityUserDataDirs()
+	paths := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		paths = append(paths, filepath.Join(dir, "User", "globalStorage", "state.vscdb"))
+	}
+	return paths
+}
+
+// antigravityAppStoragePaths returns existing, regular, symlink-deduplicated
+// Antigravity 2.0 app_storage.json paths across platform userData directories.
+func antigravityAppStoragePaths() []string {
+	dirs := antigravityUserDataDirs()
+	seen := make(map[string]struct{}, len(dirs))
+	paths := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		p := filepath.Join(dir, "app_storage.json")
+		fi, err := os.Stat(p)
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		target := filepath.Clean(p)
+		if resolved, err := filepath.EvalSymlinks(p); err == nil && resolved != "" {
+			target = filepath.Clean(resolved)
+		}
+		if _, dup := seen[target]; dup {
+			continue
+		}
+		seen[target] = struct{}{}
+		paths = append(paths, target)
 	}
 	return paths
 }

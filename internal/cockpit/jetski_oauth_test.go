@@ -1,10 +1,12 @@
 package cockpit
 
 import (
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -272,5 +274,432 @@ func TestInvalidateLanguageServerCache(t *testing.T) {
 	defer lsLookupMu.Unlock()
 	if cachedLSPort != 0 || cachedLSCSRF != "" || !cachedLSUntil.IsZero() || !lastLSFailScan.IsZero() {
 		t.Fatalf("expected LS cache cleared, got port=%d csrf=%q until=%v fail=%v", cachedLSPort, cachedLSCSRF, cachedLSUntil, lastLSFailScan)
+	}
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+func TestSyncAntigravityAppStorageOnboarding(t *testing.T) {
+	setupEnv := func(t *testing.T, tmp string) {
+		t.Helper()
+		t.Setenv("HOME", tmp)
+		t.Setenv("USERPROFILE", tmp)
+		t.Setenv("APPDATA", "")
+		t.Setenv("XDG_CONFIG_HOME", "")
+	}
+
+	t.Run("updates_existing_file_preserves_other_keys_and_html_chars", func(t *testing.T) {
+		tmp := t.TempDir()
+		setupEnv(t, tmp)
+
+		dirs := antigravityUserDataDirs()
+		if len(dirs) == 0 {
+			t.Fatal("expected at least one userData dir")
+		}
+		appDir := dirs[0]
+		if err := os.MkdirAll(appDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		storagePath := filepath.Join(appDir, "app_storage.json")
+		seed := "{\n" +
+			"  \"ide-install-wizard-shown\": \"true\",\n" +
+			"  \"snippet\": \"a < b && c > d\",\n" +
+			"  \"bigNum\": 9007199254740993,\n" +
+			"  \"agy.onboarding.lastLoginUsername\": \"old@example.com\",\n" +
+			"  \"agy.onboarding.lastLoginIsGcpTos\": \"false\"\n" +
+			"}"
+		if err := os.WriteFile(storagePath, []byte(seed), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		syncAntigravityAppStorageOnboarding("  NewUser@Example.COM ", boolPtr(true))
+
+		raw, err := os.ReadFile(storagePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), `\u003c`) || strings.Contains(string(raw), `\u0026`) {
+			t.Fatalf("expected HTML characters to remain unescaped, got:\n%s", string(raw))
+		}
+		if !strings.Contains(string(raw), `"bigNum": 9007199254740993`) {
+			t.Fatalf("expected large integer precision to be preserved, got:\n%s", string(raw))
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc[appStorageOnboardingUsernameKey] != "newuser@example.com" {
+			t.Fatalf("username = %v, want newuser@example.com", doc[appStorageOnboardingUsernameKey])
+		}
+		if doc[appStorageOnboardingGCPToSKey] != "true" {
+			t.Fatalf("isGcpTos = %v, want true", doc[appStorageOnboardingGCPToSKey])
+		}
+		if doc["ide-install-wizard-shown"] != "true" || doc["snippet"] != "a < b && c > d" {
+			t.Fatalf("existing keys were not preserved: %+v", doc)
+		}
+		// Must not create missing sibling Antigravity IDE app_storage.json
+		if len(dirs) > 1 {
+			if _, err := os.Stat(filepath.Join(dirs[1], "app_storage.json")); !os.IsNotExist(err) {
+				t.Fatalf("expected missing sibling app_storage.json not to be created, err=%v", err)
+			}
+		}
+	})
+
+	t.Run("nil_is_gcp_tos_preserves_existing_valid_value_and_defaults_missing_to_false", func(t *testing.T) {
+		tmp := t.TempDir()
+		setupEnv(t, tmp)
+
+		dirs := antigravityUserDataDirs()
+		if len(dirs) == 0 {
+			t.Fatal("expected at least one userData dir")
+		}
+		appDir := dirs[0]
+		if err := os.MkdirAll(appDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		storagePath := filepath.Join(appDir, "app_storage.json")
+
+		// 1. Existing "true" should be preserved when isGCPToS is unknown (nil)
+		if err := os.WriteFile(storagePath, []byte(`{"agy.onboarding.lastLoginUsername":"a@corp.com","agy.onboarding.lastLoginIsGcpTos":"true"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		syncAntigravityAppStorageOnboarding("b@corp.com", nil)
+		var doc map[string]any
+		raw, _ := os.ReadFile(storagePath)
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc[appStorageOnboardingUsernameKey] != "b@corp.com" || doc[appStorageOnboardingGCPToSKey] != "true" {
+			t.Fatalf("expected existing true preserved, got %+v", doc)
+		}
+
+		// 2. Explicit false overrides existing "true"
+		syncAntigravityAppStorageOnboarding("consumer@gmail.com", boolPtr(false))
+		doc = nil
+		raw, _ = os.ReadFile(storagePath)
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc[appStorageOnboardingUsernameKey] != "consumer@gmail.com" || doc[appStorageOnboardingGCPToSKey] != "false" {
+			t.Fatalf("expected explicit false to override true, got %+v", doc)
+		}
+
+		// 3. Missing key defaults to "false" when isGCPToS is nil
+		if err := os.WriteFile(storagePath, []byte(`{"ide-install-wizard-shown":"true"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		syncAntigravityAppStorageOnboarding("fresh@gmail.com", nil)
+		doc = nil
+		raw, _ = os.ReadFile(storagePath)
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc[appStorageOnboardingUsernameKey] != "fresh@gmail.com" || doc[appStorageOnboardingGCPToSKey] != "false" {
+			t.Fatalf("expected missing isGcpTos to default to false, got %+v", doc)
+		}
+	})
+
+	t.Run("skips_rewrite_when_unchanged_and_ignores_missing_or_invalid_json", func(t *testing.T) {
+		tmp := t.TempDir()
+		setupEnv(t, tmp)
+
+		// Missing file: must remain absent
+		syncAntigravityAppStorageOnboarding("user@example.com", boolPtr(false))
+		for _, dir := range antigravityUserDataDirs() {
+			if _, err := os.Stat(filepath.Join(dir, "app_storage.json")); !os.IsNotExist(err) {
+				t.Fatalf("expected no app_storage.json created in %s, err=%v", dir, err)
+			}
+		}
+
+		appDir := antigravityUserDataDirs()[0]
+		if err := os.MkdirAll(appDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		storagePath := filepath.Join(appDir, "app_storage.json")
+
+		// Already matching: content bytes (including compact formatting) stay untouched
+		exact := `{"agy.onboarding.lastLoginUsername":"same@example.com","agy.onboarding.lastLoginIsGcpTos":"false"}`
+		if err := os.WriteFile(storagePath, []byte(exact), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		syncAntigravityAppStorageOnboarding("same@example.com", boolPtr(false))
+		raw, _ := os.ReadFile(storagePath)
+		if string(raw) != exact {
+			t.Fatalf("expected unchanged file not to be rewritten, got %q", string(raw))
+		}
+
+		// Corrupted JSON: must not be clobbered
+		broken := `{not valid json`
+		if err := os.WriteFile(storagePath, []byte(broken), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		syncAntigravityAppStorageOnboarding("other@example.com", boolPtr(false))
+		raw, _ = os.ReadFile(storagePath)
+		if string(raw) != broken {
+			t.Fatalf("expected corrupted file to stay untouched, got %q", string(raw))
+		}
+
+		// JSON null / array / trailing garbage: must not be clobbered
+		for _, bad := range []string{"null", `["a","b"]`, `{"a":"1"} trailing`} {
+			if err := os.WriteFile(storagePath, []byte(bad), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			syncAntigravityAppStorageOnboarding("other@example.com", boolPtr(false))
+			raw, _ = os.ReadFile(storagePath)
+			if string(raw) != bad {
+				t.Fatalf("expected non-object/trailing JSON %q to stay untouched, got %q", bad, string(raw))
+			}
+		}
+
+		// Empty email: safe no-op
+		valid := `{"agy.onboarding.lastLoginUsername":"keep@example.com","agy.onboarding.lastLoginIsGcpTos":"false"}`
+		if err := os.WriteFile(storagePath, []byte(valid), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		syncAntigravityAppStorageOnboarding("   ", boolPtr(true))
+		raw, _ = os.ReadFile(storagePath)
+		if string(raw) != valid {
+			t.Fatalf("expected empty email to be no-op, got %q", string(raw))
+		}
+	})
+
+	t.Run("deduplicates_symlinked_user_data_dirs_and_supports_appdata_and_xdg", func(t *testing.T) {
+		tmp := t.TempDir()
+		setupEnv(t, tmp)
+
+		// APPDATA path (Windows style, also honored cross-platform when set)
+		appData := filepath.Join(tmp, "Roaming")
+		t.Setenv("APPDATA", appData)
+		winAppDir := filepath.Join(appData, "Antigravity")
+		if err := os.MkdirAll(winAppDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		winStorage := filepath.Join(winAppDir, "app_storage.json")
+		if err := os.WriteFile(winStorage, []byte("\xef\xbb\xbf"+`{"agy.onboarding.lastLoginUsername":"old@win.test"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		// Symlinked Antigravity IDE -> Antigravity under native userData parent
+		var realStorage, linkDir string
+		if runtime.GOOS != "windows" {
+			var parentDir string
+			if runtime.GOOS == "darwin" {
+				parentDir = filepath.Join(tmp, "Library", "Application Support")
+			} else {
+				parentDir = filepath.Join(tmp, "custom-xdg")
+				t.Setenv("XDG_CONFIG_HOME", parentDir)
+			}
+			realDir := filepath.Join(parentDir, "Antigravity")
+			linkDir = filepath.Join(parentDir, "Antigravity IDE")
+			if err := os.MkdirAll(realDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			realStorage = filepath.Join(realDir, "app_storage.json")
+			if err := os.WriteFile(realStorage, []byte(`{"agy.onboarding.lastLoginUsername":"old@native.test"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(realDir, linkDir); err != nil {
+				t.Skipf("symlink unsupported: %v", err)
+			}
+
+			paths := antigravityAppStoragePaths()
+			if len(paths) != 2 {
+				t.Fatalf("expected 2 deduplicated app_storage.json paths (APPDATA + native), got %d: %v", len(paths), paths)
+			}
+		}
+
+		syncAntigravityAppStorageOnboarding("synced@example.com", boolPtr(false))
+
+		rawWin, err := os.ReadFile(winStorage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var winDoc map[string]any
+		if err := json.Unmarshal(rawWin, &winDoc); err != nil {
+			t.Fatal(err)
+		}
+		if winDoc[appStorageOnboardingUsernameKey] != "synced@example.com" || winDoc[appStorageOnboardingGCPToSKey] != "false" {
+			t.Fatalf("unexpected APPDATA app_storage.json: %+v", winDoc)
+		}
+		if realStorage != "" {
+			rawNative, err := os.ReadFile(realStorage)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var nativeDoc map[string]any
+			if err := json.Unmarshal(rawNative, &nativeDoc); err != nil {
+				t.Fatal(err)
+			}
+			if nativeDoc[appStorageOnboardingUsernameKey] != "synced@example.com" || nativeDoc[appStorageOnboardingGCPToSKey] != "false" {
+				t.Fatalf("unexpected native app_storage.json: %+v", nativeDoc)
+			}
+			fi, err := os.Lstat(linkDir)
+			if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("expected %s to remain a symlink, err=%v mode=%v", linkDir, err, fi.Mode())
+			}
+		}
+	})
+}
+
+func TestApplyJetskiOAuthAndRelaunchSyncsAppStorageAfterQuitBeforeLaunch(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	t.Setenv("APPDATA", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("COCKPIT_DATA_DIR", filepath.Join(tmp, ".antigravity_cockpit"))
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", filepath.Join(tmp, ".antigravity_cockpit"))
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+
+	dirs := antigravityUserDataDirs()
+	if len(dirs) == 0 {
+		t.Fatal("expected at least one userData dir")
+	}
+	appDir := dirs[0]
+	if err := os.MkdirAll(appDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	storagePath := filepath.Join(appDir, "app_storage.json")
+	if err := os.WriteFile(storagePath, []byte(`{"agy.onboarding.lastLoginUsername":"before@example.com","agy.onboarding.lastLoginIsGcpTos":"false"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	origFetch := fetchAccountOAuthFn
+	origKeychain := writeGeminiKeychainFn
+	origQuit := quitBeforeRelaunchFn
+	origDelay := relaunchSettleDelay
+	origLaunch := launchAntigravityFn
+	origWait := waitLiveUserEmailFn
+	t.Cleanup(func() {
+		fetchAccountOAuthFn = origFetch
+		writeGeminiKeychainFn = origKeychain
+		quitBeforeRelaunchFn = origQuit
+		relaunchSettleDelay = origDelay
+		launchAntigravityFn = origLaunch
+		waitLiveUserEmailFn = origWait
+	})
+
+	fetchAccountOAuthFn = func(accountID string) (*parsedOAuth, error) {
+		return &parsedOAuth{
+			AccessToken:  "ya29.test-switch",
+			RefreshToken: "1//test-refresh",
+			Email:        "Target@Example.com",
+			Expiry:       time.Now().Add(45 * time.Minute),
+			IsGCPToS:     boolPtr(true),
+		}, nil
+	}
+	writeGeminiKeychainFn = func(tok *parsedOAuth) error { return nil }
+	relaunchSettleDelay = 0
+
+	var steps []string
+	quitBeforeRelaunchFn = func() error {
+		steps = append(steps, "quit")
+		// Simulate Antigravity flushing the OLD account to app_storage.json during shutdown.
+		// Onboarding sync must run AFTER quit so this stale flush is overwritten before relaunch.
+		return os.WriteFile(storagePath, []byte(`{"agy.onboarding.lastLoginUsername":"flushed-on-exit@example.com","agy.onboarding.lastLoginIsGcpTos":"false","keep":"yes"}`), 0o600)
+	}
+
+	var observedUser, observedGCP, observedKeep string
+	launchAntigravityFn = func() error {
+		steps = append(steps, "launch")
+		raw, err := os.ReadFile(storagePath)
+		if err != nil {
+			t.Fatalf("read app_storage.json at launch: %v", err)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatalf("unmarshal app_storage.json at launch: %v", err)
+		}
+		observedUser, _ = doc[appStorageOnboardingUsernameKey].(string)
+		observedGCP, _ = doc[appStorageOnboardingGCPToSKey].(string)
+		observedKeep, _ = doc["keep"].(string)
+		return nil
+	}
+	waitLiveUserEmailFn = func(time.Duration) (string, error) {
+		steps = append(steps, "wait")
+		return "target@example.com", nil
+	}
+
+	if err := applyJetskiOAuthAndRelaunch("Target@Example.com"); err != nil {
+		t.Fatalf("applyJetskiOAuthAndRelaunch failed: %v", err)
+	}
+	if strings.Join(steps, ",") != "quit,launch,wait" {
+		t.Fatalf("unexpected step order: %v", steps)
+	}
+	if observedUser != "target@example.com" || observedGCP != "true" || observedKeep != "yes" {
+		t.Fatalf("app_storage.json at launch = (user=%q, gcp=%q, keep=%q), want (target@example.com, true, yes)", observedUser, observedGCP, observedKeep)
+	}
+}
+
+func TestFetchAccountOAuthPropagatesIsGCPToS(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("COCKPIT_DATA_DIR", tmp)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", tmp)
+
+	rawKey := make([]byte, 32)
+	if _, err := rand.Read(rawKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, storageKeyFile), []byte(base64.StdEncoding.EncodeToString(rawKey)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	idx := accountsIndex{
+		CurrentAccountID: "acc-gcp",
+		Accounts: []struct {
+			ID    string `json:"id"`
+			Email string `json:"email"`
+			Name  string `json:"name"`
+		}{
+			{ID: "acc-gcp", Email: "gcp@example.com", Name: "GCP"},
+			{ID: "acc-consumer", Email: "consumer@example.com", Name: "Consumer"},
+		},
+	}
+	idxBytes, _ := json.Marshal(idx)
+	if err := os.WriteFile(filepath.Join(tmp, "accounts.json"), idxBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SaveAccountDetail(&CockpitAccountDetail{
+		ID:    "acc-gcp",
+		Email: "gcp@example.com",
+		Token: CockpitTokenData{
+			AccessToken:     "ya29.gcp",
+			RefreshToken:    "1//gcp",
+			ExpiryTimestamp: time.Now().Add(time.Hour).Unix(),
+			IsGCPToS:        boolPtr(true),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveAccountDetail(&CockpitAccountDetail{
+		ID:    "acc-consumer",
+		Email: "consumer@example.com",
+		Token: CockpitTokenData{
+			AccessToken:     "ya29.consumer",
+			RefreshToken:    "1//consumer",
+			ExpiryTimestamp: time.Now().Add(time.Hour).Unix(),
+			IsGCPToS:        nil,
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tokGCP, err := fetchAccountOAuth("acc-gcp")
+	if err != nil {
+		t.Fatalf("fetchAccountOAuth(acc-gcp): %v", err)
+	}
+	if tokGCP.IsGCPToS == nil || !*tokGCP.IsGCPToS {
+		t.Fatalf("expected IsGCPToS=true, got %v", tokGCP.IsGCPToS)
+	}
+
+	tokConsumer, err := fetchAccountOAuth("acc-consumer")
+	if err != nil {
+		t.Fatalf("fetchAccountOAuth(acc-consumer): %v", err)
+	}
+	if tokConsumer.IsGCPToS == nil || *tokConsumer.IsGCPToS {
+		t.Fatalf("expected IsGCPToS=false for nil consumer token, got %v", tokConsumer.IsGCPToS)
 	}
 }

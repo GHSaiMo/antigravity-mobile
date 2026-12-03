@@ -71,6 +71,7 @@ type cockpitAccountToken struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
 	ExpiresAt    int64  `json:"expires_at"`
+	IsGCPToS     *bool  `json:"is_gcp_tos,omitempty"`
 }
 
 // ReadRawCockpitServerInfo reads server.json directly without performing port probing or recursion.
@@ -342,6 +343,10 @@ func fetchAccountOAuth(accountID string) (*parsedOAuth, error) {
 		if freshTok.ExpiryTimestamp > 0 {
 			exp = time.Unix(freshTok.ExpiryTimestamp, 0)
 		}
+		isGCP := false
+		if freshTok.IsGCPToS != nil {
+			isGCP = *freshTok.IsGCPToS
+		}
 		return &parsedOAuth{
 			AccessToken:  freshTok.AccessToken,
 			RefreshToken: freshTok.RefreshToken,
@@ -349,6 +354,7 @@ func fetchAccountOAuth(accountID string) (*parsedOAuth, error) {
 			Email:        strings.ToLower(strings.TrimSpace(detail.Email)),
 			Expiry:       exp,
 			ExpiresIn:    freshTok.ExpiresIn,
+			IsGCPToS:     &isGCP,
 		}, nil
 	}
 
@@ -404,11 +410,17 @@ func fetchAccountOAuth(accountID string) (*parsedOAuth, error) {
 			if acc.ExpiresAt > 0 {
 				exp = time.Unix(acc.ExpiresAt, 0)
 			}
+			var isGCP *bool
+			if acc.IsGCPToS != nil {
+				v := *acc.IsGCPToS
+				isGCP = &v
+			}
 			return &parsedOAuth{
 				AccessToken:  acc.AccessToken,
 				RefreshToken: acc.RefreshToken,
 				Email:        strings.ToLower(strings.TrimSpace(acc.Email)),
 				Expiry:       exp,
+				IsGCPToS:     isGCP,
 			}, nil
 		}
 		return nil, fmt.Errorf("account %s not in cockpit token list", accountID)
