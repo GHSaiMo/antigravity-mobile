@@ -1095,6 +1095,19 @@ function initApp() {
     return hasLower && hasInternalUpper;
   }
 
+  function stripNonProseTokensWeb(raw) {
+    return String(raw || "")
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/`[^`]*`/g, " ")
+      .replace(/\]\((?:https?:|file:|\/)[^)\s]*\)/gi, "]")
+      .replace(/\b(?:https?|file):\/\/[^\s<>)"']+/gi, " ")
+      .replace(/(?:^|[\s(])(?:\/[\w.+\-]+){2,}/g, " ")
+      .replace(/\b[\w.+\-]+\.(?:tsx?|jsx?|go|swift|py|rs|md|json|ya?ml|css|scss|html|sh|sql|proto|pb|xcstrings|toml|lock|mjs|cjs|vue|svelte|kt|java|c|cpp|h|hpp)\b/gi, " ")
+      .replace(/(?:^|\s)@[a-zA-Z0-9_.-]+/g, " ")
+      .replace(/\b(?:[a-z]+[A-Z]\w*|\w+_\w+)\b/g, " ")
+      .trim();
+  }
+
   function needsStepDetailTranslationWeb(raw) {
     const dev = resolveWebTitleTargetLanguage();
     if (dev.isEnglish) return false;
@@ -1103,9 +1116,12 @@ function initApp() {
     if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) return false;
     if (looksLikeBareCodeTokenWeb(t)) return false;
 
+    const prose = stripNonProseTokensWeb(t);
+    if (!prose) return false;
+
     let han = 0, kana = 0, hangul = 0, latin = 0, otherForeign = 0;
-    for (let i = 0; i < t.length; i++) {
-      const v = t.charCodeAt(i);
+    for (let i = 0; i < prose.length; i++) {
+      const v = prose.charCodeAt(i);
       if ((v >= 0x4E00 && v <= 0x9FFF) || (v >= 0x3400 && v <= 0x4DBF)) han++;
       else if ((v >= 0x3040 && v <= 0x30FF) || (v >= 0x31F0 && v <= 0x31FF)) kana++;
       else if ((v >= 0xAC00 && v <= 0xD7AF) || (v >= 0x1100 && v <= 0x11FF)) hangul++;
@@ -1750,7 +1766,7 @@ function initApp() {
       } else if (swarmOn) {
         label = p4("蜂群翻译", "蜂群翻譯", "Swarm Translation", "スウォーム翻訳", "Swarm Çevirisi");
       } else if (nextOn) {
-        label = p4("提示词建议", "提示詞建議", "Prompt Suggestions", "プロンプト提案", "Prompt Önerileri");
+        label = p4("提示词建议", "提示詞建議", "Prompt Suggestions", "プロンプト提案", "İstem Önerileri");
       } else if (rehydrateOn) {
         label = p4("压缩后回灌", "壓縮後回填", "Context Rehydration", "圧縮後コンテキスト復元", "Bağlam Yenileme");
       } else if (aiAssistState.usingCustomEngine) {

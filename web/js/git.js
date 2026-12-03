@@ -92,13 +92,14 @@ function renderGitSheet() {
        }).join("")}</div>`
     : "";
 
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
   const worktreePrBtn = st.isWorktree
-    ? `<div class="git-section-title">Worktree 生命周期管理</div>
+    ? `<div class="git-section-title">${escapeHtml(tr("Worktree 生命周期管理"))}</div>
        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px;">
-         <button type="button" class="git-btn" data-git="worktree-pr" style="margin:0;">创建 / 更新 PR</button>
-         <button type="button" class="git-btn" data-git="worktree-diff" style="margin:0;">查看 Worktree 差异</button>
-         <button type="button" class="git-btn" data-git="worktree-checkout" style="margin:0;">合并回主分支</button>
-         <button type="button" class="git-btn" data-git="worktree-delete" style="margin:0;color:#ff453a;">删除 Worktree</button>
+         <button type="button" class="git-btn" data-git="worktree-pr" style="margin:0;">${escapeHtml(tr("创建 / 更新 PR"))}</button>
+         <button type="button" class="git-btn" data-git="worktree-diff" style="margin:0;">${escapeHtml(tr("查看 Worktree 差异"))}</button>
+         <button type="button" class="git-btn" data-git="worktree-checkout" style="margin:0;">${escapeHtml(tr("合并回主分支"))}</button>
+         <button type="button" class="git-btn" data-git="worktree-delete" style="margin:0;color:var(--ios-red,#ff453a);">${escapeHtml(tr("删除 Worktree"))}</button>
        </div>`
     : "";
 
@@ -422,12 +423,13 @@ function resolveActiveWorktreeDirUri() {
 }
 
 async function openWorktreeDiffViewer() {
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
   const worktreeDirUri = resolveActiveWorktreeDirUri();
   if (!worktreeDirUri) {
-    showToast?.("无法解析当前 Worktree 目录路径");
+    showToast?.(tr("无法解析当前 Worktree 目录路径"));
     return;
   }
-  showToast?.("正在读取 Worktree 差异…");
+  showToast?.(tr("正在读取 Worktree 差异…"));
   try {
     const data = await postGatewayJson("/gateway/worktree/diff", { worktreeDirUri });
     const diffText =
@@ -435,26 +437,26 @@ async function openWorktreeDiffViewer() {
         ? data
         : data?.diff || data?.patch || data?.unifiedDiff || JSON.stringify(data, null, 2);
     window.MgyDialog?.viewerModal?.({
-      title: `Worktree 差异 · ${gitState.status?.branch || ""}`,
-      content: diffText && String(diffText).trim() ? String(diffText) : "当前 Worktree 与主分支无差异。",
-      monospaced: true,
+      title: `${tr("Worktree 差异")} · ${gitState.status?.branch || ""}`,
+      initialText: diffText && String(diffText).trim() ? String(diffText) : tr("当前 Worktree 与主分支无差异。"),
     });
   } catch (err) {
-    showToast?.("读取 Worktree 差异失败：" + (err?.message || ""), 3200);
+    showToast?.(tr("读取 Worktree 差异失败：") + (err?.message || ""), 3200);
   }
 }
 
 async function runWorktreeCheckout() {
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
   const worktreeDirUri = resolveActiveWorktreeDirUri();
   if (!worktreeDirUri || gitState.working) return;
   const ok = await window.MgyDialog.confirm(
-    `将当前 Worktree (${gitState.status?.branch || ""}) 检出合并回主工作区？`,
-    { title: "合并 Worktree 回主分支", confirmLabel: "合并检出" }
+    tr(`将当前 Worktree (${gitState.status?.branch || ""}) 检出合并回主工作区？`),
+    { title: tr("合并 Worktree 回主分支"), confirmText: tr("合并检出") }
   );
   if (!ok) return;
   const delAfter = await window.MgyDialog.confirm(
-    "合并完成后是否顺带清理删除此临时 Worktree 目录？",
-    { title: "合并后清理", confirmLabel: "合并并删除", cancelLabel: "保留 Worktree" }
+    tr("合并完成后是否顺带清理删除此临时 Worktree 目录？"),
+    { title: tr("合并后清理"), confirmText: tr("合并并删除"), cancelText: tr("保留 Worktree") }
   );
   gitState.working = true;
   gitState.actionError = "";
@@ -464,10 +466,10 @@ async function runWorktreeCheckout() {
       worktreeDirUri,
       deleteWorktreeAfterCheckout: Boolean(delAfter),
     });
-    showToast?.("Worktree 已检出合并回主分支");
+    showToast?.(tr("Worktree 已检出合并回主分支"));
     if (delAfter) closeGitSheet();
   } catch (err) {
-    gitState.actionError = err?.message || "合并 Worktree 失败";
+    gitState.actionError = err?.message || tr("合并 Worktree 失败");
   } finally {
     gitState.working = false;
     if (!delAfter) await refreshGitStatus();
@@ -475,11 +477,12 @@ async function runWorktreeCheckout() {
 }
 
 async function runWorktreeDelete() {
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
   const worktreeDirUri = resolveActiveWorktreeDirUri();
   if (!worktreeDirUri || gitState.working) return;
   const ok = await window.MgyDialog.confirm(
-    `确定永久删除当前 Worktree (${gitState.status?.branch || ""})？未提交的改动将丢失且不可撤销。`,
-    { title: "删除 Worktree", confirmLabel: "永久删除", destructive: true }
+    tr(`确定永久删除当前 Worktree (${gitState.status?.branch || ""})？未提交的改动将丢失且不可撤销。`),
+    { title: tr("删除 Worktree"), confirmText: tr("永久删除"), destructive: true }
   );
   if (!ok) return;
   gitState.working = true;
@@ -487,10 +490,10 @@ async function runWorktreeDelete() {
   renderGitSheet();
   try {
     await postGatewayJson("/gateway/worktree/delete", { worktreeDirUri });
-    showToast?.("Worktree 已删除");
+    showToast?.(tr("Worktree 已删除"));
     closeGitSheet();
   } catch (err) {
-    gitState.actionError = err?.message || "删除 Worktree 失败";
+    gitState.actionError = err?.message || tr("删除 Worktree 失败");
   } finally {
     gitState.working = false;
     renderGitSheet();

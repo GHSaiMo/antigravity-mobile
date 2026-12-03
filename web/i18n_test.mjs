@@ -170,3 +170,44 @@ test("manifest-tr.json is valid JSON and sw.js / index.html asset versions match
     assert.ok(sw.includes(`"${asset}"`), `sw.js ASSETS missing exact versioned entry: ${asset}`);
   }
 });
+
+test("all 4 Web i18n dictionaries have zero duplicate keys, 100% parity, and clean cross-client labels", () => {
+  const lines = i18nSource.split("\n");
+  for (const name of ["DICT_EN", "DICT_JA", "DICT_ZH_HANT", "DICT_TR"]) {
+    const start = lines.findIndex((l) => l.includes(`const ${name} = {`));
+    assert.ok(start >= 0, `${name} must exist in web/js/i18n.js`);
+    let end = start + 1;
+    while (end < lines.length && !/^\s*\};/.test(lines[end])) end++;
+    const seen = new Set();
+    const dups = [];
+    for (let i = start + 1; i < end; i++) {
+      const m = lines[i].match(/^\s*("(?:[^"\\]|\\.)*")\s*:/);
+      if (!m) continue;
+      const k = JSON.parse(m[1]);
+      if (seen.has(k)) dups.push(k);
+      seen.add(k);
+    }
+    assert.deepEqual(dups, [], `Duplicate keys found in ${name}`);
+  }
+
+  const { I18n } = loadI18nInBrowserSandbox({ navigatorLanguages: ["tr-TR"] });
+  const enKeys = Object.keys(I18n.dictEn);
+  assert.deepEqual(Object.keys(I18n.dictJa), enKeys, "DICT_JA keys must match DICT_EN");
+  assert.deepEqual(Object.keys(I18n.dictZhHant), enKeys, "DICT_ZH_HANT keys must match DICT_EN");
+  assert.deepEqual(Object.keys(I18n.dictTr), enKeys, "DICT_TR keys must match DICT_EN");
+  assert.equal(I18n.dynamicRulesJa.length, I18n.dynamicRulesEn.length);
+  assert.equal(I18n.dynamicRulesZhHant.length, I18n.dynamicRulesEn.length);
+  assert.equal(I18n.dynamicRulesTr.length, I18n.dynamicRulesEn.length);
+
+  // Cross-client banked quota, safety confirmation, Swarm Graph, Worktree, and Drafts parity
+  assert.equal(I18n.t("重置卡"), "Sıfırlama Hakkı");
+  assert.equal(I18n.t("暂不可用"), "Hazır değil");
+  assert.equal(I18n.t("可核销"), "Hazır");
+  assert.equal(I18n.t("安全确认"), "Güvenlik Onayı");
+  assert.equal(I18n.t("蜂巢总控"), "Kovan Merkezi");
+  assert.equal(I18n.t("[2 图 · 3 附件]"), "[2 görsel · 3 ek]");
+  assert.equal(I18n.t("4 节点 · 6 链路"), "4 düğüm · 6 bağlantı");
+  assert.equal(I18n.t("分叉自第 3 轮"), "3. turdan çatallandı");
+  assert.equal(I18n.dictZhHant["新建对话"], "新增對話");
+  assert.equal(I18n.dictZhHant["创建会话失败"], "建立對話失敗");
+});

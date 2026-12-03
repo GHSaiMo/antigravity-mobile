@@ -238,11 +238,12 @@
       return String(existingTitle).trim();
     }
     if (Array.isArray(attachments) && attachments.length > 0) {
+      const tr = (s) => (typeof window !== "undefined" && typeof window.t === "function" ? window.t(s) : s);
       const imgs = attachments.filter(isImageAttachment).length;
       const files = attachments.length - imgs;
-      if (imgs > 0 && files === 0) return imgs === 1 ? "[图片]" : `[${imgs} 张图片]`;
-      if (files > 0 && imgs === 0) return attachments[0].filename || `[${files} 个附件]`;
-      return `[${imgs} 图 · ${files} 附件]`;
+      if (imgs > 0 && files === 0) return imgs === 1 ? tr("[图片]") : tr(`[${imgs} 张图片]`);
+      if (files > 0 && imgs === 0) return attachments[0].filename || tr(`[${files} 个附件]`);
+      return tr(`[${imgs} 图 · ${files} 附件]`);
     }
     return "";
   }
@@ -1251,7 +1252,8 @@
     const entry = ensureEntry(scopeKey);
     const localText = typeof liveTextOverride === "string" ? liveTextOverride : (entry.text || "");
     const remoteText = conflict.serverDraft.text || "";
-    const remoteLabel = conflict.serverDraft.updatedByDeviceLabel || "其他设备";
+    const tr = (s) => (typeof window !== "undefined" && typeof window.t === "function" ? window.t(s) : s);
+    const remoteLabel = conflict.serverDraft.updatedByDeviceLabel || tr("其他设备");
 
     let mergedText = "";
     if (!localText.trim()) {

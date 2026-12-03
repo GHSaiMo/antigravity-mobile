@@ -772,10 +772,11 @@
           });
           body.querySelectorAll("[data-mcp-oauth-disconnect]").forEach((btn) => {
             btn.addEventListener("click", async () => {
+              const tr = (s) => (typeof t === "function" ? t(s) : s);
               const serverName = btn.getAttribute("data-mcp-oauth-disconnect");
               if (!serverName) return;
               const ok = window.MgyDialog
-                ? await window.MgyDialog.confirm(`确定断开「${serverName}」的 MCP OAuth 授权吗？`, { title: "断开 MCP OAuth", destructive: true })
+                ? await window.MgyDialog.confirm(tr(`确定断开「${serverName}」的 MCP OAuth 授权吗？`), { title: tr("断开 MCP OAuth"), destructive: true })
                 : true;
               if (!ok) return;
               try {
@@ -787,13 +788,13 @@
                 });
                 const d = await r.json().catch(() => ({}));
                 if (r.ok && d.ok !== false) {
-                  showToast?.(`已断开「${serverName}」的 OAuth 授权`);
+                  showToast?.(tr(`已断开「${serverName}」的 OAuth 授权`));
                   this.renderToolsTab(true);
                 } else {
-                  showToast?.(d.error || "断开 MCP OAuth 失败", 2600);
+                  showToast?.(d.error || tr("断开 MCP OAuth 失败"), 2600);
                 }
               } catch (err) {
-                showToast?.("断开 MCP OAuth 失败: " + (err?.message || ""), 2600);
+                showToast?.(tr("断开 MCP OAuth 失败: ") + (err?.message || ""), 2600);
               }
             });
           });
@@ -1433,15 +1434,17 @@
                   }),
                 });
                 const d = await res.json().catch(() => ({}));
+                const tr = (s) => (typeof t === "function" ? t(s) : s);
                 if (!res.ok) return d.error || `HTTP ${res.status}`;
-                return d.content || d.log || "(暂无日志输出)";
+                return d.content || d.log || tr("(暂无日志输出)");
               };
+              const tr = (s) => (typeof t === "function" ? t(s) : s);
               const viewer = window.MgyDialog?.viewerModal({
-                title: `后台任务日志 · ${tk.title || tk.toolName || tk.taskId || "任务"}`,
-                initialText: "正在加载日志…",
+                title: `${tr("后台任务日志")} · ${tk.title || tk.toolName || tk.taskId || tr("任务")}`,
+                initialText: tr("正在加载日志…"),
                 onRefresh: fetchLog,
               });
-              const txt = await fetchLog().catch((e) => "加载失败: " + (e?.message || ""));
+              const txt = await fetchLog().catch((e) => tr("加载失败: ") + (e?.message || ""));
               viewer?.setText(txt);
             });
           });
@@ -3053,7 +3056,8 @@
           try {
             const msg = JSON.parse(ev.data);
             if (msg.error) {
-              showToast?.("听写错误: " + msg.error, 2600);
+              const tr = (s) => (typeof t === "function" ? t(s) : s);
+              showToast?.(tr("听写错误: ") + msg.error, 2600);
               this.stopDictation({ immediate: true });
               return;
             }
@@ -3156,7 +3160,8 @@
     // --- 7. Fork & Narration ---
     async forkAtStep(stepIndex) {
       if (!activeCascadeId) return;
-      const useWt = await window.MgyDialog.confirm(typeof t === "function" ? t("从该步骤分叉新会话？\n点击「独立 Worktree」将在新 Worktree 创建分叉，点「普通分叉」则在同一工作区分叉。") : "从该步骤分叉新会话？", { confirmText: "独立 Worktree", cancelText: "普通分叉" });
+      const tr = (s) => (typeof t === "function" ? t(s) : s);
+      const useWt = await window.MgyDialog.confirm(tr("从该步骤分叉新会话？\n点击「独立 Worktree」将在新 Worktree 创建分叉，点「普通分叉」则在同一工作区分叉。"), { confirmText: tr("独立 Worktree"), cancelText: tr("普通分叉") });
       try {
         const res = await fetch("/gateway/cascade/fork", {
           method: "POST",

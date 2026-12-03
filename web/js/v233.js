@@ -1163,7 +1163,7 @@
                   </div>
                   ${isRunning ? `<span class="btw-inline-card-dot running"></span>` : ""}
                 </button>
-                <button type="button" class="p3-mini-btn" data-btw-status-id="${cid}" title="查看支线结论与快速插入">速览</button>
+                <button type="button" class="p3-mini-btn" data-btw-status-id="${cid}" title="${escapeHtmlLocal(typeof t === "function" ? t("查看支线结论与快速插入") : "查看支线结论与快速插入")}">${escapeHtmlLocal(typeof t === "function" ? t("速览") : "速览")}</button>
               </div>
             `;
           })
@@ -1188,6 +1188,7 @@
 
   async function openBtwStatusDrawer(sideCascadeId) {
     if (!sideCascadeId) return;
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
     let overlay = document.getElementById("sheet-btw-status");
     if (!overlay) {
       overlay = document.createElement("div");
@@ -1199,18 +1200,21 @@
         <div class="ios-sheet-card">
           <div class="sheet-grabber"></div>
           <div class="sheet-header">
-            <h3 class="sheet-title">/btw 旁路问答详情</h3>
-            <button type="button" class="sheet-header-btn" id="btn-btw-status-close" aria-label="关闭">✕</button>
+            <h3 class="sheet-title">${escapeHtmlLocal(tr("/btw 旁路问答详情"))}</h3>
+            <button type="button" class="sheet-header-btn" id="btn-btw-status-close" aria-label="${escapeHtmlLocal(tr("关闭"))}">✕</button>
           </div>
           <div id="btw-status-body" style="padding:14px 16px calc(18px + env(safe-area-inset-bottom, 0px));display:flex;flex-direction:column;gap:12px;max-height:74dvh;overflow-y:auto;"></div>
         </div>`;
       document.body.appendChild(overlay);
       overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.classList.add("hidden"); });
       overlay.querySelector("#btn-btw-status-close")?.addEventListener("click", () => overlay.classList.add("hidden"));
+    } else {
+      const hdrTitle = overlay.querySelector(".sheet-title");
+      if (hdrTitle) hdrTitle.textContent = tr("/btw 旁路问答详情");
     }
     const bodyEl = overlay.querySelector("#btw-status-body");
     overlay.classList.remove("hidden");
-    bodyEl.innerHTML = `<div class="sheet-state"><div class="ios-spinner"></div><p>正在获取旁路分支状态…</p></div>`;
+    bodyEl.innerHTML = `<div class="sheet-state"><div class="ios-spinner"></div><p>${escapeHtmlLocal(tr("正在获取旁路分支状态…"))}</p></div>`;
     try {
       const res = await fetch(`/gateway/btw/status?cascadeId=${encodeURIComponent(sideCascadeId)}`, { credentials: "same-origin" });
       const d = await res.json().catch(() => ({}));
@@ -1218,16 +1222,16 @@
       const answer = String(d.answer || d.answerPreview || "").trim();
       const thinking = String(d.thinking || "").trim();
       const insertText = String(d.insertText || answer || "").trim();
-      const turnHint = d.forkTurnNumber ? `分叉自第 ${d.forkTurnNumber} 轮` : "";
+      const turnHint = d.forkTurnNumber ? tr(`分叉自第 ${d.forkTurnNumber} 轮`) : "";
       bodyEl.innerHTML = `
         ${turnHint ? `<div style="font-size:12px;color:var(--ios-secondary-label,#8e8e93);">${escapeHtmlLocal(turnHint)}</div>` : ""}
-        ${thinking ? `<details style="border:0.5px solid var(--ios-separator-subtle,rgba(128,128,128,0.25));border-radius:10px;padding:8px 10px;"><summary style="font-size:12px;cursor:pointer;color:var(--ios-secondary-label,#8e8e93);">查看思考过程</summary><div style="margin-top:6px;font-size:12.5px;white-space:pre-wrap;line-height:1.5;">${escapeHtmlLocal(thinking)}</div></details>` : ""}
+        ${thinking ? `<details style="border:0.5px solid var(--ios-separator-subtle,rgba(128,128,128,0.25));border-radius:10px;padding:8px 10px;"><summary style="font-size:12px;cursor:pointer;color:var(--ios-secondary-label,#8e8e93);">${escapeHtmlLocal(tr("查看思考过程"))}</summary><div style="margin-top:6px;font-size:12.5px;white-space:pre-wrap;line-height:1.5;">${escapeHtmlLocal(thinking)}</div></details>` : ""}
         <div class="markdown-content" style="padding:12px;border-radius:12px;background:var(--ios-secondary-bg,#1c1c1e);border:0.5px solid var(--ios-separator-subtle,rgba(128,128,128,0.22));font-size:14px;line-height:1.55;">
-          ${answer ? (typeof renderMarkdown === "function" ? renderMarkdown(answer) : escapeHtmlLocal(answer)) : "<span style='opacity:.65;'>仍在生成或暂无回复…</span>"}
+          ${answer ? (typeof renderMarkdown === "function" ? renderMarkdown(answer) : escapeHtmlLocal(answer)) : `<span style="opacity:.65;">${escapeHtmlLocal(tr("仍在生成或暂无回复…"))}</span>`}
         </div>
         <div style="display:flex;gap:10px;">
-          ${insertText ? `<button type="button" id="btn-btw-st-insert" class="v233-btn primary" style="flex:1;padding:10px;">插入主对话输入框</button>` : ""}
-          <button type="button" id="btn-btw-st-open" class="v233-btn" style="flex:1;padding:10px;">进入完整支线</button>
+          ${insertText ? `<button type="button" id="btn-btw-st-insert" class="v233-btn primary" style="flex:1;padding:10px;">${escapeHtmlLocal(tr("插入主对话输入框"))}</button>` : ""}
+          <button type="button" id="btn-btw-st-open" class="v233-btn" style="flex:1;padding:10px;">${escapeHtmlLocal(tr("进入完整支线"))}</button>
         </div>
       `;
       bodyEl.querySelector("#btn-btw-st-insert")?.addEventListener("click", () => {
@@ -1239,7 +1243,7 @@
         }
         overlay.classList.add("hidden");
         document.getElementById("dialog-btw")?.close();
-        window.showToast?.("已插入到主对话输入框");
+        window.showToast?.(tr("已插入到主对话输入框"));
       });
       bodyEl.querySelector("#btn-btw-st-open")?.addEventListener("click", () => {
         overlay.classList.add("hidden");
@@ -1247,7 +1251,7 @@
         if (typeof navigateTo === "function") navigateTo("#c=" + sideCascadeId);
       });
     } catch (err) {
-      bodyEl.innerHTML = `<div class="p3-empty" style="color:var(--ios-red,#ff453a);">${escapeHtmlLocal(err?.message || "加载失败")}</div>`;
+      bodyEl.innerHTML = `<div class="p3-empty" style="color:var(--ios-red,#ff453a);">${escapeHtmlLocal(err?.message || tr("加载失败"))}</div>`;
     }
   }
 
@@ -1388,9 +1392,10 @@
   }
 
   function renderInlineMediaHtml(ext, rawUrl) {
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
     if (AUDIO_EXTS.has(ext)) {
       const amrHint = ext === "amr"
-        ? `<div style="font-size:12px;color:var(--ios-secondary-label);margin-top:8px;">若当前浏览器内核不支持直接解码 .amr，请点下方链接下载播放。</div>`
+        ? `<div style="font-size:12px;color:var(--ios-secondary-label);margin-top:8px;">${escapeHtmlLocal(tr("若当前浏览器内核不支持直接解码 .amr，请点下方链接下载播放。"))}</div>`
         : "";
       return `<audio class="v233-audio-player" controls autoplay src="${escapeHtmlLocal(rawUrl)}"></audio>${amrHint}`;
     }
@@ -1404,6 +1409,7 @@
   }
 
   function openMediaPreviewModal(uri, title) {
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
     const dlg = document.getElementById("dialog-media-preview");
     const bodyEl = document.getElementById("media-dialog-body");
     const titleEl = document.getElementById("media-dialog-title");
@@ -1417,10 +1423,10 @@
     const rawUrl = typeof window.resolveMediaRawUrl === "function" ? window.resolveMediaRawUrl(uri) : `/api/v1/files/raw?uri=${encodeURIComponent(uri)}`;
     const downloadUrl = appendDownloadQuery(rawUrl);
 
-    if (titleEl) titleEl.textContent = title || (uri.split("/").pop() || "文件预览");
+    if (titleEl) titleEl.textContent = title || (uri.split("/").pop() || tr("文件预览"));
     if (extLink) extLink.href = downloadUrl;
 
-    bodyEl.innerHTML = `<div style="padding:28px;text-align:center;color:var(--ios-secondary-label);font-size:13px;">正在检查文件大小…</div>`;
+    bodyEl.innerHTML = `<div style="padding:28px;text-align:center;color:var(--ios-secondary-label);font-size:13px;">${escapeHtmlLocal(tr("正在检查文件大小…"))}</div>`;
     if (typeof dlg.showModal === "function") dlg.showModal();
 
     const mountInlineMedia = () => {

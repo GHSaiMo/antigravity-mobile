@@ -167,6 +167,66 @@ func TestLocalizeMainJS_V237FixesAndFourLangParity(t *testing.T) {
 			t.Errorf("[ja] missing %q in:\n%s", want, jaOut)
 		}
 	}
+
+	// tr
+	trOut := string(LocalizeMainJSForLang(snippet, "tr"))
+	for _, want := range []string{
+		`xhigh:"Ekstra"`,
+		`(Object.hasOwn(l$b,k)?l$b[k]:void 0)||r.thinkingDisplayName`,
+		"`Plan, ${b} / ${c} adım tamamlandı`",
+		"`Merhaba ${a}, bugün ne inşa edelim?`",
+		"`Proje seçin, mevcut: ${od}`",
+		"`Dal, mevcut: ${br}`",
+		`close:"Kapat"`,
+		`default:return"Sistem"`,
+		`["System Prompt"]`,
+		`label:"Sistem İstemi"`,
+	} {
+		if !strings.Contains(trOut, want) {
+			t.Errorf("[tr] missing %q in:\n%s", want, trOut)
+		}
+	}
+}
+
+func TestL10nDesktopBundleParityZhHantJaTr(t *testing.T) {
+	if len(l10nExactPatchesTr) != len(l10nExactPatchesJa) || len(l10nExactPatchesTr) != len(l10nExactPatchesZhHant) {
+		t.Fatalf("exact patch count mismatch: tr=%d ja=%d zhHant=%d", len(l10nExactPatchesTr), len(l10nExactPatchesJa), len(l10nExactPatchesZhHant))
+	}
+	for i := range l10nExactPatchesJa {
+		if !bytes.Equal(l10nExactPatchesTr[i].old, l10nExactPatchesJa[i].old) {
+			t.Errorf("exact patch[%d] old mismatch: tr=%q vs ja=%q", i, string(l10nExactPatchesTr[i].old), string(l10nExactPatchesJa[i].old))
+		}
+	}
+	if len(l10nPatchesTr) != len(l10nPatchesJa) || len(l10nPatchesTr) != len(l10nPatchesZhHant) {
+		t.Fatalf("regex/tpl patch count mismatch: tr=%d ja=%d zhHant=%d", len(l10nPatchesTr), len(l10nPatchesJa), len(l10nPatchesZhHant))
+	}
+	for i := range l10nPatchesJa {
+		if l10nPatchesTr[i].anchor != l10nPatchesJa[i].anchor {
+			t.Errorf("l10nPatch[%d] anchor mismatch: tr=%q vs ja=%q", i, l10nPatchesTr[i].anchor, l10nPatchesJa[i].anchor)
+		}
+	}
+	checkMapParity := func(name string, jaMap, trMap, hantMap map[string]string) {
+		for k := range jaMap {
+			if v, ok := trMap[k]; !ok || strings.TrimSpace(v) == "" {
+				t.Errorf("%s: missing or empty TR key %q", name, k)
+			}
+			if v, ok := hantMap[k]; !ok || strings.TrimSpace(v) == "" {
+				t.Errorf("%s: missing or empty zh-Hant key %q", name, k)
+			}
+		}
+		for k, v := range trMap {
+			if _, ok := jaMap[k]; !ok {
+				t.Errorf("%s: unexpected extra TR key %q", name, k)
+			}
+			if strings.ContainsAny(v, "\"\r\n\\") {
+				t.Errorf("%s: TR value for %q is not splice-safe: %q", name, k, v)
+			}
+		}
+	}
+	checkMapParity("l10nAnywhere", l10nAnywhereJa, l10nAnywhereTr, l10nAnywhereZhHant)
+	checkMapParity("l10nUIProp", l10nUIPropJa, l10nUIPropTr, l10nUIPropZhHant)
+	checkMapParity("l10nSafe", l10nSafeJa, l10nSafeTr, l10nSafeZhHant)
+	checkMapParity("l10nHeaderProp", l10nHeaderPropJa, l10nHeaderPropTr, l10nHeaderPropZhHant)
 }
 
 func TestLocalizeMainJS_GoogleFontsImportPreservesMermaidCSS(t *testing.T) {

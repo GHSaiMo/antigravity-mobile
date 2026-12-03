@@ -6411,7 +6411,15 @@ function renderAuditSheetContent(meter) {
         const subTok = Number(meter.subagentTotalTokens) || 0;
         if (subCount > 0 || subTok > 0) {
           splitWrap.classList.remove("hidden");
-          const lang = window.I18n?.isZhHant?.() ? "zh-Hant" : (window.I18n?.isZhHans?.() ? "zh" : (window.I18n?.isJa?.() ? "ja" : "en"));
+          const lang = window.I18n?.isTr?.()
+            ? "tr"
+            : window.I18n?.isZhHant?.()
+              ? "zh-Hant"
+              : window.I18n?.isZhHans?.()
+                ? "zh"
+                : window.I18n?.isJa?.()
+                  ? "ja"
+                  : "en";
           const mainSteps = Number(meter.mainSessionSteps) || 0;
           const subSteps = Number(meter.subagentSteps) || 0;
           const mainTok = meter.mainSessionTotalTokens != null
@@ -6427,20 +6435,24 @@ function renderAuditSheetContent(meter) {
           if (mainLblEl) {
             mainLblEl.textContent = lang === "en"
               ? (mainSteps > 0 ? `Main Chat (${mainSteps} steps)` : "Main Chat")
-              : lang === "ja"
-                ? (mainSteps > 0 ? `メイン会話 (${mainSteps} ステップ)` : "メイン会話")
-                : lang === "zh-Hant"
-                  ? (mainSteps > 0 ? `主對話（${mainSteps} 步）` : "主對話")
-                  : (mainSteps > 0 ? `主对话（${mainSteps} 步）` : "主对话");
+              : lang === "tr"
+                ? (mainSteps > 0 ? `Ana Sohbet (${mainSteps} adım)` : "Ana Sohbet")
+                : lang === "ja"
+                  ? (mainSteps > 0 ? `メイン会話 (${mainSteps} ステップ)` : "メイン会話")
+                  : lang === "zh-Hant"
+                    ? (mainSteps > 0 ? `主對話（${mainSteps} 步）` : "主對話")
+                    : (mainSteps > 0 ? `主对话（${mainSteps} 步）` : "主对话");
           }
           if (subLblEl) {
             subLblEl.textContent = lang === "en"
               ? (subSteps > 0 ? `Subagents ×${nSub} (${subSteps} steps)` : `Subagents ×${nSub}`)
-              : lang === "ja"
-                ? (subSteps > 0 ? `サブエージェント ×${nSub} (${subSteps} ステップ)` : `サブエージェント ×${nSub}`)
-                : lang === "zh-Hant"
-                  ? (subSteps > 0 ? `子智慧體 ×${nSub}（${subSteps} 步）` : `子智慧體 ×${nSub}`)
-                  : (subSteps > 0 ? `子智能体 ×${nSub}（${subSteps} 步）` : `子智能体 ×${nSub}`);
+              : lang === "tr"
+                ? (subSteps > 0 ? `Alt Ajanlar ×${nSub} (${subSteps} adım)` : `Alt Ajanlar ×${nSub}`)
+                : lang === "ja"
+                  ? (subSteps > 0 ? `サブエージェント ×${nSub} (${subSteps} ステップ)` : `サブエージェント ×${nSub}`)
+                  : lang === "zh-Hant"
+                    ? (subSteps > 0 ? `子代理 ×${nSub}（${subSteps} 步）` : `子代理 ×${nSub}`)
+                    : (subSteps > 0 ? `子智能体 ×${nSub}（${subSteps} 步）` : `子智能体 ×${nSub}`);
           }
           if (mainValEl) {
             mainValEl.textContent = mainCost >= 0.01 ? `${mainTok.toLocaleString()} (≈ $${mainCost.toFixed(2)})` : mainTok.toLocaleString();

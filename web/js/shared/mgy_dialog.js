@@ -141,12 +141,11 @@
 
   function confirmBox(message, options = {}) {
     ensureStyles();
-    const {
-      title = "",
-      confirmText = _t("确定"),
-      cancelText = _t("取消"),
-      destructive = false,
-    } = typeof options === "string" ? { title: options } : options;
+    const opts = typeof options === "string" ? { title: options } : (options || {});
+    const title = opts.title || "";
+    const confirmText = opts.confirmText || opts.confirmLabel || _t("确定");
+    const cancelText = opts.cancelText || opts.cancelLabel || _t("取消");
+    const destructive = Boolean(opts.destructive);
     return new Promise((resolve) => {
       const ov = document.createElement("div");
       ov.className = "mgy-dlg-overlay";
@@ -266,8 +265,9 @@
     });
   }
 
-  function viewerModal({ title = "", initialText = "", onRefresh = null } = {}) {
+  function viewerModal({ title = "", initialText = "", content = "", onRefresh = null } = {}) {
     ensureStyles();
+    const bodyText = initialText || content || "";
     const ov = document.createElement("div");
     ov.className = "mgy-dlg-overlay";
     ov.setAttribute("data-mgy-ai-ui", "1");
@@ -281,7 +281,7 @@
             <button type="button" class="p3-mini-btn" data-close="1">${_esc(_t("关闭"))}</button>
           </div>
         </div>
-        <pre class="mgy-dlg-viewer-pre">${_esc(initialText)}</pre>
+        <pre class="mgy-dlg-viewer-pre">${_esc(bodyText)}</pre>
       </div>`;
     const pre = ov.querySelector(".mgy-dlg-viewer-pre");
     const close = () => {

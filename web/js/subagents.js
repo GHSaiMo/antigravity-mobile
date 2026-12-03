@@ -44,19 +44,22 @@ const SubagentManager = {
       return;
     }
     card.classList.remove("hidden");
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
     const singleHeaderAttrs = running.length === 1
       ? ` data-act="open" data-id="${escapeHtml(running[0].conversationId)}" style="cursor:pointer;"`
       : "";
+    const runningHeaderText =
+      tr(`${running.length} 个子代理运行中`) + (running.length === 1 ? ` · ${tr("点击查看 ›")}` : "");
     card.innerHTML =
-      `<div class="subagents-header"${singleHeaderAttrs}><div class="ios-spinner subagents-spinner"></div><span>${running.length} 个子代理运行中${running.length === 1 ? " · 点击查看 ›" : ""}</span></div>` +
+      `<div class="subagents-header"${singleHeaderAttrs}><div class="ios-spinner subagents-spinner"></div><span>${escapeHtml(runningHeaderText)}</span></div>` +
       running
         .map(
           (s) => `<div class="subagents-row" data-id="${escapeHtml(s.conversationId)}">
             <button type="button" class="subagents-open" data-act="open" data-id="${escapeHtml(s.conversationId)}">
               <span class="subagents-name">${escapeHtml(subagentDisplayName(s))}</span>
-              <span class="subagents-meta">${escapeHtml([s.typeName || "", subagentModelBadge(s), s.stepCount ? `${s.stepCount} 步` : ""].filter(Boolean).join(" · "))}</span>
+              <span class="subagents-meta">${escapeHtml([s.typeName ? tr(s.typeName) : "", subagentModelBadge(s), s.stepCount ? tr(`${s.stepCount} 步`) : ""].filter(Boolean).join(" · "))}</span>
             </button>
-            <button type="button" class="subagents-stop" data-act="stop" data-id="${escapeHtml(s.conversationId)}" data-feature="subagents" aria-label="关停子代理" title="关停子代理"><i></i></button>
+            <button type="button" class="subagents-stop" data-act="stop" data-id="${escapeHtml(s.conversationId)}" data-feature="subagents" aria-label="${escapeHtml(tr("关停子代理"))}" title="${escapeHtml(tr("关停子代理"))}"><i></i></button>
           </div>`,
         )
         .join("");
@@ -121,7 +124,8 @@ function subagentDisplayName(s) {
 }
 
 function subagentStatusText(status) {
-  return status === "running" ? "运行中" : status === "gone" ? "已清理" : status === "done" ? "已结束" : "";
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  return status === "running" ? tr("运行中") : status === "gone" ? tr("已清理") : status === "done" ? tr("已结束") : "";
 }
 
 function subagentRequestedTier(s) {
@@ -146,13 +150,14 @@ function buildSubagentCardHtml(sub) {
   const status = SubagentManager.statusOf(sub.conversationId) || "";
   const live = SubagentManager.byId.get(sub.conversationId) || {};
   const merged = { ...sub, ...live, runtimeModel: live.runtimeModel || sub.runtimeModel };
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
   const name = subagentDisplayName(merged);
   const metaParts = [];
-  if (merged.typeName && merged.typeName !== name) metaParts.push(merged.typeName);
+  if (merged.typeName && merged.typeName !== name) metaParts.push(tr(merged.typeName));
   const modelBadge = subagentModelBadge(merged);
   if (modelBadge) metaParts.push(modelBadge);
   if (status && status !== "done") metaParts.push(subagentStatusText(status));
-  if (status === "running" && live.stepCount) metaParts.push(`${live.stepCount} 步`);
+  if (status === "running" && live.stepCount) metaParts.push(tr(`${live.stepCount} 步`));
   const icon =
     status === "running"
       ? '<div class="ios-spinner subagent-icon-spin"></div>'

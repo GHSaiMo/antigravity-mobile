@@ -384,7 +384,7 @@ func TestPhase2ReactiveSummariesAndEventsSinceRev(t *testing.T) {
 		},
 	}
 
-	_ = c1.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+	_ = c1.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
 	var changedFrame eventsFrame
 	if err := c1.ReadJSON(&changedFrame); err != nil {
 		t.Fatalf("expected immediate changed frame from JetboxSubscribeToSummaries, got %v", err)

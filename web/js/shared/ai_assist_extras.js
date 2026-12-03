@@ -179,7 +179,7 @@
           <label style="font-size:12px;color:var(--ios-secondary-label,#8e8e93);">${_esc(_t("通道模式"))}</label>
           <select id="np-eng-mode" class="p3-input">
             <option value="inherit"${mode === "inherit" ? " selected" : ""}>${_esc(_t("跟随翻译通道"))}</option>
-            ${providers.map((p) => `<option value="${_esc(p.id)}"${mode === p.id ? " selected" : ""}>${_esc(p.name || p.id)}</option>`).join("")}
+            ${providers.map((p) => `<option value="${_esc(p.id)}"${mode === p.id ? " selected" : ""}>${_esc(_t(p.name || p.id))}</option>`).join("")}
           </select>
         </div>
         ${builtinNotice ? `<div class="ai-engine-builtin-notice" style="margin:2px 0;">${_esc(builtinNotice)}</div>` : ""}

@@ -4188,7 +4188,7 @@
   function renderNativeNotifSection(sec) {
     if (!sec || !sec.isConnected) return;
     const bridgeTxt = IS_EN ? "Manage Quotas, AI Assist, Cross-Device Sync & Updates in one place" : (IS_TR ? "Kotalar, AI Yardım, Cihazlar Arası Eşitleme ve Güncellemeleri tek yerden yönetin" : (IS_JA ? "クォータ・AI翻訳・同期設定をまとめて管理" : (IS_ZH_HANT ? "在 Multigravity 統一設定中心管理額度、AI 輔助與跨端同步偏好" : "在 Multigravity 统一设置中心管理额度、AI 辅助与跨端同步偏好")));
-    const bridgeBtn = IS_EN ? "Open Center →" : (IS_TR ? "Merkezi Aç →" : (IS_JA ? "設定中心を開く →" : (IS_ZH_HANT ? "開啟設定中心 →" : "打开设置中心 →")));
+    const bridgeBtn = IS_EN ? "Open Center →" : (IS_TR ? "Merkezi Aç →" : (IS_JA ? "設定センターを開く →" : (IS_ZH_HANT ? "開啟設定中心 →" : "打开设置中心 →")));
     sec.innerHTML = `
       <div class="mgy-sc-bridge-bar">
         <span>${esc(bridgeTxt)}</span>
@@ -4427,7 +4427,7 @@
   function renderNativeFileLimitsSection(sec) {
     if (!sec || !sec.isConnected) return;
     const bridgeTxt = IS_EN ? "Manage all Gateway, File Limits & Cross-Device Sync Preferences in one unified panel" : (IS_TR ? "Tüm Ağ Geçidi, Dosya Sınırları ve Eşitleme Tercihlerini tek panelde yönetin" : (IS_JA ? "ゲートウェイ共通・ファイル上限・クロス端末同期設定を統合パネルで管理" : (IS_ZH_HANT ? "在 Multigravity 統一設定中心一站管理檔案上限與全部跨端同步偏好" : "在 Multigravity 统一设置中心一站管理文件限额与全部跨端同步偏好")));
-    const bridgeBtn = IS_EN ? "Open Center →" : (IS_TR ? "Merkezi Aç →" : (IS_JA ? "設定中心を開く →" : (IS_ZH_HANT ? "開啟設定中心 →" : "打开设置中心 →")));
+    const bridgeBtn = IS_EN ? "Open Center →" : (IS_TR ? "Merkezi Aç →" : (IS_JA ? "設定センターを開く →" : (IS_ZH_HANT ? "開啟設定中心 →" : "打开设置中心 →")));
     sec.innerHTML = `
       <div class="mgy-sc-bridge-bar" style="margin-top:12px;">
         <span>${esc(bridgeTxt)}</span>
@@ -4662,9 +4662,9 @@
       </div>
     `;
     const skins = [
-      { id: "auto", label: pick("跟随明暗", "跟隨明暗", "Auto", "自動"), color: "linear-gradient(135deg,#161820 50%,#ffffff 50%)" },
-      { id: "default-dark", label: pick("经典深色", "經典深色", "Dark", "ダーク"), color: "#161820" },
-      { id: "default-light", label: pick("经典浅色", "經典淺色", "Light", "ライト"), color: "#ffffff" },
+      { id: "auto", label: pick("跟随明暗", "跟隨明暗", "Auto", "自動", "Otomatik"), color: "linear-gradient(135deg,#161820 50%,#ffffff 50%)" },
+      { id: "default-dark", label: pick("经典深色", "經典深色", "Dark", "ダーク", "Koyu"), color: "#161820" },
+      { id: "default-light", label: pick("经典浅色", "經典淺色", "Light", "ライト", "Açık"), color: "#ffffff" },
       { id: "solarized-light", label: "Solarized", color: "#FDF6E3" },
       { id: "nord", label: "Nord", color: "#2E3440" },
       { id: "tokyo-night", label: "Tokyo Night", color: "#1A1B26" },
@@ -4686,21 +4686,21 @@
     const dlOpts = dlValues.map((v) => ({ v, l: formatFileLimitOption(v, true) }));
     return `
       <div class="mgy-sc-sec-title">
-        <span>${esc(pick("全端同步（含当前电脑端）", "全端同步（含目前電腦端）", "All Devices (Including This Desktop Web)", "全端末同期（PC Web 含む）"))}</span>
+        <span>${esc(pick("全端同步（含当前电脑端）", "全端同步（含目前電腦端）", "All Devices (Including This Desktop Web)", "全端末同期（PC Web 含む）", "Tüm Cihazlar (Bu Masaüstü Web Dahil)"))}</span>
         ${badgeGlobal}
       </div>
       <div class="mgy-sc-card">
         <div class="mgy-sc-row">
           <div class="mgy-sc-row-main">
-            <div class="mgy-sc-row-title">${esc(pick("对话列表排序方式", "對話列表排序方式", "Conversation Sort Mode", "会話リストの並び順"))}</div>
-            <div class="mgy-sc-row-desc">${esc(pick("与所有客户端双向同步，支持手动拖拽调整顺序", "與所有客戶端雙向同步，支援手動拖曳排序", "Synced across all clients with manual drag ordering", "全端末で並び順を双方向同期"))}</div>
+            <div class="mgy-sc-row-title">${esc(pick("对话列表排序方式", "對話列表排序方式", "Conversation Sort Mode", "会話リストの並び順", "Sohbet Sıralama Modu"))}</div>
+            <div class="mgy-sc-row-desc">${esc(pick("与所有客户端双向同步，支持手动拖拽调整顺序", "與所有客戶端雙向同步，支援手動拖曳排序", "Synced across all clients with manual drag ordering", "全端末で並び順を双方向同期", "Tüm istemcilerle iki yönlü eşitlenir; sürükleyerek manuel sıralama desteklenir"))}</div>
           </div>
           <div class="mgy-sc-seg">
-            <button type="button" class="mgy-sc-seg-btn${cockpitState.orderMode !== "creation" ? " active" : ""}" data-roam-order="activity">${esc(pick("最近活跃", "最近活躍", "Recent", "最近のアクティビティ"))}</button>
-            <button type="button" class="mgy-sc-seg-btn${cockpitState.orderMode === "creation" ? " active" : ""}" data-roam-order="creation">${esc(pick("创建时间", "建立時間", "Created", "作成日時"))}</button>
+            <button type="button" class="mgy-sc-seg-btn${cockpitState.orderMode !== "creation" ? " active" : ""}" data-roam-order="activity">${esc(pick("最近活跃", "最近活躍", "Recent", "最近のアクティビティ", "Son Etkinlik"))}</button>
+            <button type="button" class="mgy-sc-seg-btn${cockpitState.orderMode === "creation" ? " active" : ""}" data-roam-order="creation">${esc(pick("创建时间", "建立時間", "Created", "作成日時", "Oluşturulma"))}</button>
           </div>
         </div>
-        ${swRow("cockpitEmailMasked", pick("隐藏账号邮箱", "隱藏帳號信箱", "Mask Account Emails", "メールアドレスをマスク"), pick("在额度看板、截图与录屏时自动隐藏邮箱中间字符", "在額度看板、截圖與錄屏時自動隱藏信箱中間字元", "Redact account emails across web & mobile quota views", "全端末のクォータ画面でメールを伏せ字表示"), p.cockpitEmailMasked)}
+        ${swRow("cockpitEmailMasked", pick("隐藏账号邮箱", "隱藏帳號信箱", "Mask Account Emails", "メールアドレスをマスク", "Hesap E-postalarını Gizle"), pick("在额度看板、截图与录屏时自动隐藏邮箱中间字符", "在額度看板、截圖與錄屏時自動隱藏信箱中間字元", "Redact account emails across web & mobile quota views", "全端末のクォータ画面でメールを伏せ字表示", "Web ve mobil kota görünümlerinde hesap e-posta adreslerini maskeler"), p.cockpitEmailMasked)}
         <div class="mgy-sc-row">
           <div class="mgy-sc-row-main">
             <div class="mgy-sc-row-title">${esc(T.filePreviewTitle)}</div>
@@ -4722,36 +4722,36 @@
       </div>
 
       <div class="mgy-sc-sec-title">
-        <span>${esc(pick("手机端与 PWA 显示偏好", "手機端與 PWA 顯示偏好", "Mobile App & PWA Display Preferences", "モバイル・PWA 表示設定"))}</span>
+        <span>${esc(pick("手机端与 PWA 显示偏好", "手機端與 PWA 顯示偏好", "Mobile App & PWA Display Preferences", "モバイル・PWA 表示設定", "Mobil Uygulama ve PWA Görünüm Tercihleri"))}</span>
         ${badgeMobile}
       </div>
-      <div class="mgy-sc-sec-hint">${esc(pick("以下选项保存在网关，会实时同步到您的手机 App 和 /pwa 页面；当前电脑端界面由官方工作台控制，不受影响。", "以下選項儲存在閘道，會即時同步到手機 App 與 /pwa 頁面；目前電腦端介面不受影響。", "Saved on the gateway and synced to iOS, Android & /pwa. The official Desktop Web layout is unaffected.", "ゲートウェイに保存され、iOS・Android・/pwa へ同期されます（PC Web のレイアウトには影響しません）。"))}</div>
+      <div class="mgy-sc-sec-hint">${esc(pick("以下选项保存在网关，会实时同步到您的手机 App 和 /pwa 页面；当前电脑端界面由官方工作台控制，不受影响。", "以下選項儲存在閘道，會即時同步到手機 App 與 /pwa 頁面；目前電腦端介面不受影響。", "Saved on the gateway and synced to iOS, Android & /pwa. The official Desktop Web layout is unaffected.", "ゲートウェイに保存され、iOS・Android・/pwa へ同期されます（PC Web のレイアウトには影響しません）。", "Ağ geçidinde saklanır ve iOS, Android ile /pwa ile eşitlenir. Resmi Masaüstü Web düzenini etkilemez."))}</div>
       <div class="mgy-sc-card">
-        ${swRow("showToolDetails", pick("默认展开命令与文件操作详情", "預設展開命令與檔案操作詳情", "Expand Tool & Command Details", "コマンド・ファイル操作詳細を展開"), pick("关闭后检索、读写与命令步骤收起为单行摘要", "關閉後檢索與命令步驟收起為單行摘要", "Collapse search & command steps to a single summary line when off", "オフ時は単一行サマリーに折り畳み"), p.showToolDetails)}
-        ${swRow("showRunningTasksExpanded", pick("默认展开底部运行中任务栏", "預設展開底部執行中任務列", "Expand Running Tasks Bar", "実行中タスクバーを展開"), pick("完整展示运行中任务；关闭后折叠并保留终止按钮", "完整展示執行中任務；關閉後摺疊並保留終止按鈕", "Show full running tasks panel; collapse with stop button when off", "実行中タスクをフル表示"), p.showRunningTasksExpanded)}
-        ${swRow("showAlwaysContextMeter", pick("顶部始终显示上下文占用", "頂部始終顯示上下文佔用", "Always Show Context Usage", "コンテキスト残量を常時表示"), pick("关闭后仅在占用 ≥ 70% 或缓存预警时显示", "關閉後僅在佔用 ≥ 70% 或快取預警時顯示", "Only show at ≥ 70% or cache warning when off", "オフ時は70%以上または警告時のみ表示"), p.showAlwaysContextMeter)}
-        ${swRow("newChatLaunchpadEnabled", pick("新建对话显示快捷入口", "新建對話顯示快捷入口", "Show New-Chat Quick Launch", "新規チャットランチャーを表示"), pick("展示快捷指令与常用模板；关闭后直达空白输入框", "展示快捷指令與常用範本；關閉後直達空白輸入框", "Show quick prompts & templates on new chat", "クイックプロンプトとテンプレートを表示"), p.newChatLaunchpadEnabled)}
-        ${swRow("groupByWorkspace", pick("对话按工作区分组", "對話按工作區分組", "Group Conversations by Workspace", "ワークスペース別にグループ化"), pick("在 PWA 与手机端以可折叠工作区文件夹组织对话", "在 PWA 與手機端以可摺疊工作區資料夾組織對話", "Organize conversations into collapsible workspace folders", "折りたたみ可能なワークスペース別に整理"), p.groupByWorkspace)}
+        ${swRow("showToolDetails", pick("默认展开命令与文件操作详情", "預設展開命令與檔案操作詳情", "Expand Tool & Command Details", "コマンド・ファイル操作詳細を展開", "Araç ve Komut Ayrıntılarını Genişlet"), pick("关闭后检索、读写与命令步骤收起为单行摘要", "關閉後檢索與命令步驟收起為單行摘要", "Collapse search & command steps to a single summary line when off", "オフ時は単一行サマリーに折り畳み", "Kapalıyken arama ve komut adımlarını tek satır özete daraltır"), p.showToolDetails)}
+        ${swRow("showRunningTasksExpanded", pick("默认展开底部运行中任务栏", "預設展開底部執行中任務列", "Expand Running Tasks Bar", "実行中タスクバーを展開", "Çalışan Görevler Çubuğunu Genişlet"), pick("完整展示运行中任务；关闭后折叠并保留终止按钮", "完整展示執行中任務；關閉後摺疊並保留終止按鈕", "Show full running tasks panel; collapse with stop button when off", "実行中タスクをフル表示", "Çalışan görevleri açık gösterir; kapalıyken durdurma düğmesiyle daraltır"), p.showRunningTasksExpanded)}
+        ${swRow("showAlwaysContextMeter", pick("顶部始终显示上下文占用", "頂部始終顯示上下文佔用", "Always Show Context Usage", "コンテキスト残量を常時表示", "Bağlam Kullanımını Her Zaman Göster"), pick("关闭后仅在占用 ≥ 70% 或缓存预警时显示", "關閉後僅在佔用 ≥ 70% 或快取預警時顯示", "Only show at ≥ 70% or cache warning when off", "オフ時は70%以上または警告時のみ表示", "Kapalıyken yalnızca ≥ %70 kullanımda veya önbellek uyarısında gösterilir"), p.showAlwaysContextMeter)}
+        ${swRow("newChatLaunchpadEnabled", pick("新建对话显示快捷入口", "新建對話顯示快捷入口", "Show New-Chat Quick Launch", "新規チャットランチャーを表示", "Yeni Sohbet Başlatıcısını Göster"), pick("展示快捷指令与常用模板；关闭后直达空白输入框", "展示快捷指令與常用範本；關閉後直達空白輸入框", "Show quick prompts & templates on new chat", "クイックプロンプトとテンプレートを表示", "Yeni sohbette hızlı istemleri ve şablonları gösterir"), p.newChatLaunchpadEnabled)}
+        ${swRow("groupByWorkspace", pick("对话按工作区分组", "對話按工作區分組", "Group Conversations by Workspace", "ワークスペース別にグループ化", "Sohbetleri Çalışma Alanına Göre Grupla"), pick("在 PWA 与手机端以可折叠工作区文件夹组织对话", "在 PWA 與手機端以可摺疊工作區資料夾組織對話", "Organize conversations into collapsible workspace folders", "折りたたみ可能なワークスペース別に整理", "Sohbetleri daraltılabilir çalışma alanı klasörlerinde düzenler"), p.groupByWorkspace)}
         ${swRow("showInputBarPermissionChip", pick("输入框旁显示权限快捷按钮", "輸入框旁顯示權限快捷按鈕", "Show Quick Permission Button", "入力欄に権限切替ボタンを表示", "Hızlı İzin Düğmesini Göster"), pick("在手机端与 PWA 输入框旁一键切换当前对话的审批权限", "在手機端與 PWA 輸入框旁一鍵切換目前對話的審批權限", "Quick-toggle per-conversation approval mode beside the composer", "モバイル/PWA の入力欄横で承認モードを素早く切替", "Yazma alanının yanında sohbet onay modunu hızla değiştirin"), p.showInputBarPermissionChip)}
         ${swRow("confirmBeforeStop", pick("点击停止时二次确认", "點擊停止時二次確認", "Confirm Before Stopping", "停止時に確認ダイアログを表示", "Durdurmadan Önce Onayla"), pick("默认关闭；开启后点击任意停止按钮均会先弹窗确认，防止误触中断", "預設關閉；開啟後點擊任意停止按鈕均會先彈窗確認，防止誤觸中斷", "Off by default; ask for confirmation on every stop button to prevent accidental interrupts", "既定はオフ。オンにするとすべての停止ボタンで確認ダイアログを表示します", "Varsayılan kapalı; kazara kesintileri önlemek için her durdurma düğmesinde onay ister"), p.confirmBeforeStop)}
-        ${swRow("weeklyPaceCursor", pick("周额度显示消耗进度线", "週額度顯示消耗進度線", "Show Weekly Quota Pace Line", "週次クォータに基準ペース線を表示"), pick("在额度条上标出按时间均速消耗的参考位置", "在額度條上標出按時間均速消耗的參考位置", "Show time-paced reference notch on weekly quota bars", "週次バーに時間経過の基準線を表示"), p.weeklyPaceCursor)}
-        ${swRow("modelPickerQuotaEnabled", pick("模型列表显示剩余额度", "模型列表顯示剩餘額度", "Show Quota in Model Picker", "モデル選択に残量を表示"), pick("在模型选择器右侧显示剩余百分比（低于 20% 标红）", "在模型選擇器右側顯示剩餘百分比（低於 20% 標紅）", "Display remaining quota beside each model", "各モデルの横にクォータ残量を表示"), p.modelPickerQuotaEnabled)}
+        ${swRow("weeklyPaceCursor", pick("周额度显示消耗进度线", "週額度顯示消耗進度線", "Show Weekly Quota Pace Line", "週次クォータに基準ペース線を表示", "Haftalık Kota Tempo Çizgisini Göster"), pick("在额度条上标出按时间均速消耗的参考位置", "在額度條上標出按時間均速消耗的參考位置", "Show time-paced reference notch on weekly quota bars", "週次バーに時間経過の基準線を表示", "Haftalık kota çubuklarında zamana göre eşit tüketim çizgisini gösterir"), p.weeklyPaceCursor)}
+        ${swRow("modelPickerQuotaEnabled", pick("模型列表显示剩余额度", "模型列表顯示剩餘額度", "Show Quota in Model Picker", "モデル選択に残量を表示", "Model Seçicide Kotayı Göster"), pick("在模型选择器右侧显示剩余百分比（低于 20% 标红）", "在模型選擇器右側顯示剩餘百分比（低於 20% 標紅）", "Display remaining quota beside each model", "各モデルの横にクォータ残量を表示", "Her modelin yanında kalan kota yüzdesini gösterir (%20 altı kırmızı)"), p.modelPickerQuotaEnabled)}
         <div class="mgy-sc-row" data-roam-win-row="1" style="${p.modelPickerQuotaEnabled ? "" : "opacity:0.46;pointer-events:none;"}">
           <div class="mgy-sc-row-main">
-            <div class="mgy-sc-row-title">${esc(pick("模型列表额度显示周期", "模型列表額度顯示週期", "Model Picker Quota Window", "モデル残量の表示期間"))}</div>
+            <div class="mgy-sc-row-title">${esc(pick("模型列表额度显示周期", "模型列表額度顯示週期", "Model Picker Quota Window", "モデル残量の表示期間", "Model Seçici Kota Penceresi"))}</div>
           </div>
           <div class="mgy-sc-seg">
             <button type="button" class="mgy-sc-seg-btn${p.modelPickerQuotaWindow !== "weekly" ? " active" : ""}" data-roam-win="5h">5h</button>
-            <button type="button" class="mgy-sc-seg-btn${p.modelPickerQuotaWindow === "weekly" ? " active" : ""}" data-roam-win="weekly">${esc(pick("每周", "每週", "Weekly", "週間"))}</button>
+            <button type="button" class="mgy-sc-seg-btn${p.modelPickerQuotaWindow === "weekly" ? " active" : ""}" data-roam-win="weekly">${esc(pick("每周", "每週", "Weekly", "週間", "Haftalık"))}</button>
           </div>
         </div>
         <div class="mgy-sc-row">
           <div class="mgy-sc-row-main">
-            <div class="mgy-sc-row-title">${esc(pick("首页默认展示的额度池", "首頁預設展示的額度池", "Default Home Quota Pool", "ホーム既定クォータ表示"))}</div>
-            <div class="mgy-sc-row-desc">${esc(pick("同步手机端首页状态栏与桌面小组件默认展示的额度池", "同步手機端首頁狀態列與桌面小元件預設展示的額度池", "Syncs the primary quota pool shown on Home & Widgets", "ホームやウィジェットに表示する既定プール"))}</div>
+            <div class="mgy-sc-row-title">${esc(pick("首页默认展示的额度池", "首頁預設展示的額度池", "Default Home Quota Pool", "ホーム既定クォータ表示", "Varsayılan Ana Sayfa Kota Havuzu"))}</div>
+            <div class="mgy-sc-row-desc">${esc(pick("同步手机端首页状态栏与桌面小组件默认展示的额度池", "同步手機端首頁狀態列與桌面小元件預設展示的額度池", "Syncs the primary quota pool shown on Home & Widgets", "ホームやウィジェットに表示する既定プール", "Ana Sayfa ve araç takımlarında gösterilen birincil kota havuzunu eşitler"))}</div>
           </div>
           <select class="mgy-sc-select" data-roam-sel="selectedQuotaBucket">
-            <option value="auto"${p.selectedQuotaBucket === "auto" ? " selected" : ""}>${esc(pick("自动最紧", "自動最緊", "Auto Tightest", "自動最小"))}</option>
+            <option value="auto"${p.selectedQuotaBucket === "auto" ? " selected" : ""}>${esc(pick("自动最紧", "自動最緊", "Auto Tightest", "自動最小", "Oto En Dar"))}</option>
             <option value="gemini_5h"${p.selectedQuotaBucket === "gemini_5h" ? " selected" : ""}>Gemini · 5h</option>
             <option value="gemini_weekly"${p.selectedQuotaBucket === "gemini_weekly" ? " selected" : ""}>Gemini · Weekly</option>
             <option value="claude_5h"${p.selectedQuotaBucket === "claude_5h" ? " selected" : ""}>Claude · 5h</option>
@@ -4760,8 +4760,8 @@
         </div>
         <div class="mgy-sc-row">
           <div class="mgy-sc-row-main">
-            <div class="mgy-sc-row-title"><span>${esc(pick("界面语言", "介面語言", "Interface Language", "表示言語"))}</span>${badgeLang}</div>
-            <div class="mgy-sc-row-desc">${esc(pick("同步电脑端、PWA 与 Android 界面语言（自动写入 mgy_lang 偏好，与左下角语言菜单保持一致）；iOS 遵循系统分应用语言", "同步電腦端、PWA 與 Android 介面語言（自動寫入 mgy_lang 偏好，與左下角語言選單保持一致）；iOS 遵循系統設定", "Synced across Desktop Web, PWA & Android (updates mgy_lang cookie alongside the bottom-left menu; iOS follows system app language)", "PC Web・PWA・Android の表示言語を同期（mgy_lang Cookie と左下メニューを連動更新）"))}</div>
+            <div class="mgy-sc-row-title"><span>${esc(pick("界面语言", "介面語言", "Interface Language", "表示言語", "Arayüz Dili"))}</span>${badgeLang}</div>
+            <div class="mgy-sc-row-desc">${esc(pick("同步电脑端、PWA 与 Android 界面语言（自动写入 mgy_lang 偏好，与左下角语言菜单保持一致）；iOS 遵循系统分应用语言", "同步電腦端、PWA 與 Android 介面語言（自動寫入 mgy_lang 偏好，與左下角語言選單保持一致）；iOS 遵循系統設定", "Synced across Desktop Web, PWA & Android (updates mgy_lang cookie alongside the bottom-left menu; iOS follows system app language)", "PC Web・PWA・Android の表示言語を同期（mgy_lang Cookie と左下メニューを連動更新）", "Masaüstü Web, PWA ve Android arasında eşitlenir (mgy_lang çerezini günceller; iOS sistem uygulama dilini izler)"))}</div>
           </div>
           <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
             <select class="mgy-sc-select" data-roam-sel="appLanguage">
@@ -4775,7 +4775,7 @@
             <button type="button" class="mgy-sc-btn sm" data-roam-lang-reload="1" style="display:none;">${esc(pick("立即刷新", "立即重新整理", "Reload", "再読込", "Yenile"))}</button>
           </div>
         </div>
-        <div style="padding:11px 15px 0;font-size:13px;font-weight:500;">${esc(pick("长图分享默认皮肤", "長圖分享預設皮膚", "Default Share Card Skin", "共有カードの既定スキン"))}</div>
+        <div style="padding:11px 15px 0;font-size:13px;font-weight:500;">${esc(pick("长图分享默认皮肤", "長圖分享預設皮膚", "Default Share Card Skin", "共有カードの既定スキン", "Varsayılan Paylaşım Kartı Teması"))}</div>
         <div class="mgy-sc-skin-grid">
           ${skins.map((sk) => `
             <button type="button" class="mgy-sc-skin-chip${(p.shareCardSkinId || "auto") === sk.id ? " active" : ""}" data-roam-skin="${esc(sk.id)}">
@@ -5080,17 +5080,17 @@
     const tok = Number(s.last_7d_tokens || s.total_tokens || 0);
     if (tok < 50000) return "";
     const books = [
-      { tok: 1200000, zh: "《三体》全三册", zht: "《三體》全三冊", en: "The Three-Body Problem Trilogy", ja: "『三体』全三部作" },
-      { tok: 1500000, zh: "《哈利·波特》全套", zht: "《哈利·波特》全套", en: "Complete Harry Potter Series", ja: "『ハリー・ポッター』全巻" },
-      { tok: 750000, zh: "《红楼梦》", zht: "《紅樓夢》", en: "Dream of the Red Chamber", ja: "『紅楼夢』" },
-      { tok: 580000, zh: "《魔戒》三部曲", zht: "《魔戒》三部曲", en: "The Lord of the Rings", ja: "『指輪物語』三部作" },
-      { tok: 180000, zh: "《沙丘》", zht: "《沙丘》", en: "Dune", ja: "『デューン』" }
+      { tok: 1200000, zh: "《三体》全三册", zht: "《三體》全三冊", en: "The Three-Body Problem Trilogy", ja: "『三体』全三部作", tr: "Üç Cisim Problemi Üçlemesi" },
+      { tok: 1500000, zh: "《哈利·波特》全套", zht: "《哈利·波特》全套", en: "Complete Harry Potter Series", ja: "『ハリー・ポッター』全巻", tr: "Harry Potter Serisi" },
+      { tok: 750000, zh: "《红楼梦》", zht: "《紅樓夢》", en: "Dream of the Red Chamber", ja: "『紅楼夢』", tr: "Kızıl Köşkün Rüyası" },
+      { tok: 580000, zh: "《魔戒》三部曲", zht: "《魔戒》三部曲", en: "The Lord of the Rings", ja: "『指輪物語』三部作", tr: "Yüzüklerin Efendisi Üçlemesi" },
+      { tok: 180000, zh: "《沙丘》", zht: "《沙丘》", en: "Dune", ja: "『デューン』", tr: "Dune" }
     ];
     const picked = books.find((b) => tok >= b.tok * 0.4) || books[books.length - 1];
     const count = (tok / picked.tok).toFixed(1);
     const is7d = Number(s.last_7d_tokens || 0) >= 50000;
     if (IS_EN) return `${is7d ? "Last 7d" : "Total"} usage ≈ ${count}× ${picked.en}`;
-    if (IS_TR) return `${is7d ? "Son 7 gün" : "Toplam"} kullanım ≈ ${count}× ${picked.en}`;
+    if (IS_TR) return `${is7d ? "Son 7 gün" : "Toplam"} kullanım ≈ ${count}× ${picked.tr}`;
     if (IS_JA) return `${is7d ? "直近7日" : "累計"}の使用量は ${picked.ja} 約 ${count} 冊分に相当`;
     if (IS_ZH_HANT) return `${is7d ? "近 7 日" : "累計"}用量約相當於 ${count} 部${picked.zht}`;
     return `${is7d ? "近 7 日" : "累计"}用量约相当于 ${count} 部${picked.zh}`;
@@ -5412,7 +5412,7 @@
           <span class="mgy-sc-brand-badge">${ICONS.brandMark}</span>
           <div style="min-width:0;">
             <div class="mgy-sc-brand-title">Multigravity</div>
-            <div class="mgy-sc-brand-sub">${esc(pick("统一设置中心", "統一設定中心", "Control Center", "統合設定センター"))}</div>
+            <div class="mgy-sc-brand-sub">${esc(pick("统一设置中心", "統一設定中心", "Control Center", "統合設定センター", "Kontrol Merkezi"))}</div>
           </div>
         </div>
         <div class="mgy-sc-nav-wrap">
@@ -5421,7 +5421,7 @@
         </div>
         <div class="mgy-sc-sidebar-foot">
           <span data-ck-ver>Gateway</span>
-          <a href="/pwa" style="color:var(--mgy-ink-2);text-decoration:none;font-weight:500;">${esc(pick("打开 PWA ↗", "開啟 PWA ↗", "Open PWA ↗", "PWA を開く ↗"))}</a>
+          <a href="/pwa" style="color:var(--mgy-ink-2);text-decoration:none;font-weight:500;">${esc(pick("打开 PWA ↗", "開啟 PWA ↗", "Open PWA ↗", "PWA を開く ↗", "PWA'yı Aç ↗"))}</a>
         </div>
       </aside>
       <section class="mgy-sc-main">
@@ -5570,8 +5570,8 @@
           ? renderLoadingSkeletonHtml("accounts")
           : `<div style="padding:36px;text-align:center;color:var(--mgy-ink-3);">—</div>`;
       } else {
-        const confirmLbl = pick("确认切号", "確認切號", "Confirm", "確定");
-        const cancelLbl = pick("取消", "取消", "Cancel", "キャンセル");
+        const confirmLbl = pick("确认切号", "確認切號", "Confirm", "確定", "Onayla");
+        const cancelLbl = pick("取消", "取消", "Cancel", "キャンセル", "İptal");
         bodyHtml = allAccs.map((acc) => {
           const isCur = !!acc.is_current;
           const pace = calcWeeklyPaceBadge(acc.gemini_weekly);

@@ -447,7 +447,7 @@
     unlockAudio();
     playChime("action");
     const sampleMeta = {
-      conversationTitle: "Multigravity 测试会话",
+      conversationTitle: _t("Multigravity 测试会话"),
       workspaceName: "multigravity",
       summary: _t("浏览器提示音、标签页提醒与富摘要弹窗通知工作正常。"),
       stepCount: 18,

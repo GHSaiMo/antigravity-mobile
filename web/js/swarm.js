@@ -865,7 +865,7 @@ const SwarmManager = (() => {
       const satellites = nodes.filter((n) => n !== centerNode);
       pos.set(centerNode.name, { x: cx, y: cy });
       const rx = Math.min(185, 115 + satellites.length * 10);
-      const ry = Math.min(112, 84 + satellites.length * 4);
+      const ry = Math.min(98, 84 + satellites.length * 3);
       satellites.forEach((n, idx) => {
         const angle = (Math.PI * 2 * idx) / satellites.length - Math.PI / 2;
         pos.set(n.name, { x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) });
@@ -931,31 +931,37 @@ const SwarmManager = (() => {
         const rad = n.isCoordinator ? 23 : 19;
         const shortName = n.name.length > 13 ? n.name.slice(0, 12) + "…" : n.name;
         const initials = n.isCoordinator ? "HQ" : n.name.slice(0, 2).toUpperCase();
+        const labelAbove = !n.isCoordinator && p.y < cy - 50;
+        const nameY = labelAbove ? -(rad + 22) : rad + 14;
+        const countY = labelAbove ? -(rad + 10) : rad + 26;
         return `
           <g class="swarm-graph-node" data-conv="${escapeHtml(n.conversationId)}" data-name="${escapeHtml(n.name)}"
              transform="translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)})" style="cursor:${n.conversationId ? "pointer" : "default"};">
             ${n.status === "working" || isLit ? `<circle r="${rad + 6}" fill="none" stroke="${ringColor}" stroke-width="1.5" opacity="0.45" />` : ""}
-            <circle r="${rad}" fill="${n.isCoordinator ? "rgba(10,132,255,0.22)" : "rgba(30,41,59,0.92)"}" stroke="${ringColor}" stroke-width="${isLit ? 3 : 2}" />
+            <circle r="${rad}" fill="${n.isCoordinator ? "#0A84FF" : "#1E293B"}" stroke="${ringColor}" stroke-width="${isLit ? 3 : 2}" />
             <text x="0" y="4" text-anchor="middle" font-size="11" font-weight="700" fill="#F8FAFC">${escapeHtml(initials)}</text>
-            <text x="0" y="${rad + 14}" text-anchor="middle" font-size="11" font-weight="600" fill="currentColor">${escapeHtml(shortName)}</text>
-            <text x="0" y="${rad + 26}" text-anchor="middle" font-size="9.5" opacity="0.65" fill="currentColor">${n.msgCount} msg</text>
+            <text x="0" y="${nameY}" text-anchor="middle" font-size="11" font-weight="600" fill="currentColor">${escapeHtml(shortName)}</text>
+            <text x="0" y="${countY}" text-anchor="middle" font-size="9.5" opacity="0.65" fill="currentColor">${escapeHtml(typeof t === "function" ? t(`${n.msgCount} 条消息`) : `${n.msgCount} msg`)}</text>
           </g>
         `;
       })
       .join("");
 
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
     const replayLabel =
-      replayIndex < 0 ? `实时全景 (${totalSteps}/${totalSteps})` : `回放步 ${replayIndex + 1} / ${totalSteps}`;
+      replayIndex < 0
+        ? tr(`实时全景 (${totalSteps}/${totalSteps})`)
+        : tr(`回放步 ${replayIndex + 1} / ${totalSteps}`);
     const sliderVal = replayIndex < 0 ? totalSteps : replayIndex + 1;
 
     container.innerHTML = `
       <div class="swarm-graph-container">
         <div class="swarm-graph-toolbar">
           <div class="swarm-graph-seg" role="tablist">
-            <button type="button" class="swarm-graph-seg-btn${graphMode === "hive" ? " active" : ""}" data-gmode="hive">蜂巢总控</button>
-            <button type="button" class="swarm-graph-seg-btn${graphMode === "mentions" ? " active" : ""}" data-gmode="mentions">提及拓扑</button>
+            <button type="button" class="swarm-graph-seg-btn${graphMode === "hive" ? " active" : ""}" data-gmode="hive">${escapeHtml(tr("蜂巢总控"))}</button>
+            <button type="button" class="swarm-graph-seg-btn${graphMode === "mentions" ? " active" : ""}" data-gmode="mentions">${escapeHtml(tr("提及拓扑"))}</button>
           </div>
-          <span class="swarm-graph-stat">${nodes.length} 节点 · ${edgeMap.size} 链路</span>
+          <span class="swarm-graph-stat">${escapeHtml(tr(`${nodes.length} 节点 · ${edgeMap.size} 链路`))}</span>
         </div>
 
         <div class="swarm-svg-stage">
@@ -973,7 +979,7 @@ const SwarmManager = (() => {
                    ${edgesHtml}
                    ${nodesHtml}
                  </svg>`
-              : '<div class="swarm-empty">暂无蜂群拓扑节点</div>'
+              : `<div class="swarm-empty">${escapeHtml(tr("暂无蜂群拓扑节点"))}</div>`
           }
         </div>
 
@@ -981,10 +987,10 @@ const SwarmManager = (() => {
           totalSteps > 0
             ? `<div class="swarm-replay-bar">
                  <div class="swarm-replay-controls">
-                   <button type="button" class="swarm-replay-btn primary" id="swarm-replay-play">${replayPlaying ? "暂停" : "回放"}</button>
+                   <button type="button" class="swarm-replay-btn primary" id="swarm-replay-play">${escapeHtml(tr(replayPlaying ? "暂停" : "回放"))}</button>
                    <button type="button" class="swarm-replay-btn" id="swarm-replay-speed">${replaySpeed}x</button>
-                   <button type="button" class="swarm-replay-btn" id="swarm-replay-live">${replayIndex < 0 ? "实时" : "回实时"}</button>
-                   <span class="swarm-replay-step-label">${replayLabel}</span>
+                   <button type="button" class="swarm-replay-btn" id="swarm-replay-live">${escapeHtml(tr(replayIndex < 0 ? "实时" : "回实时"))}</button>
+                   <span class="swarm-replay-step-label">${escapeHtml(replayLabel)}</span>
                  </div>
                  <input type="range" id="swarm-replay-slider" class="swarm-replay-slider" min="1" max="${totalSteps}" value="${Math.max(1, sliderVal)}" />
                  ${
@@ -1012,11 +1018,11 @@ const SwarmManager = (() => {
                     const [from, to] = key.split("::");
                     return `<div class="swarm-edge-row">
                       <span class="swarm-edge-label">${escapeHtml(from)} → ${escapeHtml(to)}</span>
-                      <span class="swarm-edge-count">${count} 次协作</span>
+                      <span class="swarm-edge-count">${escapeHtml(tr(`${count} 次协作`))}</span>
                     </div>`;
                   })
                   .join("")
-              : '<div class="swarm-empty">暂无提及连线记录</div>'
+              : `<div class="swarm-empty">${escapeHtml(tr("暂无提及连线记录"))}</div>`
           }
         </div>
       </div>

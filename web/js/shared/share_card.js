@@ -256,7 +256,7 @@
 
     const rawAgent = String(opts.agentText || "").trim();
     const truncated = rawAgent.length > maxBodyChars;
-    const agentText = truncated ? rawAgent.slice(0, maxBodyChars) + "\n…（内容较长，已截断）" : rawAgent;
+    const agentText = truncated ? rawAgent.slice(0, maxBodyChars) + "\n" + tr("…（内容较长，已截断）") : rawAgent;
     const userText = opts.includeUser && opts.userText ? String(opts.userText).trim().slice(0, 700) : "";
     const modelName = String(opts.modelName || "Antigravity Agent").trim();
     const title = String(opts.title || "").trim();
@@ -820,7 +820,7 @@
       (s) =>
         `<button type="button" class="mgy-skin-pill${s.id === currentSkin ? " active" : ""}" data-skin="${s.id}">
           <span class="mgy-skin-swatch" style="background:${s.swatch}"></span>
-          <span>${s.label}</span>
+          <span>${tr(s.label)}</span>
         </button>`
     ).join("");
 

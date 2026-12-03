@@ -939,7 +939,7 @@ function renderQuotaSheet(data) {
           btn.textContent = successLabel;
           setTimeout(() => { btn.textContent = originalText; }, 2000);
         } else {
-          window.showToast?.("复制失败，请手动长按复制");
+          window.showToast?.(typeof t === "function" ? t("复制失败，请手动长按复制") : "复制失败，请手动长按复制");
         }
       };
 
