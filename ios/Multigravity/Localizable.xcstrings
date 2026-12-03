@@ -5286,7 +5286,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cache Hit"
+            "value": "Önbellek"
           }
         },
         "zh-Hans": {
@@ -8614,7 +8614,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Düşünüyor"
+            "value": "Düşünme"
           }
         },
         "zh-Hans": {
@@ -15421,7 +15421,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Düzenle"
+            "value": "Düzenlendi"
           }
         },
         "zh-Hans": {
@@ -22778,7 +22778,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sıraya bir sonraki Prompt'u ekle..."
+            "value": "Sıraya bir sonraki prompt'u ekle..."
           }
         },
         "zh-Hans": {
@@ -47034,7 +47034,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oturum Değişiklikleri"
+            "value": "Değişiklikler"
           }
         },
         "zh-Hans": {
@@ -48684,7 +48684,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Masaüstü %lld%% · CLI %lld%%"
+            "value": "Masaüstü %%%lld · CLI %%%lld"
           }
         },
         "zh-Hans": {
@@ -54847,7 +54847,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bilgisayar terminalinde Gateway çalıştırıldığında eşleştirme QR kodu oluşturulur. Manuel kurulum gerekmeden kimlik bilgilerini güvenle değiştirmek için taramanız yeterlidir."
+            "value": "Bilgisayar terminalinde Gateway çalıştırıldığında eşleştirme QR kodu oluşturulur. Manuel kurulum gerekmeden kimlik bilgilerini güvenle paylaşmak için taramanız yeterlidir."
           }
         },
         "zh-Hans": {

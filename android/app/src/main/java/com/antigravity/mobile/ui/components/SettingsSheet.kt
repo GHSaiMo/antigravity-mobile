@@ -3212,7 +3212,7 @@ private fun CompactModeSubpageContent(prefs: PreferencesManager) {
                             .padding(2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        listOf(false to "5h", true to "每周".loc).forEach { (isWeekly, label) ->
+                        listOf(false to L10n.localizeQuotaTitle("5h"), true to "每周".loc).forEach { (isWeekly, label) ->
                             val selected = weekly == isWeekly
                             Box(
                                 modifier = Modifier

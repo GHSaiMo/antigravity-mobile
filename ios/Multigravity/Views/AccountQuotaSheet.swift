@@ -901,7 +901,7 @@ public struct AccountQuotaSheet: View {
                 }
                 
                 Spacer()
-                Text(String(format: "%.1f%%", percent))
+                Text(AppUILanguage.formatPercent(percent, decimals: 1))
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
                     .foregroundColor(color)
             }
@@ -1098,19 +1098,17 @@ public struct AccountQuotaSheet: View {
         guard let friendly = bucket?.resetFriendly, !friendly.isEmpty else {
             return String(localized: "配额充足")
         }
-        if friendly == "已就绪" {
-            return String(localized: "已就绪")
-        }
-        if friendly == "未知" {
-            return String(localized: "未知")
-        }
-        if friendly == "配额充足" {
-            return String(localized: "配额充足")
+        let localized = CockpitQuotaBucket.localizedResetFriendly(friendly)
+        let lower = friendly.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if friendly == "已就绪" || friendly == "就绪" || lower == "ready"
+            || friendly == "未知" || lower == "unknown"
+            || friendly == "配额充足" {
+            return localized
         }
         if let timeStr = formatEstimatedResetTime(bucket?.resetTime) {
-            return "\(friendly) \(timeStr)"
+            return "\(localized) \(timeStr)"
         }
-        return friendly
+        return localized
     }
     
     private func formatEstimatedResetTime(_ resetTimeStr: String?) -> String? {

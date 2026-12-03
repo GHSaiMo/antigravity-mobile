@@ -294,6 +294,59 @@ public struct CockpitQuotaBucket: Codable, Sendable {
         case estReliable = "est_reliable"
     }
 
+    public static func localizedResetFriendly(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return trimmed }
+        let lower = trimmed.lowercased()
+        if trimmed == "已就绪" || trimmed == "就绪" || lower == "ready" {
+            return String(localized: "已就绪")
+        }
+        if trimmed == "未知" || lower == "unknown" {
+            return String(localized: "未知")
+        }
+        if trimmed == "配额充足" {
+            return String(localized: "配额充足")
+        }
+        let lang = AppUILanguage.current
+        guard lang != .en else { return trimmed }
+        // Convert Go gateway compact English duration units (e.g. "3d 11h 34m", "7h 3m", "<1m")
+        guard let regex = try? NSRegularExpression(pattern: #"(?:<)?(\d+)\s*([dhm])\b"#) else {
+            return trimmed
+        }
+        let ns = trimmed as NSString
+        let matches = regex.matches(in: trimmed, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return trimmed }
+        var out = trimmed
+        for match in matches.reversed() {
+            let fullRange = match.range
+            let token = ns.substring(with: fullRange)
+            let isLessThan = token.hasPrefix("<")
+            let num = ns.substring(with: match.range(at: 1))
+            let unit = ns.substring(with: match.range(at: 2))
+            let localizedUnit: String
+            switch (lang, unit) {
+            case (.tr, "d"): localizedUnit = "g"
+            case (.tr, "h"): localizedUnit = "sa"
+            case (.tr, "m"): localizedUnit = "dk"
+            case (.zhHans, "d"): localizedUnit = "天"
+            case (.zhHans, "h"): localizedUnit = "小时"
+            case (.zhHans, "m"): localizedUnit = "分"
+            case (.zhHant, "d"): localizedUnit = "天"
+            case (.zhHant, "h"): localizedUnit = "小時"
+            case (.zhHant, "m"): localizedUnit = "分"
+            case (.ja, "d"): localizedUnit = "日"
+            case (.ja, "h"): localizedUnit = "時間"
+            case (.ja, "m"): localizedUnit = "分"
+            default: localizedUnit = unit
+            }
+            let replacement = "\(isLessThan ? "<" : "")\(num)\(localizedUnit)"
+            if let swiftRange = Range(fullRange, in: out) {
+                out.replaceSubrange(swiftRange, with: replacement)
+            }
+        }
+        return out
+    }
+
     public func calculateWeeklyPace(totalWindowHours: Double = 168.0) -> WeeklyPaceInfo? {
         guard let rt = resetTime?.trimmingCharacters(in: .whitespacesAndNewlines), !rt.isEmpty else { return nil }
         let cleanRt = rt.components(separatedBy: ".").first ?? rt

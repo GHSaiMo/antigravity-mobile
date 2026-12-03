@@ -86,6 +86,90 @@ object L10n {
     fun uppercaseUi(text: String): String =
         text.uppercase(if (isTurkish) TURKISH_LOCALE else Locale.ROOT)
 
+    fun formatPercent(value: Double, decimals: Int = 0): String {
+        val num = if (decimals <= 0) {
+            value.toInt().toString()
+        } else {
+            String.format(Locale.US, "%.${decimals}f", value)
+        }
+        return if (isTurkish) "%$num" else "$num%"
+    }
+
+    fun localizeQuotaTitle(raw: String): String = when (raw) {
+        "Gemini · 5h" -> when (currentLang) {
+            AppLang.ZH -> "Gemini · 5小时"
+            AppLang.ZH_HANT -> "Gemini · 5小時"
+            AppLang.JA -> "Gemini · 5時間"
+            AppLang.TR -> "Gemini · 5 sa"
+            AppLang.EN -> "Gemini · 5h"
+        }
+        "Claude · 5h" -> when (currentLang) {
+            AppLang.ZH -> "Claude · 5小时"
+            AppLang.ZH_HANT -> "Claude · 5小時"
+            AppLang.JA -> "Claude · 5時間"
+            AppLang.TR -> "Claude · 5 sa"
+            AppLang.EN -> "Claude · 5h"
+        }
+        "Gemini · Weekly" -> when (currentLang) {
+            AppLang.ZH -> "Gemini · 每周"
+            AppLang.ZH_HANT -> "Gemini · 每週"
+            AppLang.JA -> "Gemini · 週間"
+            AppLang.TR -> "Gemini · Haftalık"
+            AppLang.EN -> "Gemini · Weekly"
+        }
+        "Claude · Weekly" -> when (currentLang) {
+            AppLang.ZH -> "Claude · 每周"
+            AppLang.ZH_HANT -> "Claude · 每週"
+            AppLang.JA -> "Claude · 週間"
+            AppLang.TR -> "Claude · Haftalık"
+            AppLang.EN -> "Claude · Weekly"
+        }
+        "5h" -> when (currentLang) {
+            AppLang.ZH -> "5小时"
+            AppLang.ZH_HANT -> "5小時"
+            AppLang.JA -> "5時間"
+            AppLang.TR -> "5 sa"
+            AppLang.EN -> "5h"
+        }
+        else -> raw
+    }
+
+    private val compactDurationRegex = Regex("""(<)?(\d+)\s*([dhm])\b""")
+
+    fun localizeResetFriendly(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return trimmed
+        if (trimmed == "已就绪" || trimmed == "就绪" || trimmed.equals("ready", ignoreCase = true)) {
+            return "已就绪".loc
+        }
+        if (trimmed == "未知" || trimmed.equals("unknown", ignoreCase = true)) {
+            return "未知".loc
+        }
+        val lang = currentLang
+        if (lang == AppLang.EN) return trimmed
+        if (!compactDurationRegex.containsMatchIn(trimmed)) return trimmed.loc
+        return compactDurationRegex.replace(trimmed) { m ->
+            val lt = m.groupValues[1]
+            val num = m.groupValues[2]
+            val unit = when (lang to m.groupValues[3]) {
+                AppLang.TR to "d" -> "g"
+                AppLang.TR to "h" -> "sa"
+                AppLang.TR to "m" -> "dk"
+                AppLang.ZH to "d" -> "天"
+                AppLang.ZH to "h" -> "小时"
+                AppLang.ZH to "m" -> "分"
+                AppLang.ZH_HANT to "d" -> "天"
+                AppLang.ZH_HANT to "h" -> "小時"
+                AppLang.ZH_HANT to "m" -> "分"
+                AppLang.JA to "d" -> "日"
+                AppLang.JA to "h" -> "時間"
+                AppLang.JA to "m" -> "分"
+                else -> m.groupValues[3]
+            }
+            "$lt$num$unit"
+        }
+    }
+
     val isTraditionalChinese: Boolean
         get() = currentLang == AppLang.ZH_HANT
 
@@ -3182,6 +3266,12 @@ object L10n {
         map["如需启用，请联系您的 Google Workspace / 组织管理员调整插件市场策略"] = "Contact your Google Workspace or organization administrator to adjust policy settings."
         map["其他对话与本地功能不受影响，可正常继续使用"] = "Regular chats and local features are unaffected and continue working normally."
         map["正在收集诊断报告..."] = "Collecting diagnostic report..."
+        map["输入"] = "Input"
+        map["输出"] = "Output"
+        map["思考"] = "Thinking"
+        map["缓存命中"] = "Cache Hit"
+        map["工作区"] = "Workspace"
+        map["配额"] = "Quota"
     }
 
 private fun populateJaChunk0(map: HashMap<String, String>) {
@@ -5850,6 +5940,12 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["如需启用，请联系您的 Google Workspace / 组织管理员调整插件市场策略"] = "利用が必要な場合は、Google Workspace または組織の管理者にお問い合わせください。"
         map["其他对话与本地功能不受影响，可正常继续使用"] = "通常の会話やローカル機能には影響なく、引き続き利用できます。"
         map["正在收集诊断报告..."] = "診断レポートを収集中..."
+        map["输入"] = "入力"
+        map["输出"] = "出力"
+        map["思考"] = "思考"
+        map["缓存命中"] = "キャッシュ"
+        map["工作区"] = "ワークスペース"
+        map["配额"] = "クォータ"
     }
 
     private fun populateZhHantChunk0(map: HashMap<String, String>) {
@@ -8518,6 +8614,12 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["如需启用，请联系您的 Google Workspace / 组织管理员调整插件市场策略"] = "如需啟用，請聯絡您的 Google Workspace／組織管理員調整外掛市集原則"
         map["其他对话与本地功能不受影响，可正常继续使用"] = "其他對話與本機功能不受影響，可正常繼續使用"
         map["正在收集诊断报告..."] = "正在收集診斷報告..."
+        map["输入"] = "輸入"
+        map["输出"] = "輸出"
+        map["思考"] = "思考"
+        map["缓存命中"] = "快取命中"
+        map["工作区"] = "工作區"
+        map["配额"] = "額度"
     }
 
     private fun populateTrChunk0(map: HashMap<String, String>) {
@@ -8943,7 +9045,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["展开队列"] = "Sırayı Genişlet"
         map["工作区技能"] = "Çalışma Alanı"
         map["工作区没有可提交的改动"] = "Çalışma alanında commit edilmemiş değişiklik yok"
-        map["工作流"] = "Workflow"
+        map["工作流"] = "İş Akışı"
         map["工作流在执行中遇到未捕获异常或单节点失败"] = "Workflow işlenmeyen bir hata veya adım başarısızlığıyla karşılaştı"
         map["工作流完成"] = "Workflow Tamamlandı"
         map["工作流推进 (%lld)"] = "Workflow İlerlemesi (%lld)"
@@ -9146,7 +9248,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["搜索代码"] = "Kodda Ara"
         map["搜索会话或工作区"] = "Sohbetlerde veya çalışma alanlarında ara"
         map["搜索会话或工作区..."] = "Sohbetlerde veya çalışma alanlarında ara..."
-        map["搜索命令、会话标题或工作区"] = "Komutlarda, sohbetlerde veya çalışma alanlarında ara"
+        map["搜索命令、会话标题或工作区"] = "Komut, sohbet veya çalışma alanı ara"
         map["搜索定时任务或表达式"] = "Zamanlanmış görevlerde veya cron'da ara"
         map["搜索技能名称或描述"] = "Skill'lerde ad veya açıklamaya göre ara"
         map["搜索插件名称或描述"] = "Eklentilerde ad veya açıklamaya göre ara"
@@ -9287,7 +9389,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["本会话始终允许"] = "Bu Oturumda Her Zaman İzin Ver"
         map["本会话改动"] = "Oturum Değişiklikleri"
         map["本会话没有产生文件改动"] = "Bu sohbette dosya değişikliği yok"
-        map["本地 AI Agent 移动伴侣\n随时随地监控任务状态、下发指令"] = "Yerel AI Agent'lar için Mobil Eşlikçi\nGörevleri izleyin, her yerden komut gönderin"
+        map["本地 AI Agent 移动伴侣\n随时随地监控任务状态、下发指令"] = "Yerel AI Agent Mobil Yardımcınız\nGörevleri izleyin, her yerden komut gönderin"
         map["本地历史扫描于 %@"] = "Yerel geçmiş tarama zamanı: %@"
         map["本地存储"] = "Yerel Depolama"
         map["本地数据扫描于 %@"] = "Yerel veri tarama zamanı: %@"
@@ -9430,7 +9532,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["确认方案失败: %@"] = "Devam edilemedi: %@"
         map["确认配对网关"] = "Ağ Geçidi Eşleştirmesini Onayla"
         map["离席沙箱放行"] = "Otomatik Sandbox"
-        map["离线预览完整会话、任务流、终端与项目切换"] = "Sohbetleri, Workflow'ları, terminalleri ve projeleri çevrimdışı önizleyin"
+        map["离线预览完整会话、任务流、终端与项目切换"] = "Sohbetleri, iş akışlarını, terminalleri ve projeleri çevrimdışı önizleyin"
         map["移除命令 %@"] = "%@ komutunu kaldır"
         map["立即发送"] = "Şimdi Gönder"
         map["立即运行"] = "Şimdi Çalıştır"
@@ -9469,7 +9571,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["在首页与配额条上显示时间均速基准刻度针"] = "Ana sayfada ve kota çubuklarında zaman ağırlıklı hız işaretini gösterir"
         map["模型选择器余量"] = "Model Seçici Kotası"
         map["长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）"] = "Yukarı kaydırırken her modelin yanında kalan havuz yüzdesini gösterir (%20 altında kırmızı)"
-        map["配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。"] = "Agent izin modlarını yapılandırın, MCP araçlarına ve Skill'lere göz atın; AI Destek çevirisi, istem önerileri ve bağlam geri yüklemeyi özelleştirin."
+        map["配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。"] = "Agent izin modlarını yapılandırın, MCP araçlarına ve Skill'lere göz atın; AI Yardımcı çevirisi, istem önerileri ve bağlam geri yüklemeyi özelleştirin."
         map["在通知栏展示任务实时进展，接收审批、任务及额度预警提醒，并可按需自定义提醒类别。"] = "Bildirim panelinde canlı görev ilerlemesini gösterin; onay, görev ve kota uyarıları alın ve uyarı kategorilerini özelleştirin."
         map["调整外观模式、字号缩放与语言；点进「界面显示」可按需自定义对话详情、启动台与额度指示。"] = "Görünüm, yazı tipi ölçeği ve dili ayarlayın; sohbet detaylarını, başlangıç ekranını ve kota göstergelerini özelleştirmek için Arayüz Görünümü'ne dokunun."
         map["额度显示"] = "Kota Görünümü"
@@ -10797,7 +10899,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["上下文占用分布"] = "Bağlam Dağılımı"
         map["星标"] = "Yıldızla"
         map["更多"] = "Daha Fazla"
-        map["自动最紧"] = "Otomatik En Sıkı"
+        map["自动最紧"] = "Oto (En Az Kalan)"
         map["PR 标题（可选，留空自动生成）"] = "PR başlığı (isteğe bağlı, boş bırakılırsa otomatik oluşturulur)"
         map["PR 说明（可选）"] = "PR açıklaması (isteğe bağlı)"
         map["标记为草稿 PR (Draft)"] = "Taslak PR olarak işaretle"
@@ -11153,7 +11255,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["当前通过 VPN 联网"] = "VPN ile bağlı"
         map["依次检测本机网络、网关连通性、加密凭证与电脑端 Antigravity 上游服务状态。"] = "Cihaz ağını, ağ geçidi erişilebilirliğini, kimlik bilgilerini/şifrelemeyi ve masaüstü Antigravity üst akış sağlığını kontrol eder."
         map["请先完成与电脑端网关的扫码或手动配对。"] = "Önce QR koduyla veya manuel kurulumla masaüstü ağ geçidinizle eşleştirin."
-        map["本地反重力 AI Agent 移动伴侣\n随时随地监控任务状态、下发指令"] = "Yerel AI Agent'lar için Mobil Eşlikçi\nGörevleri izleyin ve her yerden komut gönderin"
+        map["本地反重力 AI Agent 移动伴侣\n随时随地监控任务状态、下发指令"] = "Yerel AI Agent Mobil Yardımcınız\nGörevleri izleyin ve her yerden komut gönderin"
         map["当前通过中继连接，单文件上限 %dMB（局域网直连最高支持 200MB）。"] = "Relay ile bağlı: dosya başına en fazla %d MB (LAN üzerinden 200 MB'a kadar)."
         map["当前单文件上限 %dMB。"] = "Mevcut dosya başı sınır %d MB."
         map["「%1\$s」(%2\$s) 超出上限，是否自动压缩为 MP4 后上传？"] = "\"%1\$s\" (%2\$s) sınırı aşıyor. Yüklemeden önce otomatik olarak MP4'e sıkıştırılsın mı?"
@@ -11178,6 +11280,12 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["如需启用，请联系您的 Google Workspace / 组织管理员调整插件市场策略"] = "Politika ayarlarını güncellemek için Google Workspace veya kuruluş yöneticinizle iletişime geçin."
         map["其他对话与本地功能不受影响，可正常继续使用"] = "Normal sohbetler ve yerel özellikler etkilenmez, normal şekilde çalışmaya devam eder."
         map["正在收集诊断报告..."] = "Tanılama raporu toplanıyor..."
+        map["输入"] = "Giriş"
+        map["输出"] = "Çıkış"
+        map["思考"] = "Düşünme"
+        map["缓存命中"] = "Önbellek"
+        map["工作区"] = "Çalışma Alanı"
+        map["配额"] = "Kota"
     }
 }
 

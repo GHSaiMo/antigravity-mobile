@@ -92,14 +92,11 @@ public struct QuotaStatusBarView: View {
                 return clock
             }
             if let friendly = bucket?.resetFriendly {
-                if friendly == "已就绪" || friendly == "就绪" {
-                    return String(localized: "已就绪")
-                }
-                if friendly == "未知" {
-                    return String(localized: "未知")
-                }
-                if friendly == "配额充足" {
-                    return String(localized: "配额充足")
+                let lower = friendly.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if friendly == "已就绪" || friendly == "就绪" || lower == "ready"
+                    || friendly == "未知" || lower == "unknown"
+                    || friendly == "配额充足" {
+                    return CockpitQuotaBucket.localizedResetFriendly(friendly)
                 }
             }
             return nil
@@ -107,19 +104,17 @@ public struct QuotaStatusBarView: View {
         guard let friendly = bucket?.resetFriendly, !friendly.isEmpty else {
             return nil
         }
-        if friendly == "已就绪" || friendly == "就绪" {
-            return String(localized: "已就绪")
-        }
-        if friendly == "未知" {
-            return String(localized: "未知")
-        }
-        if friendly == "配额充足" {
-            return String(localized: "配额充足")
+        let localized = CockpitQuotaBucket.localizedResetFriendly(friendly)
+        let lower = friendly.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if friendly == "已就绪" || friendly == "就绪" || lower == "ready"
+            || friendly == "未知" || lower == "unknown"
+            || friendly == "配额充足" {
+            return localized
         }
         if let clock = formattedResetClockTime {
-            return "\(friendly) \(clock)"
+            return "\(localized) \(clock)"
         }
-        return friendly
+        return localized
     }
     
     public var body: some View {
@@ -166,7 +161,7 @@ public struct QuotaStatusBarView: View {
                     .frame(height: 6)
                     .frame(minWidth: 24)
                     
-                    Text(String(format: "%.0f%%", percent))
+                    Text(AppUILanguage.formatPercent(percent, decimals: 0))
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .monospacedDigit()
                         .foregroundColor(progressColor)

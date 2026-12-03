@@ -222,7 +222,7 @@ fun QuickActionChips(
         ) {
             Icon(
                 imageVector = Icons.Default.Add,
-                contentDescription = "Add Media",
+                contentDescription = "添加附件".loc,
                 tint = colors.accentIndigo,
                 modifier = Modifier.size(16.dp)
             )
@@ -660,7 +660,7 @@ fun QuickActionChips(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Workflow",
+                    text = "工作流".loc,
                     color = colors.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium

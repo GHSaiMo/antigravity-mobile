@@ -474,7 +474,7 @@ fun AccountQuotaSheet(
                                             text = when (L10n.currentLang) {
                                                 L10n.AppLang.EN -> "Auto Tightest"
                                                 L10n.AppLang.JA -> "自動最小"
-                                                L10n.AppLang.TR -> "Oto En Sıkı"
+                                                L10n.AppLang.TR -> "Oto En Az"
                                                 L10n.AppLang.ZH_HANT -> "自動最緊"
                                                 L10n.AppLang.ZH -> "自动最紧"
                                             },
@@ -1360,11 +1360,12 @@ private fun QuotaMetricCell(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier.weight(1f, fill = false)
             ) {
+                val displayTitle = L10n.localizeQuotaTitle(title)
                 if (isCarbon) {
                     Text(
                         text = buildAnnotatedString {
                             withStyle(SpanStyle(brush = Brush.horizontalGradient(carbonTitleColors))) {
-                                append(title)
+                                append(displayTitle)
                             }
                         },
                         fontSize = 11.5.sp,
@@ -1376,7 +1377,7 @@ private fun QuotaMetricCell(
                     )
                 } else {
                     Text(
-                        text = title,
+                        text = displayTitle,
                         color = if (isArgon) argonAccent else colors.textSecondary,
                         fontSize = if (isSpecial) 11.5.sp else 11.sp,
                         lineHeight = 13.sp,
@@ -1389,7 +1390,7 @@ private fun QuotaMetricCell(
             }
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = String.format(Locale.US, "%.1f%%", percent),
+                text = L10n.formatPercent(percent, decimals = 1),
                 color = color,
                 fontSize = 12.sp,
                 lineHeight = 13.sp,
@@ -1503,7 +1504,7 @@ private fun WeeklyPaceDetailDialog(
                         .background(if (info.isOverPacing) Color(0xFFFF9F0A) else colors.accentGreen)
                 )
                 Text(
-                    text = "$title 消耗节奏分析".loc,
+                    text = "${L10n.localizeQuotaTitle(title)} 消耗节奏分析".loc,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary
@@ -1847,7 +1848,7 @@ private fun AutoSwitchCollapsibleCard() {
                                 .padding(horizontal = 9.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = label,
+                                text = L10n.localizeQuotaTitle(label),
                                 fontSize = 11.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (active) colors.accentBlue else colors.textSecondary

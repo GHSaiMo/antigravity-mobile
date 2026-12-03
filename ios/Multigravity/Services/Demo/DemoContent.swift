@@ -76,7 +76,7 @@ extension DemoGateway {
                 bankedResets: [
                     DemoBankedReset(
                         resetId: "demo-reset-ultra-5h",
-                        displayLabel: Self.t("5h 额度重置卡", "5h 額度重置卡", "5h Quota Reset", "5時間クォータリセット", "5 Sa Kota Sıfırlama"),
+                        displayLabel: Self.t("5h 额度重置卡", "5h 額度重置卡", "5h Quota Reset", "5時間クォータリセット", "5 sa Kota Sıfırlama"),
                         expireOffsetDays: 14.0,
                         claimable: true,
                         ineligibleReason: nil,
@@ -102,7 +102,7 @@ extension DemoGateway {
                 bankedResets: [
                     DemoBankedReset(
                         resetId: "demo-reset-pro-5h",
-                        displayLabel: Self.t("5h 额度重置卡", "5h 額度重置卡", "5h Quota Reset", "5時間クォータリセット", "5 Sa Kota Sıfırlama"),
+                        displayLabel: Self.t("5h 额度重置卡", "5h 額度重置卡", "5h Quota Reset", "5時間クォータリセット", "5 sa Kota Sıfırlama"),
                         expireOffsetDays: 9.0,
                         claimable: false,
                         ineligibleReason: "USAGE_BELOW_THRESHOLD",
@@ -750,9 +750,9 @@ extension DemoGateway {
 
                         | Kontrol | Sonuç | Etki |
                         | --- | ---: | :---: |
-                        | Süresi dolan anahtarlar | **14.218** | 🟢 Güvenli |
-                        | Serbest kalacak RAM | **412 MB** | 🟢 -%18,4 |
-                        | Yeniden yükleme | `SIGHUP` | 🟢 0 kopma |
+                        | Süresi dolan | **14.218** | 🟢 Güvenli |
+                        | Açılacak RAM | **412 MB** | 🟢 -%18,4 |
+                        | Yeniden yükle | `SIGHUP` | 🟢 0 kopma |
 
                         Üretim temizlik ve yeniden yükleme komutunu çalıştırmaya hazır — aşağıdan ya da doğrudan Kilit Ekranı / Dynamic Island'dan onaylayabilirsiniz.
                         """
@@ -3256,7 +3256,7 @@ extension DemoGateway {
                         "id": "t-ios-merge",
                         "title": Self.t("iOS 三路合并体验", "iOS 三路合併體驗", "iOS 3-Way Merge UX", "iOS 3-way マージ UX", "iOS 3 Yönlü Birleştirme UX"),
                         "goal": Self.t("本地持久化防闪退丢稿", "本機持久化防止閃退遺失草稿", "Crash-safe local draft persistence", "クラッシュ耐性のある下書き永続化", "Çökme güvenli yerel taslak kalıcılığı"),
-                        "now": Self.t("完善暗黑模式冲突横幅", "完善深色模式衝突橫幅", "Polishing dark-mode conflict banner", "ダークモード競合バナー仕上げ中", "Koyu mod çakışma çubuğu cilalanıyor"),
+                        "now": Self.t("完善暗黑模式冲突横幅", "完善深色模式衝突橫幅", "Polishing dark-mode conflict banner", "ダークモード競合バナー仕上げ中", "Koyu mod çakışma çubuğu iyileştiriliyor"),
                         "state": "active",
                         "workstreams": ["ws-ios"],
                         "attention": []

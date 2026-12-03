@@ -477,10 +477,10 @@ private fun InspectorCardSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            InspectorCell("Input", formatTokensCompact(record.input), colors)
-            InspectorCell("Cache Hit", formatTokensCompact(record.cacheRead), colors)
-            InspectorCell("Output", formatTokensCompact(record.output), colors)
-            InspectorCell("Thinking", formatTokensCompact(record.thinking), colors)
+            InspectorCell("输入".loc, formatTokensCompact(record.input), colors)
+            InspectorCell("缓存命中".loc, formatTokensCompact(record.cacheRead), colors)
+            InspectorCell("输出".loc, formatTokensCompact(record.output), colors)
+            InspectorCell("思考".loc, formatTokensCompact(record.thinking), colors)
         }
 
         if (record.models.isNotEmpty()) {

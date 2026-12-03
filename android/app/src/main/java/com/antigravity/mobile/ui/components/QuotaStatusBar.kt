@@ -1,5 +1,6 @@
 package com.antigravity.mobile.ui.components
 
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,8 +48,8 @@ fun QuotaStatusBar(
     val bucket = resolved.second
     val titleText = when (resolvedKind) {
         QuotaBucketKind.AUTO -> "自动最紧".loc
-        QuotaBucketKind.GEMINI_5H -> "Gemini · 5h"
-        QuotaBucketKind.CLAUDE_5H -> "Claude · 5h"
+        QuotaBucketKind.GEMINI_5H -> L10n.localizeQuotaTitle("Gemini · 5h")
+        QuotaBucketKind.CLAUDE_5H -> L10n.localizeQuotaTitle("Claude · 5h")
         QuotaBucketKind.GEMINI_WEEKLY -> "Gemini"
         QuotaBucketKind.CLAUDE_WEEKLY -> "Claude"
     }
@@ -81,7 +82,7 @@ fun QuotaStatusBar(
         ) {
             Icon(
                 imageVector = Icons.Default.Bolt,
-                contentDescription = "Quota",
+                contentDescription = "配额".loc,
                 tint = progressColor,
                 modifier = Modifier.size(14.dp)
             )
@@ -144,7 +145,7 @@ fun QuotaStatusBar(
             }
 
             Text(
-                text = "${percent.toInt()}%",
+                text = L10n.formatPercent(percent, decimals = 0),
                 color = progressColor,
                 fontSize = 12.sp,
                 lineHeight = 14.sp,
@@ -156,7 +157,9 @@ fun QuotaStatusBar(
 
             val countdownText = if (isWeekly) {
                 bucket.formattedResetClockTime
-                    ?: bucket.resetFriendly?.takeIf { it == "已就绪".loc || it == "未知".loc }
+                    ?: bucket.resetFriendly
+                        ?.let { L10n.localizeResetFriendly(it) }
+                        ?.takeIf { it == "已就绪".loc || it == "未知".loc }
             } else {
                 bucket.resetCountdownDisplay
             }

@@ -303,6 +303,11 @@ public enum AppUILanguage: String, Equatable, Sendable {
     public var usesIdeographicComma: Bool {
         self == .zhHans || self == .zhHant || self == .ja
     }
+
+    public static func formatPercent(_ value: Double, decimals: Int = 0) -> String {
+        let num = String(format: "%.\(decimals)f", value)
+        return current == .tr ? "%\(num)" : "\(num)%"
+    }
 }
 
 @Observable

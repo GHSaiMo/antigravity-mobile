@@ -145,7 +145,7 @@ public struct SwarmSheet: View {
                     Circle()
                         .fill((isLoading || isReconnecting) ? SwarmTheme.warnAmber : SwarmTheme.liveGreen)
                         .frame(width: 7, height: 7)
-                    Text(isReconnecting ? String(localized: "重连中") : "Live")
+                    Text(isReconnecting ? String(localized: "重连中") : String(localized: "Live"))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(isReconnecting ? SwarmTheme.warnAmber : SwarmTheme.muted)
                 }

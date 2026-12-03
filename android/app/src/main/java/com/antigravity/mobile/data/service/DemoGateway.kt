@@ -255,7 +255,7 @@ object DemoGateway {
                         })
                         add(buildJsonObject {
                             put("key", "4")
-                            put("title", t("执行预发环境密钥轮换冒烟测试", "Run staging migration smoke test", "ステージング移行スモークテスト実行", tr = "Staging anahtar rotasyonu duman testini çalıştır"))
+                            put("title", t("执行预发环境密钥轮换冒烟测试", "Run staging migration smoke test", "ステージング移行スモークテスト実行", tr = "Staging anahtar rotasyonu smoke testini çalıştır"))
                             put("status", "in_progress")
                         })
                     }
@@ -300,7 +300,7 @@ object DemoGateway {
                         zhHant = "已完成 `internal/jwks/cache.go` 改造：在 15 分鐘寬限期內同時保留**目前金鑰**與**前一代金鑰**，並以 `singleflight.Group` 合併並行回源請求。\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\n全部 42 項單元測試已通過 `go test -race ./...`。請於下方安全審批卡片確認是否執行預發驗證腳本。",
                         en = "I refactored `internal/jwks/cache.go` to keep both the **active** and **previous** signing keys valid during the 15-minute grace window and serialized upstream JWKS fetches with `singleflight.Group`.\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\nAll 42 unit tests pass under `go test -race ./...` (0 data races). Ready to run the staging smoke check once you approve below.",
                         ja = "`internal/jwks/cache.go` を更新し、15 分間の猶予期間中は**現行鍵**と**旧鍵**の両方を検証対象に保持、`singleflight.Group` で上流取得を直列化しました。\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\n全 42 件の単体テストが `go test -race ./...` で通過済みです。下の承認カードからステージング検証を実行できます。",
-                        tr = "`internal/jwks/cache.go` dosyasını 15 dakikalık geçiş penceresinde hem **aktif** hem de **önceki** imzalama anahtarını geçerli tutacak şekilde refaktör ettim ve üst akış JWKS isteklerini `singleflight.Group` ile birleştirdim.\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\n42 birim testinin tamamı `go test -race ./...` altında geçti (0 veri yarışı). Aşağıdan onayladığınızda staging duman testini çalıştırmaya hazırım."
+                        tr = "`internal/jwks/cache.go` dosyasını 15 dakikalık geçiş penceresinde hem **aktif** hem de **önceki** imzalama anahtarını geçerli tutacak şekilde refaktör ettim ve üst akış JWKS isteklerini `singleflight.Group` ile birleştirdim.\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\n42 birim testinin tamamı `go test -race ./...` altında geçti (0 veri yarışı). Aşağıdan onayladığınızda staging smoke testini çalıştırmaya hazırım."
                     ),
                     timestamp = isoNowOffset(-2)
                 )
@@ -1147,7 +1147,7 @@ object DemoGateway {
                 put("remaining_fraction", 1.0)
                 put("remaining_percent", 100.0)
                 put("reset_time", isoNowOffset(300))
-                put("reset_friendly", "Ready")
+                put("reset_friendly", "已就绪")
             })
             put("gemini_weekly", buildJsonObject {
                 put("remaining_fraction", 0.94)

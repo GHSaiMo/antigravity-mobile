@@ -427,10 +427,10 @@ private fun ModelUsageBreakdownSheet(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    InspectorMetric("Input", formatTokensCompact(item.input))
-                                    InspectorMetric("Cache Hit", formatTokensCompact(item.cacheRead))
-                                    InspectorMetric("Output", formatTokensCompact(item.output))
-                                    InspectorMetric("Thinking", formatTokensCompact(item.thinking))
+                                    InspectorMetric("输入".loc, formatTokensCompact(item.input))
+                                    InspectorMetric("缓存命中".loc, formatTokensCompact(item.cacheRead))
+                                    InspectorMetric("输出".loc, formatTokensCompact(item.output))
+                                    InspectorMetric("思考".loc, formatTokensCompact(item.thinking))
                                 }
                                 if (item.steps > 0 || item.costUsd > 0.0 || item.medianTps > 0.1) {
                                     Row(
@@ -555,10 +555,10 @@ private fun TokenInspectorCard(record: DailyTokenRecord) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            InspectorMetric("Input", formatTokensCompact(record.input))
-            InspectorMetric("Cache Hit", formatTokensCompact(record.cacheRead))
-            InspectorMetric("Output", formatTokensCompact(record.output))
-            InspectorMetric("Thinking", formatTokensCompact(record.thinking))
+            InspectorMetric("输入".loc, formatTokensCompact(record.input))
+            InspectorMetric("缓存命中".loc, formatTokensCompact(record.cacheRead))
+            InspectorMetric("输出".loc, formatTokensCompact(record.output))
+            InspectorMetric("思考".loc, formatTokensCompact(record.thinking))
         }
 
         if (record.models.isNotEmpty()) {

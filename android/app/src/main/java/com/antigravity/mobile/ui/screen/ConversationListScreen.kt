@@ -850,7 +850,7 @@ fun ConversationListScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Settings,
-                        contentDescription = "Settings",
+                        contentDescription = "设置".loc,
                         tint = colors.accentIndigo,
                         modifier = Modifier.size(20.dp)
                     )
@@ -1001,7 +1001,7 @@ fun ConversationListScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "New Conversation",
+                        contentDescription = "新建会话".loc,
                         tint = colors.accentIndigo,
                         modifier = Modifier.size(20.dp)
                     )
@@ -3550,7 +3550,7 @@ fun ConversationCard(
                         ) {
                             Icon(
                                 imageVector = if (conversation.isPureChat) Icons.Default.ChatBubbleOutline else Icons.Default.Folder,
-                                contentDescription = "Workspace",
+                                contentDescription = "工作区".loc,
                                 tint = colors.textMuted,
                                 modifier = Modifier.size(13.dp)
                             )

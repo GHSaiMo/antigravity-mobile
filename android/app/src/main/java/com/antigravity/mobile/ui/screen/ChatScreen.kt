@@ -1926,7 +1926,7 @@ fun ChatScreen(
                     IconButton(onClick = handleBackNavigation) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = "返回".loc,
                             tint = colors.accentIndigo
                         )
                     }
@@ -3697,7 +3697,7 @@ fun ChatScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.ArrowUpward,
-                                            contentDescription = "Send",
+                                            contentDescription = "发送".loc,
                                             tint = if (isEnabled) Color.White else colors.textSecondary.copy(alpha = 0.5f),
                                             modifier = Modifier.size(19.dp)
                                         )
@@ -4765,7 +4765,7 @@ fun ChatScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.ArrowUpward,
-                                        contentDescription = "Send",
+                                        contentDescription = "发送".loc,
                                         tint = if (overlaySendEnabled) Color.White else colors.textSecondary.copy(alpha = 0.5f),
                                         modifier = Modifier.size(17.dp)
                                     )

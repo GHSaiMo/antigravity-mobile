@@ -110,7 +110,7 @@ fun ContextRingCapsule(
             }
         }
         Text(
-            text = "${pct.toInt()}%",
+            text = L10n.formatPercent(pct, decimals = 0),
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
@@ -274,7 +274,7 @@ fun ContextAuditSheet(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = String.format(Locale.US, "%.1f%%", pct),
+                        text = L10n.formatPercent(pct, decimals = 1),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
@@ -342,10 +342,10 @@ fun ContextAuditSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    AuditBreakdownCell("Input", formatTokensCompact(meter.inputTokens))
-                    AuditBreakdownCell("Cache Hit", cacheHitDisplay, valueColor = cacheHitColor)
-                    AuditBreakdownCell("Output", formatTokensCompact(meter.outputTokens))
-                    AuditBreakdownCell("Thinking", formatTokensCompact(meter.thinkingTokens))
+                    AuditBreakdownCell("输入".loc, formatTokensCompact(meter.inputTokens))
+                    AuditBreakdownCell("缓存命中".loc, cacheHitDisplay, valueColor = cacheHitColor)
+                    AuditBreakdownCell("输出".loc, formatTokensCompact(meter.outputTokens))
+                    AuditBreakdownCell("思考".loc, formatTokensCompact(meter.thinkingTokens))
                 }
                 if (meter.hasSessionTotals()) {
                     HorizontalDivider(
@@ -377,10 +377,10 @@ fun ContextAuditSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        AuditBreakdownCell("Input", formatTokensCompact(meter.sessionInputTokens))
-                        AuditBreakdownCell("Cache Hit", sessionCacheHitDisplay)
-                        AuditBreakdownCell("Output", formatTokensCompact(meter.sessionOutputTokens))
-                        AuditBreakdownCell("Thinking", formatTokensCompact(meter.sessionThinkingTokens))
+                        AuditBreakdownCell("输入".loc, formatTokensCompact(meter.sessionInputTokens))
+                        AuditBreakdownCell("缓存命中".loc, sessionCacheHitDisplay)
+                        AuditBreakdownCell("输出".loc, formatTokensCompact(meter.sessionOutputTokens))
+                        AuditBreakdownCell("思考".loc, formatTokensCompact(meter.sessionThinkingTokens))
                     }
                 }
             }

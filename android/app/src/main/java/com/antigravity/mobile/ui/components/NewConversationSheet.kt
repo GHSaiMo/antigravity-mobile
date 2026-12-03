@@ -271,7 +271,7 @@ fun NewConversationSheet(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ChatBubbleOutline,
-                                contentDescription = "Chat",
+                                contentDescription = "会话".loc,
                                 tint = colors.accentIndigo,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -286,7 +286,7 @@ fun NewConversationSheet(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "Chat",
+                                    text = "会话".loc,
                                     modifier = Modifier.weight(1f, fill = false),
                                     fontSize = 15.5.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -377,7 +377,7 @@ fun NewConversationSheet(
                             ) {
                                 Icon(
                                     imageVector = if (project.isWorkspace) Icons.Default.WorkOutline else Icons.Default.Folder,
-                                    contentDescription = "Workspace",
+                                    contentDescription = "工作区".loc,
                                     tint = colors.accentOrange,
                                     modifier = Modifier.size(20.dp)
                                 )
