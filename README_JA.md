@@ -283,14 +283,18 @@ make test           # Go のユニットテストおよび結合テストを実�
 <a id="sponsor"></a>
 ## ☕ スポンサー・支援
 
-**Multigravity** は完全無料・オープンソース・広告なしで、主要機能にペイウォールを設けていません。日々の開発効率向上に役立っていれば、WeChat Pay の投げ銭コードからコーヒー一杯ご馳走いただけると嬉しいです。いただいたご支援は以下の継続的な運用コストに優先的に充当します：
+**Multigravity** は完全無料・オープンソース・広告なしで、主要機能にペイウォールを設けていません。日々の開発効率向上に役立っていれば、**Afdian（爱发电）**（WeChat Pay / Alipay・任意金額の一回支援または月額支援に対応）からご支援いただけると嬉しいです。いただいたご支援は以下の継続的な運用コストに優先的に充当します：
 
-- 🌐 **マルチリージョン・ゼロ知識リレーノード (`mgy-relay`)** およびサーバー帯域費
-- 🔔 **APNs / プッシュ通知リレー** および公式サイト・ドメイン運用費
+- 🌐 **グローバル 9 リージョン・ゼロ知識リレープール (`mgy-relay`)** およびサーバー帯域費
+- 🔔 **APNs / プッシュ通知リレー**・Cloudflare インフラおよび公式サイト運用費
 - 🍎 **Apple Developer Program 年間メンバーシップ費**（iOS App Store 正式配信・TestFlight パブリックベータ維持のため）
 
 <p align="center">
-  <img src="images/wechat_sponsor.jpg" alt="WeChat スポンサー QR コード" width="240" />
+  <a href="https://afdian.com/a/multigravity">
+    <img src="https://img.shields.io/badge/Afdian-Sponsor_Multigravity-5E5CE6?style=for-the-badge" alt="Afdian で Multigravity を支援" />
+  </a>
+  <br />
+  <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
 </p>
 
 ---

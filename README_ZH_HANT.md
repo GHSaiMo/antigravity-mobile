@@ -275,14 +275,18 @@ make test           # 執行 Go 單元與整合測試
 
 <a id="sponsor"></a>
 ### ☕ 贊助與支持
-**Multigravity** 堅持免費開源、無廣告且核心功能不設付費牆，贊助將優先用於分攤以下長期維運開銷：
+**Multigravity** 堅持免費開源、無廣告且核心功能不設付費牆，歡迎透過 **愛發電（Afdian）**（支援微信 / 支付寶 / 自選金額單次或按月贊助）支持我們——所有贊助將優先用於分攤以下長期維運開銷：
 
-- 🌐 **多地域零知識中繼節點 (`mgy-relay`)** 與伺服器頻寬費用
-- 🔔 **APNs / 推播服務** 與官網網域維運
+- 🌐 **全球 9 節點零知識中繼池 (`mgy-relay`)** 與伺服器頻寬費用
+- 🔔 **APNs / 推播服務**、Cloudflare 基礎設施與官網網域維運
 - 🍎 **Apple Developer 開發者年費**（用於 iOS App Store 正式分發與 TestFlight 公測）
 
 <p align="center">
-  <img src="images/wechat_sponsor.jpg" alt="微信贊賞碼" width="240" />
+  <a href="https://afdian.com/a/multigravity">
+    <img src="https://img.shields.io/badge/%E6%84%9B%E7%99%BC%E9%9B%BB_Afdian-%E6%94%AF%E6%8C%81_Multigravity-5E5CE6?style=for-the-badge" alt="在愛發電支持 Multigravity" />
+  </a>
+  <br />
+  <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
 </p>
 
 ---

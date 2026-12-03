@@ -283,14 +283,18 @@ Scan the QR code below to join the **mgy WeChat User Group** (valid for 7 days; 
 <a id="sponsor"></a>
 ## ☕ Sponsor & Support
 
-**Multigravity** is completely free, open-source, ad-free, and has no paywalls on core features. If it saves you time in your daily workflow, consider buying the author a coffee via WeChat Pay — all sponsorships go directly toward covering ongoing infrastructure costs:
+**Multigravity** is completely free, open-source, ad-free, and has no paywalls on core features. If it saves you time in your daily workflow, consider supporting the project on **Afdian** (supports WeChat Pay, Alipay, and custom one-time or monthly amounts) — all sponsorships go directly toward covering ongoing infrastructure costs:
 
-- 🌐 **Multi-region zero-knowledge relay pool (`mgy-relay`)** & VPS bandwidth
-- 🔔 **APNs / push notification relay** & website domain hosting
+- 🌐 **9-region zero-knowledge relay pool (`mgy-relay`)** & VPS bandwidth
+- 🔔 **APNs / push notification relay**, Cloudflare infrastructure & website domain hosting
 - 🍎 **Apple Developer Program annual membership** (for official iOS App Store & TestFlight distribution)
 
 <p align="center">
-  <img src="images/wechat_sponsor.jpg" alt="WeChat Sponsor QR Code" width="240" />
+  <a href="https://afdian.com/a/multigravity">
+    <img src="https://img.shields.io/badge/Afdian-Sponsor_Multigravity-5E5CE6?style=for-the-badge" alt="Sponsor Multigravity on Afdian" />
+  </a>
+  <br />
+  <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
 </p>
 
 ---

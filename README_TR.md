@@ -283,14 +283,18 @@ Hata bildirimleri, özellik istekleri, tartışmalar ve sürüm duyuruları içi
 <a id="sponsor"></a>
 ## ☕ Destek ve Sponsorluk
 
-**Multigravity** tamamen ücretsiz, açık kaynaklı, reklamsızdır ve temel özelliklerde hiçbir ödeme duvarı yoktur. Günlük iş akışınızda size zaman kazandırıyorsa WeChat Pay üzerinden geliştiriciye bir kahve ısmarlayabilirsiniz — tüm destekler doğrudan süregelen altyapı giderlerini karşılamak için kullanılır:
+**Multigravity** tamamen ücretsiz, açık kaynaklı, reklamsızdır ve temel özelliklerde hiçbir ödeme duvarı yoktur. Günlük iş akışınızda size zaman kazandırıyorsa **Afdian** üzerinden projeye destek olabilirsiniz (WeChat Pay, Alipay ve tek seferlik/aylık özel tutarları destekler) — tüm destekler doğrudan süregelen altyapı giderlerini karşılamak için kullanılır:
 
-- 🌐 **Çok bölgeli sıfır bilgi relay havuzu (`mgy-relay`)** ve VPS bant genişliği
-- 🔔 **APNs / anlık bildirim relay'i** ve web sitesi alan adı barındırması
+- 🌐 **9 bölgeli sıfır bilgi relay havuzu (`mgy-relay`)** ve VPS bant genişliği
+- 🔔 **APNs / anlık bildirim relay'i**, Cloudflare altyapısı ve web sitesi alan adı barındırması
 - 🍎 **Apple Developer Program yıllık üyeliği** (resmi iOS App Store ve TestFlight dağıtımı için)
 
 <p align="center">
-  <img src="images/wechat_sponsor.jpg" alt="WeChat Sponsorluk QR Kodu" width="240" />
+  <a href="https://afdian.com/a/multigravity">
+    <img src="https://img.shields.io/badge/Afdian-Sponsor_Multigravity-5E5CE6?style=for-the-badge" alt="Afdian üzerinden Multigravity'ye destek ol" />
+  </a>
+  <br />
+  <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
 </p>
 
 ---
