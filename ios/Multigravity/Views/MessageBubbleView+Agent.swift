@@ -162,7 +162,8 @@ extension MessageBubbleView {
                 .padding(.top, 2)
             }
 
-            if let onInsertToParent, !agentPlainText.isEmpty {
+            if let onInsertToParent,
+               !displayedAgentContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 HStack {
                     Button {
                         onInsertToParent(agentPlainText)
@@ -205,7 +206,9 @@ extension MessageBubbleView {
             }
         }
         .contextMenu {
-            let plainText = agentPlainText
+            // 仅做轻量非空判断；绝不在 body / contextMenu 构建期同步执行 MarkdownPlainText.convert 全量二次解析，
+            // 延迟至用户实际点击菜单项时按需转换。
+            let hasAgentText = !displayedAgentContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if hasTranslatedAgentContent {
                 Section {
                     Button {
@@ -218,26 +221,26 @@ extension MessageBubbleView {
                     }
                 }
             }
-            if !plainText.isEmpty, let onInsertToParent {
+            if hasAgentText, let onInsertToParent {
                 Section {
                     Button {
-                        onInsertToParent(plainText)
+                        onInsertToParent(agentPlainText)
                     } label: {
                         Label("插入主对话", systemImage: "arrow.turn.down.left")
                     }
                 }
             }
-            if !plainText.isEmpty, let onNarrate {
+            if hasAgentText, let onNarrate {
                 Section {
                     Button {
-                        onNarrate(plainText)
+                        onNarrate(agentPlainText)
                     } label: {
                         Label("语音播报", systemImage: "speaker.wave.2")
                     }
                 }
             }
 
-            if (onFork != nil && message.effectiveStepIndex != nil) || (!plainText.isEmpty && onAskBtw != nil) {
+            if (onFork != nil && message.effectiveStepIndex != nil) || (hasAgentText && onAskBtw != nil) {
                 Section {
                     if let onFork, message.effectiveStepIndex != nil {
                         Button {
@@ -246,9 +249,9 @@ extension MessageBubbleView {
                             Label("分叉会话", systemImage: "arrow.triangle.branch")
                         }
                     }
-                    if !plainText.isEmpty, let onAskBtw {
+                    if hasAgentText, let onAskBtw {
                         Button {
-                            onAskBtw(message.effectiveStepIndex, plainText)
+                            onAskBtw(message.effectiveStepIndex, agentPlainText)
                         } label: {
                             Label("旁路快问", systemImage: "questionmark.bubble")
                         }
@@ -256,16 +259,16 @@ extension MessageBubbleView {
                 }
             }
 
-            if !plainText.isEmpty || onExportMarkdown != nil || !message.imageUrls.isEmpty {
+            if hasAgentText || onExportMarkdown != nil || !message.imageUrls.isEmpty {
                 Section {
-                    if !plainText.isEmpty {
+                    if hasAgentText {
                         Button {
                             showTextSelectionSheet = true
                         } label: {
                             Label("选择文本", systemImage: "selection.pin.in.out")
                         }
                         Button {
-                            copyWholeText(plainText)
+                            copyWholeText(agentPlainText)
                         } label: {
                             Label("复制全文", systemImage: "doc.on.doc")
                         }
@@ -277,7 +280,7 @@ extension MessageBubbleView {
                             Label("导出MD", systemImage: "square.and.arrow.down")
                         }
                     }
-                    if !plainText.isEmpty || !message.imageUrls.isEmpty {
+                    if hasAgentText || !message.imageUrls.isEmpty {
                         shareLongImageButton
                     }
                 }

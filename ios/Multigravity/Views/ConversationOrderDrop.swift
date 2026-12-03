@@ -56,6 +56,11 @@ enum MultigravityReorderUTType {
     }
 }
 
+/// 非响应式的行高存储盒：供拖拽命中半区判断读取，避免 `.onGeometryChange` 写 `@State` 在列表滚动复用时触发每个卡片二次重绘。
+private final class DropTargetHeightBox {
+    var value: CGFloat = 0
+}
+
 /// 原生会话卡片拖拽排序容器：
 /// 结合系统原生 `.contextMenu`（原汁原味的 iOS Liquid Glass 弹窗与系统级舒适触感震动）与 `.onDrag` / `.onDrop`
 /// （UIKit 原生协调 `UIContextMenuInteraction` 与 `UIDragInteraction`：慢滑零误触，震动后可拖，菜单弹出后不松手依然可直接拖走排序）。
@@ -67,7 +72,7 @@ struct ConversationOrderDrop<Card: View>: View {
     let onDropConversation: (ConversationOrderDragSource, Bool) -> Bool
     let onMove: (Bool) -> Void
 
-    @State private var rowHeight: CGFloat = 0
+    @State private var rowHeightBox = DropTargetHeightBox()
     @State private var dropAfter: Bool? = nil
 
     var body: some View {
@@ -84,8 +89,8 @@ struct ConversationOrderDrop<Card: View>: View {
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.height
             } action: { newHeight in
-                if abs(rowHeight - newHeight) > 0.5 {
-                    rowHeight = newHeight
+                if abs(rowHeightBox.value - newHeight) > 0.5 {
+                    rowHeightBox.value = newHeight
                 }
             }
             .overlay(alignment: dropAfter == true ? .bottom : .top) {
@@ -127,7 +132,7 @@ struct ConversationOrderDrop<Card: View>: View {
                         return source.folderID == item.manualFolderID && source.isPinned == item.isPinned
                     },
                     onUpdateLocation: { location in
-                        let next = location.map { $0.y >= max(rowHeight, 1) * 0.5 }
+                        let next = location.map { $0.y >= max(rowHeightBox.value, 1) * 0.5 }
                         if dropAfter != next {
                             if next != nil {
                                 UISelectionFeedbackGenerator().selectionChanged()
@@ -136,7 +141,7 @@ struct ConversationOrderDrop<Card: View>: View {
                         }
                     },
                     onPerform: { point in
-                        let after = point.y >= max(rowHeight, 1) * 0.5
+                        let after = point.y >= max(rowHeightBox.value, 1) * 0.5
                         dropAfter = nil
                         guard let source = dragState.activeConversationSource else { return false }
                         dragState.reset()
@@ -160,7 +165,7 @@ struct WorkspaceFolderOrderDrop<Header: View>: View {
     let header: Header
     let onDropFolder: (FolderOrderDragSource, Bool) -> Bool
 
-    @State private var headerHeight: CGFloat = 0
+    @State private var headerHeightBox = DropTargetHeightBox()
     @State private var dropAfter: Bool? = nil
 
     var body: some View {
@@ -180,8 +185,8 @@ struct WorkspaceFolderOrderDrop<Header: View>: View {
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
                 } action: { newHeight in
-                    if abs(headerHeight - newHeight) > 0.5 {
-                        headerHeight = newHeight
+                    if abs(headerHeightBox.value - newHeight) > 0.5 {
+                        headerHeightBox.value = newHeight
                     }
                 }
                 .overlay(alignment: dropAfter == true ? .bottom : .top) {
@@ -216,7 +221,7 @@ struct WorkspaceFolderOrderDrop<Header: View>: View {
                             return dragged.isPinned == folderSource.isPinned
                         },
                         onUpdateLocation: { location in
-                            let next = location.map { $0.y >= max(headerHeight, 1) * 0.5 }
+                            let next = location.map { $0.y >= max(headerHeightBox.value, 1) * 0.5 }
                             if dropAfter != next {
                                 if next != nil {
                                     UISelectionFeedbackGenerator().selectionChanged()
@@ -225,7 +230,7 @@ struct WorkspaceFolderOrderDrop<Header: View>: View {
                             }
                         },
                         onPerform: { point in
-                            let after = point.y >= max(headerHeight, 1) * 0.5
+                            let after = point.y >= max(headerHeightBox.value, 1) * 0.5
                             dropAfter = nil
                             guard let dragged = dragState.activeFolderSource else { return false }
                             dragState.reset()

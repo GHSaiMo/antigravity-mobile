@@ -433,9 +433,7 @@ extension ChatView {
             return
         }
         let effectiveVH = viewportHeight > 0 ? viewportHeight : (currentViewportHeight > 0 ? currentViewportHeight : 600)
-        let hasAnyRenderedInViewport = scrollHUD.lastVisibleMessageGeometries.contains {
-            $0.maxY >= -80 && $0.minY <= effectiveVH + 80
-        }
+        let hasAnyRenderedInViewport = hasAnyMaterializedMessageInViewport(viewportHeight: effectiveVH, margin: 80)
         guard !hasAnyRenderedInViewport else {
             scrollHUD.midScrollBlankHealTask?.cancel()
             scrollHUD.midScrollBlankHealTask = nil
@@ -455,9 +453,7 @@ extension ChatView {
                   !scrollHUD.isScrollMoving,
                   targetScrollTurnId == nil else { return }
             let vh = currentViewportHeight > 0 ? currentViewportHeight : effectiveVH
-            let stillEmpty = !scrollHUD.lastVisibleMessageGeometries.contains {
-                $0.maxY >= -80 && $0.minY <= vh + 80
-            }
+            let stillEmpty = !hasAnyMaterializedMessageInViewport(viewportHeight: vh, margin: 80)
             guard stillEmpty else { return }
             let now = Date()
             guard now.timeIntervalSince(scrollHUD.lastMidBlankHealAt) >= 1.2 else { return }

@@ -356,14 +356,14 @@ extension ChatView {
                 .padding(.top, 2)
                 .padding(.bottom, 9)
             }
+            .clipShape(composerShape)
             .background {
                 ComposerGlassCardBackground(shape: composerShape)
+                    .shadow(color: Color.black.opacity(0.22), radius: 16, x: 0, y: 5)
             }
-            .clipShape(composerShape)
             .overlay {
                 ComposerGlassCardBorder(shape: composerShape)
             }
-            .shadow(color: Color.black.opacity(0.22), radius: 16, x: 0, y: 5)
             .padding(.horizontal, 12)
             .padding(.bottom, chatBottomPadding)
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -671,14 +671,13 @@ private struct ComposerGlassCardBackground<S: Shape>: View {
     let shape: S
 
     var body: some View {
-        ZStack {
-            shape.fill(.ultraThinMaterial)
-            shape.fill(
-                colorScheme == .dark
-                    ? Color(red: 0.105, green: 0.11, blue: 0.13).opacity(0.68)
-                    : Color.white.opacity(0.76)
-            )
-        }
+        // 使用纯几何 Shape 填充替代全尺寸实时 .ultraThinMaterial + 复合视图阴影，
+        // 消除 120Hz 滚动时的全屏离屏高斯模糊与透明通道阴影重算。
+        shape.fill(
+            colorScheme == .dark
+                ? Color(red: 0.115, green: 0.12, blue: 0.14)
+                : Color(uiColor: .secondarySystemGroupedBackground)
+        )
     }
 }
 

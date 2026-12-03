@@ -184,6 +184,9 @@ public final class GatewayWebSocketTask: @unchecked Sendable {
             let delegate = SessionDelegate()
             let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
             let task = session.webSocketTask(with: effectiveRequest)
+            // Align URLSessionWebSocketTask payload ceiling with NWConnection (16 MiB) so large
+            // stream init or list delta frames never disconnect at Apple's 1 MiB default.
+            task.maximumMessageSize = 16 * 1024 * 1024
             self.engine = .urlSession(session: session, task: task, delegate: delegate)
             delegate.owner = self
         }

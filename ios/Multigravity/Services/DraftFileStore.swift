@@ -10,6 +10,21 @@ public final class DraftFileStore: @unchecked Sendable {
     private let lock = NSLock()
     private var storageNamespace: String = ""
     private var hasFilesCache: [String: Bool] = [:]
+    private var existingDraftDirs: Set<String>? = nil
+
+    private func safeKey(_ key: String) -> String {
+        key.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+    }
+
+    private func ensureExistingDirsLoadedLocked() -> Set<String> {
+        if let dirs = existingDraftDirs {
+            return dirs
+        }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        let set = Set(names)
+        existingDraftDirs = set
+        return set
+    }
 
     private func rootDir(forNamespace ns: String) -> URL {
         if ns.isEmpty { return baseRoot }
@@ -31,6 +46,7 @@ public final class DraftFileStore: @unchecked Sendable {
         lock.lock()
         storageNamespace = namespace
         hasFilesCache.removeAll()
+        existingDraftDirs = nil
         let dir = rootDir(forNamespace: namespace)
         lock.unlock()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -40,6 +56,7 @@ public final class DraftFileStore: @unchecked Sendable {
         lock.lock()
         if storageNamespace == namespace {
             hasFilesCache.removeAll()
+            existingDraftDirs = nil
         }
         let dir = rootDir(forNamespace: namespace)
         lock.unlock()
@@ -55,8 +72,7 @@ public final class DraftFileStore: @unchecked Sendable {
     }
     
     public func directory(for key: String) -> URL {
-        let safe = key.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
-        return root.appendingPathComponent(safe, isDirectory: true)
+        return root.appendingPathComponent(safeKey(key), isDirectory: true)
     }
     
     public func localURL(for file: DraftFile, key: String) -> URL {
@@ -66,14 +82,17 @@ public final class DraftFileStore: @unchecked Sendable {
     public func save(key: String, files: [DraftFile]) {
         guard !key.isEmpty else { return }
         lock.lock(); defer { lock.unlock() }
-        let dir = directory(for: key)
+        let safe = safeKey(key)
+        let dir = root.appendingPathComponent(safe, isDirectory: true)
         let meta = dir.appendingPathComponent("meta.json")
         if files.isEmpty {
             hasFilesCache[key] = false
+            existingDraftDirs?.remove(safe)
             try? FileManager.default.removeItem(at: dir)
             return
         }
         hasFilesCache[key] = true
+        existingDraftDirs?.insert(safe)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(files) {
             try? data.write(to: meta, options: .atomic)
@@ -119,6 +138,12 @@ public final class DraftFileStore: @unchecked Sendable {
             lock.unlock()
             return cached
         }
+        let dirs = ensureExistingDirsLoadedLocked()
+        if !dirs.contains(safeKey(key)) {
+            hasFilesCache[key] = false
+            lock.unlock()
+            return false
+        }
         lock.unlock()
         let present = !load(key: key).isEmpty
         lock.lock()
@@ -132,6 +157,7 @@ public final class DraftFileStore: @unchecked Sendable {
         guard !key.isEmpty else { return }
         lock.lock(); defer { lock.unlock() }
         hasFilesCache[key] = false
+        existingDraftDirs?.remove(safeKey(key))
         try? FileManager.default.removeItem(at: directory(for: key))
     }
 }

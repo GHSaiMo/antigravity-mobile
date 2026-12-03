@@ -2,6 +2,57 @@ import Foundation
 
 public struct GetAllCascadeTrajectoriesResponse: Codable, Sendable {
     public let trajectorySummaries: [String: TrajectorySummary]?
+
+    public init(trajectorySummaries: [String: TrajectorySummary]?) {
+        self.trajectorySummaries = trajectorySummaries
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case trajectorySummaries
+    }
+
+    private struct DynamicCodingKey: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    /// Fault-tolerant per-item decoding: a single malformed or schema-drifted conversation summary
+    /// is skipped and logged rather than failing the entire conversation list decode.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        guard container.contains(.trajectorySummaries) else {
+            self.trajectorySummaries = nil
+            return
+        }
+        if (try? container.decodeNil(forKey: .trajectorySummaries)) == true {
+            self.trajectorySummaries = nil
+            return
+        }
+        let nested = try container.nestedContainer(keyedBy: DynamicCodingKey.self, forKey: .trajectorySummaries)
+        var parsed: [String: TrajectorySummary] = [:]
+        parsed.reserveCapacity(nested.allKeys.count)
+        var skippedCount = 0
+        for key in nested.allKeys {
+            do {
+                let item = try nested.decode(TrajectorySummary.self, forKey: key)
+                parsed[key.stringValue] = item
+            } catch {
+                skippedCount += 1
+                print("[ConversationDecode] Skipped malformed summary for \(key.stringValue): \(error.localizedDescription)")
+            }
+        }
+        if skippedCount > 0 {
+            print("[ConversationDecode] Decoded \(parsed.count) summaries, skipped \(skippedCount) malformed item(s)")
+        }
+        self.trajectorySummaries = parsed
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(trajectorySummaries, forKey: .trajectorySummaries)
+    }
 }
 
 public struct TrajectorySummary: Codable, Sendable {
@@ -17,6 +68,7 @@ public struct TrajectorySummary: Codable, Sendable {
     public let needsInput: Bool?
     public let hasError: Bool?
     public let errorMessage: String?
+    public let latestExecutorTerminationReason: String?
     public let parentConversationId: String?
     public let nestingDepth: Int?
     public let hasRunningTasks: Bool?
@@ -459,9 +511,105 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         )
     }
     
+    private final class ISO8601Parser: @unchecked Sendable {
+        static let shared = ISO8601Parser()
+        private let lock = NSLock()
+        private let withFractional: ISO8601DateFormatter
+        private let basic: ISO8601DateFormatter
+
+        private init() {
+            let f1 = ISO8601DateFormatter()
+            f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            self.withFractional = f1
+            let f2 = ISO8601DateFormatter()
+            f2.formatOptions = [.withInternetDateTime]
+            self.basic = f2
+        }
+
+        /// Fast-path pure-ASCII RFC3339 UTC parser (`YYYY-MM-DDTHH:MM:SS[.fffffffff]Z`),
+        /// avoiding Foundation ISO8601DateFormatter overhead across 2,000+ conversation summaries.
+        private static func parseFastUTC(_ string: String) -> Date? {
+            let bytes = Array(string.utf8)
+            let n = bytes.count
+            guard n >= 20,
+                  bytes[4] == 0x2D, // -
+                  bytes[7] == 0x2D, // -
+                  (bytes[10] == 0x54 || bytes[10] == 0x74), // T / t
+                  bytes[13] == 0x3A, // :
+                  bytes[16] == 0x3A, // :
+                  (bytes[n - 1] == 0x5A || bytes[n - 1] == 0x7A) // Z / z
+            else {
+                return nil
+            }
+            @inline(__always)
+            func digit(_ idx: Int) -> Int? {
+                let c = bytes[idx]
+                guard c >= 0x30 && c <= 0x39 else { return nil }
+                return Int(c - 0x30)
+            }
+            guard let y0 = digit(0), let y1 = digit(1), let y2 = digit(2), let y3 = digit(3),
+                  let m0 = digit(5), let m1 = digit(6),
+                  let d0 = digit(8), let d1 = digit(9),
+                  let h0 = digit(11), let h1 = digit(12),
+                  let min0 = digit(14), let min1 = digit(15),
+                  let s0 = digit(17), let s1 = digit(18)
+            else {
+                return nil
+            }
+            let year = y0 * 1000 + y1 * 100 + y2 * 10 + y3
+            let month = m0 * 10 + m1
+            let day = d0 * 10 + d1
+            let hour = h0 * 10 + h1
+            let minute = min0 * 10 + min1
+            let second = s0 * 10 + s1
+            guard (1...12).contains(month), (1...31).contains(day),
+                  (0...23).contains(hour), (0...59).contains(minute), (0...60).contains(second)
+            else {
+                return nil
+            }
+
+            var fracSeconds = 0.0
+            if n > 20 {
+                guard bytes[19] == 0x2E else { return nil } // '.'
+                var scale = 0.1
+                var i = 20
+                let end = n - 1
+                guard i < end else { return nil }
+                while i < end {
+                    guard let d = digit(i) else { return nil }
+                    fracSeconds += Double(d) * scale
+                    scale *= 0.1
+                    i += 1
+                }
+            }
+
+            // Howard Hinnant days-from-civil algorithm (exact Gregorian days since 1970-01-01).
+            let yAdj = year - (month <= 2 ? 1 : 0)
+            let era = (yAdj >= 0 ? yAdj : yAdj - 399) / 400
+            let yoe = yAdj - era * 400
+            let doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
+            let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+            let daysSinceEpoch = era * 146097 + doe - 719468
+            let unixSeconds = Double(daysSinceEpoch * 86400 + hour * 3600 + minute * 60 + second) + fracSeconds
+            return Date(timeIntervalSince1970: unixSeconds)
+        }
+
+        func parse(_ string: String) -> Date? {
+            guard !string.isEmpty else { return nil }
+            if let fast = Self.parseFastUTC(string) {
+                return fast
+            }
+            lock.lock()
+            defer { lock.unlock() }
+            return withFractional.date(from: string) ?? basic.date(from: string)
+        }
+    }
+
     public static func sanitizeTitle(_ raw: String) -> String {
-        let s = raw.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+        let stripped = raw.contains("<")
+            ? raw.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            : raw
+        let s = stripped.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
         if let firstLine = s.components(separatedBy: CharacterSet.newlines).first(where: { !$0.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty }) {
             let trimmed = firstLine.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
             if trimmed.count > 36 {
@@ -505,10 +653,12 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         
         if summary.needsInput == true {
             self.status = .action
-        } else if summary.hasError == true || summary.status == "CASCADE_RUN_STATUS_ERROR" {
-            self.status = .error
         } else if summary.status == "CASCADE_RUN_STATUS_RUNNING" || self.hasRunningSubagents || self.swarmWorkingCount > 0 {
             self.status = .running
+        } else if summary.hasError == true
+            || summary.status == "CASCADE_RUN_STATUS_ERROR"
+            || summary.latestExecutorTerminationReason == "EXECUTOR_TERMINATION_REASON_ERROR" {
+            self.status = .error
         } else if summary.status == "CASCADE_RUN_STATUS_IDLE" {
             self.status = .idle
         } else {
@@ -531,17 +681,14 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.projectID = summary.trajectoryMetadata?.projectId
         self.workspaceURI = wsUri.isEmpty ? nil : wsUri
         
-        let isoWithFrac = ISO8601DateFormatter()
-        isoWithFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let isoBasic = ISO8601DateFormatter()
         if let timeStr = summary.lastModifiedTime {
-            self.lastModified = isoWithFrac.date(from: timeStr) ?? isoBasic.date(from: timeStr)
+            self.lastModified = Self.ISO8601Parser.shared.parse(timeStr)
         } else {
             self.lastModified = nil
         }
         let rawCreated = summary.createdTime ?? summary.trajectoryMetadata?.createdAt
         if let createdStr = rawCreated, !createdStr.isEmpty {
-            self.createdAt = isoWithFrac.date(from: createdStr) ?? isoBasic.date(from: createdStr)
+            self.createdAt = Self.ISO8601Parser.shared.parse(createdStr)
         } else {
             self.createdAt = nil
         }
@@ -559,9 +706,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             } else if let modDate = self.lastModified {
                 var serverViewDate: Date? = nil
                 if let uvStr = summary.annotations?.lastUserViewTime {
-                    let formatter = ISO8601DateFormatter()
-                    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-                    serverViewDate = formatter.date(from: uvStr) ?? ISO8601DateFormatter().date(from: uvStr)
+                    serverViewDate = Self.ISO8601Parser.shared.parse(uvStr)
                 }
                 let localViewDate = CacheManager.shared.getLastViewDate(for: id)
                 let effectiveDate = [serverViewDate, localViewDate].compactMap { $0 }.max()

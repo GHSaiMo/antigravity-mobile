@@ -32,6 +32,85 @@ extension MarkdownContentView {
             cache[key] = value
         }
     }
+
+    /// 缓存无内联公式图片的最终富文本预处理结果（AttributedString + 文件图标插入点），
+    /// 避免 LazyVStack 滚回/重绘时重复执行 bare path 正则、HTML 拆解、AttributedString 转换与 runs 图标扫描。
+    final class RichTextPreparedCache: @unchecked Sendable {
+        struct Key: Hashable {
+            let rawText: String
+            let sizeCenti: Int
+            let weight: Font.Weight
+            let schemeTag: Int
+        }
+
+        struct Entry {
+            let attr: AttributedString
+            let icons: [(name: String, index: AttributedString.Index)]
+        }
+
+        static let shared = RichTextPreparedCache()
+        private let lock = NSLock()
+        private let maxEntries = 1000
+        private var cache: [Key: Entry] = [:]
+        private var insertionOrder: [Key] = []
+
+        func get(_ key: Key) -> Entry? {
+            lock.lock()
+            defer { lock.unlock() }
+            return cache[key]
+        }
+
+        func set(_ key: Key, value: Entry) {
+            lock.lock()
+            defer { lock.unlock() }
+            if cache[key] == nil {
+                if cache.count >= maxEntries {
+                    let evictCount = min(250, insertionOrder.count)
+                    for i in 0..<evictCount {
+                        cache.removeValue(forKey: insertionOrder[i])
+                    }
+                    insertionOrder.removeFirst(evictCount)
+                }
+                insertionOrder.append(key)
+            }
+            cache[key] = value
+        }
+    }
+
+    private static let mediaLinkRegex = try? NSRegularExpression(
+        pattern: #"(?:^|\s|<br\s*/?>)MEDIA:\s*([^\s\)\<\>\"\'\`]+)"#
+    )
+
+    private static func schemeCacheTag(_ colorScheme: ColorScheme?) -> Int {
+        switch colorScheme {
+        case .light: return 1
+        case .dark: return 2
+        case nil: return 0
+        @unknown default: return 0
+        }
+    }
+
+    private static func buildText(
+        from attr: AttributedString,
+        icons: [(name: String, index: AttributedString.Index)],
+        size: CGFloat
+    ) -> Text {
+        guard !icons.isEmpty else { return Text(attr) }
+        var combined = Text("")
+        var currentIndex = attr.startIndex
+        let iconOffset: CGFloat = (size <= 13) ? -2.2 : -2.0
+        for icon in icons {
+            if icon.index > currentIndex {
+                combined = combined + Text(AttributedString(attr[currentIndex..<icon.index]))
+            }
+            combined = combined + Text(Image(icon.name)).baselineOffset(iconOffset) + Text("\u{2009}")
+            if icon.index > currentIndex { currentIndex = icon.index }
+        }
+        if currentIndex < attr.endIndex {
+            combined = combined + Text(AttributedString(attr[currentIndex..<attr.endIndex]))
+        }
+        return combined
+    }
     
     public static func renderRichText(
         _ rawText: String,
@@ -40,6 +119,20 @@ extension MarkdownContentView {
         colorScheme: ColorScheme? = nil,
         inlineMathImages: [String: RenderedMathFormula] = [:]
     ) -> Text {
+        let hasInlineMathDelimiters = rawText.contains("$") || rawText.contains(#"\("#) || rawText.contains(#"\["#)
+        let canUsePreparedCache = inlineMathImages.isEmpty && !hasInlineMathDelimiters
+        let preparedKey: RichTextPreparedCache.Key? = canUsePreparedCache
+            ? RichTextPreparedCache.Key(
+                rawText: rawText,
+                sizeCenti: Int(size * 100),
+                weight: weight,
+                schemeTag: schemeCacheTag(colorScheme)
+            )
+            : nil
+        if let key = preparedKey, let cached = RichTextPreparedCache.shared.get(key) {
+            return buildText(from: cached.attr, icons: cached.icons, size: size)
+        }
+
         struct ExtractedInlineMath {
             let token: String
             let latex: String
@@ -49,7 +142,7 @@ extension MarkdownContentView {
         
         var extractedMath: [ExtractedInlineMath] = []
         var text = rawText
-        if rawText.contains("$") || rawText.contains(#"\("#) || rawText.contains(#"\["#) {
+        if hasInlineMathDelimiters {
             let segments = MathSymbolProcessor.splitInlineMathPreservingCodeSpans(in: rawText)
             var rebuilt = ""
             rebuilt.reserveCapacity(rawText.count)
@@ -115,31 +208,28 @@ extension MarkdownContentView {
         }
         
         // Auto-link MEDIA: paths (e.g. MEDIA:/path/to/image.png) into clickable image links
-        if text.contains("MEDIA:") {
-            let mediaPattern = #"(?:^|\s|<br\s*/?>)MEDIA:\s*([^\s\)\<\>\"\'\`]+)"#
-            if let regex = try? NSRegularExpression(pattern: mediaPattern) {
-                let nsText = text as NSString
-                let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
-                if !matches.isEmpty {
-                    var replaced = ""
-                    var lastEnd = 0
-                    for match in matches {
-                        if match.range.location > lastEnd {
-                            replaced += nsText.substring(with: NSRange(location: lastEnd, length: match.range.location - lastEnd))
-                        }
-                        let rawPath = nsText.substring(with: match.range(at: 1))
-                        let clean = rawPath.trimmingCharacters(in: CharacterSet(charactersIn: "`\"'()[]<>"))
-                        let fn = (clean as NSString).lastPathComponent
-                        let linkTarget = (clean.hasPrefix("file://") || clean.hasPrefix("http://") || clean.hasPrefix("https://")) ? clean : "file://\(clean)"
-                        let actionText = isVideoURL(clean) ? String(localized: "点击预览并播放视频") : String(localized: "点击放大查看图片")
-                        replaced += "\n[\(actionText) (\(fn))](\(linkTarget))"
-                        lastEnd = match.range.location + match.range.length
+        if text.contains("MEDIA:"), let regex = Self.mediaLinkRegex {
+            let nsText = text as NSString
+            let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
+            if !matches.isEmpty {
+                var replaced = ""
+                var lastEnd = 0
+                for match in matches {
+                    if match.range.location > lastEnd {
+                        replaced += nsText.substring(with: NSRange(location: lastEnd, length: match.range.location - lastEnd))
                     }
-                    if lastEnd < nsText.length {
-                        replaced += nsText.substring(with: NSRange(location: lastEnd, length: nsText.length - lastEnd))
-                    }
-                    text = replaced
+                    let rawPath = nsText.substring(with: match.range(at: 1))
+                    let clean = rawPath.trimmingCharacters(in: CharacterSet(charactersIn: "`\"'()[]<>"))
+                    let fn = (clean as NSString).lastPathComponent
+                    let linkTarget = (clean.hasPrefix("file://") || clean.hasPrefix("http://") || clean.hasPrefix("https://")) ? clean : "file://\(clean)"
+                    let actionText = isVideoURL(clean) ? String(localized: "点击预览并播放视频") : String(localized: "点击放大查看图片")
+                    replaced += "\n[\(actionText) (\(fn))](\(linkTarget))"
+                    lastEnd = match.range.location + match.range.length
                 }
+                if lastEnd < nsText.length {
+                    replaced += nsText.substring(with: NSRange(location: lastEnd, length: nsText.length - lastEnd))
+                }
+                text = replaced
             }
         }
 
@@ -253,6 +343,17 @@ extension MarkdownContentView {
             finishCurrentLink()
         }
         
+        if let key = preparedKey {
+            let iconList: [(name: String, index: AttributedString.Index)] = overlayOps.compactMap { op in
+                if case .icon(let name, let idx) = op {
+                    return (name: name, index: idx)
+                }
+                return nil
+            }.sorted { $0.index < $1.index }
+            RichTextPreparedCache.shared.set(key, value: .init(attr: attr, icons: iconList))
+            return buildText(from: attr, icons: iconList, size: size)
+        }
+
         if overlayOps.isEmpty {
             return Text(attr)
         }

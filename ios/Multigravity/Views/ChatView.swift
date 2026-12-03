@@ -191,15 +191,15 @@ public struct ChatView: View {
 
     /// 根据实际渲染消息数与正文字符数判定是否启用 LazyVStack：
     /// 折叠态工具批次在 AccordionRevealContainer 下为 O(1) 单行视图，不再因 toolCount 误切 LazyVStack；
-    /// 中短会话与常规尾窗（15 条）保持确定性零估算误差的 VStack，仅超长历史启用 LazyVStack。
+    /// 短会话与常规尾窗（15 条）保持确定性零估算误差的 VStack，中长会话及时启用 LazyVStack 避免首帧和滚动全量常驻。
     static func shouldUseLazyStack(for messages: [ChatMessage]) -> Bool {
-        if messages.count > 80 {
+        if messages.count > 30 {
             return true
         }
         var totalChars = 0
         for msg in messages {
             totalChars += msg.content.count
-            if totalChars > 60_000 {
+            if totalChars > 20_000 {
                 return true
             }
         }

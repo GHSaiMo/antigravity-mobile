@@ -332,7 +332,6 @@ private struct UserAsyncImageBubbleView: View {
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
                         )
-                        .shadow(color: Color.black.opacity(0.06), radius: 3, x: 0, y: 1.5)
                 }
                 .buttonStyle(.plain)
                 .imageContextMenu(item: IdentifiableImage(image: displayImg, url: url)) {
@@ -372,22 +371,11 @@ private struct UserAsyncImageBubbleView: View {
             }
         }
         .onAppear {
-            if !hasLoadedRemote {
-                if let cached = MarkdownImageCache.shared.image(for: fullURL) ?? MarkdownImageCache.shared.image(for: bubbleURL) {
-                    uiImage = cached
-                    hasLoadedRemote = true
-                    hasFailed = false
-                } else {
-                    var request = URLRequest(url: bubbleURL)
-                    request.cachePolicy = .returnCacheDataElseLoad
-                    if let cachedData = URLCache.shared.cachedResponse(for: request)?.data,
-                       let cached = UIImage(data: cachedData) {
-                        MarkdownImageCache.shared.insert(cached, for: bubbleURL)
-                        uiImage = cached
-                        hasLoadedRemote = true
-                        hasFailed = false
-                    }
-                }
+            if !hasLoadedRemote,
+               let cached = MarkdownImageCache.shared.image(for: fullURL) ?? MarkdownImageCache.shared.image(for: bubbleURL) {
+                uiImage = cached
+                hasLoadedRemote = true
+                hasFailed = false
             }
         }
     }
@@ -400,12 +388,10 @@ private struct UserAsyncImageBubbleView: View {
             hasFailed = false
             return
         }
-        var request = URLRequest(url: targetURL)
-        request.cachePolicy = .returnCacheDataElseLoad
-        if let cachedData = URLCache.shared.cachedResponse(for: request)?.data,
-           let cached = UIImage(data: cachedData) {
-            MarkdownImageCache.shared.insert(cached, for: targetURL)
-            uiImage = cached
+        if let diskDecoded = await MarkdownImageCache.loadFromURLCacheOffMainThread(url: targetURL) {
+            guard !Task.isCancelled else { return }
+            MarkdownImageCache.shared.insert(diskDecoded, for: targetURL)
+            uiImage = diskDecoded
             hasLoadedRemote = true
             hasFailed = false
             return
@@ -423,7 +409,8 @@ private struct UserAsyncImageBubbleView: View {
                 if uiImage == nil { hasFailed = true }
                 return
             }
-            if let decoded = UIImage(data: data) {
+            if let decoded = await MarkdownImageCache.decodeOffMainThread(data: data) {
+                guard !Task.isCancelled else { return }
                 MarkdownImageCache.shared.insert(decoded, for: targetURL)
                 uiImage = decoded
                 hasLoadedRemote = true
