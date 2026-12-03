@@ -281,7 +281,8 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	slog.Info(fmt.Sprintf("[Proxy] ✨ 新建会话: %s", shortCascadeID(cascadeID)))
 
 	// Update lastUserViewTime annotation upstream so desktop client recognizes it immediately.
-	// For Orchestrator cascades, also mark planExecute: true so desktop shows Orchestrator mode.
+	// Explicitly set planExecute to true for Orchestrator cascades and false for regular cascades
+	// so newly created ordinary sessions never inherit a prior desktop Plan & Execute mode.
 	annotations := map[string]interface{}{
 		"lastUserViewTime": time.Now().UTC().Format("2006-01-02T15:04:05.999Z"),
 	}
@@ -290,10 +291,14 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 		annotations["planExecute"] = true
 		wantPlanExecute = true
 		SetCascadePlanExecute(cascadeID, true)
+	} else {
+		annotations["planExecute"] = false
+		SetCascadePlanExecute(cascadeID, false)
 	}
 	annPayload := map[string]interface{}{
-		"cascadeId":   cascadeID,
-		"annotations": annotations,
+		"cascadeId":        cascadeID,
+		"mergeAnnotations": true,
+		"annotations":      annotations,
 	}
 	if annBytes, err := json.Marshal(annPayload); err == nil {
 		annURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations", port)
@@ -306,8 +311,8 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 			if annResp, err := p.mediumClient.Do(annReq); err == nil {
 				_, _ = io.Copy(io.Discard, io.LimitReader(annResp.Body, 4096))
 				annResp.Body.Close()
-				if wantPlanExecute && annResp.StatusCode >= 200 && annResp.StatusCode < 300 {
-					SetCascadePlanExecuteSynced(cascadeID, true)
+				if annResp.StatusCode >= 200 && annResp.StatusCode < 300 {
+					SetCascadePlanExecuteSynced(cascadeID, wantPlanExecute)
 				}
 			}
 		}
@@ -339,11 +344,22 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 			if cfgBytes, err := json.Marshal(cfgObj); err == nil {
 				SetCascadeModel(cascadeID, recordedName, cfgBytes)
 			}
+		} else if !wantPlanExecute && cfgObj != nil {
+			// Even when model resolution produced no enum (e.g. unknown custom model ID),
+			// strip any residual Orchestrator config inherited from upstream defaults.
+			if cfgMap, ok := cfgObj.(map[string]interface{}); ok && cfgMap != nil {
+				if pCfg, ok := cfgMap["plannerConfig"].(map[string]interface{}); ok && pCfg != nil {
+					delete(pCfg, "planExecuteConfig")
+					delete(pCfg, "declarativeMixinConfig")
+				}
+			}
 		}
 		if cfgObj != nil {
 			cfgObj = stripPermissionFieldsFromCascadeConfig(cfgObj)
 			msgPayload["cascadeConfig"] = cfgObj
 			applyOrchestratorAgentSpec(msgPayload, cfgObj)
+		} else if !wantPlanExecute {
+			clearOrchestratorAgentSpec(msgPayload)
 		}
 
 		msgBytes, _ := json.Marshal(msgPayload)
@@ -369,7 +385,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	} else if modelEnum != "" {
 		// Record the requested model & config even when creating an empty cascade (e.g. before
 		// uploading media/attachments or starting a voice call) so subsequent requests inherit
-		// the exact Orchestrator spec rather than falling back to bare anchors.
+		// the exact model/Orchestrator spec rather than falling back to bare anchors or stale permissions.
 		var cfgObj interface{}
 		if cfg := p.GetCascadeConfig(cascadeID, port, token); len(cfg) > 0 {
 			_ = json.Unmarshal(cfg, &cfgObj)
@@ -379,6 +395,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 			canonicalName = req.Model
 		}
 		cfgObj = applyModelToCascadeConfig(cfgObj, modelEnum, canonicalName)
+		cfgObj = stripPermissionFieldsFromCascadeConfig(cfgObj)
 		recordedName := effectiveCascadeModelName(cfgObj, canonicalName)
 		if cfgBytes, err := json.Marshal(cfgObj); err == nil {
 			SetCascadeModel(cascadeID, recordedName, cfgBytes)

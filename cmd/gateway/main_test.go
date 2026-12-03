@@ -266,6 +266,174 @@ func TestDetermineViewMode(t *testing.T) {
 	}
 }
 
+type stubMatrixDiscoverer struct {
+	info      *inspector.InstanceInfo
+	listeners []func(inspector.InstanceInfo)
+}
+
+func (s *stubMatrixDiscoverer) Current() *inspector.InstanceInfo {
+	if s.info == nil {
+		return nil
+	}
+	cp := *s.info
+	return &cp
+}
+func (s *stubMatrixDiscoverer) Scan() *inspector.InstanceInfo { return s.Current() }
+func (s *stubMatrixDiscoverer) Start()                        {}
+func (s *stubMatrixDiscoverer) Stop()                         {}
+func (s *stubMatrixDiscoverer) OnUpdate(fn func(inspector.InstanceInfo)) {
+	s.listeners = append(s.listeners, fn)
+}
+func (s *stubMatrixDiscoverer) emit(info inspector.InstanceInfo) {
+	cp := info
+	s.info = &cp
+	for _, fn := range s.listeners {
+		fn(cp)
+	}
+}
+
+// TestRootRouteThreeModeMatrix verifies end-to-end `/` adaptive view routing across Desktop,
+// IDE, and agy CLI upstreams (including fb:wechat:20261203-desktop-web-cli-history: PC browsers
+// opening `/` on agy CLI default to PWA so CLI-originated history conversations stay visible).
+func TestRootRouteThreeModeMatrix(t *testing.T) {
+	proxy.ClearDesktopStaticCache()
+	t.Cleanup(proxy.ClearDesktopStaticCache)
+
+	var indexStatus int = http.StatusOK
+	mockLS := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			if indexStatus != http.StatusOK {
+				http.Error(w, "not found", indexStatus)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(`<!doctype html><html lang="en"><head><title>Antigravity</title><link rel="icon" href="/icon.png" /><script>window.__APP_CONFIG__={"csrfToken":"old","productName":"antigravity"};</script></head><body><script src="/main.js"></script></body></html>`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer mockLS.Close()
+
+	lsPort := mockLS.Listener.Addr().(*net.TCPAddr).Port
+	tmpDir := t.TempDir()
+	authStore, err := auth.NewAuthStore(filepath.Join(tmpDir, "auth.json"))
+	if err != nil {
+		t.Fatalf("new auth store: %v", err)
+	}
+	t.Cleanup(authStore.Close)
+	pm := auth.NewPairingManager()
+	authHandler := auth.NewAuthHandler(authStore, pm, "127.0.0.1", 58900, false)
+	t.Cleanup(authHandler.Close)
+
+	disc := &stubMatrixDiscoverer{}
+	p := proxy.NewProxy(disc)
+	t.Cleanup(p.Shutdown)
+	router := buildRouter(authStore, authHandler, p, disc, time.Now(), web.Handler(), auth.AuthPolicy{TrustLAN: true})
+
+	const pcUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+	const mobileUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
+
+	modes := []struct {
+		name           string
+		info           inspector.InstanceInfo
+		upstreamCode   int
+		wantDefaultPWA bool
+	}{
+		{
+			name: "Desktop",
+			info: inspector.InstanceInfo{
+				PID: 9101, Port: lsPort, CSRFToken: "tok-desktop", IsHealthy: true,
+				Version: "2.36.0", AppDataDir: filepath.Join(tmpDir, ".gemini", "antigravity"), IsCLI: false,
+			},
+			upstreamCode:   http.StatusOK,
+			wantDefaultPWA: false,
+		},
+		{
+			name: "IDE",
+			info: inspector.InstanceInfo{
+				PID: 9102, Port: lsPort, CSRFToken: "tok-ide", IsHealthy: true,
+				Version: "2.36.0", AppDataDir: filepath.Join(tmpDir, ".gemini", "antigravity"), IsCLI: false,
+			},
+			upstreamCode:   http.StatusOK,
+			wantDefaultPWA: false,
+		},
+		{
+			name: "agy CLI",
+			info: inspector.InstanceInfo{
+				PID: 9103, Port: lsPort, CSRFToken: "tok-cli", IsHealthy: true,
+				Version: "1.5.22", AppDataDir: filepath.Join(tmpDir, ".gemini", "antigravity-cli"), IsCLI: true,
+			},
+			upstreamCode:   http.StatusOK,
+			wantDefaultPWA: true,
+		},
+	}
+
+	for _, tc := range modes {
+		t.Run(tc.name, func(t *testing.T) {
+			proxy.ClearDesktopStaticCache()
+			indexStatus = tc.upstreamCode
+			disc.emit(tc.info)
+
+			// 1. PC browser hitting GET / without explicit view override
+			reqPC := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:58900/", nil)
+			reqPC.RemoteAddr = "127.0.0.1:50001"
+			reqPC.Header.Set("User-Agent", pcUA)
+			rrPC := httptest.NewRecorder()
+			router.ServeHTTP(rrPC, reqPC)
+			if rrPC.Code != http.StatusOK {
+				t.Fatalf("PC GET / status = %d body=%s", rrPC.Code, rrPC.Body.String())
+			}
+			body := rrPC.Body.String()
+			isDesktopWorkbench := strings.Contains(body, "/gateway/desktop-bundle.js")
+			isPWA := strings.Contains(body, "/js/init.js")
+			if tc.wantDefaultPWA {
+				if !isPWA || isDesktopWorkbench {
+					t.Fatalf("expected agy CLI default PC GET / to serve PWA, got desktop=%v pwa=%v", isDesktopWorkbench, isPWA)
+				}
+			} else {
+				if !isDesktopWorkbench {
+					t.Fatalf("expected %s default PC GET / to serve Desktop Workbench, got pwa=%v", tc.name, isPWA)
+				}
+			}
+
+			// 2. Mobile browser hitting GET / always receives PWA
+			reqMob := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:58900/", nil)
+			reqMob.RemoteAddr = "127.0.0.1:50002"
+			reqMob.Header.Set("User-Agent", mobileUA)
+			rrMob := httptest.NewRecorder()
+			router.ServeHTTP(rrMob, reqMob)
+			if rrMob.Code != http.StatusOK || !strings.Contains(rrMob.Body.String(), "/js/init.js") {
+				t.Fatalf("expected mobile GET / to serve PWA, status=%d", rrMob.Code)
+			}
+
+			// 3. Explicit ?view=desktop under agy CLI honors override when upstream serves 200,
+			//    and cleanly redirects 302 -> /?view=pwa when upstream returns 404.
+			if tc.info.IsCLI {
+				reqForceDesk := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:58900/?view=desktop", nil)
+				reqForceDesk.RemoteAddr = "127.0.0.1:50003"
+				reqForceDesk.Header.Set("User-Agent", pcUA)
+				rrForceDesk := httptest.NewRecorder()
+				router.ServeHTTP(rrForceDesk, reqForceDesk)
+				if rrForceDesk.Code != http.StatusOK || !strings.Contains(rrForceDesk.Body.String(), "/gateway/desktop-bundle.js") {
+					t.Fatalf("explicit ?view=desktop on CLI with 200 upstream should serve Workbench, status=%d", rrForceDesk.Code)
+				}
+
+				proxy.ClearDesktopStaticCache()
+				indexStatus = http.StatusNotFound
+				reqMissingWB := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:58900/?view=desktop", nil)
+				reqMissingWB.RemoteAddr = "127.0.0.1:50004"
+				reqMissingWB.Header.Set("User-Agent", pcUA)
+				rrMissingWB := httptest.NewRecorder()
+				router.ServeHTTP(rrMissingWB, reqMissingWB)
+				if rrMissingWB.Code != http.StatusFound || rrMissingWB.Header().Get("Location") != "/?view=pwa" {
+					t.Fatalf("explicit ?view=desktop on CLI with 404 upstream should redirect to /?view=pwa, got %d loc=%q", rrMissingWB.Code, rrMissingWB.Header().Get("Location"))
+				}
+			}
+		})
+	}
+}
+
 func TestOnboardingRedirect(t *testing.T) {
 	router := setupTestRouter(t)
 

@@ -3582,8 +3582,10 @@ func buildRouterWithOptions(
 			return
 		}
 
-		// Determine view mode (desktop vs pwa)
-		viewMode := determineViewMode(r)
+		// Determine view mode (desktop vs pwa).
+		// When connected to agy CLI without an explicit ?view= or cookie override, default PC
+		// browsers to PWA so CLI-originated history conversations remain immediately visible.
+		viewMode := determineViewModeForUpstream(r, p.IsCLIUpstream())
 		qv := r.URL.Query().Get("view")
 		if qv == "" {
 			qv = r.URL.Query().Get("mode")
@@ -3692,6 +3694,14 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // - iPhone or Tablets (iPad, Android, Mobile, Tablet) -> "pwa"
 // - Explicit ?view=desktop or ?view=pwa (or cookie) overrides default.
 func determineViewMode(r *http.Request) string {
+	return determineViewModeForUpstream(r, false)
+}
+
+// determineViewModeForUpstream extends determineViewMode with upstream-mode awareness:
+// when connected to Antigravity CLI (`agy`), the official Desktop Workbench UI hides CLI-source
+// history conversations, so default PC browsers on `/` land on PWA unless explicitly overridden
+// via `?view=desktop` or the `agy_view_mode` cookie.
+func determineViewModeForUpstream(r *http.Request, isCLIUpstream bool) string {
 	// 1. Explicit query parameter (?view=desktop / ?view=pwa / ?view=mobile)
 	qView := strings.ToLower(r.URL.Query().Get("view"))
 	if qView == "" {
@@ -3723,6 +3733,11 @@ func determineViewMode(r *http.Request) string {
 		strings.Contains(ua, "android") || strings.Contains(ua, "mobile")
 
 	if isPhoneOrTablet {
+		return "pwa"
+	}
+
+	// 4. agy CLI upstream: default PC browsers to PWA so CLI history conversations are visible.
+	if isCLIUpstream {
 		return "pwa"
 	}
 

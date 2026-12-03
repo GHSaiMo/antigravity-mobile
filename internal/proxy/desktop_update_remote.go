@@ -407,6 +407,13 @@ func (p *Proxy) invalidateDesktopRemoteUpdateCache() {
 	p.desktopRemoteUpdate.mu.Unlock()
 }
 
+// IsCLIUpstream reports whether the currently connected upstream instance is Antigravity CLI
+// (`agy` / `antigravity-cli`) rather than Antigravity Desktop or IDE.
+func (p *Proxy) IsCLIUpstream() bool {
+	isCLI, _ := p.inspectUpstreamUpdateTarget()
+	return isCLI
+}
+
 // inspectUpstreamUpdateTarget reports whether the currently connected upstream instance is
 // Antigravity CLI (`agy` / `antigravity-cli`) rather than Antigravity Desktop, along with the
 // resolved executable path when available.
