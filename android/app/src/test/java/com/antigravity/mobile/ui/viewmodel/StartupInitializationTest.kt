@@ -15,6 +15,7 @@ import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.StreamWebSocketClient
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -148,15 +149,72 @@ class StartupInitializationTest {
         }
     }
 
+    @Test
+    fun `fresh defaults keep workbench mode and confirmBeforeStop off and clear resets all flows`() {
+        val fakeCtx = FakeAppContext(tempFolder.newFolder("workbench-clear"))
+        val prefs = PreferencesManager(fakeCtx)
+
+        assertFalse(prefs.isWorkbenchModeActive)
+        assertEquals(0, prefs.enabledWorkbenchModuleCount)
+        assertFalse(prefs.groupConversationsByWorkspaceFlow.value)
+        assertFalse(prefs.showHomeStatusFilterBarFlow.value)
+        assertFalse(prefs.showConversationBranchBadgeFlow.value)
+        assertFalse(prefs.useFloatingOverviewHubFlow.value)
+        assertFalse(prefs.useGlassAttachmentPopoverFlow.value)
+        assertFalse(prefs.confirmBeforeStop)
+        assertFalse(prefs.confirmBeforeStopFlow.value)
+        assertFalse(prefs.showInputBarPermissionChipFlow.value)
+
+        prefs.setAllWorkbenchModulesEnabled(true)
+        prefs.confirmBeforeStop = true
+        prefs.showInputBarPermissionChip = true
+        prefs.showToolDetails = false
+        prefs.showRunningTasksExpanded = false
+        prefs.showAlwaysContextMeter = false
+        prefs.newChatLaunchpadEnabled = false
+        prefs.weeklyPaceCursorEnabled = false
+        prefs.modelPickerQuotaEnabled = false
+        prefs.cockpitEmailMasked = true
+
+        assertTrue(prefs.isWorkbenchModeActive)
+        assertTrue(prefs.confirmBeforeStopFlow.value)
+        assertTrue(prefs.showInputBarPermissionChipFlow.value)
+
+        prefs.clear()
+
+        assertFalse(prefs.isWorkbenchModeActive)
+        assertEquals(0, prefs.enabledWorkbenchModuleCount)
+        assertFalse(prefs.groupConversationsByWorkspaceFlow.value)
+        assertFalse(prefs.showHomeStatusFilterBarFlow.value)
+        assertFalse(prefs.showConversationBranchBadgeFlow.value)
+        assertFalse(prefs.useFloatingOverviewHubFlow.value)
+        assertFalse(prefs.useGlassAttachmentPopoverFlow.value)
+        assertFalse(prefs.confirmBeforeStop)
+        assertFalse(prefs.confirmBeforeStopFlow.value)
+        assertFalse(prefs.showInputBarPermissionChip)
+        assertFalse(prefs.showInputBarPermissionChipFlow.value)
+        assertTrue(prefs.showToolDetailsFlow.value)
+        assertTrue(prefs.showRunningTasksExpandedFlow.value)
+        assertTrue(prefs.showAlwaysContextMeterFlow.value)
+        assertTrue(prefs.newChatLaunchpadEnabledFlow.value)
+        assertTrue(prefs.weeklyPaceCursorFlow.value)
+        assertTrue(prefs.modelPickerQuotaEnabledFlow.value)
+        assertFalse(prefs.cockpitEmailMaskedFlow.value)
+    }
+
     private class FakeAppContext(private val rootDir: File) : ContextWrapper(null) {
         val standardPrefs = InMemorySharedPreferences()
+        private val prefsByName = ConcurrentHashMap<String, InMemorySharedPreferences>().apply {
+            put("agy_standard_prefs", standardPrefs)
+        }
         private val filesRoot = File(rootDir, "files").apply { mkdirs() }
         private val cacheRoot = File(rootDir, "cache").apply { mkdirs() }
 
         override fun getApplicationContext(): Context = this
         override fun getFilesDir(): File = filesRoot
         override fun getCacheDir(): File = cacheRoot
-        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = standardPrefs
+        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences =
+            prefsByName.computeIfAbsent(name ?: "agy_standard_prefs") { InMemorySharedPreferences() }
     }
 
     private class InMemorySharedPreferences : SharedPreferences {
