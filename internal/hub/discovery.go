@@ -129,13 +129,12 @@ func (h *Hub) startHubDiscovery(ctx context.Context) {
 
 	sendProbe := func() {
 		pkt := DiscoveryPacket{
-			Type:        pktTypeHubProbe,
-			HubID:       h.hubID,
-			Name:        h.hubName,
-			OS:          runtime.GOOS,
-			ClusterHash: ClusterFingerprint(h.store.Secret()),
-			HubURL:      h.opts.AdvertiseURL,
-			TS:          time.Now().Unix(),
+			Type:   pktTypeHubProbe,
+			HubID:  h.hubID,
+			Name:   h.hubName,
+			OS:     runtime.GOOS,
+			HubURL: h.opts.AdvertiseURL,
+			TS:     time.Now().Unix(),
 		}
 		data, err := json.Marshal(pkt)
 		if err != nil {
@@ -226,9 +225,8 @@ func (h *Hub) handleDiscoveryPacket(pkt DiscoveryPacket, remote *net.UDPAddr) {
 		mode = "node"
 	}
 
-	wantHash := ClusterFingerprint(h.store.Secret())
-	secretMatch := mode != "standalone" && wantHash != "" && pkt.ClusterHash != "" && ConstantTimeEquals(pkt.ClusterHash, wantHash)
-
+	// UDP LAN discovery is strictly informational (pending candidate list only); NEVER auto-join
+	// or overwrite an existing node's BaseURL based on unauthenticated UDP packets or ClusterHash.
 	h.discMu.Lock()
 	h.discovered[nodeID] = DiscoveredNode{
 		NodeID:           nodeID,
@@ -239,34 +237,11 @@ func (h *Hub) handleDiscoveryPacket(pkt DiscoveryPacket, remote *net.UDPAddr) {
 		Port:             pkt.Port,
 		Version:          pkt.Version,
 		LSHealthy:        pkt.LSHealthy,
-		ClusterHash:      pkt.ClusterHash,
-		HasSecretMatch:   secretMatch,
-		RequiresPairCode: !secretMatch,
+		HasSecretMatch:   false,
+		RequiresPairCode: true,
 		LastSeen:         time.Now(),
 	}
 	h.discMu.Unlock()
-
-	if secretMatch {
-		if existing, exists := h.store.GetNode(nodeID); !exists || existing.BaseURL != baseURL || existing.Name != name {
-			token := DeriveNodeToken(h.store.Secret(), nodeID)
-			cfg, err := h.store.UpsertNode(NodeConfig{
-				ID:      nodeID,
-				Name:    name,
-				BaseURL: baseURL,
-				Token:   token,
-				OS:      pkt.OS,
-				Version: pkt.Version,
-				Static:  false,
-				Enabled: true,
-			})
-			if err == nil {
-				slog.Info("[Hub] Auto-discovered & joined LAN node via shared cluster secret",
-					"node_id", cfg.ID, "name", cfg.Name, "url", cfg.BaseURL)
-				go h.probeNodeAndRefresh(cfg)
-			}
-		}
-		return
-	}
 
 	// If an already-paired node (e.g. a standalone mgy bound via confirmation code) moved to a new DHCP IP,
 	// verify its identity via HMAC-SHA256 challenge-response before updating BaseURL — never send nodeToken to unverified IPs!
@@ -335,16 +310,15 @@ func StartNodeDiscoveryResponder(ctx context.Context, cfg NodeAnnouncerConfig) {
 			healthy = cfg.IsLSHealthy()
 		}
 		pkt := DiscoveryPacket{
-			Type:        pktTypeNodeAnnounce,
-			NodeID:      cfg.NodeID,
-			Name:        cfg.NodeName,
-			OS:          runtime.GOOS,
-			Mode:        mode,
-			Port:        cfg.HTTPPort,
-			Version:     cfg.Version,
-			LSHealthy:   healthy,
-			ClusterHash: ClusterFingerprint(cfg.ClusterSecret),
-			TS:          time.Now().Unix(),
+			Type:      pktTypeNodeAnnounce,
+			NodeID:    cfg.NodeID,
+			Name:      cfg.NodeName,
+			OS:        runtime.GOOS,
+			Mode:      mode,
+			Port:      cfg.HTTPPort,
+			Version:   cfg.Version,
+			LSHealthy: healthy,
+			TS:        time.Now().Unix(),
 		}
 		data, _ := json.Marshal(pkt)
 		return data
@@ -384,7 +358,6 @@ func StartNodeDiscoveryResponder(ctx context.Context, cfg NodeAnnouncerConfig) {
 	// Probe listener (shared by passive standalone mgy and active mgy node)
 	go func() {
 		buf := make([]byte, 2048)
-		wantHash := ClusterFingerprint(cfg.ClusterSecret)
 		for {
 			n, remote, err := conn.ReadFromUDP(buf)
 			if err != nil {
@@ -402,9 +375,7 @@ func StartNodeDiscoveryResponder(ctx context.Context, cfg NodeAnnouncerConfig) {
 					_, _ = conn.WriteToUDP(data, remote)
 				}
 				if !cfg.PassiveOnly && cfg.OnHubFound != nil && pkt.HubURL != "" {
-					if wantHash == "" || (pkt.ClusterHash != "" && ConstantTimeEquals(pkt.ClusterHash, wantHash)) {
-						cfg.OnHubFound(NormalizeBaseURL(pkt.HubURL), pkt.Name)
-					}
+					cfg.OnHubFound(NormalizeBaseURL(pkt.HubURL), pkt.Name)
 				}
 			}
 		}

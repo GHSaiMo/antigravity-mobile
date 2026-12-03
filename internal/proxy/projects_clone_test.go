@@ -342,10 +342,11 @@ func TestHandleCloneGitHubRepo_FallbackToUpstreamRPCAndCancel(t *testing.T) {
 		t.Fatalf("expected fallback to upstream CloneGitHubRepo RPC")
 	}
 
-	// Now test cancellation cleans up newly created partial targetDir
+	// Now test cancellation cleans up staging dir and never leaves targetDir behind
 	started := make(chan struct{})
 	localGitCloneRunner = func(ctx context.Context, _ *Proxy, job *cloneRepoJob) (error, string) {
-		_ = os.MkdirAll(job.targetDir, 0o755)
+		_ = os.MkdirAll(job.cloneOutputDir(), 0o755)
+		_ = os.WriteFile(filepath.Join(job.cloneOutputDir(), "partial.txt"), []byte("wip"), 0o644)
 		close(started)
 		<-ctx.Done()
 		return ctx.Err(), "cancelled"
@@ -379,5 +380,109 @@ func TestHandleCloneGitHubRepo_FallbackToUpstreamRPCAndCancel(t *testing.T) {
 	}
 	if _, err := os.Stat(slowTarget); !os.IsNotExist(err) {
 		t.Fatalf("expected cancelled partial dir %s to be cleaned up", slowTarget)
+	}
+}
+
+func TestHandleCloneGitHubRepo_ConcurrentTargetConflictAndStagingIsolation(t *testing.T) {
+	home := setupCloneTestEnv(t)
+	destParent := filepath.Join(home, "ConcurrentTest")
+	_ = os.MkdirAll(destParent, 0o755)
+
+	p := setupMockUpstreamProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/ResolveFolder"):
+			_, _ = w.Write([]byte(`{"resourceType":"FOLDER_TYPE_GIT_FOLDER"}`))
+		case strings.HasSuffix(r.URL.Path, "/GetRepoInfos"):
+			_, _ = w.Write([]byte(`{"repos":[{"branches":[{"name":"main","isCurrentBranch":true}]}]}`))
+		case strings.HasSuffix(r.URL.Path, "/CreateProject"):
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	started := make(chan struct{})
+	allowFinish := make(chan struct{})
+	origRunner := localGitCloneRunner
+	t.Cleanup(func() { localGitCloneRunner = origRunner })
+	localGitCloneRunner = func(ctx context.Context, _ *Proxy, job *cloneRepoJob) (error, string) {
+		outDir := job.cloneOutputDir()
+		if outDir == job.targetDir {
+			t.Errorf("expected local clone to stage inside isolated temp dir, got targetDir directly")
+		}
+		if err := os.MkdirAll(outDir, 0o755); err != nil {
+			return err, err.Error()
+		}
+		if err := os.WriteFile(filepath.Join(outDir, "README.md"), []byte("# concurrent-safe\n"), 0o644); err != nil {
+			return err, err.Error()
+		}
+		close(started)
+		select {
+		case <-allowFinish:
+			return nil, ""
+		case <-ctx.Done():
+			return ctx.Err(), "cancelled"
+		}
+	}
+
+	reqBody, _ := json.Marshal(map[string]interface{}{
+		"repoSlug":  "octocat/shared-repo",
+		"parentDir": destParent,
+		"async":     true,
+	})
+
+	// 1. First clone starts and holds the canonical target lock while staging in sibling temp dir.
+	rec1 := httptest.NewRecorder()
+	p.ServeHTTP(rec1, httptest.NewRequest(http.MethodPost, "/gateway/projects/clone", bytes.NewReader(reqBody)))
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("expected 200 for first clone, got %d: %s", rec1.Code, rec1.Body.String())
+	}
+	var resp1 CloneJobStatusResponse
+	_ = json.Unmarshal(rec1.Body.Bytes(), &resp1)
+	<-started
+
+	// 2. Concurrent second clone to the exact same target MUST be rejected with 409 clone_in_progress
+	//    and MUST NOT interfere with or delete the first clone.
+	rec2 := httptest.NewRecorder()
+	p.ServeHTTP(rec2, httptest.NewRequest(http.MethodPost, "/gateway/projects/clone", bytes.NewReader(reqBody)))
+	if rec2.Code != http.StatusConflict {
+		close(allowFinish)
+		t.Fatalf("expected 409 clone_in_progress for concurrent clone, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+	var resp2 CloneJobStatusResponse
+	_ = json.Unmarshal(rec2.Body.Bytes(), &resp2)
+	if resp2.Code != "clone_in_progress" || resp2.JobID != resp1.JobID {
+		close(allowFinish)
+		t.Fatalf("unexpected concurrent conflict response: %+v", resp2)
+	}
+
+	// 3. Release first clone; staging directory is atomically renamed into targetDir and completes cleanly.
+	close(allowFinish)
+	deadline := time.Now().Add(5 * time.Second)
+	var finalResp CloneJobStatusResponse
+	for time.Now().Before(deadline) {
+		stRec := httptest.NewRecorder()
+		p.ServeHTTP(stRec, httptest.NewRequest(http.MethodGet, "/gateway/projects/clone/status?jobId="+resp1.JobID, nil))
+		_ = json.Unmarshal(stRec.Body.Bytes(), &finalResp)
+		if finalResp.Status == "done" || finalResp.Status == "failed" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if finalResp.Status != "done" {
+		t.Fatalf("expected first clone to finish cleanly, got %+v", finalResp)
+	}
+	readmePath := filepath.Join(destParent, "shared-repo", "README.md")
+	data, err := os.ReadFile(readmePath)
+	if err != nil || !strings.Contains(string(data), "concurrent-safe") {
+		t.Fatalf("expected atomically promoted repo at %s, err=%v data=%q", readmePath, err, string(data))
+	}
+
+	// Verify no leftover .mgy-clone-* staging directories remain.
+	entries, _ := os.ReadDir(destParent)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".mgy-clone-") {
+			t.Fatalf("leftover staging directory was not cleaned up: %s", e.Name())
+		}
 	}
 }

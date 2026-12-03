@@ -42,8 +42,9 @@ type NodeAgentOptions struct {
 // responds to LAN discovery probes, supports secondary confirmation-code pairing from Hubs, and relays
 // local push/Live Activity events to authorized Hubs.
 type NodeAgent struct {
-	opts   NodeAgentOptions
-	client *http.Client
+	opts           NodeAgentOptions
+	client         *http.Client
+	explicitHubURL string
 
 	mu           sync.RWMutex
 	creds        NodeCredentials
@@ -70,19 +71,25 @@ func NewNodeAgent(opts NodeAgentOptions) (*NodeAgent, error) {
 		creds.NodeName = name
 		changed = true
 	}
+	explicitHubURL := ""
 	if !opts.PassiveStandalone {
-		if hubURL := NormalizeBaseURL(opts.HubURL); hubURL != "" && creds.HubURL != hubURL {
-			creds.HubURL = hubURL
+		explicitHubURL = NormalizeBaseURL(opts.HubURL)
+		if explicitHubURL != "" && creds.HubURL != explicitHubURL {
+			// Switching to a different Hub (or binding a new explicit Hub URL): clear any
+			// credentials belonging to the previous Hub so they are never sent to the new Hub.
+			if creds.HubURL != "" {
+				creds.NodeToken = ""
+				creds.HubSecret = ""
+			}
+			creds.HubURL = explicitHubURL
 			changed = true
 		}
 		if sec := strings.TrimSpace(opts.HubSecret); sec != "" {
 			if creds.HubSecret != sec {
+				if creds.HubSecret != "" {
+					creds.NodeToken = ""
+				}
 				creds.HubSecret = sec
-				changed = true
-			}
-			derived := DeriveNodeToken(sec, creds.NodeID)
-			if creds.NodeToken == "" || creds.NodeToken != derived {
-				creds.NodeToken = derived
 				changed = true
 			}
 		}
@@ -101,8 +108,13 @@ func NewNodeAgent(opts NodeAgentOptions) (*NodeAgent, error) {
 	}
 
 	a := &NodeAgent{
-		opts:        opts,
-		client:      &http.Client{Transport: newNodeTransport(), Timeout: 4 * time.Second},
+		opts:           opts,
+		explicitHubURL: explicitHubURL,
+		client: &http.Client{
+			Transport:     newNodeTransport(),
+			Timeout:       4 * time.Second,
+			CheckRedirect: rejectCrossOriginOrDowngradeRedirect,
+		},
 		creds:       creds,
 		links:       linkMap,
 		challenges:  make(map[string]*hubPairChallenge),
@@ -200,12 +212,18 @@ func (a *NodeAgent) Start(ctx context.Context) {
 		if a.opts.PassiveStandalone {
 			modeStr = "standalone"
 			clusterSecret = "" // standalone hosts require explicit secondary confirmation code; never auto-join
-		} else {
+		} else if a.explicitHubURL == "" {
+			// Only listen for UDP-discovered Hub URLs when `-hub` was NOT explicitly locked.
 			onHubFound = func(hubURL, hubName string) {
-				if hubURL == "" {
+				hubURL = NormalizeBaseURL(hubURL)
+				if hubURL == "" || validateLANTargetURL(hubURL) != nil {
 					return
 				}
 				a.mu.Lock()
+				if a.explicitHubURL != "" || (a.hubURL != "" && a.hubURL != hubURL) {
+					a.mu.Unlock()
+					return
+				}
 				needRegister := a.hubURL == "" || !a.joined
 				if a.hubURL == "" {
 					a.hubURL = hubURL
@@ -276,10 +294,20 @@ func (a *NodeAgent) RegisterWithHub(ctx context.Context, hubURL string) error {
 	}
 
 	a.mu.RLock()
+	if a.explicitHubURL != "" && hubURL != a.explicitHubURL {
+		locked := a.explicitHubURL
+		a.mu.RUnlock()
+		return fmt.Errorf("refusing to register with %s: node is locked to explicit hub %s", hubURL, locked)
+	}
 	creds := a.creds
+	sameHub := creds.HubURL == "" || creds.HubURL == hubURL
 	secret := strings.TrimSpace(a.opts.HubSecret)
-	if secret == "" {
+	if secret == "" && sameHub {
 		secret = creds.HubSecret
+	}
+	nodeToken := ""
+	if sameHub {
+		nodeToken = creds.NodeToken
 	}
 	code := strings.TrimSpace(a.opts.JoinCode)
 	a.mu.RUnlock()
@@ -297,7 +325,7 @@ func (a *NodeAgent) RegisterWithHub(ctx context.Context, hubURL string) error {
 		Version:   a.opts.Version,
 		Secret:    secret,
 		JoinCode:  code,
-		NodeToken: creds.NodeToken,
+		NodeToken: nodeToken,
 	}
 	raw, err := json.Marshal(reqPayload)
 	if err != nil {

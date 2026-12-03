@@ -115,9 +115,75 @@ func (h *Hub) doNodeRequest(ctx context.Context, client *http.Client, node NodeC
 	return resp.StatusCode, resp.Header, respBody, nil
 }
 
+// rejectAllRedirects prevents Hub HTTP clients from following redirects that could leak
+// custom auth headers (X-Mgy-Hub-Token) or credentials across origins, and lets reverse-proxied
+// 3xx responses pass through untouched to the caller.
+func rejectAllRedirects(_ *http.Request, _ []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+// rejectCrossOriginOrDowngradeRedirect blocks cross-origin redirects and HTTPS->HTTP downgrades
+// on credential-bearing NodeAgent HTTP clients.
+func rejectCrossOriginOrDowngradeRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) == 0 {
+		return nil
+	}
+	if len(via) >= 5 {
+		return fmt.Errorf("too many redirects")
+	}
+	orig := via[0].URL
+	prev := via[len(via)-1].URL
+	if strings.EqualFold(prev.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https") {
+		return fmt.Errorf("refusing HTTPS to HTTP redirect downgrade to %s", req.URL.Redacted())
+	}
+	if !strings.EqualFold(req.URL.Scheme, orig.Scheme) || !strings.EqualFold(req.URL.Host, orig.Host) {
+		return fmt.Errorf("refusing cross-origin redirect from %s://%s to %s://%s", orig.Scheme, orig.Host, req.URL.Scheme, req.URL.Host)
+	}
+	return nil
+}
+
+// forwardHooks separates status-only hooks (which run as soon as response headers arrive
+// with zero response-body buffering) from body-inspecting hooks (which only apply to
+// bounded non-streaming JSON responses).
+type forwardHooks struct {
+	onStatus    func(statusCode int)
+	inspectBody func(statusCode int, body []byte)
+}
+
+func isStreamingHTTPResponse(reqPath string, respHeader http.Header) bool {
+	if strings.Contains(reqPath, "Stream") || strings.Contains(reqPath, "stream") {
+		return true
+	}
+	ct := strings.ToLower(strings.TrimSpace(respHeader.Get("Content-Type")))
+	return strings.HasPrefix(ct, "text/event-stream") ||
+		strings.HasPrefix(ct, "application/connect+") ||
+		strings.HasPrefix(ct, "application/grpc")
+}
+
+func streamCopyWithFlush(w http.ResponseWriter, r io.Reader) {
+	flusher, canFlush := w.(http.Flusher)
+	buf := make([]byte, 32*1024)
+	for {
+		n, readErr := r.Read(buf)
+		if n > 0 {
+			if _, wErr := w.Write(buf[:n]); wErr != nil {
+				return
+			}
+			if canFlush {
+				flusher.Flush()
+			}
+		}
+		if readErr != nil {
+			return
+		}
+	}
+}
+
 // forwardHTTPToNode transparently reverse-proxies an HTTP request (including streaming responses)
 // to the target remote node, optionally overriding path, rawQuery, or body bytes.
-// If inspectResp is non-nil and the response is JSON/small (non-streaming), the body is passed to inspectResp before returning.
+// Status-only hooks (hooks.onStatus) run immediately after response headers arrive with zero
+// body buffering. Body-inspecting hooks (hooks.inspectBody) buffer up to 8 MiB ONLY for
+// non-streaming responses and never block streaming paths/Content-Types.
 func (h *Hub) forwardHTTPToNode(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -125,7 +191,7 @@ func (h *Hub) forwardHTTPToNode(
 	overridePath string,
 	overrideRawQuery *string,
 	overrideBody []byte,
-	inspectResp func(statusCode int, body []byte),
+	hooks *forwardHooks,
 ) {
 	reqPath := r.URL.Path
 	if overridePath != "" {
@@ -178,52 +244,47 @@ func (h *Hub) forwardHTTPToNode(
 
 	const maxHubInspectResponseBytes = 8 << 20 // 8 MiB passive inspection cap
 
-	if inspectResp != nil {
+	if hooks != nil && hooks.inspectBody != nil && !isStreamingHTTPResponse(reqPath, resp.Header) {
 		respBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, maxHubInspectResponseBytes+1))
 		if readErr != nil {
 			writeJSONError(w, http.StatusBadGateway, "failed to read node response")
 			return
 		}
 		if len(respBytes) <= maxHubInspectResponseBytes {
-			inspectResp(resp.StatusCode, respBytes)
+			hooks.inspectBody(resp.StatusCode, respBytes)
+			if hooks.onStatus != nil {
+				hooks.onStatus(resp.StatusCode)
+			}
 			copyResponseHeaders(w.Header(), resp.Header, true)
 			w.Header().Set("Content-Length", strconv.Itoa(len(respBytes)))
 			w.WriteHeader(resp.StatusCode)
 			_, _ = w.Write(respBytes)
 			return
 		}
-		// Response exceeds passive JSON inspection cap: skip body parsing (still pass nil so
-		// status-only hooks like BumpEvents can run), preserve upstream framing/Content-Length,
-		// and stream the buffered prefix plus remainder intact without truncation.
-		inspectResp(resp.StatusCode, nil)
+		// Response exceeds passive JSON inspection cap: skip body parsing, preserve upstream
+		// framing/Content-Length, and stream the buffered prefix plus remainder with flushing.
+		hooks.inspectBody(resp.StatusCode, nil)
+		if hooks.onStatus != nil {
+			hooks.onStatus(resp.StatusCode)
+		}
 		copyResponseHeaders(w.Header(), resp.Header, false)
 		w.WriteHeader(resp.StatusCode)
 		if _, wErr := w.Write(respBytes); wErr != nil {
 			return
 		}
-		_, _ = io.Copy(w, resp.Body)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		streamCopyWithFlush(w, resp.Body)
 		return
 	}
 
+	if hooks != nil && hooks.onStatus != nil {
+		hooks.onStatus(resp.StatusCode)
+	}
 	copyResponseHeaders(w.Header(), resp.Header, false)
 	w.WriteHeader(resp.StatusCode)
-
-	flusher, canFlush := w.(http.Flusher)
-	buf := make([]byte, 32*1024)
-	for {
-		n, readErr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, wErr := w.Write(buf[:n]); wErr != nil {
-				return
-			}
-			if canFlush {
-				flusher.Flush()
-			}
-		}
-		if readErr != nil {
-			return
-		}
-	}
+	streamCopyWithFlush(w, resp.Body)
 }
 
 func copyResponseHeaders(dst, src http.Header, stripContentLength bool) {

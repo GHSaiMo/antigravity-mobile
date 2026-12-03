@@ -94,6 +94,8 @@ type cloneRepoJob struct {
 	parentDir    string
 	folderName   string
 	targetDir    string
+	targetKey    string
+	stagingDir   string
 	preExisted   bool
 	startSession bool
 
@@ -112,6 +114,32 @@ type cloneRepoJob struct {
 	finishedAt time.Time
 	cancel     context.CancelFunc
 	done       chan struct{}
+}
+
+func (j *cloneRepoJob) cloneOutputDir() string {
+	if j.stagingDir != "" {
+		return j.stagingDir
+	}
+	return j.targetDir
+}
+
+func canonicalCloneTargetKey(targetDir string) string {
+	clean := filepath.Clean(targetDir)
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		return strings.ToLower(clean)
+	}
+	return clean
+}
+
+func (p *Proxy) releaseCloneTarget(targetKey, jobID string) {
+	if targetKey == "" {
+		return
+	}
+	p.cloneJobsMu.Lock()
+	if p.activeCloneTargets != nil && p.activeCloneTargets[targetKey] == jobID {
+		delete(p.activeCloneTargets, targetKey)
+	}
+	p.cloneJobsMu.Unlock()
 }
 
 func (j *cloneRepoJob) snapshot(asyncFlag bool) CloneJobStatusResponse {
@@ -751,6 +779,37 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Pre-flight check on target directory
+	jobID := "clone_" + strings.ReplaceAll(newUUIDv4(), "-", "")[:16]
+	targetKey := canonicalCloneTargetKey(validTarget)
+
+	p.cloneJobsMu.Lock()
+	if p.activeCloneTargets == nil {
+		p.activeCloneTargets = make(map[string]string)
+	}
+	if activeID, busy := p.activeCloneTargets[targetKey]; busy {
+		p.cloneJobsMu.Unlock()
+		writeJSONStatus(w, http.StatusConflict, CloneJobStatusResponse{
+			OK:           false,
+			Status:       "failed",
+			JobID:        activeID,
+			RepoSlug:     slug,
+			Code:         "clone_in_progress",
+			ExistingPath: validTarget,
+			TargetPath:   validTarget,
+			Error:        "目标目录正在克隆中，请稍候完成后再试。",
+		})
+		return
+	}
+	p.activeCloneTargets[targetKey] = jobID
+	p.cloneJobsMu.Unlock()
+
+	targetHandedOff := false
+	defer func() {
+		if !targetHandedOff {
+			p.releaseCloneTarget(targetKey, jobID)
+		}
+	}()
+
 	preExisted := false
 	if fi, statErr := os.Stat(validTarget); statErr == nil {
 		if !fi.IsDir() {
@@ -823,7 +882,6 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	jobID := "clone_" + strings.ReplaceAll(newUUIDv4(), "-", "")[:16]
 	jobCtx, cancel := context.WithTimeout(context.Background(), cloneJobTimeout)
 	job := &cloneRepoJob{
 		id:           jobID,
@@ -832,6 +890,7 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 		parentDir:    validParent,
 		folderName:   folderName,
 		targetDir:    validTarget,
+		targetKey:    targetKey,
 		preExisted:   preExisted,
 		startSession: req.StartSession && !req.Async,
 		status:       "cloning",
@@ -850,6 +909,7 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 	p.pruneExpiredCloneJobsLocked(time.Now())
 	p.cloneJobs[jobID] = job
 	p.cloneJobsMu.Unlock()
+	targetHandedOff = true
 
 	go p.executeCloneJob(jobCtx, job, repoName)
 
@@ -940,23 +1000,41 @@ var localGitCloneRunner = func(ctx context.Context, p *Proxy, job *cloneRepoJob)
 func (p *Proxy) executeCloneJob(ctx context.Context, job *cloneRepoJob, repoName string) {
 	defer close(job.done)
 	defer job.cancel()
-
-	cleanupPartial := func() {
-		if !job.preExisted && job.targetDir != "" {
-			_ = os.RemoveAll(job.targetDir)
-		}
-	}
+	defer p.releaseCloneTarget(job.targetKey, job.id)
 
 	if err := os.MkdirAll(job.parentDir, 0o755); err != nil {
 		job.markFailed(fmt.Sprintf("无法创建父目录 %s: %v", job.parentDir, err))
 		return
 	}
 
+	// Stage local git clone inside an isolated sibling temporary directory so failures or
+	// cancellations only ever delete our own temp directory and can never wipe a concurrent
+	// or already-completed target directory.
+	stagingDir, tmpErr := os.MkdirTemp(job.parentDir, ".mgy-clone-*")
+	if tmpErr != nil {
+		job.markFailed(fmt.Sprintf("无法创建临时克隆目录: %v", tmpErr))
+		return
+	}
+	job.stagingDir = stagingDir
+	cleanupStaging := func() {
+		if job.stagingDir != "" {
+			_ = os.RemoveAll(job.stagingDir)
+			job.stagingDir = ""
+		}
+	}
+	defer cleanupStaging()
+
+	cleanupUpstreamPartial := func() {
+		if !job.preExisted && job.targetDir != "" {
+			_ = os.RemoveAll(job.targetDir)
+		}
+	}
+
 	clonedPath := job.targetDir
 	gitErr, gitStderr := localGitCloneRunner(ctx, p, job)
 
 	if ctx.Err() != nil {
-		cleanupPartial()
+		cleanupStaging()
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			job.markFailed("克隆超时（超过 5 分钟），请检查网络连接或代理设置")
 		} else {
@@ -965,20 +1043,42 @@ func (p *Proxy) executeCloneJob(ctx context.Context, job *cloneRepoJob, repoName
 		return
 	}
 
+	if gitErr == nil {
+		// Promote populated staging directory atomically into job.targetDir.
+		if entries, readErr := os.ReadDir(stagingDir); readErr == nil && len(entries) > 0 {
+			if job.preExisted {
+				// Non-recursive remove succeeds only if the pre-existing target dir is still empty.
+				if rmErr := os.Remove(job.targetDir); rmErr != nil && !os.IsNotExist(rmErr) {
+					cleanupStaging()
+					job.markFailed(fmt.Sprintf("目标目录非空，无法覆盖: %v", rmErr))
+					return
+				}
+			}
+			if renErr := os.Rename(stagingDir, job.targetDir); renErr != nil {
+				cleanupStaging()
+				job.markFailed(fmt.Sprintf("移动克隆目录至目标位置失败: %v", renErr))
+				return
+			}
+			job.stagingDir = ""
+		} else {
+			cleanupStaging()
+		}
+	}
+
 	if gitErr != nil {
+		cleanupStaging()
 		// Smart fallback to upstream Antigravity CloneGitHubRepo RPC if git binary is missing
 		// or HTTPS auth failed (private repo authenticated inside Antigravity).
 		port, _ := p.ActiveUpstream()
 		canFallbackRPC := port > 0 && job.folderName == repoName && shouldFallbackToUpstreamClone(gitErr, gitStderr)
 		if canFallbackRPC {
-			cleanupPartial()
 			job.updateProgress("cloning", 15, "本地 Git 无法拉取，正在尝试通过 Antigravity 凭据克隆…")
 			body, status, rpcErr := p.callUpstreamRPCLong(ctx, "CloneGitHubRepo", map[string]interface{}{
 				"repoSlug":     job.repoSlug,
 				"parentDirUri": filePathToURI(job.parentDir),
 			})
 			if ctx.Err() != nil {
-				cleanupPartial()
+				cleanupUpstreamPartial()
 				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 					job.markFailed("克隆超时（超过 5 分钟），请检查网络连接或代理设置")
 				} else {
@@ -1004,11 +1104,10 @@ func (p *Proxy) executeCloneJob(ctx context.Context, job *cloneRepoJob, repoName
 					rpcDetail = rpcErr.Error()
 				}
 				job.markFailed(formatFriendlyCloneError(gitErr, gitStderr, rpcDetail))
-				cleanupPartial()
+				cleanupUpstreamPartial()
 				return
 			}
 		} else {
-			cleanupPartial()
 			job.markFailed(formatFriendlyCloneError(gitErr, gitStderr, ""))
 			return
 		}
@@ -1047,7 +1146,7 @@ func (p *Proxy) runLocalGitClone(ctx context.Context, job *cloneRepoJob) (error,
 		return err, "git not found"
 	}
 
-	cmd := procutil.HideWindow(exec.CommandContext(ctx, "git", "clone", "--progress", "--", job.cloneURL, job.targetDir))
+	cmd := procutil.HideWindow(exec.CommandContext(ctx, "git", "clone", "--progress", "--", job.cloneURL, job.cloneOutputDir()))
 	cmd.Env = append(os.Environ(),
 		"GIT_TERMINAL_PROMPT=0",
 		"GCM_INTERACTIVE=never",

@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1841,5 +1842,111 @@ func TestUpdateUpstream_InvalidatesAuthAndNuxCachesAndProxiesVoiceChats(t *testi
 	assertCachesCleared("upstream disconnect")
 	if p.IsActiveUpstream(port, "new-account-token") {
 		t.Fatal("IsActiveUpstream should be false after disconnect")
+	}
+}
+
+func TestHandleSendUserCascadeMessage_PlanExecuteAnnotationRetryOn503(t *testing.T) {
+	resetLiveModels(t)
+	cid := "test-plan-exec-retry-503"
+	t.Cleanup(func() {
+		defaultTrajCache.cascadeModelsMu.Lock()
+		delete(defaultTrajCache.cascadeModels, cid)
+		delete(defaultTrajCache.cascadePlanExecute, cid)
+		delete(defaultTrajCache.cascadePlanExecuteSynced, cid)
+		defaultTrajCache.cascadeModelsMu.Unlock()
+		defaultTrajCache.cascadeConfigsMu.Lock()
+		delete(defaultTrajCache.cascadeConfigs, cid)
+		defaultTrajCache.cascadeConfigsMu.Unlock()
+	})
+
+	var annMu sync.Mutex
+	var annStatuses []int
+	var annValues []bool
+	failNextAnn := true
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations") {
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			annMap, _ := body["annotations"].(map[string]interface{})
+			val, _ := annMap["planExecute"].(bool)
+			annMu.Lock()
+			annValues = append(annValues, val)
+			if failNextAnn {
+				failNextAnn = false
+				annStatuses = append(annStatuses, http.StatusServiceUnavailable)
+				annMu.Unlock()
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"error":"upstream 503"}`))
+				return
+			}
+			annStatuses = append(annStatuses, http.StatusOK)
+			annMu.Unlock()
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	})
+	port, token := p.ActiveUpstream()
+	noopRP := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	turnNum := 0
+	sendTurn := func(model string) {
+		turnNum++
+		req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+			strings.NewReader(fmt.Sprintf(`{"cascadeId":%q,"text":"turn %d"}`, cid, turnNum)))
+		req.Header.Set("X-Antigravity-Model", model)
+		rec := httptest.NewRecorder()
+		p.handleSendUserCascadeMessage(rec, req, noopRP, "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", port, token)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("sendTurn(%s) got %d", model, rec.Code)
+		}
+	}
+
+	// 1. Entering Orchestrator: first UpdateConversationAnnotations returns 503 -> must retry on Turn 2!
+	sendTurn("gemini-pro-orchestrator-opus-5-5-high")
+	if synced, ok := GetCascadePlanExecuteSynced(cid); ok && synced {
+		t.Fatalf("must not mark planExecute synced=true after 503")
+	}
+	sendTurn("gemini-pro-orchestrator-opus-5-5-high")
+	if synced, ok := GetCascadePlanExecuteSynced(cid); !ok || !synced {
+		t.Fatalf("expected planExecute synced=true after Turn 2 retry succeeded")
+	}
+	// Turn 3 while already synced=true should NOT make a redundant annotation RPC.
+	sendTurn("gemini-pro-orchestrator-opus-5-5-high")
+
+	// 2. Switching away to a regular model: first clear returns 503 -> must keep pending and retry on next turn!
+	annMu.Lock()
+	failNextAnn = true
+	annMu.Unlock()
+
+	sendTurn("gemini-4-neon-high")
+	if !IsCascadePlanExecute(cid) {
+		t.Fatalf("must keep cascadePlanExecute pending after 503 clear failure so next turn retries")
+	}
+	sendTurn("gemini-4-neon-high")
+	if IsCascadePlanExecute(cid) {
+		t.Fatalf("expected cascadePlanExecute cleared after Turn 2 clear retry succeeded")
+	}
+	if synced, ok := GetCascadePlanExecuteSynced(cid); !ok || synced {
+		t.Fatalf("expected synced=false after clear retry succeeded, got synced=%v ok=%v", synced, ok)
+	}
+	// Next regular turn should NOT make a redundant annotation RPC.
+	sendTurn("gemini-4-neon-high")
+
+	annMu.Lock()
+	defer annMu.Unlock()
+	// Expect exactly 4 annotation calls: [true(503), true(200), false(503), false(200)].
+	if len(annValues) != 4 || len(annStatuses) != 4 {
+		t.Fatalf("expected 4 annotation calls (503+200 enable, 503+200 disable), got values=%v statuses=%v", annValues, annStatuses)
+	}
+	wantVals := []bool{true, true, false, false}
+	wantCodes := []int{http.StatusServiceUnavailable, http.StatusOK, http.StatusServiceUnavailable, http.StatusOK}
+	for i := range wantVals {
+		if annValues[i] != wantVals[i] || annStatuses[i] != wantCodes[i] {
+			t.Fatalf("annotation call[%d]: got (%v, %d), want (%v, %d)", i, annValues[i], annStatuses[i], wantVals[i], wantCodes[i])
+		}
 	}
 }

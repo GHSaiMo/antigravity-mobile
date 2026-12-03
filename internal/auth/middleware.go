@@ -250,6 +250,21 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 			}
 			if hubTok != "" {
 				if hubID, valid := policy.HubTokenValidator(hubTok); valid {
+					// Subordinate Hub node tokens ("hub-node:*") may ONLY report internal
+					// node events back to the Hub; they must NEVER access client APIs or
+					// other nodes on the Hub. Controller tokens ("hub-controller:*", used
+					// when a Hub proxies client requests to a remote node) retain full access.
+					if strings.HasPrefix(hubID, "hub-node:") {
+						if r.Method != http.MethodPost || r.URL.Path != "/api/v1/hub/internal/event" {
+							auditWarn("HUB_NODE_TOKEN_SCOPE_DENIED", "ip", ExtractClientIP(r), "hub_id", hubID, "method", r.Method, "path", r.URL.Path)
+							w.Header().Set("Content-Type", "application/json")
+							w.WriteHeader(http.StatusForbidden)
+							_ = json.NewEncoder(w).Encode(map[string]string{
+								"error": "forbidden: hub node token is restricted to /api/v1/hub/internal/event",
+							})
+							return
+						}
+					}
 					device = &PairedDevice{
 						DeviceID:   hubID,
 						DeviceName: "Multigravity Hub",

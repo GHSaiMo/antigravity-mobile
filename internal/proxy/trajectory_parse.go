@@ -1402,6 +1402,9 @@ func resolveActiveModel(rawResp *upstreamTrajectoryResp) (string, json.RawMessag
 	}
 
 	if rawResp.Trajectory.CascadeID != "" {
+		if rawResp.Trajectory.Annotations != nil {
+			SetCascadePlanExecuteSynced(rawResp.Trajectory.CascadeID, rawResp.Trajectory.Annotations.PlanExecute)
+		}
 		if sawPlanExec {
 			SetCascadePlanExecute(rawResp.Trajectory.CascadeID, true)
 		} else if latestIsRegular {

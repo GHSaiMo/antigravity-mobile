@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	hubNodesFilename = "hub_nodes.json"
-	hubNodeFilename  = "hub_node.json"
+	hubNodesFilename   = "hub_nodes.json"
+	hubNodeFilename    = "hub_node.json"
+	DefaultJoinCodeTTL = 15 * time.Minute
 )
 
 var safeNodeIDRe = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
@@ -43,12 +44,15 @@ type NodeCredentials struct {
 
 // Store manages persisted Hub cluster nodes, shared secret, join code, and active node filter.
 type Store struct {
-	mu           sync.RWMutex
-	path         string
-	hubSecret    string
-	joinCode     string
-	activeFilter string
-	nodes        map[string]NodeConfig
+	mu                sync.RWMutex
+	path              string
+	hubSecret         string
+	joinCode          string
+	joinCodeExpiresAt time.Time
+	joinCodeTTL       time.Duration
+	nowFn             func() time.Time
+	activeFilter      string
+	nodes             map[string]NodeConfig
 }
 
 // NewStore loads or initializes the Hub cluster store under dataDir.
@@ -64,10 +68,14 @@ func NewStore(dataDir, secretOverride string) (*Store, error) {
 		return nil, fmt.Errorf("create hub data dir: %w", err)
 	}
 
+	now := time.Now()
 	s := &Store{
-		path:     filepath.Join(dataDir, hubNodesFilename),
-		joinCode: generateJoinCode(6),
-		nodes:    make(map[string]NodeConfig),
+		path:              filepath.Join(dataDir, hubNodesFilename),
+		joinCode:          generateJoinCode(6),
+		joinCodeExpiresAt: now.Add(DefaultJoinCodeTTL),
+		joinCodeTTL:       DefaultJoinCodeTTL,
+		nowFn:             time.Now,
+		nodes:             make(map[string]NodeConfig),
 	}
 
 	if raw, err := os.ReadFile(s.path); err == nil && len(raw) > 0 {
@@ -133,18 +141,36 @@ func (s *Store) Secret() string {
 	return s.hubSecret
 }
 
-// JoinCode returns the current interactive LAN join code.
+func (s *Store) now() time.Time {
+	if s.nowFn != nil {
+		return s.nowFn()
+	}
+	return time.Now()
+}
+
+func (s *Store) effectiveJoinCodeTTL() time.Duration {
+	if s.joinCodeTTL > 0 {
+		return s.joinCodeTTL
+	}
+	return DefaultJoinCodeTTL
+}
+
+// JoinCode returns the current interactive LAN join code, or "" if it has expired.
 func (s *Store) JoinCode() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if s.joinCode == "" || (!s.joinCodeExpiresAt.IsZero() && s.now().After(s.joinCodeExpiresAt)) {
+		return ""
+	}
 	return s.joinCode
 }
 
-// RotateJoinCode replaces the interactive join code and returns the new code.
+// RotateJoinCode replaces the interactive join code with a fresh TTL and returns the new code.
 func (s *Store) RotateJoinCode() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.joinCode = generateJoinCode(6)
+	s.joinCodeExpiresAt = s.now().Add(s.effectiveJoinCodeTTL())
 	return s.joinCode
 }
 
@@ -206,8 +232,8 @@ func (s *Store) UpsertNode(cfg NodeConfig) (NodeConfig, error) {
 			cfg.AddedAt = prev.AddedAt
 		}
 	}
-	if cfg.Token == "" && s.hubSecret != "" {
-		cfg.Token = DeriveNodeToken(s.hubSecret, cfg.ID)
+	if cfg.Token == "" {
+		cfg.Token = GenerateNodeToken()
 	}
 	s.nodes[cfg.ID] = cfg
 	if err := s.saveLocked(); err != nil {
@@ -294,20 +320,117 @@ func (s *Store) ValidateNodeToken(token string) (NodeConfig, bool) {
 	return NodeConfig{}, false
 }
 
-// AuthorizeJoin verifies either the Hub's shared cluster secret or the interactive join code.
+// AuthorizeJoin verifies either the Hub's shared cluster secret or the non-expired interactive join code.
 func (s *Store) AuthorizeJoin(secret, joinCode string) bool {
 	s.mu.RLock()
 	wantSecret := s.hubSecret
 	wantCode := s.joinCode
+	codeExp := s.joinCodeExpiresAt
+	now := s.now()
 	s.mu.RUnlock()
 
 	if sec := strings.TrimSpace(secret); sec != "" && wantSecret != "" && ConstantTimeEquals(sec, wantSecret) {
 		return true
 	}
-	if code := strings.ToUpper(strings.TrimSpace(joinCode)); code != "" && wantCode != "" && ConstantTimeEquals(code, strings.ToUpper(wantCode)) {
-		return true
+	if code := strings.ToUpper(strings.TrimSpace(joinCode)); code != "" && wantCode != "" {
+		if !codeExp.IsZero() && now.After(codeExp) {
+			return false
+		}
+		if ConstantTimeEquals(code, strings.ToUpper(wantCode)) {
+			return true
+		}
 	}
 	return false
+}
+
+// RegisterNode atomically verifies join authorization (shared secret or non-expired single-use join code),
+// enforces matching existing node_token when re-registering an already-registered node_id, issues an
+// independent high-entropy random token for new nodes, persists the store, and immediately rotates a
+// consumed join code. Returns the persisted NodeConfig, an HTTP status code, and any error.
+func (s *Store) RegisterNode(secret, joinCode, reqNodeToken string, cfg NodeConfig) (NodeConfig, int, error) {
+	cfg.BaseURL = NormalizeBaseURL(cfg.BaseURL)
+	if cfg.BaseURL == "" {
+		return NodeConfig{}, 400, fmt.Errorf("base_url is required")
+	}
+	if strings.TrimSpace(cfg.Name) == "" {
+		if u, err := url.Parse(cfg.BaseURL); err == nil && u.Hostname() != "" {
+			cfg.Name = u.Hostname()
+		} else {
+			cfg.Name = "node"
+		}
+	}
+	cfg.Name = strings.TrimSpace(cfg.Name)
+	cfg.ID = SanitizeNodeID(cfg.ID)
+	if cfg.ID == "" || strings.EqualFold(cfg.ID, LocalNodeID) {
+		cfg.ID = SanitizeNodeID(cfg.Name)
+		if cfg.ID == "" || strings.EqualFold(cfg.ID, LocalNodeID) {
+			cfg.ID = "node-" + randomHex(4)
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := s.now()
+	sec := strings.TrimSpace(secret)
+	code := strings.ToUpper(strings.TrimSpace(joinCode))
+	secretOK := sec != "" && s.hubSecret != "" && ConstantTimeEquals(sec, s.hubSecret)
+	codeOK := !secretOK && code != "" && s.joinCode != "" &&
+		(s.joinCodeExpiresAt.IsZero() || !now.After(s.joinCodeExpiresAt)) &&
+		ConstantTimeEquals(code, strings.ToUpper(s.joinCode))
+	if !secretOK && !codeOK {
+		return NodeConfig{}, 401, fmt.Errorf("unauthorized: invalid hub secret or join code")
+	}
+
+	// Check for an existing registered node with the same ID (exact or case-insensitive).
+	existingKey := ""
+	var existing NodeConfig
+	if prev, ok := s.nodes[cfg.ID]; ok {
+		existingKey = cfg.ID
+		existing = prev
+	} else {
+		for id, prev := range s.nodes {
+			if strings.EqualFold(id, cfg.ID) {
+				existingKey = id
+				existing = prev
+				break
+			}
+		}
+	}
+
+	if existingKey != "" {
+		reqTok := strings.TrimSpace(reqNodeToken)
+		if reqTok == "" || existing.Token == "" || !ConstantTimeEquals(reqTok, existing.Token) {
+			return NodeConfig{}, 403, fmt.Errorf("forbidden: existing node_id requires matching node_token to re-register")
+		}
+		cfg.ID = existingKey
+		cfg.Token = existing.Token
+		if cfg.OS == "" {
+			cfg.OS = existing.OS
+		}
+		if cfg.Version == "" {
+			cfg.Version = existing.Version
+		}
+		if !existing.AddedAt.IsZero() {
+			cfg.AddedAt = existing.AddedAt
+		} else {
+			cfg.AddedAt = now
+		}
+	} else {
+		cfg.Token = GenerateNodeToken()
+		cfg.AddedAt = now
+	}
+
+	s.nodes[cfg.ID] = cfg
+	if err := s.saveLocked(); err != nil {
+		return cfg, 500, err
+	}
+	if codeOK {
+		// Single-use join code: rotate immediately after a successful join.
+		s.joinCode = generateJoinCode(6)
+		s.joinCodeExpiresAt = now.Add(s.effectiveJoinCodeTTL())
+	}
+	return cfg, 200, nil
 }
 
 // LoadOrCreateNodeCredentials loads or creates node-side credentials at <dataDir>/hub_node.json.
@@ -388,7 +511,13 @@ func ClusterFingerprint(secret string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// GenerateNodeToken creates an independent high-entropy random auth token for a Hub node.
+func GenerateNodeToken() string {
+	return "mgy_node_" + randomHex(24)
+}
+
 // DeriveNodeToken derives a deterministic per-node auth token from a shared cluster secret and node ID.
+// Deprecated: new Hub node registrations always use independent high-entropy random tokens via GenerateNodeToken.
 func DeriveNodeToken(secret, nodeID string) string {
 	mac := hmac.New(sha256.New, []byte(strings.TrimSpace(secret)))
 	_, _ = mac.Write([]byte("mgy-node-v1:" + strings.TrimSpace(nodeID)))

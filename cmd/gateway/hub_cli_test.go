@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -88,15 +89,66 @@ func TestBuildRouterWithHubAuthAndRegistration(t *testing.T) {
 		t.Fatalf("expected 200 for valid hub register, got %d: %s", goodRegRec.Code, goodRegRec.Body.String())
 	}
 
-	// 3. Registered node can call /api/v1/hub/internal/event using its derived token even with TrustLAN=false
-	nodeTok := hub.DeriveNodeToken("router-hub-secret", "m1")
-	evReq := httptest.NewRequest(http.MethodPost, "/api/v1/hub/internal/event", strings.NewReader(`{"type":"list_changed"}`))
+	// 3. Extract the Hub-issued random node token (must NOT be deterministically derived).
+	var regResp hub.RegisterNodeResponse
+	if err := json.Unmarshal(goodRegRec.Body.Bytes(), &regResp); err != nil {
+		t.Fatalf("decode register response: %v", err)
+	}
+	nodeTok := regResp.NodeToken
+	if !strings.HasPrefix(nodeTok, "mgy_node_") || nodeTok == hub.DeriveNodeToken("router-hub-secret", "m1") {
+		t.Fatalf("expected random high-entropy node token, got %q", nodeTok)
+	}
+
+	// Registered node can call POST /api/v1/hub/internal/event using its token even with TrustLAN=false
+	evReq := httptest.NewRequest(http.MethodPost, "/api/v1/hub/internal/event", strings.NewReader(`{"node_id":"m1","type":"list_changed"}`))
 	evReq.RemoteAddr = "192.168.50.55:51234"
 	evReq.Header.Set(hub.HeaderHubToken, nodeTok)
 	evRec := httptest.NewRecorder()
 	router.ServeHTTP(evRec, evReq)
 	if evRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 for node internal event with valid token, got %d: %s", evRec.Code, evRec.Body.String())
+	}
+
+	// 4. Hub node token MUST NOT access Hub client APIs or other routes (403 Forbidden),
+	//    even when forging X-Mgy-Hub-Forwarded: 1 or passing via Bearer auth.
+	for _, tc := range []struct {
+		method    string
+		path      string
+		forwarded bool
+		asBearer  bool
+	}{
+		{http.MethodGet, "/gateway/hub/status", false, false},
+		{http.MethodGet, "/gateway/status", false, false},
+		{http.MethodGet, "/gateway/status", true, false},
+		{http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", false, true},
+		{http.MethodGet, "/api/v1/hub/internal/event", false, false},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{}`))
+		req.RemoteAddr = "192.168.50.55:51234"
+		if tc.asBearer {
+			req.Header.Set("Authorization", "Bearer "+nodeTok)
+		} else {
+			req.Header.Set(hub.HeaderHubToken, nodeTok)
+		}
+		if tc.forwarded {
+			req.Header.Set(hub.HeaderHubForwarded, "1")
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("node token on %s %s (forwarded=%v bearer=%v): expected 403, got %d: %s",
+				tc.method, tc.path, tc.forwarded, tc.asBearer, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 5. Event payload with mismatched node_id is rejected with 403.
+	spoofEvReq := httptest.NewRequest(http.MethodPost, "/api/v1/hub/internal/event", strings.NewReader(`{"node_id":"other-node","type":"list_changed"}`))
+	spoofEvReq.RemoteAddr = "192.168.50.55:51234"
+	spoofEvReq.Header.Set(hub.HeaderHubToken, nodeTok)
+	spoofEvRec := httptest.NewRecorder()
+	router.ServeHTTP(spoofEvRec, spoofEvReq)
+	if spoofEvRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for mismatched event node_id, got %d: %s", spoofEvRec.Code, spoofEvRec.Body.String())
 	}
 }
 

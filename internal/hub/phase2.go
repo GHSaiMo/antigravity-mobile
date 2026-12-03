@@ -503,18 +503,20 @@ func (h *Hub) handleWorkspaceOrCreationRoute(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	var inspect func(statusCode int, respBody []byte)
+	var hooks *forwardHooks
 	if isCreation {
-		inspect = func(statusCode int, respBody []byte) {
-			if statusCode >= 200 && statusCode < 300 {
-				if cid := extractNewCascadeIDFromResponse(respBody); cid != "" {
-					h.indexCascade(cid, remoteNode.ID)
+		hooks = &forwardHooks{
+			inspectBody: func(statusCode int, respBody []byte) {
+				if statusCode >= 200 && statusCode < 300 {
+					if cid := extractNewCascadeIDFromResponse(respBody); cid != "" {
+						h.indexCascade(cid, remoteNode.ID)
+					}
+					h.BumpEvents()
 				}
-				h.BumpEvents()
-			}
+			},
 		}
 	}
-	h.forwardHTTPToNode(w, r, remoteNode, "", overrideQuery, bodyBytes, inspect)
+	h.forwardHTTPToNode(w, r, remoteNode, "", overrideQuery, bodyBytes, hooks)
 }
 
 // =========================================================================
@@ -533,20 +535,22 @@ func (h *Hub) handleHubAttachmentUpload(w http.ResponseWriter, r *http.Request, 
 	}
 	if targetNodeID != "" && !strings.EqualFold(targetNodeID, LocalNodeID) {
 		if node, ok := h.store.GetNode(targetNodeID); ok && node.Enabled {
-			h.forwardHTTPToNode(w, r, node, "", nil, nil, func(statusCode int, respBody []byte) {
-				if statusCode >= 200 && statusCode < 300 {
-					var att proxy.Attachment
-					if json.Unmarshal(respBody, &att) == nil && att.ID != "" {
-						h.indexMu.Lock()
-						entry := h.attachments[att.ID]
-						if entry == nil {
-							entry = &localAttachmentEntry{replicated: make(map[string]proxy.Attachment)}
-							h.attachments[att.ID] = entry
+			h.forwardHTTPToNode(w, r, node, "", nil, nil, &forwardHooks{
+				inspectBody: func(statusCode int, respBody []byte) {
+					if statusCode >= 200 && statusCode < 300 {
+						var att proxy.Attachment
+						if json.Unmarshal(respBody, &att) == nil && att.ID != "" {
+							h.indexMu.Lock()
+							entry := h.attachments[att.ID]
+							if entry == nil {
+								entry = &localAttachmentEntry{replicated: make(map[string]proxy.Attachment)}
+								h.attachments[att.ID] = entry
+							}
+							entry.replicated[node.ID] = att
+							h.indexMu.Unlock()
 						}
-						entry.replicated[node.ID] = att
-						h.indexMu.Unlock()
 					}
-				}
+				},
 			})
 			return
 		}
@@ -967,8 +971,12 @@ func (h *Hub) handleAggregatedSearch(w http.ResponseWriter, r *http.Request, loc
 			if item.CascadeID == "" || seen[item.CascadeID] {
 				continue
 			}
+			if !h.indexCascade(item.CascadeID, nodeID) {
+				// Another active node already owns this cascadeId; do not let a conflicting
+				// node hijack routing or shadow the real owner's search result.
+				continue
+			}
 			seen[item.CascadeID] = true
-			h.indexCascade(item.CascadeID, nodeID)
 			if item.ParentConversationID != "" {
 				h.indexCascade(item.ParentConversationID, nodeID)
 			}

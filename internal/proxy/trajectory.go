@@ -650,6 +650,46 @@ func IsCascadePlanExecute(cascadeID string) bool {
 	return defaultTrajCache.cascadePlanExecute[cascadeID]
 }
 
+// SetCascadePlanExecuteSynced records the upstream 2xx-confirmed annotations.planExecute state
+// for cascadeID so transient 503/timeout failures during UpdateConversationAnnotations are
+// automatically retried on subsequent turns.
+func SetCascadePlanExecuteSynced(cascadeID string, enabled bool) {
+	if cascadeID == "" {
+		return
+	}
+	defaultTrajCache.cascadeModelsMu.Lock()
+	defer defaultTrajCache.cascadeModelsMu.Unlock()
+	if defaultTrajCache.cascadePlanExecuteSynced == nil {
+		defaultTrajCache.cascadePlanExecuteSynced = make(map[string]bool)
+	}
+	if len(defaultTrajCache.cascadePlanExecuteSynced) > maxMetadataMapSize {
+		count := 0
+		for k := range defaultTrajCache.cascadePlanExecuteSynced {
+			delete(defaultTrajCache.cascadePlanExecuteSynced, k)
+			count++
+			if count >= maxMetadataMapSize/2 {
+				break
+			}
+		}
+	}
+	defaultTrajCache.cascadePlanExecuteSynced[cascadeID] = enabled
+}
+
+// GetCascadePlanExecuteSynced returns the last upstream 2xx-confirmed annotations.planExecute
+// value and whether a confirmed state has been recorded for cascadeID.
+func GetCascadePlanExecuteSynced(cascadeID string) (bool, bool) {
+	if cascadeID == "" {
+		return false, false
+	}
+	defaultTrajCache.cascadeModelsMu.RLock()
+	defer defaultTrajCache.cascadeModelsMu.RUnlock()
+	if defaultTrajCache.cascadePlanExecuteSynced == nil {
+		return false, false
+	}
+	val, ok := defaultTrajCache.cascadePlanExecuteSynced[cascadeID]
+	return val, ok
+}
+
 // GetCascadeConfig retrieves the cascade config for the given conversation or falls back to last known.
 func (p *Proxy) GetCascadeConfig(cascadeID string, port int, token string) json.RawMessage {
 	if cascadeID != "" {
