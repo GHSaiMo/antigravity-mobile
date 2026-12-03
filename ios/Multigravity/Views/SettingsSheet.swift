@@ -383,7 +383,7 @@ public struct SettingsSheet: View {
                 // MARK: - 5. 外观与主题
                 Section(
                     header: Text("外观与主题"),
-                    footer: Text("调整外观模式与字号缩放；点进「界面显示」与「额度显示」可按需自定义对话详情、启动台及配额指示。")
+                    footer: Text("调整外观模式与字号缩放；点进「界面显示」可按需自定义对话详情、启动台与额度指示。")
                 ) {
                     Picker("外观模式", selection: $settings.themeMode) {
                         Text("跟随系统").tag("system")
@@ -416,22 +416,6 @@ public struct SettingsSheet: View {
                                 .layoutPriority(1)
                             Spacer(minLength: 8)
                             Text(interfaceDisplaySummary)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                    }
-
-                    NavigationLink {
-                        QuotaDisplaySettingsView()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("额度显示")
-                                .lineLimit(1)
-                                .layoutPriority(1)
-                            Spacer(minLength: 8)
-                            Text(quotaDisplaySummary)
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
@@ -908,7 +892,9 @@ public struct SettingsSheet: View {
             settings.showToolExecutionDetails,
             settings.showRunningTasksExpanded,
             settings.showAlwaysContextMeter,
-            settings.newChatLaunchpadEnabled
+            settings.newChatLaunchpadEnabled,
+            settings.weeklyPaceCursorEnabled,
+            settings.modelPickerQuotaEnabled
         ]
         let count = states.filter { $0 }.count
         if count == states.count {
@@ -917,22 +903,6 @@ public struct SettingsSheet: View {
             return String(localized: "全部关闭")
         }
         return String(localized: "已开 \(count)/\(states.count)")
-    }
-
-    private var quotaDisplaySummary: String {
-        let pace = settings.weeklyPaceCursorEnabled
-        let picker = settings.modelPickerQuotaEnabled
-        let window = settings.modelPickerQuotaWeekly ? String(localized: "每周") : "5h"
-        switch (pace, picker) {
-        case (true, true):
-            return "\(String(localized: "匀速")) · \(window)"
-        case (true, false):
-            return String(localized: "匀速游标")
-        case (false, true):
-            return "\(String(localized: "余量")) · \(window)"
-        case (false, false):
-            return String(localized: "已关闭")
-        }
     }
 
     private var notificationSoundSummary: String {
@@ -1877,6 +1847,38 @@ private struct InterfaceDisplaySettingsView: View {
                     isOn: $settings.newChatLaunchpadEnabled
                 )
             }
+
+            Section("额度显示") {
+                settingsDisplayToggle(
+                    title: "配额条匀速刻度针",
+                    subtitle: "在首页与配额条上显示时间均速基准刻度针",
+                    isOn: $settings.weeklyPaceCursorEnabled
+                )
+                settingsDisplayToggle(
+                    title: "模型选择器余量",
+                    subtitle: "长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）",
+                    isOn: $settings.modelPickerQuotaEnabled
+                )
+
+                HStack(spacing: 8) {
+                    Text("余量窗口")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer(minLength: 8)
+                    Picker("余量窗口", selection: $settings.modelPickerQuotaWeekly) {
+                        Text("5h").tag(false)
+                        Text("每周").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 140)
+                    .onChange(of: settings.modelPickerQuotaWeekly) { _, _ in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
+                }
+                .disabled(!settings.modelPickerQuotaEnabled)
+                .opacity(settings.modelPickerQuotaEnabled ? 1.0 : 0.48)
+            }
         }
         .navigationTitle("界面显示")
         .navigationBarTitleDisplayMode(.inline)
@@ -1950,53 +1952,6 @@ private struct WorkbenchModeSettingsView: View {
             }
         }
         .navigationTitle("工作台模式")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-// MARK: - 额度显示二级页
-
-private struct QuotaDisplaySettingsView: View {
-    @State private var settings = AppSettings.shared
-
-    var body: some View {
-        Form {
-            Section("配额条") {
-                settingsDisplayToggle(
-                    title: "配额条匀速刻度针",
-                    subtitle: "在首页与配额条上显示时间均速基准刻度针",
-                    isOn: $settings.weeklyPaceCursorEnabled
-                )
-            }
-
-            Section("模型选择器") {
-                settingsDisplayToggle(
-                    title: "模型选择器余量",
-                    subtitle: "长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）",
-                    isOn: $settings.modelPickerQuotaEnabled
-                )
-
-                HStack(spacing: 8) {
-                    Text("余量窗口")
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    Spacer(minLength: 8)
-                    Picker("余量窗口", selection: $settings.modelPickerQuotaWeekly) {
-                        Text("5h").tag(false)
-                        Text("每周").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 140)
-                    .onChange(of: settings.modelPickerQuotaWeekly) { _, _ in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    }
-                }
-                .disabled(!settings.modelPickerQuotaEnabled)
-                .opacity(settings.modelPickerQuotaEnabled ? 1.0 : 0.48)
-            }
-        }
-        .navigationTitle("额度显示")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

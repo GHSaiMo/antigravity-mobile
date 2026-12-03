@@ -738,15 +738,8 @@
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </span>
             </button>
-            <button id="btn-open-quota-settings" class="ios-cell-button between settings-nav-row" type="button">
-              <span class="cell-label">额度显示</span>
-              <span class="settings-nav-trailing">
-                <span id="settings-quota-summary" class="cell-value">匀速 · 5h</span>
-                <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
-              </span>
-            </button>
           </div>
-          <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、字号缩放与语言；点进「界面显示」与「额度显示」可按需自定义对话详情、启动台及配额指示。</div>
+          <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、字号缩放与语言；点进「界面显示」可按需自定义对话详情、启动台与额度指示。</div>
 
           <!-- 文件传输限额 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="文件传输限额">文件传输限额</div>
@@ -868,9 +861,8 @@
                 <input type="checkbox" id="settings-display-launchpad" class="ios-switch-input" checked />
               </label>
             </div>
-          </div>
-          <div id="settings-sub-quota" class="hidden">
-            <div class="quota-section-header" style="margin: 6px 4px 6px;">配额条</div>
+
+            <div class="quota-section-header" style="margin: 14px 4px 6px;">额度显示</div>
             <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-display-pace-cursor" style="cursor: pointer;">
                 <div class="compact-subtext">
@@ -879,10 +871,6 @@
                 </div>
                 <input type="checkbox" id="settings-display-pace-cursor" class="ios-switch-input" checked />
               </label>
-            </div>
-
-            <div class="quota-section-header" style="margin: 14px 4px 6px;">模型选择器</div>
-            <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-display-picker-quota" style="cursor: pointer;">
                 <div class="compact-subtext">
                   <span class="cell-label">模型选择器余量</span>
@@ -1806,9 +1794,9 @@
   <script defer src="/js/swarm.js?v=9"></script>
   <script defer src="/js/egg.js?v=2"></script>
   <script defer src="/js/phase3.js?v=20"></script>
-  <script defer src="/js/v233.js?v=16"></script>
+  <script defer src="/js/v233.js?v=17"></script>
   <script defer src="/js/phase4.js?v=6"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=64"></script>
+  <script defer src="/js/init.js?v=65"></script>
 </body>
 </html>

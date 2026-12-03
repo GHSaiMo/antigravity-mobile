@@ -717,7 +717,6 @@ function initApp() {
   const pickerQuotaSeg = document.getElementById("settings-picker-quota-seg");
 
   const kmSummary = document.getElementById("settings-compact-summary");
-  const quotaSummary = document.getElementById("settings-quota-summary");
 
   const syncCompactUI = () => {
     const tr = (s) => (typeof t === "function" ? t(s) : s);
@@ -749,25 +748,13 @@ function initApp() {
       });
     }
     if (kmSummary) {
-      const count = [showTools, showTasks, showAlwaysCtx, showLaunchpad].filter(Boolean).length;
-      if (count === 4) {
+      const count = [showTools, showTasks, showAlwaysCtx, showLaunchpad, showPace, showPickerQuota].filter(Boolean).length;
+      if (count === 6) {
         kmSummary.textContent = tr("全部开启");
       } else if (count === 0) {
         kmSummary.textContent = tr("全部关闭");
       } else {
-        kmSummary.textContent = pick4(`已开 ${count}/4`, `已開 ${count}/4`, `${count}/4 On`, `${count}/4 オン`, `${count}/4 Açık`);
-      }
-    }
-    if (quotaSummary) {
-      const winLabel = weekly ? tr("每周") : "5h";
-      if (showPace && showPickerQuota) {
-        quotaSummary.textContent = `${tr("匀速")} · ${winLabel}`;
-      } else if (showPace) {
-        quotaSummary.textContent = tr("匀速游标");
-      } else if (showPickerQuota) {
-        quotaSummary.textContent = `${tr("余量")} · ${winLabel}`;
-      } else {
-        quotaSummary.textContent = tr("已关闭");
+        kmSummary.textContent = pick4(`已开 ${count}/6`, `已開 ${count}/6`, `${count}/6 On`, `${count}/6 オン`, `${count}/6 Açık`);
       }
     }
   };
