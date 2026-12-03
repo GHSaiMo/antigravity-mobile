@@ -1,43 +1,63 @@
-> 🧪 **预发布热修复版 / Pre-release Hotfix (`v1.3.2-hotfix.2`)**
+> 🧪 **预发布测试版 / Pre-release Build (`v1.3.2-beta.1`)**
 >
-> - 本版本基于 `v1.3.1` 构建，为**纯网关（`mgy`）热修复预发布版**，包含 `v1.3.2-hotfix.1` 及本次新增修复，**不会推送给正式版用户**（`v1.3.1` 保持为 `Latest` 正式版；`mgy update`、Android 应用内自动更新、Homebrew Tap、WinGet 与一键安装脚本均自动跳过本版本）。
-> - **升级网关至本热修复版**：执行 `mgy update v1.3.2-hotfix.2`（若由 Homebrew/WinGet 安装并确需提前试用，可执行 `mgy update -force -version v1.3.2-hotfix.2`）。因遵循 SemVer（`1.3.1 < 1.3.2-hotfix.1 < 1.3.2-hotfix.2 < 1.3.2`），安装后不会被提示降级回 `v1.3.1`，后续正式版 `v1.3.2` 发布后直接运行 `mgy update` 即可无缝转正。
-> - **移动端说明**：本次修复完全在网关侧完成，**iOS / Android / Web 客户端无需更新**（直接继续使用 `v1.3.1` 即可）。
+> - 此版本仅供灰度内测与尝鲜体验，**不会推送给正式版用户**（`mgy update`、Android 应用内自动更新、Homebrew Tap、WinGet 与一键安装脚本均自动跳过预发布版，`v1.3.1` 仍保持为 `Latest` 正式版）。
+> - **网关更新至本测试版**：运行 `mgy update v1.3.2-beta.1`（若由 Homebrew/WinGet 安装并确需提前试用，可执行 `mgy update -force -version v1.3.2-beta.1`）；后续正式版 `v1.3.2` 发布后直接运行 `mgy update` 即可无缝转正。
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.2-beta.1.apk` 安装即可（`versionCode 60`，沿用与 `v1.2.7+` 相同的独立私有正式签名，可直接覆盖升级，后续亦可无缝升至 `v1.3.2` 正式版）。
+> - **iOS 测试安装**：下载下方 `Multigravity-v1.3.2-beta.1-unsigned.ipa` 自签侧载（`1.3.2 Build 73`；自签版不包含官方远程 APNs 推送，免费 Apple ID 自签时移除扩展即可）；TestFlight 用户可关注 **[TestFlight 公开测试链接](https://testflight.apple.com/join/YM7f4aSK)** 的后续同步分发。
 >
 > ---
 >
-> - This is a **Gateway-only Pre-release Hotfix** based on `v1.3.1` (cumulative with `v1.3.2-hotfix.1`) and **will not be pushed to stable users** (`v1.3.1` remains the `Latest` stable release; `mgy update`, Android in-app updater, Homebrew Tap, WinGet, and install scripts ignore pre-releases).
-> - **Upgrade Gateway (`mgy`)**: run `mgy update v1.3.2-hotfix.2` (or `mgy update -force -version v1.3.2-hotfix.2` if managed by Homebrew/WinGet). Under SemVer (`1.3.1 < 1.3.2-hotfix.1 < 1.3.2-hotfix.2 < 1.3.2`), `mgy` will not prompt to downgrade back to `v1.3.1`, and running `mgy update` will seamlessly upgrade once stable `v1.3.2` ships.
-> - **Mobile Clients**: No mobile update is required — keep using `v1.3.1` on iOS, Android, and Web.
+> - This is a **Pre-release** build for grayscale testing and **will not be pushed to stable users** (`mgy update`, Android in-app updater, Homebrew Tap, WinGet, and install scripts ignore pre-releases; `v1.3.1` remains the `Latest` stable release).
+> - **Gateway CLI**: run `mgy update v1.3.2-beta.1` (or `mgy update -force -version v1.3.2-beta.1` if managed by Homebrew/WinGet); running `mgy update` will seamlessly upgrade once stable `v1.3.2` ships.
+> - **Android**: download and install `Multigravity-v1.3.2-beta.1.apk` below (`versionCode 60`, signed with the same private release keystore as `v1.2.7+` for seamless in-place upgrades).
+> - **iOS**: sideload `Multigravity-v1.3.2-beta.1-unsigned.ipa` attached below (`1.3.2 Build 73`; self-signed builds do not receive official remote APNs push; remove app extensions when signing with a free Apple ID), or watch **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** for TestFlight builds.
 
 ---
 
-## 🇨🇳 简体中文更新说明（基于 `v1.3.1`）
+## 🇨🇳 简体中文更新说明
 
-### 🆕 `v1.3.2-hotfix.2` 新增修复
+### ✨ `v1.3.2-beta.1` 核心新增与改进（自 `v1.3.1` 以来）
 
-- **修复 Orchestrator 会话切回普通模型后残留 `declarativeMixinConfig` 导致报错（Refs #46）**
-  - **剥离服务端已展开的 `declarativeMixinConfig`**：在缓存与复用 `ExecutorMetadatas.CascadeConfig`（`stripPermissionFieldsFromCascadeConfig`、`applyModelToCascadeConfig`、`CreateCascade`、`btw` 及 `SendUserCascadeMessage`）时统一清理 `plannerConfig.declarativeMixinConfig`，彻底消除切回普通模型后仍要求构造 `enter_plan_mode` / `exit_plan_mode` / `plan_mode_review` / `plan_mode_gate` 而报 `plan & execute needs planner_config.plan_execute_config.execution_model` 的问题；
-  - **修正 `resolveActiveModel` 优先级**：当 `Annotations.PlanExecute` 为 `false`（或未设置）且最新一轮 `ExecutorMetadatas` 已是普通模型时，直接采用最新普通模型及其清洗后配置并同步清理内存 `PlanExecute` 标记，不再被更早的历史 Orchestrator 快照覆盖；
-  - **非 Orchestrator 轮次始终显式下发 `planExecute: false`**：对齐官方 Web / Desktop 行为，在普通模型 `SendUserCascadeMessage` 轮次（含第二轮及网关重启后）均显式携带 `customAgentSpec.builtinAgent.defaultAgent.planExecute = false`（同时完整保留非内置自定义 `customAgentSpec`），避免回退继承 `StartCascade` 初始的 `planExecute: true`；对先前已残留 `plan_mode_*` mixin 的旧请求自动触发自愈清理。
-
-### 🐛 累计包含 `v1.3.2-hotfix.1` 修复
-
-- **修复接入 Antigravity CLI（`agy`）时误报上游桌面端更新（Refs #45）**
-  - 网关显式识别当前上游是否为 **Antigravity CLI（`agy` / `antigravity-cli`）**（综合 `InstanceInfo.IsCLI`、`~/.gemini/antigravity-cli` 数据目录、进程可执行文件名及 `remote-control serve` 命令行），为 CLI 时自动跳过桌面端 `electron-updater` 远程清单检查（`2.37.x`），不再与 CLI 版本线（`1.5.x`）混比误报；上游切换或断开时同步清理远程更新缓存。
+- 🌍 **全栈 5 语种支持：新增完整原生土耳其语（Türkçe / `tr`）（Gateway / Desktop / Web / iOS / Android / Docs）**：
+  - 覆盖 Go 网关（`T5` / `Sprintf5`）、Web PWA、Antigravity Desktop 网页注入（含安全 DOM 拦截器、AI 助手与工作台工具）、iOS（含小组件与 Demo 模式）、Android（含 Demo 模式）以及 README / 文档指南，实现 **简体中文 / 繁體中文 / English / 日本語 / Türkçe** 完整 5 语种一致体验。
+- 📝 **跨端漫游草稿同步、工作台模式与 Desktop 增强工具（Gateway / Desktop / iOS / Android / Web）**：
+  - **跨端漫游草稿（Roaming Drafts）**：在 Desktop、Web PWA、iOS 与 Android 间实时同步未发送草稿与附件（支持最高 24 个附件、发送后 `cascadeId` 墓碑防回流、修复草稿清空回显误清斜杠命令胶囊及延迟分享文件竞态）；
+  - **工作台模式（Workbench Mode）与设置体系收敛（PR #48–#52 & #55）**：新增会话手动排序、文件夹 5 项上限与归档隔离、会话卡片 Git 分支角标（默认收纳于三级「工作台模式」设置，保持主界面克制简洁）；全端统一「界面显示」与「停止前确认（Confirm before stop）」开关；
+  - **Desktop AI 助手与 Swarm AI 翻译**：支持多引擎档案按 Provider / Host 在网关持久化保存、全端新增 **Swarm 聊天/节点 AI 翻译**、补充 Antigravity Built-in 引擎额度消耗说明，并将文件传输上限配置统一收敛至桌面端设置中心（局域网自定义 + E2EE 中继硬顶 64MB）。
+- ⚡ **核心性能优化、囤积额度票根卡片与跨端交互统一（Gateway / iOS / Android / Web）**：
+  - **Jetbox 摘要索引与 ETag/304 + `summaries_delta` 增量同步**：大幅提升会话列表加载与滚动流畅度；Web 多标签页共享单一 `/gateway/events` 连接、隐藏标签自动暂停浏览器画面流并对前台配额请求去重；
+  - **囤积额度（Banked Quota）重置卡片重设计**：全端升级为带右侧票根（Ticket Stub）与智能桶作用域的清晰卡片展示；
+  - **进场滚动、诊断与推送升级**：全端统一进场滚动优先级并消除幽灵书签；复制诊断错误报告升级为脱敏 **Agent 自愈提示词**；APNs 分级限流/TTL 与零 PII 指标上线，iOS 新增「失败与错误」独立提示音设置，Android 提升通知告警优先级并补齐工作台/设置/通知音体验。
+- 📱 **Android & iOS 专项稳定性与兼容性治理**：
+  - **Android**：新增与 iOS 对齐的 **离线演示模式（Demo Mode）** 引导入口并将前台服务严格隔离至 `direct` 分发版；修复 Kotlin 初始化顺序空指针启动崩溃；加固聊天页返回键 LIFO 导航并彻底消除 WebView / Activity 内存泄漏、异步卸载退出磁盘 I/O；修复悬浮概览/附件浮层不透明度与清空偏好重置遗漏；
+  - **iOS**：恢复 iOS 18 大标题长按切主机（含嵌入式搜索栏适配）；修复锁屏灵动岛明暗主题粘滞并同步应用内主题模式；裁剪聊天滚动区防止消息气泡与 Swarm 横幅重叠；会话确认弹窗锚定目标行、稳定设置模型菜单顺序并去除工作区抽屉安全区外框线。
+- 🔧 **网关、移动切网与上游协议关键修复（累计含 `v1.3.2-hotfix.1` / `hotfix.2`）**：
+  - **移动切网与弱网自愈**：iOS 切回聊天自动探测局域网、新增心跳静默看门狗，并在 Wi-Fi 恢复后机会性切回局域网直连；
+  - **Antigravity 2.0 切号免重走引导（#53，感谢 @fthinebolu-alt）**：手机端切换已登录账号时自动同步 `<userData>/app_storage.json` 引导键，避免桌面端重复弹出 `account_changed` 阻断弹窗；
+  - **Windows 服务与 Hub/安全加固（#54, #56）**：Windows 服务改用 Job 外独立自重启助手并加快任务状态检测；加固 Hub 鉴权/发现/路由、修复流式与克隆竞态、升级 WebSocket 依赖；修复 Mermaid 10.9.1 自动修复残留异常 SVG；新增三模式上游 HTTP 契约矩阵测试且 `agy` CLI 桌面网页默认指向 PWA；
+  - **累计包含 `v1.3.2-hotfix.1` & `v1.3.2-hotfix.2`**：修复接入 Antigravity CLI（`agy`）误报桌面端更新（#45）；修复 Orchestrator 切回普通模型残留 `declarativeMixinConfig` 报错并显式下发 `planExecute: false`（#46）。
 
 ---
 
-## 🇺🇸 English Changelog (based on `v1.3.1`)
+## 🇺🇸 English Release Notes
 
-### 🆕 New in `v1.3.2-hotfix.2`
+### ✨ What's New in `v1.3.2-beta.1` (since `v1.3.1`)
 
-- **Fix `"plan & execute needs planner_config.plan_execute_config.execution_model"` when switching an Orchestrator cascade back to a regular model (Refs #46)**
-  - **Strip server-expanded `declarativeMixinConfig`**: `stripPermissionFieldsFromCascadeConfig` and `applyModelToCascadeConfig` (along with `CreateCascade`, `btw`, and `SendUserCascadeMessage`) now remove `plannerConfig.declarativeMixinConfig` when caching or reusing `ExecutorMetadatas.CascadeConfig`, preventing stale `enter_plan_mode` / `exit_plan_mode` / `plan_mode_review` / `plan_mode_gate` / `plan_execute_protocol` snapshots from being echoed back to upstream on regular-model turns.
-  - **Prevent `resolveActiveModel` from reverting to historical Orchestrator snapshots**: When `Annotations.PlanExecute` is not set and the newest `ExecutorMetadatas` entry is a regular model, `resolveActiveModel` immediately resolves that newest regular model and sanitized config (and clears cached `PlanExecute` state) instead of walking back into older Orchestrator turns.
-  - **Always send explicit `planExecute: false` on non-Orchestrator turns**: Aligns `SendUserCascadeMessage` with official Web/Desktop clients by explicitly setting `customAgentSpec.builtinAgent.defaultAgent.planExecute = false` on every non-Orchestrator turn (including subsequent turns and after gateway restarts, while leaving non-builtin `customAgentSpec` payloads untouched) and self-healing residual `plan_mode_*` mixins.
-
-### 🐛 Also Included from `v1.3.2-hotfix.1`
-
-- **Fix false upstream update alerts when connected to Antigravity CLI (`agy`) (Refs #45)**
-  - Identifies Antigravity CLI (`agy` / `antigravity-cli`) upstreams via `InstanceInfo.IsCLI`, `~/.gemini/antigravity-cli`, and process executable/command line checks, skipping Antigravity Desktop's remote `electron-updater` manifest (`2.37.x`) so CLI versions (`1.5.x`) are never compared against Desktop releases.
+- 🌍 **Full 5-Language Support: Native Turkish (`tr` / Türkçe) Across the Entire Stack (Gateway / Desktop / Web / iOS / Android / Docs)**:
+  - Added complete Turkish localization across the Go gateway (`T5`/`Sprintf5`), Web PWA, Antigravity Desktop injections (safe DOM interceptor, AI Assist, Workbench tools), iOS (including widgets & Demo Mode), Android (including Demo Mode), and documentation — delivering 5-language parity (**简体中文 / 繁體中文 / English / 日本語 / Türkçe**).
+- 📝 **Cross-Device Roaming Drafts, Workbench Mode & Desktop Power Tools (Gateway / Desktop / iOS / Android / Web)**:
+  - **Cross-device Roaming Drafts**: sync unsent drafts and up to 24 attachments seamlessly across Desktop, Web PWA, iOS, and Android, with sent-message `cascadeId` tombstones and fixes for slash-command chip preservation and deferred shared file races;
+  - **Workbench Mode & Streamlined Settings (PR #48–#52 & #55)**: added manual conversation ordering, 5-item folder caps with archived isolation, and opt-in Git branch badges neatly grouped under third-level Workbench Mode settings; unified Interface Display and added a cross-client **Confirm before stop** toggle;
+  - **Desktop AI Assist & Swarm AI Translation**: persisted per-provider/per-host AI Assist engine profiles on the gateway, added **Swarm AI translation** across clients, surfaced a quota notice for the Antigravity Built-in engine, and centralized file transfer limits in Desktop settings (customizable on LAN, hard 64MB ceiling on E2EE relay).
+- ⚡ **Performance Upgrades, Banked Quota Ticket Cards & Unified UX (Gateway / iOS / Android / Web)**:
+  - **Jetbox summary index, ETag/304 & `summaries_delta`**: noticeably faster conversation list refreshes and smoother scrolling; Web tabs now share a single `/gateway/events` leader connection, pause hidden browser viewer frames, and deduplicate foreground quota fetches;
+  - **Redesigned Banked Quota Reset Cards**: updated across all clients with a right-hand ticket stub layout and smart bucket scopes;
+  - **Unified Scroll, Diagnostics & Notifications**: standardized chat entry scroll priority and eliminated phantom bookmarks across iOS/Android/Web; upgraded copied error reports into sanitized **Agent self-heal prompts**; added tiered APNs rate limits/TTLs with zero-PII metrics, configurable iOS **Failure & Errors** alert sounds, and elevated Android alert priority with workbench/settings/notification-sound parity.
+- 📱 **Android & iOS Stability and Compatibility Fixes**:
+  - **Android**: added an iPhone-matching **Offline Demo Mode** onboarding entry and isolated foreground services strictly to the `direct` flavor; fixed a Kotlin init-order NPE launch crash; hardened chat back navigation, eliminated embedded WebView/Activity leaks, offloaded exit I/O, and fixed opaque floating surfaces & full preference reset;
+  - **iOS**: restored iOS 18 large-title long-press host picker with embedded search bar support; fixed Lock Screen Live Activity light/dark theme sticking and synced in-app theme mode; clipped chat scroll views to prevent overlap with the Swarm banner; anchored row confirmation dialogs, stabilized settings model menu ordering, and removed the workspace drawer safe-area outline.
+- 🔧 **Gateway, Mobility & Upstream Protocol Fixes (Cumulative with `v1.3.2-hotfix.1` / `hotfix.2`)**:
+  - **Seamless Network Mobility**: probe LAN on iOS chat resume, added heartbeat silence watchdogs, and opportunistically return to Wi-Fi LAN when back on local network;
+  - **Antigravity 2.0 Account Switch Onboarding Sync (#53, thanks @fthinebolu-alt)**: syncs `<userData>/app_storage.json` onboarding keys when switching already-onboarded accounts from mobile to avoid re-triggering the blocking desktop onboarding modal;
+  - **Windows Service & Hub/Security Hardening (#54, #56)**: spawned out-of-job Windows self-restart helper and sped up task status detection; hardened Hub auth/discovery/routing, fixed streaming/clone races, upgraded WebSocket dependency, prevented leaked Mermaid 10.9.1 error SVGs on auto-repair, added a 3-mode upstream HTTP contract test matrix, and defaulted `agy` CLI desktop web to PWA;
+  - **Includes `v1.3.2-hotfix.1` & `v1.3.2-hotfix.2`**: skips desktop remote update manifests for Antigravity CLI (`agy`) upstreams (#45), strips server-expanded `declarativeMixinConfig`, and explicitly sends `planExecute: false` on non-Orchestrator turns (#46).
