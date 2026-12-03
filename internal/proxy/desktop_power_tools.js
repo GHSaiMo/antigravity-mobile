@@ -3,9 +3,11 @@
   window.__MGY_DESKTOP_POWER_TOOLS_LOADED__ = true;
 
   const UI_LANG = String(window.__MGY_DESKTOP_LANG__ || "zh").toLowerCase();
-  const IS_EN = UI_LANG === "en";
-  const IS_JA = UI_LANG === "ja";
+  const IS_ZH = UI_LANG === "zh" || UI_LANG === "zh-hans";
   const IS_ZH_HANT = UI_LANG === "zh-hant";
+  const IS_JA = UI_LANG === "ja";
+  const IS_TR = UI_LANG === "tr";
+  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR;
 
   // Crisp monochrome stroke SVGs matching Antigravity native icon weight (zero emojis anywhere)
   const ICONS = {
@@ -148,6 +150,117 @@
     sbMinsAgo: (m) => `${m}m`,
     sbHoursAgo: (h) => `${h}h`,
     sbDaysAgo: (d) => `${d}d`
+  } : IS_TR ? {
+    turnFmt: (cur, tot) => `${cur} / ${tot}`,
+    turnTip: (cur, tot) => `Tur ${cur} / ${tot} · Sohbet Anahattı`,
+    outlineTitle: "Sohbet Anahattı",
+    filterPh: "Turları veya bölümleri filtrele...",
+    jumpTop: "Başa",
+    jumpBottom: "Sona",
+    prevTurn: "Önceki tur",
+    nextTurn: "Sonraki tur / Sona kaydır",
+    toolsUnit: (n) => `${n} araç`,
+    noTurns: "Henüz tur yok",
+    ctxTitle: "Bağlam Penceresi ve Token Kullanımı",
+    ctxUsed: "Bağlam Penceresi",
+    ctxCompacted: (n) => `Sıkıştırıldı${n > 1 ? " x" + n : ""}`,
+    turnIn: "Son Girdi",
+    turnOut: "Son Çıktı",
+    turnCache: "Önbellek Okuma",
+    turnThink: "Düşünme",
+    sessTotal: "Oturum Toplamı",
+    sessSplitTitle: "Oturum Token Dağılımı",
+    sessMainLabel: (steps) => steps > 0 ? `Ana Sohbet (${steps} adım)` : "Ana Sohbet",
+    sessSubLabel: (n, steps) => steps > 0 ? `Alt Ajanlar ×${n} (${steps} adım)` : `Alt Ajanlar ×${n}`,
+    cacheHit: "Önbellek İsabeti",
+    genSpeed: "Üretim Hızı",
+    estCost: "Tahmini API Değeri",
+    composition: "Bağlam Bileşimi",
+    topSteps: "En Yüksek Token Adımları",
+    compactBtn: "Bağlamı Şimdi Sıkıştır (/compact)",
+    compactSending: "/compact başlatılıyor...",
+    compactSentTitle: "Bağlam Sıkıştırılıyor",
+    compactSentBody: "Bu sohbet için /compact tetiklendi.",
+    compactFailBody: "/compact tetiklenemedi. Lütfen tekrar deneyin.",
+    ctxLoadingTip: "Bağlam kullanımı yükleniyor...",
+    cockpitTitle: "Hesaplar, Kotalar ve Token Analizi",
+    tabAccounts: "Hesaplar ve Kotalar",
+    tabTokens: "Token Geçmişi ve Değeri",
+    tabNotif: "Tarayıcı Uyarıları",
+    refresh: "Yenile",
+    refreshing: "Yenileniyor...",
+    maskEmail: "E-postaları gizle",
+    currentBadge: "Etkin",
+    switchBtn: "Hesap Değiştir",
+    switching: "Değiştiriliyor...",
+    switchConfirm: (em) => `Etkin Antigravity hesabı ${em} olarak değiştirilsin mi?`,
+    paceOk: "Dengeli hız",
+    paceFast: "Hızlı tüketim",
+    w5h: "5 Saatlik",
+    wWeek: "Haftalık",
+    kpiToday: "Bugün",
+    kpi7d: "Son 7 Gün",
+    kpiMonth: "Bu Ay",
+    kpiValue: "Tahmini API Değeri",
+    dailyChart: "Günlük Token Eğilimi (Son 14 Gün)",
+    modelRank: "Modele Göre Kullanım",
+    nextSugLabel: "Takip Önerisi",
+    editTip: "Düzenlemek için giriş kutusuna ekle",
+    dismissTip: "Önerileri kapat",
+    notifSecTitle: "Canlı Tarayıcı Uyarıları",
+    notifEnable: "Görev tamamlama ve onay uyarıları",
+    notifEnableDesc: "Arka plandaki bir sohbet tamamlandığında, onay gerektirdiğinde veya hata verdiğinde bildir.",
+    notifSound: "Uyarı sesi",
+    notifSoundDesc: "Durum değişikliklerinde hafif uyarı sesi çal (LAN HTTP üzerinde de çalışır).",
+    notifSysPerm: "Sistem Masaüstü Bildirimi",
+    notifGrantBtn: "İzin Ver",
+    notifTestBtn: "Test Gönder",
+    notifGranted: "İzin verildi",
+    notifDenied: "Tarayıcı tarafından engellendi",
+    notifDefault: "Ayarlanmadı",
+    notifInsecure: "LAN HTTP modu (ses + sekme başlığı yanıp sönme + uygulama içi bildirim etkin)",
+    notifDoneTitle: "Görev Tamamlandı",
+    notifActionTitle: "Onay Gerekli",
+    notifErrorTitle: "Yürütme Hatası",
+    notifClickView: "Sohbeti aç →",
+    notifClearAll: "Tümünü Temizle",
+    notifCountLabel: (n) => `${n} uyarı`,
+    notifSteps: (n) => `${n} adım`,
+    notifTestBody: "Tarayıcı uyarı sesi, sekme göstergesi ve bildirim bandı çalışıyor.",
+    copiedToast: "Panoya kopyalandı",
+    filePreviewTitle: "Çevrimiçi önizleme boyut sınırı",
+    filePreviewDesc: "Bu sınırın üzerindeki dosyalar tarayıcı belleğini korumak için önizlenmez, yalnızca doğrudan indirme sunulur.",
+    fileDownloadTitle: "Tek dosya maksimum indirme sınırı",
+    fileDownloadDesc: "JS bellek tamponlaması olmadan doğrudan ağ geçidi diskinden aktarılır.",
+    fileUnlimited: "Sınırsız",
+    previewBlockedMsg: (sizeMB, capMB) => `Dosya boyutu (${sizeMB} MB), ${capMB} MB çevrimiçi önizleme sınırını aşıyor. Önizleme devre dışı; lütfen aşağıdan doğrudan indirin.`,
+    downloadBlockedMsg: (sizeMB, capMB) => `Dosya (${sizeMB} MB), ${capMB} MB indirme sınırınızı aşıyor. Ayarlar -> Genel bölümünden yükseltebilirsiniz.`,
+    directDownloadBtn: (sizeMB) => sizeMB > 0 ? `Doğrudan İndir (${sizeMB} MB)` : "Doğrudan İndir",
+    sbFilterAll: "Tümü",
+    sbFilterRunning: "Çalışıyor",
+    sbFilterWaiting: "Onay",
+    sbFilterDrafts: "Taslaklar",
+    sbFilterDone: "Tamamlandı",
+    sbBadgeRunning: "Çalışıyor",
+    sbBadgeWaiting: "Onay",
+    sbBadgeDraft: "Taslak",
+    sbBadgeError: "Hata",
+    sbBackAll: "Tümü",
+    sbEmptyRunning: "Şu anda çalışan sohbet yok.",
+    sbEmptyWaiting: "Onay veya girdi bekleyen sohbet yok.",
+    sbEmptyDrafts: "Cihazlar arasında gönderilmemiş taslak yok.",
+    sbEmptyDone: "Tamamlanmış sohbet bulunamadı.",
+    sbStandaloneWs: "Bağımsız",
+    sbUntitled: "Başlıksız Sohbet",
+    sbNewDraftTag: "Yeni Taslak",
+    sbAttCount: (n) => `${n} dosya`,
+    sbStepsUnit: (n) => `${n} adım`,
+    sbDraftPreviewTip: (txt, att, dev) => `Taslak${dev ? " · " + dev : ""}${att ? " · " + att + " ek" : ""}${txt ? "\n" + txt : ""}`,
+    sbDeleteDraftTip: "Taslağı sil",
+    sbJustNow: "Az önce",
+    sbMinsAgo: (m) => `${m}dk`,
+    sbHoursAgo: (h) => `${h}sa`,
+    sbDaysAgo: (d) => `${d}g`
   } : IS_JA ? {
     turnFmt: (cur, tot) => `${cur} / ${tot}`,
     turnTip: (cur, tot) => `${cur}/${tot} ターン · 会話アウトライン`,
@@ -863,6 +976,7 @@
     const h = Math.floor((diff % 86400) / 3600);
     const m = Math.floor((diff % 3600) / 60);
     if (IS_EN) return d > 0 ? `${d}d ${h}h` : (h > 0 ? `${h}h ${m}m` : `${m}m`);
+    if (IS_TR) return d > 0 ? `${d}g ${h}sa` : (h > 0 ? `${h}sa ${m}dk` : `${m}dk`);
     if (IS_JA) return d > 0 ? `${d}日${h}時間` : (h > 0 ? `${h}時間${m}分` : `${m}分`);
     const uH = IS_ZH_HANT ? "時" : "时";
     return d > 0 ? `${d}天${h}${uH}` : (h > 0 ? `${h}${uH}${m}分` : `${m}分`);
@@ -3998,7 +4112,7 @@
           );
         } catch (_) {}
         if (typeof flashCockpitSyncPill === "function" && container.closest("#mgy-pt-modal")) {
-          flashCockpitSyncPill(IS_EN ? "Saved" : IS_JA ? "保存済み" : IS_ZH_HANT ? "已儲存" : "已保存", false);
+          flashCockpitSyncPill(IS_EN ? "Saved" : IS_TR ? "Kaydedildi" : IS_JA ? "保存済み" : IS_ZH_HANT ? "已儲存" : "已保存", false);
         }
       });
     });
@@ -4015,7 +4129,7 @@
         const activeCid = getActiveCascadeId();
         const fallbackTitle = IS_EN
           ? "Multigravity Test Session"
-          : (IS_JA ? "Multigravity テスト会話" : (IS_ZH_HANT ? "Multigravity 測試對話" : "Multigravity 测试对话"));
+          : (IS_TR ? "Multigravity Test Oturumu" : (IS_JA ? "Multigravity テスト会話" : (IS_ZH_HANT ? "Multigravity 測試對話" : "Multigravity 测试对话")));
         dispatchConversationNotification("done", {
           conversationTitle: lookupSidebarTitleByCascadeId(activeCid) || fallbackTitle,
           workspaceName: "multigravity",
@@ -4058,8 +4172,8 @@
 
   function renderNativeNotifSection(sec) {
     if (!sec || !sec.isConnected) return;
-    const bridgeTxt = IS_EN ? "Manage Quotas, AI Assist, Cross-Device Sync & Updates in one place" : (IS_JA ? "クォータ・AI翻訳・同期設定をまとめて管理" : (IS_ZH_HANT ? "在 Multigravity 統一設定中心管理額度、AI 輔助與跨端同步偏好" : "在 Multigravity 统一设置中心管理额度、AI 辅助与跨端同步偏好"));
-    const bridgeBtn = IS_EN ? "Open Center →" : (IS_JA ? "設定中心を開く →" : (IS_ZH_HANT ? "開啟設定中心 →" : "打开设置中心 →"));
+    const bridgeTxt = IS_EN ? "Manage Quotas, AI Assist, Cross-Device Sync & Updates in one place" : (IS_TR ? "Kotalar, AI Yardım, Cihazlar Arası Eşitleme ve Güncellemeleri tek yerden yönetin" : (IS_JA ? "クォータ・AI翻訳・同期設定をまとめて管理" : (IS_ZH_HANT ? "在 Multigravity 統一設定中心管理額度、AI 輔助與跨端同步偏好" : "在 Multigravity 统一设置中心管理额度、AI 辅助与跨端同步偏好")));
+    const bridgeBtn = IS_EN ? "Open Center →" : (IS_TR ? "Merkezi Aç →" : (IS_JA ? "設定中心を開く →" : (IS_ZH_HANT ? "開啟設定中心 →" : "打开设置中心 →")));
     sec.innerHTML = `
       <div class="mgy-sc-bridge-bar">
         <span>${esc(bridgeTxt)}</span>
@@ -4244,8 +4358,8 @@
     const curPrev = prevOpts.some((o) => o.v === fileLimitPrefs.maxPreviewMB) ? fileLimitPrefs.maxPreviewMB : 50;
     const curDl = dlOpts.some((o) => o.v === fileLimitPrefs.maxDownloadMB) ? fileLimitPrefs.maxDownloadMB : 0;
 
-    const bridgeTxt = IS_EN ? "Manage all Gateway & Cross-Device Sync Preferences in one unified panel" : (IS_JA ? "ゲートウェイ共通・クロス端末同期設定を統合パネルで管理" : (IS_ZH_HANT ? "在 Multigravity 統一設定中心一站管理全部跨端同步偏好" : "在 Multigravity 统一设置中心一站管理全部跨端同步偏好"));
-    const bridgeBtn = IS_EN ? "Open Center →" : (IS_JA ? "設定中心を開く →" : (IS_ZH_HANT ? "開啟設定中心 →" : "打开设置中心 →"));
+    const bridgeTxt = IS_EN ? "Manage all Gateway & Cross-Device Sync Preferences in one unified panel" : (IS_TR ? "Tüm Ağ Geçidi ve Cihazlar Arası Eşitleme Tercihlerini tek panelde yönetin" : (IS_JA ? "ゲートウェイ共通・クロス端末同期設定を統合パネルで管理" : (IS_ZH_HANT ? "在 Multigravity 統一設定中心一站管理全部跨端同步偏好" : "在 Multigravity 统一设置中心一站管理全部跨端同步偏好")));
+    const bridgeBtn = IS_EN ? "Open Center →" : (IS_TR ? "Merkezi Aç →" : (IS_JA ? "設定中心を開く →" : (IS_ZH_HANT ? "開啟設定中心 →" : "打开设置中心 →")));
     sec.innerHTML = `
       <div class="mgy-sc-bridge-bar" style="margin-top:12px;">
         <span>${esc(bridgeTxt)}</span>
@@ -4345,7 +4459,7 @@
     if (!modal) return;
     const pill = modal.querySelector("[data-ck-sync-pill]");
     if (!pill) return;
-    pill.textContent = msg || (IS_EN ? "Synced" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步");
+    pill.textContent = msg || (IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步");
     pill.classList.toggle("err", !!isError);
     pill.classList.add("show");
     if (cockpitState.syncPillTimer) clearTimeout(cockpitState.syncPillTimer);
@@ -4411,7 +4525,7 @@
       if (cockpitState.pendingPrefsPatches <= 1 && updated && typeof updated === "object") {
         cockpitState.uiPrefs = updated;
       }
-      flashCockpitSyncPill(IS_EN ? "Synced" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+      flashCockpitSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
     } catch (_) {
       if (cockpitState.pendingPrefsPatches <= 1) {
         if (prevPrefs) cockpitState.uiPrefs = prevPrefs;
@@ -4425,9 +4539,9 @@
           }
         }
       }
-      const errMsg = IS_EN ? "Sync failed" : IS_JA ? "同期失敗" : IS_ZH_HANT ? "同步失敗" : "同步失败";
+      const errMsg = IS_EN ? "Sync failed" : IS_TR ? "Eşitleme başarısız" : IS_JA ? "同期失敗" : IS_ZH_HANT ? "同步失敗" : "同步失败";
       flashCockpitSyncPill(errMsg, true);
-      showInAppToast("error", errMsg, { summary: IS_EN ? "Could not save preference to gateway." : "偏好保存至网关失败，已恢复原值。" }, "");
+      showInAppToast("error", errMsg, { summary: IS_EN ? "Could not save preference to gateway." : IS_TR ? "Tercih ağ geçidine kaydedilemedi." : "偏好保存至网关失败，已恢复原值。" }, "");
     } finally {
       cockpitState.pendingPrefsPatches = Math.max(0, cockpitState.pendingPrefsPatches - 1);
     }
@@ -4461,7 +4575,7 @@
     try {
       if (window.mgyDesktopConversationOrder && typeof window.mgyDesktopConversationOrder.changeMode === "function") {
         window.mgyDesktopConversationOrder.changeMode(cockpitState.orderMode);
-        flashCockpitSyncPill(IS_EN ? "Synced" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+        flashCockpitSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
         return;
       }
       const res = await fetch("/gateway/conversation-order", {
@@ -4471,12 +4585,12 @@
         body: JSON.stringify({ orderMode: cockpitState.orderMode })
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
-      flashCockpitSyncPill(IS_EN ? "Synced" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+      flashCockpitSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
     } catch (_) {
       cockpitState.orderMode = prevMode;
       const modal = getLiveCockpitModal();
       if (modal && cockpitState.tab === "roaming") renderCockpitBody(modal, { resetScroll: false });
-      flashCockpitSyncPill(IS_EN ? "Sync failed" : IS_JA ? "同期失敗" : IS_ZH_HANT ? "同步失敗" : "同步失败", true);
+      flashCockpitSyncPill(IS_EN ? "Sync failed" : IS_TR ? "Eşitleme başarısız" : IS_JA ? "同期失敗" : IS_ZH_HANT ? "同步失敗" : "同步失败", true);
     }
   }
 
@@ -4496,9 +4610,9 @@
       shareCardSkinId: "auto",
       appLanguage: "system"
     };
-    const pick = (zh, zht, en, ja) => IS_EN ? en : (IS_JA ? ja : (IS_ZH_HANT ? zht : zh));
-    const badgeGlobal = `<span class="mgy-sc-scope global">${esc(pick("全端生效", "全端生效", "All Devices", "全端末"))}</span>`;
-    const badgeMobile = `<span class="mgy-sc-scope mobile">${esc(pick("PWA / 手机端", "PWA / 手機端", "PWA / Mobile", "PWA / モバイル"))}</span>`;
+    const pick = (zh, zht, en, ja, tr) => IS_TR ? (tr || en) : (IS_EN ? en : (IS_JA ? ja : (IS_ZH_HANT ? zht : zh)));
+    const badgeGlobal = `<span class="mgy-sc-scope global">${esc(pick("全端生效", "全端生效", "All Devices", "全端末", "Tüm Cihazlar"))}</span>`;
+    const badgeMobile = `<span class="mgy-sc-scope mobile">${esc(pick("PWA / 手机端", "PWA / 手機端", "PWA / Mobile", "PWA / モバイル", "PWA / Mobil"))}</span>`;
     const badgeLang = `<span class="mgy-sc-scope global">Desktop / PWA / Android</span>`;
     const swRow = (key, title, desc, checked, badgeHtml) => `
       <div class="mgy-sc-row">
@@ -4607,13 +4721,14 @@
           </div>
           <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
             <select class="mgy-sc-select" data-roam-sel="appLanguage">
-              <option value="system"${p.appLanguage === "system" ? " selected" : ""}>${esc(pick("跟随系统", "跟隨系統", "Follow System", "システムに従う"))}</option>
+              <option value="system"${p.appLanguage === "system" ? " selected" : ""}>${esc(pick("跟随系统", "跟隨系統", "Follow System", "システムに従う", "Sistemi İzle"))}</option>
               <option value="zh-CN"${p.appLanguage === "zh-CN" ? " selected" : ""}>简体中文</option>
               <option value="zh-Hant"${p.appLanguage === "zh-Hant" ? " selected" : ""}>繁體中文</option>
               <option value="en"${p.appLanguage === "en" ? " selected" : ""}>English</option>
               <option value="ja"${p.appLanguage === "ja" ? " selected" : ""}>日本語</option>
+              <option value="tr"${p.appLanguage === "tr" ? " selected" : ""}>Türkçe</option>
             </select>
-            <button type="button" class="mgy-sc-btn sm" data-roam-lang-reload="1" style="display:none;">${esc(pick("立即刷新", "立即重新整理", "Reload", "再読込"))}</button>
+            <button type="button" class="mgy-sc-btn sm" data-roam-lang-reload="1" style="display:none;">${esc(pick("立即刷新", "立即重新整理", "Reload", "再読込", "Yenile"))}</button>
           </div>
         </div>
         <div style="padding:11px 15px 0;font-size:13px;font-weight:500;">${esc(pick("长图分享默认皮肤", "長圖分享預設皮膚", "Default Share Card Skin", "共有カードの既定スキン"))}</div>
@@ -4725,8 +4840,8 @@
         const ok = await pushFileLimitsToGateway(patch);
         flashCockpitSyncPill(
           ok
-            ? (IS_EN ? "Synced" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步")
-            : (IS_EN ? "Sync failed" : IS_JA ? "同期失敗" : IS_ZH_HANT ? "同步失敗" : "同步失败"),
+            ? (IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步")
+            : (IS_EN ? "Sync failed" : IS_TR ? "Eşitleme başarısız" : IS_JA ? "同期失敗" : IS_ZH_HANT ? "同步失敗" : "同步失败"),
           !ok
         );
       });
@@ -4931,6 +5046,7 @@
     const count = (tok / picked.tok).toFixed(1);
     const is7d = Number(s.last_7d_tokens || 0) >= 50000;
     if (IS_EN) return `${is7d ? "Last 7d" : "Total"} usage ≈ ${count}× ${picked.en}`;
+    if (IS_TR) return `${is7d ? "Son 7 gün" : "Toplam"} kullanım ≈ ${count}× ${picked.en}`;
     if (IS_JA) return `${is7d ? "直近7日" : "累計"}の使用量は ${picked.ja} 約 ${count} 冊分に相当`;
     if (IS_ZH_HANT) return `${is7d ? "近 7 日" : "累計"}用量約相當於 ${count} 部${picked.zht}`;
     return `${is7d ? "近 7 日" : "累计"}用量约相当于 ${count} 部${picked.zh}`;
@@ -4938,12 +5054,12 @@
 
   function renderSelfUpdateCardHtml() {
     const st = cockpitState.selfUpdate;
-    const secTitle = IS_EN ? "Host Gateway Update" : IS_JA ? "ホストゲートウェイ更新" : IS_ZH_HANT ? "宿主機閘道更新" : "宿主机网关更新";
-    const title = IS_EN ? "Multigravity Gateway (mgy)" : IS_JA ? "Multigravity ゲートウェイ (mgy)" : IS_ZH_HANT ? "Multigravity 閘道 (mgy)" : "Multigravity 网关 (mgy)";
-    const checkLbl = IS_EN ? "Check" : IS_JA ? "確認" : IS_ZH_HANT ? "檢查更新" : "检查更新";
-    const applyLbl = IS_EN ? "Update Now" : IS_JA ? "今すぐ更新" : IS_ZH_HANT ? "立即升級" : "一键升级";
-    const upToDateLbl = IS_EN ? "Up to date" : IS_JA ? "最新バージョンです" : IS_ZH_HANT ? "已是最新版本" : "已是最新版本";
-    const newVerLbl = IS_EN ? "New version ready" : IS_JA ? "新しいバージョンが利用可能" : IS_ZH_HANT ? "發現新版本" : "发现新版本";
+    const secTitle = IS_EN ? "Host Gateway Update" : IS_TR ? "Ağ Geçidi Güncellemesi" : IS_JA ? "ホストゲートウェイ更新" : IS_ZH_HANT ? "宿主機閘道更新" : "宿主机网关更新";
+    const title = IS_EN ? "Multigravity Gateway (mgy)" : IS_TR ? "Multigravity Ağ Geçidi (mgy)" : IS_JA ? "Multigravity ゲートウェイ (mgy)" : IS_ZH_HANT ? "Multigravity 閘道 (mgy)" : "Multigravity 网关 (mgy)";
+    const checkLbl = IS_EN ? "Check" : IS_TR ? "Denetle" : IS_JA ? "確認" : IS_ZH_HANT ? "檢查更新" : "检查更新";
+    const applyLbl = IS_EN ? "Update Now" : IS_TR ? "Şimdi Güncelle" : IS_JA ? "今すぐ更新" : IS_ZH_HANT ? "立即升級" : "一键升级";
+    const upToDateLbl = IS_EN ? "Up to date" : IS_TR ? "Güncel" : IS_JA ? "最新バージョンです" : IS_ZH_HANT ? "已是最新版本" : "已是最新版本";
+    const newVerLbl = IS_EN ? "New version ready" : IS_TR ? "Yeni sürüm hazır" : IS_JA ? "新しいバージョンが利用可能" : IS_ZH_HANT ? "發現新版本" : "发现新版本";
     if (!st) {
       return `
         <div class="mgy-sc-sec-title">${esc(secTitle)}</div>
@@ -4992,14 +5108,14 @@
 
   function formatAutoSwitchState(st) {
     const stateMap = {
-      disabled: IS_EN ? "Off" : (IS_JA ? "オフ" : (IS_ZH_HANT ? "已關閉" : "已关闭")),
-      watching: IS_EN ? "Watching" : (IS_JA ? "監視中" : (IS_ZH_HANT ? "監控中" : "监控中")),
-      pending_debounce: IS_EN ? "Confirming..." : (IS_JA ? "確認中..." : (IS_ZH_HANT ? "等待確認中" : "等待确认中")),
-      waiting_idle: IS_EN ? "Waiting Idle" : (IS_JA ? "完了待ち" : (IS_ZH_HANT ? "等待空閒" : "等待空闲")),
-      cooldown: IS_EN ? "Cooldown" : (IS_JA ? "クールダウン" : (IS_ZH_HANT ? "冷卻中" : "冷却中")),
-      no_candidates: IS_EN ? "No Backups" : (IS_JA ? "候補なし" : (IS_ZH_HANT ? "無可用備號" : "无可用备号")),
-      switched: IS_EN ? "Switched" : (IS_JA ? "切替済み" : (IS_ZH_HANT ? "已切換" : "已切换")),
-      error: IS_EN ? "Error" : (IS_JA ? "エラー" : (IS_ZH_HANT ? "異常" : "异常"))
+      disabled: IS_EN ? "Off" : (IS_TR ? "Kapalı" : (IS_JA ? "オフ" : (IS_ZH_HANT ? "已關閉" : "已关闭"))),
+      watching: IS_EN ? "Watching" : (IS_TR ? "İzleniyor" : (IS_JA ? "監視中" : (IS_ZH_HANT ? "監控中" : "监控中"))),
+      pending_debounce: IS_EN ? "Confirming..." : (IS_TR ? "Onaylanıyor..." : (IS_JA ? "確認中..." : (IS_ZH_HANT ? "等待確認中" : "等待确认中"))),
+      waiting_idle: IS_EN ? "Waiting Idle" : (IS_TR ? "Boşta Bekleniyor" : (IS_JA ? "完了待ち" : (IS_ZH_HANT ? "等待空閒" : "等待空闲"))),
+      cooldown: IS_EN ? "Cooldown" : (IS_TR ? "Bekleme Süresi" : (IS_JA ? "クールダウン" : (IS_ZH_HANT ? "冷卻中" : "冷却中"))),
+      no_candidates: IS_EN ? "No Backups" : (IS_TR ? "Yedek Yok" : (IS_JA ? "候補なし" : (IS_ZH_HANT ? "無可用備號" : "无可用备号"))),
+      switched: IS_EN ? "Switched" : (IS_TR ? "Değiştirildi" : (IS_JA ? "切替済み" : (IS_ZH_HANT ? "已切換" : "已切换"))),
+      error: IS_EN ? "Error" : (IS_TR ? "Hata" : (IS_JA ? "エラー" : (IS_ZH_HANT ? "異常" : "异常")))
     };
     return stateMap[st] || st || "";
   }
@@ -5029,12 +5145,12 @@
           badge.style.color = cfg.enabled ? "var(--mgy-green-text)" : "var(--mgy-ink-3)";
         }
       }
-      flashCockpitSyncPill(IS_EN ? "Synced" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+      flashCockpitSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
     } catch (_) {
       if (prev) cockpitState.autoSwitch = prev;
       const modal = getLiveCockpitModal();
       if (modal && cockpitState.tab === "accounts") renderCockpitBody(modal, { resetScroll: false });
-      flashCockpitSyncPill(IS_EN ? "Sync failed" : IS_JA ? "同期失敗" : IS_ZH_HANT ? "同步失敗" : "同步失败", true);
+      flashCockpitSyncPill(IS_EN ? "Sync failed" : IS_TR ? "Eşitleme başarısız" : IS_JA ? "同期失敗" : IS_ZH_HANT ? "同步失敗" : "同步失败", true);
     } finally {
       cockpitState.savingAutoSwitch = false;
     }
@@ -5045,12 +5161,12 @@
     if (!as || !as.config) return "";
     const cfg = as.config;
     const st = as.status || {};
-    const secTitle = IS_EN ? "Automation" : (IS_JA ? "自動化" : (IS_ZH_HANT ? "自動化規則" : "自动化规则"));
-    const title = IS_EN ? "Threshold Auto-Switch" : (IS_JA ? "しきい値自動アカウント切替" : (IS_ZH_HANT ? "低額度自動切號" : "低额度自动切号"));
-    const sub = IS_EN ? "Automatically switch to a backup account when remaining quota drops below threshold." : (IS_JA ? "残枠がしきい値を下回ると自動で予備アカウントへ切り替えます。" : (IS_ZH_HANT ? "當目前帳號剩餘額度低於閾值時，自動切換至備用帳號。" : "当当前账号剩余额度低于阈值时，自动切换至备用账号。"));
-    const lblBucket = IS_EN ? "Watch Pool" : (IS_JA ? "監視対象プール" : (IS_ZH_HANT ? "監控額度池" : "监控额度池"));
-    const lblThresh = IS_EN ? "Switch Below" : (IS_JA ? "切替しきい値" : (IS_ZH_HANT ? "觸發閾值" : "触发阈值"));
-    const lblIdle = IS_EN ? "Wait until active tasks finish" : (IS_JA ? "実行中タスク完了後に切替" : (IS_ZH_HANT ? "等待進行中任務完成再切換" : "等待进行中任务完成后切换"));
+    const secTitle = IS_EN ? "Automation" : (IS_TR ? "Otomasyon" : (IS_JA ? "自動化" : (IS_ZH_HANT ? "自動化規則" : "自动化规则")));
+    const title = IS_EN ? "Threshold Auto-Switch" : (IS_TR ? "Eşik Otomatik Değiştirme" : (IS_JA ? "しきい値自動アカウント切替" : (IS_ZH_HANT ? "低額度自動切號" : "低额度自动切号")));
+    const sub = IS_EN ? "Automatically switch to a backup account when remaining quota drops below threshold." : (IS_TR ? "Kalan kota eşiğin altına düştüğünde otomatik olarak yedek hesaba geçer." : (IS_JA ? "残枠がしきい値を下回ると自動で予備アカウントへ切り替えます。" : (IS_ZH_HANT ? "當目前帳號剩餘額度低於閾值時，自動切換至備用帳號。" : "当当前账号剩余额度低于阈值时，自动切换至备用账号。")));
+    const lblBucket = IS_EN ? "Watch Pool" : (IS_TR ? "İzlenen Havuz" : (IS_JA ? "監視対象プール" : (IS_ZH_HANT ? "監控額度池" : "监控额度池")));
+    const lblThresh = IS_EN ? "Switch Below" : (IS_TR ? "Eşik Altı" : (IS_JA ? "切替しきい値" : (IS_ZH_HANT ? "觸發閾值" : "触发阈值")));
+    const lblIdle = IS_EN ? "Wait until active tasks finish" : (IS_TR ? "Etkin görevlerin bitmesini bekle" : (IS_JA ? "実行中タスク完了後に切替" : (IS_ZH_HANT ? "等待進行中任務完成再切換" : "等待进行中任务完成后切换")));
     const stText = formatAutoSwitchState(st.state);
     const depStyle = cfg.enabled ? "" : "opacity:0.46;pointer-events:none;";
     return `
@@ -5174,55 +5290,55 @@
   }
 
   function getCockpitNavMeta() {
-    const pick = (zh, zht, en, ja) => IS_EN ? en : (IS_JA ? ja : (IS_ZH_HANT ? zht : zh));
+    const pick = (zh, zht, en, ja, tr) => IS_TR ? (tr || en) : (IS_EN ? en : (IS_JA ? ja : (IS_ZH_HANT ? zht : zh)));
     return [
       {
-        group: pick("额度与统计", "額度與統計", "Usage", "クォータ"),
+        group: pick("额度与统计", "額度與統計", "Usage", "クォータ", "Kullanım"),
         items: [
           {
             id: "accounts",
-            label: pick("账号额度与切号", "帳號額度與切號", "Accounts & Quotas", "アカウントと残量"),
-            sub: pick("实时额度池、待领取重置卡与低额度自动切号", "即時額度池、待領取重置卡與低額度自動切號", "Live quota pools, banked resets & threshold auto-switch", "クォータ残量と自動アカウント切替"),
+            label: pick("账号额度与切号", "帳號額度與切號", "Accounts & Quotas", "アカウントと残量", "Hesaplar ve Kotalar"),
+            sub: pick("实时额度池、待领取重置卡与低额度自动切号", "即時額度池、待領取重置卡與低額度自動切號", "Live quota pools, banked resets & threshold auto-switch", "クォータ残量と自動アカウント切替", "Canlı kota havuzları ve otomatik hesap değiştirme"),
             icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>`
           },
           {
             id: "tokens",
-            label: pick("Token 历史与价值", "Token 歷史與價值", "Token History", "トークン履歴"),
-            sub: pick("近 14 日趋势、经典名著体量换算与模型速率", "近 14 日趨勢、名著體量換算與模型速率", "14-day trend, book equivalents & model throughput", "14日トレンド・名著換算・モデル速度"),
+            label: pick("Token 历史与价值", "Token 歷史與價值", "Token History", "トークン履歴", "Token Geçmişi"),
+            sub: pick("近 14 日趋势、经典名著体量换算与模型速率", "近 14 日趨勢、名著體量換算與模型速率", "14-day trend, book equivalents & model throughput", "14日トレンド・名著換算・モデル速度", "14 günlük eğilim, kitap eşdeğeri ve model hızı"),
             icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`
           }
         ]
       },
       {
-        group: pick("智能与偏好", "智慧與偏好", "Intelligence & Sync", "AI と同期設定"),
+        group: pick("智能与偏好", "智慧與偏好", "Intelligence & Sync", "AI と同期設定", "AI ve Eşitleme"),
         items: [
           {
             id: "ai",
-            label: pick("智能辅助与翻译", "智慧輔助與翻譯", "AI Assist & Translate", "AI 補助と翻訳"),
-            sub: pick("标题/步骤/大纲翻译、提示词建议、压缩补回记忆与推理通道", "標題/步驟/大綱翻譯、提示詞建議、壓縮補回記憶與推理通道", "Translation toggles, next-prompt, memory restore & custom engines", "翻訳・プロンプト提案・記憶補完・推論エンジン"),
+            label: pick("智能辅助与翻译", "智慧輔助與翻譯", "AI Assist & Translate", "AI 補助と翻訳", "AI Yardım ve Çeviri"),
+            sub: pick("标题/步骤/大纲翻译、提示词建议、压缩补回记忆与推理通道", "標題/步驟/大綱翻譯、提示詞建議、壓縮補回記憶與推理通道", "Translation toggles, next-prompt, memory restore & custom engines", "翻訳・プロンプト提案・記憶補完・推論エンジン", "Çeviri anahtarları, öneri, bağlam geri yükleme ve özel motorlar"),
             icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>`
           },
           {
             id: "ai_logs",
-            label: pick("翻译日志与诊断", "翻譯日誌與診斷", "Translation Logs", "翻訳ログと診断"),
-            sub: pick("按模块筛选近期翻译请求、缓存命中与耗时", "按模組篩選近期翻譯請求、快取命中與耗時", "Filter recent translation calls, cache hits & latency", "モジュール別の翻訳ログとキャッシュ状況"),
+            label: pick("翻译日志与诊断", "翻譯日誌與診斷", "Translation Logs", "翻訳ログと診断", "Çeviri Günlükleri"),
+            sub: pick("按模块筛选近期翻译请求、缓存命中与耗时", "按模組篩選近期翻譯請求、快取命中與耗時", "Filter recent translation calls, cache hits & latency", "モジュール別の翻訳ログとキャッシュ状況", "Son çeviri çağrılarını, önbellek isabetini ve gecikmeyi filtrele"),
             icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`
           },
           {
             id: "roaming",
-            label: pick("跨端同步偏好", "跨端同步偏好", "Cross-Device Sync", "クロス端末同期"),
-            sub: pick("托管在网关的全局与移动端偏好，修改后自动同步", "託管在閘道的全域與行動端偏好，修改後自動同步", "Gateway-hosted display, order & file limits synced across devices", "ゲートウェイに保存され全端末へ自動同期"),
+            label: pick("跨端同步偏好", "跨端同步偏好", "Cross-Device Sync", "クロス端末同期", "Cihazlar Arası Eşitleme"),
+            sub: pick("托管在网关的全局与移动端偏好，修改后自动同步", "託管在閘道的全域與行動端偏好，修改後自動同步", "Gateway-hosted display, order & file limits synced across devices", "ゲートウェイに保存され全端末へ自動同期", "Ağ geçidinde barındırılan görünüm, sıra ve dosya sınırları eşitlenir"),
             icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`
           }
         ]
       },
       {
-        group: pick("系统与提醒", "系統與提醒", "System", "システム"),
+        group: pick("系统与提醒", "系統與提醒", "System", "システム", "Sistem"),
         items: [
           {
             id: "system",
-            label: pick("提醒与宿主机更新", "提醒與宿主機更新", "Alerts & Host Update", "通知とホスト更新"),
-            sub: pick("浏览器实时完成/审批弹窗提示与 mgy 网关版本更新", "瀏覽器即時完成/審批彈窗與 mgy 閘道版本更新", "Browser real-time alerts, chime & mgy gateway self-update", "ブラウザ通知とゲートウェイ自動更新"),
+            label: pick("提醒与宿主机更新", "提醒與宿主機更新", "Alerts & Host Update", "通知とホスト更新", "Uyarılar ve Ağ Geçidi Güncelleme"),
+            sub: pick("浏览器实时完成/审批弹窗提示与 mgy 网关版本更新", "瀏覽器即時完成/審批彈窗與 mgy 閘道版本更新", "Browser real-time alerts, chime & mgy gateway self-update", "ブラウザ通知とゲートウェイ自動更新", "Canlı tarayıcı uyarıları, ses ve mgy ağ geçidi güncellemesi"),
             icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`
           }
         ]
@@ -5233,7 +5349,7 @@
   function ensureCockpitShell(modal) {
     if (!modal || modal.dataset.shellBuilt === "1") return;
     modal.dataset.shellBuilt = "1";
-    const pick = (zh, zht, en, ja) => IS_EN ? en : (IS_JA ? ja : (IS_ZH_HANT ? zht : zh));
+    const pick = (zh, zht, en, ja, tr) => IS_TR ? (tr || en) : (IS_EN ? en : (IS_JA ? ja : (IS_ZH_HANT ? zht : zh)));
     const navMeta = getCockpitNavMeta();
     const sidebarHtml = navMeta.map((grp) => `
       <div class="mgy-sc-nav-group-lbl">${esc(grp.group)}</div>
@@ -5385,7 +5501,7 @@
     }
     const tab = cockpitState.tab === "notif" ? "system" : (cockpitState.tab || "accounts");
     const busy = tab === "accounts" ? cockpitState.loadingQuotas : (tab === "tokens" ? cockpitState.loadingTokens : false);
-    const pick = (zh, zht, en, ja) => IS_EN ? en : (IS_JA ? ja : (IS_ZH_HANT ? zht : zh));
+    const pick = (zh, zht, en, ja, tr) => IS_TR ? (tr || en) : (IS_EN ? en : (IS_JA ? ja : (IS_ZH_HANT ? zht : zh)));
 
     let bodyHtml = "";
     if (tab === "system") {
@@ -5588,12 +5704,12 @@
             if (res.ok) {
               await loadCockpitQuotas(false);
               if (window.__mgyRefreshSidebarQuota) window.__mgyRefreshSidebarQuota();
-              flashCockpitSyncPill(IS_EN ? "Switched" : IS_JA ? "切替済み" : IS_ZH_HANT ? "已切換" : "已切换", false);
+              flashCockpitSyncPill(IS_EN ? "Switched" : IS_TR ? "Değiştirildi" : IS_JA ? "切替済み" : IS_ZH_HANT ? "已切換" : "已切换", false);
             } else {
-              flashCockpitSyncPill(IS_EN ? "Switch failed" : "切换失败", true);
+              flashCockpitSyncPill(IS_EN ? "Switch failed" : IS_TR ? "Değiştirme başarısız" : "切换失败", true);
             }
           } catch (_) {
-            flashCockpitSyncPill(IS_EN ? "Switch failed" : "切换失败", true);
+            flashCockpitSyncPill(IS_EN ? "Switch failed" : IS_TR ? "Değiştirme başarısız" : "切换失败", true);
           } finally {
             cockpitState.switchingId = "";
             const liveModal = getLiveCockpitModal();

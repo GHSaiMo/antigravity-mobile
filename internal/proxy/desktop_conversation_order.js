@@ -762,6 +762,10 @@ const mgyDesktopConversationOrder = ((language) => {
       title: "会話一覧の並び順", activity: "最近の活動", creation: "作成日時",
       description: "Web とモバイル間で自動同期。既存のフォルダ順は維持され、新規フォルダは手動移動しない限り先頭に配置されます。",
     },
+    tr: {
+      title: "Sohbet Sıralaması", activity: "Son Etkinlik", creation: "Oluşturulma Zamanı",
+      description: "Web ve mobil arasında otomatik eşitlenir. Mevcut klasör sırası korunur; yeni klasörler elle taşınmadıkça en üste eklenir.",
+    },
   };
   const labels = translations[language] ?? translations.en;
 

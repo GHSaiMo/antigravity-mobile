@@ -30,7 +30,7 @@ type UIPreferences struct {
 	CockpitEmailMasked  bool   `json:"cockpitEmailMasked"`
 
 	ShareCardSkinID string `json:"shareCardSkinId"` // "auto" | "default-dark" | "default-light" | "solarized-light" | "nord" | "tokyo-night" | "catppuccin-dark" | "everforest-dark"
-	AppLanguage     string `json:"appLanguage"`     // "system" | "zh-CN" | "zh-Hant" | "en" | "ja"
+	AppLanguage     string `json:"appLanguage"`     // "system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr"
 
 	UpdatedAtMs int64 `json:"updatedAtMs"`
 }
@@ -127,6 +127,8 @@ func normalizeAppLanguage(v string) string {
 		return "en"
 	case low == "ja" || strings.HasPrefix(low, "ja-"):
 		return "ja"
+	case low == "tr" || strings.HasPrefix(low, "tr-"):
+		return "tr"
 	default:
 		return "system"
 	}

@@ -62,4 +62,17 @@ func TestHandleUIPreferences_PartialPatchAndPersistence(t *testing.T) {
 	if reloaded != updated {
 		t.Fatalf("reloaded prefs mismatch:\ngot:  %+v\nwant: %+v", reloaded, updated)
 	}
+
+	// 5. Turkish (tr) appLanguage is preserved (not reset to "system")
+	if got := normalizeAppLanguage("tr-TR"); got != "tr" {
+		t.Fatalf("normalizeAppLanguage(tr-TR) = %q, want tr", got)
+	}
+	recTr := httptest.NewRecorder()
+	p.HandleUIPreferences(recTr, httptest.NewRequest(http.MethodPost, "/gateway/ui-preferences", bytes.NewReader([]byte(`{"appLanguage":"tr"}`))))
+	if recTr.Code != http.StatusOK {
+		t.Fatalf("POST tr status = %d", recTr.Code)
+	}
+	if got := GetActiveUIPreferences().AppLanguage; got != "tr" {
+		t.Fatalf("expected persisted appLanguage tr, got %q", got)
+	}
 }
