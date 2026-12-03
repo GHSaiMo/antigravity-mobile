@@ -1,23 +1,31 @@
-const CACHE_NAME = "antigravity-mobile-v112";
+const CACHE_NAME = "antigravity-mobile-v118";
 const ASSETS = [
   "/",
   "/index.html",
-  "/js/vendor/katex/katex.min.css?v=1",
-  "/js/vendor/katex/katex.min.js?v=1",
-  "/js/vendor/katex/mhchem.min.js?v=1",
   "/style.css?v=89",
   "/js/i18n.js?v=27",
+  "/js/shared/mgy_dialog.js?v=2",
+  "/js/shared/browser_alerts.js?v=3",
+  "/js/shared/turn_outline.js?v=2",
+  "/js/shared/revert_sheet.js?v=2",
+  "/js/shared/ai_assist_extras.js?v=2",
+  "/js/shared/share_card.js?v=1",
+  "/js/shared/composer_extras.js?v=1",
+  "/js/shared/power_ux.js?v=2",
+  "/js/shared/hub_devices.js?v=2",
+  "/js/shared/ui_prefs_sync.js?v=2",
+  "/js/shared/drafts_sync.js?v=3",
   "/js/e2ee.js?v=5",
   "/js/error_diagnostics.js?v=3",
   "/js/core.js?v=50",
-  "/js/nav.js?v=65",
+  "/js/nav.js?v=66",
   "/js/wechat_archive.js?v=2",
   "/js/chat.js?v=56",
   "/js/actions.js?v=48",
   "/js/media.js?v=44",
   "/js/cockpit.js?v=46",
   "/js/scan.js?v=2",
-  "/js/msgmenu.js?v=7",
+  "/js/msgmenu.js?v=8",
   "/js/slash.js?v=7",
   "/js/workflows.js?v=4",
   "/js/changes.js?v=3",
@@ -27,8 +35,8 @@ const ASSETS = [
   "/js/swarm.js?v=9",
   "/js/egg.js?v=2",
   "/js/phase3.js?v=19",
-  "/js/v233.js?v=14",
-  "/js/phase4.js?v=5",
+  "/js/v233.js?v=15",
+  "/js/phase4.js?v=6",
   "/js/init.js?v=62",
   "/manifest.json",
   "/manifest-zh-hant.json",
@@ -62,6 +70,7 @@ let swCredsCache = null;
 let swCredsLoaded = false;
 let swAesKey = null;
 let swAesKeyB64 = null;
+let swClockOffsetMs = 0;
 
 function openSwIDB() {
   return new Promise((resolve, reject) => {
@@ -143,21 +152,24 @@ async function swInflateRaw(u8) {
 }
 
 function shouldBridgeRelayE2EEPath(pathname, method) {
-  if (method !== "GET") return false;
+  const m = String(method || "GET").toUpperCase();
+  if (m !== "GET" && m !== "HEAD") return false;
   return (
     pathname.startsWith("/static/artifacts/") ||
     pathname.startsWith("/api/v1/files/raw") ||
     pathname.startsWith("/api/v1/files/zip-entry") ||
+    pathname.startsWith("/api/v1/attachments/") ||
     pathname.startsWith("/gateway/sidecar-ui/") ||
     pathname.startsWith("/gateway/artifact-raw")
   );
 }
 
-async function fetchViaRelayE2EE(request, url) {
+async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
   const creds = await loadSwCreds();
   if (!creds || !creds.deviceId || !creds.keyB64 || !self.crypto || !self.crypto.subtle) {
     return fetch(request);
   }
+  const method = String(request.method || "GET").toUpperCase();
   const headersObj = {};
   request.headers.forEach((v, k) => {
     const lower = k.toLowerCase();
@@ -168,10 +180,10 @@ async function fetchViaRelayE2EE(request, url) {
     headersObj["Authorization"] = "Bearer " + creds.bearer;
   }
   const inner = {
-    m: "GET",
+    m: method,
     p: (url.pathname || "/") + (url.search || ""),
     h: headersObj,
-    ts: Date.now(),
+    ts: Math.round(Date.now() + swClockOffsetMs),
     id: swRandomHex16(),
   };
   const aesKey = await swGetAesKey(creds.keyB64);
@@ -203,7 +215,13 @@ async function fetchViaRelayE2EE(request, url) {
       let isClockSkew = false;
       try {
         const errJson = await outerResp.clone().json();
-        if (errJson && errJson.error === "e2ee_replay_clock_skew") isClockSkew = true;
+        if (errJson && errJson.error === "e2ee_replay_clock_skew") {
+          isClockSkew = true;
+          if (!retriedClockSkew && typeof errJson.server_ts_ms === "number" && errJson.server_ts_ms > 0) {
+            swClockOffsetMs = errJson.server_ts_ms - Date.now();
+            return await fetchViaRelayE2EE(request, url, true);
+          }
+        }
       } catch (_) {}
       if (!isClockSkew) {
         swCredsCache = null;
@@ -253,7 +271,7 @@ async function fetchViaRelayE2EE(request, url) {
       try { respHeaders.set(k, String(v)); } catch (_) {}
     }
   }
-  return new Response(status === 204 || status === 304 ? null : respBody, {
+  return new Response(status === 204 || status === 304 || method === "HEAD" ? null : respBody, {
     status,
     headers: respHeaders,
   });
@@ -271,7 +289,9 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME)
+      .then((cache) => Promise.allSettled(ASSETS.map((u) => cache.add(u))))
+      .catch(() => {})
   );
   self.skipWaiting();
 });

@@ -448,3 +448,132 @@ test("Desktop Web power tools safely hooks iframe srcdoc & allow=clipboard-write
   frame.srcdoc = strictHtml;
   assert.equal(storedSrcdoc, strictHtml);
 });
+
+test("PWA HTML artifact & <agent-embed> inject clipboard-write permission and non-HTTPS / sandboxed clipboard bridge", async () => {
+  const embedCard = media.renderMarkdown('<agent-embed src="/tmp/vnext2_blueprint.html"></agent-embed>');
+  assert.match(embedCard, /<iframe class="agent-embed-frame" sandbox="allow-scripts" allow="clipboard-write" src="about:blank"><\/iframe>/);
+
+  const sampleBlueprint = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body>
+  <button id="copyBtnTop">一键复制拍板结论</button>
+</body>
+</html>`;
+
+  const themed = media.window.buildAntigravityThemedHtml(sampleBlueprint, true, { mode: "standalone" });
+  const bridgeMatch = themed.match(/<script id="mgy-iframe-clipboard-bridge">([\s\S]*?)<\/script>/);
+  assert.ok(bridgeMatch, "buildAntigravityThemedHtml must inject mgy-iframe-clipboard-bridge script");
+
+  // 1. Simulate non-secure LAN HTTP iframe where navigator.clipboard is undefined
+  const posted = [];
+  let frameMsgListener = null;
+  const insecureWin = {
+    navigator: {},
+    parent: {
+      postMessage(msg) {
+        posted.push(msg);
+        if (frameMsgListener && msg?.type === "mgy:clipboard-write") {
+          frameMsgListener({
+            source: insecureWin.parent,
+            data: { type: "mgy:clipboard-write:ack", id: msg.id, ok: true },
+          });
+        }
+      },
+    },
+    addEventListener(type, fn) {
+      if (type === "message") frameMsgListener = fn;
+    },
+  };
+  const insecureDoc = {
+    body: { appendChild() {} },
+    activeElement: null,
+    createElement() {
+      return {
+        value: "",
+        style: {},
+        setAttribute() {},
+        focus() {},
+        select() {},
+        setSelectionRange() {},
+        remove() {},
+      };
+    },
+    execCommand(cmd) {
+      return cmd === "copy";
+    },
+  };
+  const insecureCtx = {
+    window: insecureWin,
+    navigator: insecureWin.navigator,
+    document: insecureDoc,
+    Promise,
+    Object,
+    Array,
+    String,
+    Error,
+    Date,
+    setTimeout,
+    clearTimeout,
+  };
+  vm.runInNewContext(bridgeMatch[1], insecureCtx);
+  assert.equal(typeof insecureWin.navigator.clipboard?.writeText, "function", "clipboard.writeText shim must exist when navigator.clipboard was undefined");
+
+  // Replicate Vnext2 Blueprint copyBallot(): synchronous DOM update right after navigator.clipboard.writeText(txt)
+  let buttonLabel = "一键复制拍板结论";
+  const writePromise = insecureWin.navigator.clipboard.writeText("# REC vNext 2.0 方案拍板结论");
+  buttonLabel = "已复制结论！直接粘贴发回对话即可";
+  await writePromise;
+  assert.equal(buttonLabel, "已复制结论！直接粘贴发回对话即可");
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].type, "mgy:clipboard-write");
+  assert.equal(posted[0].text, "# REC vNext 2.0 方案拍板结论");
+  assert.equal(posted[0].syncCopied, true);
+
+  // 2. Simulate secure-context opaque-origin sandboxed iframe where native writeText rejects with NotAllowedError
+  const sandboxPosted = [];
+  let sandboxListener = null;
+  const sandboxWin = {
+    navigator: {
+      clipboard: {
+        writeText() {
+          return Promise.reject(new Error("NotAllowedError: Clipboard API blocked by permissions policy"));
+        },
+      },
+    },
+    parent: {
+      postMessage(msg) {
+        sandboxPosted.push(msg);
+        if (sandboxListener && msg?.type === "mgy:clipboard-write") {
+          sandboxListener({
+            source: sandboxWin.parent,
+            data: { type: "mgy:clipboard-write:ack", id: msg.id, ok: true },
+          });
+        }
+      },
+    },
+    addEventListener(type, fn) {
+      if (type === "message") sandboxListener = fn;
+    },
+  };
+  vm.runInNewContext(bridgeMatch[1], {
+    window: sandboxWin,
+    navigator: sandboxWin.navigator,
+    document: { ...insecureDoc, execCommand: () => false },
+    Promise,
+    Object,
+    Array,
+    String,
+    Error,
+    Date,
+    setTimeout,
+    clearTimeout,
+  });
+  await sandboxWin.navigator.clipboard.writeText("sandbox fallback payload");
+  assert.equal(sandboxPosted.length, 1);
+  assert.equal(sandboxPosted[0].text, "sandbox fallback payload");
+  assert.equal(sandboxPosted[0].syncCopied, false);
+});

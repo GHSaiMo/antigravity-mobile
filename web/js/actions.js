@@ -33,6 +33,70 @@ function clearPostSendStopGuard() {
   }
 }
 
+const MAX_ATTACHMENTS_PER_MESSAGE = 24;
+
+function partitionMediaAndAttachmentsForSend(imagesList, attachmentsList) {
+  const mediaPayload = [];
+  const attachmentRefs = [];
+  const seenIds = new Set();
+  const pushRef = (id) => {
+    const clean = String(id || "").trim();
+    if (!clean || seenIds.has(clean) || attachmentRefs.length >= MAX_ATTACHMENTS_PER_MESSAGE) return;
+    seenIds.add(clean);
+    attachmentRefs.push({ id: clean });
+  };
+  for (const img of (imagesList || [])) {
+    if (!img || img.uploading) continue;
+    if (img.attachmentId) {
+      pushRef(img.attachmentId);
+    } else if (img.base64Data) {
+      mediaPayload.push({
+        inlineData: img.base64Data,
+        mimeType: img.mimeType || "image/jpeg",
+      });
+    }
+  }
+  for (const att of (attachmentsList || [])) {
+    if (!att || att.uploading) continue;
+    pushRef(att.attachmentId || att.id);
+  }
+  return { mediaPayload, attachmentRefs };
+}
+
+function collectDescriptorsFromMediaLists(imagesList, attachmentsList) {
+  if (!window.MgyDraftsSync) return [];
+  const raw = [];
+  for (const img of (imagesList || [])) {
+    if (!img || !img.attachmentId) continue;
+    raw.push({
+      attachmentId: img.attachmentId,
+      kind: "image",
+      filename: img.name || img.attachmentId,
+      mimeType: img.mimeType || "image/jpeg",
+      sizeBytes: img.sizeBytes || 0,
+      sha256: img.sha256 || "",
+      gatewayPath: img.gatewayPath || "",
+      estimatedTokens: img.estimatedTokens || 0,
+    });
+  }
+  for (const att of (attachmentsList || [])) {
+    if (!att || att.uploading) continue;
+    const id = att.attachmentId || att.id;
+    if (!id) continue;
+    raw.push({
+      attachmentId: id,
+      kind: att.kind || "file",
+      filename: att.name || id,
+      mimeType: att.mimeType || "",
+      sizeBytes: att.sizeBytes || att.size || 0,
+      sha256: att.sha256 || "",
+      gatewayPath: att.gatewayPath || "",
+      estimatedTokens: att.estimatedTokens || 0,
+    });
+  }
+  return raw;
+}
+
 async function sendMessage(options = null) {
   if ((!activeCascadeId && !activeDraftSession) || isSendingMessage) return;
 
@@ -99,8 +163,16 @@ async function sendMessage(options = null) {
     return;
   }
 
-  const hasImages = !preserveDraft && pendingImages.length > 0;
+  const hasImages = !preserveDraft && pendingImages.some(i => !i.uploading);
   const hasAttachments = !preserveDraft && typeof pendingAttachments !== "undefined" && pendingAttachments.some(a => !a.uploading);
+  const hasUploading = !preserveDraft && (
+    pendingImages.some(i => i.uploading) ||
+    (typeof pendingAttachments !== "undefined" && pendingAttachments.some(a => a.uploading))
+  );
+  if (hasUploading) {
+    if (typeof showToast === "function") showToast(typeof t === "function" ? t("附件正在上传，请稍候…") : "附件正在上传，请稍候…");
+    return;
+  }
   const slashSelected = Array.isArray(opts?.overrideSlashes)
     ? [...opts.overrideSlashes]
     : (typeof getSelectedSlashCommands === "function" ? [...getSelectedSlashCommands()] : []);
@@ -116,6 +188,7 @@ async function sendMessage(options = null) {
     isSendingMessage = true;
     armPostSendStopGuard(650);
     const sessionToCreate = activeDraftSession;
+    const draftScopeKey = sessionToCreate.draftScopeKey || "";
     activeDraftSession = null;
 
     const imagesToSend = [...pendingImages];
@@ -123,6 +196,7 @@ async function sendMessage(options = null) {
     const attachmentsToSend = typeof pendingAttachments !== "undefined" ? [...pendingAttachments] : [];
     if (typeof pendingAttachments !== "undefined") pendingAttachments = [];
     renderImagePreviews();
+    if (typeof renderDraftConflictBanner === "function") renderDraftConflictBanner("");
 
     const sentSlashes = [...slashSelected];
     const ctxItems = window.Phase3?.consumeContextItems?.() || [];
@@ -172,25 +246,32 @@ async function sendMessage(options = null) {
         window.Phase3.localDraftPermissionMode = null;
       }
       if (needsSeparateMessage) {
-        const mediaPayload = imagesToSend.map(img => ({
-          inlineData: img.base64Data,
-          mimeType: img.mimeType || "image/jpeg"
-        }));
+        const { mediaPayload, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
         const sendPayload = {
           cascadeId: newCascadeId,
           model: activeModel || undefined,
           items: items || []
         };
+        if (draftScopeKey) {
+          sendPayload.draftScopeKey = draftScopeKey;
+        }
         if (ctxItems.length > 0) {
           sendPayload.contextItems = ctxItems;
         }
         if (mediaPayload.length > 0) {
           sendPayload.media = mediaPayload;
         }
-        if (attachmentsToSend.length > 0) {
-          sendPayload.attachments = attachmentsToSend.map(a => ({ id: a.id }));
+        if (attachmentRefs.length > 0) {
+          sendPayload.attachments = attachmentRefs;
         }
         await rpc("SendUserCascadeMessage", sendPayload);
+        if (draftScopeKey) {
+          window.MgyDraftsSync?.markSentLocal?.(draftScopeKey);
+        }
+      } else if (draftScopeKey) {
+        // Plain-text /gateway/cascade/new does not pass through SendUserCascadeMessage;
+        // issue authoritative sent tombstone explicitly so all devices clear this draft session.
+        window.MgyDraftsSync?.deleteDraft?.(draftScopeKey, { reason: "sent", force: true });
       }
 
       currentTrajectories[newCascadeId] = {
@@ -222,6 +303,14 @@ async function sendMessage(options = null) {
       pendingImages = imagesToSend;
       if (typeof pendingAttachments !== "undefined") pendingAttachments = attachmentsToSend;
       renderImagePreviews();
+      if (draftScopeKey && window.MgyDraftsSync) {
+        window.MgyDraftsSync.updateDraft(draftScopeKey, {
+          text,
+          attachments: collectDescriptorsFromMediaLists(imagesToSend, attachmentsToSend),
+          workspaceUri: sessionToCreate.isPure ? "" : (sessionToCreate.uri || ""),
+          workspaceName: sessionToCreate.isPure ? "" : (sessionToCreate.name || ""),
+        });
+      }
       if (sentSlashes.length > 0 && typeof slashState !== "undefined") {
         slashState.selected = [...sentSlashes];
         slashState.cascadeId = "__draft__";
@@ -232,6 +321,8 @@ async function sendMessage(options = null) {
       }
       if (window.ErrorDiagnostics?.showChatErrorBanner) {
         window.ErrorDiagnostics.showChatErrorBanner(err, { action: "createCascade" });
+      } else if (window.MgyDialog?.alert) {
+        window.MgyDialog.alert(typeof t === "function" ? t("创建会话失败: " + err.message) : "创建会话失败: " + err.message);
       } else {
         alert(typeof t === "function" ? t("创建会话失败: " + err.message) : "创建会话失败: " + err.message);
       }
@@ -264,25 +355,35 @@ async function sendMessage(options = null) {
   }
 
   if (!activeCascadeId) {
-    alert(typeof t === "function" ? t("请先选择或新建一个会话") : "请先选择或新建一个会话");
+    window.MgyDialog?.alert(typeof t === "function" ? t("请先选择或新建一个会话") : "请先选择或新建一个会话");
     return;
   }
 
   isSendingMessage = true;
   armPostSendStopGuard(650);
   const isRunning = isCascadeRunning(activeCascadeId);
+  const targetConvScope = window.MgyDraftsSync ? window.MgyDraftsSync.scopeForConversation(activeCascadeId) : "";
 
   const imagesToSend = preserveDraft ? [] : [...pendingImages];
   if (!preserveDraft) pendingImages = [];
   const attachmentsToSend = (!preserveDraft && typeof pendingAttachments !== "undefined") ? [...pendingAttachments] : [];
   if (!preserveDraft && typeof pendingAttachments !== "undefined") pendingAttachments = [];
-  if (!preserveDraft) renderImagePreviews();
+  if (!preserveDraft) {
+    renderImagePreviews();
+    if (typeof renderDraftConflictBanner === "function") renderDraftConflictBanner("");
+  }
 
   if (!preserveDraft && inputEl) {
     inputEl.value = "";
     inputEl.style.height = "auto";
     clearTimeout(draftDebounceTimer);
-    DraftManager.clear(activeCascadeId);
+    if (window.MgyDraftsSync && targetConvScope) {
+      // Gateway's SendUserCascadeMessage emits authoritative MarkDraftSent tombstone;
+      // clear locally immediately without racing a duplicate PUT clear.
+      window.MgyDraftsSync.markSentLocal(targetConvScope);
+    } else {
+      DraftManager.clear(activeCascadeId);
+    }
   }
   currentCanProceed = false;
   updateProceedButton(false);
@@ -294,12 +395,7 @@ async function sendMessage(options = null) {
   const ctxItems = preserveDraft ? [] : (window.Phase3?.consumeContextItems?.() || []);
   const displayText = slashDisplayText(text, sentSlashes);
   if (!preserveDraft) clearSelectedSlash();
-  // Only media[] is stored by language_server (and read by the model); the legacy images[] copy
-  // would just double the upload.
-  const mediaPayload = imagesToSend.map(img => ({
-    inlineData: img.base64Data,
-    mimeType: img.mimeType || "image/jpeg"
-  }));
+  const { mediaPayload, attachmentRefs } = partitionMediaAndAttachmentsForSend(imagesToSend, attachmentsToSend);
 
   if (isRunning) {
     // Enqueue message while agent is running
@@ -324,8 +420,8 @@ async function sendMessage(options = null) {
       if (mediaPayload.length > 0) {
         payload.media = mediaPayload;
       }
-      if (attachmentsToSend.length > 0) {
-        payload.attachments = attachmentsToSend.map(a => ({ id: a.id }));
+      if (attachmentRefs.length > 0) {
+        payload.attachments = attachmentRefs;
       }
       const isTimeoutErr = (e) => {
         const m = String(e?.message || e || "").toLowerCase();
@@ -359,20 +455,41 @@ async function sendMessage(options = null) {
       const timedOut = msg.includes("超时") || msg.includes("timeout") || msg.includes("timed out") || msg.includes("送达服务器");
       if (!timedOut) {
         LocalQueueManager.discardOptimistic(queuedLocalId, targetCascadeId);
-        if (!preserveDraft && text && text.trim()) {
+        if (!preserveDraft && (text?.trim() || imagesToSend.length > 0 || attachmentsToSend.length > 0)) {
           if (activeCascadeId === targetCascadeId) {
             const curInput = document.getElementById("chat-input");
-            if (curInput) {
+            if (curInput && text && text.trim()) {
               const existing = (curInput.value || "").trim();
               curInput.value = existing ? `${curInput.value}\n${text}` : text;
               curInput.dispatchEvent(new Event("input", { bubbles: true }));
               DraftManager.set(targetCascadeId, curInput.value);
-            } else {
+            } else if (text && text.trim()) {
               DraftManager.set(targetCascadeId, text);
+            }
+            if (imagesToSend.length > 0) pendingImages = [...pendingImages, ...imagesToSend];
+            if (attachmentsToSend.length > 0 && typeof pendingAttachments !== "undefined") {
+              pendingAttachments = [...pendingAttachments, ...attachmentsToSend];
+            }
+            renderImagePreviews();
+            if (window.MgyDraftsSync && targetConvScope) {
+              const recoveredAtts = collectDescriptorsFromMediaLists(pendingImages, pendingAttachments);
+              window.MgyDraftsSync.updateDraft(targetConvScope, {
+                text: curInput ? curInput.value : text,
+                attachments: recoveredAtts,
+              });
             }
           } else {
             const saved = DraftManager.get(targetCascadeId);
-            DraftManager.set(targetCascadeId, saved && saved.trim() ? `${saved}\n${text}` : text);
+            const restoredText = text && text.trim() ? (saved && saved.trim() ? `${saved}\n${text}` : text) : saved;
+            if (window.MgyDraftsSync && targetConvScope) {
+              const recoveredAtts = collectDescriptorsFromMediaLists(imagesToSend, attachmentsToSend);
+              window.MgyDraftsSync.updateDraft(targetConvScope, {
+                text: restoredText,
+                attachments: recoveredAtts,
+              });
+            } else if (restoredText) {
+              DraftManager.set(targetCascadeId, restoredText);
+            }
           }
         }
         if (!preserveDraft && sentSlashes.length > 0 && activeCascadeId === targetCascadeId && typeof slashState !== "undefined" && slashState.selected.length === 0) {
@@ -401,9 +518,8 @@ async function sendMessage(options = null) {
   if (imagesToSend.length > 0) {
     imgHtml = `<div class="user-message-images">` +
       imagesToSend.map(img => {
-        // Attached images carry a blob preview URL plus the base64 payload (there is no dataUrl).
-        const src = img.previewUrl || `data:${img.mimeType || "image/jpeg"};base64,${img.base64Data}`;
-        return `<img src="${src}" class="bubble-image" data-action="open-image" alt="上传图片" />`;
+        const src = img.previewUrl || img.thumbUrl || (img.attachmentId ? `/api/v1/attachments/${encodeURIComponent(img.attachmentId)}?preview=thumb` : `data:${img.mimeType || "image/jpeg"};base64,${img.base64Data}`);
+        return `<img src="${escapeHtml(src)}" class="bubble-image" data-action="open-image" alt="上传图片" />`;
       }).join("") +
       `</div>`;
   }
@@ -449,8 +565,8 @@ async function sendMessage(options = null) {
     if (mediaPayload.length > 0) {
       payload.media = mediaPayload;
     }
-    if (attachmentsToSend.length > 0) {
-      payload.attachments = attachmentsToSend.map(a => ({ id: a.id }));
+    if (attachmentRefs.length > 0) {
+      payload.attachments = attachmentRefs;
     }
 
     await rpc("SendUserCascadeMessage", payload);
@@ -463,6 +579,8 @@ async function sendMessage(options = null) {
     clearPostSendStopGuard();
     if (window.ErrorDiagnostics?.showChatErrorBanner) {
       window.ErrorDiagnostics.showChatErrorBanner(err, { action: "sendMessage" });
+    } else if (window.MgyDialog?.alert) {
+      window.MgyDialog.alert(typeof t === "function" ? t("发送失败: " + err.message) : "发送失败: " + err.message);
     } else {
       alert(typeof t === "function" ? t("发送失败: " + err.message) : "发送失败: " + err.message);
     }
@@ -481,11 +599,39 @@ async function sendMessage(options = null) {
       pendingImages = imagesToSend;
       if (typeof pendingAttachments !== "undefined") pendingAttachments = attachmentsToSend;
       renderImagePreviews();
+      if (window.MgyDraftsSync && targetConvScope) {
+        window.MgyDraftsSync.updateDraft(targetConvScope, {
+          text,
+          attachments: collectDescriptorsFromMediaLists(imagesToSend, attachmentsToSend),
+        });
+      }
     }
   } finally {
     isSendingMessage = false;
   }
 }
+
+async function handleDismissProceed() {
+  if (!activeCascadeId) return;
+  const cid = activeCascadeId;
+  const cachedSteps = sessionStepsCache?.[cid]?.steps || (typeof activeWs !== "undefined" ? activeWs?.__steps : null);
+  const totalSteps = Number(currentTrajectories?.[cid]?.stepCount || (Array.isArray(cachedSteps) ? cachedSteps.length : 0)) || 0;
+  updateProceedButton(false);
+  currentCanProceed = false;
+  try {
+    await fetch("/gateway/cascade/proceed/dismiss", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cascadeId: cid, totalSteps }),
+    });
+    if (currentTrajectories?.[cid]) {
+      currentTrajectories[cid].needsInput = false;
+    }
+    showToast?.(typeof t === "function" ? t("已暂时忽略计划确认提醒") : "已暂时忽略计划确认提醒");
+  } catch (_) {}
+}
+window.handleDismissProceed = handleDismissProceed;
 
 async function handleProceed() {
   if (!currentCanProceed || !currentProceedArtifactUri || !activeCascadeId) return;
@@ -537,7 +683,7 @@ async function handleProceed() {
       connectStreamWs(activeCascadeId);
     }
   } catch (err) {
-    alert(typeof t === "function" ? t("确认方案失败: " + err.message) : "确认方案失败: " + err.message);
+    window.MgyDialog?.alert(typeof t === "function" ? t("确认方案失败: " + err.message) : "确认方案失败: " + err.message);
     if (thinkingIndicator) thinkingIndicator.remove();
     updateProceedButton(true);
     currentCanProceed = true;
@@ -560,7 +706,7 @@ async function handleContinue() {
 async function cancelCurrentTask() {
   if (!activeCascadeId) return;
   if (isPostSendStopGuarded()) return;
-  if (!confirm(typeof t === "function" ? t("确定要终止当前 Agent 任务吗？") : "确定要终止当前 Agent 任务吗？")) return;
+  if (!(await window.MgyDialog.confirm(typeof t === "function" ? t("确定要终止当前 Agent 任务吗？") : "确定要终止当前 Agent 任务吗？", { destructive: true }))) return;
   currentCanProceed = false;
   updateProceedButton(false);
   updatePendingInteraction(null, false);
@@ -579,7 +725,7 @@ async function cancelCurrentTask() {
     }
     updateChatControls(false);
   } catch (err) {
-    alert(typeof t === "function" ? t("取消任务失败: " + err.message) : "取消任务失败: " + err.message);
+    window.MgyDialog?.alert(typeof t === "function" ? t("取消任务失败: " + err.message) : "取消任务失败: " + err.message);
   }
 }
 
@@ -609,16 +755,23 @@ function isHtmlArtifactFilename(nameOrUri) {
   return clean.endsWith(".html") || clean.endsWith(".htm");
 }
 
+function isNotebookArtifactFilename(nameOrUri) {
+  const clean = String(nameOrUri || "").split("?")[0].split("#")[0].toLowerCase().trim();
+  return clean.endsWith(".ipynb");
+}
+
 function renderViewerContent(contentEl, content, filename, uri) {
   if (!contentEl) return;
   const sheetBody = contentEl.closest(".md-viewer-sheet-body");
   const isHtml = isHtmlArtifactFilename(filename) || isHtmlArtifactFilename(uri);
+  const isNotebook = isNotebookArtifactFilename(filename) || isNotebookArtifactFilename(uri);
 
   if (isHtml && typeof window.buildAntigravityThemedHtml === "function") {
     sheetBody?.classList.add("is-html-preview");
     const iframe = document.createElement("iframe");
     iframe.className = "html-artifact-preview-frame";
     iframe.setAttribute("sandbox", "allow-scripts");
+    iframe.setAttribute("allow", "clipboard-write");
     iframe.title = filename || "HTML Preview";
     const isDark = typeof window.isWebDarkTheme === "function" ? window.isWebDarkTheme() : false;
     iframe.srcdoc = window.buildAntigravityThemedHtml(content || "", isDark, { mode: "standalone" });
@@ -628,6 +781,16 @@ function renderViewerContent(contentEl, content, filename, uri) {
   }
 
   sheetBody?.classList.remove("is-html-preview");
+  if (isNotebook && typeof window.renderJupyterNotebook === "function") {
+    const nbHtml = window.renderJupyterNotebook(content || "");
+    if (nbHtml) {
+      contentEl.innerHTML = nbHtml;
+      renderAllMermaidDiagrams(contentEl);
+      if (typeof hydrateAllAgentEmbeds === "function") hydrateAllAgentEmbeds(contentEl);
+      return;
+    }
+  }
+
   contentEl.innerHTML = renderViewerDocumentText(content || "", filename);
   renderAllMermaidDiagrams(contentEl);
   if (typeof hydrateAllAgentEmbeds === "function") hydrateAllAgentEmbeds(contentEl);
@@ -774,7 +937,20 @@ async function openMarkdownViewer(uri, title) {
     if (!hasCache && errorEl) {
       errorEl.classList.remove("hidden");
       const errText = document.getElementById("md-viewer-error-text");
-      if (errText) errText.textContent = `加载失败: ${err.message}`;
+      const rawErrMsg = String(err && err.message ? err.message : err || "");
+      const exceededPreview = /exceeds .*preview limit|exceeds .*limit/i.test(rawErrMsg);
+      if (errText) {
+        if (exceededPreview && currentViewerUri) {
+          const dlParams = new URLSearchParams();
+          dlParams.set("uri", currentViewerUri);
+          if (activeCascadeId) dlParams.set("cascade_id", activeCascadeId);
+          dlParams.set("download", "1");
+          const dlHref = `/api/v1/files/raw?${dlParams.toString()}`;
+          errText.innerHTML = `${escapeHtml("文件超过当前在线预览上限，已禁止在线预览，请直接下载查看。")}<div style="margin-top:12px;"><a href="${escapeHtml(dlHref)}" download style="display:inline-flex;align-items:center;padding:8px 16px;border-radius:9px;background:var(--ios-blue,#007aff);color:#fff;font-size:13px;font-weight:600;text-decoration:none;">直接下载原文件</a></div>`;
+        } else {
+          errText.textContent = `加载失败: ${rawErrMsg}`;
+        }
+      }
     }
   }
 }
@@ -940,11 +1116,15 @@ function initMarkdownViewer() {
       e.preventDefault();
       e.stopPropagation();
       const cmd = copyCmdBtn.getAttribute("data-cmd") || "";
-      if (cmd && navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(cmd).then(() => {
+      if (cmd) {
+        const doCopy = typeof window.copyTextToClipboard === "function"
+          ? window.copyTextToClipboard(cmd)
+          : (navigator.clipboard?.writeText ? navigator.clipboard.writeText(cmd).then(() => true, () => false) : Promise.resolve(false));
+        Promise.resolve(doCopy).then((ok) => {
+          if (!ok) return;
           copyCmdBtn.classList.add("copied");
           setTimeout(() => copyCmdBtn.classList.remove("copied"), 1500);
-        }).catch(() => {});
+        });
       }
       return;
     }
@@ -1008,7 +1188,7 @@ function initMarkdownViewer() {
       const isHttp = lower.startsWith("http://") || lower.startsWith("https://");
       const isExternal = isHttp && !lower.includes(window.location.host);
       if (!isExternal && !isPreviewableBinary(href)) {
-        if (lowerPath.endsWith(".md") || lowerPath.endsWith(".markdown") || lowerPath.endsWith(".html") || lowerPath.endsWith(".htm") || lowerPath.endsWith(".rmd") || lowerPath.endsWith(".rmarkdown") || lowerPath.endsWith(".r") || lowerPath.endsWith(".rprofile") || lower.includes("/brain/") || lower.includes("/static/artifacts/")) {
+        if (lowerPath.endsWith(".md") || lowerPath.endsWith(".markdown") || lowerPath.endsWith(".ipynb") || lowerPath.endsWith(".html") || lowerPath.endsWith(".htm") || lowerPath.endsWith(".rmd") || lowerPath.endsWith(".rmarkdown") || lowerPath.endsWith(".r") || lowerPath.endsWith(".rprofile") || lower.includes("/brain/") || lower.includes("/static/artifacts/")) {
           isLocalMd = true;
         }
       }
@@ -1101,7 +1281,7 @@ function renderNewProjectsList(projects) {
           <div class="project-card-info">
             <div class="project-card-title-row">
               <span class="project-card-title">${escapeHtml(p.name)}</span>
-              ${window.Phase3?.workspaceNotes?.[p.uri || p.path] ? `<span class="p3-ws-note-badge">${escapeHtml(window.Phase3.workspaceNotes[p.uri || p.path])}</span>` : ""}
+              ${(p.alias || window.Phase3?.workspaceNotes?.[p.uri || p.path]) ? `<span class="p3-ws-note-badge">${escapeHtml(p.alias || window.Phase3.workspaceNotes[p.uri || p.path])}</span>` : ""}
               ${countBadge}
             </div>
             <span class="project-card-subtitle monospaced">${escapeHtml(p.path)}</span>
@@ -1139,7 +1319,7 @@ function renderNewProjectsList(projects) {
   window.Phase4?.renderRemoteSshSection?.(document.getElementById("new-remotes-container"));
 
   listEl.querySelectorAll(".project-select-card").forEach(card => {
-    card.addEventListener("click", () => {
+    card.addEventListener("click", async () => {
       triggerHaptic("medium");
       closeNewSheet();
       const mode = card.getAttribute("data-mode");
@@ -1147,7 +1327,7 @@ function renderNewProjectsList(projects) {
         startDraftSession({ isPure: true, name: "新对话", path: "", uri: "", rawId: "outside-of-project" });
       } else if (mode === "custom") {
         const defaultPath = (projects && projects.length > 0 && projects[0].path) ? projects[0].path : "/home/jiuzai";
-        const customPath = prompt(typeof t === "function" ? t("请输入 NAS 工作区目录路径 (例如 /home/jiuzai 或 /vol1/1000):") : "请输入 NAS 工作区目录路径 (例如 /home/jiuzai 或 /vol1/1000):", defaultPath);
+        const customPath = await window.MgyDialog.prompt(typeof t === "function" ? t("请输入 NAS 工作区目录路径 (例如 /home/jiuzai 或 /vol1/1000):") : "请输入 NAS 工作区目录路径 (例如 /home/jiuzai 或 /vol1/1000):", defaultPath);
         if (customPath && customPath.trim()) {
           const trimmed = customPath.trim();
           const folderName = trimmed.split("/").filter(Boolean).pop() || trimmed;
@@ -1176,7 +1356,17 @@ function renderNewProjectsList(projects) {
 }
 
 function startDraftSession(sessionInfo) {
-  activeDraftSession = sessionInfo;
+  const prevScopeKey = typeof getActiveDraftScopeKey === "function" ? getActiveDraftScopeKey() : "";
+  if (prevScopeKey && typeof syncCurrentComposerToDraft === "function") {
+    syncCurrentComposerToDraft(prevScopeKey, { immediate: true, keepalive: true });
+  }
+  const nextSession = { ...(sessionInfo || {}) };
+  if (!nextSession.draftScopeKey) {
+    nextSession.draftScopeKey = window.MgyDraftsSync
+      ? window.MgyDraftsSync.createSessionScope()
+      : `session:${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+  activeDraftSession = nextSession;
   activeCascadeId = null;
   hasUserManuallySelectedModel = false;
   if (typeof getFavoriteModel === "function") {
@@ -1184,13 +1374,40 @@ function startDraftSession(sessionInfo) {
     try { localStorage.setItem("agy_active_model", activeModel); } catch (_) {}
     if (typeof updateModelSwitchUI === "function") updateModelSwitchUI();
   }
-  navigateTo("#draft");
+  navigateTo(`#draft=${encodeURIComponent(nextSession.draftScopeKey)}`);
   // Synchronously focus inside user gesture call stack so mobile Safari opens keyboard immediately
   const chatInput = document.getElementById("chat-input");
   if (chatInput) {
     try { chatInput.focus(); } catch (_) {}
   }
 }
+
+function openRoamingDraft(scopeKey) {
+  if (!scopeKey) return;
+  if (window.MgyDraftsSync?.isConversationScope?.(scopeKey)) {
+    const cid = window.MgyDraftsSync.conversationIdFromScope(scopeKey);
+    if (cid) navigateTo(`#c=${cid}`);
+    return;
+  }
+  const draft = window.MgyDraftsSync?.getDraft?.(scopeKey);
+  const wsUri = String(draft?.workspaceUri || "").trim();
+  const wsPath = wsUri.startsWith("file://")
+    ? (() => { try { return decodeURIComponent(wsUri.slice(7)); } catch (_) { return wsUri.slice(7); } })()
+    : wsUri;
+  const derivedName = String(draft?.workspaceName || "").trim() || (wsPath ? wsPath.split("/").filter(Boolean).pop() : "");
+  const isProjectScope = scopeKey.startsWith("new:project:");
+  const projectId = isProjectScope ? scopeKey.slice("new:project:".length) : undefined;
+  const isPure = !wsUri && !isProjectScope;
+  startDraftSession({
+    draftScopeKey: scopeKey,
+    isPure,
+    name: isPure ? "新对话" : (derivedName || projectId || "工作区"),
+    path: wsPath,
+    uri: wsUri,
+    rawId: isPure ? "outside-of-project" : projectId,
+  });
+}
+window.openRoamingDraft = openRoamingDraft;
 
 function closeNewSheet() {
   window.Phase3?.resetNewSheetSubView?.();
@@ -1345,6 +1562,7 @@ async function submitPairing() {
     }
     loadConversations();
     checkGatewayStatus();
+    window.MgyDraftsSync?.pullAll?.({ full: true, force: true });
   } catch (err) {
     if (errEl) {
       errEl.textContent = err.message || "配对失败，请检查配对码是否过期或失效";
@@ -1356,7 +1574,7 @@ async function submitPairing() {
 }
 
 async function unpairDevice() {
-  if (confirm(typeof t === "function" ? t("确定要解除当前设备的配对绑定吗？") : "确定要解除当前设备的配对绑定吗？")) {
+  if (await window.MgyDialog.confirm(typeof t === "function" ? t("确定要解除当前设备的配对绑定吗？") : "确定要解除当前设备的配对绑定吗？", { destructive: true })) {
     try {
       await fetch("/api/v1/auth/logout", { method: "POST" });
     } catch (_) {
@@ -1479,12 +1697,12 @@ async function createConversation() {
   const prompt = document.getElementById("new-prompt").value.trim();
 
   if (!ws) {
-    alert(typeof t === "function" ? t("请选择或输入目标工作区路径") : "请选择或输入目标工作区路径");
+    window.MgyDialog?.alert(typeof t === "function" ? t("请选择或输入目标工作区路径") : "请选择或输入目标工作区路径");
     return;
   }
 
   if (!prompt) {
-    alert(typeof t === "function" ? t("请输入首条指令") : "请输入首条指令");
+    window.MgyDialog?.alert(typeof t === "function" ? t("请输入首条指令") : "请输入首条指令");
     return;
   }
 
@@ -1518,7 +1736,7 @@ async function createConversation() {
     navigateTo("#c=" + cascadeId);
     await loadConversations();
   } catch (err) {
-    alert(typeof t === "function" ? t("创建会话失败: " + err.message) : "创建会话失败: " + err.message);
+    window.MgyDialog?.alert(typeof t === "function" ? t("创建会话失败: " + err.message) : "创建会话失败: " + err.message);
   } finally {
     if (createBtn) {
       createBtn.textContent = "开始执行";

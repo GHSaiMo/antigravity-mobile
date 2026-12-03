@@ -231,7 +231,7 @@
       const normalized = this.canonicalPermissionMode(modeOrPreset);
       if (normalized === "turbo") {
         const msg = tr("开启「全自动 (无沙箱)」后 Agent 将自动执行终端命令并访问工作区外文件（同步作用于桌面端全部会话）。确定开启吗？");
-        if (!confirm(msg)) {
+        if (!(await window.MgyDialog.confirm(msg, { destructive: true }))) {
           this.renderPermissionUI();
           return;
         }
@@ -273,7 +273,7 @@
       const normalized = raw ? this.canonicalPermissionMode(raw) : "";
       if (normalized === "turbo") {
         const msg = tr("开启当前会话的「全自动 (无沙箱)」后，Agent 在本会话中将自动执行终端命令并访问工作区外文件（仅影响当前会话，不影响其他会话）。确定开启吗？");
-        if (!confirm(msg)) return;
+        if (!(await window.MgyDialog.confirm(msg, { destructive: true }))) return;
       }
 
       if (this.isDraftConversation()) {
@@ -491,6 +491,7 @@
             localStorage.setItem(PERM_CHIP_STORAGE_KEY, this.showInputBarPermissionChip ? "1" : "0");
           } catch (_) {}
           this.renderPermissionUI();
+          window.MgyUIPrefsSync?.patch?.({ showInputBarPermissionChip: this.showInputBarPermissionChip });
         });
       }
 
@@ -714,6 +715,7 @@
               </div>
               <div class="p3-row-actions">
                 <button type="button" class="p3-mini-btn" data-mcp-oauth="${escapeHtml(name)}">OAuth</button>
+                <button type="button" class="p3-mini-btn danger" data-mcp-oauth-disconnect="${escapeHtml(name)}" title="断开 MCP OAuth 授权">断开</button>
                 <label class="wf-switch"><input type="checkbox" data-mcp-toggle="${escapeHtml(name)}" ${enabled ? "checked" : ""}><span class="wf-switch-slider"></span></label>
               </div>
             </div>`;
@@ -738,6 +740,33 @@
                 });
               } else {
                 showToast?.(d.error || "服务器未返回授权链接，请稍后重试", 2800);
+              }
+            });
+          });
+          body.querySelectorAll("[data-mcp-oauth-disconnect]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+              const serverName = btn.getAttribute("data-mcp-oauth-disconnect");
+              if (!serverName) return;
+              const ok = window.MgyDialog
+                ? await window.MgyDialog.confirm(`确定断开「${serverName}」的 MCP OAuth 授权吗？`, { title: "断开 MCP OAuth", destructive: true })
+                : true;
+              if (!ok) return;
+              try {
+                const r = await fetch("/gateway/mcp/oauth/disconnect", {
+                  method: "POST",
+                  credentials: "same-origin",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ serverName }),
+                });
+                const d = await r.json().catch(() => ({}));
+                if (r.ok && d.ok !== false) {
+                  showToast?.(`已断开「${serverName}」的 OAuth 授权`);
+                  this.renderToolsTab(true);
+                } else {
+                  showToast?.(d.error || "断开 MCP OAuth 失败", 2600);
+                }
+              } catch (err) {
+                showToast?.("断开 MCP OAuth 失败: " + (err?.message || ""), 2600);
               }
             });
           });
@@ -859,7 +888,7 @@
           body.querySelectorAll("[data-mem-del]").forEach((btn) => {
             btn.addEventListener("click", async () => {
               const item = this.memories[Number(btn.getAttribute("data-mem-del"))];
-              if (!item || !confirm(typeof t === "function" ? t(`确定删除「${item.title}」？`) : `确定删除「${item.title}」？`)) return;
+              if (!item || !(await window.MgyDialog.confirm(typeof t === "function" ? t(`确定删除「${item.title}」？`) : `确定删除「${item.title}」？`, { destructive: true }))) return;
               const r = await fetch("/gateway/memories", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -1011,7 +1040,7 @@
             btn.addEventListener("click", async () => {
               const pluginId = btn.getAttribute("data-plugin-del");
               const confirmMsg = typeof t === "function" ? t(`确定卸载插件「${pluginId}」？`) : `确定卸载插件「${pluginId}」？`;
-              if (!pluginId || !confirm(confirmMsg)) return;
+              if (!pluginId || !(await window.MgyDialog.confirm(confirmMsg, { destructive: true }))) return;
               const r = await fetch("/gateway/plugins/delete", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -1313,12 +1342,15 @@
             </div>
             <div class="p3-section-header" style="margin-top:16px;">全局后台任务 (${bgTasks.length})</div>
             <div class="p3-list">
-              ${bgTasks.map((tk) => `<div class="p3-row">
+              ${bgTasks.map((tk, idx) => `<div class="p3-row">
                 <div class="p3-row-main">
                   <div class="p3-row-title">${escapeHtml(tk.title || tk.toolName || tk.commandLine || "任务")}</div>
                   <div class="p3-row-sub">${escapeHtml(tk.commandLine || "")}</div>
                 </div>
-                ${tk.conversationId ? `<button type="button" class="p3-mini-btn" data-jump-cid="${escapeHtml(tk.conversationId)}">打开</button>` : ""}
+                <div class="p3-row-actions">
+                  <button type="button" class="p3-mini-btn" data-bg-log-idx="${idx}">日志</button>
+                  ${tk.conversationId ? `<button type="button" class="p3-mini-btn" data-jump-cid="${escapeHtml(tk.conversationId)}">打开</button>` : ""}
+                </div>
               </div>`).join("") || `<div class="p3-empty">暂无后台任务</div>`}
             </div>`;
 
@@ -1356,6 +1388,35 @@
               e.preventDefault();
               document.getElementById("p3-term-send")?.click();
             }
+          });
+          body.querySelectorAll("[data-bg-log-idx]").forEach((b) => {
+            b.addEventListener("click", async () => {
+              const tk = bgTasks[Number(b.getAttribute("data-bg-log-idx"))];
+              if (!tk) return;
+              const fetchLog = async () => {
+                const res = await fetch("/gateway/tasks/background/log", {
+                  method: "POST",
+                  credentials: "same-origin",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    taskId: tk.taskId || tk.id || "",
+                    conversationId: tk.conversationId || "",
+                    logUri: tk.logUri || "",
+                    maxBytes: 32768,
+                  }),
+                });
+                const d = await res.json().catch(() => ({}));
+                if (!res.ok) return d.error || `HTTP ${res.status}`;
+                return d.content || d.log || "(暂无日志输出)";
+              };
+              const viewer = window.MgyDialog?.viewerModal({
+                title: `后台任务日志 · ${tk.title || tk.toolName || tk.taskId || "任务"}`,
+                initialText: "正在加载日志…",
+                onRefresh: fetchLog,
+              });
+              const txt = await fetchLog().catch((e) => "加载失败: " + (e?.message || ""));
+              viewer?.setText(txt);
+            });
           });
           body.querySelectorAll("[data-jump-cid]").forEach((b) => {
             b.addEventListener("click", () => {
@@ -1559,10 +1620,11 @@
       };
 
       const createDir = async () => {
-        const raw = prompt(
+        const raw = await window.MgyDialog.prompt(
           typeof t === "function"
             ? t(`在 ${state.currentDisplay || "~"} 下新建目录名称，或输入 ~/... 自定义路径：`)
-            : `在 ${state.currentDisplay || "~"} 下新建目录名称，或输入 ~/... 自定义路径：`
+            : `在 ${state.currentDisplay || "~"} 下新建目录名称，或输入 ~/... 自定义路径：`,
+          ""
         );
         if (!raw || !raw.trim()) return;
         const trimmed = raw.trim();
@@ -1962,7 +2024,7 @@
         row.addEventListener("click", () => st.actions.loadDirs(row.getAttribute("data-dir-enter")));
       });
       subEl.querySelectorAll("[data-sub-action]").forEach((btn) => {
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", async () => {
           const act = btn.getAttribute("data-sub-action");
           if (act === "back") {
             this.resetNewSheetSubView();
@@ -1979,7 +2041,7 @@
           } else if (act === "cancel-clone") {
             st.actions.cancelClone();
           } else if (act === "manual-path") {
-            const p = prompt(typeof t === "function" ? t("输入电脑本地目录路径 (如 ~/Projects/my-app)：") : "输入电脑本地目录路径 (如 ~/Projects/my-app)：", st.currentPath || "");
+            const p = await window.MgyDialog.prompt(typeof t === "function" ? t("输入电脑本地目录路径 (如 ~/Projects/my-app)：") : "输入电脑本地目录路径 (如 ~/Projects/my-app)：", st.currentPath || "");
             if (p && p.trim()) st.actions.addWorkspace(p.trim());
           } else if (act === "start-chat" && st.completedProject) {
             const proj = st.completedProject;
@@ -2012,30 +2074,51 @@
       let lpTimer = 0;
       let suppressNextClick = false;
 
-      const showProjectMenu = (card) => {
+      const showProjectMenu = async (card) => {
         const idx = Number(card.getAttribute("data-index"));
         const proj = Array.isArray(discoveredProjects) ? discoveredProjects[idx] : null;
         if (!proj) return;
-        const wsMenuPrompt = window.I18n?.isZhHant?.()
-          ? `工作區「${proj.name}」操作：\n1 = 在獨立 Git Worktree 開啟新對話\n2 = 設定工作區備註別名\n請輸入序號 (1 或 2)：`
-          : (window.I18n?.isZhHans?.()
-              ? `工作区「${proj.name}」操作：\n1 = 在独立 Git Worktree 开启新会话\n2 = 设置工作区备注别名\n请输入序号 (1 或 2)：`
-              : (window.I18n?.isJa?.()
-                  ? `ワークスペース「${proj.name}」の操作：\n1 = 独立した Git Worktree で新規会話を開始\n2 = ワークスペースのメモ・別名を設定\n番号を入力 (1 または 2)：`
-                  : (window.I18n?.isTr?.()
-                      ? `"${proj.name}" çalışma alanı işlemleri:\n1 = İzole Git Worktree'de yeni sohbet başlat\n2 = Çalışma alanı takma adı / notu ayarla\nSeçiminizi girin (1 veya 2):`
-                      : `Workspace "${proj.name}" actions:\n1 = Start new chat in an isolated Git Worktree\n2 = Set workspace alias / note\nEnter choice (1 or 2):`)));
-        const action = prompt(wsMenuPrompt);
-        if (action === "1") {
+        const _t = (s) => (typeof t === "function" ? t(s) : s);
+        const choice = window.MgyDialog
+          ? await window.MgyDialog.actionSheet({
+              title: proj.name,
+              subtitle: proj.path || proj.uri || "",
+              actions: [
+                { id: "worktree", label: _t("在独立 Git Worktree 开启新会话") },
+                { id: "alias", label: _t("设置工作区备注别名") },
+              ],
+            })
+          : null;
+        if (choice === "worktree") {
           this.createWorktreeSession(proj);
-        } else if (action === "2") {
-          const cur = this.workspaceNotes[proj.uri || proj.path] || "";
-          const note = prompt(typeof t === "function" ? t(`为「${proj.name}」设置备注 (留空清除)：`) : `为「${proj.name}」设置备注 (留空清除)：`, cur);
+        } else if (choice === "alias") {
+          const cur = proj.alias || this.workspaceNotes[proj.uri || proj.path] || "";
+          const note = window.MgyDialog
+            ? await window.MgyDialog.prompt(_t("留空将清除备注别名，自动同步至多端"), cur, {
+                title: _t(`为「${proj.name}」设置备注`),
+                placeholder: _t("输入别名或备注…"),
+              })
+            : null;
           if (note !== null) {
-            if (note.trim()) this.workspaceNotes[proj.uri || proj.path] = note.trim();
-            else delete this.workspaceNotes[proj.uri || proj.path];
-            localStorage.setItem("agy_workspace_notes", JSON.stringify(this.workspaceNotes));
-            renderNewProjectsList?.(discoveredProjects);
+            const trimmed = note.trim();
+            const targetPath = proj.path || proj.uri || "";
+            try {
+              const res = await fetch("/gateway/projects/alias", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ path: targetPath, alias: trimmed }),
+              });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              proj.alias = trimmed;
+              if (trimmed) this.workspaceNotes[proj.uri || proj.path] = trimmed;
+              else delete this.workspaceNotes[proj.uri || proj.path];
+              localStorage.setItem("agy_workspace_notes", JSON.stringify(this.workspaceNotes));
+              renderNewProjectsList?.(discoveredProjects);
+              showToast?.(trimmed ? _t("工作区别名已同步保存") : _t("已清除工作区别名"));
+            } catch (err) {
+              showToast?.(_t("保存工作区别名失败: ") + (err?.message || ""));
+            }
           }
         }
       };
@@ -3046,7 +3129,7 @@
     // --- 7. Fork & Narration ---
     async forkAtStep(stepIndex) {
       if (!activeCascadeId) return;
-      const useWt = confirm(typeof t === "function" ? t("从该步骤分叉新会话？\n点击「确定」将在独立 Git Worktree 创建分叉（失败可取消改普通分叉）；或请用 Worktree 参数。") : "从该步骤分叉新会话？\n点击「确定」将在独立 Git Worktree 创建分叉（失败可取消改普通分叉）；或请用 Worktree 参数。");
+      const useWt = await window.MgyDialog.confirm(typeof t === "function" ? t("从该步骤分叉新会话？\n点击「独立 Worktree」将在新 Worktree 创建分叉，点「普通分叉」则在同一工作区分叉。") : "从该步骤分叉新会话？", { confirmText: "独立 Worktree", cancelText: "普通分叉" });
       try {
         const res = await fetch("/gateway/cascade/fork", {
           method: "POST",
@@ -4011,10 +4094,10 @@
         setPromptEditing(true);
       }
 
-      document.getElementById("btn-auto-back")?.addEventListener("click", () => {
+      document.getElementById("btn-auto-back")?.addEventListener("click", async () => {
         if (isPromptDirty()) {
           const msg = typeof t === "function" ? t("有未保存的指令修改，确定放弃并返回吗？") : "有未保存的指令修改，确定放弃并返回吗？";
-          if (!confirm(msg)) return;
+          if (!(await window.MgyDialog.confirm(msg, { destructive: true }))) return;
         }
         this._selectedAutomationId = null;
         this.renderToolsTab(false);
@@ -4091,10 +4174,10 @@
         e.target.textContent = expanded ? (typeof t === "function" ? t("收起指令") : "收起指令") : (typeof t === "function" ? t("展开完整指令") : "展开完整指令");
       });
       document.getElementById("btn-auto-prompt-edit")?.addEventListener("click", () => setPromptEditing(true));
-      document.getElementById("btn-auto-prompt-cancel")?.addEventListener("click", () => {
+      document.getElementById("btn-auto-prompt-cancel")?.addEventListener("click", async () => {
         if (isPromptDirty()) {
           const msg = typeof t === "function" ? t("有未保存的指令修改，确定放弃吗？") : "有未保存的指令修改，确定放弃吗？";
-          if (!confirm(msg)) return;
+          if (!(await window.MgyDialog.confirm(msg, { destructive: true }))) return;
         }
         setPromptEditing(false);
       });
@@ -4170,7 +4253,7 @@
         this.renderToolsTab(false);
       });
       document.getElementById("btn-auto-detail-del")?.addEventListener("click", async () => {
-        if (!confirm(typeof t === "function" ? t(`确定删除定时任务「${sc.name || sc.id}」？`) : `确定删除定时任务「${sc.name || sc.id}」？`)) return;
+        if (!(await window.MgyDialog.confirm(typeof t === "function" ? t(`确定删除定时任务「${sc.name || sc.id}」？`) : `确定删除定时任务「${sc.name || sc.id}」？`, { destructive: true }))) return;
         const r = await fetch("/gateway/automations/delete", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

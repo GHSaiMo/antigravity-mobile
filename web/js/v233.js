@@ -281,19 +281,27 @@
 
     const root = document.documentElement;
     const csMeta = document.querySelector('meta[name="color-scheme"]');
-    const tcMeta = document.getElementById("meta-theme-color");
+    const themeMetas = document.querySelectorAll('meta[name="theme-color"]');
 
     if (theme === "system") {
       root.removeAttribute("data-theme");
       if (csMeta) csMeta.setAttribute("content", "light dark");
-      if (tcMeta) {
-        const isLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
-        tcMeta.setAttribute("content", isLight ? "#f2f2f7" : "#0f172a");
-      }
+      const isLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+      themeMetas.forEach((m) => {
+        const media = (m.getAttribute("media") || "").toLowerCase();
+        if (media.includes("prefers-color-scheme: light")) {
+          m.setAttribute("content", "#f2f2f7");
+        } else if (media.includes("prefers-color-scheme: dark")) {
+          m.setAttribute("content", "#0f172a");
+        } else {
+          m.setAttribute("content", isLight ? "#f2f2f7" : "#0f172a");
+        }
+      });
     } else {
       root.setAttribute("data-theme", theme);
       if (csMeta) csMeta.setAttribute("content", theme);
-      if (tcMeta) tcMeta.setAttribute("content", theme === "light" ? "#f2f2f7" : "#0f172a");
+      const color = theme === "light" ? "#f2f2f7" : "#0f172a";
+      themeMetas.forEach((m) => m.setAttribute("content", color));
     }
     updateThemeSegmentedUI(theme);
     if (typeof window.isWebDarkTheme === "function" && typeof window.buildAntigravityThemeCss === "function") {
@@ -1146,15 +1154,17 @@
             const preview = String(it.answerPreview || "").trim();
             const isRunning = it.status === "CASCADE_RUN_STATUS_RUNNING";
             return `
-              <button type="button" class="btw-branch-list-item" data-btw-open-id="${cid}">
-                <span class="btw-origin-icon" aria-hidden="true">${btwIconHtml(13)}</span>
-                <div class="btw-branch-list-item-text">
-                  <div class="btw-branch-list-item-title">${title}</div>
-                  ${preview ? `<div class="btw-branch-list-item-sub" data-i18n-skip="1">${renderBtwPreviewMarkdown(preview)}</div>` : ""}
-                </div>
-                ${isRunning ? `<span class="btw-inline-card-dot running"></span>` : ""}
-                <span class="btw-inline-card-arrow">›</span>
-              </button>
+              <div class="btw-branch-list-item" style="display:flex;align-items:center;gap:8px;">
+                <button type="button" style="flex:1;display:flex;align-items:center;gap:8px;border:none;background:transparent;color:inherit;text-align:left;cursor:pointer;padding:0;min-width:0;" data-btw-open-id="${cid}">
+                  <span class="btw-origin-icon" aria-hidden="true">${btwIconHtml(13)}</span>
+                  <div class="btw-branch-list-item-text">
+                    <div class="btw-branch-list-item-title">${title}</div>
+                    ${preview ? `<div class="btw-branch-list-item-sub" data-i18n-skip="1">${renderBtwPreviewMarkdown(preview)}</div>` : ""}
+                  </div>
+                  ${isRunning ? `<span class="btw-inline-card-dot running"></span>` : ""}
+                </button>
+                <button type="button" class="p3-mini-btn" data-btw-status-id="${cid}" title="查看支线结论与快速插入">速览</button>
+              </div>
             `;
           })
           .join("");
@@ -1166,7 +1176,79 @@
           if (typeof navigateTo === "function") navigateTo("#c=" + cid);
         });
       });
+      bar.querySelectorAll("[data-btw-status-id]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const cid = btn.getAttribute("data-btw-status-id");
+          if (cid) openBtwStatusDrawer(cid);
+        });
+      });
     } catch (_) {}
+  }
+
+  async function openBtwStatusDrawer(sideCascadeId) {
+    if (!sideCascadeId) return;
+    let overlay = document.getElementById("sheet-btw-status");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.id = "sheet-btw-status";
+      overlay.className = "ios-sheet-overlay hidden";
+      overlay.setAttribute("role", "dialog");
+      overlay.setAttribute("aria-modal", "true");
+      overlay.innerHTML = `
+        <div class="ios-sheet-card">
+          <div class="sheet-grabber"></div>
+          <div class="sheet-header">
+            <h3 class="sheet-title">/btw 旁路问答详情</h3>
+            <button type="button" class="sheet-header-btn" id="btn-btw-status-close" aria-label="关闭">✕</button>
+          </div>
+          <div id="btw-status-body" style="padding:14px 16px calc(18px + env(safe-area-inset-bottom, 0px));display:flex;flex-direction:column;gap:12px;max-height:74dvh;overflow-y:auto;"></div>
+        </div>`;
+      document.body.appendChild(overlay);
+      overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.classList.add("hidden"); });
+      overlay.querySelector("#btn-btw-status-close")?.addEventListener("click", () => overlay.classList.add("hidden"));
+    }
+    const bodyEl = overlay.querySelector("#btw-status-body");
+    overlay.classList.remove("hidden");
+    bodyEl.innerHTML = `<div class="sheet-state"><div class="ios-spinner"></div><p>正在获取旁路分支状态…</p></div>`;
+    try {
+      const res = await fetch(`/gateway/btw/status?cascadeId=${encodeURIComponent(sideCascadeId)}`, { credentials: "same-origin" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+      const answer = String(d.answer || d.answerPreview || "").trim();
+      const thinking = String(d.thinking || "").trim();
+      const insertText = String(d.insertText || answer || "").trim();
+      const turnHint = d.forkTurnNumber ? `分叉自第 ${d.forkTurnNumber} 轮` : "";
+      bodyEl.innerHTML = `
+        ${turnHint ? `<div style="font-size:12px;color:var(--ios-secondary-label,#8e8e93);">${escapeHtmlLocal(turnHint)}</div>` : ""}
+        ${thinking ? `<details style="border:0.5px solid var(--ios-separator-subtle,rgba(128,128,128,0.25));border-radius:10px;padding:8px 10px;"><summary style="font-size:12px;cursor:pointer;color:var(--ios-secondary-label,#8e8e93);">查看思考过程</summary><div style="margin-top:6px;font-size:12.5px;white-space:pre-wrap;line-height:1.5;">${escapeHtmlLocal(thinking)}</div></details>` : ""}
+        <div class="markdown-content" style="padding:12px;border-radius:12px;background:var(--ios-secondary-bg,#1c1c1e);border:0.5px solid var(--ios-separator-subtle,rgba(128,128,128,0.22));font-size:14px;line-height:1.55;">
+          ${answer ? (typeof renderMarkdown === "function" ? renderMarkdown(answer) : escapeHtmlLocal(answer)) : "<span style='opacity:.65;'>仍在生成或暂无回复…</span>"}
+        </div>
+        <div style="display:flex;gap:10px;">
+          ${insertText ? `<button type="button" id="btn-btw-st-insert" class="v233-btn primary" style="flex:1;padding:10px;">插入主对话输入框</button>` : ""}
+          <button type="button" id="btn-btw-st-open" class="v233-btn" style="flex:1;padding:10px;">进入完整支线</button>
+        </div>
+      `;
+      bodyEl.querySelector("#btn-btw-st-insert")?.addEventListener("click", () => {
+        const inp = document.getElementById("chat-input");
+        if (inp) {
+          inp.value = inp.value ? `${inp.value}\n\n${insertText}` : insertText;
+          inp.dispatchEvent(new Event("input", { bubbles: true }));
+          inp.focus();
+        }
+        overlay.classList.add("hidden");
+        document.getElementById("dialog-btw")?.close();
+        window.showToast?.("已插入到主对话输入框");
+      });
+      bodyEl.querySelector("#btn-btw-st-open")?.addEventListener("click", () => {
+        overlay.classList.add("hidden");
+        document.getElementById("dialog-btw")?.close();
+        if (typeof navigateTo === "function") navigateTo("#c=" + sideCascadeId);
+      });
+    } catch (err) {
+      bodyEl.innerHTML = `<div class="p3-empty" style="color:var(--ios-red,#ff453a);">${escapeHtmlLocal(err?.message || "加载失败")}</div>`;
+    }
   }
 
   async function startBtwAndOpen({ parentCascadeId, question, stepIndex = null, quote = "", media = null, attachments = null, contextItems = null } = {}) {
@@ -1273,7 +1355,54 @@
     });
   }
 
-  // --- 6. 200 MB Audio/Video/.amr & PDF/Code Preview Modal ---
+  // --- 6. Configurable File Preview Limit & Direct Streaming Download Modal ---
+  function getMaxPreviewBytesWeb() {
+    try {
+      const mb = Number(localStorage.getItem("mgy_max_preview_mb") || "50");
+      return (Number.isFinite(mb) && mb >= 5 ? mb : 50) * 1024 * 1024;
+    } catch (_) {
+      return 50 * 1024 * 1024;
+    }
+  }
+
+  function appendDownloadQuery(rawUrl) {
+    try {
+      const u = new URL(rawUrl, window.location.origin);
+      u.searchParams.set("download", "1");
+      return u.pathname + u.search;
+    } catch (_) {
+      return rawUrl + (rawUrl.includes("?") ? "&download=1" : "?download=1");
+    }
+  }
+
+  function renderPreviewBlockedCardHtml(sizeBytes, maxPreviewBytes, downloadUrl) {
+    const sizeMB = Math.max(1, Math.ceil((Number(sizeBytes) || 0) / 1048576));
+    const capMB = Math.max(1, Math.round((Number(maxPreviewBytes) || 52428800) / 1048576));
+    const msg = `文件大小（${sizeMB} MB）超过当前在线预览上限（${capMB} MB），已禁止在线预览，请直接下载查看。`;
+    return `
+      <div style="padding:24px 16px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px;">
+        <div style="font-size:13.5px;color:var(--ios-secondary-label,#8e8e93);line-height:1.5;">${escapeHtmlLocal(msg)}</div>
+        <a href="${escapeHtmlLocal(downloadUrl)}" download style="display:inline-flex;align-items:center;justify-content:center;padding:9px 18px;border-radius:10px;background:var(--ios-blue,#007aff);color:#fff;font-size:14px;font-weight:600;text-decoration:none;">直接下载原文件 (${sizeMB} MB)</a>
+      </div>
+    `;
+  }
+
+  function renderInlineMediaHtml(ext, rawUrl) {
+    if (AUDIO_EXTS.has(ext)) {
+      const amrHint = ext === "amr"
+        ? `<div style="font-size:12px;color:var(--ios-secondary-label);margin-top:8px;">若当前浏览器内核不支持直接解码 .amr，请点下方链接下载播放。</div>`
+        : "";
+      return `<audio class="v233-audio-player" controls autoplay src="${escapeHtmlLocal(rawUrl)}"></audio>${amrHint}`;
+    }
+    if (VIDEO_EXTS.has(ext)) {
+      return `<video controls playsinline style="width:100%;max-height:58dvh;border-radius:10px;background:#000;" src="${escapeHtmlLocal(rawUrl)}"></video>`;
+    }
+    if (ext === "pdf") {
+      return `<iframe loading="lazy" title="PDF Preview" src="${escapeHtmlLocal(rawUrl)}" style="width:100%;height:62dvh;border:none;border-radius:10px;background:#fff;"></iframe>`;
+    }
+    return "";
+  }
+
   function openMediaPreviewModal(uri, title) {
     const dlg = document.getElementById("dialog-media-preview");
     const bodyEl = document.getElementById("media-dialog-body");
@@ -1282,37 +1411,55 @@
     if (!dlg || !bodyEl) return false;
 
     const ext = fileExt(uri || title);
-    const rawUrl = typeof window.resolveMediaRawUrl === "function" ? window.resolveMediaRawUrl(uri) : `/api/v1/files/raw?uri=${encodeURIComponent(uri)}`;
-
-    if (titleEl) titleEl.textContent = title || (uri.split("/").pop() || "文件预览");
-    if (extLink) extLink.href = rawUrl;
-
-    if (AUDIO_EXTS.has(ext)) {
-      const amrHint = ext === "amr"
-        ? `<div style="font-size:12px;color:var(--ios-secondary-label);margin-top:8px;">若当前浏览器内核不支持直接解码 .amr，请点下方链接下载播放；网关已完整支持音频上传与识别。</div>`
-        : "";
-      bodyEl.innerHTML = `<audio class="v233-audio-player" controls autoplay src="${escapeHtmlLocal(rawUrl)}"></audio>${amrHint}`;
-    } else if (VIDEO_EXTS.has(ext)) {
-      bodyEl.innerHTML = `<video controls playsinline style="width:100%;max-height:58dvh;border-radius:10px;background:#000;" src="${escapeHtmlLocal(rawUrl)}"></video>`;
-      const videoEl = bodyEl.querySelector("video");
-      if (videoEl && isRelayUploadActive()) {
-        videoEl.addEventListener("error", async () => {
-          try {
-            const headRes = await fetch(rawUrl, { method: "HEAD" });
-            const len = Number(headRes.headers?.get?.("Content-Length") || 0);
-            if (headRes.status === 413 || len > MAX_RELAY_UPLOAD_BYTES) {
-              bodyEl.innerHTML = `<div style="padding:18px 14px;font-size:13px;line-height:1.55;color:var(--ios-secondary-label);text-align:center;">文件超过中继 64 MB 传输上限，请切换局域网直连后预览或下载。</div>`;
-            }
-          } catch (_) {}
-        }, { once: true });
-      }
-    } else if (ext === "pdf") {
-      bodyEl.innerHTML = `<iframe loading="lazy" title="PDF Preview" src="${escapeHtmlLocal(rawUrl)}" style="width:100%;height:62dvh;border:none;border-radius:10px;background:#fff;"></iframe>`;
-    } else {
+    if (!AUDIO_EXTS.has(ext) && !VIDEO_EXTS.has(ext) && ext !== "pdf") {
       return false;
     }
+    const rawUrl = typeof window.resolveMediaRawUrl === "function" ? window.resolveMediaRawUrl(uri) : `/api/v1/files/raw?uri=${encodeURIComponent(uri)}`;
+    const downloadUrl = appendDownloadQuery(rawUrl);
 
+    if (titleEl) titleEl.textContent = title || (uri.split("/").pop() || "文件预览");
+    if (extLink) extLink.href = downloadUrl;
+
+    bodyEl.innerHTML = `<div style="padding:28px;text-align:center;color:var(--ios-secondary-label);font-size:13px;">正在检查文件大小…</div>`;
     if (typeof dlg.showModal === "function") dlg.showModal();
+
+    const mountInlineMedia = () => {
+      bodyEl.innerHTML = renderInlineMediaHtml(ext, rawUrl);
+      if (VIDEO_EXTS.has(ext) && isRelayUploadActive()) {
+        const videoEl = bodyEl.querySelector("video");
+        if (videoEl) {
+          videoEl.addEventListener("error", async () => {
+            try {
+              const headRes = await fetch(rawUrl, { method: "HEAD", credentials: "same-origin" });
+              const len = Number(headRes.headers?.get?.("X-File-Size") || headRes.headers?.get?.("Content-Length") || 0);
+              if (headRes.status === 413 || len > MAX_RELAY_UPLOAD_BYTES) {
+                bodyEl.innerHTML = `<div style="padding:18px 14px;font-size:13px;line-height:1.55;color:var(--ios-secondary-label);text-align:center;">文件超过中继 64 MB 传输上限，请切换局域网直连后预览或下载。</div>`;
+              }
+            } catch (_) {}
+          }, { once: true });
+        }
+      }
+    };
+
+    const maxPreviewBytes = getMaxPreviewBytesWeb();
+    fetch(rawUrl, { method: "HEAD", credentials: "same-origin" })
+      .then((res) => {
+        if (!dlg.open) return;
+        const sizeHeader = Number(res.headers.get("X-File-Size") || res.headers.get("Content-Length") || "0");
+        if (isRelayUploadActive() && (res.status === 413 || sizeHeader > MAX_RELAY_UPLOAD_BYTES)) {
+          bodyEl.innerHTML = `<div style="padding:18px 14px;font-size:13px;line-height:1.55;color:var(--ios-secondary-label);text-align:center;">文件超过中继 64 MB 传输上限，请切换局域网直连后预览或下载。</div>`;
+          return;
+        }
+        if (sizeHeader > maxPreviewBytes) {
+          bodyEl.innerHTML = renderPreviewBlockedCardHtml(sizeHeader, maxPreviewBytes, downloadUrl);
+          return;
+        }
+        mountInlineMedia();
+      })
+      .catch(() => {
+        if (!dlg.open) return;
+        mountInlineMedia();
+      });
     return true;
   }
 
@@ -1388,6 +1535,7 @@
     hydrateChatPRPills,
     checkWorkspaceTrust,
     openBtwModal,
+    openBtwStatusDrawer,
     startBtwAndOpen,
     syncBranchState,
     applyBranchDecorations,

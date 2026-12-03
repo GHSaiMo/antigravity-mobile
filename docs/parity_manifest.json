@@ -1,0 +1,1167 @@
+{
+  "schema_version": 1,
+  "description": "Multigravity Cross-Platform Gateway Route Parity Manifest. Every /gateway/* and /api/v1/* route registered by the Go Gateway must be declared here with explicit status across desktop_web, web_pwa, ios, and android. Enforced by internal/proxy/parity_contract_test.go.",
+  "allowed_statuses": ["supported", "native_upstream", "exempt", "planned"],
+  "routes": {
+    "/api/v1/attachments": {
+      "category": "media",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Content-addressed upload (POST) and thumbnail/raw read (GET /{id}) shared across all four clients for roaming drafts and chat attachments."
+    },
+    "/api/v1/audit/cache-miss": {
+      "category": "context_audit",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Read-only shadow diagnostics panel surfaced in Web PWA Context Audit sheet; mobile receives threshold alerts via push."
+    },
+    "/api/v1/auth/e2ee/upgrade": {
+      "category": "auth",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Silent legacy-token-to-E2EE key upgrade used by iOS and Android native apps; Web PWA pairs directly via /api/v1/e2ee/pair and Desktop Web runs on the authenticated browser session."
+    },
+    "/api/v1/auth/endpoints": {
+      "category": "auth",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "supported",
+      "android": "supported",
+      "note": "LAN/Relay candidate endpoint discovery used by iOS and Android native apps during multi-endpoint reconnect; Web PWA connects directly to its current browser origin."
+    },
+    "/api/v1/auth/logout": {
+      "category": "auth",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Browser cookie session logout triggered from Web PWA settings (Desktop Web shares the same browser origin session); native apps use device token unpair."
+    },
+    "/api/v1/auth/pair": {
+      "category": "auth",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Device pairing handshake called by Web PWA login, iOS, and Android; Desktop Web authenticates using the shared browser session cookie."
+    },
+    "/api/v1/auth/session": {
+      "category": "auth",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Host-local admin endpoint invoked by mgy CLI (`mgy pair`) to mint a fresh pairing session code."
+    },
+    "/api/v1/auth/unpair": {
+      "category": "auth",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Browser Desktop Web uses cookie logout; PWA/iOS/Android unpair stored device credentials."
+    },
+    "/api/v1/auth/ws-ticket": {
+      "category": "auth",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "One-time WebSocket auth ticket exchange used by Web PWA, iOS, and Android; Desktop Web authenticates WebSockets via browser session cookie."
+    },
+    "/api/v1/cockpit": {
+      "category": "cockpit",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Prefix mount for cockpit sub-routes."
+    },
+    "/api/v1/cockpit/auto-switch": {
+      "category": "cockpit",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/api/v1/cockpit/quotas": {
+      "category": "cockpit",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/api/v1/cockpit/refresh": {
+      "category": "cockpit",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/api/v1/cockpit/switch": {
+      "category": "cockpit",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/api/v1/cockpit/tokens/history": {
+      "category": "cockpit",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/api/v1/device/push-token": {
+      "category": "push",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Native APNs/FCM/Live Activity push token registration; Web uses /gateway/events WebSocket real-time alerts."
+    },
+    "/api/v1/devices": {
+      "category": "auth",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Host-local admin endpoint for listing/revoking paired devices (surfaced in Web PWA Settings and mgy CLI)."
+    },
+    "/api/v1/e2ee/pair": {
+      "category": "e2ee",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Relay E2EE pairing handshake used by PWA and mobile clients."
+    },
+    "/api/v1/e2ee/rpc": {
+      "category": "e2ee",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Relay E2EE encrypted HTTP tunnel used by PWA SW and native clients."
+    },
+    "/api/v1/e2ee/ws": {
+      "category": "e2ee",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Relay E2EE encrypted WebSocket tunnel used by PWA and native clients."
+    },
+    "/api/v1/files/content": {
+      "category": "media",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Reads text/markdown file contents and artifact metadata for Web PWA, iOS, and Android; Desktop Web reads files via native upstream RPCs."
+    },
+    "/api/v1/files/raw": {
+      "category": "media",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Streams raw binary/media files with Range/ETag/sandbox CSP across all four clients (including Desktop Web direct-download hook)."
+    },
+    "/api/v1/files/wechat-chat": {
+      "category": "media",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Parses WeChat chat archive bundles for Web PWA, iOS, and Android preview drawers."
+    },
+    "/api/v1/files/zip-entry": {
+      "category": "media",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Streams individual entries and thumbnails from zip archives for Web PWA, iOS, and Android."
+    },
+    "/api/v1/hub/internal/event": {
+      "category": "hub",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Internal node-to-hub push event transport, never called directly by end-user clients."
+    },
+    "/api/v1/hub/links": {
+      "category": "hub",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Node-side Hub link inspection and revocation endpoint invoked by mgy CLI (`mgy hub links` / `mgy hub unlink`)."
+    },
+    "/api/v1/hub/pair-code": {
+      "category": "hub",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Node-side local Hub pairing code issuance endpoint invoked by mgy CLI."
+    },
+    "/api/v1/hub/pair-confirm": {
+      "category": "hub",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Internal node-to-hub pairing confirmation handshake called by the Hub server."
+    },
+    "/api/v1/hub/pair-request": {
+      "category": "hub",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Internal node-to-hub pairing initiation handshake called by the Hub server."
+    },
+    "/api/v1/hub/register": {
+      "category": "hub",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Internal LAN mgy node-to-hub cluster registration endpoint."
+    },
+    "/api/v1/hub/verify": {
+      "category": "hub",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Internal node-to-hub IP and token verification probe."
+    },
+    "/api/v1/push/preferences": {
+      "category": "push",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Push/alert notification preferences configured by Web PWA, iOS, and Android; Desktop Web does not manage push preferences."
+    },
+    "/api/v1/version": {
+      "category": "gateway",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Public gateway version probe used by Web PWA; iOS and Android read gateway version/capabilities via /gateway/self/update and /gateway/status."
+    },
+    "/gateway": {
+      "category": "gateway",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Root prefix mount for gateway proxy routes."
+    },
+    "/gateway/ai-assist/logs": {
+      "category": "ai_assist",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/gateway/ai-assist/models": {
+      "category": "ai_assist",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/gateway/ai-assist/prefs": {
+      "category": "ai_assist",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/gateway/ai-assist/translate": {
+      "category": "ai_assist",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/gateway/artifacts/snapshots": {
+      "category": "artifacts",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses upstream workbench history; PWA/iOS/Android use snapshot history viewer."
+    },
+    "/gateway/audio/dictate": {
+      "category": "voice",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Streaming audio dictation websocket for PWA and mobile clients."
+    },
+    "/gateway/automations": {
+      "category": "automations",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native Antigravity Automations UI."
+    },
+    "/gateway/automations/create": {
+      "category": "automations",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native Antigravity Automations UI."
+    },
+    "/gateway/automations/delete": {
+      "category": "automations",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native Antigravity Automations UI."
+    },
+    "/gateway/automations/logs": {
+      "category": "automations",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native Antigravity Automations UI."
+    },
+    "/gateway/automations/manage": {
+      "category": "automations",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native Antigravity Automations UI."
+    },
+    "/gateway/automations/update": {
+      "category": "automations",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native Antigravity Automations UI."
+    },
+    "/gateway/browser": {
+      "category": "browser_agent",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web embeds upstream browser subagent view directly."
+    },
+    "/gateway/btw/cancel": {
+      "category": "btw",
+      "desktop_web": "native_upstream",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Gateway /btw cancellation helper retained for API completeness; Desktop Web uses native /btw drawer, and Web PWA/iOS/Android cancel side-question runs via standard CancelCascadeInvocation."
+    },
+    "/gateway/btw/list": {
+      "category": "btw",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native /btw side-question drawer."
+    },
+    "/gateway/btw/reply": {
+      "category": "btw",
+      "desktop_web": "native_upstream",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Gateway /btw follow-up reply helper retained for API completeness; Desktop Web uses native /btw drawer, and Web PWA/iOS/Android send follow-ups via standard SendUserCascadeMessage."
+    },
+    "/gateway/btw/start": {
+      "category": "btw",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native /btw side-question drawer."
+    },
+    "/gateway/btw/status": {
+      "category": "btw",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native /btw side-question drawer."
+    },
+    "/gateway/cascade/archive": {
+      "category": "conversation",
+      "desktop_web": "native_upstream",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Gateway conversation archive wrapper retained for API compatibility; Desktop Web uses native archive, and Web PWA/iOS/Android archive/delete via upstream annotations/delete RPCs."
+    },
+    "/gateway/cascade/changes": {
+      "category": "git_diff",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native Antigravity diff viewer."
+    },
+    "/gateway/cascade/chapters": {
+      "category": "turn_outline",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/gateway/cascade/focus": {
+      "category": "conversation",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Syncs focused conversation back to desktop host."
+    },
+    "/gateway/cascade/fork": {
+      "category": "conversation",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native Antigravity branch/fork."
+    },
+    "/gateway/cascade/interaction": {
+      "category": "conversation",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native approval cards."
+    },
+    "/gateway/cascade/invalidate": {
+      "category": "conversation",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Internal/legacy manual trajectory cache invalidation hook; all clients rely on automatic gateway mutation invalidation and /gateway/events pushes."
+    },
+    "/gateway/cascade/messages": {
+      "category": "conversation",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/gateway/cascade/new": {
+      "category": "conversation",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web starts sessions via native workbench RPC."
+    },
+    "/gateway/cascade/permissions": {
+      "category": "permissions",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web exposes per-session permissions natively."
+    },
+    "/gateway/cascade/proceed/dismiss": {
+      "category": "conversation",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Dismisses Proceed prompt state across gateway clients."
+    },
+    "/gateway/cascade/revert/execute": {
+      "category": "conversation",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native Antigravity undo/revert."
+    },
+    "/gateway/cascade/revert/preview": {
+      "category": "conversation",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native Antigravity undo/revert."
+    },
+    "/gateway/cascade/star": {
+      "category": "conversation",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native Antigravity star toggle."
+    },
+    "/gateway/cascade/steps": {
+      "category": "conversation",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Paginated earlier-steps loader for Web PWA chat stream; iOS and Android use paginated /gateway/cascade/messages and Desktop Web uses native trajectory RPCs."
+    },
+    "/gateway/cascade/stream": {
+      "category": "conversation",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Gateway-normalized step stream WebSocket for PWA and mobile."
+    },
+    "/gateway/cascade/task/background": {
+      "category": "tasks",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native task controls."
+    },
+    "/gateway/cascade/task/stop": {
+      "category": "tasks",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native task controls."
+    },
+    "/gateway/cascade/touch": {
+      "category": "conversation",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Legacy cache-touch alias of /gateway/cascade/invalidate retained for backwards compatibility; current clients rely on automatic mutation tracking."
+    },
+    "/gateway/context/mentions": {
+      "category": "composer",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native @-mention autocomplete."
+    },
+    "/gateway/conversation-order": {
+      "category": "conversation",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/gateway/desktop": {
+      "category": "host_update",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Remote desktop IDE update check/apply prefix; Desktop Web users already see native IDE updater."
+    },
+    "/gateway/desktop-bundle.js": {
+      "category": "gateway",
+      "desktop_web": "supported",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Combined, ETag-cached Desktop Web enhancement script bundle served exclusively to Desktop Web."
+    },
+    "/gateway/diagnostics/logs": {
+      "category": "diagnostics",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Redacted field diagnostics log bundle used by Web PWA, iOS, and Android troubleshoot views."
+    },
+    "/gateway/drafts": {
+      "category": "composer",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/gateway/environments": {
+      "category": "workspace",
+      "desktop_web": "native_upstream",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Compatibility alias of /gateway/remotes; Desktop Web uses native environments switcher and Web PWA/iOS/Android query /gateway/remotes directly."
+    },
+    "/gateway/events": {
+      "category": "events",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/gateway/file-limits": {
+      "category": "media",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/gateway/fs/dirs": {
+      "category": "workspace",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native OS folder picker."
+    },
+    "/gateway/fs/mkdir": {
+      "category": "workspace",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native OS folder picker."
+    },
+    "/gateway/git/branches": {
+      "category": "git",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Git panel."
+    },
+    "/gateway/git/checkout": {
+      "category": "git",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Git panel."
+    },
+    "/gateway/git/commit": {
+      "category": "git",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Git panel."
+    },
+    "/gateway/git/discard": {
+      "category": "git",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Git panel."
+    },
+    "/gateway/git/push": {
+      "category": "git",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Git panel."
+    },
+    "/gateway/git/status": {
+      "category": "git",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Git panel."
+    },
+    "/gateway/github/pull-requests": {
+      "category": "git",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native GitHub PR integration."
+    },
+    "/gateway/hub/filter": {
+      "category": "hub",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Hub cluster filter surfaced in Web PWA and mgy CLI; mobile apps use multi-gateway profile switcher."
+    },
+    "/gateway/hub/nodes": {
+      "category": "hub",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Hub cluster node management surfaced in Web PWA and mgy CLI; mobile apps use multi-gateway profiles."
+    },
+    "/gateway/hub/pair/confirm": {
+      "category": "hub",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Hub-side cluster node pairing confirmation invoked by mgy CLI (`mgy hub add`)."
+    },
+    "/gateway/hub/pair/start": {
+      "category": "hub",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Hub-side cluster node pairing initiation invoked by mgy CLI (`mgy hub add`)."
+    },
+    "/gateway/hub/status": {
+      "category": "hub",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Hub cluster status probe (Web PWA / mgy CLI)."
+    },
+    "/gateway/launchpad-shortcuts": {
+      "category": "launchpad",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "New-chat launchpad shortcuts shared across PWA, iOS, and Android."
+    },
+    "/gateway/marketplace": {
+      "category": "plugins",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native Marketplace sidebar."
+    },
+    "/gateway/mcp/app": {
+      "category": "mcp",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "MCP App interactive HTML surface proxied for PWA/mobile."
+    },
+    "/gateway/mcp/oauth": {
+      "category": "mcp",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "MCP OAuth connect/disconnect prefix; Desktop Web uses native OAuth flow."
+    },
+    "/gateway/mcp/refresh": {
+      "category": "mcp",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native MCP settings."
+    },
+    "/gateway/mcp/toggle": {
+      "category": "mcp",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native MCP settings."
+    },
+    "/gateway/memories": {
+      "category": "memories",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native Memories UI."
+    },
+    "/gateway/model-preferences": {
+      "category": "models",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Syncs favorite 1/2 models across PWA, iOS, and Android."
+    },
+    "/gateway/models": {
+      "category": "models",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web uses native model selector."
+    },
+    "/gateway/narration": {
+      "category": "voice",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "TTS narration playback for PWA and mobile."
+    },
+    "/gateway/oauth/callback-forward": {
+      "category": "mcp",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Forwards remote mobile/PWA OAuth callbacks back to host localhost callback listener."
+    },
+    "/gateway/permissions": {
+      "category": "permissions",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web configures global permissions natively."
+    },
+    "/gateway/plugins": {
+      "category": "plugins",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Plugins Manager."
+    },
+    "/gateway/plugins/auth": {
+      "category": "plugins",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Plugins Manager."
+    },
+    "/gateway/plugins/delete": {
+      "category": "plugins",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Plugins Manager."
+    },
+    "/gateway/plugins/grants/revoke": {
+      "category": "plugins",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Plugins Manager."
+    },
+    "/gateway/plugins/install": {
+      "category": "plugins",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Plugins Manager."
+    },
+    "/gateway/projects": {
+      "category": "workspace",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native workspace list."
+    },
+    "/gateway/projects/alias": {
+      "category": "workspace",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Custom workspace alias synced across PWA, iOS, and Android."
+    },
+    "/gateway/projects/clone": {
+      "category": "workspace",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native clone flow."
+    },
+    "/gateway/projects/clone/cancel": {
+      "category": "workspace",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native clone flow."
+    },
+    "/gateway/projects/clone/status": {
+      "category": "workspace",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native clone flow."
+    },
+    "/gateway/projects/create": {
+      "category": "workspace",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native open-folder flow."
+    },
+    "/gateway/projects/trust": {
+      "category": "workspace",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Workspace Trust prompt."
+    },
+    "/gateway/remotes": {
+      "category": "workspace",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native SSH Remote explorer."
+    },
+    "/gateway/rescan": {
+      "category": "gateway",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "Manual upstream Antigravity re-discovery triggered from Web PWA; mobile apps rely on automatic gateway ensureActiveUpstream recovery."
+    },
+    "/gateway/rpc-mux": {
+      "category": "gateway",
+      "desktop_web": "supported",
+      "web_pwa": "exempt",
+      "ios": "exempt",
+      "android": "exempt",
+      "note": "WebSocket Connect-RPC multiplexer injected exclusively into Desktop Web to multiplex Subscribe*/Watch*/*Stream RPCs over one connection."
+    },
+    "/gateway/search/code": {
+      "category": "search",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native global code search."
+    },
+    "/gateway/search/files": {
+      "category": "search",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Quick Open file search."
+    },
+    "/gateway/self": {
+      "category": "host_update",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "mgy gateway self-update check and apply prefix."
+    },
+    "/gateway/sidecar-ui": {
+      "category": "mcp",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Proxies sidecar plugin UI surfaces for PWA and mobile."
+    },
+    "/gateway/slash-commands": {
+      "category": "composer",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native slash-command menu."
+    },
+    "/gateway/status": {
+      "category": "gateway",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Gateway health, upstream status, and capability probe used by Web PWA, iOS, and Android; Desktop Web interacts directly with proxied upstream RPCs."
+    },
+    "/gateway/subagent/browser": {
+      "category": "browser_agent",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web renders native browser subagent frames."
+    },
+    "/gateway/subagent/browser/skip": {
+      "category": "browser_agent",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web handles browser subagent controls natively."
+    },
+    "/gateway/subagent/browser/whitelist": {
+      "category": "browser_agent",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web handles browser origin allowlist natively."
+    },
+    "/gateway/subagent/message": {
+      "category": "subagents",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web handles subagent messaging natively."
+    },
+    "/gateway/subagent/stop": {
+      "category": "subagents",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web handles subagent stop natively."
+    },
+    "/gateway/swarm": {
+      "category": "swarm",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Swarm board."
+    },
+    "/gateway/swarm/feedback": {
+      "category": "swarm",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Swarm board."
+    },
+    "/gateway/swarm/nudge": {
+      "category": "swarm",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native Swarm board."
+    },
+    "/gateway/tasks/background": {
+      "category": "tasks",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native background tasks panel."
+    },
+    "/gateway/tasks/background/log": {
+      "category": "tasks",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native task terminal logs."
+    },
+    "/gateway/terminal/close": {
+      "category": "terminal",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native integrated terminal."
+    },
+    "/gateway/terminal/create": {
+      "category": "terminal",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native integrated terminal."
+    },
+    "/gateway/terminal/input": {
+      "category": "terminal",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native integrated terminal."
+    },
+    "/gateway/terminal/stream": {
+      "category": "terminal",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native integrated terminal."
+    },
+    "/gateway/terminals": {
+      "category": "terminal",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Desktop Web has native integrated terminal."
+    },
+    "/gateway/ui-preferences": {
+      "category": "preferences",
+      "desktop_web": "supported",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported"
+    },
+    "/gateway/upstream/launch": {
+      "category": "gateway",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Remote/auto Antigravity upstream launch on error recovery (added in v1.3.1)."
+    },
+    "/gateway/workflow-templates": {
+      "category": "composer",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Workflow templates synced across PWA, iOS, and Android."
+    },
+    "/gateway/worktree": {
+      "category": "worktree",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Worktree create/diff/checkout/delete prefix; Desktop Web uses native Git Worktree UI."
+    },
+    "/gateway/worktree/pr": {
+      "category": "worktree",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Worktree PR creation/update; exact route matched before /gateway/worktree/ prefix."
+    }
+  }
+}

@@ -6,6 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
+  <link rel="manifest" href="/manifest-en.json" />
   <script>
     (function () {
       try {
@@ -65,8 +66,6 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="manifest" href="/manifest-en.json" />
-  <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" />
   <link rel="stylesheet" href="/style.css?v=89" />
 </head>
 <body>
@@ -96,7 +95,14 @@
         <div id="nav-inline-title" class="nav-inline-title hidden">
           <div class="chat-title-row">
             <span id="chat-title-text" class="title-text">会话详情</span>
-            <div id="chat-context-ring-btn" class="context-ring-capsule hidden" title="查看上下文与生成速度">
+            <button id="chat-turn-outline-btn" class="turn-outline-capsule hidden" type="button" title="查看对话大纲与章节导航">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line>
+                <line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line>
+              </svg>
+              <span id="chat-turn-outline-text">1/1</span>
+            </button>
+            <div id="chat-context-ring-btn" class="context-ring-capsule hidden" role="button" tabindex="0" aria-label="查看上下文与生成速度" title="查看上下文与生成速度">
               <svg class="context-ring-svg" width="20" height="20" viewBox="0 0 36 36">
                 <path class="context-ring-bg" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-width="3.5" opacity="0.25"/>
                 <path id="context-ring-circle" class="context-ring-val" stroke-dasharray="0, 100" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-width="3.5"/>
@@ -166,7 +172,7 @@
         </div>
 
         <!-- Cockpit Gemini 5h Quota Status Bar -->
-        <div id="quota-status-bar" class="quota-status-bar" role="button" aria-label="查看全账号额度" style="display: none;">
+        <div id="quota-status-bar" class="quota-status-bar" role="button" tabindex="0" aria-label="查看全账号额度" style="display: none;">
           <div class="quota-status-capsule">
             <div class="quota-capsule-left">
               <svg id="quota-bolt-icon" class="quota-bolt-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.5h-6.7z"></path></svg>
@@ -184,7 +190,7 @@
         </div>
 
         <!-- Global Background Tasks Status Bar (Antigravity 2.30.0 ListBackgroundTasks) -->
-        <div id="global-tasks-bar" class="quota-status-bar" role="button" aria-label="查看全局后台任务" style="display: none;">
+        <div id="global-tasks-bar" class="quota-status-bar" role="button" tabindex="0" aria-label="查看全局后台任务" style="display: none;">
           <div class="quota-status-capsule global-tasks-capsule">
             <div class="quota-capsule-left">
               <span class="global-tasks-icon">&gt;_</span>
@@ -215,6 +221,15 @@
 
       <!-- View 2: iOS Chat View -->
       <section id="view-chat" class="view">
+        <div id="split-empty-state" class="split-empty-state" aria-hidden="true">
+          <div class="split-empty-inner">
+            <div class="split-empty-icon">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+            </div>
+            <div class="split-empty-title" data-i18n="选择一个会话开始">选择一个会话开始</div>
+            <div class="split-empty-sub" data-i18n="从左侧列表点选会话，或按 ⌘K 搜索 · 点击右上角 + 新建会话">从左侧列表点选会话，或按 ⌘K 搜索 · 点击右上角 + 新建会话</div>
+          </div>
+        </div>
         <div id="workspace-trust-banner" class="workspace-trust-banner hidden" role="status">
           <div class="wtb-main">
             <span class="wtb-icon" aria-hidden="true">🛡️</span>
@@ -356,6 +371,9 @@
           </div>
         </div>
 
+        <!-- Roaming Draft Conflict Banner (Apple-HIG non-blocking) -->
+        <div id="draft-conflict-banner" class="draft-conflict-banner hidden" role="status" aria-live="polite"></div>
+
         <!-- Sticky iOS Chat Input Bar -->
         <div class="ios-input-bar">
           <!-- 斜杠命令：键入 "/" 弹出的列表（见 js/slash.js） -->
@@ -377,12 +395,20 @@
               </svg>
               <span>Continue</span>
             </button>
-            <button id="btn-proceed" class="chip-pill chip-proceed hidden" type="button">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
-                <polygon points="5 3 19 12 5 21 5 3"></polygon>
-              </svg>
-              <span>Proceed</span>
-            </button>
+            <span id="proceed-chip-group" class="proceed-chip-group hidden">
+              <button id="btn-proceed" class="chip-pill chip-proceed" type="button">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+                <span>Proceed</span>
+              </button>
+              <button id="btn-proceed-dismiss" class="chip-pill chip-proceed-dismiss" type="button" title="暂时忽略提醒" aria-label="暂时忽略提醒">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </span>
 
             <div id="suggested-responses-bar" class="suggest-chips hidden"></div>
 
@@ -508,7 +534,7 @@
     </div>
 
     <!-- iOS Bottom Sheet: New Conversation (Aligned with NewConversationSheet.swift) -->
-    <div id="sheet-new" class="ios-sheet-overlay hidden">
+    <div id="sheet-new" class="ios-sheet-overlay hidden" role="dialog" aria-modal="true" aria-label="新建对话">
       <div class="ios-sheet-card">
         <div class="sheet-grabber"></div>
         <div id="sheet-new-main" class="sheet-new-view">
@@ -545,7 +571,7 @@
     <div id="workflow-picker-overlay" class="model-picker-overlay wf-picker-overlay hidden"></div>
 
     <!-- iOS Bottom Sheet: Settings & Gateway Status (Aligned with SettingsSheet.swift) -->
-    <div id="sheet-settings" class="ios-sheet-overlay hidden">
+    <div id="sheet-settings" class="ios-sheet-overlay hidden" role="dialog" aria-modal="true" aria-label="设置">
       <div class="ios-sheet-card">
         <div class="sheet-grabber"></div>
         <div id="settings-header-main" class="sheet-header">
@@ -578,6 +604,18 @@
             </div>
             <button id="btn-open-pairing" class="ios-cell-button">
               <span>输入配对码 / 配对链接</span>
+            </button>
+            <button id="btn-open-paired-devices" class="ios-cell-button between settings-nav-row" type="button">
+              <span class="cell-label" data-i18n="已配对设备与安全">已配对设备与安全</span>
+              <span class="settings-nav-trailing">
+                <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </span>
+            </button>
+            <button id="btn-open-hub-hosts" class="ios-cell-button between settings-nav-row" type="button">
+              <span class="cell-label" data-i18n="宿主机切换与多机集群">宿主机切换与多机集群</span>
+              <span class="settings-nav-trailing">
+                <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </span>
             </button>
             <button id="btn-unpair-device" class="ios-cell-button destructive hidden">
               <span>解除此设备配对 (清除凭据)</span>
@@ -620,7 +658,7 @@
             <button id="btn-refresh-models" class="ios-cell-button" type="button">
               <span>刷新模型列表</span>
             </button>
-            <div id="settings-models-note" class="settings-note">新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。</div>
+            <div id="settings-models-note" class="settings-note">新对话默认使用首选模型，已有对话自动同步电脑端最新模型；短按模型按钮切换首选与次选，长按可任选模型。</div>
           </div>
 
           <!-- 扩展与能力 -->
@@ -683,12 +721,16 @@
             </div>
             <div class="ios-cell between">
               <span class="cell-label">界面与代码字号</span>
-              <select id="settings-font-size-scale" style="background: transparent; color: var(--ios-label, #fff); border: none; font-size: 13px; font-weight: 500; outline: none; padding: 4px;">
+              <select id="settings-font-size-scale" aria-label="界面与代码字号" style="background: transparent; color: var(--ios-label, #fff); border: none; font-size: 13px; font-weight: 500; outline: none; padding: 4px;">
                 <option value="compact">紧凑 (小字号)</option>
                 <option value="default" selected>标准 (默认)</option>
                 <option value="comfortable">舒适 (大字号)</option>
               </select>
             </div>
+            <label class="ios-cell between" for="settings-group-by-workspace" style="cursor: pointer;">
+              <span class="cell-label" data-i18n="按工作区分组">按工作区分组</span>
+              <input type="checkbox" id="settings-group-by-workspace" class="ios-switch-input" checked />
+            </label>
             <button id="btn-open-compact-settings" class="ios-cell-button between settings-nav-row" type="button">
               <span class="cell-label">界面显示</span>
               <span class="settings-nav-trailing">
@@ -698,6 +740,32 @@
             </button>
           </div>
           <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、字号缩放与语言；点进「界面显示」可按需自定义对话详情、启动台与额度指示。</div>
+
+          <!-- 文件传输限额 -->
+          <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="文件传输限额">文件传输限额</div>
+          <div class="ios-grouped-section">
+            <div class="ios-cell between">
+              <span class="cell-label" data-i18n="文件在线预览大小上限">文件在线预览大小上限</span>
+              <select id="settings-max-preview-mb" aria-label="文件在线预览大小上限" data-i18n-aria="文件在线预览大小上限" style="background: transparent; color: var(--ios-label, #fff); border: none; font-size: 13px; font-weight: 500; outline: none; padding: 4px; text-align: right;">
+                <option value="20">20 MB</option>
+                <option value="50" selected>50 MB</option>
+                <option value="100">100 MB</option>
+                <option value="200">200 MB</option>
+                <option value="500">500 MB</option>
+              </select>
+            </div>
+            <div class="ios-cell between">
+              <span class="cell-label" data-i18n="单文件下载大小上限">单文件下载大小上限</span>
+              <select id="settings-max-download-mb" aria-label="单文件下载大小上限" data-i18n-aria="单文件下载大小上限" style="background: transparent; color: var(--ios-label, #fff); border: none; font-size: 13px; font-weight: 500; outline: none; padding: 4px; text-align: right;">
+                <option value="200">200 MB</option>
+                <option value="500">500 MB</option>
+                <option value="1024">1 GB</option>
+                <option value="2048">2 GB</option>
+                <option value="0" selected data-i18n="不限制">不限制</option>
+              </select>
+            </div>
+          </div>
+          <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="控制附件在线预览与单文件下载的体积上限，修改后实时同步至本机网关。">控制附件在线预览与单文件下载的体积上限，修改后实时同步至本机网关。</div>
 
           <!-- 语音 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;">语音</div>
@@ -712,7 +780,7 @@
           <!-- Section 3: 本地数据与缓存 -->
           <div class="ios-grouped-section">
             <button id="btn-clear-web-cache" class="ios-cell-button destructive" type="button">
-              <span>清空本地会话与文档缓存</span>
+              <span data-i18n="清空本地对话与文档缓存">清空本地对话与文档缓存</span>
             </button>
           </div>
 
@@ -730,6 +798,12 @@
               <span class="cell-label">版本</span>
               <span id="settings-app-version" class="cell-value">--</span>
             </div>
+            <button id="btn-open-tips-guide" class="ios-cell-button between settings-nav-row" type="button">
+              <span class="cell-label" data-i18n="功能速查与快捷键指南">功能速查与快捷键指南</span>
+              <span class="settings-nav-trailing">
+                <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </span>
+            </button>
             <button id="btn-settings-desktop-update" class="ios-cell-button between settings-nav-row" type="button">
               <span class="cell-label">宿主机更新</span>
               <span class="settings-nav-trailing">
@@ -760,8 +834,8 @@
             <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-display-tool-details" style="cursor: pointer;">
                 <div class="compact-subtext">
-                  <span class="cell-label">工具执行详情</span>
-                  <span class="compact-subdesc">展开检索与命令步骤；关闭后收起为单行摘要</span>
+                  <span class="cell-label">默认展开命令与文件操作详情</span>
+                  <span class="compact-subdesc">展开检索、命令与文件操作步骤；关闭后收起为单行摘要</span>
                 </div>
                 <input type="checkbox" id="settings-display-tool-details" class="ios-switch-input" checked />
               </label>
@@ -774,7 +848,7 @@
               </label>
               <label class="ios-cell between compact-subcell-page" for="settings-display-always-ctx" style="cursor: pointer;">
                 <div class="compact-subtext">
-                  <span class="cell-label">常驻上下文胶囊</span>
+                  <span class="cell-label">顶部始终显示上下文占用</span>
                   <span class="compact-subdesc">顶栏始终显示占用比例；关闭后仅在 ≥ 70% 或预警时显示</span>
                 </div>
                 <input type="checkbox" id="settings-display-always-ctx" class="ios-switch-input" checked />
@@ -785,7 +859,7 @@
             <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-display-launchpad" style="cursor: pointer;">
                 <div class="compact-subtext">
-                  <span class="cell-label">新建对话启动台</span>
+                  <span class="cell-label">新建对话显示快捷入口</span>
                   <span class="compact-subdesc">展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘</span>
                 </div>
                 <input type="checkbox" id="settings-display-launchpad" class="ios-switch-input" checked />
@@ -796,15 +870,15 @@
             <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-display-pace-cursor" style="cursor: pointer;">
                 <div class="compact-subtext">
-                  <span class="cell-label">配额条匀速刻度针</span>
-                  <span class="compact-subdesc">在首页与配额条上显示时间均速基准刻度针</span>
+                  <span class="cell-label">周额度显示消耗进度线</span>
+                  <span class="compact-subdesc">在首页与额度条上显示按时间均速推进的消耗进度线</span>
                 </div>
                 <input type="checkbox" id="settings-display-pace-cursor" class="ios-switch-input" checked />
               </label>
               <label class="ios-cell between compact-subcell-page" for="settings-display-picker-quota" style="cursor: pointer;">
                 <div class="compact-subtext">
                   <span class="cell-label">模型选择器余量</span>
-                  <span class="compact-subdesc">长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）</span>
+                  <span class="compact-subdesc">长按模型按钮上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）</span>
                 </div>
                 <input type="checkbox" id="settings-display-picker-quota" class="ios-switch-input" checked />
               </label>
@@ -818,7 +892,35 @@
             </div>
           </div>
           <div id="settings-sub-alerts" class="hidden">
-            <div class="quota-section-header" style="margin: 6px 4px 6px;">任务与会话提醒</div>
+            <div class="quota-section-header" style="margin: 6px 4px 6px;">浏览器实时通知（仅本浏览器）</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-web-notif-enabled" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">完成与审批实时弹窗</span>
+                  <span class="compact-subdesc">后台对话完成、需审批或出错时触发弹窗与标签页闪烁</span>
+                </div>
+                <input type="checkbox" id="settings-web-notif-enabled" class="ios-switch-input" checked />
+              </label>
+              <label class="ios-cell between compact-subcell-page" for="settings-web-notif-sound" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">提示音</span>
+                  <span class="compact-subdesc">状态变化时播放轻量合成提示音（局域网 HTTP 同样可用）</span>
+                </div>
+                <input type="checkbox" id="settings-web-notif-sound" class="ios-switch-input" checked />
+              </label>
+              <div class="ios-cell between compact-subcell-page">
+                <div class="compact-subtext">
+                  <span class="cell-label">系统桌面通知</span>
+                  <span id="settings-web-notif-perm-status" class="compact-subdesc">检查权限中…</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                  <button type="button" id="btn-web-notif-grant" class="p3-mini-btn primary hidden">允许</button>
+                  <button type="button" id="btn-web-notif-test" class="p3-mini-btn">测试</button>
+                </div>
+              </div>
+            </div>
+            <div class="settings-note" style="margin: 6px 4px 12px;">以上实时弹窗、提示音与桌面通知仅保存在当前浏览器，不会覆盖其他设备的本地提醒设置。</div>
+            <div class="quota-section-header" style="margin: 14px 4px 6px;">任务与对话提醒（跨设备网关同步）</div>
             <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-alert-task-completion" style="cursor: pointer;">
                 <div class="compact-subtext">
@@ -843,7 +945,7 @@
               </label>
             </div>
             <div class="settings-note" style="margin: 6px 4px 14px;">审批请求与 Agent 提问在推送开启时始终提醒，确保离席不漏批。</div>
-            <div class="quota-section-header" style="margin: 6px 4px 6px;">额度与配额提醒</div>
+            <div class="quota-section-header" style="margin: 6px 4px 6px;">额度提醒</div>
             <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-alert-quota-low" style="cursor: pointer;">
                 <div class="compact-subtext">
@@ -862,12 +964,12 @@
               <label class="ios-cell between compact-subcell-page" for="settings-alert-quota-anomaly" style="cursor: pointer;">
                 <div class="compact-subtext">
                   <span class="cell-label">异常骤降与静默扣额</span>
-                  <span class="compact-subdesc">短时骤降或无活跃会话却发生扣额时提醒</span>
+                  <span class="compact-subdesc">短时骤降或无活跃对话却发生扣额时提醒</span>
                 </div>
                 <input type="checkbox" id="settings-alert-quota-anomaly" data-alert-key="quota_anomaly" class="ios-switch-input" checked />
               </label>
             </div>
-            <div id="settings-alerts-footer" class="settings-note" style="margin: 6px 4px 14px;">开关实时同步至本机网关并跨设备生效。</div>
+            <div id="settings-alerts-footer" class="settings-note" style="margin: 6px 4px 14px;">浏览器通知为本机独立设置；任务与额度提醒开关及其他漫游界面偏好经由本机网关实时同步至多端。</div>
           </div>
           <div id="settings-sub-ai-assist" class="hidden">
             <div id="ai-assist-translation-section">
@@ -875,8 +977,8 @@
               <div class="ios-grouped-section compact-subpanel">
                 <label class="ios-cell between compact-subcell-page" for="settings-ai-title-translate" style="cursor: pointer;">
                   <div class="compact-subtext">
-                    <span id="settings-ai-title-label" class="cell-label" data-i18n-skip="1">会话标题翻译</span>
-                    <span id="settings-ai-title-desc" class="compact-subdesc" data-i18n-skip="1">新会话生成英文标题后自动翻译为简体中文并覆盖</span>
+                    <span id="settings-ai-title-label" class="cell-label" data-i18n-skip="1">对话标题翻译</span>
+                    <span id="settings-ai-title-desc" class="compact-subdesc" data-i18n-skip="1">新对话生成英文标题后自动翻译为简体中文并覆盖</span>
                   </div>
                   <input type="checkbox" id="settings-ai-title-translate" class="ios-switch-input" />
                 </label>
@@ -902,7 +1004,7 @@
                   <input type="checkbox" id="settings-ai-step-detail-translate" class="ios-switch-input" />
                 </label>
               </div>
-              <div id="settings-ai-translation-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端展示译文，不修改桌面端原始记录。</div>
+              <div id="settings-ai-translation-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">对话标题翻译仅覆盖开启后的新对话，不改动已有对话；其余翻译仅在客户端展示译文，不修改桌面端原始记录。</div>
             </div>
 
             <div class="quota-section-header" style="margin: 6px 4px 6px;">提示词建议</div>
@@ -917,7 +1019,7 @@
             </div>
             <div class="settings-note" style="margin: 6px 4px 14px;">存在审批卡片、Proceed/Continue 按钮或输入框已有草稿时自动隐藏，避免打扰。</div>
 
-            <div class="quota-section-header" style="margin: 6px 4px 6px;">长会话防失忆</div>
+            <div class="quota-section-header" style="margin: 6px 4px 6px;">长对话防失忆</div>
             <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-ai-rehydrate" style="cursor: pointer;">
                 <div class="compact-subtext">
@@ -932,14 +1034,27 @@
             <div class="quota-section-header" style="margin: 6px 4px 6px;">推理通道</div>
             <div class="ios-grouped-section">
               <button id="btn-open-ai-assist-engine" class="ios-cell-button between settings-nav-row" type="button">
-                <span class="cell-label">推理引擎与 API 来源</span>
+                <span class="cell-label">翻译推理通道</span>
                 <span class="settings-nav-trailing">
-                  <span id="settings-ai-model-name" class="cell-value" data-i18n-skip="1">Antigravity 内置</span>
+                  <span id="settings-ai-model-name" class="cell-value" data-i18n-skip="1">未配置 API</span>
+                  <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </span>
+              </button>
+              <button id="btn-open-ai-next-prompt-engine" class="ios-cell-button between settings-nav-row" type="button">
+                <span class="cell-label">提示词建议通道</span>
+                <span class="settings-nav-trailing">
+                  <span id="settings-ai-next-prompt-engine-name" class="cell-value" data-i18n-skip="1">跟随翻译通道</span>
+                  <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </span>
+              </button>
+              <button id="btn-open-ai-translation-logs" class="ios-cell-button between settings-nav-row" type="button">
+                <span class="cell-label">翻译日志与模块诊断</span>
+                <span class="settings-nav-trailing">
                   <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
                 </span>
               </button>
             </div>
-            <div id="settings-ai-engine-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">默认通过本机 Antigravity 原生接口无状态执行；如需独立额度或自定义模型，可点进上方配置自有 API Key。</div>
+            <div id="settings-ai-engine-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">请点进上方配置自有 API Key 后使用智能翻译；除非手动选择 Antigravity 内置通道，否则不会使用内置接口。</div>
           </div>
           <div id="settings-sub-ai-assist-engine" class="hidden">
             <div class="quota-section-header" style="margin: 6px 4px 6px;">服务商协议</div>
@@ -950,11 +1065,11 @@
               </div>
               <div class="ios-cell between">
                 <span class="cell-label">当前生效模型</span>
-                <span id="settings-ai-engine-active-model" class="cell-value" data-i18n-skip="1">Gemini 3.8 Flash</span>
+                <span id="settings-ai-engine-active-model" class="cell-value" data-i18n-skip="1">未配置 API</span>
               </div>
             </div>
             <div id="ai-engine-switch-builtin-wrap" class="ai-engine-action-wrap hidden">
-              <button type="button" id="btn-ai-engine-switch-builtin" class="ai-engine-btn primary full" data-i18n-skip="1">切换回内置通道</button>
+              <button type="button" id="btn-ai-engine-switch-builtin" class="ai-engine-btn primary full" data-i18n-skip="1">切换为 Antigravity 内置通道</button>
             </div>
             <div id="settings-ai-engine-draft-note" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">切换服务商仅编辑草稿，不会自动覆盖网关配置；确认后点击下方按钮保存生效。</div>
 
@@ -1057,19 +1172,19 @@
                 <span class="perm-option-check" aria-hidden="true">✓</span>
               </button>
             </div>
-            <div class="settings-note" style="margin: 6px 4px 14px;">同步写入桌面端全局默认权限；未单独覆盖的会话将自动跟随此处设定。</div>
+            <div class="settings-note" style="margin: 6px 4px 14px;">同步写入桌面端全局默认权限；未单独覆盖的对话将自动跟随此处设定。</div>
 
-            <div class="quota-section-header" style="margin: 6px 4px 6px;">会话内快捷入口</div>
+            <div class="quota-section-header" style="margin: 6px 4px 6px;">对话内快捷入口</div>
             <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-show-input-perm-chip" style="cursor: pointer;">
                 <div class="compact-subtext">
-                  <span class="cell-label">输入栏显示单会话权限胶囊</span>
-                  <span class="compact-subdesc">默认关闭；开启后在模型胶囊右侧显示当前会话审核模式，轻点可单独调整</span>
+                  <span class="cell-label">输入框旁显示权限快捷按钮</span>
+                  <span class="compact-subdesc">默认关闭；开启后在模型按钮右侧显示当前对话权限，轻点可单独调整</span>
                 </div>
                 <input type="checkbox" id="settings-show-input-perm-chip" class="ios-switch-input" />
               </label>
             </div>
-            <div class="settings-note" style="margin: 6px 4px 14px;">关闭状态下输入框保持极简；随时可通过长按会话右上角工具按钮调整当前会话的权限模式，并与桌面端双向同步。</div>
+            <div class="settings-note" style="margin: 6px 4px 14px;">关闭状态下输入框保持极简；随时可通过长按对话右上角工具按钮调整当前对话的权限模式，并与桌面端双向同步。</div>
           </div>
           <div id="settings-sub-host-updates" class="hidden"></div>
         </div>
@@ -1078,7 +1193,7 @@
     </div>
 
     <!-- iOS Bottom Sheet: Device Pairing -->
-    <div id="sheet-pairing" class="ios-sheet-overlay hidden">
+    <div id="sheet-pairing" class="ios-sheet-overlay hidden" role="dialog" aria-modal="true" aria-label="设备配对鉴权">
       <div class="ios-sheet-card">
         <div class="sheet-grabber"></div>
         <div class="sheet-header">
@@ -1110,7 +1225,7 @@
     </div>
 
     <!-- iOS Bottom Sheet: 本会话改动 / diff（js/changes.js） -->
-    <div id="sheet-changes" class="ios-sheet-overlay hidden" data-feature="changes">
+    <div id="sheet-changes" class="ios-sheet-overlay hidden" data-feature="changes" role="dialog" aria-modal="true" aria-label="本对话改动">
       <div class="ios-sheet-card tall-sheet-card">
         <div class="sheet-grabber"></div>
         <div class="sheet-header">
@@ -1128,7 +1243,7 @@
     </div>
 
     <!-- iOS Bottom Sheet: Workflow 模板（js/workflows.js） -->
-    <div id="sheet-workflows" class="ios-sheet-overlay hidden">
+    <div id="sheet-workflows" class="ios-sheet-overlay hidden" role="dialog" aria-modal="true" aria-label="Workflow 模板">
       <div class="ios-sheet-card tall-sheet-card">
         <div class="sheet-grabber"></div>
         <div class="sheet-header">
@@ -1141,7 +1256,7 @@
     </div>
 
     <!-- iOS Bottom Sheet: Git 提交（js/git.js） -->
-    <div id="sheet-git" class="ios-sheet-overlay hidden">
+    <div id="sheet-git" class="ios-sheet-overlay hidden" role="dialog" aria-modal="true" aria-label="提交改动">
       <div class="ios-sheet-card tall-sheet-card">
         <div class="sheet-grabber"></div>
         <div class="sheet-header">
@@ -1154,7 +1269,7 @@
     </div>
 
     <!-- iOS Bottom Sheet: Cockpit Quota Monitor -->
-    <div id="sheet-quota" class="ios-sheet-overlay hidden">
+    <div id="sheet-quota" class="ios-sheet-overlay hidden" role="dialog" aria-modal="true" aria-label="账户与用量大盘">
       <div class="ios-sheet-card quota-sheet-card">
         <div class="sheet-grabber"></div>
         <div class="sheet-header">
@@ -1173,7 +1288,7 @@
         
         <!-- Segmented Control for Quotas vs Token History -->
         <div class="sheet-segmented-bar" id="quota-segmented-bar">
-          <button type="button" class="sheet-segment-btn active" data-tab="realtime">实时配额</button>
+          <button type="button" class="sheet-segment-btn active" data-tab="realtime">实时额度</button>
           <button type="button" class="sheet-segment-btn" data-tab="history">Token 历史看板</button>
         </div>
 
@@ -1226,11 +1341,34 @@
             <!-- Global Classic Book Equivalent Easter Egg -->
             <div id="token-book-easter-egg" class="token-book-banner hidden"></div>
 
-            <!-- Terminal Source Split Pill -->
-            <div class="token-source-pill">
-              <span id="kpi-desktop-split">桌面端: --</span>
-              <span class="split-divider">·</span>
-              <span id="kpi-cli-split">CLI 端: --</span>
+            <!-- Terminal Source Split Pill + Share Report Card -->
+            <div class="token-source-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+              <div class="token-source-pill" style="margin-bottom:0;flex:1;">
+                <span id="kpi-desktop-split">桌面端: --</span>
+                <span class="split-divider">·</span>
+                <span id="kpi-cli-split">CLI 端: --</span>
+              </div>
+              <button type="button" id="btn-share-token-report" class="p3-mini-btn primary" style="flex-shrink:0;display:inline-flex;align-items:center;gap:4px;">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                <span>分享战报</span>
+              </button>
+            </div>
+
+            <!-- 14-Day Daily Token Bar Chart (4-View Cockpit Alignment) -->
+            <div id="token-14d-section" class="token-extra-card hidden">
+              <div class="heatmap-section-header" style="margin-top:0;">
+                <span>近 14 日用量趋势</span>
+                <span id="token-14d-cache-rate" class="token-extra-sub"></span>
+              </div>
+              <div id="token-14d-bars" class="token-14d-bars"></div>
+            </div>
+
+            <!-- Top Models Breakdown (4-View Cockpit Alignment) -->
+            <div id="token-top-models-section" class="token-extra-card hidden">
+              <div class="heatmap-section-header" style="margin-top:0;">
+                <span>主力模型分布与速率</span>
+              </div>
+              <div id="token-top-models-list" class="token-top-models-list"></div>
             </div>
 
             <!-- 52-Week GitHub Heatmap Section -->
@@ -1271,7 +1409,7 @@
     </div>
 
     <!-- Audit Sheet: Context & Generation Speed Inspector -->
-    <div id="sheet-audit" class="ios-sheet-overlay hidden">
+    <div id="sheet-audit" class="ios-sheet-overlay hidden" role="dialog" aria-modal="true" aria-label="实时上下文">
       <div class="ios-sheet-card audit-sheet-card">
         <div class="sheet-grabber"></div>
         <div class="sheet-header">
@@ -1321,6 +1459,10 @@
               <div class="audit-breakdown-row"><span>缓存命中 (Cache Read)</span><strong id="audit-session-cache">0</strong></div>
               <div class="audit-breakdown-row"><span>模型输出 (Output)</span><strong id="audit-session-output">0</strong></div>
               <div class="audit-breakdown-row"><span>深度思考 (Thinking)</span><strong id="audit-session-thinking">0</strong></div>
+              <div id="audit-subagent-split" class="hidden" style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--ios-separator,rgba(128,128,128,0.22));">
+                <div class="audit-breakdown-row"><span id="audit-main-split-label" data-i18n-skip="1">主对话</span><strong id="audit-main-split-val">0</strong></div>
+                <div class="audit-breakdown-row"><span id="audit-sub-split-label" data-i18n-skip="1">子智能体</span><strong id="audit-sub-split-val">0</strong></div>
+              </div>
             </div>
           </div>
           <details id="audit-breakdown-details" class="audit-breakdown-details hidden">
@@ -1339,7 +1481,7 @@
     </div>
 
     <!-- iOS Bottom Sheet: Markdown File / Plan Viewer -->
-    <div id="sheet-markdown-viewer" class="ios-sheet-overlay hidden">
+    <div id="sheet-markdown-viewer" class="ios-sheet-overlay hidden" role="dialog" aria-modal="true" aria-label="文档预览">
       <div class="ios-sheet-card md-viewer-sheet-card">
         <div class="sheet-grabber md-viewer-grabber"></div>
         <div class="sheet-header md-viewer-header">
@@ -1381,7 +1523,7 @@
     </div>
 
     <!-- iOS Native Alert: Rename Conversation (UIAlertController style) -->
-    <div id="alert-rename" class="ios-alert-overlay hidden">
+    <div id="alert-rename" class="ios-alert-overlay hidden" role="dialog" aria-modal="true" aria-label="重命名对话">
       <div class="ios-alert-box">
         <div class="ios-alert-header">
           <h3 class="ios-alert-title">重命名会话</h3>
@@ -1398,7 +1540,7 @@
     </div>
 
     <!-- iOS Native ActionSheet: Delete Conversation Confirmation -->
-    <div id="actionsheet-delete" class="ios-actionsheet-overlay hidden">
+    <div id="actionsheet-delete" class="ios-actionsheet-overlay hidden" role="dialog" aria-modal="true" aria-label="删除对话确认">
       <div class="ios-actionsheet-backdrop" id="actionsheet-delete-backdrop"></div>
       <div class="ios-actionsheet-container">
         <div class="ios-actionsheet-group">
@@ -1415,7 +1557,7 @@
     </div>
 
     <!-- iOS Native ActionSheet: Archive / Unarchive Conversation Confirmation -->
-    <div id="actionsheet-archive" class="ios-actionsheet-overlay hidden">
+    <div id="actionsheet-archive" class="ios-actionsheet-overlay hidden" role="dialog" aria-modal="true" aria-label="归档对话确认">
       <div class="ios-actionsheet-backdrop" id="actionsheet-archive-backdrop"></div>
       <div class="ios-actionsheet-container">
         <div class="ios-actionsheet-group">
@@ -1612,19 +1754,28 @@
   </dialog>
 
   <script defer src="/js/i18n.js?v=27"></script>
+  <script defer src="/js/shared/mgy_dialog.js?v=2"></script>
+  <script defer src="/js/shared/browser_alerts.js?v=3"></script>
+  <script defer src="/js/shared/turn_outline.js?v=2"></script>
+  <script defer src="/js/shared/revert_sheet.js?v=2"></script>
+  <script defer src="/js/shared/ai_assist_extras.js?v=2"></script>
+  <script defer src="/js/shared/share_card.js?v=1"></script>
+  <script defer src="/js/shared/composer_extras.js?v=1"></script>
+  <script defer src="/js/shared/power_ux.js?v=2"></script>
+  <script defer src="/js/shared/hub_devices.js?v=2"></script>
+  <script defer src="/js/shared/ui_prefs_sync.js?v=2"></script>
+  <script defer src="/js/shared/drafts_sync.js?v=3"></script>
   <script defer src="/js/e2ee.js?v=5"></script>
   <script defer src="/js/error_diagnostics.js?v=3"></script>
   <script defer src="/js/core.js?v=50"></script>
-  <script defer src="/js/nav.js?v=65"></script>
+  <script defer src="/js/nav.js?v=66"></script>
   <script defer src="/js/wechat_archive.js?v=2"></script>
   <script defer src="/js/chat.js?v=56"></script>
   <script defer src="/js/actions.js?v=48"></script>
-  <script defer src="/js/vendor/katex/katex.min.js?v=1"></script>
-  <script defer src="/js/vendor/katex/mhchem.min.js?v=1"></script>
   <script defer src="/js/media.js?v=44"></script>
   <script defer src="/js/cockpit.js?v=46"></script>
   <script defer src="/js/scan.js?v=2"></script>
-  <script defer src="/js/msgmenu.js?v=7"></script>
+  <script defer src="/js/msgmenu.js?v=8"></script>
   <script defer src="/js/slash.js?v=7"></script>
   <script defer src="/js/workflows.js?v=4"></script>
   <script defer src="/js/changes.js?v=3"></script>
@@ -1634,8 +1785,8 @@
   <script defer src="/js/swarm.js?v=9"></script>
   <script defer src="/js/egg.js?v=2"></script>
   <script defer src="/js/phase3.js?v=19"></script>
-  <script defer src="/js/v233.js?v=14"></script>
-  <script defer src="/js/phase4.js?v=5"></script>
+  <script defer src="/js/v233.js?v=15"></script>
+  <script defer src="/js/phase4.js?v=6"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
   <script defer src="/js/init.js?v=62"></script>
 </body>

@@ -48,6 +48,8 @@ async function copyTextToClipboard(text) {
   ta.remove();
   return ok;
 }
+window.copyTextToClipboard = copyTextToClipboard;
+window.showToast = showToast;
 
 // ---------------------------------------------------------------------------
 // 导出 Markdown（language_server ConvertTrajectoryToMarkdown，经网关透传）
@@ -159,9 +161,30 @@ function initMessageActions() {
         showToast(ok ? (typeof t === "function" ? t("已复制") : "已复制") : (typeof t === "function" ? t("复制失败，请长按文字手动选择") : "复制失败，请长按文字手动选择"));
       } else if (action === "export") {
         exportConversationMarkdown();
+      } else if (action === "share-card" && row) {
+        let prevUserText = "";
+        let prev = row.previousElementSibling;
+        while (prev) {
+          if (prev.classList?.contains("user") || prev.querySelector?.(".bubble.user")) {
+            prevUserText = messageRowText(prev);
+            break;
+          }
+          prev = prev.previousElementSibling;
+        }
+        const modelPill = document.getElementById("btn-model-switch")?.textContent?.trim() || "";
+        const convTitle = document.getElementById("chat-title-text")?.textContent?.trim() || "";
+        window.MgyShareCard?.openMessageShareCard?.({
+          userText: prevUserText,
+          agentText: messageRowText(row),
+          modelName: modelPill || "Antigravity Agent",
+          title: convTitle && convTitle !== "会话详情" && convTitle !== "Conversation Details" ? convTitle : "",
+        });
       } else if (action === "fork" && row) {
         const stepIdx = row.getAttribute("data-step-index");
         window.Phase3?.forkAtStep?.(stepIdx);
+      } else if (action === "revert" && row) {
+        const stepIdx = row.getAttribute("data-step-index");
+        window.MgyRevertSheet?.open?.(activeCascadeId, stepIdx, messageRowText(row));
       } else if (action === "narrate" && row) {
         window.Phase3?.narrateText?.(messageRowText(row));
       } else if (action === "btw" && row) {
@@ -228,7 +251,9 @@ function buildMessageActionsHtml(kind) {
   const icon = {
     copy: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>',
     export: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>',
+    shareCard: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>',
     fork: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><circle cx="18" cy="6" r="3"></circle><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"></path><path d="M12 12v3"></path></svg>',
+    revert: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"></path><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path></svg>',
     narrate: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>',
     btw: typeof window.renderSideQuestionIconHtml === "function"
       ? window.renderSideQuestionIconHtml(14)
@@ -237,9 +262,14 @@ function buildMessageActionsHtml(kind) {
   const tr = typeof t === "function" ? t : (s) => s;
   let html = `<button type="button" class="msg-action-btn" data-msg-action="copy">${icon.copy}<span>${tr("复制")}</span></button>`;
   html += `<button type="button" class="msg-action-btn" data-msg-action="btw">${icon.btw}<span>${tr("旁路快问")}</span></button>`;
+  if (kind === "user") {
+    html += `<button type="button" class="msg-action-btn" data-msg-action="revert" data-feature="revert">${icon.revert}<span>${tr("撤回")}</span></button>`;
+  }
   if (kind === "agent") {
     html += `<button type="button" class="msg-action-btn" data-msg-action="fork">${icon.fork}<span>${tr("分叉")}</span></button>`;
+    html += `<button type="button" class="msg-action-btn" data-msg-action="revert" data-feature="revert">${icon.revert}<span>${tr("撤回")}</span></button>`;
     html += `<button type="button" class="msg-action-btn" data-msg-action="narrate">${icon.narrate}<span>${tr("语音播报")}</span></button>`;
+    html += `<button type="button" class="msg-action-btn" data-msg-action="share-card">${icon.shareCard}<span>${tr("分享长图")}</span></button>`;
     html += `<button type="button" class="msg-action-btn" data-msg-action="export" data-feature="export">${icon.export}<span>${tr("导出MD")}</span></button>`;
   }
   return `<div class="msg-actions" data-msg-kind="${kind}">${html}</div>`;
