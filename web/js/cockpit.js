@@ -508,42 +508,94 @@ function renderPacedMetricBox(title, titleClass, bucket, tier, options = {}) {
   `;
 }
 
-function formatBankedResetBucketName(raw) {
+function analyzeBankedResetBuckets(bucketIds) {
+  let hasG5 = false;
+  let hasGW = false;
+  let hasC5 = false;
+  let hasCW = false;
+  let hasArgon = false;
+  const extras = [];
+  const seenExtras = new Set();
+
+  if (Array.isArray(bucketIds)) {
+    for (const raw of bucketIds) {
+      const trimmed = String(raw || "").trim();
+      if (!trimmed) continue;
+      const norm = trimmed.toLowerCase().replace(/_/g, "-");
+      if (norm === "gemini-5h") {
+        hasG5 = true;
+      } else if (norm === "gemini-weekly") {
+        hasGW = true;
+      } else if (norm === "3p-5h" || norm === "claude-5h") {
+        hasC5 = true;
+      } else if (norm === "3p-weekly" || norm === "claude-weekly") {
+        hasCW = true;
+      } else if (norm.includes("argon")) {
+        hasArgon = true;
+      } else if (!seenExtras.has(trimmed)) {
+        seenExtras.add(trimmed);
+        extras.push(trimmed);
+      }
+    }
+  }
+
   const tr = (s) => (typeof t === "function" ? t(s) : s);
-  const s = String(raw || "").trim();
-  const lower = s.toLowerCase();
-  if (lower === "gemini-5h" || lower === "gemini_5h") return "Gemini";
-  if (lower === "gemini-weekly" || lower === "gemini_weekly") return tr("Gemini Weekly");
-  if (lower === "3p-5h" || lower === "claude-5h" || lower === "claude_5h") return "Claude";
-  if (lower === "3p-weekly" || lower === "claude-weekly" || lower === "claude_weekly") return tr("Claude Weekly");
-  if (lower.includes("argon")) return "Argon";
-  return s;
+  const hasAnyKnown = hasG5 || hasGW || hasC5 || hasCW || hasArgon;
+  let pills = [];
+  let sortRank = 2;
+
+  if ((!hasAnyKnown && extras.length === 0) || (hasG5 && hasGW && hasC5 && hasCW)) {
+    pills = [tr("全部额度"), tr("5h + 周限")];
+    sortRank = 0;
+  } else if (hasG5 && hasC5 && !hasGW && !hasCW) {
+    pills = [tr("全模型"), tr("仅 5h")];
+    sortRank = 1;
+  } else if (hasGW && hasCW && !hasG5 && !hasC5) {
+    pills = [tr("全模型"), tr("仅周限")];
+    sortRank = 1;
+  } else if (hasG5 && hasGW && !hasC5 && !hasCW) {
+    pills = ["Gemini", tr("5h + 周限")];
+    sortRank = 1;
+  } else if (hasC5 && hasCW && !hasG5 && !hasGW) {
+    pills = ["Claude", tr("5h + 周限")];
+    sortRank = 1;
+  } else {
+    if (hasG5) pills.push("Gemini · 5h");
+    if (hasGW) pills.push(tr("Gemini Weekly"));
+    if (hasC5) pills.push("Claude · 5h");
+    if (hasCW) pills.push(tr("Claude Weekly"));
+  }
+  if (hasArgon) pills.push("Argon");
+  if (extras.length > 0) pills.push(...extras);
+  return { pills, sortRank };
 }
 
 function formatBankedResetExpire(isoStr) {
-  if (!isoStr) return { text: "", expiringSoon: false, expired: false };
+  if (!isoStr) return { text: "", expiringSoon: false, expired: false, ms: null };
   const d = new Date(isoStr);
-  if (isNaN(d.getTime())) return { text: "", expiringSoon: false, expired: false };
+  if (isNaN(d.getTime())) return { text: "", expiringSoon: false, expired: false, ms: null };
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
   const mmdd = `${mm}/${dd}`;
-  const remMs = d.getTime() - Date.now();
+  const ms = d.getTime();
+  const remMs = ms - Date.now();
   const expired = remMs <= 0;
   const expiringSoon = !expired && remMs > 0 && remMs <= 24 * 3600 * 1000;
+  const tpl = expiringSoon ? "{date} 临期" : "{date} 过期";
   const text = typeof t === "function"
-    ? t("{date} 过期", { date: mmdd })
-    : `${mmdd} 过期`;
-  return { text, expiringSoon, expired };
+    ? t(tpl, { date: mmdd })
+    : (expiringSoon ? `${mmdd} 临期` : `${mmdd} 过期`);
+  return { text, expiringSoon, expired, ms };
 }
 
 function renderBankedResetsSection(acc) {
-  const list = Array.isArray(acc?.banked_resets)
+  const rawList = Array.isArray(acc?.banked_resets)
     ? acc.banked_resets.filter((c) => c && Number(c.remaining_count || 0) > 0)
     : [];
-  if (list.length === 0) return "";
+  if (rawList.length === 0) return "";
   const tr = (s) => (typeof t === "function" ? t(s) : s);
 
-  const rowsHtml = list.map((card) => {
+  const items = rawList.map((card) => {
     const title = (card.display_label && String(card.display_label).trim())
       ? String(card.display_label).trim()
       : tr("重置卡");
@@ -553,50 +605,65 @@ function renderBankedResetsSection(acc) {
     const isExpired = exp.expired || reason.includes("EXPIRED");
     const effectiveClaimable = Boolean(card.claimable) && !isExpired;
     const isExpiringSoon = !isExpired && exp.expiringSoon;
+    const isReadySoon = effectiveClaimable && isExpiringSoon;
     const statusText = isExpired
       ? tr("已过期")
       : (effectiveClaimable
           ? tr("可核销")
           : (reason.includes("USAGE_BELOW_THRESHOLD") ? tr("未达阈值") : tr("暂不可用")));
+    const scope = analyzeBankedResetBuckets(card.bucket_ids);
+    const tier = effectiveClaimable ? 0 : (isExpired ? 2 : 1);
+    return {
+      resetId: String(card.reset_id || ""),
+      title,
+      count,
+      exp,
+      effectiveClaimable,
+      isExpiringSoon,
+      isReadySoon,
+      statusText,
+      scope,
+      tier,
+    };
+  });
 
-    const bucketLabels = [];
-    const seen = new Set();
-    for (const bid of (Array.isArray(card.bucket_ids) ? card.bucket_ids : [])) {
-      const lbl = formatBankedResetBucketName(bid);
-      if (lbl && !seen.has(lbl)) {
-        seen.add(lbl);
-        bucketLabels.push(lbl);
-      }
-    }
-    const scopeText = bucketLabels.join(" / ");
+  items.sort((a, b) => {
+    if (a.tier !== b.tier) return a.tier - b.tier;
+    const aMs = a.exp.ms;
+    const bMs = b.exp.ms;
+    if (aMs !== null && bMs !== null && aMs !== bMs) return aMs - bMs;
+    if (aMs !== null && bMs === null) return -1;
+    if (aMs === null && bMs !== null) return 1;
+    if (a.scope.sortRank !== b.scope.sortRank) return a.scope.sortRank - b.scope.sortRank;
+    return a.resetId.localeCompare(b.resetId);
+  });
 
-    const metaParts = [];
-    if (scopeText) {
-      metaParts.push(`<span class="quota-banked-reset-scope" title="${escapeHtml(scopeText)}">${escapeHtml(scopeText)}</span>`);
-    }
-    if (exp.text) {
-      metaParts.push(`<span class="quota-banked-reset-expire ${isExpiringSoon ? "is-soon" : ""}">${escapeHtml(exp.text)}</span>`);
-    }
-    const metaHtml = metaParts.length > 0
-      ? `<div class="quota-banked-reset-meta">${metaParts.join(`<span class="quota-banked-reset-dot" aria-hidden="true">·</span>`)}</div>`
+  const clockSvg = `<svg class="quota-banked-reset-clock" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>`;
+
+  const rowsHtml = items.map((item) => {
+    const stateClass = item.isReadySoon
+      ? "is-ready-soon"
+      : (item.effectiveClaimable ? "is-claimable" : "");
+    const expireHtml = item.exp.text
+      ? `<span class="quota-banked-reset-expire ${item.isExpiringSoon ? "is-soon" : ""}">${item.isExpiringSoon ? clockSvg : ""}${escapeHtml(item.exp.text)}</span>`
+      : "";
+    const pillsHtml = item.scope.pills.length > 0
+      ? `<div class="quota-banked-reset-pills">${item.scope.pills.map((p, idx) => `<span class="quota-banked-reset-pill ${idx === 0 ? "is-primary" : ""}">${escapeHtml(p)}</span>`).join("")}</div>`
       : "";
 
     return `
-      <div class="quota-banked-reset-row ${effectiveClaimable ? "is-claimable" : ""}">
-        <span class="quota-banked-reset-icon" aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
-            <path d="M3 3v5h5"></path>
-          </svg>
-        </span>
-        <div class="quota-banked-reset-info">
-          <div class="quota-banked-reset-title-row">
-            <span class="quota-banked-reset-title" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
-            <span class="quota-banked-reset-count">×${count}</span>
+      <div class="quota-banked-reset-ticket ${stateClass}">
+        <div class="quota-banked-reset-body">
+          <div class="quota-banked-reset-head">
+            <span class="quota-banked-reset-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>
+            ${expireHtml}
           </div>
-          ${metaHtml}
+          ${pillsHtml}
         </div>
-        <span class="quota-banked-reset-status">${escapeHtml(statusText)}</span>
+        <div class="quota-banked-reset-stub">
+          <span class="quota-banked-reset-count">×${item.count}</span>
+          <span class="quota-banked-reset-status">${escapeHtml(item.statusText)}</span>
+        </div>
       </div>
     `;
   }).join("");

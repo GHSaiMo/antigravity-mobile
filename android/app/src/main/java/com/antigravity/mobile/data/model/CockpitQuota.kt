@@ -154,18 +154,86 @@ data class BankedQuotaReset(
     val resolvedTitle: String
         get() = displayLabel?.trim()?.takeIf { it.isNotEmpty() } ?: "重置卡".loc
 
-    val formattedBuckets: String?
+    val scopePills: List<String>
         get() {
-            if (bucketIds.isEmpty()) return null
-            val labels = LinkedHashSet<String>()
+            var hasG5 = false
+            var hasGW = false
+            var hasC5 = false
+            var hasCW = false
+            var hasArgon = false
+            val extras = LinkedHashSet<String>()
+
             for (raw in bucketIds) {
-                val label = displayBucketName(raw)
-                if (label.isNotEmpty()) labels.add(label)
+                val trimmed = raw.trim()
+                if (trimmed.isEmpty()) continue
+                val norm = trimmed.lowercase(Locale.US).replace('_', '-')
+                when (norm) {
+                    "gemini-5h" -> hasG5 = true
+                    "gemini-weekly" -> hasGW = true
+                    "3p-5h", "claude-5h" -> hasC5 = true
+                    "3p-weekly", "claude-weekly" -> hasCW = true
+                    else -> {
+                        if (norm.contains("argon")) {
+                            hasArgon = true
+                        } else {
+                            extras.add(trimmed)
+                        }
+                    }
+                }
             }
-            return if (labels.isEmpty()) null else labels.joinToString(" / ")
+
+            val hasAnyKnown = hasG5 || hasGW || hasC5 || hasCW || hasArgon
+            val pills = ArrayList<String>(4)
+            if ((!hasAnyKnown && extras.isEmpty()) || (hasG5 && hasGW && hasC5 && hasCW)) {
+                pills.add("全部额度".loc)
+                pills.add("5h + 周限".loc)
+            } else if (hasG5 && hasC5 && !hasGW && !hasCW) {
+                pills.add("全模型".loc)
+                pills.add("仅 5h".loc)
+            } else if (hasGW && hasCW && !hasG5 && !hasC5) {
+                pills.add("全模型".loc)
+                pills.add("仅周限".loc)
+            } else if (hasG5 && hasGW && !hasC5 && !hasCW) {
+                pills.add("Gemini")
+                pills.add("5h + 周限".loc)
+            } else if (hasC5 && hasCW && !hasG5 && !hasGW) {
+                pills.add("Claude")
+                pills.add("5h + 周限".loc)
+            } else {
+                if (hasG5) pills.add("Gemini · 5h".loc)
+                if (hasGW) pills.add("Gemini · Weekly".loc)
+                if (hasC5) pills.add("Claude · 5h".loc)
+                if (hasCW) pills.add("Claude · Weekly".loc)
+            }
+            if (hasArgon) pills.add("Argon")
+            pills.addAll(extras)
+            return pills
         }
 
-    private fun parseExpireInstant(): Instant? {
+    val scopeSortRank: Int
+        get() {
+            if (bucketIds.isEmpty()) return 0
+            var hasG5 = false
+            var hasGW = false
+            var hasC5 = false
+            var hasCW = false
+            for (raw in bucketIds) {
+                when (raw.trim().lowercase(Locale.US).replace('_', '-')) {
+                    "gemini-5h" -> hasG5 = true
+                    "gemini-weekly" -> hasGW = true
+                    "3p-5h", "claude-5h" -> hasC5 = true
+                    "3p-weekly", "claude-weekly" -> hasCW = true
+                }
+            }
+            if (hasG5 && hasGW && hasC5 && hasCW) return 0
+            if ((hasG5 && hasC5) || (hasGW && hasCW) || (hasG5 && hasGW) || (hasC5 && hasCW)) return 1
+            return 2
+        }
+
+    val formattedBuckets: String?
+        get() = scopePills.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+
+    internal fun parseExpireInstant(): Instant? {
         val raw = expireTime?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val normalized = raw.uppercase(Locale.US)
         return try {
@@ -215,15 +283,23 @@ data class BankedQuotaReset(
         private val EXPIRE_MM_DD_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("MM/dd", Locale.US)
 
-        private fun displayBucketName(raw: String): String {
-            val trimmed = raw.trim()
-            return when (trimmed.lowercase(Locale.US)) {
-                "gemini-5h", "gemini_5h" -> "Gemini"
-                "gemini-weekly", "gemini_weekly" -> "Gemini Weekly".loc
-                "3p-5h", "claude-5h", "claude_5h" -> "Claude"
-                "3p-weekly", "claude-weekly", "claude_weekly" -> "Claude Weekly".loc
-                else -> if (trimmed.contains("argon", ignoreCase = true)) "Argon" else trimmed
+        val DISPLAY_ORDER_COMPARATOR: Comparator<BankedQuotaReset> = Comparator { lhs, rhs ->
+            val lTier = if (lhs.effectiveClaimable) 0 else if (lhs.isExpired) 2 else 1
+            val rTier = if (rhs.effectiveClaimable) 0 else if (rhs.isExpired) 2 else 1
+            if (lTier != rTier) return@Comparator lTier.compareTo(rTier)
+
+            val lExp = lhs.parseExpireInstant()
+            val rExp = rhs.parseExpireInstant()
+            when {
+                lExp != null && rExp != null && lExp != rExp -> return@Comparator lExp.compareTo(rExp)
+                lExp != null && rExp == null -> return@Comparator -1
+                lExp == null && rExp != null -> return@Comparator 1
             }
+
+            val scopeCmp = lhs.scopeSortRank.compareTo(rhs.scopeSortRank)
+            if (scopeCmp != 0) return@Comparator scopeCmp
+
+            lhs.resetId.compareTo(rhs.resetId)
         }
     }
 }
@@ -244,7 +320,9 @@ data class CockpitAccountQuota(
     @SerialName("updated_at") val updatedAt: Long = 0
 ) {
     val activeBankedResets: List<BankedQuotaReset>
-        get() = bankedResets.filter { it.remainingCount > 0 }
+        get() = bankedResets
+            .filter { it.remainingCount > 0 }
+            .sortedWith(BankedQuotaReset.DISPLAY_ORDER_COMPARATOR)
     val displayName: String
         get() = if (name.isNotBlank()) "$name ($email)" else email
 

@@ -93,17 +93,88 @@ public struct BankedQuotaReset: Codable, Identifiable, Sendable, Equatable {
         return trimmed.isEmpty ? String(localized: "重置卡") : trimmed
     }
 
-    public var formattedBuckets: String? {
-        guard let ids = bucketIds, !ids.isEmpty else { return nil }
-        var seen = Set<String>()
-        var labels: [String] = []
-        for raw in ids {
-            let label = Self.displayBucketName(raw)
-            if !label.isEmpty && seen.insert(label).inserted {
-                labels.append(label)
+    public var scopePills: [String] {
+        var hasG5 = false
+        var hasGW = false
+        var hasC5 = false
+        var hasCW = false
+        var hasArgon = false
+        var extras: [String] = []
+        var seenExtras = Set<String>()
+
+        if let ids = bucketIds, !ids.isEmpty {
+            for raw in ids {
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty { continue }
+                let norm = trimmed.lowercased()
+                    .replacingOccurrences(of: "_", with: "-")
+                switch norm {
+                case "gemini-5h":
+                    hasG5 = true
+                case "gemini-weekly":
+                    hasGW = true
+                case "3p-5h", "claude-5h":
+                    hasC5 = true
+                case "3p-weekly", "claude-weekly":
+                    hasCW = true
+                default:
+                    if norm.contains("argon") {
+                        hasArgon = true
+                    } else if seenExtras.insert(trimmed).inserted {
+                        extras.append(trimmed)
+                    }
+                }
             }
         }
-        return labels.isEmpty ? nil : labels.joined(separator: " / ")
+
+        let hasAnyKnown = hasG5 || hasGW || hasC5 || hasCW || hasArgon
+        var pills: [String] = []
+        if (!hasAnyKnown && extras.isEmpty) || (hasG5 && hasGW && hasC5 && hasCW) {
+            pills = [String(localized: "全部额度"), String(localized: "5h + 周限")]
+        } else if hasG5 && hasC5 && !hasGW && !hasCW {
+            pills = [String(localized: "全模型"), String(localized: "仅 5h")]
+        } else if hasGW && hasCW && !hasG5 && !hasC5 {
+            pills = [String(localized: "全模型"), String(localized: "仅周限")]
+        } else if hasG5 && hasGW && !hasC5 && !hasCW {
+            pills = ["Gemini", String(localized: "5h + 周限")]
+        } else if hasC5 && hasCW && !hasG5 && !hasGW {
+            pills = ["Claude", String(localized: "5h + 周限")]
+        } else {
+            if hasG5 { pills.append(String(localized: "Gemini · 5h")) }
+            if hasGW { pills.append(String(localized: "Gemini · Weekly")) }
+            if hasC5 { pills.append(String(localized: "Claude · 5h")) }
+            if hasCW { pills.append(String(localized: "Claude · Weekly")) }
+        }
+        if hasArgon {
+            pills.append("Argon")
+        }
+        pills.append(contentsOf: extras)
+        return pills
+    }
+
+    public var scopeSortRank: Int {
+        guard let ids = bucketIds, !ids.isEmpty else { return 0 }
+        var hasG5 = false, hasGW = false, hasC5 = false, hasCW = false
+        for raw in ids {
+            let norm = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+                .replacingOccurrences(of: "_", with: "-")
+            switch norm {
+            case "gemini-5h": hasG5 = true
+            case "gemini-weekly": hasGW = true
+            case "3p-5h", "claude-5h": hasC5 = true
+            case "3p-weekly", "claude-weekly": hasCW = true
+            default: break
+            }
+        }
+        if hasG5 && hasGW && hasC5 && hasCW { return 0 }
+        if (hasG5 && hasC5) || (hasGW && hasCW) || (hasG5 && hasGW) || (hasC5 && hasCW) { return 1 }
+        return 2
+    }
+
+    public var formattedBuckets: String? {
+        let pills = scopePills
+        return pills.isEmpty ? nil : pills.joined(separator: " · ")
     }
 
     private static let isoFormatterWithFraction: ISO8601DateFormatter = {
@@ -156,6 +227,9 @@ public struct BankedQuotaReset: Codable, Identifiable, Sendable, Equatable {
     public var formattedExpireLabel: String? {
         guard let d = expireDate else { return nil }
         let mmdd = Self.expireDateFormatter.string(from: d)
+        if isExpiringSoon {
+            return String(localized: "\(mmdd) 临期")
+        }
         return String(localized: "\(mmdd) 过期")
     }
 
@@ -173,17 +247,26 @@ public struct BankedQuotaReset: Codable, Identifiable, Sendable, Equatable {
         return String(localized: "暂不可用")
     }
 
-    private static func displayBucketName(_ raw: String) -> String {
-        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        switch lower {
-        case "gemini-5h", "gemini_5h": return "Gemini"
-        case "gemini-weekly", "gemini_weekly": return String(localized: "Gemini · Weekly")
-        case "3p-5h", "claude-5h", "claude_5h": return "Claude"
-        case "3p-weekly", "claude-weekly", "claude_weekly": return String(localized: "Claude · Weekly")
+    public static func sortDisplayOrder(_ lhs: BankedQuotaReset, _ rhs: BankedQuotaReset) -> Bool {
+        let lTier = lhs.effectiveClaimable ? 0 : (lhs.isExpired ? 2 : 1)
+        let rTier = rhs.effectiveClaimable ? 0 : (rhs.isExpired ? 2 : 1)
+        if lTier != rTier { return lTier < rTier }
+
+        switch (lhs.expireDate, rhs.expireDate) {
+        case let (ld?, rd?) where ld != rd:
+            return ld < rd
+        case (_?, nil):
+            return true
+        case (nil, _?):
+            return false
         default:
-            if lower.contains("argon") { return "Argon" }
-            return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            break
         }
+
+        if lhs.scopeSortRank != rhs.scopeSortRank {
+            return lhs.scopeSortRank < rhs.scopeSortRank
+        }
+        return lhs.resetId < rhs.resetId
     }
 }
 
@@ -215,7 +298,9 @@ public struct CockpitAccountQuota: Codable, Identifiable, Sendable {
     }
 
     public var activeBankedResets: [BankedQuotaReset] {
-        (bankedResets ?? []).filter { $0.remainingCount > 0 }
+        (bankedResets ?? [])
+            .filter { $0.remainingCount > 0 }
+            .sorted(by: BankedQuotaReset.sortDisplayOrder)
     }
     
     public var displayName: String {

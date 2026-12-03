@@ -3705,49 +3705,46 @@ a.ios-cell-button.between {
   gap: 6px;
 }
 
-.quota-banked-reset-row {
+.quota-banked-reset-ticket {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 9px;
+  align-items: stretch;
+  border-radius: 10px;
+  overflow: hidden;
   background: var(--q-reset-bg, var(--q-cell, #2c2c2e));
-  border: 0.5px solid var(--q-reset-border, rgba(255, 255, 255, 0.08));
+  border: 0.6px solid var(--q-reset-border, rgba(255, 255, 255, 0.08));
 }
 
-.quota-banked-reset-row.is-claimable {
+.quota-banked-reset-ticket.is-claimable {
+  border-width: 0.9px;
   border-color: var(--q-reset-claimable-border, rgba(20, 184, 166, 0.42));
 }
 
-.quota-banked-reset-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--q-reset-meta-fg, #a1a1aa);
-  flex-shrink: 0;
+.quota-banked-reset-ticket.is-ready-soon {
+  border-width: 0.9px;
+  border-color: var(--q-reset-soon-border, rgba(245, 158, 11, 0.44));
 }
 
-.quota-banked-reset-row.is-claimable .quota-banked-reset-icon {
-  color: var(--q-reset-claimable-fg, #14b8a6);
-}
-
-.quota-banked-reset-info {
+.quota-banked-reset-body {
   flex: 1;
   min-width: 0;
+  padding: 8px 10px 8px 11px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  justify-content: center;
+  gap: 4px;
 }
 
-.quota-banked-reset-title-row {
+.quota-banked-reset-head {
   display: flex;
   align-items: center;
-  gap: 5px;
+  justify-content: space-between;
+  gap: 6px;
   min-width: 0;
 }
 
 .quota-banked-reset-title {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--ios-label);
   white-space: nowrap;
@@ -3755,71 +3752,124 @@ a.ios-cell-button.between {
   text-overflow: ellipsis;
 }
 
-.quota-banked-reset-count {
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1.25;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 0.5px solid transparent;
-  background: var(--q-reset-pill-bg, rgba(148, 163, 184, 0.18));
-  color: var(--q-reset-pill-fg, #cbd5e1);
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.quota-banked-reset-row.is-claimable .quota-banked-reset-count {
-  background: var(--q-reset-claimable-pill-bg, rgba(20, 184, 166, 0.14));
-  color: var(--q-reset-claimable-fg, #14b8a6);
-}
-
-.quota-banked-reset-meta {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 10.5px;
-  color: var(--q-reset-meta-fg, #a1a1aa);
-  min-width: 0;
-}
-
-.quota-banked-reset-scope {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-
-.quota-banked-reset-dot {
-  opacity: 0.65;
-  flex-shrink: 0;
-}
-
 .quota-banked-reset-expire {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--q-reset-meta-fg, #a1a1aa);
   flex-shrink: 0;
   white-space: nowrap;
 }
 
 .quota-banked-reset-expire.is-soon {
   color: var(--q-reset-soon-fg, #f59e0b);
-  font-weight: 600;
+  font-weight: 700;
 }
 
-.quota-banked-reset-status {
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.25;
-  padding: 2.5px 8px;
-  border-radius: 999px;
-  border: 0.5px solid transparent;
-  background: var(--q-reset-pill-bg, rgba(148, 163, 184, 0.18));
-  color: var(--q-reset-pill-fg, #cbd5e1);
+.quota-banked-reset-clock {
   flex-shrink: 0;
+}
+
+.quota-banked-reset-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.quota-banked-reset-pill {
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.25;
+  padding: 1.5px 6px;
+  border-radius: 4px;
+  background: var(--q-reset-pill-bg, rgba(148, 163, 184, 0.16));
+  color: var(--q-reset-meta-fg, #a1a1aa);
   white-space: nowrap;
 }
 
-.quota-banked-reset-row.is-claimable .quota-banked-reset-status {
-  background: var(--q-reset-claimable-pill-bg, rgba(20, 184, 166, 0.14));
+.quota-banked-reset-pill.is-primary {
+  font-weight: 600;
+  color: var(--q-reset-pill-primary-fg, var(--ios-label));
+  opacity: 0.86;
+}
+
+.quota-banked-reset-stub {
+  position: relative;
+  width: 74px;
+  flex-shrink: 0;
+  padding: 7px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-left: 1px dashed var(--q-reset-dash, rgba(255, 255, 255, 0.16));
+  color: var(--q-reset-meta-fg, #a1a1aa);
+}
+
+.quota-banked-reset-stub::before,
+.quota-banked-reset-stub::after {
+  content: "";
+  position: absolute;
+  left: -5.5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--ios-secondary-bg);
+  border: 0.8px solid var(--q-reset-border, rgba(255, 255, 255, 0.08));
+  z-index: 2;
+  pointer-events: none;
+}
+
+.quota-banked-reset-stub::before {
+  top: -5.5px;
+}
+
+.quota-banked-reset-stub::after {
+  bottom: -5.5px;
+}
+
+.quota-banked-reset-ticket.is-claimable .quota-banked-reset-stub {
+  background: var(--q-reset-claimable-pill-bg, rgba(20, 184, 166, 0.15));
+  border-left-color: var(--q-reset-claimable-dash, rgba(20, 184, 166, 0.42));
   color: var(--q-reset-claimable-fg, #14b8a6);
+}
+
+.quota-banked-reset-ticket.is-claimable .quota-banked-reset-stub::before,
+.quota-banked-reset-ticket.is-claimable .quota-banked-reset-stub::after {
+  border-color: var(--q-reset-claimable-border, rgba(20, 184, 166, 0.42));
+}
+
+.quota-banked-reset-ticket.is-ready-soon .quota-banked-reset-stub {
+  background: var(--q-reset-soon-bg, rgba(245, 158, 11, 0.15));
+  border-left-color: var(--q-reset-soon-dash, rgba(245, 158, 11, 0.45));
+  color: var(--q-reset-soon-fg, #f59e0b);
+}
+
+.quota-banked-reset-ticket.is-ready-soon .quota-banked-reset-stub::before,
+.quota-banked-reset-ticket.is-ready-soon .quota-banked-reset-stub::after {
+  border-color: var(--q-reset-soon-border, rgba(245, 158, 11, 0.44));
+}
+
+.quota-banked-reset-count {
+  font-size: 15.5px;
+  font-weight: 800;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.quota-banked-reset-status {
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .metric-box {
@@ -6700,41 +6750,56 @@ html[data-kb-open] .ios-sheet-overlay {
   --q-cell: #2c2c2e;
   --q-reset-bg: var(--q-cell);
   --q-reset-border: rgba(255, 255, 255, 0.08);
+  --q-reset-dash: rgba(255, 255, 255, 0.16);
   --q-reset-claimable-border: rgba(20, 184, 166, 0.42);
+  --q-reset-claimable-dash: rgba(20, 184, 166, 0.42);
   --q-reset-claimable-fg: #14b8a6;
-  --q-reset-claimable-pill-bg: rgba(20, 184, 166, 0.14);
-  --q-reset-pill-bg: rgba(148, 163, 184, 0.18);
+  --q-reset-claimable-pill-bg: rgba(20, 184, 166, 0.15);
+  --q-reset-pill-bg: rgba(148, 163, 184, 0.16);
   --q-reset-pill-fg: #cbd5e1;
   --q-reset-meta-fg: #a1a1aa;
   --q-reset-soon-fg: #f59e0b;
+  --q-reset-soon-bg: rgba(245, 158, 11, 0.15);
+  --q-reset-soon-border: rgba(245, 158, 11, 0.44);
+  --q-reset-soon-dash: rgba(245, 158, 11, 0.45);
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     --q-cell: #f2f2f7;
     --q-reset-bg: var(--q-cell);
-    --q-reset-border: rgba(15, 23, 42, 0.08);
-    --q-reset-claimable-border: rgba(13, 148, 136, 0.38);
+    --q-reset-border: rgba(15, 23, 42, 0.09);
+    --q-reset-dash: rgba(15, 23, 42, 0.16);
+    --q-reset-claimable-border: rgba(13, 148, 136, 0.36);
+    --q-reset-claimable-dash: rgba(13, 148, 136, 0.38);
     --q-reset-claimable-fg: #0d9488;
     --q-reset-claimable-pill-bg: rgba(13, 148, 136, 0.12);
     --q-reset-pill-bg: rgba(15, 23, 42, 0.08);
     --q-reset-pill-fg: #475569;
     --q-reset-meta-fg: #52525b;
     --q-reset-soon-fg: #d97706;
+    --q-reset-soon-bg: rgba(217, 119, 6, 0.12);
+    --q-reset-soon-border: rgba(217, 119, 6, 0.38);
+    --q-reset-soon-dash: rgba(217, 119, 6, 0.42);
   }
 }
 
 :root[data-theme="light"] {
   --q-cell: #f2f2f7;
   --q-reset-bg: var(--q-cell);
-  --q-reset-border: rgba(15, 23, 42, 0.08);
-  --q-reset-claimable-border: rgba(13, 148, 136, 0.38);
+  --q-reset-border: rgba(15, 23, 42, 0.09);
+  --q-reset-dash: rgba(15, 23, 42, 0.16);
+  --q-reset-claimable-border: rgba(13, 148, 136, 0.36);
+  --q-reset-claimable-dash: rgba(13, 148, 136, 0.38);
   --q-reset-claimable-fg: #0d9488;
   --q-reset-claimable-pill-bg: rgba(13, 148, 136, 0.12);
   --q-reset-pill-bg: rgba(15, 23, 42, 0.08);
   --q-reset-pill-fg: #475569;
   --q-reset-meta-fg: #52525b;
   --q-reset-soon-fg: #d97706;
+  --q-reset-soon-bg: rgba(217, 119, 6, 0.12);
+  --q-reset-soon-border: rgba(217, 119, 6, 0.38);
+  --q-reset-soon-dash: rgba(217, 119, 6, 0.42);
 }
 
 .quota-bolt-icon {
@@ -10456,13 +10521,18 @@ body.font-comfortable pre, body.font-comfortable code {
   --q-cell: #2c2c2e;
   --q-reset-bg: var(--q-cell);
   --q-reset-border: rgba(255, 255, 255, 0.08);
+  --q-reset-dash: rgba(255, 255, 255, 0.16);
   --q-reset-claimable-border: rgba(20, 184, 166, 0.42);
+  --q-reset-claimable-dash: rgba(20, 184, 166, 0.42);
   --q-reset-claimable-fg: #14b8a6;
-  --q-reset-claimable-pill-bg: rgba(20, 184, 166, 0.14);
-  --q-reset-pill-bg: rgba(148, 163, 184, 0.18);
+  --q-reset-claimable-pill-bg: rgba(20, 184, 166, 0.15);
+  --q-reset-pill-bg: rgba(148, 163, 184, 0.16);
   --q-reset-pill-fg: #cbd5e1;
   --q-reset-meta-fg: #a1a1aa;
   --q-reset-soon-fg: #f59e0b;
+  --q-reset-soon-bg: rgba(245, 158, 11, 0.15);
+  --q-reset-soon-border: rgba(245, 158, 11, 0.44);
+  --q-reset-soon-dash: rgba(245, 158, 11, 0.45);
 
   --ios-label: #ffffff;
   --ios-secondary-label: #8e8e93;
@@ -10533,14 +10603,19 @@ body.font-comfortable pre, body.font-comfortable code {
 
   --q-cell: #f2f2f7;
   --q-reset-bg: var(--q-cell);
-  --q-reset-border: rgba(15, 23, 42, 0.08);
-  --q-reset-claimable-border: rgba(13, 148, 136, 0.38);
+  --q-reset-border: rgba(15, 23, 42, 0.09);
+  --q-reset-dash: rgba(15, 23, 42, 0.16);
+  --q-reset-claimable-border: rgba(13, 148, 136, 0.36);
+  --q-reset-claimable-dash: rgba(13, 148, 136, 0.38);
   --q-reset-claimable-fg: #0d9488;
   --q-reset-claimable-pill-bg: rgba(13, 148, 136, 0.12);
   --q-reset-pill-bg: rgba(15, 23, 42, 0.08);
   --q-reset-pill-fg: #475569;
   --q-reset-meta-fg: #52525b;
   --q-reset-soon-fg: #d97706;
+  --q-reset-soon-bg: rgba(217, 119, 6, 0.12);
+  --q-reset-soon-border: rgba(217, 119, 6, 0.38);
+  --q-reset-soon-dash: rgba(217, 119, 6, 0.42);
 
   --ios-label: #000000;
   --ios-secondary-label: #6c6c70;

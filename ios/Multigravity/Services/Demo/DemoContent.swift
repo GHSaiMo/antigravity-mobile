@@ -75,13 +75,13 @@ extension DemoGateway {
                 geminiWeeklyOffsetDays: 5.6,
                 bankedResets: [
                     DemoBankedReset(
-                        resetId: "demo-reset-ultra-5h",
-                        displayLabel: Self.t("5h 额度重置卡", "5h 額度重置卡", "5h Quota Reset", "5時間クォータリセット", "5 sa Kota Sıfırlama"),
+                        resetId: "demo-reset-ultra-all",
+                        displayLabel: Self.t("额度重置卡", "額度重設卡", "Quota Reset", "クォータリセット", "Kota Sıfırlama"),
                         expireOffsetDays: 14.0,
                         claimable: true,
                         ineligibleReason: nil,
                         remainingCount: 2,
-                        bucketIds: ["gemini-5h", "3p-5h"]
+                        bucketIds: ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"]
                     )
                 ]
             ),
@@ -101,13 +101,13 @@ extension DemoGateway {
                 geminiWeeklyOffsetDays: 3.2,
                 bankedResets: [
                     DemoBankedReset(
-                        resetId: "demo-reset-pro-5h",
-                        displayLabel: Self.t("5h 额度重置卡", "5h 額度重置卡", "5h Quota Reset", "5時間クォータリセット", "5 sa Kota Sıfırlama"),
+                        resetId: "demo-reset-pro-all",
+                        displayLabel: Self.t("额度重置卡", "額度重設卡", "Quota Reset", "クォータリセット", "Kota Sıfırlama"),
                         expireOffsetDays: 9.0,
                         claimable: false,
                         ineligibleReason: "USAGE_BELOW_THRESHOLD",
                         remainingCount: 1,
-                        bucketIds: ["gemini-5h"]
+                        bucketIds: ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"]
                     )
                 ]
             ),
