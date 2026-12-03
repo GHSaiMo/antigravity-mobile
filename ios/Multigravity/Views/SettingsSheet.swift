@@ -2500,7 +2500,7 @@ private struct AgentPermissionSettingsView: View {
             }
 
             Section(
-                header: Text("安全确认"),
+                header: Text("停止安全确认"),
                 footer: Text("开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。")
             ) {
                 Toggle("点击停止时二次确认", isOn: $settings.confirmBeforeStop)

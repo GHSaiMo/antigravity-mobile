@@ -11970,7 +11970,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sonraki Prompt Önerileri"
+            "value": "Sonraki İstem Önerileri"
           }
         },
         "zh-Hans": {
@@ -39548,7 +39548,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prompt Önerileri"
+            "value": "İstem Önerileri"
           }
         },
         "zh-Hans": {
@@ -39582,7 +39582,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prompt Öneri Kapsülü"
+            "value": "İstem Öneri Kapsülü"
           }
         },
         "zh-Hans": {
@@ -68990,7 +68990,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Agent izin modlarını yapılandırın, MCP araçları ve Skill'lere göz atın; Akıllı Çeviri, Prompt önerileri ve sıkıştırma sonrası bağlam geri yüklemeyi özelleştirin."
+            "value": "Agent izin modlarını yapılandırın, MCP araçları ve Skill'lere göz atın; Akıllı Çeviri, istem önerileri ve sıkıştırma sonrası bağlam geri yüklemeyi özelleştirin."
           }
         },
         "zh-Hans": {
@@ -88280,7 +88280,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prompt Öneri Motoru"
+            "value": "İstem Öneri Motoru"
           }
         }
       }
@@ -90661,6 +90661,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "將從第 %lld 步處分岔，不攜帶後續訊息。"
+          }
+        }
+      }
+    },
+    "停止安全确认": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safety Confirmation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全確認"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güvenlik Onayı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全确认"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全確認"
           }
         }
       }
