@@ -1747,7 +1747,8 @@ class PreferencesManager(context: Context) {
             val text = getDraftText(session.id).ifBlank { session.draftText }
             val hasImages = hasDraftImages(session.id)
             val hasFiles = hasDraftFiles(session.id)
-            if (text.isBlank() && !hasImages && !hasFiles) return@mapNotNull null
+            val hasSlashCommands = session.draftSlashCommands.isNotEmpty()
+            if (text.isBlank() && !hasImages && !hasFiles && !hasSlashCommands) return@mapNotNull null
             session.copy(draftText = text).toConversationItem(
                 hasImages = hasImages,
                 isPinned = isPinned(session.id),

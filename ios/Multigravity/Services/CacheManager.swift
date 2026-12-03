@@ -1301,7 +1301,8 @@ public final class CacheManager: @unchecked Sendable {
         UserDefaults.standard.removeObject(forKey: dateK)
         if key.hasPrefix("local_draft_") {
             ensureLocalDraftSessionsLoaded()
-            if !hasDraftImages(for: key) && !DraftFileStore.shared.hasFiles(for: key) {
+            let hasSlashCommands = !(memLocalDraftSessions?[key]?.draftSlashCommands.isEmpty ?? true)
+            if !hasDraftImages(for: key) && !DraftFileStore.shared.hasFiles(for: key) && !hasSlashCommands {
                 memLocalDraftSessions?.removeValue(forKey: key)
                 persistDraftSessionsToDisk()
             } else if var session = memLocalDraftSessions?[key] {
@@ -1642,8 +1643,9 @@ public final class CacheManager: @unchecked Sendable {
         let trimmed = session.draftText.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasImages = !session.draftImages.isEmpty || hasDraftImages(for: session.id)
         let hasFiles = DraftFileStore.shared.hasFiles(for: session.id)
+        let hasSlashCommands = !session.draftSlashCommands.isEmpty
         let isRecording = AudioRecorderManager.shared.isRecording && AudioRecorderManager.shared.currentCascadeId == session.id
-        if trimmed.isEmpty && !hasImages && !hasFiles && !isRecording {
+        if trimmed.isEmpty && !hasImages && !hasFiles && !hasSlashCommands && !isRecording {
             memLocalDraftSessions?.removeValue(forKey: session.id)
         } else {
             var toSave = session
@@ -1679,8 +1681,9 @@ public final class CacheManager: @unchecked Sendable {
             let text = memDrafts[session.id] ?? UserDefaults.standard.string(forKey: defaultsKey("ag_draft_\(session.id)")) ?? session.draftText
             let hasImages = !session.draftImages.isEmpty || hasDraftImages(for: session.id)
             let hasFiles = DraftFileStore.shared.hasFiles(for: session.id)
+            let hasSlashCommands = !session.draftSlashCommands.isEmpty
             let isRecording = AudioRecorderManager.shared.isRecording && AudioRecorderManager.shared.currentCascadeId == session.id
-            return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasImages || hasFiles || isRecording
+            return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasImages || hasFiles || hasSlashCommands || isRecording
         }.sorted { $0.updatedAt > $1.updatedAt }
     }
     

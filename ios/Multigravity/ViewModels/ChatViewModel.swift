@@ -340,6 +340,7 @@ public final class ChatViewModel {
             var updated = draftSession
             updated.draftText = inputText
             updated.draftImages = selectedImageData
+            updated.draftSlashCommands = selectedSlashCommands
             updated.updatedAt = Date()
             self.draftSession = updated
             cacheManager.saveLocalDraftSession(updated)
@@ -355,7 +356,7 @@ public final class ChatViewModel {
         let capturedGen = self.draftMutationGeneration
         draftRestoreTask?.cancel()
         draftRestoreTask = Task { [weak self, key, currentDraftSession, capturedGen] in
-            let restored = await Task.detached(priority: .userInitiated) { () -> (images: [Data], draft: String, files: [DraftFile]) in
+            let restored = await Task.detached(priority: .userInitiated) { () -> (images: [Data], draft: String, files: [DraftFile], slashCommands: [SlashCommandOption]) in
                 var cachedImages = await CacheManager.shared.getDraftImagesAsync(for: key)
                 if cachedImages.isEmpty, let dSession = currentDraftSession, !dSession.draftImages.isEmpty {
                     cachedImages = dSession.draftImages
@@ -364,7 +365,13 @@ public final class ChatViewModel {
                 let cachedDraft = CacheManager.shared.getDraft(for: key)
                 let resolvedDraft = !cachedDraft.isEmpty ? cachedDraft : (currentDraftSession?.draftText ?? "")
                 let savedFiles = DraftFileStore.shared.load(key: key)
-                return (cachedImages, resolvedDraft, savedFiles)
+                let savedSlashes: [SlashCommandOption] = {
+                    if let dSession = currentDraftSession, !dSession.draftSlashCommands.isEmpty {
+                        return dSession.draftSlashCommands
+                    }
+                    return CacheManager.shared.getLocalDraftSession(id: key)?.draftSlashCommands ?? []
+                }()
+                return (cachedImages, resolvedDraft, savedFiles, savedSlashes)
             }.value
             guard !Task.isCancelled, let self else { return }
             guard !self.isSending, self.draftKey == key, self.draftMutationGeneration == capturedGen else { return }
@@ -378,6 +385,9 @@ public final class ChatViewModel {
             }
             if !restored.draft.isEmpty && self.inputText.isEmpty {
                 self.inputText = restored.draft
+            }
+            if !restored.slashCommands.isEmpty && self.selectedSlashCommands.isEmpty {
+                self.selectedSlashCommands = restored.slashCommands
             }
         }
     }
@@ -423,8 +433,9 @@ public final class ChatViewModel {
     }
 
     /// Clears composer state immediately when an authoritative remote tombstone (`sent` / `deleted` / `cleared`) arrives.
+    /// Non-authoritative `"cleared"` tombstones only clear gateway-synced content (text/images/files) and preserve local-only composer chips.
     @MainActor
-    public func clearFromRemoteTombstone() {
+    public func clearFromRemoteTombstone(clearComposerTokens: Bool = true) {
         draftSaveTask?.cancel()
         draftSaveTask = nil
         draftRestoreTask?.cancel()
@@ -445,11 +456,13 @@ public final class ChatViewModel {
         if !self.selectedFiles.isEmpty {
             self.selectedFiles = []
         }
-        if !self.selectedSlashCommands.isEmpty {
-            self.selectedSlashCommands = []
-        }
-        if !self.selectedContextItems.isEmpty {
-            self.selectedContextItems = []
+        if clearComposerTokens {
+            if !self.selectedSlashCommands.isEmpty {
+                self.selectedSlashCommands = []
+            }
+            if !self.selectedContextItems.isEmpty {
+                self.selectedContextItems = []
+            }
         }
     }
     

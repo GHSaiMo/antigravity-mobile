@@ -401,10 +401,8 @@ extension ChatViewModel {
     /// `/btw` 与主会话命令互斥，选中时独立占位，选中其他命令时自动清掉 `/btw`。
     public func selectSlashCommand(_ command: SlashCommandOption, cursorUTF16Offset: Int? = nil) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        markDraftMutated()
         let stripped = SlashCommandFilter.stripQuery(from: inputText, cursorUTF16Offset: cursorUTF16Offset)
-        inputText = stripped.text
-        pendingCursorUTF16Offset = stripped.newCursorUTF16Offset
-        inputSelectionUTF16 = NSRange(location: stripped.newCursorUTF16Offset, length: 0)
         let isBtw = command.name.lowercased() == "btw"
         if isBtw {
             if selectedSlashCommands.count == 1 && selectedSlashCommands[0].name.lowercased() == "btw" {
@@ -421,15 +419,29 @@ extension ChatViewModel {
                 SlashUsageLocalStore.record(command.name)
             }
         }
+        if inputText != stripped.text {
+            inputText = stripped.text
+        }
+        pendingCursorUTF16Offset = stripped.newCursorUTF16Offset
+        inputSelectionUTF16 = NSRange(location: stripped.newCursorUTF16Offset, length: 0)
+        saveCurrentDraft(includeImages: false)
+        let key = draftKey
+        if !key.isEmpty && !selectedSlashCommands.isEmpty {
+            RoamingDraftSyncManager.shared.noteLocalComposerTokensChanged(localKey: key)
+        }
         focusInputTrigger += 1
     }
 
     public func removeSlashCommand(_ command: SlashCommandOption) {
+        markDraftMutated()
         selectedSlashCommands.removeAll { $0.name == command.name }
+        saveCurrentDraft(includeImages: false)
     }
 
     public func clearSlashCommands() {
+        markDraftMutated()
         selectedSlashCommands = []
+        saveCurrentDraft(includeImages: false)
     }
 
     // MARK: - 导出 Markdown

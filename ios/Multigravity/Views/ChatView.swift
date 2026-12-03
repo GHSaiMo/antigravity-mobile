@@ -1456,6 +1456,7 @@ public struct ChatView: View {
             && viewModel.inputText.isEmpty
             && viewModel.selectedImageData.isEmpty
             && viewModel.selectedFiles.isEmpty
+            && viewModel.selectedSlashCommands.isEmpty
             && viewModel.draftSession.map { Date().timeIntervalSince($0.createdAt) < 2.0 } ?? false
         // Consume any pending ShareInbox delivery BEFORE starting async draft restore or remote scope refresh
         // so share protection is registered before `refreshScopeIfNeeded` can observe a prior server tombstone.

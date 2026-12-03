@@ -403,7 +403,6 @@ fun ChatViewModel.selectSlashCommand(command: SlashCommandOption, cursorOffset: 
     val currentText = _inputText.value
     val targetCursor = cursorOffset ?: currentText.length
     val (cleaned, nextCursor) = com.antigravity.mobile.data.model.SlashCommandFilter.stripQuery(currentText, targetCursor)
-    _inputText.value = cleaned
     val current = _uiState.value.selectedSlashCommands
     val updated = if (command.name.equals("btw", ignoreCase = true)) {
         if (current.size == 1 && current[0].name.equals("btw", ignoreCase = true)) {
@@ -423,6 +422,13 @@ fun ChatViewModel.selectSlashCommand(command: SlashCommandOption, cursorOffset: 
         selectedSlashCommands = updated,
         focusInputTrigger = _uiState.value.focusInputTrigger + 1
     )
+    if (cleaned != currentText) {
+        _inputText.value = cleaned
+    }
+    val cid = _uiState.value.cascadeId
+    if (cid.startsWith("local_draft_")) {
+        saveDraftFor(targetCid = cid, text = cleaned)
+    }
     return nextCursor
 }
 
@@ -430,10 +436,18 @@ fun ChatViewModel.removeSlashCommand(command: SlashCommandOption) {
     _uiState.value = _uiState.value.copy(
         selectedSlashCommands = _uiState.value.selectedSlashCommands.filterNot { it.name == command.name }
     )
+    val cid = _uiState.value.cascadeId
+    if (cid.startsWith("local_draft_")) {
+        saveDraftFor(targetCid = cid, text = _inputText.value)
+    }
 }
 
 fun ChatViewModel.clearSlashCommands() {
     _uiState.value = _uiState.value.copy(selectedSlashCommands = emptyList())
+    val cid = _uiState.value.cascadeId
+    if (cid.startsWith("local_draft_")) {
+        saveDraftFor(targetCid = cid, text = _inputText.value)
+    }
 }
 
 // endregion

@@ -205,11 +205,15 @@ internal fun ChatViewModel.saveDraftFor(
             }
         }
         if (targetCid.startsWith("local_draft_")) {
+            val slashes = if (targetCid == _uiState.value.cascadeId) _uiState.value.selectedSlashCommands else null
             val session = p.getLocalDraftSession(targetCid)
             if (session != null) {
-                session.draftText = text
-                session.updatedAtEpochMs = System.currentTimeMillis()
-                p.saveLocalDraftSession(session)
+                val updated = session.copy(
+                    draftText = text,
+                    draftSlashCommands = slashes ?: session.draftSlashCommands,
+                    updatedAtEpochMs = System.currentTimeMillis()
+                )
+                p.saveLocalDraftSession(updated)
             } else {
                 val project = currentDraftProject
                 if (project != null) {
@@ -217,6 +221,7 @@ internal fun ChatViewModel.saveDraftFor(
                         id = targetCid,
                         project = project,
                         draftText = text,
+                        draftSlashCommands = slashes.orEmpty(),
                         createdAtEpochMs = System.currentTimeMillis(),
                         updatedAtEpochMs = System.currentTimeMillis()
                     )

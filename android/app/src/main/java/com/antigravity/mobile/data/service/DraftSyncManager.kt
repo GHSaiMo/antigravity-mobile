@@ -661,6 +661,15 @@ class DraftSyncManager(
                 if (event.rev > 0L && event.rev <= getScopeRev(sk)) {
                     return@withLock
                 }
+                val isOwnEcho = event.updatedByDeviceId.isNotBlank() && event.updatedByDeviceId == deviceId
+                val isSentTombstone = event.deleted && event.deletedReason == "sent"
+                if (event.deleted && isOwnEcho && !isSentTombstone) {
+                    if (event.rev > getScopeRev(sk)) {
+                        setScopeRev(sk, event.rev)
+                    }
+                    unmarkScopeKnownActive(sk)
+                    return@withLock
+                }
                 if (event.deleted) {
                     val tombstone = RoamingDraft(
                         scopeKey = sk,
@@ -1187,6 +1196,15 @@ class DraftSyncManager(
             if (remote.rev > 0L && remote.rev <= knownRev) {
                 return
             }
+            // Ignore own-device non-sent deleted echoes (e.g. a local clear PUT whose WS frame or pull races HTTP response).
+            val isOwnEcho = remote.updatedByDeviceId.isNotBlank() && remote.updatedByDeviceId == deviceId
+            if (isOwnEcho && remote.deletedReason != "sent") {
+                if (remote.rev > knownRev) {
+                    setScopeRev(sk, remote.rev)
+                }
+                unmarkScopeKnownActive(sk)
+                return
+            }
             val localText = prefs.getDraftText(localId)
             val localFiles = prefs.loadDraftFiles(localId)
             val localImgMetas = prefs.loadDraftImageMetas(localId)
@@ -1321,7 +1339,14 @@ class DraftSyncManager(
         clearRemovedAttachmentIds(scopeKey)
         dismissConflict(scopeKey)
 
-        if (localId.startsWith("local_draft_")) {
+        val preserveLocalSlashSession = (reason != "sent" && reason != "deleted")
+            && localId.startsWith("local_draft_")
+            && prefs.getLocalDraftSession(localId)?.draftSlashCommands?.isNotEmpty() == true
+        if (preserveLocalSlashSession) {
+            prefs.clearDraftText(localId)
+            prefs.clearDraftImages(localId)
+            prefs.clearDraftFiles(localId)
+        } else if (localId.startsWith("local_draft_")) {
             prefs.deleteLocalDraftSession(localId)
         } else {
             prefs.clearDraftText(localId)

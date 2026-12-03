@@ -208,6 +208,7 @@ extension ChatViewModel {
 
     @MainActor
     public func selectMentionItem(_ item: ContextMentionItem) {
+        markDraftMutated()
         if !selectedContextItems.contains(where: { $0.id == item.id && $0.label == item.label }) {
             selectedContextItems.append(item)
         }
@@ -217,6 +218,10 @@ extension ChatViewModel {
             inputText = stripped.text
             inputSelectionUTF16 = NSRange(location: stripped.newCursorUTF16Offset, length: 0)
             pendingCursorUTF16Offset = stripped.newCursorUTF16Offset
+        }
+        let key = draftKey
+        if !key.isEmpty && !selectedContextItems.isEmpty {
+            RoamingDraftSyncManager.shared.noteLocalComposerTokensChanged(localKey: key)
         }
         isMentionPickerDismissedForCurrentAt = false
         closeMentionPicker(userDismissed: false)
