@@ -239,6 +239,18 @@ object KaTeXRenderEngine {
         hostDecorRef = WeakReference(decor)
     }
 
+    /** Detaches the singleton offscreen host container from a destroying Activity's DecorView. */
+    fun detachFromActivity(activity: Activity) {
+        val container = hostContainer ?: return
+        val decor = activity.window?.decorView as? ViewGroup ?: return
+        if (container.parent === decor) {
+            decor.removeView(container)
+        }
+        if (hostDecorRef?.get() === decor) {
+            hostDecorRef = null
+        }
+    }
+
     private suspend fun renderSingleFormula(
         context: Context,
         latex: String,

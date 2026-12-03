@@ -552,11 +552,14 @@ private fun AgentEmbedWebViewContainer(
     val latestCascadeId by rememberUpdatedState(boundCascadeId)
     val latestOnHeight by rememberUpdatedState(onHeightMeasured)
     val latestOnTitle by rememberUpdatedState(onTitleDetected)
+    val isReleased = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
-            WebView(ctx).apply {
+            isReleased.set(false)
+            // Use applicationContext so Android 14 Chromium UiModeManager listeners never retain MainActivity.
+            WebView(ctx.applicationContext).apply {
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 isVerticalScrollBarEnabled = true
                 isHorizontalScrollBarEnabled = false
@@ -631,15 +634,20 @@ private fun AgentEmbedWebViewContainer(
                                 env.put("error", error ?: "request failed")
                             }
                             val js = "window.dispatchEvent(new MessageEvent('message', { data: ${env} }));"
+                            if (isReleased.get()) return
                             Handler(Looper.getMainLooper()).post {
-                                selfWebView.evaluateJavascript(js, null)
+                                if (!isReleased.get()) {
+                                    runCatching { selfWebView.evaluateJavascript(js, null) }
+                                }
                             }
                         }
 
                         @JavascriptInterface
                         fun postSize(height: Int) {
+                            if (isReleased.get()) return
                             Handler(Looper.getMainLooper()).post {
-                                val currentUrl = selfWebView.url.orEmpty()
+                                if (isReleased.get()) return@post
+                                val currentUrl = runCatching { selfWebView.url.orEmpty() }.getOrDefault("")
                                 if (currentUrl.isEmpty() || currentUrl.startsWith("about:")) {
                                     latestOnHeight?.invoke(height)
                                 }
@@ -648,8 +656,10 @@ private fun AgentEmbedWebViewContainer(
 
                         @JavascriptInterface
                         fun postTitle(title: String) {
+                            if (isReleased.get()) return
                             Handler(Looper.getMainLooper()).post {
-                                val currentUrl = selfWebView.url.orEmpty()
+                                if (isReleased.get()) return@post
+                                val currentUrl = runCatching { selfWebView.url.orEmpty() }.getOrDefault("")
                                 if (currentUrl.isEmpty() || currentUrl.startsWith("about:")) {
                                     latestOnTitle?.invoke(title)
                                 }
@@ -658,7 +668,7 @@ private fun AgentEmbedWebViewContainer(
 
                         @JavascriptInterface
                         fun postMessage(jsonStr: String) {
-                            if (!activeMainOriginIsAbout.get()) return
+                            if (isReleased.get() || !activeMainOriginIsAbout.get()) return
                             try {
                                 val obj = JSONObject(jsonStr)
                                 val kind = obj.optString("type").ifBlank { obj.optString("method") }
@@ -759,16 +769,32 @@ private fun AgentEmbedWebViewContainer(
             }
         },
         update = { webView ->
-            val lastState = webView.tag as? LoadedHtmlState
-            if (lastState?.url != targetBaseUrl || lastState.rawHtml != htmlContent) {
-                webView.tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark)
-                webView.loadDataWithBaseURL(targetBaseUrl, enhancedHtml, "text/html", "UTF-8", null)
-            } else if (lastState.isDark != isDark) {
-                webView.tag = lastState.copy(isDark = isDark)
-                webView.evaluateJavascript(
-                    GenerativeUIHtmlHelper.liveThemeUpdateJs(isDark, GenerativeUIHtmlHelper.RenderMode.INLINE_EMBED),
-                    null
-                )
+            if (!isReleased.get()) {
+                val lastState = webView.tag as? LoadedHtmlState
+                if (lastState?.url != targetBaseUrl || lastState.rawHtml != htmlContent) {
+                    webView.tag = LoadedHtmlState(targetBaseUrl, htmlContent, isDark)
+                    webView.loadDataWithBaseURL(targetBaseUrl, enhancedHtml, "text/html", "UTF-8", null)
+                } else if (lastState.isDark != isDark) {
+                    webView.tag = lastState.copy(isDark = isDark)
+                    webView.evaluateJavascript(
+                        GenerativeUIHtmlHelper.liveThemeUpdateJs(isDark, GenerativeUIHtmlHelper.RenderMode.INLINE_EMBED),
+                        null
+                    )
+                }
+            }
+        },
+        onRelease = { webView ->
+            isReleased.set(true)
+            runCatching {
+                webView.stopLoading()
+                webView.removeJavascriptInterface("AndroidAgentEmbedBridge")
+                webView.webChromeClient = null
+                webView.webViewClient = WebViewClient()
+                (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+                webView.clearHistory()
+                webView.loadUrl("about:blank")
+                webView.onPause()
+                webView.destroy()
             }
         }
     )

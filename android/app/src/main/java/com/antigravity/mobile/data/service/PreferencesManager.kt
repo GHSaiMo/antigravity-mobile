@@ -45,6 +45,10 @@ class PreferencesManager(context: Context) {
     // Keep backing helpers initialized before any StateFlow initializers or init blocks read them.
     private val draftJson = JsonConfig.instance
     private val memDraftImages = android.util.LruCache<String, List<ByteArray>>(16)
+    // Serializes draft image file writes/deletes off the main thread in strict FIFO order.
+    private val draftImageDiskExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "mgy-draft-img-io").apply { isDaemon = true }
+    }
     private val deletedTombstoneTTL = 600_000L
     private val roamingSyncScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
@@ -1320,21 +1324,31 @@ class PreferencesManager(context: Context) {
     }
 
     fun saveDraftImages(cascadeId: String, images: List<ByteArray>) {
-        if (cascadeId.isNotBlank()) {
-            memDraftImages.put(cascadeId, images)
-            if (images.isEmpty()) {
-                clearDraftImageMetas(cascadeId)
-            }
+        if (cascadeId.isBlank()) return
+        val snapshot = images.toList()
+        memDraftImages.put(cascadeId, snapshot)
+        if (snapshot.isEmpty()) {
+            clearDraftImageMetas(cascadeId)
         }
-        try {
-            val safeKey = cascadeId.replace('/', '_').replace(':', '_')
-            val dir = java.io.File(draftImagesBaseDir(), safeKey).apply { mkdirs() }
-            dir.listFiles()?.forEach { it.delete() }
-            images.forEachIndexed { index, bytes ->
-                val file = java.io.File(dir, "draft_${index}.png")
-                file.writeBytes(bytes)
-            }
-        } catch (_: Exception) {}
+        val baseDir = draftImagesBaseDir()
+        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        draftImageDiskExecutor.execute {
+            try {
+                val dir = java.io.File(baseDir, safeKey)
+                if (snapshot.isEmpty()) {
+                    if (dir.exists()) {
+                        dir.deleteRecursively()
+                    }
+                    return@execute
+                }
+                dir.mkdirs()
+                dir.listFiles()?.forEach { it.delete() }
+                snapshot.forEachIndexed { index, bytes ->
+                    val file = java.io.File(dir, "draft_${index}.png")
+                    file.writeBytes(bytes)
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     fun loadDraftImages(cascadeId: String): List<ByteArray> {
@@ -1362,15 +1376,21 @@ class PreferencesManager(context: Context) {
     }
 
     fun clearDraftImages(cascadeId: String) {
-        if (cascadeId.isNotBlank()) {
-            memDraftImages.remove(cascadeId)
-            clearDraftImageMetas(cascadeId)
+        if (cascadeId.isBlank()) return
+        // Store emptyList() in memory immediately so hasDraftImages/loadDraftImages never read
+        // stale on-disk files before the queued FIFO background deletion completes.
+        memDraftImages.put(cascadeId, emptyList())
+        clearDraftImageMetas(cascadeId)
+        val baseDir = draftImagesBaseDir()
+        val safeKey = cascadeId.replace('/', '_').replace(':', '_')
+        draftImageDiskExecutor.execute {
+            try {
+                val dir = java.io.File(baseDir, safeKey)
+                if (dir.exists()) {
+                    dir.deleteRecursively()
+                }
+            } catch (_: Exception) {}
         }
-        try {
-            val safeKey = cascadeId.replace('/', '_').replace(':', '_')
-            val dir = java.io.File(draftImagesBaseDir(), safeKey)
-            dir.deleteRecursively()
-        } catch (_: Exception) {}
     }
 
     private fun draftImageMetasKey(cascadeId: String) =

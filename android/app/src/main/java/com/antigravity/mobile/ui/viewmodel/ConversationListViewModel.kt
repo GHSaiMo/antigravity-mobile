@@ -258,7 +258,7 @@ class ConversationListViewModel(
         draftSyncManager?.let { mgr ->
             viewModelScope.launch {
                 mgr.draftListChanges.collect {
-                    reloadFromCache()
+                    reloadFromCacheAsync()
                 }
             }
         }
@@ -532,24 +532,26 @@ class ConversationListViewModel(
         }
     }
 
+    private var reloadCacheJob: kotlinx.coroutines.Job? = null
+
     fun reloadFromCache() {
         prefs.purgeExpiredTombstones()
         val drafts = prefs.loadLocalDraftConversations()
-        val cached = prefs.cachedConversationsJson
-        val serverItems = if (!cached.isNullOrBlank()) {
-            try {
-                val list = apiClient.json.decodeFromString<List<ConversationItem>>(cached)
-                list.filter { !it.isDraft && !it.isSubagent && !deletedCascadeIds.contains(it.id) && !prefs.isDeletedConversation(it.id) }
-            } catch (e: Exception) {
-                emptyList()
-            }
-        } else {
-            emptyList()
-        }
-        val serverNonDrafts = if (rawConversations.any { !it.isDraft }) {
+        val hasInMemoryServerItems = rawConversations.any { !it.isDraft }
+        val serverNonDrafts = if (hasInMemoryServerItems) {
             rawConversations.filter { !it.isDraft && !deletedCascadeIds.contains(it.id) && !prefs.isDeletedConversation(it.id) }
         } else {
-            serverItems
+            val cached = prefs.cachedConversationsJson
+            if (!cached.isNullOrBlank()) {
+                try {
+                    val list = apiClient.json.decodeFromString<List<ConversationItem>>(cached)
+                    list.filter { !it.isDraft && !it.isSubagent && !deletedCascadeIds.contains(it.id) && !prefs.isDeletedConversation(it.id) }
+                } catch (e: Exception) {
+                    emptyList()
+                }
+            } else {
+                emptyList()
+            }
         }
         val all = drafts + serverNonDrafts
         if (all.isNotEmpty() || rawConversations.any { it.isDraft }) {
@@ -558,6 +560,50 @@ class ConversationListViewModel(
             applyFilter()
             cacheManager?.prewarmSessions(rawConversations.take(15).map { it.id })
             liveActivityManager?.syncWithConversations(rawConversations)
+        }
+    }
+
+    /**
+     * Offloads draft disk checks and fallback JSON cache decoding to Dispatchers.IO so
+     * pressing Back from ChatScreen never stalls the UI thread during popExitTransition.
+     */
+    fun reloadFromCacheAsync() {
+        reloadCacheJob?.cancel()
+        val needsDiskServerFallback = !rawConversations.any { !it.isDraft }
+        reloadCacheJob = viewModelScope.launch {
+            val (drafts, decodedFallback) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                prefs.purgeExpiredTombstones()
+                val loadedDrafts = prefs.loadLocalDraftConversations()
+                val fallbackItems = if (needsDiskServerFallback) {
+                    val cached = prefs.cachedConversationsJson
+                    if (!cached.isNullOrBlank()) {
+                        try {
+                            apiClient.json.decodeFromString<List<ConversationItem>>(cached)
+                                .filter { !it.isDraft && !it.isSubagent && !prefs.isDeletedConversation(it.id) }
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    } else {
+                        emptyList()
+                    }
+                } else {
+                    emptyList()
+                }
+                loadedDrafts to fallbackItems
+            }
+            val serverNonDrafts = if (rawConversations.any { !it.isDraft }) {
+                rawConversations.filter { !it.isDraft && !deletedCascadeIds.contains(it.id) && !prefs.isDeletedConversation(it.id) }
+            } else {
+                decodedFallback.filter { !deletedCascadeIds.contains(it.id) }
+            }
+            val all = drafts + serverNonDrafts
+            if (all.isNotEmpty() || rawConversations.any { it.isDraft }) {
+                rawConversations = sortConversations(all)
+                markReorderedNow()
+                applyFilter()
+                cacheManager?.prewarmSessions(rawConversations.take(15).map { it.id })
+                liveActivityManager?.syncWithConversations(rawConversations)
+            }
         }
     }
 

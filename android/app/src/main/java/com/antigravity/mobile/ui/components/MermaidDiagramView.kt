@@ -407,11 +407,16 @@ private fun MermaidWebViewContainer(
     val htmlContent = remember(code, isDark, isFullscreen) {
         buildMermaidHtml(code = code, isDark = isDark, isFullscreen = isFullscreen)
     }
+    val latestOnHeightMeasured by rememberUpdatedState(onHeightMeasured)
+    val latestOnError by rememberUpdatedState(onError)
+    val isReleased = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
-            WebView(ctx).apply {
+            isReleased.set(false)
+            // Use applicationContext so Android 14 Chromium UiModeManager listeners never retain MainActivity.
+            WebView(ctx.applicationContext).apply {
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = true
@@ -431,15 +436,21 @@ private fun MermaidWebViewContainer(
                     object {
                         @JavascriptInterface
                         fun postSize(height: Int, width: Int) {
+                            if (isReleased.get()) return
                             Handler(Looper.getMainLooper()).post {
-                                onHeightMeasured?.invoke(height)
+                                if (!isReleased.get()) {
+                                    latestOnHeightMeasured?.invoke(height)
+                                }
                             }
                         }
 
                         @JavascriptInterface
                         fun postError(error: String) {
+                            if (isReleased.get()) return
                             Handler(Looper.getMainLooper()).post {
-                                onError?.invoke(error)
+                                if (!isReleased.get()) {
+                                    latestOnError?.invoke(error)
+                                }
                             }
                         }
                     },
@@ -451,9 +462,23 @@ private fun MermaidWebViewContainer(
             }
         },
         update = { webView ->
-            if (webView.tag != htmlContent) {
+            if (!isReleased.get() && webView.tag != htmlContent) {
                 webView.tag = htmlContent
                 webView.loadDataWithBaseURL("file:///android_asset/", htmlContent, "text/html", "UTF-8", null)
+            }
+        },
+        onRelease = { webView ->
+            isReleased.set(true)
+            runCatching {
+                webView.stopLoading()
+                webView.removeJavascriptInterface("AndroidBridge")
+                webView.webChromeClient = null
+                webView.webViewClient = android.webkit.WebViewClient()
+                (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+                webView.clearHistory()
+                webView.loadUrl("about:blank")
+                webView.onPause()
+                webView.destroy()
             }
         }
     )

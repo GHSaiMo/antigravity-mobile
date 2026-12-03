@@ -304,6 +304,8 @@ class VoiceCallManager(private val context: Context) {
     private var audioTrack: AudioTrack? = null
     private var echoCanceler: AcousticEchoCanceler? = null
     private var noiseSuppressor: NoiseSuppressor? = null
+    @Volatile
+    private var audioPipelineActive = false
 
     private var micCaptureJob: Job? = null
     private var durationJob: Job? = null
@@ -365,6 +367,21 @@ class VoiceCallManager(private val context: Context) {
     }
 
     fun endCall() {
+        if (!_isInCall.value &&
+            _callState.value == VoiceCallState.IDLE &&
+            !audioPipelineActive &&
+            webSocket == null &&
+            audioRecord == null &&
+            audioTrack == null &&
+            echoCanceler == null &&
+            noiseSuppressor == null &&
+            durationJob == null &&
+            transcriptClearJob == null &&
+            agentSpeakingDecayJob == null &&
+            micCaptureJob == null
+        ) {
+            return
+        }
         isIntentionallyClosed = true
         isSocketReady = false
 
@@ -454,6 +471,7 @@ class VoiceCallManager(private val context: Context) {
     @SuppressLint("MissingPermission")
     private fun setupAudioPipeline(): Boolean {
         return try {
+            audioPipelineActive = true
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             audioManager?.mode = AudioManager.MODE_IN_COMMUNICATION
             val externalConnected = audioManager?.let { hasExternalAudioOutput(it) } == true
@@ -580,10 +598,13 @@ class VoiceCallManager(private val context: Context) {
         } catch (_: Exception) {}
         audioTrack = null
 
-        try {
-            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            audioManager?.mode = AudioManager.MODE_NORMAL
-        } catch (_: Exception) {}
+        if (audioPipelineActive) {
+            audioPipelineActive = false
+            try {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                audioManager?.mode = AudioManager.MODE_NORMAL
+            } catch (_: Exception) {}
+        }
     }
 
     private fun connectWebSocket(

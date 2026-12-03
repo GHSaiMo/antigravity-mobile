@@ -240,13 +240,17 @@ fun ChatScreen(
     // 升级自检：当前 Antigravity 缺少某接口时，对应功能的入口直接不显示
     val compat by com.antigravity.mobile.data.model.GatewayCompatStore.state.collectAsStateWithLifecycle()
     val saveScrollBookmarkRef = remember(cascadeId) { arrayOf<(() -> Unit)?>(null) }
+    var hasNavigatedBack by remember(cascadeId) { mutableStateOf(false) }
     val handleBackNavigation: () -> Unit = {
-        saveScrollBookmarkRef[0]?.invoke()
-        textToolbar.hide()
-        focusManager.clearFocus()
-        keyboardController?.hide()
-        viewModel.handleBack(uiState.cascadeId.ifBlank { cascadeId }, viewModel.inputText.value)
-        onNavigateBack()
+        if (!hasNavigatedBack) {
+            hasNavigatedBack = true
+            saveScrollBookmarkRef[0]?.invoke()
+            runCatching { textToolbar.hide() }
+            runCatching { focusManager.clearFocus() }
+            keyboardController?.hide()
+            viewModel.handleBack(uiState.cascadeId.ifBlank { cascadeId }, viewModel.inputText.value)
+            onNavigateBack()
+        }
     }
     val scrollToBottomTrigger by viewModel.scrollToBottomTrigger.collectAsStateWithLifecycle()
     val entryLoadCompletedTick by viewModel.entryLoadCompletedTick.collectAsStateWithLifecycle()
@@ -348,9 +352,6 @@ fun ChatScreen(
         if (uiState.pendingInteraction != null && isInputExpanded) {
             isInputExpanded = false
         }
-    }
-    BackHandler(enabled = isInputExpanded) {
-        isInputExpanded = false
     }
     LaunchedEffect(cascadeId) {
         com.antigravity.mobile.data.service.DiagnosticLogStore.setCurrentScreen("Chat")
@@ -904,10 +905,10 @@ fun ChatScreen(
         }
     }
 
-    val voicePrefs = remember { viewModel.prefs ?: com.antigravity.mobile.data.service.PreferencesManager(context) }
-    val audioRecorder = remember { AudioRecorderManager(context) }
+    val voicePrefs = remember { viewModel.prefs ?: com.antigravity.mobile.data.service.PreferencesManager(context.applicationContext) }
+    val audioRecorder = remember { AudioRecorderManager(context.applicationContext) }
     val isRecordingAudio by audioRecorder.isRecording.collectAsState()
-    val voiceCall = remember { VoiceCallManager(context) }
+    val voiceCall = remember { VoiceCallManager(context.applicationContext) }
     val isInVoiceCall by voiceCall.isInCall.collectAsState()
     var showVoiceTroubleshootBubble by remember { mutableStateOf(false) }
 
@@ -1241,8 +1242,14 @@ fun ChatScreen(
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    // Order matters: OnBackPressedDispatcher is LIFO, so register the chat-exit BackHandler first
+    // (staying enabled during popExitTransition so duplicate back presses are swallowed instead of
+    // exiting MainActivity) and the expanded-input collapse handler after it so it takes priority.
     BackHandler {
         handleBackNavigation()
+    }
+    BackHandler(enabled = isInputExpanded && !hasNavigatedBack) {
+        isInputExpanded = false
     }
 
     fun saveCurrentScrollBookmarkAndReadState() {
@@ -1337,13 +1344,14 @@ fun ChatScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            saveCurrentScrollBookmarkAndReadState()
-            textToolbar.hide()
-            focusManager.clearFocus()
             viewModel.onComposerFocusChanged(false)
             lifecycleOwner.lifecycle.removeObserver(observer)
-            if (viewModel.uiState.value.cascadeId == cascadeId) {
-                viewModel.saveDraft(flushRemote = true)
+            if (!hasNavigatedBack) {
+                saveCurrentScrollBookmarkAndReadState()
+                runCatching { textToolbar.hide() }
+                if (viewModel.uiState.value.cascadeId == cascadeId) {
+                    viewModel.saveDraft(flushRemote = true)
+                }
             }
         }
     }

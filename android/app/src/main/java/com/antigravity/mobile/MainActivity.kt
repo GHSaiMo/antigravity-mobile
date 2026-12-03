@@ -176,17 +176,17 @@ class MainActivity : ComponentActivity() {
             .build()
 
         coil.Coil.setImageLoader(
-            coil.ImageLoader.Builder(this)
+            coil.ImageLoader.Builder(applicationContext)
                 .okHttpClient(coilOkHttpClient)
                 .respectCacheHeaders(false)
                 .memoryCache {
-                    coil.memory.MemoryCache.Builder(this)
+                    coil.memory.MemoryCache.Builder(applicationContext)
                         .maxSizePercent(0.20)
                         .build()
                 }
                 .diskCache {
                     coil.disk.DiskCache.Builder()
-                        .directory(cacheDir.resolve("image_cache"))
+                        .directory(applicationContext.cacheDir.resolve("image_cache"))
                         .maxSizeBytes(100L * 1024L * 1024L)
                         .build()
                 }
@@ -332,6 +332,13 @@ class MainActivity : ComponentActivity() {
                 val startDestination = if (prefs.isPaired()) "conversations" else "pair"
                 var chatQuotaSheetTab by remember { mutableStateOf<Int?>(null) }
                 var showChatWorkspaceSwitcher by remember { mutableStateOf(false) }
+                var suppressRootBackAfterChatPop by remember { mutableStateOf(false) }
+                LaunchedEffect(suppressRootBackAfterChatPop) {
+                    if (suppressRootBackAfterChatPop) {
+                        kotlinx.coroutines.delay(550L)
+                        suppressRootBackAfterChatPop = false
+                    }
+                }
 
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 NavHost(
@@ -399,6 +406,9 @@ class MainActivity : ComponentActivity() {
                     }
 
                     composable("conversations") {
+                        androidx.activity.compose.BackHandler(enabled = suppressRootBackAfterChatPop) {
+                            // Swallow accidental duplicate Back presses while ChatScreen's popExitTransition settles.
+                        }
                         ConversationListScreen(
                             viewModel = conversationListViewModel,
                             onSelectConversation = { cascadeId, title, isNew, isUnread, status, lastModifiedTime ->
@@ -500,8 +510,11 @@ class MainActivity : ComponentActivity() {
                             initialStatus = status,
                             viewModel = chatViewModel,
                             onNavigateBack = {
-                                conversationListViewModel.reloadFromCache()
-                                navController.popBackStack()
+                                if (navController.currentDestination?.route?.startsWith("chat/") == true) {
+                                    suppressRootBackAfterChatPop = true
+                                    navController.popBackStack()
+                                }
+                                conversationListViewModel.reloadFromCacheAsync()
                             },
                             onOpenSubagent = { sub ->
                                 val subTitle = URLEncoder.encode(sub.displayName, "UTF-8")
@@ -1186,6 +1199,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        com.antigravity.mobile.ui.components.KaTeXRenderEngine.detachFromActivity(this)
+        activeNavController = null
+        if (::liveActivityManager.isInitialized) {
+            liveActivityManager.onBackgroundTaskEnded = null
+        }
+        if (::chatViewModel.isInitialized) {
+            chatViewModel.onConversationUpdated = null
+        }
+        if (::conversationListViewModel.isInitialized) {
+            conversationListViewModel.stopAutoRefresh()
+        }
+        if (::wsClient.isInitialized) {
+            wsClient.disconnect(intentional = true)
+        }
         if (::draftSyncManager.isInitialized) {
             draftSyncManager.close()
         }

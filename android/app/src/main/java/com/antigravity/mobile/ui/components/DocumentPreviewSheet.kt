@@ -909,7 +909,8 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
-                WebView(ctx).apply {
+                // Use applicationContext so Android 14 Chromium UiModeManager listeners never retain MainActivity.
+                WebView(ctx.applicationContext).apply {
                     // Prevent ModalBottomSheet swipe-to-dismiss from hijacking vertical/horizontal
                     // scrolling and interactive controls inside HTML dashboards.
                     @Suppress("ClickableViewAccessibility")
@@ -1032,6 +1033,19 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
                         GenerativeUIHtmlHelper.liveThemeUpdateJs(isDark, GenerativeUIHtmlHelper.RenderMode.STANDALONE),
                         null
                     )
+                }
+            },
+            onRelease = { wv ->
+                runCatching {
+                    wv.setOnTouchListener(null)
+                    wv.stopLoading()
+                    wv.webChromeClient = null
+                    wv.webViewClient = WebViewClient()
+                    (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                    wv.clearHistory()
+                    wv.loadUrl("about:blank")
+                    wv.onPause()
+                    wv.destroy()
                 }
             }
         )
