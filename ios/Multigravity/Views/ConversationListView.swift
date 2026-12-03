@@ -6153,16 +6153,14 @@ private struct WorkspaceQuickDrawerHostView: View {
                                         : Color(uiColor: .systemGroupedBackground).opacity(0.86)
                                 )
                         }
-                        .ignoresSafeArea()
                     }
                     .clipShape(drawerShape)
                     .overlay {
                         drawerShape
-                            .stroke(
+                            .strokeBorder(
                                 colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.08),
                                 lineWidth: 0.8
                             )
-                            .ignoresSafeArea()
                             .allowsHitTesting(false)
                     }
                     .shadow(color: Color.black.opacity(0.28 * Double(p)), radius: 22, x: 8, y: 0)
