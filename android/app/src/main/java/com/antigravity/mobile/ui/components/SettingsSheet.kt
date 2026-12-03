@@ -110,6 +110,7 @@ private enum class SettingsSubpage {
     MAIN,
     NETWORK_DIAGNOSTICS,
     COMPACT,
+    QUOTA_DISPLAY,
     AGENT_PERMISSIONS,
     NOTIFICATION_ALERTS,
     AI_ASSIST,
@@ -124,6 +125,7 @@ private enum class SettingsSubpage {
             MAIN -> "设置".loc
             NETWORK_DIAGNOSTICS -> "网络连接与诊断".loc
             COMPACT -> "界面显示".loc
+            QUOTA_DISPLAY -> "额度显示".loc
             AGENT_PERMISSIONS -> "Agent 权限模式".loc
             NOTIFICATION_ALERTS -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Alert Types"
@@ -417,6 +419,7 @@ fun SettingsSheet(
                                 onThemeModeChange = onThemeModeChange,
                                 onOpenNetworkDiagnostics = { openSubpage(SettingsSubpage.NETWORK_DIAGNOSTICS) },
                                 onOpenCompactSettings = { openSubpage(SettingsSubpage.COMPACT) },
+                                onOpenQuotaDisplay = { openSubpage(SettingsSubpage.QUOTA_DISPLAY) },
                                 onOpenAgentPermissions = {
                                     permSyncError = null
                                     openSubpage(SettingsSubpage.AGENT_PERMISSIONS)
@@ -572,6 +575,7 @@ fun SettingsSheet(
                                         onRunLinkProbe = onRunLinkProbe
                                     )
                                     SettingsSubpage.COMPACT -> CompactModeSubpageContent(prefs = prefs)
+                                    SettingsSubpage.QUOTA_DISPLAY -> QuotaDisplaySubpageContent(prefs = prefs)
                                     SettingsSubpage.NOTIFICATION_ALERTS -> NotificationAlertsSubpageContent(
                                         prefs = prefs,
                                         alertPrefs = alertPrefs,
@@ -882,6 +886,7 @@ private fun MainSettingsContent(
     onThemeModeChange: (String) -> Unit,
     onOpenNetworkDiagnostics: () -> Unit,
     onOpenCompactSettings: () -> Unit,
+    onOpenQuotaDisplay: () -> Unit,
     onOpenAgentPermissions: () -> Unit,
     onOpenAIAssist: () -> Unit,
     onOpenNotificationAlerts: () -> Unit,
@@ -1749,28 +1754,39 @@ private fun MainSettingsContent(
         val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
         val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
         val pickerQuotaEnabled by prefs.modelPickerQuotaEnabledFlow.collectAsState()
+        val pickerQuotaWeekly by com.antigravity.mobile.data.service.ModelPickerQuotaCache.weekly.collectAsState()
         val currentFontScale by prefs.fontSizeScaleFlow.collectAsState()
         val displaySummary = remember(
             showToolDetails,
             showRunningTasksExpanded,
             showAlwaysContextMeter,
             newChatLaunchpadEnabled,
-            weeklyPaceCursor,
-            pickerQuotaEnabled,
             currentLang
         ) {
             val activeCount = listOf(
                 showToolDetails,
                 showRunningTasksExpanded,
                 showAlwaysContextMeter,
-                newChatLaunchpadEnabled,
-                weeklyPaceCursor,
-                pickerQuotaEnabled
+                newChatLaunchpadEnabled
             ).count { it }
             when (activeCount) {
-                6 -> "全部开启".loc
+                4 -> "全部开启".loc
                 0 -> "全部关闭".loc
-                else -> "已开 %d/6".loc(activeCount)
+                else -> "已开 %d/4".loc(activeCount)
+            }
+        }
+        val quotaDisplaySummary = remember(
+            weeklyPaceCursor,
+            pickerQuotaEnabled,
+            pickerQuotaWeekly,
+            currentLang
+        ) {
+            val window = if (pickerQuotaWeekly) "每周".loc else L10n.localizeQuotaTitle("5h")
+            when {
+                weeklyPaceCursor && pickerQuotaEnabled -> "${"匀速".loc} · $window"
+                weeklyPaceCursor -> "匀速游标".loc
+                pickerQuotaEnabled -> "${"余量".loc} · $window"
+                else -> "已关闭".loc
             }
         }
         val currentAppLanguage by prefs.appLanguageFlow.collectAsState()
@@ -1793,7 +1809,7 @@ private fun MainSettingsContent(
         }
         SettingsSection(
             title = "外观与主题".loc,
-            footer = "调整外观模式、字号缩放与语言；点进「界面显示」可按需自定义对话详情、启动台与额度指示。".loc
+            footer = "调整外观模式、字号缩放与语言；点进「界面显示」与「额度显示」可按需自定义对话详情、启动台及配额指示。".loc
         ) {
             Column(
                 modifier = Modifier
@@ -1853,6 +1869,41 @@ private fun MainSettingsContent(
                     ) {
                         Text(
                             text = displaySummary,
+                            color = colors.textSecondary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenQuotaDisplay() }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "额度显示".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = quotaDisplaySummary,
                             color = colors.textSecondary,
                             fontSize = 14.sp,
                             maxLines = 1,
@@ -3331,9 +3382,6 @@ private fun CompactModeSubpageContent(prefs: PreferencesManager) {
     val showRunningTasksExpanded by prefs.showRunningTasksExpandedFlow.collectAsState()
     val showAlwaysContextMeter by prefs.showAlwaysContextMeterFlow.collectAsState()
     val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
-    val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
-    val pickerQuotaEnabled by prefs.modelPickerQuotaEnabledFlow.collectAsState()
-    val weekly by com.antigravity.mobile.data.service.ModelPickerQuotaCache.weekly.collectAsState()
 
     Column(
         modifier = Modifier
@@ -3391,17 +3439,11 @@ private fun CompactModeSubpageContent(prefs: PreferencesManager) {
                         prefs.showAlwaysContextMeter = it
                     }
                 )
-            }
-        }
-
-        SettingsSection(title = "新建对话".loc) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-            ) {
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
                 CompactSubpageToggleRow(
                     title = "新建对话启动台".loc,
                     subtitle = "展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘".loc,
@@ -3415,7 +3457,27 @@ private fun CompactModeSubpageContent(prefs: PreferencesManager) {
             }
         }
 
-        SettingsSection(title = "额度显示".loc) {
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun QuotaDisplaySubpageContent(prefs: PreferencesManager) {
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
+    val pickerQuotaEnabled by prefs.modelPickerQuotaEnabledFlow.collectAsState()
+    val weekly by com.antigravity.mobile.data.service.ModelPickerQuotaCache.weekly.collectAsState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        SettingsSection(title = "配额条".loc) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3433,11 +3495,17 @@ private fun CompactModeSubpageContent(prefs: PreferencesManager) {
                         prefs.weeklyPaceCursorEnabled = it
                     }
                 )
-                HorizontalDivider(
-                    color = colors.separator.copy(alpha = 0.35f),
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = 16.dp)
-                )
+            }
+        }
+
+        SettingsSection(title = "模型选择器".loc) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
                 CompactSubpageToggleRow(
                     title = "模型选择器余量".loc,
                     subtitle = "长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）".loc,
@@ -3529,14 +3597,14 @@ private fun CompactSubpageToggleRow(
             Text(
                 text = title,
                 color = colors.textPrimary,
-                fontSize = 14.5.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Medium
             )
             Text(
                 text = subtitle,
                 color = colors.textSecondary,
-                fontSize = 11.5.sp,
-                lineHeight = 15.sp
+                fontSize = 12.sp,
+                lineHeight = 16.sp
             )
         }
         Switch(

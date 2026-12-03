@@ -83,6 +83,7 @@
     const prevSubpage = activeSettingsSubpage;
     activeSettingsSubpage =
       kind === "compact" ||
+      kind === "quota" ||
       kind === "alerts" ||
       kind === "aiAssist" ||
       kind === "aiAssistEngine" ||
@@ -96,6 +97,7 @@
     const mainBody = document.getElementById("settings-main-body");
     const subBody = document.getElementById("settings-sub-body");
     const subCompact = document.getElementById("settings-sub-compact");
+    const subQuota = document.getElementById("settings-sub-quota");
     const subAlerts = document.getElementById("settings-sub-alerts");
     const subAiAssist = document.getElementById("settings-sub-ai-assist");
     const subAiAssistEngine = document.getElementById("settings-sub-ai-assist-engine");
@@ -132,6 +134,7 @@
     }
 
     subCompact?.classList.add("hidden");
+    subQuota?.classList.add("hidden");
     subAlerts?.classList.add("hidden");
     subAiAssist?.classList.add("hidden");
     subAiAssistEngine?.classList.add("hidden");
@@ -169,6 +172,9 @@
       subPermissions?.classList.remove("hidden");
       window.Phase3?.fetchGlobalPermissions?.();
       window.Phase3?.renderPermissionUI?.();
+    } else if (activeSettingsSubpage === "quota") {
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("额度显示") : "额度显示";
+      subQuota?.classList.remove("hidden");
     } else if (activeSettingsSubpage === "hostUpdates") {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("宿主机更新") : "宿主机更新";
       subHostUpdates?.classList.remove("hidden");
@@ -194,6 +200,7 @@
         aiAssistEngine: "推理通道",
         permissions: "Agent 权限模式",
         hostUpdates: "宿主机更新",
+        quota: "额度显示",
         compact: "界面显示",
       };
       subTitle.textContent = trLocal(titleMap[activeSettingsSubpage] || "界面显示");
@@ -329,6 +336,7 @@
       });
     });
     document.getElementById("btn-open-compact-settings")?.addEventListener("click", () => openSettingsSubpage("compact"));
+    document.getElementById("btn-open-quota-settings")?.addEventListener("click", () => openSettingsSubpage("quota"));
     document.getElementById("btn-open-alerts-settings")?.addEventListener("click", () => openSettingsSubpage("alerts"));
     document.getElementById("btn-open-ai-assist-settings")?.addEventListener("click", () => openSettingsSubpage("aiAssist"));
     document.getElementById("btn-open-ai-assist-engine")?.addEventListener("click", () => openSettingsSubpage("aiAssistEngine"));

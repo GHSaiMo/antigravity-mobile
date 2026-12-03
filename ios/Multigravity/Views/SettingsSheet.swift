@@ -383,7 +383,7 @@ public struct SettingsSheet: View {
                 // MARK: - 5. 外观与主题
                 Section(
                     header: Text("外观与主题"),
-                    footer: Text("调整外观模式与字号缩放；点进「界面显示」可按需自定义对话详情、启动台与额度指示。")
+                    footer: Text("调整外观模式与字号缩放；点进「界面显示」与「额度显示」可按需自定义对话详情、启动台及配额指示。")
                 ) {
                     Picker("外观模式", selection: $settings.themeMode) {
                         Text("跟随系统").tag("system")
@@ -416,6 +416,22 @@ public struct SettingsSheet: View {
                                 .layoutPriority(1)
                             Spacer(minLength: 8)
                             Text(interfaceDisplaySummary)
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                    }
+
+                    NavigationLink {
+                        QuotaDisplaySettingsView()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("额度显示")
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Text(quotaDisplaySummary)
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
@@ -891,9 +907,7 @@ public struct SettingsSheet: View {
             settings.showToolExecutionDetails,
             settings.showRunningTasksExpanded,
             settings.showAlwaysContextMeter,
-            settings.newChatLaunchpadEnabled,
-            settings.weeklyPaceCursorEnabled,
-            settings.modelPickerQuotaEnabled
+            settings.newChatLaunchpadEnabled
         ]
         let count = states.filter { $0 }.count
         if count == states.count {
@@ -901,7 +915,23 @@ public struct SettingsSheet: View {
         } else if count == 0 {
             return String(localized: "全部关闭")
         }
-        return String(localized: "已开 \(count)/6")
+        return String(localized: "已开 \(count)/\(states.count)")
+    }
+
+    private var quotaDisplaySummary: String {
+        let pace = settings.weeklyPaceCursorEnabled
+        let picker = settings.modelPickerQuotaEnabled
+        let window = settings.modelPickerQuotaWeekly ? String(localized: "每周") : "5h"
+        switch (pace, picker) {
+        case (true, true):
+            return "\(String(localized: "匀速")) · \(window)"
+        case (true, false):
+            return String(localized: "匀速游标")
+        case (false, true):
+            return "\(String(localized: "余量")) · \(window)"
+        case (false, false):
+            return String(localized: "已关闭")
+        }
     }
 
     private var notificationSoundSummary: String {
@@ -1757,6 +1787,25 @@ private struct NotificationSoundSettingsView: View {
 
 // MARK: - 界面显示二级页
 
+@ViewBuilder
+private func settingsDisplayToggle(
+    title: LocalizedStringKey,
+    subtitle: LocalizedStringKey,
+    isOn: Binding<Bool>
+) -> some View {
+    Toggle(isOn: isOn) {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(subtitle)
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+    .onChange(of: isOn.wrappedValue) { _, _ in
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+}
+
 private struct InterfaceDisplaySettingsView: View {
     @State private var settings = AppSettings.shared
 
@@ -1766,12 +1815,12 @@ private struct InterfaceDisplaySettingsView: View {
                 header: Text("首页列表"),
                 footer: Text("以上选项仅作用于当前设备，默认保持极简扁平列表；按需开启后可获得与桌面工作台一致的分组与筛选体验。")
             ) {
-                displayToggle(
+                settingsDisplayToggle(
                     title: "工作区工作台模式",
                     subtitle: "按工作区折叠分组，启用顶部工具胶囊、左侧工作区抽屉与长按拖动排序",
                     isOn: $settings.groupConversationsByWorkspace
                 )
-                displayToggle(
+                settingsDisplayToggle(
                     title: "状态快捷筛选条",
                     subtitle: "在首页顶部显示全部、运行中、待处理与草稿快捷筛选胶囊",
                     isOn: $settings.showHomeStatusFilterBar
@@ -1780,10 +1829,11 @@ private struct InterfaceDisplaySettingsView: View {
 
             Section("对话界面") {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
+                    HStack(spacing: 8) {
                         Text("任务与工具面板")
-                            .font(.system(size: 14.5))
-                        Spacer()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 8)
                         Picker("任务与工具面板", selection: $settings.useFloatingOverviewHub) {
                             Text("底部辅助栏").tag(false)
                             Text("概览浮层").tag(true)
@@ -1798,12 +1848,12 @@ private struct InterfaceDisplaySettingsView: View {
                     Text(settings.useFloatingOverviewHub
                          ? "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间"
                          : "在输入栏上方直观展示运行中任务与子代理卡片，顶栏保持极简工具入口")
-                        .font(.system(size: 11.5))
+                        .font(.caption)
                         .foregroundColor(.secondary)
                 }
 
                 if !settings.useFloatingOverviewHub {
-                    displayToggle(
+                    settingsDisplayToggle(
                         title: "底部任务辅助栏",
                         subtitle: "完整展示运行中的任务；关闭后单行折叠并保留终止按钮",
                         isOn: $settings.showRunningTasksExpanded
@@ -1811,10 +1861,11 @@ private struct InterfaceDisplaySettingsView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
+                    HStack(spacing: 8) {
                         Text("附件选择方式")
-                            .font(.system(size: 14.5))
-                        Spacer()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 8)
                         Picker("附件选择方式", selection: $settings.useGlassAttachmentPopover) {
                             Text("相册抽屉").tag(false)
                             Text("气泡菜单").tag(true)
@@ -1829,46 +1880,59 @@ private struct InterfaceDisplaySettingsView: View {
                     Text(settings.useGlassAttachmentPopover
                          ? "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限"
                          : "点 + 展开半高抽屉，一步直选最近相册照片与文件")
-                        .font(.system(size: 11.5))
+                        .font(.caption)
                         .foregroundColor(.secondary)
                 }
 
-                displayToggle(
+                settingsDisplayToggle(
                     title: "工具执行详情",
                     subtitle: "展开检索与命令步骤；关闭后收起为单行摘要",
                     isOn: $settings.showToolExecutionDetails
                 )
-                displayToggle(
+                settingsDisplayToggle(
                     title: "常驻上下文胶囊",
                     subtitle: "顶栏始终显示占用比例；关闭后仅在 ≥ 70% 或预警时显示",
                     isOn: $settings.showAlwaysContextMeter
                 )
-            }
-
-            Section("新建对话") {
-                displayToggle(
+                settingsDisplayToggle(
                     title: "新建对话启动台",
                     subtitle: "展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘",
                     isOn: $settings.newChatLaunchpadEnabled
                 )
             }
+        }
+        .navigationTitle("界面显示")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
 
-            Section("额度显示") {
-                displayToggle(
+// MARK: - 额度显示二级页
+
+private struct QuotaDisplaySettingsView: View {
+    @State private var settings = AppSettings.shared
+
+    var body: some View {
+        Form {
+            Section("配额条") {
+                settingsDisplayToggle(
                     title: "配额条匀速刻度针",
                     subtitle: "在首页与配额条上显示时间均速基准刻度针",
                     isOn: $settings.weeklyPaceCursorEnabled
                 )
-                displayToggle(
+            }
+
+            Section("模型选择器") {
+                settingsDisplayToggle(
                     title: "模型选择器余量",
                     subtitle: "长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）",
                     isOn: $settings.modelPickerQuotaEnabled
                 )
 
-                HStack {
+                HStack(spacing: 8) {
                     Text("余量窗口")
-                        .font(.system(size: 14.5))
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer(minLength: 8)
                     Picker("余量窗口", selection: $settings.modelPickerQuotaWeekly) {
                         Text("5h").tag(false)
                         Text("每周").tag(true)
@@ -1884,28 +1948,8 @@ private struct InterfaceDisplaySettingsView: View {
                 .opacity(settings.modelPickerQuotaEnabled ? 1.0 : 0.48)
             }
         }
-        .navigationTitle("界面显示")
+        .navigationTitle("额度显示")
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    @ViewBuilder
-    private func displayToggle(
-        title: LocalizedStringKey,
-        subtitle: LocalizedStringKey,
-        isOn: Binding<Bool>
-    ) -> some View {
-        Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 14.5))
-                Text(subtitle)
-                    .font(.system(size: 11.5))
-                    .foregroundColor(.secondary)
-            }
-        }
-        .onChange(of: isOn.wrappedValue) { _, _ in
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        }
     }
 }
 
