@@ -5,6 +5,7 @@
 
 (function () {
   const PERM_CHIP_STORAGE_KEY = "agy_show_input_bar_perm_chip";
+  const CONFIRM_STOP_STORAGE_KEY = "agy_confirm_before_stop";
   const PERM_WRENCH_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>`;
   const PERM_BOLT_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>`;
   const PERM_CHIP_ICONS = {
@@ -27,6 +28,16 @@
         return false;
       }
     })(),
+    confirmBeforeStop: (() => {
+      try {
+        return localStorage.getItem(CONFIRM_STOP_STORAGE_KEY) === "1";
+      } catch (_) {
+        return false;
+      }
+    })(),
+    shouldConfirmBeforeStop() {
+      return Boolean(this.confirmBeforeStop);
+    },
     permissionRequestGen: 0,
     contextItems: [], // Selected @ mentions for active draft
     mentionItems: [],
@@ -377,6 +388,10 @@
       if (chipToggle) {
         chipToggle.checked = Boolean(this.showInputBarPermissionChip);
       }
+      const confirmStopToggle = document.getElementById("settings-confirm-before-stop");
+      if (confirmStopToggle) {
+        confirmStopToggle.checked = Boolean(this.confirmBeforeStop);
+      }
 
       // 3. Chat top-right tools button
       const toolsBtn = document.getElementById("btn-chat-tools");
@@ -492,6 +507,18 @@
           } catch (_) {}
           this.renderPermissionUI();
           window.MgyUIPrefsSync?.patch?.({ showInputBarPermissionChip: this.showInputBarPermissionChip });
+        });
+      }
+
+      const confirmStopToggle = document.getElementById("settings-confirm-before-stop");
+      if (confirmStopToggle) {
+        confirmStopToggle.checked = Boolean(this.confirmBeforeStop);
+        confirmStopToggle.addEventListener("change", () => {
+          this.confirmBeforeStop = Boolean(confirmStopToggle.checked);
+          try {
+            localStorage.setItem(CONFIRM_STOP_STORAGE_KEY, this.confirmBeforeStop ? "1" : "0");
+          } catch (_) {}
+          window.MgyUIPrefsSync?.patch?.({ confirmBeforeStop: this.confirmBeforeStop });
         });
       }
 

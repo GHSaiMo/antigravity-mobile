@@ -60,6 +60,7 @@ fun RunningTasksCard(
     onSendToBackground: ((RunningTaskItem) -> Unit)? = null,
     cascadeId: String = "",
     compactMode: Boolean = false,
+    confirmBeforeStop: Boolean = false,
     onToggleExpand: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -71,6 +72,7 @@ fun RunningTasksCard(
     var terminalLog by remember { mutableStateOf("") }
     var terminalInput by remember { mutableStateOf("") }
     var copiedTaskId by remember { mutableStateOf<String?>(null) }
+    var pendingStopTask by remember { mutableStateOf<RunningTaskItem?>(null) }
 
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
@@ -186,7 +188,11 @@ fun RunningTasksCard(
                                 .clip(CircleShape)
                                 .clickable {
                                     haptic.medium()
-                                    onStopTask(singleTask)
+                                    if (confirmBeforeStop) {
+                                        pendingStopTask = singleTask
+                                    } else {
+                                        onStopTask(singleTask)
+                                    }
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -321,7 +327,11 @@ fun RunningTasksCard(
                                             .clip(CircleShape)
                                             .clickable {
                                                 haptic.medium()
-                                                onStopTask(task)
+                                                if (confirmBeforeStop) {
+                                                    pendingStopTask = task
+                                                } else {
+                                                    onStopTask(task)
+                                                }
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -502,6 +512,47 @@ fun RunningTasksCard(
                 }
             }
         }
+    }
+
+    pendingStopTask?.let { task ->
+        val title = task.displayTitle
+        AlertDialog(
+            onDismissRequest = { pendingStopTask = null },
+            containerColor = colors.surface,
+            title = {
+                Text(
+                    text = if (task.isDaemon) "停止常驻服务？".loc else "停止后台任务？".loc,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (task.isDaemon) {
+                        "「%s」为常驻服务任务，终止后对应本地端口或开发服务将下线。".loc(title)
+                    } else {
+                        "确定要终止「%s」吗？".loc(title)
+                    },
+                    fontSize = 13.5.sp,
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingStopTask = null
+                        onStopTask(task)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentRed)
+                ) {
+                    Text(if (task.isDaemon) "停止服务".loc else "确认停止".loc)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingStopTask = null }) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
+            }
+        )
     }
 }
 

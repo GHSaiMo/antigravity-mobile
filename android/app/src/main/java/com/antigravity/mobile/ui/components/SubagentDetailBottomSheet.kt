@@ -52,6 +52,7 @@ import kotlinx.coroutines.launch
 fun SubagentDetailBottomSheet(
     subagent: SubagentItem,
     onDismissRequest: () -> Unit,
+    confirmBeforeStop: Boolean = false,
     onStopSubagent: (suspend (SubagentItem) -> Unit)? = null,
     onAskBtw: ((String) -> Unit)? = null
 ) {
@@ -61,6 +62,7 @@ fun SubagentDetailBottomSheet(
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()
     var isStopping by remember { mutableStateOf(false) }
+    var showStopConfirm by remember { mutableStateOf(false) }
     var didCopySessionId by remember { mutableStateOf(false) }
     var copyResetJob by remember { mutableStateOf<Job?>(null) }
     val isRunning = subagent.isRunning
@@ -466,8 +468,19 @@ fun SubagentDetailBottomSheet(
                 Button(
                     onClick = {
                         haptic.heavy()
-                        isStopping = true
-                        // Coroutine launch
+                        if (confirmBeforeStop) {
+                            showStopConfirm = true
+                        } else {
+                            scope.launch {
+                                isStopping = true
+                                try {
+                                    onStopSubagent(subagent)
+                                } finally {
+                                    isStopping = false
+                                }
+                                onDismissRequest()
+                            }
+                        }
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
@@ -492,6 +505,43 @@ fun SubagentDetailBottomSheet(
                 }
             }
         }
+    }
+
+    if (showStopConfirm && onStopSubagent != null) {
+        AlertDialog(
+            onDismissRequest = { showStopConfirm = false },
+            containerColor = colors.surface,
+            title = { Text("关停子代理？".loc, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "「%s」正在进行的工作会被中断，已完成的内容会保留。".loc(subagent.displayName),
+                    fontSize = 13.5.sp,
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showStopConfirm = false
+                        scope.launch {
+                            isStopping = true
+                            try {
+                                onStopSubagent(subagent)
+                            } finally {
+                                isStopping = false
+                            }
+                            onDismissRequest()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentRed)
+                ) { Text("确认停止".loc) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopConfirm = false }) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
+            }
+        )
     }
 
     if (showBrowserViewer) {

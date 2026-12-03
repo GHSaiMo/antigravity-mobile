@@ -152,6 +152,7 @@ public final class AppSettings {
     private let workspaceNotesKey = "antigravity.workspace_notes"
     private let cachedPermissionPresetKey = "antigravity.cached_permission_preset"
     private let showInputBarPermissionChipKey = "antigravity.show_input_bar_permission_chip"
+    private let confirmBeforeStopKey = "antigravity.confirm_before_stop"
 
     /// Guard flag set during atomic gateway profile switches so intermediate property assignments
     /// do not recursively write back or trigger redundant route-change broadcasts.
@@ -614,6 +615,14 @@ public final class AppSettings {
         }
     }
 
+    /// 点击停止按钮时是否弹窗进行二次确认（默认关闭；开启后所有停止按钮均先弹窗确认，防止误触中断任务）
+    public var confirmBeforeStop: Bool {
+        didSet {
+            UserDefaults.standard.set(confirmBeforeStop, forKey: confirmBeforeStopKey)
+            pushRoamingUIPrefPatch(.init(confirmBeforeStop: confirmBeforeStop))
+        }
+    }
+
     private var isApplyingRemoteUIPrefs: Bool = false
     private var lastRemoteUIPrefsUpdatedAtMs: Int64 = 0
 
@@ -649,6 +658,7 @@ public final class AppSettings {
                 modelPickerQuotaEnabled: modelPickerQuotaEnabled,
                 modelPickerQuotaWindow: modelPickerQuotaWeekly ? "weekly" : "5h",
                 showInputBarPermissionChip: showInputBarPermissionChip,
+                confirmBeforeStop: confirmBeforeStop,
                 groupByWorkspace: groupConversationsByWorkspace,
                 selectedQuotaBucket: selectedQuotaBucket.rawValue,
                 cockpitEmailMasked: masked,
@@ -697,6 +707,9 @@ public final class AppSettings {
         }
         if showInputBarPermissionChip != remote.showInputBarPermissionChip {
             showInputBarPermissionChip = remote.showInputBarPermissionChip
+        }
+        if let remoteConfirmStop = remote.confirmBeforeStop, confirmBeforeStop != remoteConfirmStop {
+            confirmBeforeStop = remoteConfirmStop
         }
         // Keep mobile home workspace workbench mode device-local so Desktop Web's default
         // groupByWorkspace=true never hijacks iOS's minimalist default home feed.
@@ -1571,6 +1584,7 @@ public final class AppSettings {
         self.workspaceNotes = (UserDefaults.standard.dictionary(forKey: workspaceNotesKey) as? [String: String]) ?? [:]
         self.cachedPermissionPreset = UserDefaults.standard.string(forKey: cachedPermissionPresetKey) ?? "strict"
         self.showInputBarPermissionChip = UserDefaults.standard.bool(forKey: showInputBarPermissionChipKey)
+        self.confirmBeforeStop = UserDefaults.standard.bool(forKey: confirmBeforeStopKey)
         self.groupConversationsByWorkspace = UserDefaults.standard.bool(forKey: groupConversationsByWorkspaceKey)
         self.showHomeStatusFilterBar = UserDefaults.standard.bool(forKey: showHomeStatusFilterBarKey)
         self.useFloatingOverviewHub = UserDefaults.standard.bool(forKey: useFloatingOverviewHubKey)

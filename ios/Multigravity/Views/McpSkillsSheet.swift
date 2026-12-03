@@ -49,7 +49,7 @@ public struct McpSkillsSheet: View {
     }
     @State private var selectedAutomation: AutomationNavSelection? = nil
     @State private var showStopAllTasksConfirm: Bool = false
-    @State private var pendingStopDaemonTask: GlobalBackgroundTaskItem? = nil
+    @State private var pendingStopTask: GlobalBackgroundTaskItem? = nil
     @State private var actionErrorMessage: String? = nil
     @State private var noticeToastMessage: String? = nil
     @State private var noticeToastSeq: Int = 0
@@ -277,23 +277,27 @@ public struct McpSkillsSheet: View {
                 Text("将终止当前列表中所有会话的运行命令与常驻守护进程，未保存的运行状态可能会中断。")
             }
             .confirmationDialog(
-                "停止常驻服务？",
+                pendingStopTask?.isDaemon == true ? String(localized: "停止常驻服务？") : String(localized: "停止后台任务？"),
                 isPresented: Binding(
-                    get: { pendingStopDaemonTask != nil },
-                    set: { if !$0 { pendingStopDaemonTask = nil } }
+                    get: { pendingStopTask != nil },
+                    set: { if !$0 { pendingStopTask = nil } }
                 ),
                 titleVisibility: .visible,
-                presenting: pendingStopDaemonTask
+                presenting: pendingStopTask
             ) { task in
-                Button("停止服务", role: .destructive) {
+                Button(task.isDaemon ? String(localized: "停止服务") : String(localized: "确认停止"), role: .destructive) {
                     Task { await stopSingleTask(task) }
-                    pendingStopDaemonTask = nil
+                    pendingStopTask = nil
                 }
                 Button("取消", role: .cancel) {
-                    pendingStopDaemonTask = nil
+                    pendingStopTask = nil
                 }
             } message: { task in
-                Text("「\(task.displayTitle)」为常驻守护任务，终止后对应本地服务或监听端口将下线。")
+                if task.isDaemon {
+                    Text("「\(task.displayTitle)」为常驻守护任务，终止后对应本地服务或监听端口将下线。")
+                } else {
+                    Text("确定要终止「\(task.displayTitle)」吗？")
+                }
             }
             .alert("操作失败", isPresented: Binding(
                 get: { actionErrorMessage != nil },
@@ -1824,8 +1828,8 @@ public struct McpSkillsSheet: View {
 
                 Button {
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    if task.isDaemon {
-                        pendingStopDaemonTask = task
+                    if task.isDaemon || settings.confirmBeforeStop {
+                        pendingStopTask = task
                     } else {
                         Task { await stopSingleTask(task) }
                     }

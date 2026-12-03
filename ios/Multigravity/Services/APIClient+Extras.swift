@@ -671,6 +671,7 @@ extension APIClient {
         public let modelPickerQuotaEnabled: Bool
         public let modelPickerQuotaWindow: String
         public let showInputBarPermissionChip: Bool
+        public let confirmBeforeStop: Bool?
         public let groupByWorkspace: Bool
         public let selectedQuotaBucket: String
         public let cockpitEmailMasked: Bool
@@ -688,6 +689,7 @@ extension APIClient {
         public var modelPickerQuotaEnabled: Bool?
         public var modelPickerQuotaWindow: String?
         public var showInputBarPermissionChip: Bool?
+        public var confirmBeforeStop: Bool?
         public var groupByWorkspace: Bool?
         public var selectedQuotaBucket: String?
         public var cockpitEmailMasked: Bool?
@@ -704,6 +706,7 @@ extension APIClient {
             modelPickerQuotaEnabled: Bool? = nil,
             modelPickerQuotaWindow: String? = nil,
             showInputBarPermissionChip: Bool? = nil,
+            confirmBeforeStop: Bool? = nil,
             groupByWorkspace: Bool? = nil,
             selectedQuotaBucket: String? = nil,
             cockpitEmailMasked: Bool? = nil,
@@ -719,6 +722,7 @@ extension APIClient {
             self.modelPickerQuotaEnabled = modelPickerQuotaEnabled
             self.modelPickerQuotaWindow = modelPickerQuotaWindow
             self.showInputBarPermissionChip = showInputBarPermissionChip
+            self.confirmBeforeStop = confirmBeforeStop
             self.groupByWorkspace = groupByWorkspace
             self.selectedQuotaBucket = selectedQuotaBucket
             self.cockpitEmailMasked = cockpitEmailMasked

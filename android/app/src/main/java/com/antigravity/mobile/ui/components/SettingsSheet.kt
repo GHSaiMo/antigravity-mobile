@@ -5468,6 +5468,7 @@ private fun AgentPermissionsSubpageContent(
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     val showInputBarChip by prefs.showInputBarPermissionChipFlow.collectAsState()
+    val confirmBeforeStop by prefs.confirmBeforeStopFlow.collectAsState()
     var pendingTurboConfirm by remember { mutableStateOf(false) }
 
     fun t5Perm(zh: String, zhHant: String, en: String, ja: String, tr: String): String = when (L10n.currentLang) {
@@ -5631,6 +5632,42 @@ private fun AgentPermissionsSubpageContent(
                     onCheckedChange = {
                         haptic.light()
                         prefs.showInputBarPermissionChip = it
+                    }
+                )
+            }
+        }
+
+        SettingsSection(
+            title = t5Perm("安全确认", "安全確認", "Safety Confirmation", "誤操作防止", "Güvenlik Onayı"),
+            footer = t5Perm(
+                "开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。",
+                "開啟後，點擊對話停止、終止工作流、背景任務或子代理等任意停止按鈕時，均會先彈窗二次確認，防止誤觸中斷任務。",
+                "When enabled, tapping any stop button (chat, workflow, background task, or subagent) will ask for confirmation first to prevent accidental interrupts.",
+                "オンにすると、会話の停止、ワークフロー、バックグラウンドタスク、サブエージェントなど、すべての停止ボタンで確認ダイアログを表示して誤操作を防ぎます。",
+                "Etkinleştirildiğinde sohbet, iş akışı, arka plan görevi veya alt ajan dahil tüm durdurma düğmelerine dokunulduğunda kazara kesintileri önlemek için önce onay istenir."
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                CompactSubpageToggleRow(
+                    title = t5Perm("点击停止时二次确认", "點擊停止時二次確認", "Confirm Before Stopping", "停止時に確認ダイアログを表示", "Durdurmadan Önce Onayla"),
+                    subtitle = t5Perm(
+                        "点击任意停止按钮时先弹窗确认，防止误触中断",
+                        "點擊任意停止按鈕時先彈窗確認，防止誤觸中斷",
+                        "Prompt before stopping any running task or subagent",
+                        "すべての停止操作の前に確認ポップアップを表示",
+                        "Her durdurma işleminden önce onay penceresi göster"
+                    ),
+                    checked = confirmBeforeStop,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.confirmBeforeStop = it
                     }
                 )
             }

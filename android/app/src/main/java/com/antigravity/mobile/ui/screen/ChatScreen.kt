@@ -944,6 +944,15 @@ fun ChatScreen(
     val showAlwaysContextMeter by voicePrefs.showAlwaysContextMeterFlow.collectAsState()
     val newChatLaunchpadEnabled by voicePrefs.newChatLaunchpadEnabledFlow.collectAsState()
     val showInputBarPermissionChip by voicePrefs.showInputBarPermissionChipFlow.collectAsState()
+    val confirmBeforeStop by voicePrefs.confirmBeforeStopFlow.collectAsState()
+    var showStopTaskConfirmDialog by remember { mutableStateOf(false) }
+    val requestCancelExecution: () -> Unit = {
+        if (confirmBeforeStop) {
+            showStopTaskConfirmDialog = true
+        } else {
+            viewModel.cancelExecution()
+        }
+    }
     val selectedQuotaBucket by voicePrefs.selectedQuotaBucketFlow.collectAsState()
     val modelCatalog by voicePrefs.modelCatalogFlow.collectAsState()
 
@@ -2366,6 +2375,7 @@ fun ChatScreen(
                             val latestHandleFileOrLinkClick by rememberUpdatedState(handleFileOrLinkClick)
                             val latestNarrationPlayer by rememberUpdatedState(narrationPlayer)
                             val latestContext by rememberUpdatedState(context)
+                            val latestRequestCancelExecution by rememberUpdatedState(requestCancelExecution)
 
                             val stableOnPlanClick = remember<((String, String) -> Unit)> {
                                 { uri, title -> latestHandleFileOrLinkClick(uri, title) }
@@ -2386,7 +2396,7 @@ fun ChatScreen(
                                 { items, index -> latestViewModel.openImageViewer(items = items, initialIndex = index) }
                             }
                             val stableOnStopWorkflow = remember<(() -> Unit)> {
-                                { latestViewModel.cancelExecution() }
+                                { latestRequestCancelExecution() }
                             }
                             val stableOnSelectWorkflowSubagent = remember<((com.antigravity.mobile.data.model.SubagentItem) -> Unit)> {
                                 { sa -> selectedWorkflowSubagent = sa }
@@ -3001,7 +3011,7 @@ fun ChatScreen(
                             isAgentRunning = isActivelyRunningForCards,
                             onStopAgentTask = {
                                 dismissKeyboard()
-                                viewModel.cancelExecution()
+                                requestCancelExecution()
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -3032,6 +3042,7 @@ fun ChatScreen(
                             },
                             cascadeId = uiState.cascadeId.ifBlank { cascadeId },
                             compactMode = shouldCollapseTasks,
+                            confirmBeforeStop = confirmBeforeStop,
                             onToggleExpand = { isExpanded ->
                                 handleFloatingCardToggle(isExpanded)
                             },
@@ -3765,7 +3776,7 @@ fun ChatScreen(
                                             .border(0.8.dp, colors.border, CircleShape)
                                             .clickable {
                                                 dismissKeyboard()
-                                                viewModel.cancelExecution()
+                                                requestCancelExecution()
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -4113,6 +4124,35 @@ fun ChatScreen(
         )
     }
 
+    if (showStopTaskConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showStopTaskConfirmDialog = false },
+            containerColor = colors.surface,
+            title = { Text("停止当前任务？".loc, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "确定要终止当前正在执行的 Agent 任务吗？".loc,
+                    fontSize = 13.5.sp,
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showStopTaskConfirmDialog = false
+                        viewModel.cancelExecution()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentRed)
+                ) { Text("确认停止".loc) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopTaskConfirmDialog = false }) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
     if (showErrorTroubleshootSheet && uiState.errorMessage != null) {
         ErrorTroubleshootSheet(
             rawError = uiState.errorMessage.orEmpty(),
@@ -4269,6 +4309,7 @@ fun ChatScreen(
         SubagentDetailBottomSheet(
             subagent = sa,
             onDismissRequest = { selectedWorkflowSubagent = null },
+            confirmBeforeStop = confirmBeforeStop,
             onStopSubagent = { item ->
                 viewModel.stopSubagent(item.conversationId)
             },
@@ -4838,7 +4879,7 @@ fun ChatScreen(
                                         .background(colors.surfaceVariant)
                                         .clickable {
                                             dismissKeyboard()
-                                            viewModel.cancelExecution()
+                                            requestCancelExecution()
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {

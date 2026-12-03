@@ -24,6 +24,7 @@ type UIPreferences struct {
 	ModelPickerQuotaEnabled    bool   `json:"modelPickerQuotaEnabled"`
 	ModelPickerQuotaWindow     string `json:"modelPickerQuotaWindow"` // "5h" | "weekly"
 	ShowInputBarPermissionChip bool   `json:"showInputBarPermissionChip"`
+	ConfirmBeforeStop          bool   `json:"confirmBeforeStop"`
 	GroupByWorkspace           bool   `json:"groupByWorkspace"`
 
 	SelectedQuotaBucket string `json:"selectedQuotaBucket"` // "auto" | "gemini_5h" | "gemini_weekly" | "claude_5h" | "claude_weekly"
@@ -45,6 +46,7 @@ type UIPreferencesPatch struct {
 	ModelPickerQuotaEnabled    *bool   `json:"modelPickerQuotaEnabled,omitempty"`
 	ModelPickerQuotaWindow     *string `json:"modelPickerQuotaWindow,omitempty"`
 	ShowInputBarPermissionChip *bool   `json:"showInputBarPermissionChip,omitempty"`
+	ConfirmBeforeStop          *bool   `json:"confirmBeforeStop,omitempty"`
 	GroupByWorkspace           *bool   `json:"groupByWorkspace,omitempty"`
 
 	SelectedQuotaBucket *string `json:"selectedQuotaBucket,omitempty"`
@@ -66,6 +68,7 @@ func defaultUIPreferences() UIPreferences {
 		ModelPickerQuotaEnabled:    true,
 		ModelPickerQuotaWindow:     "5h",
 		ShowInputBarPermissionChip: false,
+		ConfirmBeforeStop:          false,
 		GroupByWorkspace:           true,
 		SelectedQuotaBucket:        "gemini_5h",
 		CockpitEmailMasked:         false,
@@ -185,6 +188,9 @@ func applyPatchToUIPrefs(dst *UIPreferences, patch UIPreferencesPatch) {
 	}
 	if patch.ShowInputBarPermissionChip != nil {
 		dst.ShowInputBarPermissionChip = *patch.ShowInputBarPermissionChip
+	}
+	if patch.ConfirmBeforeStop != nil {
+		dst.ConfirmBeforeStop = *patch.ConfirmBeforeStop
 	}
 	if patch.GroupByWorkspace != nil {
 		dst.GroupByWorkspace = *patch.GroupByWorkspace

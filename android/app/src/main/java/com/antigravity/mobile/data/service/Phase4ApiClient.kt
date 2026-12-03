@@ -394,6 +394,7 @@ suspend fun ApiClient.updateUIPreferences(
     modelPickerQuotaEnabled: Boolean? = null,
     modelPickerQuotaWindow: String? = null,
     showInputBarPermissionChip: Boolean? = null,
+    confirmBeforeStop: Boolean? = null,
     groupByWorkspace: Boolean? = null,
     selectedQuotaBucket: String? = null,
     cockpitEmailMasked: Boolean? = null,
@@ -410,6 +411,7 @@ suspend fun ApiClient.updateUIPreferences(
         if (modelPickerQuotaEnabled != null) put("modelPickerQuotaEnabled", modelPickerQuotaEnabled)
         if (modelPickerQuotaWindow != null) put("modelPickerQuotaWindow", modelPickerQuotaWindow)
         if (showInputBarPermissionChip != null) put("showInputBarPermissionChip", showInputBarPermissionChip)
+        if (confirmBeforeStop != null) put("confirmBeforeStop", confirmBeforeStop)
         if (groupByWorkspace != null) put("groupByWorkspace", groupByWorkspace)
         if (selectedQuotaBucket != null) put("selectedQuotaBucket", selectedQuotaBucket)
         if (cockpitEmailMasked != null) put("cockpitEmailMasked", cockpitEmailMasked)

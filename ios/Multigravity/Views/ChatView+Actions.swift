@@ -8,6 +8,10 @@ extension ChatView {
     func handleCancel() {
         guard !viewModel.isSending, !viewModel.isPostSendStopGuarded else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        if AppSettings.shared.confirmBeforeStop {
+            showStopTaskConfirmAlert = true
+            return
+        }
         Task {
             await viewModel.cancelTask()
         }

@@ -402,6 +402,18 @@ class PreferencesManager(context: Context) {
     private val _showInputBarPermissionChipFlow = MutableStateFlow(showInputBarPermissionChip)
     val showInputBarPermissionChipFlow: StateFlow<Boolean> = _showInputBarPermissionChipFlow.asStateFlow()
 
+    /** 点击停止按钮时是否弹窗进行二次确认（默认关闭；开启后所有停止按钮均先弹窗确认，防止误触中断任务） */
+    var confirmBeforeStop: Boolean
+        get() = prefs.getBoolean(KEY_CONFIRM_BEFORE_STOP, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_CONFIRM_BEFORE_STOP, value).apply()
+            _confirmBeforeStopFlow.value = value
+            pushRoamingPref { it.updateUIPreferences(confirmBeforeStop = value) }
+        }
+
+    private val _confirmBeforeStopFlow = MutableStateFlow(confirmBeforeStop)
+    val confirmBeforeStopFlow: StateFlow<Boolean> = _confirmBeforeStopFlow.asStateFlow()
+
     /** 是否将首页会话按工作区折叠为文件夹分组（与 Gateway / iOS / Web 漫游偏好对齐，默认开启） */
     var groupByWorkspace: Boolean
         get() = prefs.getBoolean(KEY_GROUP_BY_WORKSPACE, true)
@@ -742,6 +754,7 @@ class PreferencesManager(context: Context) {
                     modelPickerQuotaEnabled = modelPickerQuotaEnabled,
                     modelPickerQuotaWindow = if (modelPickerQuotaWeekly) "weekly" else "5h",
                     showInputBarPermissionChip = showInputBarPermissionChip,
+                    confirmBeforeStop = confirmBeforeStop,
                     groupByWorkspace = groupByWorkspace,
                     selectedQuotaBucket = selectedQuotaBucket.key,
                     cockpitEmailMasked = cockpitEmailMasked,
@@ -775,6 +788,7 @@ class PreferencesManager(context: Context) {
             val remoteWeekly = remote.modelPickerQuotaWindow.equals("weekly", ignoreCase = true)
             if (modelPickerQuotaWeekly != remoteWeekly) modelPickerQuotaWeekly = remoteWeekly
             if (showInputBarPermissionChip != remote.showInputBarPermissionChip) showInputBarPermissionChip = remote.showInputBarPermissionChip
+            remote.confirmBeforeStop?.let { if (confirmBeforeStop != it) confirmBeforeStop = it }
             if (groupByWorkspace != remote.groupByWorkspace) groupByWorkspace = remote.groupByWorkspace
             val bucket = QuotaBucketKind.fromKey(remote.selectedQuotaBucket)
             if (selectedQuotaBucket != bucket) selectedQuotaBucket = bucket
@@ -1774,6 +1788,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_DISPLAY_OPTIONS_MIGRATED_V1 = "display_options_migrated_v1"
         private const val KEY_NEW_CHAT_LAUNCHPAD_ENABLED = "new_chat_launchpad_enabled"
         private const val KEY_SHOW_INPUT_BAR_PERMISSION_CHIP = "show_input_bar_permission_chip"
+        private const val KEY_CONFIRM_BEFORE_STOP = "confirm_before_stop"
         private const val KEY_GROUP_BY_WORKSPACE = "group_by_workspace"
         private const val KEY_FAVORITE_MODEL_1 = "favorite_model_1"
         private const val KEY_FAVORITE_MODEL_2 = "favorite_model_2"

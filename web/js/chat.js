@@ -4501,7 +4501,28 @@ const RunningTasksManager = {
 
   async stopTask(stepIndex, taskId, skipConfirm = false) {
     if (!activeCascadeId) return;
-    if (!skipConfirm && !(await window.MgyDialog.confirm(typeof t === "function" ? t("确定要终止此后台任务吗？") : "确定要终止此后台任务吗？", { destructive: true }))) return;
+    if (!skipConfirm) {
+      const targetTask = (this.tasks || []).find((item) => item.stepIndex === stepIndex || (taskId && item.id === taskId));
+      const isDaemon = Boolean(targetTask?.isDaemon);
+      let userConfirmEnabled = false;
+      if (typeof window.Phase3?.shouldConfirmBeforeStop === "function") {
+        userConfirmEnabled = window.Phase3.shouldConfirmBeforeStop();
+      } else {
+        try { userConfirmEnabled = localStorage.getItem("agy_confirm_before_stop") === "1"; } catch (_) {}
+      }
+      if (isDaemon || userConfirmEnabled) {
+        const title = typeof t === "function"
+          ? t(isDaemon ? "停止常驻服务？" : "停止后台任务？")
+          : (isDaemon ? "停止常驻服务？" : "停止后台任务？");
+        const msg = typeof t === "function"
+          ? t(isDaemon ? "此任务为常驻服务，终止后对应本地端口或开发服务将下线。确定要停止吗？" : "确定要终止此后台任务吗？")
+          : (isDaemon ? "此任务为常驻服务，终止后对应本地端口或开发服务将下线。确定要停止吗？" : "确定要终止此后台任务吗？");
+        const confirmText = typeof t === "function"
+          ? t(isDaemon ? "停止服务" : "确认停止")
+          : (isDaemon ? "停止服务" : "确认停止");
+        if (!(await window.MgyDialog.confirm(msg, { title, confirmText, destructive: true }))) return;
+      }
+    }
 
     try {
       const resp = await fetch("/gateway/cascade/task/stop", {

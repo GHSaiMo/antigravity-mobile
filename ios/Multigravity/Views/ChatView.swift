@@ -44,6 +44,7 @@ public struct ChatView: View {
     @State var showWorkflowTemplateSheet = false
     @State var showDraftWorkspaceSwitcher = false
     @State var showAutoPermissionConfirm = false
+    @State var showStopTaskConfirmAlert = false
     @State var workflowSheetStartInEditMode = false
     @State var modelPickerState = ModelSlidePickerState()
     @State var permissionPickerState = PermissionSlidePickerState()
@@ -1255,6 +1256,16 @@ public struct ChatView: View {
             } message: {
                 Text(String(localized: "开启后当前对话中的 Agent 将自动执行终端命令并访问工作区外文件（仅作用于当前对话，不影响其他会话）。"))
             }
+            .alert("停止当前任务？", isPresented: $showStopTaskConfirmAlert) {
+                Button("取消", role: .cancel) {}
+                Button("确认停止", role: .destructive) {
+                    Task {
+                        await viewModel.cancelTask()
+                    }
+                }
+            } message: {
+                Text("确定要终止当前正在执行的 Agent 任务吗？")
+            }
             .onReceive(NotificationCenter.default.publisher(for: .dismissAllPresentedModals)) { _ in
                 dismissChatModals()
             }
@@ -1286,6 +1297,7 @@ public struct ChatView: View {
         showSendQueuedNowConfirmAlert = false
         queuedItemToSendNow = nil
         showAutoPermissionConfirm = false
+        showStopTaskConfirmAlert = false
         if modelPickerState.isPresented { modelPickerState.dismiss() }
         if permissionPickerState.isPresented { permissionPickerState.dismiss() }
         if workflowPickerState.isPresented { workflowPickerState.dismiss() }

@@ -169,14 +169,14 @@
       };
       const onKey = (e) => {
         if (e.key === "Escape") { e.preventDefault(); done(false); }
-        else if (e.key === "Enter") { e.preventDefault(); done(true); }
+        else if (e.key === "Enter" && !destructive) { e.preventDefault(); done(true); }
       };
       ov.addEventListener("click", (e) => { if (e.target === ov) done(false); });
       ov.querySelector("[data-cancel]")?.addEventListener("click", () => done(false));
       ov.querySelector("[data-ok]")?.addEventListener("click", () => done(true));
       window.addEventListener("keydown", onKey);
       document.body.appendChild(ov);
-      ov.querySelector("[data-ok]")?.focus();
+      ov.querySelector(destructive ? "[data-cancel]" : "[data-ok]")?.focus();
     });
   }
 

@@ -9,6 +9,7 @@ public struct SubagentDetailSheet: View {
     public let onAskBtw: ((String) -> Void)?
     
     @State private var isStopping: Bool = false
+    @State private var showStopConfirm: Bool = false
     @State private var guidanceText: String = ""
     @State private var isSendingGuidance: Bool = false
     @State private var guidanceFeedback: String? = nil
@@ -323,11 +324,16 @@ public struct SubagentDetailSheet: View {
                     // Stop Subagent Button (if running)
                     if subagent.isRunning && onStopSubagent != nil {
                         Button(action: {
-                            Task {
-                                isStopping = true
-                                await onStopSubagent?(subagent)
-                                isStopping = false
-                                dismiss()
+                            if AppSettings.shared.confirmBeforeStop {
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                showStopConfirm = true
+                            } else {
+                                Task {
+                                    isStopping = true
+                                    await onStopSubagent?(subagent)
+                                    isStopping = false
+                                    dismiss()
+                                }
                             }
                         }) {
                             HStack {
@@ -358,6 +364,19 @@ public struct SubagentDetailSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .alert("关停子代理？", isPresented: $showStopConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("确认停止", role: .destructive) {
+                Task {
+                    isStopping = true
+                    await onStopSubagent?(subagent)
+                    isStopping = false
+                    dismiss()
+                }
+            }
+        } message: {
+            Text("它正在进行的工作会被中断，已完成的内容会保留。")
+        }
         .task {
             if isBrowserSubagent && !subagent.conversationId.isEmpty {
                 await loadBrowserSnapshot()

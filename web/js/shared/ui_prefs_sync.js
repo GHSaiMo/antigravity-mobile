@@ -21,6 +21,7 @@
     modelPickerQuotaEnabled: true,
     modelPickerQuotaWindow: "5h",
     showInputBarPermissionChip: false,
+    confirmBeforeStop: false,
     groupByWorkspace: true,
     selectedQuotaBucket: "gemini_5h",
     cockpitEmailMasked: false,
@@ -85,6 +86,7 @@
       modelPickerQuotaEnabled: get("mgy.modelPickerQuotaEnabled") !== "0",
       modelPickerQuotaWindow: normalizeQuotaWindow(get("mgy.modelPickerQuotaWeekly") === "1" ? "weekly" : "5h"),
       showInputBarPermissionChip: get("agy_show_input_bar_perm_chip") === "1",
+      confirmBeforeStop: get("agy_confirm_before_stop") === "1",
       groupByWorkspace: get("mgy_group_by_workspace") !== "0",
       selectedQuotaBucket: normalizeQuotaBucket(get("cockpit_selected_quota_bucket", GATEWAY_DEFAULTS.selectedQuotaBucket)),
       cockpitEmailMasked: get("cockpit_email_masked") === "true",
@@ -112,6 +114,16 @@
         if (window.Phase3) {
           window.Phase3.showInputBarPermissionChip = remote.showInputBarPermissionChip;
           window.Phase3.renderPermissionUI?.();
+        }
+      }
+      if (typeof remote.confirmBeforeStop === "boolean") {
+        set("agy_confirm_before_stop", remote.confirmBeforeStop ? "1" : "0");
+        if (window.Phase3) {
+          window.Phase3.confirmBeforeStop = remote.confirmBeforeStop;
+          window.Phase3.renderPermissionUI?.();
+        } else {
+          const chk = document.getElementById("settings-confirm-before-stop");
+          if (chk) chk.checked = remote.confirmBeforeStop;
         }
       }
       if (typeof remote.groupByWorkspace === "boolean") {

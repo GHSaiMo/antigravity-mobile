@@ -149,6 +149,9 @@ fun McpSkillsSheet(
     var loadingLogTaskIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var stoppingTaskIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var copiedTaskId by remember { mutableStateOf<String?>(null) }
+    val confirmBeforeStop by prefs.confirmBeforeStopFlow.collectAsState()
+    var pendingStopTask by remember { mutableStateOf<GlobalBackgroundTaskItem?>(null) }
+    var pendingStopAllTasks by remember { mutableStateOf<List<GlobalBackgroundTaskItem>?>(null) }
 
     fun applyDemoData() {
         mcpServers = listOf(
@@ -1566,7 +1569,11 @@ fun McpSkillsSheet(
                                         .border(0.8.dp, colors.accentRed.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
                                         .clickable {
                                             haptic.medium()
-                                            stopAllTasks(filteredTasks)
+                                            if (confirmBeforeStop) {
+                                                pendingStopAllTasks = filteredTasks
+                                            } else {
+                                                stopAllTasks(filteredTasks)
+                                            }
                                         }
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1628,7 +1635,11 @@ fun McpSkillsSheet(
                                     },
                                     onStop = {
                                         haptic.medium()
-                                        stopSingleTask(task)
+                                        if (confirmBeforeStop) {
+                                            pendingStopTask = task
+                                        } else {
+                                            stopSingleTask(task)
+                                        }
                                     },
                                     onSelectSession = null
                                 )
@@ -1675,7 +1686,11 @@ fun McpSkillsSheet(
                                     },
                                     onStop = {
                                         haptic.medium()
-                                        stopSingleTask(task)
+                                        if (confirmBeforeStop) {
+                                            pendingStopTask = task
+                                        } else {
+                                            stopSingleTask(task)
+                                        }
                                     },
                                     onSelectSession = onSelectConversation?.let { cb ->
                                         {
@@ -1974,6 +1989,75 @@ fun McpSkillsSheet(
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteAutomation = null }) { Text("取消".loc) }
+            }
+        )
+    }
+
+    pendingStopTask?.let { task ->
+        AlertDialog(
+            onDismissRequest = { pendingStopTask = null },
+            containerColor = colors.surface,
+            title = {
+                Text(
+                    text = if (task.isDaemon) "停止常驻服务？".loc else "停止后台任务？".loc,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (task.isDaemon) {
+                        "「%s」为常驻服务任务，终止后对应本地端口或开发服务将下线。".loc(task.displayTitle)
+                    } else {
+                        "确定要终止「%s」吗？".loc(task.displayTitle)
+                    },
+                    fontSize = 13.5.sp,
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingStopTask = null
+                        stopSingleTask(task)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentRed)
+                ) {
+                    Text(if (task.isDaemon) "停止服务".loc else "确认停止".loc)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingStopTask = null }) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    pendingStopAllTasks?.let { tasksToStop ->
+        AlertDialog(
+            onDismissRequest = { pendingStopAllTasks = null },
+            containerColor = colors.surface,
+            title = { Text("停止全部后台任务？".loc, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "将终止当前列表中所有会话的运行命令与常驻守护进程，未保存的运行状态可能会中断。".loc,
+                    fontSize = 13.5.sp,
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingStopAllTasks = null
+                        stopAllTasks(tasksToStop)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentRed)
+                ) { Text("全部停止".loc) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingStopAllTasks = null }) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
             }
         )
     }

@@ -706,7 +706,18 @@ async function handleContinue() {
 async function cancelCurrentTask() {
   if (!activeCascadeId) return;
   if (isPostSendStopGuarded()) return;
-  if (!(await window.MgyDialog.confirm(typeof t === "function" ? t("确定要终止当前 Agent 任务吗？") : "确定要终止当前 Agent 任务吗？", { destructive: true }))) return;
+  let needConfirm = false;
+  if (typeof window.Phase3?.shouldConfirmBeforeStop === "function") {
+    needConfirm = window.Phase3.shouldConfirmBeforeStop();
+  } else {
+    try { needConfirm = localStorage.getItem("agy_confirm_before_stop") === "1"; } catch (_) {}
+  }
+  if (needConfirm) {
+    const title = typeof t === "function" ? t("停止当前任务？") : "停止当前任务？";
+    const msg = typeof t === "function" ? t("确定要终止当前 Agent 任务吗？") : "确定要终止当前 Agent 任务吗？";
+    const confirmText = typeof t === "function" ? t("确认停止") : "确认停止";
+    if (!(await window.MgyDialog.confirm(msg, { title, confirmText, destructive: true }))) return;
+  }
   currentCanProceed = false;
   updateProceedButton(false);
   updatePendingInteraction(null, false);

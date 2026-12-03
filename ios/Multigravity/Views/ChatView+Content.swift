@@ -1014,9 +1014,7 @@ extension ChatView {
                 )
             },
             onStopWorkflow: {
-                Task {
-                    await viewModel.cancelTask()
-                }
+                handleCancel()
             },
             onSelectSubagent: { sa in
                 selectedSubagentDetail = sa

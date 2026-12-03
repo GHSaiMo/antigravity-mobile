@@ -421,6 +421,7 @@ data class RoamingUIPreferences(
     val modelPickerQuotaEnabled: Boolean = true,
     val modelPickerQuotaWindow: String = "5h",
     val showInputBarPermissionChip: Boolean = false,
+    val confirmBeforeStop: Boolean? = null,
     val groupByWorkspace: Boolean = true,
     val selectedQuotaBucket: String = "gemini_5h",
     val cockpitEmailMasked: Boolean = false,
