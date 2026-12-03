@@ -4651,19 +4651,25 @@ private final class NavigationBarHookView: UIView {
         let isRootTop = nav.viewControllers.count <= 1 || nav.topViewController === self.nearestViewController
         guard isRootTop else { return }
 
-        let height = navBar.bounds.height
-        guard height > 1 else { return }
+        let rawHeight = navBar.bounds.height
+        guard rawHeight > 1 else { return }
 
-        // Hysteresis thresholds between inline bar (~44–54pt) and expanded large title (~96pt).
+        let contentRowMaxY = navBar.agy_topContentRowMaxY()
+        let effectiveHeight = navBar.agy_effectiveTitleBarHeight()
+        let collapseEnter = max(58, contentRowMaxY + 4)
+        let collapseExit = max(64, contentRowMaxY + 10)
+
+        // Hysteresis thresholds between inline bar (~44–54pt) and expanded large title (~96–106pt),
+        // excluding any embedded iOS 18 UISearchBar below the title row.
         let nextCollapsed: Bool
         if let prev = lastReportedCollapsed {
             if prev {
-                nextCollapsed = height < 64
+                nextCollapsed = effectiveHeight < collapseExit
             } else {
-                nextCollapsed = height <= 58
+                nextCollapsed = effectiveHeight <= collapseEnter
             }
         } else {
-            nextCollapsed = height <= 58
+            nextCollapsed = effectiveHeight <= collapseEnter
         }
 
         if nextCollapsed != lastReportedCollapsed {
@@ -4927,23 +4933,36 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
             
             // Check if touch is on the dedicated collapsed host title overlay or an interactive control (gear, plus, search, etc.)
             var current: UIView? = touch.view
+            var sawBarItemHost = false
+            var isInsideTitleControl = false
             while let v = current, v !== navBar {
                 if v is CollapsedHostTitleGestureView {
                     return false
                 }
                 let clsName = NSStringFromClass(type(of: v))
+                if clsName.contains("NavigationBarTitleControl") {
+                    isInsideTitleControl = true
+                }
                 if v is UIControl && !(v is UILabel) && !clsName.contains("NavigationBarTitleControl") {
                     return false
                 }
                 if clsName.contains("ButtonBarButton")
+                    || clsName.contains("ButtonBarStackView")
                     || clsName.contains("NavigationButtonBar")
-                    || clsName.contains("UIKitBarItemHost")
                     || clsName.contains("UIPlatformGlassInteraction")
                     || clsName.contains("NavigationBarPlatter")
                     || clsName.contains("Search") {
                     return false
                 }
+                if clsName.contains("UIKitBarItemHost") {
+                    sawBarItemHost = true
+                }
                 current = v.superview
+            }
+            // Reject SwiftUI bar-item hosts (leading/trailing toolbar buttons) while keeping
+            // the centered `.principal` title control eligible when collapsed.
+            if sawBarItemHost && !isInsideTitleControl {
+                return false
             }
             
             let point = touch.location(in: navBar)
@@ -4953,37 +4972,53 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
         private func titleHitTarget(for point: CGPoint, in navBar: UINavigationBar) -> (rect: CGRect, isCollapsedInline: Bool)? {
             let width = navBar.bounds.width
             let height = navBar.bounds.height
-            let isCollapsed = height <= 60
+            let contentRowMaxY = navBar.agy_topContentRowMaxY()
+            let searchMinY = navBar.agy_visibleEmbeddedSearchBarMinY(minY: contentRowMaxY)
+            let effectiveHeight = searchMinY.map { min(height, $0) } ?? height
+            let largeTitleContainer = navBar.agy_visibleLargeTitleContainerFrame(minY: contentRowMaxY)
+            let isCollapsed = (effectiveHeight <= max(60, contentRowMaxY + 6)) && (largeTitleContainer == nil)
 
             if !isCollapsed {
                 // Keep expanded large-title hit testing strictly below the top bar button row
-                // (y = 0..<44 on iOS 18, y = 0..<54 on iOS 26/27 Liquid Glass).
-                let minLargeTitleY: CGFloat = max(44, height - 54)
-                guard point.y >= minLargeTitleY else { return nil }
+                // (`_UINavigationBarContentView` = 44pt on iOS 18, `UIKit.NavigationBarContentView` = 54pt on iOS 26/27)
+                // and strictly above any embedded search bar (iOS 18 `.searchable` at y = 96..<148).
+                let minLargeTitleY = max(contentRowMaxY, largeTitleContainer?.minY ?? contentRowMaxY)
+                let rawMaxLargeTitleY: CGFloat
+                if let container = largeTitleContainer {
+                    rawMaxLargeTitleY = container.maxY
+                } else if let searchMinY {
+                    rawMaxLargeTitleY = searchMinY
+                } else {
+                    rawMaxLargeTitleY = height
+                }
+                let maxLargeTitleY = max(minLargeTitleY, rawMaxLargeTitleY)
+                guard point.y >= minLargeTitleY && point.y <= maxLargeTitleY + 4 else { return nil }
 
                 // 1. Expanded large title: search for visible large title UILabel
                 let labels = findLargeTitleLabels(in: navBar)
-                for label in labels where !label.isHidden && label.alpha > 0.05 {
+                for label in labels where isEffectivelyVisible(label, inside: navBar) {
                     let frameInNavBar = label.convert(label.bounds, to: navBar)
-                    guard frameInNavBar.minY >= minLargeTitleY - 6 else { continue }
+                    guard frameInNavBar.minY >= minLargeTitleY - 6 && frameInNavBar.maxY <= maxLargeTitleY + 8 else { continue }
                     let expanded = frameInNavBar.insetBy(dx: -20, dy: -12)
                     let clampedMinY = max(minLargeTitleY, expanded.minY)
+                    let clampedMaxY = min(maxLargeTitleY + 4, expanded.maxY)
                     let hitRect = CGRect(
                         x: expanded.minX,
                         y: clampedMinY,
                         width: expanded.width,
-                        height: max(0, expanded.maxY - clampedMinY)
+                        height: max(0, clampedMaxY - clampedMinY)
                     )
                     if hitRect.contains(point) {
                         return (frameInNavBar, false)
                     }
                 }
-                // 2. Fallback geometry for expanded large title area
+                // 2. Fallback geometry for expanded large title area (also covers iOS 26/27 where
+                // UIKit.NavigationBarLargeTitleView may not expose a direct UILabel child).
                 let largeTitleRect = CGRect(
                     x: 16,
                     y: minLargeTitleY,
                     width: min(280, width * 0.76),
-                    height: max(28, height - minLargeTitleY - 4)
+                    height: max(28, maxLargeTitleY - minLargeTitleY - 4)
                 )
                 if largeTitleRect.insetBy(dx: -8, dy: 0).contains(point) {
                     return (largeTitleRect, false)
@@ -5014,12 +5049,23 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
                 }
             }
 
-            // 3. Fallback centered inline zone (strictly clear of leading/trailing bar buttons)
-            let inlineTitleRect = CGRect(x: width * 0.22, y: 0, width: width * 0.56, height: height)
+            // 3. Fallback centered inline zone (strictly clear of leading/trailing bar buttons and any embedded search bar)
+            let inlineTitleRect = CGRect(x: width * 0.22, y: 0, width: width * 0.56, height: effectiveHeight)
             if inlineTitleRect.contains(point) {
                 return (inlineTitleRect, true)
             }
             return nil
+        }
+
+        private func isEffectivelyVisible(_ view: UIView, inside ancestor: UIView) -> Bool {
+            var current: UIView? = view
+            while let v = current, v !== ancestor {
+                if v.isHidden || v.alpha <= 0.05 || v.bounds.height <= 4 {
+                    return false
+                }
+                current = v.superview
+            }
+            return true
         }
 
         private func findLargeTitleLabels(in view: UIView) -> [UILabel] {
@@ -5055,6 +5101,71 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
             walk(navBar)
             return results
         }
+    }
+}
+
+private extension UINavigationBar {
+    /// Bottom Y (in `self` coordinates) of the top bar-button content row
+    /// (`_UINavigationBarContentView` = 44pt on iOS 18 portrait, `UIKit.NavigationBarContentView` = 54pt on iOS 26/27).
+    func agy_topContentRowMaxY() -> CGFloat {
+        for subview in subviews where !subview.isHidden && subview.alpha > 0.05 {
+            let clsName = NSStringFromClass(type(of: subview))
+            if clsName.contains("NavigationBarContentView") {
+                let frame = subview.convert(subview.bounds, to: self)
+                if frame.height >= 24 && frame.maxY > 0 {
+                    return frame.maxY
+                }
+            }
+        }
+        if #available(iOS 26.0, *) {
+            return min(54, bounds.height)
+        }
+        return min(44, bounds.height)
+    }
+
+    /// Visible expanded large-title container rect in `self` coordinates
+    /// (`_UINavigationBarLargeTitleView` on iOS 18, `UIKit.NavigationBarLargeTitleView` on iOS 26/27).
+    func agy_visibleLargeTitleContainerFrame(minY: CGFloat) -> CGRect? {
+        func find(in view: UIView, depth: Int) -> CGRect? {
+            for subview in view.subviews where !subview.isHidden && subview.alpha > 0.05 {
+                let clsName = NSStringFromClass(type(of: subview))
+                if clsName.contains("NavigationBarLargeTitleView") {
+                    let frame = subview.convert(subview.bounds, to: self)
+                    if frame.height > 16 && frame.maxY > minY + 12 {
+                        return frame
+                    }
+                }
+                if depth < 2, let nested = find(in: subview, depth: depth + 1) {
+                    return nested
+                }
+            }
+            return nil
+        }
+        return find(in: self, depth: 0)
+    }
+
+    /// Top Y (in `self` coordinates) of any visible embedded search bar (e.g. `SwiftUI.UIKitSearchBar` on iOS 18 iPhone).
+    func agy_visibleEmbeddedSearchBarMinY(minY: CGFloat) -> CGFloat? {
+        var earliest: CGFloat?
+        for subview in subviews where !subview.isHidden && subview.alpha > 0.05 {
+            let clsName = NSStringFromClass(type(of: subview))
+            if clsName.contains("SearchBar") {
+                let frame = subview.convert(subview.bounds, to: self)
+                if frame.height > 8 && frame.minY >= minY - 4 {
+                    earliest = earliest.map { min($0, frame.minY) } ?? frame.minY
+                }
+            }
+        }
+        return earliest
+    }
+
+    /// Non-search navigation bar height (excludes an embedded iOS 18 search bar below the title row).
+    func agy_effectiveTitleBarHeight() -> CGFloat {
+        let contentMaxY = agy_topContentRowMaxY()
+        if let searchMinY = agy_visibleEmbeddedSearchBarMinY(minY: contentMaxY) {
+            return min(bounds.height, searchMinY)
+        }
+        return bounds.height
     }
 }
 
