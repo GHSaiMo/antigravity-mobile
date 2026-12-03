@@ -832,9 +832,13 @@ class MainActivity : ComponentActivity() {
                     openChatForShare(draft.id, title, true, ConversationStatus.IDLE, null)
                 },
                 onSelectConversation = { item ->
-                    openChatForShare(item.id, item.displayTitle, false, item.status, item.lastModifiedTime)
+                    openChatForShare(item.id, item.displayTitle, item.isDraft, item.status, item.lastModifiedTime)
                 },
                 onSelectCurrent = {
+                    val currentCid = chatViewModel.uiState.value.cascadeId
+                    if (currentCid.isNotBlank()) {
+                        draftSyncManager.onLocalShareDelivery(currentCid)
+                    }
                     val uris = ShareInbox.deliverableUris(this@MainActivity)
                     if (uris.isNotEmpty()) {
                         chatViewModel.addAttachmentsFromUris(this@MainActivity, uris)
@@ -907,6 +911,9 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             Log.w("MainActivity", "Failed to open $cascadeId for shared files: ${e.message}")
             return
+        }
+        if (uris.isNotEmpty() || !pendingText.isNullOrBlank()) {
+            draftSyncManager.onLocalShareDelivery(cascadeId)
         }
         if (uris.isNotEmpty()) {
             chatViewModel.addAttachmentsFromUris(this, uris)

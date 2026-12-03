@@ -90,6 +90,12 @@ extension ChatViewModel {
             selectedFiles.append(contentsOf: accepted)
             persistDraftFiles()
             cacheManager.recordDraftDate(key: key)
+            if var updated = draftSession, key == updated.id {
+                updated.updatedAt = Date()
+                self.draftSession = updated
+                cacheManager.saveLocalDraftSession(updated)
+            }
+            RoamingDraftSyncManager.shared.noteLocalFilesPendingUpload(localKey: key)
             NotificationCenter.default.post(name: .conversationDraftChanged, object: key)
             for file in accepted { startUpload(fileId: file.id) }
         }
@@ -163,6 +169,12 @@ extension ChatViewModel {
             }
             persistDraftFiles()
             cacheManager.recordDraftDate(key: key)
+            if var updated = draftSession, key == updated.id {
+                updated.updatedAt = Date()
+                self.draftSession = updated
+                cacheManager.saveLocalDraftSession(updated)
+            }
+            RoamingDraftSyncManager.shared.noteLocalFilesPendingUpload(localKey: key)
             NotificationCenter.default.post(name: .conversationDraftChanged, object: key)
 
             for entry in toExport {
@@ -312,6 +324,12 @@ extension ChatViewModel {
                 selectedFiles.append(draft)
                 persistDraftFiles()
                 cacheManager.recordDraftDate(key: key)
+                if var updated = draftSession, key == updated.id {
+                    updated.updatedAt = Date()
+                    self.draftSession = updated
+                    cacheManager.saveLocalDraftSession(updated)
+                }
+                RoamingDraftSyncManager.shared.noteLocalFilesPendingUpload(localKey: key)
                 NotificationCenter.default.post(name: .conversationDraftChanged, object: key)
             }
 
@@ -593,8 +611,9 @@ extension ChatViewModel {
         guard !saved.isEmpty else { return }
         let key = draftKey
         let inMemory = Dictionary(uniqueKeysWithValues: selectedFiles.map { ($0.id, $0) })
-        let merged: [DraftFile] = saved.compactMap { f in
+        var merged: [DraftFile] = saved.compactMap { f in
             if fileUploadTasks[f.id] != nil { return inMemory[f.id] ?? f }
+            if let mem = inMemory[f.id], mem.isUploaded { return mem }
             if f.state == .done { return f }
             if f.state == .compressing || f.fileName.isEmpty {
                 if !f.fileName.isEmpty {
@@ -607,6 +626,12 @@ extension ChatViewModel {
             copy.progress = 0
             copy.error = nil
             return copy
+        }
+        let mergedIds = Set(merged.map(\.id))
+        for mem in selectedFiles where !mergedIds.contains(mem.id) {
+            if fileUploadTasks[mem.id] != nil || mem.isUploaded || mem.state == .pending || mem.state == .uploading || mem.state == .compressing {
+                merged.append(mem)
+            }
         }
         if merged != selectedFiles {
             selectedFiles = merged

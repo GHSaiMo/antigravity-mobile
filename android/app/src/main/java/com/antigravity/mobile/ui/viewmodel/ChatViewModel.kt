@@ -26,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -508,10 +509,18 @@ class ChatViewModel(
                                         isThumbOnly = h.meta.isThumbOnly
                                     )
                                 }
-                                _uiState.value = _uiState.value.copy(
-                                    selectedImages = mappedImages,
-                                    selectedFiles = update.files
-                                )
+                                val adoptedIds = update.files.map { it.id }.toSet()
+                                val adoptedAttIds = update.files.mapNotNull { it.attachmentId?.trim()?.lowercase() }.toSet()
+                                _uiState.update { cur ->
+                                    val preservedInFlight = cur.selectedFiles.filter { f ->
+                                        val inFlight = f.state == UploadState.COMPRESSING || f.state == UploadState.PENDING || f.state == UploadState.UPLOADING
+                                        inFlight && f.id !in adoptedIds && (f.attachmentId.isNullOrBlank() || f.attachmentId.trim().lowercase() !in adoptedAttIds)
+                                    }
+                                    cur.copy(
+                                        selectedImages = mappedImages,
+                                        selectedFiles = update.files + preservedInFlight
+                                    )
+                                }
                             }
                         }
                         is RemoteDraftUpdate.Cleared -> {

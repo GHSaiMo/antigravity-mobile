@@ -12,6 +12,7 @@ import com.antigravity.mobile.data.model.*
 import com.antigravity.mobile.data.service.AttachmentRules
 import com.antigravity.mobile.data.service.updateCascadePermissionPreset
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -131,11 +132,11 @@ internal fun ChatViewModel.addImagesFromUris(context: Context, uris: List<Uri>) 
             }
         }
         if (newAttachments.isNotEmpty()) {
-            val updatedImages = (_uiState.value.selectedImages + newAttachments)
-                .take(ChatViewModel.MAX_DRAFT_IMAGES)
-            _uiState.value = _uiState.value.copy(
-                selectedImages = updatedImages
-            )
+            var updatedImages: List<AttachmentImage> = emptyList()
+            _uiState.update { cur ->
+                updatedImages = (cur.selectedImages + newAttachments).take(ChatViewModel.MAX_DRAFT_IMAGES)
+                cur.copy(selectedImages = updatedImages)
+            }
             val cid = _uiState.value.cascadeId
             if (cid.isNotBlank()) {
                 prefs?.saveDraftImages(cid, updatedImages.map { it.byteArray })

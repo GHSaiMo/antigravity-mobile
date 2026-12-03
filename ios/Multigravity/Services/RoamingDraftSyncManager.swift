@@ -120,6 +120,13 @@ public final class RoamingDraftSyncManager: ObservableObject {
     private(set) var focusedScopeKey: String? = nil
     private(set) var dirtyScopes: Set<String> = []
     private var localEditGenByScope: [String: UInt64] = [:]
+    /// Server-aligned epoch ms (`localNowMs + serverClockOffsetMs`) when a clean scope first became locally dirty.
+    private var localDirtyStartedAtMsByScope: [String: Int64] = [:]
+    /// Scopes that received an explicit local `ShareInbox` delivery and have not yet synced past any pre-existing server tombstone.
+    private var shareProtectedScopes: Set<String> = []
+    /// Estimated `serverTimeMs - localNowMs` updated from `/gateway/drafts` responses.
+    private var serverClockOffsetMs: Int64 = 0
+    private var hasServerClockOffset: Bool = false
     private var debounceTasksByScope: [String: Task<Void, Never>] = [:]
     private var inFlightPushScopes: Set<String> = []
     private var pendingRepushScopes: Set<String> = []
@@ -202,6 +209,8 @@ public final class RoamingDraftSyncManager: ObservableObject {
         pendingRepushScopes.removeAll()
         dirtyScopes.removeAll()
         localEditGenByScope.removeAll()
+        localDirtyStartedAtMsByScope.removeAll()
+        shareProtectedScopes.removeAll()
         lastPushedSignatureByScope.removeAll()
         isApplyingRemoteUpdateScopes.removeAll()
         pendingConflictByScope.removeAll()
@@ -361,12 +370,76 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
     // MARK: - Local Edit Hooks
 
+    private func updateServerClockOffset(_ serverTimeMs: Int64?) {
+        guard let serverTimeMs, serverTimeMs > 0 else { return }
+        let localNowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        serverClockOffsetMs = serverTimeMs - localNowMs
+        hasServerClockOffset = true
+    }
+
+    private func recordDirtyStartIfNeeded(scopeKey: String, forceRefresh: Bool = false) {
+        if forceRefresh || !dirtyScopes.contains(scopeKey) || localDirtyStartedAtMsByScope[scopeKey] == nil {
+            localDirtyStartedAtMsByScope[scopeKey] = Int64(Date().timeIntervalSince1970 * 1000)
+        }
+    }
+
+    private func shouldPreserveLocalDraftOverStaleTombstone(_ remote: RoamingDraft, scopeKey: String) -> Bool {
+        guard dirtyScopes.contains(scopeKey) || shareProtectedScopes.contains(scopeKey) else {
+            return false
+        }
+        if shareProtectedScopes.contains(scopeKey) {
+            if hasServerClockOffset, let localStartMs = localDirtyStartedAtMsByScope[scopeKey], remote.updatedAtMs > 0 {
+                let serverAlignedStartMs = localStartMs + serverClockOffsetMs
+                // Only yield if a live send clearly occurred AFTER the share delivery (+2s tolerance).
+                return remote.updatedAtMs <= serverAlignedStartMs + 2_000
+            }
+            return true
+        }
+        if hasServerClockOffset, let localStartMs = localDirtyStartedAtMsByScope[scopeKey], remote.updatedAtMs > 0 {
+            let serverAlignedStartMs = localStartMs + serverClockOffsetMs
+            return remote.updatedAtMs + 3_000 < serverAlignedStartMs
+        }
+        return false
+    }
+
+    private func clearLocalDirtyTracking(scopeKey: String) {
+        dirtyScopes.remove(scopeKey)
+        localDirtyStartedAtMsByScope.removeValue(forKey: scopeKey)
+        shareProtectedScopes.remove(scopeKey)
+    }
+
+    /// Protects an explicit external share delivery (`ShareInbox`) against older server tombstones
+    /// (e.g. a past `sent` tombstone whose `rev` wasn't cached locally yet when the user opened this chat).
+    public func noteLocalShareDelivery(localKey: String) {
+        guard let scopeKey = Self.scopeKey(forLocalKey: localKey),
+              !isApplyingRemoteUpdateScopes.contains(scopeKey) else {
+            return
+        }
+        recordDirtyStartIfNeeded(scopeKey: scopeKey, forceRefresh: true)
+        dirtyScopes.insert(scopeKey)
+        shareProtectedScopes.insert(scopeKey)
+        localEditGenByScope[scopeKey, default: 0] &+= 1
+    }
+
+    /// Marks a scope dirty immediately when local file uploads start (before `noteLocalFilesChanged` runs on completion),
+    /// so concurrent remote draft pulls never drop in-flight uploading attachments.
+    public func noteLocalFilesPendingUpload(localKey: String) {
+        guard let scopeKey = Self.scopeKey(forLocalKey: localKey),
+              !isApplyingRemoteUpdateScopes.contains(scopeKey) else {
+            return
+        }
+        recordDirtyStartIfNeeded(scopeKey: scopeKey)
+        dirtyScopes.insert(scopeKey)
+        localEditGenByScope[scopeKey, default: 0] &+= 1
+    }
+
     /// Called on every user text change in `ChatViewModel`. Schedules an 800ms debounced push.
     public func noteLocalTextChanged(localKey: String, text: String) {
         guard let scopeKey = Self.scopeKey(forLocalKey: localKey),
               !isApplyingRemoteUpdateScopes.contains(scopeKey) else {
             return
         }
+        recordDirtyStartIfNeeded(scopeKey: scopeKey)
         dirtyScopes.insert(scopeKey)
         localEditGenByScope[scopeKey, default: 0] &+= 1
 
@@ -425,6 +498,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
         imageRecordsByScope[scopeKey] = nextRecords
         removedAttachmentIdsByScope[scopeKey] = Array(removed.suffix(64))
+        recordDirtyStartIfNeeded(scopeKey: scopeKey)
         dirtyScopes.insert(scopeKey)
         localEditGenByScope[scopeKey, default: 0] &+= 1
         schedulePersistState()
@@ -453,6 +527,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 removedAttachmentIdsByScope[scopeKey] = Array(list.suffix(64))
             }
         }
+        recordDirtyStartIfNeeded(scopeKey: scopeKey)
         dirtyScopes.insert(scopeKey)
         localEditGenByScope[scopeKey, default: 0] &+= 1
         schedulePersistState()
@@ -467,6 +542,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         }
         let payload = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
         guard !payload.isEmpty || knownActiveServerScopes.contains(scopeKey) else { return }
+        recordDirtyStartIfNeeded(scopeKey: scopeKey)
         dirtyScopes.insert(scopeKey)
         localEditGenByScope[scopeKey, default: 0] &+= 1
         flushDraftNow(localKey: localKey)
@@ -522,7 +598,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         guard let scopeKey = Self.scopeKey(forLocalKey: localKey) else { return }
         debounceTasksByScope[scopeKey]?.cancel()
         debounceTasksByScope[scopeKey] = nil
-        dirtyScopes.remove(scopeKey)
+        clearLocalDirtyTracking(scopeKey: scopeKey)
         pendingConflictByScope.removeValue(forKey: scopeKey)
     }
 
@@ -535,7 +611,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         }
         debounceTasksByScope[scopeKey]?.cancel()
         debounceTasksByScope[scopeKey] = nil
-        dirtyScopes.remove(scopeKey)
+        clearLocalDirtyTracking(scopeKey: scopeKey)
         pendingConflictByScope.removeValue(forKey: scopeKey)
         knownActiveServerScopes.remove(scopeKey)
         removedAttachmentIdsByScope.removeValue(forKey: scopeKey)
@@ -578,7 +654,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         guard let scopeKey = Self.scopeKey(forLocalKey: localKey) else { return }
         debounceTasksByScope[scopeKey]?.cancel()
         debounceTasksByScope[scopeKey] = nil
-        dirtyScopes.remove(scopeKey)
+        clearLocalDirtyTracking(scopeKey: scopeKey)
         pendingConflictByScope.removeValue(forKey: scopeKey)
         knownActiveServerScopes.remove(scopeKey)
         removedAttachmentIdsByScope.removeValue(forKey: scopeKey)
@@ -794,8 +870,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
             return
         }
 
-        // Skip echo of our own device's write that we already acknowledged.
-        if event.updatedByDeviceId == deviceId && event.rev <= (revByScope[scopeKey] ?? 0) {
+        // Skip any revision we already observed/processed (including duplicate gateway tombstones).
+        let knownRev = revByScope[scopeKey] ?? 0
+        if event.rev > 0 && event.rev <= knownRev {
             return
         }
 
@@ -823,6 +900,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
             do {
                 let resp = try await APIClient.shared.fetchRoamingDraft(scopeKey: scopeKey, baseURL: baseURL)
                 guard GatewayRuntimeState.shared.epoch == reqEpoch, self.storageNamespace == ns else { return }
+                self.updateServerClockOffset(resp.serverTimeMs)
                 if let draft = resp.draft {
                     await self.applyIncomingRemoteDraft(draft, baseURL: baseURL, reqEpoch: reqEpoch, namespace: ns)
                 }
@@ -862,6 +940,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         do {
             let resp = try await APIClient.shared.fetchRoamingDraft(scopeKey: scopeKey, baseURL: baseURL)
             guard GatewayRuntimeState.shared.epoch == reqEpoch, storageNamespace == ns else { return }
+            updateServerClockOffset(resp.serverTimeMs)
             if let draft = resp.draft {
                 await applyIncomingRemoteDraft(draft, baseURL: baseURL, reqEpoch: reqEpoch, namespace: ns)
             }
@@ -910,6 +989,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
                 self.isEndpointUnsupportedForCurrentGateway = false
                 self.lastIncrementalPullAt = Date()
+                self.updateServerClockOffset(resp.serverTimeMs)
                 self.advanceGlobalRev(resp.globalRev)
 
                 let ordered = resp.drafts.values.sorted { $0.updatedAtMs < $1.updatedAtMs }
@@ -1072,9 +1152,22 @@ public final class RoamingDraftSyncManager: ObservableObject {
             isEndpointUnsupportedForCurrentGateway = false
 
             if resp.isSupersededBySent {
+                let serverRev = resp.draft?.rev ?? (baseRev + 1)
+                if let tomb = resp.draft,
+                   !isEmptyPayload,
+                   shouldPreserveLocalDraftOverStaleTombstone(tomb, scopeKey: scopeKey) {
+                    // A fresh post-send draft or share delivery pushed with a stale baseRev (e.g. 0)
+                    // against an older sent tombstone: adopt its rev and rebase-push once instead of wiping.
+                    revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, serverRev)
+                    shareProtectedScopes.remove(scopeKey)
+                    schedulePersistState()
+                    if serverRev > baseRev {
+                        pendingRepushScopes.insert(scopeKey)
+                    }
+                    return
+                }
                 // Rule 2: Authoritative Sent Tombstone — immediately clear local draft everywhere!
-                let rev = resp.draft?.rev ?? (baseRev + 1)
-                applyRemoteTombstone(scopeKey: scopeKey, localKey: localKey, rev: rev, globalRev: resp.globalRev)
+                applyRemoteTombstone(scopeKey: scopeKey, localKey: localKey, rev: serverRev, globalRev: resp.globalRev)
                 return
             }
 
@@ -1113,7 +1206,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 }
                 let editedDuringFlight = (localEditGenByScope[scopeKey] ?? 0) != editGenAtStart
                 if !editedDuringFlight {
-                    dirtyScopes.remove(scopeKey)
+                    clearLocalDirtyTracking(scopeKey: scopeKey)
                     removedAttachmentIdsByScope[scopeKey] = saved.removedAttachmentIds
                 }
 
@@ -1129,7 +1222,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
             } else if isEmptyPayload {
                 knownActiveServerScopes.remove(scopeKey)
                 if (localEditGenByScope[scopeKey] ?? 0) == editGenAtStart {
-                    dirtyScopes.remove(scopeKey)
+                    clearLocalDirtyTracking(scopeKey: scopeKey)
                 }
             }
             schedulePersistState()
@@ -1150,7 +1243,16 @@ public final class RoamingDraftSyncManager: ObservableObject {
         let scopeKey = remote.scopeKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !scopeKey.isEmpty, let localKey = Self.localKey(forScopeKey: scopeKey) else { return }
 
+        let knownRev = revByScope[scopeKey] ?? 0
+        if remote.rev > 0 && remote.rev < knownRev {
+            return
+        }
+
         if remote.deleted {
+            // Already observed/processed this tombstone revision: NEVER re-wipe newer local edits/deliveries!
+            if remote.rev > 0 && remote.rev <= knownRev {
+                return
+            }
             handleRemoteDeletedDraft(remote, scopeKey: scopeKey, localKey: localKey)
             return
         }
@@ -1258,12 +1360,41 @@ public final class RoamingDraftSyncManager: ObservableObject {
             return
         }
 
-        // 2. Map non-image attachments to uploaded `DraftFile` items (preserving any matching local file entries).
-        let existingFiles = DraftFileStore.shared.load(key: localKey)
-        let adoptedFiles = mapRemoteFilesToDraftFiles(
+        // 2. Map non-image attachments to uploaded `DraftFile` items, preserving any matching local entries
+        //    and any in-flight local uploads (e.g. files just attached from ShareInbox or document picker).
+        let existingFiles = liveViewModel(forLocalKey: localKey)?.selectedFiles ?? DraftFileStore.shared.load(key: localKey)
+        let mappedRemoteFiles = mapRemoteFilesToDraftFiles(
             remote.attachments.filter { !$0.isImage },
             existingFiles: existingFiles
         )
+        let remoteFileAttIds = Set(mappedRemoteFiles.compactMap { $0.attachmentId?.lowercased() })
+        let inFlightLocalFiles = existingFiles.filter { f in
+            let isInFlight = (f.state == .compressing || f.state == .pending || f.state == .uploading)
+            guard isInFlight else { return false }
+            if let attId = f.attachmentId?.lowercased(), remoteFileAttIds.contains(attId) { return false }
+            return true
+        }
+        let adoptedFiles = mappedRemoteFiles + inFlightLocalFiles
+
+        let hasLocalDirtyMediaGuard = dirtyScopes.contains(scopeKey) || shareProtectedScopes.contains(scopeKey)
+        let pendingLocalImages: [Data] = {
+            guard hasLocalDirtyMediaGuard else { return [] }
+            let currentImages = currentLocalImages(forLocalKey: localKey)
+            guard !currentImages.isEmpty else { return [] }
+            let adoptedHashes = Set(adoptedImageRecords.map(\.localHash))
+            let scopeImageRecs = imageRecordsByScope[scopeKey] ?? []
+            return currentImages.filter { data in
+                let h = Self.sha256Hex(data)
+                if adoptedHashes.contains(h) { return false }
+                let isUploading = inFlightImageUploads[h] != nil || (
+                    !scopeImageRecs.contains(where: { $0.localHash == h })
+                    && imageRecordByLocalHash[h] == nil
+                    && uploadedImageByLocalHash[h] == nil
+                )
+                return isUploading
+            }
+        }()
+        let finalImages = adoptedImages + pendingLocalImages
 
         // 3. Apply atomically under re-entrancy guard.
         isApplyingRemoteUpdateScopes.insert(scopeKey)
@@ -1271,7 +1402,12 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
         debounceTasksByScope[scopeKey]?.cancel()
         debounceTasksByScope[scopeKey] = nil
-        dirtyScopes.remove(scopeKey)
+        let hasPendingLocalAttachments = !inFlightLocalFiles.isEmpty || !pendingLocalImages.isEmpty
+        if hasPendingLocalAttachments {
+            dirtyScopes.insert(scopeKey)
+        } else {
+            clearLocalDirtyTracking(scopeKey: scopeKey)
+        }
         pendingConflictByScope.removeValue(forKey: scopeKey)
         revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
         knownActiveServerScopes.insert(scopeKey)
@@ -1288,7 +1424,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
         // Persist files & images FIRST so `CacheManager.saveDraft` / `saveLocalDraftSession` see non-empty attachments.
         DraftFileStore.shared.save(key: localKey, files: adoptedFiles)
-        CacheManager.shared.saveDraftImages(key: localKey, images: adoptedImages)
+        CacheManager.shared.saveDraftImages(key: localKey, images: finalImages)
 
         if remote.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             CacheManager.shared.clearTextDraft(key: localKey)
@@ -1308,7 +1444,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
                 id: localKey,
                 project: resolvedProject,
                 draftText: remote.text,
-                draftImages: adoptedImages,
+                draftImages: finalImages,
                 draftSlashCommands: existingSession?.draftSlashCommands ?? [],
                 createdAt: existingSession?.createdAt ?? updatedDate,
                 updatedAt: updatedDate
@@ -1320,7 +1456,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
         if let vm = liveViewModel(forLocalKey: localKey) {
             vm.applyRemoteDraft(
                 text: remote.text,
-                images: adoptedImages,
+                images: finalImages,
                 files: adoptedFiles,
                 workspaceUri: remote.workspaceUri,
                 workspaceName: remote.workspaceName
@@ -1336,11 +1472,22 @@ public final class RoamingDraftSyncManager: ObservableObject {
     }
 
     private func handleRemoteDeletedDraft(_ remote: RoamingDraft, scopeKey: String, localKey: String) {
+        let currentSnap = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
         let isSent = (remote.deletedReason == "sent")
         let isFocusedAndDirty = (focusedScopeKey == scopeKey && dirtyScopes.contains(scopeKey))
         let hasPendingConflict = pendingConflictByScope[scopeKey] != nil
+
+        // Protect freshly delivered shared files or brand-new local edits created AFTER an older server tombstone
+        // (e.g. a past `sent` tombstone whose rev wasn't cached locally yet when the user opened this conversation).
+        if !currentSnap.isEmpty && shouldPreserveLocalDraftOverStaleTombstone(remote, scopeKey: scopeKey) {
+            if remote.rev > 0 {
+                revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
+                schedulePersistState()
+            }
+            return
+        }
+
         if !isSent && (isFocusedAndDirty || hasPendingConflict) {
-            let currentSnap = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
             if !currentSnap.isEmpty || hasPendingConflict {
                 debounceTasksByScope[scopeKey]?.cancel()
                 debounceTasksByScope[scopeKey] = nil
@@ -1361,7 +1508,7 @@ public final class RoamingDraftSyncManager: ObservableObject {
     private func applyRemoteTombstone(scopeKey: String, localKey: String, rev: UInt64, globalRev: UInt64) {
         debounceTasksByScope[scopeKey]?.cancel()
         debounceTasksByScope[scopeKey] = nil
-        dirtyScopes.remove(scopeKey)
+        clearLocalDirtyTracking(scopeKey: scopeKey)
         pendingConflictByScope.removeValue(forKey: scopeKey)
         knownActiveServerScopes.remove(scopeKey)
         removedAttachmentIdsByScope.removeValue(forKey: scopeKey)

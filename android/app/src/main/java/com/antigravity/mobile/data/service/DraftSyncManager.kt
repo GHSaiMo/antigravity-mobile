@@ -90,6 +90,10 @@ class DraftSyncManager(
     private val scopeMutexes = ConcurrentHashMap<String, Mutex>()
     private val debounceJobs = ConcurrentHashMap<String, Job>()
     private val dirtyScopes = ConcurrentHashMap.newKeySet<String>()
+    private val localDirtyStartedAtMs = ConcurrentHashMap<String, Long>()
+    private val shareProtectedScopes = ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var serverClockOffsetMs: Long = 0L
+    @Volatile private var hasServerClockOffset: Boolean = false
     private val localIdToScopeKey = ConcurrentHashMap<String, String>()
     private val scopeKeyToLocalId = ConcurrentHashMap<String, String>()
     private val inFlightImageUploads = ConcurrentHashMap<String, Deferred<UploadedAttachment?>>()
@@ -357,9 +361,68 @@ class DraftSyncManager(
         isComposerFocused = focused
     }
 
+    private fun updateServerClockOffset(serverTimeMs: Long) {
+        if (serverTimeMs <= 0L) return
+        serverClockOffsetMs = serverTimeMs - System.currentTimeMillis()
+        hasServerClockOffset = true
+    }
+
+    private fun recordDirtyStartIfNeeded(scopeKey: String, forceRefresh: Boolean = false) {
+        if (forceRefresh || !dirtyScopes.contains(scopeKey) || !localDirtyStartedAtMs.containsKey(scopeKey)) {
+            localDirtyStartedAtMs[scopeKey] = System.currentTimeMillis()
+        }
+    }
+
+    private fun clearLocalDirtyTracking(scopeKey: String) {
+        dirtyScopes.remove(scopeKey)
+        localDirtyStartedAtMs.remove(scopeKey)
+        shareProtectedScopes.remove(scopeKey)
+    }
+
+    private fun shouldPreserveLocalDraftOverStaleTombstone(remote: RoamingDraft, scopeKey: String): Boolean {
+        if (!dirtyScopes.contains(scopeKey) && !shareProtectedScopes.contains(scopeKey)) {
+            return false
+        }
+        val localStartMs = localDirtyStartedAtMs[scopeKey]
+        if (shareProtectedScopes.contains(scopeKey)) {
+            if (hasServerClockOffset && localStartMs != null && remote.updatedAtMs > 0L) {
+                val serverAlignedStartMs = localStartMs + serverClockOffsetMs
+                return remote.updatedAtMs <= serverAlignedStartMs + 2_000L
+            }
+            return true
+        }
+        if (hasServerClockOffset && localStartMs != null && remote.updatedAtMs > 0L) {
+            val serverAlignedStartMs = localStartMs + serverClockOffsetMs
+            return remote.updatedAtMs + 3_000L < serverAlignedStartMs
+        }
+        return false
+    }
+
+    /**
+     * Protects an explicit external share delivery (`ShareInbox`) against older server tombstones
+     * (e.g. a past `sent` tombstone whose `rev` wasn't cached locally yet when the user opened this chat).
+     */
+    fun onLocalShareDelivery(localId: String) {
+        val scopeKey = scopeKeyFor(localId) ?: return
+        recordDirtyStartIfNeeded(scopeKey, forceRefresh = true)
+        dirtyScopes.add(scopeKey)
+        shareProtectedScopes.add(scopeKey)
+    }
+
+    /**
+     * Marks a scope dirty immediately when local file uploads begin (before upload completion triggers
+     * [onLocalAttachmentChanged]), so concurrent remote pulls never drop in-flight attachments.
+     */
+    fun onLocalFilesPendingUpload(localId: String) {
+        val scopeKey = scopeKeyFor(localId) ?: return
+        recordDirtyStartIfNeeded(scopeKey)
+        dirtyScopes.add(scopeKey)
+    }
+
     /** Called on every text edit in the composer; debounces remote PUT by 800ms. */
     fun onLocalTextEdited(localId: String) {
         val scopeKey = scopeKeyFor(localId) ?: return
+        recordDirtyStartIfNeeded(scopeKey)
         dirtyScopes.add(scopeKey)
         bumpDraftRevision()
         if (!prefs.isPaired()) return
@@ -381,6 +444,7 @@ class DraftSyncManager(
         if (!removedAttachmentId.isNullOrBlank()) {
             recordRemovedAttachmentLocked(scopeKey, removedAttachmentId)
         }
+        recordDirtyStartIfNeeded(scopeKey)
         dirtyScopes.add(scopeKey)
         bumpDraftRevision()
         if (!prefs.isPaired()) return
@@ -400,6 +464,7 @@ class DraftSyncManager(
     ) {
         if (localId.isBlank() || bytes.isEmpty() || !prefs.isPaired()) return
         val scopeKey = scopeKeyFor(localId) ?: return
+        recordDirtyStartIfNeeded(scopeKey)
         dirtyScopes.add(scopeKey)
         val startEpoch = GatewayRuntimeState.epoch
         scope.launch {
@@ -497,7 +562,7 @@ class DraftSyncManager(
         }
         keys.forEach { sk ->
             debounceJobs.remove(sk)?.cancel()
-            dirtyScopes.remove(sk)
+            clearLocalDirtyTracking(sk)
             unmarkScopeKnownActive(sk)
             setScopeRichText(sk, null)
             clearRemovedAttachmentIds(sk)
@@ -535,7 +600,7 @@ class DraftSyncManager(
     ) {
         val scopeKey = scopeKeyFor(localId) ?: return
         debounceJobs.remove(scopeKey)?.cancel()
-        dirtyScopes.remove(scopeKey)
+        clearLocalDirtyTracking(scopeKey)
         unmarkScopeKnownActive(scopeKey)
         setScopeRichText(scopeKey, null)
         clearRemovedAttachmentIds(scopeKey)
@@ -612,6 +677,7 @@ class DraftSyncManager(
                 }
                 apiClient.fetchDraft(sk).onSuccess { resp ->
                     if (GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                    updateServerClockOffset(resp.serverTimeMs)
                     resp.draft?.let { applyRemoteDraftLocked(it) }
                 }.onFailure { err ->
                     Log.d(TAG, "fetchDraft($sk) failed after WS event: ${err.message}")
@@ -646,6 +712,7 @@ class DraftSyncManager(
                 }
                 res.onSuccess { listResp ->
                     if (GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                    updateServerClockOffset(listResp.serverTimeMs)
                     var appliedAny = false
                     val ordered = listResp.drafts.values.sortedBy { it.updatedAtMs }
                     for (draft in ordered) {
@@ -804,6 +871,8 @@ class DraftSyncManager(
         inFlightImageUploads.values.forEach { it.cancel() }
         inFlightImageUploads.clear()
         dirtyScopes.clear()
+        localDirtyStartedAtMs.clear()
+        shareProtectedScopes.clear()
         activeLocalId = null
         activeScopeKey = null
         isComposerFocused = false
@@ -828,7 +897,12 @@ class DraftSyncManager(
         }
     }
 
-    private suspend fun pushScopeLocked(localId: String, scopeKey: String, force: Boolean) {
+    private suspend fun pushScopeLocked(
+        localId: String,
+        scopeKey: String,
+        force: Boolean,
+        allowSentRebase: Boolean = true
+    ) {
         if (!prefs.isPaired()) return
         if (!force && _conflicts.value.containsKey(scopeKey)) return
         val startEpoch = GatewayRuntimeState.epoch
@@ -943,7 +1017,7 @@ class DraftSyncManager(
         val removedIds = getRemovedAttachmentIds(scopeKey)
 
         if (isEmpty && baseRev == 0L && !force) {
-            dirtyScopes.remove(scopeKey)
+            clearLocalDirtyTracking(scopeKey)
             return
         }
 
@@ -992,6 +1066,16 @@ class DraftSyncManager(
                         deleted = true,
                         deletedReason = "sent"
                     )
+                    if (allowSentRebase &&
+                        !isEmpty &&
+                        shouldPreserveLocalDraftOverStaleTombstone(tomb, scopeKey) &&
+                        tomb.rev > baseRev
+                    ) {
+                        setScopeRev(scopeKey, tomb.rev)
+                        shareProtectedScopes.remove(scopeKey)
+                        pushScopeLocked(localId, scopeKey, force = force, allowSentRebase = false)
+                        return@onSuccess
+                    }
                     applyRemoteDraftLocked(tomb)
                 }
                 resp.isConflict -> {
@@ -1031,7 +1115,7 @@ class DraftSyncManager(
 
                     val latestLocalText = prefs.getDraftText(localId)
                     if (latestLocalText == text && !hasLocalMediaStillPending) {
-                        dirtyScopes.remove(scopeKey)
+                        clearLocalDirtyTracking(scopeKey)
                         val isOpenFocused = (activeScopeKey == scopeKey) && isComposerFocused
                         if (!isOpenFocused || mergedDraft.text == latestLocalText) {
                             adoptRemoteDraftLocked(localId, mergedDraft)
@@ -1074,7 +1158,7 @@ class DraftSyncManager(
                     dismissConflict(scopeKey)
                     val latestLocalText = prefs.getDraftText(localId)
                     if (latestLocalText == text && !hasLocalMediaStillPending) {
-                        dirtyScopes.remove(scopeKey)
+                        clearLocalDirtyTracking(scopeKey)
                     }
                 }
             }
@@ -1099,14 +1183,25 @@ class DraftSyncManager(
 
         // Rule 2: Deleted / Sent tombstone clears immediately (unless non-sent clear collides with active conflict/typing)
         if (remote.deleted) {
+            // Already observed/processed this tombstone revision: NEVER re-wipe newer local edits/deliveries!
+            if (remote.rev > 0L && remote.rev <= knownRev) {
+                return
+            }
+            val localText = prefs.getDraftText(localId)
+            val localFiles = prefs.loadDraftFiles(localId)
+            val localImgMetas = prefs.loadDraftImageMetas(localId)
+            val hasLocalContent = localText.isNotBlank() || localFiles.isNotEmpty() || localImgMetas.isNotEmpty() || prefs.hasDraftImages(localId)
+            if (hasLocalContent && shouldPreserveLocalDraftOverStaleTombstone(remote, sk)) {
+                if (remote.rev > 0L) {
+                    setScopeRev(sk, remote.rev)
+                }
+                return
+            }
+
             val isSent = remote.deletedReason == "sent"
             val isOpenAndFocused = (activeScopeKey == sk) && isComposerFocused
             val hasUnresolvedConflict = _conflicts.value.containsKey(sk)
             if (!isSent && ((isOpenAndFocused && dirtyScopes.contains(sk)) || hasUnresolvedConflict)) {
-                val localText = prefs.getDraftText(localId)
-                val localFiles = prefs.loadDraftFiles(localId)
-                val localImgMetas = prefs.loadDraftImageMetas(localId)
-                val hasLocalContent = localText.isNotBlank() || localFiles.isNotEmpty() || localImgMetas.isNotEmpty() || prefs.hasDraftImages(localId)
                 if (hasLocalContent || hasUnresolvedConflict) {
                     debounceJobs.remove(sk)?.cancel()
                     val localRoamingAtts = buildLocalRoamingAttachments(localImgMetas, localFiles)
@@ -1154,7 +1249,13 @@ class DraftSyncManager(
             if (!dirtyScopes.contains(sk)) {
                 setScopeRichText(sk, remote.richText)
             }
-            dirtyScopes.remove(sk)
+            val hasUploadingFiles = localFiles.any {
+                it.state == UploadState.COMPRESSING || it.state == UploadState.PENDING || it.state == UploadState.UPLOADING
+            }
+            val hasPendingImages = prefs.hasDraftImages(localId) && localImgMetas.any { it.attachmentId.isNullOrBlank() }
+            if (!hasUploadingFiles && !hasPendingImages) {
+                clearLocalDirtyTracking(sk)
+            }
             clearRemovedAttachmentIds(sk)
             dismissConflict(sk)
             if (localId.startsWith("local_draft_")) {
@@ -1214,7 +1315,7 @@ class DraftSyncManager(
         if (rev > 0L) {
             setScopeRev(scopeKey, rev)
         }
-        dirtyScopes.remove(scopeKey)
+        clearLocalDirtyTracking(scopeKey)
         unmarkScopeKnownActive(scopeKey)
         setScopeRichText(scopeKey, null)
         clearRemovedAttachmentIds(scopeKey)
@@ -1244,17 +1345,61 @@ class DraftSyncManager(
         setScopeRev(sk, remote.rev)
         markScopeKnownActive(sk)
         setScopeRichText(sk, remote.richText)
-        dirtyScopes.remove(sk)
+
+        val existingDiskFiles = prefs.loadDraftFiles(localId)
+        val (hydratedImages, mappedFiles) = hydrateRemoteAttachments(localId, remote.attachments)
+        val mappedFileAttIds = mappedFiles.mapNotNull { it.attachmentId?.trim()?.lowercase() }.toSet()
+        val inFlightLocalFiles = existingDiskFiles.filter { f ->
+            val inFlight = f.state == UploadState.COMPRESSING || f.state == UploadState.PENDING || f.state == UploadState.UPLOADING
+            inFlight && (f.attachmentId.isNullOrBlank() || f.attachmentId.trim().lowercase() !in mappedFileAttIds)
+        }
+        val finalFiles = mappedFiles + inFlightLocalFiles
+
+        val hasLocalDirtyMedia = dirtyScopes.contains(sk) || shareProtectedScopes.contains(sk)
+        val pendingLocalImages = if (hasLocalDirtyMedia) {
+            val diskImgs = prefs.loadDraftImages(localId)
+            val diskMetas = prefs.loadDraftImageMetas(localId)
+            val adoptedShas = hydratedImages.mapNotNull { it.meta.sha256.trim().lowercase().takeIf { s -> s.isNotEmpty() } }.toSet()
+            val adoptedAttIds = hydratedImages.mapNotNull { it.meta.attachmentId?.trim()?.lowercase()?.takeIf { id -> id.isNotEmpty() } }.toSet()
+            diskImgs.mapIndexedNotNull { idx, bytes ->
+                val meta = diskMetas.getOrNull(idx)
+                val sha = meta?.sha256?.trim()?.lowercase()?.ifBlank { DraftSyncHelpers.sha256Hex(bytes) }
+                    ?: DraftSyncHelpers.sha256Hex(bytes)
+                val attId = meta?.attachmentId?.trim()?.lowercase()
+                val alreadyPresent = (attId != null && attId in adoptedAttIds) || sha in adoptedShas
+                if (!alreadyPresent && attId.isNullOrBlank()) {
+                    HydratedDraftImage(
+                        bytes = bytes,
+                        meta = meta ?: PersistedDraftImageMeta(
+                            sha256 = sha,
+                            filename = "image_${sha.take(10)}.jpg",
+                            mimeType = "image/jpeg",
+                            sizeBytes = bytes.size.toLong()
+                        )
+                    )
+                } else {
+                    null
+                }
+            }
+        } else {
+            emptyList()
+        }
+        val finalImages = hydratedImages + pendingLocalImages
+
+        if (inFlightLocalFiles.isEmpty() && pendingLocalImages.isEmpty()) {
+            clearLocalDirtyTracking(sk)
+        } else {
+            dirtyScopes.add(sk)
+        }
         clearRemovedAttachmentIds(sk)
         dismissConflict(sk)
 
-        val (hydratedImages, mappedFiles) = hydrateRemoteAttachments(localId, remote.attachments)
         persistLocalDraftSnapshot(
             localId = localId,
             scopeKey = sk,
             text = remote.text,
-            images = hydratedImages,
-            files = mappedFiles,
+            images = finalImages,
+            files = finalFiles,
             workspaceUri = remote.workspaceUri,
             workspaceName = remote.workspaceName,
             updatedAtMs = remote.updatedAtMs
@@ -1267,8 +1412,8 @@ class DraftSyncManager(
                 scopeKey = sk,
                 localCascadeId = localId,
                 text = remote.text,
-                images = hydratedImages,
-                files = mappedFiles
+                images = finalImages,
+                files = finalFiles
             )
         )
     }

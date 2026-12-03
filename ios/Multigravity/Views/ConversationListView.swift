@@ -68,7 +68,6 @@ public struct ConversationListView: View {
     
     public init() {
         _ = SwipeActionAdjuster.activateOnce
-        ShareInbox.shared.cleanupStale()
     }
 
     private func showCopyToast(_ message: String, durationNs: UInt64 = 1_800_000_000) {
@@ -640,6 +639,9 @@ public struct ConversationListView: View {
             if let item = pendingShareItem {
                 pendingShareItem = nil
                 navigationPath = [item]
+                shareInbox.notifyDeliveryReady()
+            } else if shareInbox.hasPendingDeliveries {
+                shareInbox.notifyDeliveryReady()
             }
         }) {
             ShareTargetSheet(
@@ -650,12 +652,15 @@ public struct ConversationListView: View {
                     let session = CacheManager.shared.createLocalDraftSession(project: project)
                     let item = session.toConversationItem()
                     pendingShareItem = item
-                    shareInbox.deliver(to: item.id)
+                    shareInbox.deliver(to: item.id, notifyImmediately: false)
                 },
                 onSelectConversation: { item in
                     // Already open: the chat picks the files up itself; otherwise open it after the sheet closes.
-                    if navigationPath.last?.id != item.id { pendingShareItem = item }
-                    shareInbox.deliver(to: item.id)
+                    let isAlreadyOpen = (navigationPath.last?.id == item.id)
+                    if !isAlreadyOpen {
+                        pendingShareItem = item
+                    }
+                    shareInbox.deliver(to: item.id, notifyImmediately: isAlreadyOpen)
                 }
             )
         }

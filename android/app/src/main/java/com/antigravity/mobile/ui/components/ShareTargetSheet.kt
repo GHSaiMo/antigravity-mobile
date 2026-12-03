@@ -63,7 +63,7 @@ fun ShareTargetSheet(
     LaunchedEffect(Unit) { onRefreshProjects() }
 
     val currentItem = conversations.firstOrNull { it.id == currentConversationId }
-    val sortedConversations = remember(conversations, query) {
+    val sortedConversations = remember(conversations, query, currentConversationId) {
         val q = query.trim().lowercase()
         conversations
             .filter { it.id != currentConversationId }

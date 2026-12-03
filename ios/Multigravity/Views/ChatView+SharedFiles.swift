@@ -16,6 +16,10 @@ extension ChatView {
             shared.append(contentsOf: ShareInbox.shared.takeDelivery(for: key))
         }
         guard !shared.isEmpty else { return }
+
+        if !vmKey.isEmpty {
+            RoamingDraftSyncManager.shared.noteLocalShareDelivery(localKey: vmKey)
+        }
         
         let docs = shared.filter { !$0.isImage }
         if !docs.isEmpty {
@@ -30,7 +34,16 @@ extension ChatView {
                 compressed.append(data)
             }
         }
-        if !compressed.isEmpty { viewModel.appendDraftImages(compressed) }
+        if !compressed.isEmpty {
+            // Preserve previously persisted draft images before appending shared images.
+            if !vmKey.isEmpty && viewModel.selectedImageData.isEmpty {
+                let existing = CacheManager.shared.getDraftImages(for: vmKey)
+                if !existing.isEmpty {
+                    viewModel.selectedImageData = existing
+                }
+            }
+            viewModel.appendDraftImages(compressed)
+        }
         
         // addFiles copies synchronously, so the staged copies are no longer needed.
         for file in shared {

@@ -8,6 +8,7 @@ import com.antigravity.mobile.data.service.ConnectionStatus
 import com.antigravity.mobile.data.service.LiveActivityStatusHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -351,8 +352,7 @@ internal fun ChatViewModel.prepareSession(
                 _uiState.value.selectedImages
             }
             if (coldSession != null && _uiState.value.messages.isEmpty()) {
-                val prevPerm = _uiState.value.permissionState
-                val prevDraftPerm = _uiState.value.localDraftPermissionMode
+                val cur = _uiState.value
                 _uiState.value = buildStateFromCachedSession(
                     cascadeId = cascadeId,
                     cached = coldSession,
@@ -360,13 +360,19 @@ internal fun ChatViewModel.prepareSession(
                     defaultTitle = defaultTitle,
                     resolvedWs = resolvedWs,
                     isDraft = isDraft,
-                    attachments = resolvedAttachments
+                    attachments = resolvedAttachments,
+                    isScheduledTask = isScheduledTask
                 ).copy(
-                    permissionState = prevPerm,
-                    localDraftPermissionMode = if (isDraft) prevDraftPerm else null
+                    selectedFiles = cur.selectedFiles,
+                    selectedSlashCommands = cur.selectedSlashCommands,
+                    selectedContextItems = cur.selectedContextItems,
+                    pendingOversizedVideos = cur.pendingOversizedVideos,
+                    attachmentNotice = cur.attachmentNotice,
+                    permissionState = cur.permissionState,
+                    localDraftPermissionMode = if (isDraft) cur.localDraftPermissionMode else null
                 )
             } else if (resolvedAttachments !== _uiState.value.selectedImages) {
-                _uiState.value = _uiState.value.copy(selectedImages = resolvedAttachments)
+                _uiState.update { it.copy(selectedImages = resolvedAttachments) }
             }
         }
     }

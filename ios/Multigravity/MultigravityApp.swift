@@ -33,6 +33,7 @@ struct MultigravityApp: App {
             diskCapacity: diskCapacity,
             diskPath: "multigravity_url_cache"
         )
+        ShareInbox.shared.cleanupStale()
     }
 
     var body: some Scene {

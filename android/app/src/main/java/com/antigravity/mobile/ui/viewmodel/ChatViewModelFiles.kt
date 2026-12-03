@@ -161,8 +161,16 @@ internal fun ChatViewModel.addFilesFromUris(context: Context, uris: List<Uri>) {
         }
 
         if (accepted.isNotEmpty()) {
-            updateDraftFiles(cid, persist = true) { it + accepted }
+            // Hydrate any previously persisted draft files before appending so shared deliveries
+            // occurring before `initSession` never overwrite existing draft attachments.
+            val persisted = prefs?.loadDraftFiles(cid).orEmpty()
+            updateDraftFiles(cid, persist = true) { current ->
+                val existingIds = current.map { it.id }.toSet()
+                val hydrated = persisted.filterNot { it.id in existingIds }
+                hydrated + current + accepted
+            }
             touchLocalDraftSessionForFiles(cid)
+            draftSyncManager?.onLocalFilesPendingUpload(cid)
             accepted.forEach { startUpload(cid, it.id) }
         }
         if (oversizedVideos.isNotEmpty()) {
@@ -246,6 +254,8 @@ internal fun ChatViewModel.confirmCompressOversizedVideos(context: Context) {
             )
             updateDraftFiles(cid, persist = true) { it + placeholder }
         }
+        touchLocalDraftSessionForFiles(cid)
+        draftSyncManager?.onLocalFilesPendingUpload(cid)
 
         fileUploadJobs[targetFileId]?.cancel()
         fileUploadJobs[targetFileId] = viewModelScope.launch(Dispatchers.IO) {
@@ -453,11 +463,14 @@ internal fun ChatViewModel.consumeAttachmentNotice() {
 internal fun ChatViewModel.restoreDraftFiles(cascadeId: String) {
     val saved = prefs?.loadDraftFiles(cascadeId).orEmpty()
     if (saved.isEmpty()) return
-    val inMemory = _uiState.value.selectedFiles.associateBy { it.id }
-    val merged = saved.mapNotNull { f ->
+    val currentMem = _uiState.value.selectedFiles
+    val inMemory = currentMem.associateBy { it.id }
+    val mergedFromSaved = saved.mapNotNull { f ->
         val running = fileUploadJobs[f.id]?.isActive == true
+        val mem = inMemory[f.id]
         when {
-            running -> inMemory[f.id] ?: f
+            running -> mem ?: f
+            mem != null && mem.isUploaded -> mem
             f.state == UploadState.DONE -> f
             f.state == UploadState.COMPRESSING -> {
                 // Interrupted compression from a previous process: drop unfinished temp file cleanly.
@@ -467,6 +480,17 @@ internal fun ChatViewModel.restoreDraftFiles(cascadeId: String) {
             else -> f.copy(state = UploadState.PENDING, progress = 0f, error = null)
         }
     }
+    val mergedIds = mergedFromSaved.map { it.id }.toSet()
+    val extraInMemory = currentMem.filter { f ->
+        f.id !in mergedIds && (
+            fileUploadJobs[f.id]?.isActive == true ||
+                f.isUploaded ||
+                f.state == UploadState.PENDING ||
+                f.state == UploadState.UPLOADING ||
+                f.state == UploadState.COMPRESSING
+            )
+    }
+    val merged = mergedFromSaved + extraInMemory
     _uiState.update { it.copy(selectedFiles = merged) }
     if (merged.size != saved.size) {
         prefs?.saveDraftFiles(cascadeId, merged)

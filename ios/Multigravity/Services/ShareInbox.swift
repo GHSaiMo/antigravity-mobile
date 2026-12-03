@@ -31,6 +31,11 @@ public final class ShareInbox {
     /// Bumped on every delivery so an already-open chat notices new files.
     public private(set) var deliveryTick = 0
     private var deliveries: [String: [SharedFile]] = [:]
+    private var hasCleanedSystemInboxAtLaunch = false
+
+    public var hasPendingDeliveries: Bool {
+        !deliveries.isEmpty
+    }
     
     private static let maxStaged = 20
     private static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "bmp", "tiff"]
@@ -49,9 +54,13 @@ public final class ShareInbox {
         for dir in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] where !live.contains(dir.lastPathComponent) {
             try? fm.removeItem(at: dir)
         }
-        // Delivered-but-never-consumed copies the system left in Documents/Inbox.
-        if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
-            try? fm.removeItem(at: docs.appendingPathComponent("Inbox", isDirectory: true))
+        // Delivered-but-never-consumed copies the system left in Documents/Inbox (cold-launch only so
+        // foreground transitions never race with an incoming `onOpenURL` handoff).
+        if !hasCleanedSystemInboxAtLaunch {
+            hasCleanedSystemInboxAtLaunch = true
+            if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
+                try? fm.removeItem(at: docs.appendingPathComponent("Inbox", isDirectory: true))
+            }
         }
     }
     
@@ -121,12 +130,20 @@ public final class ShareInbox {
     }
     
     /// Hands the deliverable files to a conversation; its `ChatView` picks them up via `takeDelivery`.
-    public func deliver(to conversationId: String) {
+    /// Pass `notifyImmediately: false` when navigating to a different conversation after sheet dismissal
+    /// so an outgoing/retiring `ChatView` behind the sheet cannot prematurely consume the delivery.
+    public func deliver(to conversationId: String, notifyImmediately: Bool = true) {
         let ok = files.filter { $0.isDeliverable }
         guard !ok.isEmpty else { return }
         deliveries[conversationId, default: []].append(contentsOf: ok)
         files = []
         showSheet = false
+        if notifyImmediately {
+            deliveryTick += 1
+        }
+    }
+
+    public func notifyDeliveryReady() {
         deliveryTick += 1
     }
     
