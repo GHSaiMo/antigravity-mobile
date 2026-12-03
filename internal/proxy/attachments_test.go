@@ -619,19 +619,19 @@ func TestExceedsRelayRawDownloadLimit(t *testing.T) {
 	if exceedsRelayRawDownloadLimit(32<<20, "", limit) {
 		t.Error("32MB file should not exceed 64MB relay download limit")
 	}
+	if exceedsRelayRawDownloadLimit(limit, "bytes=0-1048575", limit) {
+		t.Error("exact 64MB file with Range should be allowed")
+	}
 	if !exceedsRelayRawDownloadLimit(fileSize, "", limit) {
 		t.Error("150MB full download without Range should exceed 64MB limit")
 	}
 	if !exceedsRelayRawDownloadLimit(fileSize, "bytes=0-", limit) {
 		t.Error("open-ended Range bytes=0- on 150MB file should exceed 64MB limit")
 	}
-	if exceedsRelayRawDownloadLimit(fileSize, "bytes=0-1048575", limit) {
-		t.Error("1MB bounded Range should be allowed")
+	if !exceedsRelayRawDownloadLimit(fileSize, "bytes=0-1048575", limit) {
+		t.Error("150MB file must remain blocked on relay even with bounded Range header")
 	}
-	if !exceedsRelayRawDownloadLimit(fileSize, "bytes=0-70000000", limit) {
-		t.Error("70MB Range should exceed 64MB limit")
-	}
-	if exceedsRelayRawDownloadLimit(fileSize, "bytes=-1048576", limit) {
-		t.Error("1MB suffix Range should be allowed")
+	if !exceedsRelayRawDownloadLimit(fileSize, "bytes=-1048576", limit) {
+		t.Error("150MB file must remain blocked on relay even with suffix Range header")
 	}
 }

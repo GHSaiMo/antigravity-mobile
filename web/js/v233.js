@@ -1358,10 +1358,10 @@
   // --- 6. Configurable File Preview Limit & Direct Streaming Download Modal ---
   function getMaxPreviewBytesWeb() {
     try {
-      const mb = Number(localStorage.getItem("mgy_max_preview_mb") || "50");
-      return (Number.isFinite(mb) && mb >= 5 ? mb : 50) * 1024 * 1024;
+      const mb = Number(localStorage.getItem("mgy_max_preview_mb") || "20");
+      return (Number.isFinite(mb) && mb >= 5 ? mb : 20) * 1024 * 1024;
     } catch (_) {
-      return 50 * 1024 * 1024;
+      return 20 * 1024 * 1024;
     }
   }
 

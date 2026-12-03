@@ -26,8 +26,6 @@ public struct SettingsSheet: View {
     @State private var showAutoPermissionConfirm: Bool = false
     @State private var permissionErrorMessage: String? = nil
     @State private var probeTask: Task<Void, Never>? = nil
-    @State private var maxPreviewMB: Int = 50
-    @State private var maxDownloadMB: Int = 0
     public let linkMonitor: ConversationEventsClient?
     
     public init(linkMonitor: ConversationEventsClient? = nil) {
@@ -461,52 +459,6 @@ public struct SettingsSheet: View {
                     }
                 }
 
-                // MARK: - 6.5 文件传输限额（跨端同步 /gateway/file-limits）
-                if settings.isPaired && !settings.isDemoMode {
-                    Section(
-                        header: Text("文件传输限额"),
-                        footer: Text("与桌面端和网页端共享同一套限额。超过在线预览上限的文件将提示直接下载，避免占用客户端内存。")
-                    ) {
-                        Picker("在线预览上限", selection: $maxPreviewMB) {
-                            Text("20 MB").tag(20)
-                            Text("50 MB").tag(50)
-                            Text("100 MB").tag(100)
-                            Text("200 MB").tag(200)
-                            Text("500 MB").tag(500)
-                        }
-                        .onChange(of: maxPreviewMB) { _, newValue in
-                            guard let gwUrl = settings.gatewayURL else { return }
-                            Task {
-                                if let updated = try? await APIClient.shared.updateFileTransferLimits(maxPreviewMB: newValue, baseURL: gwUrl) {
-                                    await MainActor.run {
-                                        maxPreviewMB = updated.maxPreviewMB
-                                        maxDownloadMB = updated.maxDownloadMB
-                                    }
-                                }
-                            }
-                        }
-
-                        Picker("单文件下载上限", selection: $maxDownloadMB) {
-                            Text("200 MB").tag(200)
-                            Text("500 MB").tag(500)
-                            Text("1 GB").tag(1024)
-                            Text("2 GB").tag(2048)
-                            Text("不限制").tag(0)
-                        }
-                        .onChange(of: maxDownloadMB) { _, newValue in
-                            guard let gwUrl = settings.gatewayURL else { return }
-                            Task {
-                                if let updated = try? await APIClient.shared.updateFileTransferLimits(maxDownloadMB: newValue, baseURL: gwUrl) {
-                                    await MainActor.run {
-                                        maxPreviewMB = updated.maxPreviewMB
-                                        maxDownloadMB = updated.maxDownloadMB
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // MARK: - 7. 存储 (整体下移一行，放在关于的上面)
                 Section(
                     header: Text("存储"),
@@ -723,19 +675,12 @@ public struct SettingsSheet: View {
                 if !settings.isDemoMode {
                     async let desktopUpd = try? APIClient.shared.fetchDesktopUpdateStatus(baseURL: gwUrl)
                     async let gwUpd = try? APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: gwUrl, refresh: false)
-                    async let fileLim = try? APIClient.shared.fetchFileTransferLimits(baseURL: gwUrl)
                     await settings.syncUIPreferencesFromGateway(baseURL: gwUrl)
                     if let upd = await desktopUpd {
                         desktopUpdateStatus = upd
                     }
                     if let gUpd = await gwUpd {
                         gatewayUpdateStatus = gUpd
-                    }
-                    if let lim = await fileLim {
-                        let validPreview = [20, 50, 100, 200, 500]
-                        let validDownload = [200, 500, 1024, 2048, 0]
-                        maxPreviewMB = validPreview.contains(lim.maxPreviewMB) ? lim.maxPreviewMB : 50
-                        maxDownloadMB = validDownload.contains(lim.maxDownloadMB) ? lim.maxDownloadMB : 0
                     }
                 }
             }

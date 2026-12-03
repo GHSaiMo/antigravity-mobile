@@ -118,12 +118,15 @@
     notifTestBody: "Browser alert chime, title indicator, and rich toast banner are working.",
     copiedToast: "Copied to clipboard",
     filePreviewTitle: "Inline preview size limit",
-    filePreviewDesc: "Files above this limit disable inline preview to protect browser memory and offer direct download only.",
+    filePreviewDesc: "Files above this limit skip inline preview to protect memory and offer direct download (relay capped at 64 MB; text preview capped at 10 MB).",
     fileDownloadTitle: "Max single-file download limit",
-    fileDownloadDesc: "Streamed directly from gateway disk without JS memory buffering.",
-    fileUnlimited: "Unlimited",
+    fileDownloadDesc: "Relay enforces a hard 64 MB single-file ceiling; higher options apply to direct LAN connections only.",
+    fileUnlimited: "Unlimited (LAN only)",
+    fileLanOnlyTag: "LAN only",
+    fileRelayCapTag: "Relay cap",
     previewBlockedMsg: (sizeMB, capMB) => `File size (${sizeMB} MB) exceeds the ${capMB} MB inline preview limit. Preview is disabled; please download directly below.`,
-    downloadBlockedMsg: (sizeMB, capMB) => `File (${sizeMB} MB) exceeds your ${capMB} MB download limit. You can raise it in Settings -> General.`,
+    downloadBlockedMsg: (sizeMB, capMB) => `File (${sizeMB} MB) exceeds your ${capMB} MB download limit. You can adjust it in Multigravity Settings Center.`,
+    relayDownloadBlockedMsg: (sizeMB) => `File (${sizeMB} MB) exceeds the 64 MB relay single-file limit. Please switch to direct LAN to preview or download.`,
     directDownloadBtn: (sizeMB) => sizeMB > 0 ? `Direct Download (${sizeMB} MB)` : "Direct Download",
     sbFilterAll: "All",
     sbFilterRunning: "Running",
@@ -229,12 +232,15 @@
     notifTestBody: "Tarayıcı uyarı sesi, sekme göstergesi ve bildirim bandı çalışıyor.",
     copiedToast: "Panoya kopyalandı",
     filePreviewTitle: "Çevrimiçi önizleme boyut sınırı",
-    filePreviewDesc: "Bu sınırın üzerindeki dosyalar tarayıcı belleğini korumak için önizlenmez, yalnızca doğrudan indirme sunulur.",
+    filePreviewDesc: "Bu sınırın üzerindeki dosyalar belleği korumak için önizlenmez ve indirme önerilir (Relay sınırı 64 MB; metin önizleme 10 MB).",
     fileDownloadTitle: "Tek dosya maksimum indirme sınırı",
-    fileDownloadDesc: "JS bellek tamponlaması olmadan doğrudan ağ geçidi diskinden aktarılır.",
-    fileUnlimited: "Sınırsız",
+    fileDownloadDesc: "Relay bağlantısında tek dosya kesin sınırı 64 MB'tır; daha yüksek seçenekler yalnızca doğrudan LAN için geçerlidir.",
+    fileUnlimited: "Sınırsız (yalnızca LAN)",
+    fileLanOnlyTag: "yalnızca LAN",
+    fileRelayCapTag: "Relay sınırı",
     previewBlockedMsg: (sizeMB, capMB) => `Dosya boyutu (${sizeMB} MB), ${capMB} MB çevrimiçi önizleme sınırını aşıyor. Önizleme devre dışı; lütfen aşağıdan doğrudan indirin.`,
-    downloadBlockedMsg: (sizeMB, capMB) => `Dosya (${sizeMB} MB), ${capMB} MB indirme sınırınızı aşıyor. Ayarlar -> Genel bölümünden yükseltebilirsiniz.`,
+    downloadBlockedMsg: (sizeMB, capMB) => `Dosya (${sizeMB} MB), ${capMB} MB indirme sınırınızı aşıyor. Multigravity Ayar Merkezi'nden değiştirebilirsiniz.`,
+    relayDownloadBlockedMsg: (sizeMB) => `Dosya (${sizeMB} MB), 64 MB Relay tek dosya sınırını aşıyor. Önizlemek veya indirmek için doğrudan LAN'a geçin.`,
     directDownloadBtn: (sizeMB) => sizeMB > 0 ? `Doğrudan İndir (${sizeMB} MB)` : "Doğrudan İndir",
     sbFilterAll: "Tümü",
     sbFilterRunning: "Çalışıyor",
@@ -340,12 +346,15 @@
     notifTestBody: "ブラウザ通知・サウンド・リッチバナーは正常に動作しています。",
     copiedToast: "クリップボードにコピーしました",
     filePreviewTitle: "オンラインプレビュー上限サイズ",
-    filePreviewDesc: "上限を超えるファイルはブラウザ負荷防止のためプレビューを禁止し、直接ダウンロードのみ許可します。",
+    filePreviewDesc: "上限を超えるファイルはメモリ保護のためプレビューせず直接ダウンロードを案内します（リレー上限 64 MB・テキスト上限 10 MB）。",
     fileDownloadTitle: "単一ファイルの最大ダウンロード上限",
-    fileDownloadDesc: "ゲートウェイからメモリを介さず直接ストリーミング転送します。",
-    fileUnlimited: "無制限",
+    fileDownloadDesc: "リレー接続の単一ファイル絶対上限は 64 MB です。64 MB 超の設定は LAN 直結時のみ有効です。",
+    fileUnlimited: "無制限（LAN限定）",
+    fileLanOnlyTag: "LAN限定",
+    fileRelayCapTag: "リレー上限",
     previewBlockedMsg: (sizeMB, capMB) => `ファイルサイズ（${sizeMB} MB）がプレビュー上限（${capMB} MB）を超えているためプレビューできません。下のボタンから直接ダウンロードしてください。`,
-    downloadBlockedMsg: (sizeMB, capMB) => `ファイル（${sizeMB} MB）がダウンロード上限（${capMB} MB）を超えています。設定の「一般」で変更できます。`,
+    downloadBlockedMsg: (sizeMB, capMB) => `ファイル（${sizeMB} MB）がダウンロード上限（${capMB} MB）を超えています。Multigravity 設定センターで変更できます。`,
+    relayDownloadBlockedMsg: (sizeMB) => `ファイル（${sizeMB} MB）がリレー単一ファイル上限（64 MB）を超えています。LAN 直結に切り替えてください。`,
     directDownloadBtn: (sizeMB) => sizeMB > 0 ? `直接ダウンロード (${sizeMB} MB)` : "直接ダウンロード",
     sbFilterAll: "すべて",
     sbFilterRunning: "実行中",
@@ -451,12 +460,15 @@
     notifTestBody: "提示音、標籤頁狀態與富摘要提醒卡片運作正常。",
     copiedToast: "已複製到剪貼簿",
     filePreviewTitle: "線上預覽大小上限",
-    filePreviewDesc: "超過該大小的檔案將禁止線上預覽以避免頁面卡頓，僅允許流式下載。",
+    filePreviewDesc: "超過該大小將禁止線上預覽以保護記憶體並引導下載（中繼強制封頂 64 MB，純文字預覽上限 10 MB）。",
     fileDownloadTitle: "單一檔案最大下載上限",
-    fileDownloadDesc: "透過閘道磁碟流式直傳，不佔用瀏覽器記憶體。",
-    fileUnlimited: "不限制",
+    fileDownloadDesc: "中繼節點單檔絕對上限 64 MB；高於 64 MB 的選項僅在區域網路直連生效。",
+    fileUnlimited: "不限制（僅區網）",
+    fileLanOnlyTag: "僅區網",
+    fileRelayCapTag: "中繼上限",
     previewBlockedMsg: (sizeMB, capMB) => `檔案大小（${sizeMB} MB）超過目前線上預覽上限（${capMB} MB），已禁止預覽，請點擊下方按鈕直接下載。`,
-    downloadBlockedMsg: (sizeMB, capMB) => `檔案（${sizeMB} MB）超過目前設定的最大下載上限（${capMB} MB），可在「設定 -> 通用」中調高。`,
+    downloadBlockedMsg: (sizeMB, capMB) => `檔案（${sizeMB} MB）超過目前設定的單檔下載上限（${capMB} MB），可在 Multigravity 設定中心調整。`,
+    relayDownloadBlockedMsg: (sizeMB) => `檔案（${sizeMB} MB）超過中繼 64 MB 單檔傳輸上限，請切換區域網路直連後預覽或下載。`,
     directDownloadBtn: (sizeMB) => sizeMB > 0 ? `直接下載原檔案 (${sizeMB} MB)` : "直接下載原檔案",
     sbFilterAll: "全部",
     sbFilterRunning: "執行中",
@@ -562,12 +574,15 @@
     notifTestBody: "提示音、标签页提醒与富摘要通知卡片均工作正常。",
     copiedToast: "已复制到剪贴板",
     filePreviewTitle: "文件在线预览大小上限",
-    filePreviewDesc: "超过该大小的文件将禁止在线预览以保护浏览器内存，仅允许流式下载。",
+    filePreviewDesc: "超过该大小将禁止在线预览以保护内存并引导下载（中继强制封顶 64 MB，文本预览固定上限 10 MB）。",
     fileDownloadTitle: "单文件最大下载上限",
-    fileDownloadDesc: "通过网关磁盘流式直传，不占用浏览器 JS 内存。",
-    fileUnlimited: "不限制",
+    fileDownloadDesc: "中继节点单文件绝对上限 64 MB；超过 64 MB 的档位仅在局域网直连生效。",
+    fileUnlimited: "不限制（仅局域网）",
+    fileLanOnlyTag: "仅局域网",
+    fileRelayCapTag: "中继上限",
     previewBlockedMsg: (sizeMB, capMB) => `文件大小（${sizeMB} MB）超过当前在线预览上限（${capMB} MB），已禁止在线预览，请点击下方按钮直接下载。`,
-    downloadBlockedMsg: (sizeMB, capMB) => `文件（${sizeMB} MB）超过当前设置的最大下载上限（${capMB} MB），可在「设置 -> 通用」中调高或设为不限制。`,
+    downloadBlockedMsg: (sizeMB, capMB) => `文件（${sizeMB} MB）超过当前设置的单文件下载上限（${capMB} MB），可在 Multigravity 设置中心调整。`,
+    relayDownloadBlockedMsg: (sizeMB) => `文件（${sizeMB} MB）超过中继 64 MB 单文件传输上限，请切换局域网直连后预览或下载。`,
     directDownloadBtn: (sizeMB) => sizeMB > 0 ? `直接下载原文件 (${sizeMB} MB)` : "直接下载原文件",
     sbFilterAll: "全部",
     sbFilterRunning: "运行中",
@@ -4191,12 +4206,48 @@
 
   // ---- Feature 6: Configurable File Inline Preview Limit & Direct Disk-Streamed Download ----
 
+  const DEFAULT_MAX_PREVIEW_MB = 20;
+  const RELAY_MAX_SINGLE_FILE_MB = 64;
+
+  function isRelayOriginDesktop() {
+    try {
+      if (window.__MGY_E2EE__ && typeof window.__MGY_E2EE__.isRelayOrigin === "function") {
+        return Boolean(window.__MGY_E2EE__.isRelayOrigin());
+      }
+      const h = String(window.location.hostname || "").toLowerCase();
+      return window.location.protocol === "https:" && h.startsWith("r-");
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function formatFileLimitOption(v, isDownload) {
+    if (isDownload && v === 0) return T.fileUnlimited;
+    const base = v >= 1024 && v % 1024 === 0 ? `${v / 1024} GB` : `${v} MB`;
+    if (isDownload && v === RELAY_MAX_SINGLE_FILE_MB) return `${base} (${T.fileRelayCapTag})`;
+    if (v > RELAY_MAX_SINGLE_FILE_MB) return `${base} (${T.fileLanOnlyTag})`;
+    return base;
+  }
+
+  function syncRoamingFileLimitSelects() {
+    const modal = document.getElementById("mgy-pt-modal");
+    if (!modal) return;
+    const prevSel = modal.querySelector('[data-roam-fl="maxPreviewMB"]');
+    if (prevSel && Array.from(prevSel.options).some((o) => Number(o.value) === fileLimitPrefs.maxPreviewMB)) {
+      prevSel.value = String(fileLimitPrefs.maxPreviewMB);
+    }
+    const dlSel = modal.querySelector('[data-roam-fl="maxDownloadMB"]');
+    if (dlSel && Array.from(dlSel.options).some((o) => Number(o.value) === fileLimitPrefs.maxDownloadMB)) {
+      dlSel.value = String(fileLimitPrefs.maxDownloadMB);
+    }
+  }
+
   const fileLimitPrefs = {
     maxPreviewMB: (() => {
       try {
-        const v = Number(localStorage.getItem("mgy_max_preview_mb") || "50");
-        return Number.isFinite(v) && v >= 5 ? v : 50;
-      } catch (_) { return 50; }
+        const v = Number(localStorage.getItem("mgy_max_preview_mb") || String(DEFAULT_MAX_PREVIEW_MB));
+        return Number.isFinite(v) && v >= 5 ? v : DEFAULT_MAX_PREVIEW_MB;
+      } catch (_) { return DEFAULT_MAX_PREVIEW_MB; }
     })(),
     maxDownloadMB: (() => {
       try {
@@ -4208,28 +4259,33 @@
     })()
   };
 
+  function applyFileLimitStateFromServer(d) {
+    if (!d || typeof d !== "object") return false;
+    let changed = false;
+    if (typeof d.maxPreviewMB === "number" && d.maxPreviewMB >= 5) {
+      if (fileLimitPrefs.maxPreviewMB !== d.maxPreviewMB) changed = true;
+      fileLimitPrefs.maxPreviewMB = d.maxPreviewMB;
+      try { localStorage.setItem("mgy_max_preview_mb", String(d.maxPreviewMB)); } catch (_) {}
+    }
+    if (typeof d.maxDownloadMB === "number" && d.maxDownloadMB >= 0) {
+      if (fileLimitPrefs.maxDownloadMB !== d.maxDownloadMB) changed = true;
+      fileLimitPrefs.maxDownloadMB = d.maxDownloadMB;
+      try { localStorage.setItem("mgy_max_download_mb", String(d.maxDownloadMB)); } catch (_) {}
+    }
+    return changed;
+  }
+
   async function pullFileLimitsFromGateway() {
     try {
       const res = await fetch("/gateway/file-limits", { credentials: "same-origin" });
       if (!res.ok) return;
       const d = await res.json();
-      if (!d || typeof d !== "object") return;
-      let changed = false;
-      if (typeof d.maxPreviewMB === "number" && d.maxPreviewMB >= 5) {
-        if (fileLimitPrefs.maxPreviewMB !== d.maxPreviewMB) changed = true;
-        fileLimitPrefs.maxPreviewMB = d.maxPreviewMB;
-        try { localStorage.setItem("mgy_max_preview_mb", String(d.maxPreviewMB)); } catch (_) {}
-      }
-      if (typeof d.maxDownloadMB === "number" && d.maxDownloadMB >= 0) {
-        if (fileLimitPrefs.maxDownloadMB !== d.maxDownloadMB) changed = true;
-        fileLimitPrefs.maxDownloadMB = d.maxDownloadMB;
-        try { localStorage.setItem("mgy_max_download_mb", String(d.maxDownloadMB)); } catch (_) {}
-      }
-      const sec = document.getElementById("mgy-native-file-limits-section");
-      if (sec && sec.isConnected) renderNativeFileLimitsSection(sec);
+      const changed = applyFileLimitStateFromServer(d);
       if (changed && typeof cockpitState !== "undefined" && cockpitState.tab === "roaming") {
         const modal = document.getElementById("mgy-pt-modal");
         if (modal) renderCockpitBody(modal, { resetScroll: false });
+      } else {
+        syncRoamingFileLimitSelects();
       }
     } catch (_) {}
   }
@@ -4250,20 +4306,33 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch)
       });
-      return !!res.ok;
+      if (!res.ok) return false;
+      try {
+        const d = await res.json();
+        applyFileLimitStateFromServer(d);
+      } catch (_) {}
+      if (typeof cockpitState !== "undefined" && cockpitState.tab === "roaming") {
+        const modal = document.getElementById("mgy-pt-modal");
+        if (modal) renderCockpitBody(modal, { resetScroll: false });
+      }
+      return true;
     } catch (_) {
       return false;
     }
   }
 
   window.__mgyPreviewLimitBytes = function(_isMedia) {
-    const mb = Number(fileLimitPrefs.maxPreviewMB) > 0 ? Number(fileLimitPrefs.maxPreviewMB) : 50;
-    return mb * 1024 * 1024;
+    const raw = Number(fileLimitPrefs.maxPreviewMB) > 0 ? Number(fileLimitPrefs.maxPreviewMB) : DEFAULT_MAX_PREVIEW_MB;
+    const eff = isRelayOriginDesktop() ? Math.min(raw, RELAY_MAX_SINGLE_FILE_MB) : raw;
+    return eff * 1024 * 1024;
   };
 
   window.__mgyPreviewBlockedMsg = function(sizeBytes, capBytes) {
     const sizeMB = Math.max(1, Math.ceil((Number(sizeBytes) || 0) / 1048576));
-    const capMB = Math.max(1, Math.round((Number(capBytes) || 52428800) / 1048576));
+    if (isRelayOriginDesktop() && Number(sizeBytes) > RELAY_MAX_SINGLE_FILE_MB * 1048576) {
+      return T.relayDownloadBlockedMsg(sizeMB);
+    }
+    const capMB = Math.max(1, Math.round((Number(capBytes) || DEFAULT_MAX_PREVIEW_MB * 1048576) / 1048576));
     return T.previewBlockedMsg(sizeMB, capMB);
   };
 
@@ -4289,9 +4358,22 @@
   }
 
   window.__mgyTriggerDirectDownload = function(rawUri, convId, knownSizeBytes) {
+    const sizeBytes = Number(knownSizeBytes) || 0;
     const maxDlMB = Number(fileLimitPrefs.maxDownloadMB) || 0;
-    if (maxDlMB > 0 && Number(knownSizeBytes) > maxDlMB * 1048576) {
-      const sizeMB = Math.ceil(Number(knownSizeBytes) / 1048576);
+    const onRelay = isRelayOriginDesktop();
+    if (onRelay) {
+      if (maxDlMB > 0 && maxDlMB < RELAY_MAX_SINGLE_FILE_MB && sizeBytes > maxDlMB * 1048576) {
+        const sizeMB = Math.ceil(sizeBytes / 1048576);
+        showInAppToast("error", T.notifErrorTitle, T.downloadBlockedMsg(sizeMB, maxDlMB), "");
+        return true;
+      }
+      if (sizeBytes > RELAY_MAX_SINGLE_FILE_MB * 1048576) {
+        const sizeMB = Math.ceil(sizeBytes / 1048576);
+        showInAppToast("error", T.notifErrorTitle, T.relayDownloadBlockedMsg(sizeMB), "");
+        return true;
+      }
+    } else if (maxDlMB > 0 && sizeBytes > maxDlMB * 1048576) {
+      const sizeMB = Math.ceil(sizeBytes / 1048576);
       showInAppToast("error", T.notifErrorTitle, T.downloadBlockedMsg(sizeMB, maxDlMB), "");
       return true;
     }
@@ -4309,6 +4391,9 @@
 
   window.__mgyRenderDirectDownloadBtn = function(ReactObj, rawUri, convId, sizeBytes) {
     if (!ReactObj || typeof ReactObj.createElement !== "function" || !rawUri) return null;
+    if (isRelayOriginDesktop() && Number(sizeBytes) > RELAY_MAX_SINGLE_FILE_MB * 1048576) {
+      return null;
+    }
     const sizeMB = sizeBytes > 0 ? Math.max(1, Math.ceil(Number(sizeBytes) / 1048576)) : 0;
     return ReactObj.createElement(
       "button",
@@ -4341,62 +4426,14 @@
 
   function renderNativeFileLimitsSection(sec) {
     if (!sec || !sec.isConnected) return;
-    const prevOpts = [
-      { v: 20, label: "20 MB" },
-      { v: 50, label: "50 MB" },
-      { v: 100, label: "100 MB" },
-      { v: 200, label: "200 MB" },
-      { v: 500, label: "500 MB" }
-    ];
-    const dlOpts = [
-      { v: 200, label: "200 MB" },
-      { v: 500, label: "500 MB" },
-      { v: 1024, label: "1 GB" },
-      { v: 2048, label: "2 GB" },
-      { v: 0, label: T.fileUnlimited }
-    ];
-    const curPrev = prevOpts.some((o) => o.v === fileLimitPrefs.maxPreviewMB) ? fileLimitPrefs.maxPreviewMB : 50;
-    const curDl = dlOpts.some((o) => o.v === fileLimitPrefs.maxDownloadMB) ? fileLimitPrefs.maxDownloadMB : 0;
-
-    const bridgeTxt = IS_EN ? "Manage all Gateway & Cross-Device Sync Preferences in one unified panel" : (IS_TR ? "Tüm Ağ Geçidi ve Cihazlar Arası Eşitleme Tercihlerini tek panelde yönetin" : (IS_JA ? "ゲートウェイ共通・クロス端末同期設定を統合パネルで管理" : (IS_ZH_HANT ? "在 Multigravity 統一設定中心一站管理全部跨端同步偏好" : "在 Multigravity 统一设置中心一站管理全部跨端同步偏好")));
+    const bridgeTxt = IS_EN ? "Manage all Gateway, File Limits & Cross-Device Sync Preferences in one unified panel" : (IS_TR ? "Tüm Ağ Geçidi, Dosya Sınırları ve Eşitleme Tercihlerini tek panelde yönetin" : (IS_JA ? "ゲートウェイ共通・ファイル上限・クロス端末同期設定を統合パネルで管理" : (IS_ZH_HANT ? "在 Multigravity 統一設定中心一站管理檔案上限與全部跨端同步偏好" : "在 Multigravity 统一设置中心一站管理文件限额与全部跨端同步偏好")));
     const bridgeBtn = IS_EN ? "Open Center →" : (IS_TR ? "Merkezi Aç →" : (IS_JA ? "設定中心を開く →" : (IS_ZH_HANT ? "開啟設定中心 →" : "打开设置中心 →")));
     sec.innerHTML = `
       <div class="mgy-sc-bridge-bar" style="margin-top:12px;">
         <span>${esc(bridgeTxt)}</span>
         <button type="button" class="mgy-sc-bridge-btn" data-open-mgy-roaming="1">${esc(bridgeBtn)}</button>
       </div>
-      <div class="flex items-center justify-between gap-4 rounded-lg border border-border p-4" style="margin-bottom:12px;">
-        <div>
-          <label for="mgy-desktop-preview-limit" class="text-sm font-medium">${esc(T.filePreviewTitle)}</label>
-          <p class="text-sm text-muted-foreground">${esc(T.filePreviewDesc)}</p>
-        </div>
-        <select id="mgy-desktop-preview-limit" class="rounded-md border border-border bg-background p-2 text-sm text-foreground">
-          ${prevOpts.map((o) => `<option value="${o.v}"${o.v === curPrev ? " selected" : ""}>${esc(o.label)}</option>`).join("")}
-        </select>
-      </div>
-      <div class="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
-        <div>
-          <label for="mgy-desktop-download-limit" class="text-sm font-medium">${esc(T.fileDownloadTitle)}</label>
-          <p class="text-sm text-muted-foreground">${esc(T.fileDownloadDesc)}</p>
-        </div>
-        <select id="mgy-desktop-download-limit" class="rounded-md border border-border bg-background p-2 text-sm text-foreground">
-          ${dlOpts.map((o) => `<option value="${o.v}"${o.v === curDl ? " selected" : ""}>${esc(o.label)}</option>`).join("")}
-        </select>
-      </div>
     `;
-
-    const prevSel = sec.querySelector("#mgy-desktop-preview-limit");
-    if (prevSel) {
-      prevSel.addEventListener("change", () => {
-        pushFileLimitsToGateway({ maxPreviewMB: Number(prevSel.value) });
-      });
-    }
-    const dlSel = sec.querySelector("#mgy-desktop-download-limit");
-    if (dlSel) {
-      dlSel.addEventListener("change", () => {
-        pushFileLimitsToGateway({ maxDownloadMB: Number(dlSel.value) });
-      });
-    }
     const openCenterBtn = sec.querySelector("[data-open-mgy-roaming]");
     if (openCenterBtn) {
       openCenterBtn.addEventListener("click", () => openCockpitModal("roaming"));
@@ -4634,14 +4671,19 @@
       { id: "catppuccin-dark", label: "Catppuccin", color: "#1E1E2E" },
       { id: "everforest-dark", label: "Everforest", color: "#272E33" }
     ];
-    const prevOpts = [20, 50, 100, 200, 500];
-    const dlOpts = [
-      { v: 200, l: "200 MB" },
-      { v: 500, l: "500 MB" },
-      { v: 1024, l: "1 GB" },
-      { v: 2048, l: "2 GB" },
-      { v: 0, l: T.fileUnlimited }
-    ];
+    const prevOpts = [10, 20, 32, 50, 64, 100, 200];
+    if (fileLimitPrefs.maxPreviewMB >= 5 && !prevOpts.includes(fileLimitPrefs.maxPreviewMB)) {
+      prevOpts.push(fileLimitPrefs.maxPreviewMB);
+      prevOpts.sort((a, b) => a - b);
+    }
+    const dlValues = [20, 32, 50, 64, 200, 500, 1024, 2048, 0];
+    if (fileLimitPrefs.maxDownloadMB > 0 && !dlValues.includes(fileLimitPrefs.maxDownloadMB)) {
+      dlValues.splice(dlValues.length - 1, 0, fileLimitPrefs.maxDownloadMB);
+      const nonZero = dlValues.filter((v) => v > 0).sort((a, b) => a - b);
+      dlValues.length = 0;
+      dlValues.push(...nonZero, 0);
+    }
+    const dlOpts = dlValues.map((v) => ({ v, l: formatFileLimitOption(v, true) }));
     return `
       <div class="mgy-sc-sec-title">
         <span>${esc(pick("全端同步（含当前电脑端）", "全端同步（含目前電腦端）", "All Devices (Including This Desktop Web)", "全端末同期（PC Web 含む）"))}</span>
@@ -4665,7 +4707,7 @@
             <div class="mgy-sc-row-desc">${esc(T.filePreviewDesc)}</div>
           </div>
           <select class="mgy-sc-select" data-roam-fl="maxPreviewMB">
-            ${prevOpts.map((v) => `<option value="${v}"${fileLimitPrefs.maxPreviewMB === v ? " selected" : ""}>${v} MB</option>`).join("")}
+            ${prevOpts.map((v) => `<option value="${v}"${fileLimitPrefs.maxPreviewMB === v ? " selected" : ""}>${esc(formatFileLimitOption(v, false))}</option>`).join("")}
           </select>
         </div>
         <div class="mgy-sc-row">

@@ -30,6 +30,8 @@
     "payload_too_large",
     "too_large",
     "relay_response_too_large",
+    "preview_limit_exceeded",
+    "download_limit_exceeded",
     "marketplace_disabled",
     "marketplace_disabled_by_admin",
     "admin_policy_blocked",
@@ -376,16 +378,39 @@
       };
     }
 
-    if (sc === 413 || code === "payload_too_large" || code === "too_large" || code === "relay_response_too_large" || lower.includes("too large")) {
+    if (
+      sc === 413 ||
+      code === "payload_too_large" ||
+      code === "too_large" ||
+      code === "relay_response_too_large" ||
+      code === "preview_limit_exceeded" ||
+      code === "download_limit_exceeded" ||
+      lower.includes("too large")
+    ) {
+      let customSummary = "";
+      if (code === "preview_limit_exceeded" || code === "download_limit_exceeded") {
+        try {
+          if (cleanRaw.startsWith("{")) {
+            const parsed = JSON.parse(cleanRaw);
+            if (parsed && typeof parsed.message === "string" && parsed.message.trim()) {
+              customSummary = parsed.message.trim();
+            }
+          } else if (cleanRaw && !/^(preview|download)_limit_exceeded$/i.test(cleanRaw)) {
+            customSummary = cleanRaw;
+          }
+        } catch (_) {}
+      }
       return {
         category: "payload_too_large",
         severity: "warning",
         title: tr("文件或请求体积超出上限"),
-        summary: tr("远程加密中继单次传输上限 64MB，局域网直连最高支持 200MB。"),
-        checks: [
-          tr("请压缩文件、分批发送，或减少单条消息携带的图片数量"),
-          tr("如在电脑同一 Wi-Fi 下，切换为局域网直连后再传输大文件")
-        ],
+        summary: customSummary || tr("远程加密中继单次传输上限 64MB，局域网直连最高支持 200MB。"),
+        checks: customSummary
+          ? []
+          : [
+              tr("请压缩文件、分批发送，或减少单条消息携带的图片数量"),
+              tr("如在电脑同一 Wi-Fi 下，切换为局域网直连后再传输大文件")
+            ],
         primaryAction: "dismiss",
         technicalDetail: techDetail,
         showsLinkDiagnostics: false

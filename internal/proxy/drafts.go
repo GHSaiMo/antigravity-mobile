@@ -20,8 +20,6 @@ import (
 	"unicode/utf8"
 
 	"antigravity-mobile/internal/config"
-	"antigravity-mobile/internal/e2ee"
-	"antigravity-mobile/internal/i18n"
 )
 
 const (
@@ -1445,24 +1443,9 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 		_, _ = f.Seek(0, io.SeekStart)
 	}
 
-	// Relay OOM guard matching HandleFileRaw (SEC-04 / T5-001).
-	if (e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context())) &&
-		r.Method != http.MethodHead &&
-		exceedsRelayRawDownloadLimit(fi.Size(), r.Header.Get("Range"), e2ee.MaxRelayResponseBytes) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusRequestEntityTooLarge)
-		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error": "relay_response_too_large",
-			"message": i18n.T5For(
-				resolveRequestUILang(r),
-				"文件超过中继 64MB 传输上限，请切换局域网直连后预览或下载",
-				"檔案超過中繼 64MB 傳輸上限，請切換區域網路直連後預覽或下載",
-				"File exceeds the 64MB relay transfer limit. Please switch to a direct LAN connection to preview or download.",
-				"ファイルがリレー転送上限（64MB）を超えています。LAN 直接接続に切り替えてプレビューまたはダウンロードしてください。",
-				"Dosya 64 MB aktarım sınırını aşıyor. Önizlemek veya indirmek için lütfen doğrudan LAN bağlantısına geçin.",
-			),
-		})
+	w.Header().Set("X-File-Size", strconv.FormatInt(fi.Size(), 10))
+	// Enforce configured single-file download limits and absolute 64 MiB relay ceiling (SEC-04 / T5-001).
+	if enforceRawFileTransferLimits(w, r, fi.Size(), forceDownload, false) {
 		return
 	}
 

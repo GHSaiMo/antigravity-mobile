@@ -741,32 +741,6 @@
           </div>
           <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、字号缩放与语言；点进「界面显示」可按需自定义对话详情、启动台与额度指示。</div>
 
-          <!-- 文件传输限额 -->
-          <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="文件传输限额">文件传输限额</div>
-          <div class="ios-grouped-section">
-            <div class="ios-cell between">
-              <span class="cell-label" data-i18n="文件在线预览大小上限">文件在线预览大小上限</span>
-              <select id="settings-max-preview-mb" aria-label="文件在线预览大小上限" data-i18n-aria="文件在线预览大小上限" style="background: transparent; color: var(--ios-label, #fff); border: none; font-size: 13px; font-weight: 500; outline: none; padding: 4px; text-align: right;">
-                <option value="20">20 MB</option>
-                <option value="50" selected>50 MB</option>
-                <option value="100">100 MB</option>
-                <option value="200">200 MB</option>
-                <option value="500">500 MB</option>
-              </select>
-            </div>
-            <div class="ios-cell between">
-              <span class="cell-label" data-i18n="单文件下载大小上限">单文件下载大小上限</span>
-              <select id="settings-max-download-mb" aria-label="单文件下载大小上限" data-i18n-aria="单文件下载大小上限" style="background: transparent; color: var(--ios-label, #fff); border: none; font-size: 13px; font-weight: 500; outline: none; padding: 4px; text-align: right;">
-                <option value="200">200 MB</option>
-                <option value="500">500 MB</option>
-                <option value="1024">1 GB</option>
-                <option value="2048">2 GB</option>
-                <option value="0" selected data-i18n="不限制">不限制</option>
-              </select>
-            </div>
-          </div>
-          <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="控制附件在线预览与单文件下载的体积上限，修改后实时同步至本机网关。">控制附件在线预览与单文件下载的体积上限，修改后实时同步至本机网关。</div>
-
           <!-- 语音 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;">语音</div>
           <div class="ios-grouped-section">
@@ -1775,7 +1749,7 @@
   <script defer src="/js/shared/ui_prefs_sync.js?v=4"></script>
   <script defer src="/js/shared/drafts_sync.js?v=3"></script>
   <script defer src="/js/e2ee.js?v=5"></script>
-  <script defer src="/js/error_diagnostics.js?v=4"></script>
+  <script defer src="/js/error_diagnostics.js?v=5"></script>
   <script defer src="/js/core.js?v=51"></script>
   <script defer src="/js/nav.js?v=67"></script>
   <script defer src="/js/wechat_archive.js?v=2"></script>
@@ -1794,9 +1768,9 @@
   <script defer src="/js/swarm.js?v=9"></script>
   <script defer src="/js/egg.js?v=2"></script>
   <script defer src="/js/phase3.js?v=20"></script>
-  <script defer src="/js/v233.js?v=17"></script>
+  <script defer src="/js/v233.js?v=18"></script>
   <script defer src="/js/phase4.js?v=6"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=65"></script>
+  <script defer src="/js/init.js?v=66"></script>
 </body>
 </html>

@@ -1633,60 +1633,9 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-File-Size", strconv.FormatInt(fi.Size(), 10))
 	forceDownload := q.Get("download") == "1"
 
-	if r.Method != http.MethodHead && parseImagePreviewMode(q.Get("preview")) == imagePreviewNone {
-		limits := GetActiveFileTransferPrefs()
-		uiLang := resolveRequestUILang(r)
-		sizeMB := (fi.Size() + 1048575) / (1024 * 1024)
-		if !forceDownload && q.Get("inline_guard") == "1" && limits.MaxPreviewMB > 0 {
-			maxPrevBytes := int64(limits.MaxPreviewMB) * 1024 * 1024
-			if fi.Size() > maxPrevBytes {
-				w.Header().Set("Content-Type", "application/json; charset=utf-8")
-				w.Header().Set("Cache-Control", "no-store")
-				w.WriteHeader(http.StatusRequestEntityTooLarge)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{
-					"error":        "preview_limit_exceeded",
-					"sizeBytes":    fi.Size(),
-					"maxPreviewMB": limits.MaxPreviewMB,
-					"message": i18n.Sprintf5For(
-						uiLang,
-						"文件大小 (%d MB) 超过当前在线预览上限 (%d MB)，已禁止预览，请直接下载查看。",
-						"檔案大小 (%d MB) 超過目前線上預覽上限 (%d MB)，已禁止預覽，請直接下載查看。",
-						"File size (%d MB) exceeds the current inline preview limit (%d MB). Inline preview is disabled; please download to view.",
-						"ファイルサイズ (%d MB) が現在のオンラインプレビュー上限 (%d MB) を超えているためプレビューできません。ダウンロードしてご確認ください。",
-						"Dosya boyutu (%d MB) mevcut çevrimiçi önizleme sınırını (%d MB) aşıyor. Önizleme devre dışı bırakıldı; görüntülemek için lütfen indirin.",
-						sizeMB, limits.MaxPreviewMB,
-					),
-				})
-				return
-			}
-		}
-		if limits.MaxDownloadMB > 0 {
-			maxDlBytes := int64(limits.MaxDownloadMB) * 1024 * 1024
-			if fi.Size() > maxDlBytes {
-				w.Header().Set("Content-Type", "application/json; charset=utf-8")
-				w.Header().Set("Cache-Control", "no-store")
-				w.WriteHeader(http.StatusRequestEntityTooLarge)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{
-					"error":         "download_limit_exceeded",
-					"sizeBytes":     fi.Size(),
-					"maxDownloadMB": limits.MaxDownloadMB,
-					"message": i18n.Sprintf5For(
-						uiLang,
-						"文件大小 (%d MB) 超过当前设置的最大下载上限 (%d MB)，可在设置中调高或设为不限制。",
-						"檔案大小 (%d MB) 超過目前設定的最大下載上限 (%d MB)，可在設定中調高或設為不限制。",
-						"File size (%d MB) exceeds the configured maximum download limit (%d MB). You can raise it or set it to unlimited in Settings.",
-						"ファイルサイズ (%d MB) が設定された最大ダウンロード上限 (%d MB) を超えています。設定から上限を引き上げるか無制限に変更できます。",
-						"Dosya boyutu (%d MB) yapılandırılan maksimum indirme sınırını (%d MB) aşıyor. Ayarlar'dan sınırı yükseltebilir veya sınırsız yapabilirsiniz.",
-						sizeMB, limits.MaxDownloadMB,
-					),
-				})
-				return
-			}
-		}
-	}
-
 	// Dual-tier mobile preview transcode: ?preview=thumb (bubble ~40-90KB) or ?preview=1 (viewer ~150-450KB).
-	// Unset preview or non-image/small/animated/unsupported files fall through untouched to raw streaming.
+	// Transcoded JPEG previews are small enough to bypass raw download/preview ceilings; any fallback
+	// to raw passthrough still goes through enforceRawFileTransferLimits below.
 	if previewMode := parseImagePreviewMode(q.Get("preview")); previewMode != imagePreviewNone && isTranscodablePreviewExt(ext) {
 		previewETag := buildFileRawETag(filePath, fi, previewMode)
 		if ifNoneMatchMatches(r.Header.Get("If-None-Match"), previewETag) {
@@ -1706,6 +1655,10 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = f.Seek(0, io.SeekStart)
+	}
+
+	if enforceRawFileTransferLimits(w, r, fi.Size(), forceDownload, true) {
+		return
 	}
 
 	switch ext {
@@ -1801,22 +1754,6 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	}
 
-	// Relay OOM guard: E2EE RPC buffers the full inner HTTP response in memory before AES-GCM encryption.
-	// Reject oversized raw file downloads early on relay transport unless the client requested a bounded
-	// byte range within the 64 MiB ceiling (before setting Content-Disposition for the file body).
-	if (e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context())) &&
-		r.Method != http.MethodHead &&
-		exceedsRelayRawDownloadLimit(fi.Size(), r.Header.Get("Range"), e2ee.MaxRelayResponseBytes) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusRequestEntityTooLarge)
-		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error":   "relay_response_too_large",
-			"message": "文件超过中继 64MB 传输上限，请切换局域网直连后预览或下载",
-		})
-		return
-	}
-
 	encodedName := url.PathEscape(fileName)
 	// Force download for potentially dangerous file types to prevent stored XSS (SEC-04)
 	disposition := "inline"
@@ -1837,42 +1774,152 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, fileName, fi.ModTime(), f)
 }
 
-func exceedsRelayRawDownloadLimit(fileSize int64, rangeHeader string, limit int64) bool {
-	if limit <= 0 || fileSize <= limit {
+func writeRelayResponseTooLarge(w http.ResponseWriter, r *http.Request, fileSize int64) {
+	uiLang := resolveRequestUILang(r)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Mgy-Error", "relay_response_too_large")
+	w.WriteHeader(http.StatusRequestEntityTooLarge)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"error":      "relay_response_too_large",
+		"sizeBytes":  fileSize,
+		"relayMaxMB": int(e2ee.MaxRelayResponseBytes / (1024 * 1024)),
+		"message": i18n.T5For(
+			uiLang,
+			"文件超过中继 64MB 传输上限，请切换局域网直连后预览或下载。",
+			"檔案超過中繼 64MB 傳輸上限，請切換區域網路直連後預覽或下載。",
+			"File exceeds the 64MB relay transfer limit. Please switch to a direct LAN connection to preview or download.",
+			"ファイルがリレー転送上限（64MB）を超えています。LAN 直接接続に切り替えてプレビューまたはダウンロードしてください。",
+			"Dosya 64 MB aktarım sınırını aşıyor. Önizlemek veya indirmek için lütfen doğrudan LAN bağlantısına geçin.",
+		),
+	})
+}
+
+// enforceRawFileTransferLimits enforces both user-configured file transfer limits (on LAN & Relay)
+// and the absolute 64 MiB single-file ceiling on E2EE relay transport.
+// Returns true if it wrote a 413 response and the caller should return immediately.
+func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSize int64, forceDownload, checkInlineGuard bool) bool {
+	if r.Method == http.MethodHead {
 		return false
 	}
-	raw := strings.TrimSpace(rangeHeader)
-	if !strings.HasPrefix(strings.ToLower(raw), "bytes=") {
-		return true
-	}
-	spec := strings.TrimSpace(raw[len("bytes="):])
-	if spec == "" || strings.Contains(spec, ",") {
-		return true
-	}
-	parts := strings.SplitN(spec, "-", 2)
-	if len(parts) != 2 {
-		return true
-	}
-	startStr, endStr := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-	if startStr == "" {
-		suffixLen, err := strconv.ParseInt(endStr, 10, 64)
-		return err != nil || suffixLen <= 0 || suffixLen > limit
-	}
-	start, err := strconv.ParseInt(startStr, 10, 64)
-	if err != nil || start < 0 || start >= fileSize {
-		return true
-	}
-	end := fileSize - 1
-	if endStr != "" {
-		parsedEnd, err := strconv.ParseInt(endStr, 10, 64)
-		if err != nil || parsedEnd < start {
+	isRelay := e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context())
+	limits := GetActiveFileTransferPrefs()
+	uiLang := resolveRequestUILang(r)
+	sizeMB := (fileSize + 1048575) / (1024 * 1024)
+
+	if checkInlineGuard && !forceDownload && r.URL.Query().Get("inline_guard") == "1" {
+		maxPrevBytes := int64(limits.MaxPreviewMB) * 1024 * 1024
+		if isRelay {
+			if maxPrevBytes > 0 && maxPrevBytes < e2ee.MaxRelayResponseBytes && fileSize > maxPrevBytes {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("X-Mgy-Error", "preview_limit_exceeded")
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"error":        "preview_limit_exceeded",
+					"sizeBytes":    fileSize,
+					"maxPreviewMB": limits.MaxPreviewMB,
+					"message": i18n.Sprintf5For(
+						uiLang,
+						"文件大小 (%d MB) 超过当前在线预览上限 (%d MB)，已禁止预览，请直接下载查看。",
+						"檔案大小 (%d MB) 超過目前線上預覽上限 (%d MB)，已禁止預覽，請直接下載查看。",
+						"File size (%d MB) exceeds the current inline preview limit (%d MB). Inline preview is disabled; please download to view.",
+						"ファイルサイズ (%d MB) が現在のオンラインプレビュー上限 (%d MB) を超えているためプレビューできません。ダウンロードしてご確認ください。",
+						"Dosya boyutu (%d MB) mevcut çevrimiçi önizleme sınırını (%d MB) aşıyor. Önizleme devre dışı bırakıldı; görüntülemek için lütfen indirin.",
+						sizeMB, limits.MaxPreviewMB,
+					),
+				})
+				return true
+			}
+			if exceedsRelayRawDownloadLimit(fileSize, r.Header.Get("Range"), e2ee.MaxRelayResponseBytes) {
+				writeRelayResponseTooLarge(w, r, fileSize)
+				return true
+			}
+		} else if maxPrevBytes > 0 && fileSize > maxPrevBytes {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-Mgy-Error", "preview_limit_exceeded")
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error":        "preview_limit_exceeded",
+				"sizeBytes":    fileSize,
+				"maxPreviewMB": limits.MaxPreviewMB,
+				"message": i18n.Sprintf5For(
+					uiLang,
+					"文件大小 (%d MB) 超过当前在线预览上限 (%d MB)，已禁止预览，请直接下载查看。",
+					"檔案大小 (%d MB) 超過目前線上預覽上限 (%d MB)，已禁止預覽，請直接下載查看。",
+					"File size (%d MB) exceeds the current inline preview limit (%d MB). Inline preview is disabled; please download to view.",
+					"ファイルサイズ (%d MB) が現在のオンラインプレビュー上限 (%d MB) を超えているためプレビューできません。ダウンロードしてご確認ください。",
+					"Dosya boyutu (%d MB) mevcut çevrimiçi önizleme sınırını (%d MB) aşıyor. Önizleme devre dışı bırakıldı; görüntülemek için lütfen indirin.",
+					sizeMB, limits.MaxPreviewMB,
+				),
+			})
 			return true
 		}
-		if parsedEnd < end {
-			end = parsedEnd
+	}
+
+	if limits.MaxDownloadMB > 0 {
+		maxDlBytes := int64(limits.MaxDownloadMB) * 1024 * 1024
+		if !isRelay {
+			if fileSize > maxDlBytes {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("X-Mgy-Error", "download_limit_exceeded")
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"error":         "download_limit_exceeded",
+					"sizeBytes":     fileSize,
+					"maxDownloadMB": limits.MaxDownloadMB,
+					"message": i18n.Sprintf5For(
+						uiLang,
+						"文件大小 (%d MB) 超过当前设置的单文件下载上限 (%d MB)，可在桌面端设置中心调高或设为不限制。",
+						"檔案大小 (%d MB) 超過目前設定的單檔下載上限 (%d MB)，可在桌面端設定中心調高或設為不限制。",
+						"File size (%d MB) exceeds the configured single-file download limit (%d MB). You can raise it or set it to unlimited in Desktop Settings Center.",
+						"ファイルサイズ (%d MB) が設定された単一ファイルダウンロード上限 (%d MB) を超えています。デスクトップ設定センターで上限を引き上げるか無制限に変更できます。",
+						"Dosya boyutu (%d MB) yapılandırılan tek dosya indirme sınırını (%d MB) aşıyor. Masaüstü Ayar Merkezi'nden sınırı yükseltebilir veya sınırsız yapabilirsiniz.",
+						sizeMB, limits.MaxDownloadMB,
+					),
+				})
+				return true
+			}
+		} else {
+			if maxDlBytes < e2ee.MaxRelayResponseBytes && fileSize > maxDlBytes {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("X-Mgy-Error", "download_limit_exceeded")
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"error":         "download_limit_exceeded",
+					"sizeBytes":     fileSize,
+					"maxDownloadMB": limits.MaxDownloadMB,
+					"message": i18n.Sprintf5For(
+						uiLang,
+						"文件大小 (%d MB) 超过当前设置的单文件下载上限 (%d MB)，可在桌面端设置中心调高（中继最高 64 MB）。",
+						"檔案大小 (%d MB) 超過目前設定的單檔下載上限 (%d MB)，可在桌面端設定中心調高（中繼最高 64 MB）。",
+						"File size (%d MB) exceeds the configured single-file download limit (%d MB). You can raise it in Desktop Settings Center (up to 64 MB over relay).",
+						"ファイルサイズ (%d MB) が設定された単一ファイルダウンロード上限 (%d MB) を超えています。デスクトップ設定センターで引き上げられます（リレー時は最大 64 MB）。",
+						"Dosya boyutu (%d MB) yapılandırılan tek dosya indirme sınırını (%d MB) aşıyor. Masaüstü Ayar Merkezi'nden yükseltebilirsiniz (Relay üzerinden en fazla 64 MB).",
+						sizeMB, limits.MaxDownloadMB,
+					),
+				})
+				return true
+			}
 		}
 	}
-	return (end - start + 1) > limit
+
+	if isRelay && exceedsRelayRawDownloadLimit(fileSize, r.Header.Get("Range"), e2ee.MaxRelayResponseBytes) {
+		writeRelayResponseTooLarge(w, r, fileSize)
+		return true
+	}
+
+	return false
+}
+
+// exceedsRelayRawDownloadLimit enforces the relay pool's absolute single-file ceiling (64 MiB).
+// Any file larger than limit is rejected on relay transport regardless of HTTP Range headers so
+// multi-chunk range requests cannot pull oversized files through VPS relay nodes.
+func exceedsRelayRawDownloadLimit(fileSize int64, _ string, limit int64) bool {
+	return limit > 0 && fileSize > limit
 }
 // buildFileRawETag derives a strong ETag from the canonical resolved path, modification time,
 // file size, and optional preview tier so in-place overwrites and symlink/directory retargets

@@ -152,6 +152,8 @@ object ErrorDiagnostics {
         "e2ee_required",
         "payload_too_large",
         "relay_response_too_large",
+        "preview_limit_exceeded",
+        "download_limit_exceeded",
         "unknown_host",
         "marketplace_disabled_by_admin",
         "marketplace_disabled",
@@ -609,16 +611,42 @@ object ErrorDiagnostics {
         }
 
         // 10. Payload too large (413)
-        if (statusCode == 413 || code == "payload_too_large" || code == "relay_response_too_large" || lower.contains("too large")) {
+        if (statusCode == 413 ||
+            code == "payload_too_large" ||
+            code == "relay_response_too_large" ||
+            code == "preview_limit_exceeded" ||
+            code == "download_limit_exceeded" ||
+            lower.contains("too large")
+        ) {
+            val customSummary: String? = if (code == "preview_limit_exceeded" || code == "download_limit_exceeded") {
+                val parsed = if (cleanRaw.startsWith("{")) {
+                    runCatching {
+                        Json.parseToJsonElement(cleanRaw).jsonObject["message"]?.jsonPrimitive?.contentOrNull?.trim()
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                when {
+                    !parsed.isNullOrBlank() -> parsed
+                    cleanRaw.isNotBlank() && !cleanRaw.equals(code, ignoreCase = true) -> cleanRaw
+                    else -> null
+                }
+            } else {
+                null
+            }
             return FriendlyErrorGuide(
                 category = ErrorCategory.PAYLOAD_TOO_LARGE,
                 severity = ErrorSeverity.WARNING,
                 title = "文件或请求体积超出上限".loc,
-                summary = "远程加密中继单次传输上限 64MB，局域网直连最高支持 200MB。".loc,
-                checks = listOf(
-                    "请压缩文件、分批发送，或减少单条消息携带的图片数量".loc,
-                    "如在电脑同一 Wi-Fi 下，切换为局域网直连后再传输大文件".loc
-                ),
+                summary = customSummary ?: "远程加密中继单次传输上限 64MB，局域网直连最高支持 200MB。".loc,
+                checks = if (customSummary != null) {
+                    emptyList()
+                } else {
+                    listOf(
+                        "请压缩文件、分批发送，或减少单条消息携带的图片数量".loc,
+                        "如在电脑同一 Wi-Fi 下，切换为局域网直连后再传输大文件".loc
+                    )
+                },
                 primaryAction = ErrorSuggestedAction.DISMISS,
                 secondaryAction = null,
                 technicalDetail = techDetail,

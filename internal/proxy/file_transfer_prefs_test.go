@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"antigravity-mobile/internal/e2ee"
 )
 
 func TestFileTransferPrefsAndStreamingDownloadLimits(t *testing.T) {
@@ -21,7 +23,7 @@ func TestFileTransferPrefsAndStreamingDownloadLimits(t *testing.T) {
 
 	p := &Proxy{}
 
-	// 1. Default limits: MaxPreviewMB=50, MaxDownloadMB=0 (unlimited)
+	// 1. Default limits: MaxPreviewMB=20, MaxDownloadMB=0 (unlimited on LAN; Relay hard-capped at 64 MiB)
 	getRec := httptest.NewRequest(http.MethodGet, "/gateway/file-limits", nil)
 	w1 := httptest.NewRecorder()
 	p.HandleFileLimits(w1, getRec)
@@ -32,16 +34,26 @@ func TestFileTransferPrefsAndStreamingDownloadLimits(t *testing.T) {
 	if err := json.Unmarshal(w1.Body.Bytes(), &prefs); err != nil {
 		t.Fatal(err)
 	}
-	if prefs.MaxPreviewMB != 50 || prefs.MaxDownloadMB != 0 {
+	if prefs.MaxPreviewMB != 20 || prefs.MaxDownloadMB != 0 {
 		t.Fatalf("unexpected default prefs: %+v", prefs)
 	}
 
-	// 2. Update limits via POST
-	postBody := []byte(`{"maxPreviewMB":20,"maxDownloadMB":200}`)
+	// 2. Update limits via POST and verify preview clamps <= download when download > 0
+	postBody := []byte(`{"maxPreviewMB":100,"maxDownloadMB":32}`)
 	w2 := httptest.NewRecorder()
 	p.HandleFileLimits(w2, httptest.NewRequest(http.MethodPost, "/gateway/file-limits", bytes.NewReader(postBody)))
 	if w2.Code != http.StatusOK {
 		t.Fatalf("POST /gateway/file-limits status = %d: %s", w2.Code, w2.Body.String())
+	}
+	if got := GetActiveFileTransferPrefs(); got.MaxPreviewMB != 32 || got.MaxDownloadMB != 32 {
+		t.Fatalf("clamped prefs = %+v, want 32 / 32", got)
+	}
+
+	postBody2 := []byte(`{"maxPreviewMB":20,"maxDownloadMB":200}`)
+	w2b := httptest.NewRecorder()
+	p.HandleFileLimits(w2b, httptest.NewRequest(http.MethodPost, "/gateway/file-limits", bytes.NewReader(postBody2)))
+	if w2b.Code != http.StatusOK {
+		t.Fatalf("POST /gateway/file-limits status = %d: %s", w2b.Code, w2b.Body.String())
 	}
 	if got := GetActiveFileTransferPrefs(); got.MaxPreviewMB != 20 || got.MaxDownloadMB != 200 {
 		t.Fatalf("updated prefs = %+v, want 20 / 200", got)
@@ -94,7 +106,7 @@ func TestFileTransferPrefsAndStreamingDownloadLimits(t *testing.T) {
 		t.Fatalf("expected X-File-Size=10, got %q", wDl.Header().Get("X-File-Size"))
 	}
 
-	// 5. Verify localized 413 preview_limit_exceeded response honors lang=en / lang=tr
+	// 5. Verify localized 413 preview_limit_exceeded response honors lang=en
 	_, _ = p.ApplyFileTransferPrefsPatch(FileTransferPrefsPatch{MaxPreviewMB: intPtr(5), MaxDownloadMB: intPtr(0)})
 	bigPath := filepath.Join(inboxDir, "big6mb.bin")
 	if err := os.WriteFile(bigPath, make([]byte, 6*1024*1024), 0o644); err != nil {
@@ -106,18 +118,86 @@ func TestFileTransferPrefsAndStreamingDownloadLimits(t *testing.T) {
 	if w413.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected 413 for >5MB inline_guard, got %d: %s", w413.Code, w413.Body.String())
 	}
+	if w413.Header().Get("X-Mgy-Error") != "preview_limit_exceeded" {
+		t.Fatalf("expected X-Mgy-Error=preview_limit_exceeded, got %q", w413.Header().Get("X-Mgy-Error"))
+	}
 	if !strings.Contains(w413.Body.String(), "exceeds the current inline preview limit") {
 		t.Fatalf("expected localized EN preview_limit_exceeded message, got %s", w413.Body.String())
 	}
 
 	// 6. Verify text preview (readFileContentFromResolvedPath) stays capped at 10MB even when MaxPreviewMB=50
-	_, _ = p.ApplyFileTransferPrefsPatch(FileTransferPrefsPatch{MaxPreviewMB: intPtr(50)})
+	_, _ = p.ApplyFileTransferPrefsPatch(FileTransferPrefsPatch{MaxPreviewMB: intPtr(50), MaxDownloadMB: intPtr(0)})
 	bigTxtPath := filepath.Join(inboxDir, "big11mb.txt")
 	if err := os.WriteFile(bigTxtPath, bytes.Repeat([]byte("a"), 11*1024*1024), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := readFileContentFromResolvedPath(bigTxtPath); err == nil || !strings.Contains(err.Error(), "10MB preview limit") {
 		t.Fatalf("expected 10MB cap for text JSON preview even when MaxPreviewMB=50, got err=%v", err)
+	}
+
+	// 7. Verify dual-channel contract: LAN honors user limit (>64 MiB allowed when configured),
+	//    while Relay always enforces 64 MiB hard ceiling (even with Range headers) and honors tighter user caps (<64 MiB).
+	hugePath := filepath.Join(inboxDir, "huge70mb.mp4")
+	hf, err := os.Create(hugePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := hf.Truncate(70 << 20); err != nil {
+		_ = hf.Close()
+		t.Fatal(err)
+	}
+	_ = hf.Close()
+
+	// 7a. LAN with MaxDownloadMB=200 allows a 70 MiB Range request (not capped by relay 64 MiB)
+	_, _ = p.ApplyFileTransferPrefsPatch(FileTransferPrefsPatch{MaxPreviewMB: intPtr(20), MaxDownloadMB: intPtr(200)})
+	wLan := httptest.NewRecorder()
+	reqLan := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+hugePath+"&download=1", nil)
+	reqLan.Header.Set("Range", "bytes=0-15")
+	p.HandleFileRaw(wLan, reqLan)
+	if wLan.Code != http.StatusPartialContent {
+		t.Fatalf("LAN 70MiB Range with MaxDownloadMB=200: got %d (%s), want 206", wLan.Code, wLan.Body.String())
+	}
+
+	// 7b. Relay with MaxDownloadMB=200 rejects 70 MiB file even with small Range header
+	wRelay := httptest.NewRecorder()
+	reqRelay := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+hugePath+"&download=1&lang=en", nil)
+	reqRelay = reqRelay.WithContext(e2ee.WithRelayTransport(reqRelay.Context()))
+	reqRelay.Header.Set("Range", "bytes=0-15")
+	p.HandleFileRaw(wRelay, reqRelay)
+	if wRelay.Code != http.StatusRequestEntityTooLarge || wRelay.Header().Get("X-Mgy-Error") != "relay_response_too_large" {
+		t.Fatalf("Relay 70MiB Range: got %d / %q (%s), want 413 relay_response_too_large",
+			wRelay.Code, wRelay.Header().Get("X-Mgy-Error"), wRelay.Body.String())
+	}
+
+	// 7c. Relay with stricter user MaxDownloadMB=20 rejects a 25 MiB file with download_limit_exceeded
+	medPath := filepath.Join(inboxDir, "med25mb.bin")
+	mf, err := os.Create(medPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mf.Truncate(25 << 20); err != nil {
+		_ = mf.Close()
+		t.Fatal(err)
+	}
+	_ = mf.Close()
+
+	_, _ = p.ApplyFileTransferPrefsPatch(FileTransferPrefsPatch{MaxDownloadMB: intPtr(20)})
+	wRelayStrict := httptest.NewRecorder()
+	reqRelayStrict := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+medPath+"&download=1&lang=en", nil)
+	reqRelayStrict = reqRelayStrict.WithContext(e2ee.WithRelayTransport(reqRelayStrict.Context()))
+	p.HandleFileRaw(wRelayStrict, reqRelayStrict)
+	if wRelayStrict.Code != http.StatusRequestEntityTooLarge || wRelayStrict.Header().Get("X-Mgy-Error") != "download_limit_exceeded" {
+		t.Fatalf("Relay 25MiB with MaxDownloadMB=20: got %d / %q (%s), want 413 download_limit_exceeded",
+			wRelayStrict.Code, wRelayStrict.Header().Get("X-Mgy-Error"), wRelayStrict.Body.String())
+	}
+
+	// 7d. LAN with MaxDownloadMB=20 also rejects 25 MiB file with download_limit_exceeded
+	wLanStrict := httptest.NewRecorder()
+	reqLanStrict := httptest.NewRequest(http.MethodGet, "/api/v1/files/raw?uri="+medPath+"&download=1&lang=zh-Hans", nil)
+	p.HandleFileRaw(wLanStrict, reqLanStrict)
+	if wLanStrict.Code != http.StatusRequestEntityTooLarge || wLanStrict.Header().Get("X-Mgy-Error") != "download_limit_exceeded" {
+		t.Fatalf("LAN 25MiB with MaxDownloadMB=20: got %d / %q (%s), want 413 download_limit_exceeded",
+			wLanStrict.Code, wLanStrict.Header().Get("X-Mgy-Error"), wLanStrict.Body.String())
 	}
 }
 

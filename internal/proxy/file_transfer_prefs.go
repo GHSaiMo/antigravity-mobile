@@ -12,14 +12,15 @@ import (
 )
 
 const (
-	DefaultMaxPreviewMB  = 50
-	DefaultMaxDownloadMB = 0 // 0 means unlimited on direct HTTP streaming
+	DefaultMaxPreviewMB  = 20
+	DefaultMaxDownloadMB = 0 // 0 means unlimited on LAN direct HTTP streaming (Relay stays hard-capped at 64 MiB)
 )
 
 // FileTransferPrefs stores user-configurable inline preview and file download size limits (in MiB).
 // MaxPreviewMB caps in-browser / inline file preview so oversized files are blocked from preview
 // and offered as direct disk-streamed downloads instead.
-// MaxDownloadMB caps single-file downloads (0 = unlimited).
+// MaxDownloadMB caps single-file downloads on LAN (0 = unlimited); over E2EE relay transport,
+// single-file preview and download are always hard-capped at 64 MiB regardless of this setting.
 type FileTransferPrefs struct {
 	MaxPreviewMB  int   `json:"maxPreviewMB"`
 	MaxDownloadMB int   `json:"maxDownloadMB"`
@@ -93,6 +94,9 @@ func ensureFileTransferPrefsLoadedLocked() {
 	}
 	fileTransferPrefsState.MaxPreviewMB = normalizeMaxPreviewMB(disk.MaxPreviewMB)
 	fileTransferPrefsState.MaxDownloadMB = normalizeMaxDownloadMB(disk.MaxDownloadMB)
+	if fileTransferPrefsState.MaxDownloadMB > 0 && fileTransferPrefsState.MaxPreviewMB > fileTransferPrefsState.MaxDownloadMB {
+		fileTransferPrefsState.MaxPreviewMB = fileTransferPrefsState.MaxDownloadMB
+	}
 	fileTransferPrefsState.UpdatedAtMs = disk.UpdatedAtMs
 }
 
@@ -146,6 +150,9 @@ func (p *Proxy) ApplyFileTransferPrefsPatch(patch FileTransferPrefsPatch) (FileT
 	}
 	if patch.MaxDownloadMB != nil {
 		fileTransferPrefsState.MaxDownloadMB = normalizeMaxDownloadMB(*patch.MaxDownloadMB)
+	}
+	if fileTransferPrefsState.MaxDownloadMB > 0 && fileTransferPrefsState.MaxPreviewMB > fileTransferPrefsState.MaxDownloadMB {
+		fileTransferPrefsState.MaxPreviewMB = fileTransferPrefsState.MaxDownloadMB
 	}
 
 	changed := fileTransferPrefsState.MaxPreviewMB != prev.MaxPreviewMB ||

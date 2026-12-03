@@ -597,59 +597,19 @@ function initApp() {
     });
   }
 
-  // File Preview & Streaming Download Size Limits (synced with /gateway/file-limits)
-  const maxPreviewSelect = document.getElementById("settings-max-preview-mb");
-  const maxDownloadSelect = document.getElementById("settings-max-download-mb");
-  const syncFileLimitsSelects = (prevMB, dlMB) => {
-    if (typeof prevMB === "number" && prevMB >= 5) {
-      try { localStorage.setItem("mgy_max_preview_mb", String(prevMB)); } catch (_) {}
-      if (maxPreviewSelect && Array.from(maxPreviewSelect.options).some((o) => Number(o.value) === prevMB)) {
-        maxPreviewSelect.value = String(prevMB);
-      }
-    }
-    if (typeof dlMB === "number" && dlMB >= 0) {
-      try { localStorage.setItem("mgy_max_download_mb", String(dlMB)); } catch (_) {}
-      if (maxDownloadSelect && Array.from(maxDownloadSelect.options).some((o) => Number(o.value) === dlMB)) {
-        maxDownloadSelect.value = String(dlMB);
-      }
-    }
-  };
-  try {
-    const savedPrev = Number(localStorage.getItem("mgy_max_preview_mb") || "50");
-    const savedDlRaw = localStorage.getItem("mgy_max_download_mb");
-    const savedDl = savedDlRaw === null ? 0 : Number(savedDlRaw);
-    syncFileLimitsSelects(savedPrev, savedDl);
-  } catch (_) {}
+  // File Preview & Streaming Download Size Limits (read-only silent sync from Desktop/gateway /gateway/file-limits)
   fetch("/gateway/file-limits", { credentials: "same-origin" })
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => {
-      if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB);
+      if (!d || typeof d !== "object") return;
+      if (typeof d.maxPreviewMB === "number" && d.maxPreviewMB >= 5) {
+        try { localStorage.setItem("mgy_max_preview_mb", String(d.maxPreviewMB)); } catch (_) {}
+      }
+      if (typeof d.maxDownloadMB === "number" && d.maxDownloadMB >= 0) {
+        try { localStorage.setItem("mgy_max_download_mb", String(d.maxDownloadMB)); } catch (_) {}
+      }
     })
     .catch(() => {});
-  if (maxPreviewSelect) {
-    maxPreviewSelect.addEventListener("change", (e) => {
-      const v = Number(e.target.value) || 50;
-      syncFileLimitsSelects(v, undefined);
-      fetch("/gateway/file-limits", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ maxPreviewMB: v }),
-      }).catch(() => {});
-    });
-  }
-  if (maxDownloadSelect) {
-    maxDownloadSelect.addEventListener("change", (e) => {
-      const v = Number(e.target.value) || 0;
-      syncFileLimitsSelects(undefined, v);
-      fetch("/gateway/file-limits", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ maxDownloadMB: v }),
-      }).catch(() => {});
-    });
-  }
   // Interface Display Preferences (independent positive toggles + one-time migration from legacy compact mode)
   try {
     if (localStorage.getItem("mgy_display_options_migrated_v1") !== "1") {
