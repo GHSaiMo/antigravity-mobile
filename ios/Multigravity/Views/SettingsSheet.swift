@@ -935,13 +935,16 @@ private struct NetworkStatusEntryRow: View {
 
     /// 仅在连接状态可能发生离散跃迁的时间点唤醒刷新（10s 连接宽限 / 12s 不稳 / 30s 断连），
     /// 避免 Form 内每 1 秒无效刷新连带重置打开中的菜单滚动位置。
+    /// 注意：必须以当前时间 `now` 作为首项锚点，否则 `TimelineView(.explicit)` 在所有日期
+    /// 均晚于当前时间时会直接拿第一个未来阈值（如 `lastBeatAt + 12.1s`）作为 `context.date`
+    /// 渲染当下画面，导致正常连接被误判为「连接不稳」。
     private func nextTransitionDates() -> [Date] {
         guard !settings.isDemoMode, settings.isPaired,
               let monitor = linkMonitor, monitor.isStarted else {
             return []
         }
         let now = Date()
-        var dates: [Date] = []
+        var dates: [Date] = [now]
         if !monitor.isConnected {
             if let started = monitor.startedAt {
                 let deadline = started.addingTimeInterval(LinkHealthState.connectingGrace + 0.1)
