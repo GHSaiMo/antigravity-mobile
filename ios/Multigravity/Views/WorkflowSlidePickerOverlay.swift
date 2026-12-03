@@ -337,8 +337,17 @@ public struct WorkflowChipButton: View {
         self.onWillOpen = onWillOpen
     }
 
+    private var workflowChipTitle: String {
+        switch AppUILanguage.current {
+        case .zhHans: return "工作流"
+        case .zhHant: return "工作流程"
+        case .ja: return "ワークフロー"
+        case .en: return "Workflow"
+        }
+    }
+
     public var body: some View {
-        Text("Workflow")
+        Text(workflowChipTitle)
             .font(.system(size: 13, weight: .medium))
             .foregroundColor(.primary)
             .padding(.horizontal, 14)

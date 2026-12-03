@@ -2,18 +2,20 @@ import SwiftUI
 
 /// 「本会话改动」：Agent 在当前会话里累计改动了哪些文件，点开可看正向 diff。
 public struct CascadeChangesSheet: View {
-    private enum SheetTab: String, CaseIterable {
+    public enum SheetTab: String, CaseIterable, Sendable {
         case changes = "本会话改动"
         case code = "代码"
         case files = "文件"
     }
 
     @Bindable var viewModel: ChatViewModel
-    @State private var selectedTab: SheetTab = .changes
+    @State private var selectedTab: SheetTab
     @State private var viewingDiffFile: RevertPreviewFile? = nil
 
-    public init(viewModel: ChatViewModel) {
+    public init(viewModel: ChatViewModel, initialTab: SheetTab? = nil) {
         self.viewModel = viewModel
+        let tab = initialTab ?? viewModel.changesSheet?.initialTab ?? .changes
+        self._selectedTab = State(initialValue: tab)
     }
 
     public var body: some View {

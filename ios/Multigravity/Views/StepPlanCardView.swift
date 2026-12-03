@@ -225,10 +225,19 @@ public struct StepPlanCardView: View {
     public let plan: StepPlanItem
     public let isActivePlan: Bool
     @State private var isManuallyExpanded: Bool = false
+    @State private var translatedTitles: [String: String] = [:]
 
     public init(plan: StepPlanItem, isActivePlan: Bool) {
         self.plan = plan
         self.isActivePlan = isActivePlan
+    }
+
+    private func resolvedTitle(for item: StepPlanItemEntry) -> String {
+        guard AIAssistManager.shared.isAnyContentTranslateActive else { return item.title }
+        if let tr = translatedTitles[item.key] ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "step_plan", text: item.title) {
+            return tr
+        }
+        return item.title
     }
 
     private var chipLabel: String {
@@ -292,6 +301,26 @@ public struct StepPlanCardView: View {
                 }
             }
         }
+        .task(id: "\(plan.anchorStepIndex)|\(isActivePlan)|\(isManuallyExpanded)|\(plan.items.map(\.title).joined(separator: "\u{1F}"))|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
+            guard isActivePlan || isManuallyExpanded else { return }
+            let assist = AIAssistManager.shared
+            guard assist.isAnyContentTranslateActive else { return }
+            let reqItems: [(id: String, kind: String, text: String)] = plan.items.compactMap { item in
+                guard AIAssistManager.needsStepDetailTranslation(item.title) else { return nil }
+                return (id: item.key, kind: "step_plan", text: item.title)
+            }
+            guard !reqItems.isEmpty else { return }
+            let map = await assist.translateStepDetailsOnDemand(
+                items: reqItems,
+                sourceModule: "ios.step_plan",
+                allowAnyContentGate: true
+            )
+            if !map.isEmpty {
+                for (k, v) in map {
+                    translatedTitles[k] = v
+                }
+            }
+        }
     }
 
     private func checklistCard(isRunning: Bool) -> some View {
@@ -301,7 +330,7 @@ public struct StepPlanCardView: View {
                     statusIcon(for: item.status, isRunning: isRunning)
                         .frame(width: 16, height: 18, alignment: .center)
 
-                    Text(item.title)
+                    Text(resolvedTitle(for: item))
                         .font(.system(size: 13.5, weight: item.status == "in_progress" ? .medium : .regular))
                         .foregroundColor(titleColor(for: item.status))
                         .strikethrough(item.status == "skipped", color: .secondary)
@@ -449,13 +478,20 @@ public enum ElapsedTimerFormatter {
         let h = secs / 3600
         let m = (secs % 3600) / 60
         let s = secs % 60
-        if h > 0 {
-            return "\(h)h \(m)m \(s)s"
+        switch AppUILanguage.current {
+        case .zhHans, .zhHant:
+            if h > 0 { return "\(h)时\(m)分\(s)秒" }
+            if m > 0 { return "\(m)分\(s)秒" }
+            return "\(s)秒"
+        case .ja:
+            if h > 0 { return "\(h)時間\(m)分\(s)秒" }
+            if m > 0 { return "\(m)分\(s)秒" }
+            return "\(s)秒"
+        case .en:
+            if h > 0 { return "\(h)h \(m)m \(s)s" }
+            if m > 0 { return "\(m)m \(s)s" }
+            return "\(s)s"
         }
-        if m > 0 {
-            return "\(m)m \(s)s"
-        }
-        return "\(s)s"
     }
 }
 

@@ -9,6 +9,7 @@ public final class DraftFileStore: @unchecked Sendable {
     private let baseRoot: URL
     private let lock = NSLock()
     private var storageNamespace: String = ""
+    private var hasFilesCache: [String: Bool] = [:]
 
     private func rootDir(forNamespace ns: String) -> URL {
         if ns.isEmpty { return baseRoot }
@@ -29,6 +30,7 @@ public final class DraftFileStore: @unchecked Sendable {
     public func switchStorageNamespace(_ namespace: String) {
         lock.lock()
         storageNamespace = namespace
+        hasFilesCache.removeAll()
         let dir = rootDir(forNamespace: namespace)
         lock.unlock()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -36,6 +38,9 @@ public final class DraftFileStore: @unchecked Sendable {
 
     public func clearStorage(forNamespace namespace: String) {
         lock.lock()
+        if storageNamespace == namespace {
+            hasFilesCache.removeAll()
+        }
         let dir = rootDir(forNamespace: namespace)
         lock.unlock()
         if namespace.isEmpty {
@@ -64,9 +69,11 @@ public final class DraftFileStore: @unchecked Sendable {
         let dir = directory(for: key)
         let meta = dir.appendingPathComponent("meta.json")
         if files.isEmpty {
+            hasFilesCache[key] = false
             try? FileManager.default.removeItem(at: dir)
             return
         }
+        hasFilesCache[key] = true
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(files) {
             try? data.write(to: meta, options: .atomic)
@@ -106,13 +113,25 @@ public final class DraftFileStore: @unchecked Sendable {
     }
     
     public func hasFiles(for key: String) -> Bool {
-        !load(key: key).isEmpty
+        guard !key.isEmpty else { return false }
+        lock.lock()
+        if let cached = hasFilesCache[key] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+        let present = !load(key: key).isEmpty
+        lock.lock()
+        hasFilesCache[key] = present
+        lock.unlock()
+        return present
     }
     
     /// Removes the metadata and local copies of a draft's files.
     public func clear(key: String) {
         guard !key.isEmpty else { return }
         lock.lock(); defer { lock.unlock() }
+        hasFilesCache[key] = false
         try? FileManager.default.removeItem(at: directory(for: key))
     }
 }

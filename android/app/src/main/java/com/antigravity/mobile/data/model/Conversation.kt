@@ -312,15 +312,21 @@ data class LocalDraftSession(
     var draftText: String = "",
     val draftSlashCommands: List<SlashCommandOption> = emptyList(),
     val createdAtEpochMs: Long = System.currentTimeMillis(),
-    var updatedAtEpochMs: Long = System.currentTimeMillis()
+    var updatedAtEpochMs: Long = System.currentTimeMillis(),
+    val remoteScopeKey: String? = null
 ) {
-    fun toConversationItem(hasImages: Boolean = false, isPinned: Boolean = false): ConversationItem {
+    fun toConversationItem(
+        hasImages: Boolean = false,
+        isPinned: Boolean = false,
+        hasFiles: Boolean = false
+    ): ConversationItem {
         val trimmed = draftText.trim()
         val firstLine = trimmed.lines().firstOrNull { it.isNotBlank() }?.trim() ?: ""
         val isPure = project.isPureChat
         val displayTitle = when {
             firstLine.isNotEmpty() -> if (firstLine.length > 36) firstLine.take(36) + "..." else firstLine
             hasImages -> if (isPure) "[图片] 新对话".loc else "[图片] %s".loc(project.name)
+            hasFiles -> if (isPure) "[文件] 新对话".loc else "[文件] %s".loc(project.name)
             else -> if (isPure) "新对话".loc else project.name
         }
         val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {

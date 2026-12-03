@@ -382,6 +382,89 @@ fun ContextAuditSheet(
                         AuditBreakdownCell("输出".loc, formatTokensCompact(meter.sessionOutputTokens))
                         AuditBreakdownCell("思考".loc, formatTokensCompact(meter.sessionThinkingTokens))
                     }
+                    if (meter.subagentSteps > 0 || meter.subagentTotalTokens > 0L) {
+                        val mainTokens = if (meter.mainSessionTotalTokens > 0L) {
+                            meter.mainSessionTotalTokens
+                        } else {
+                            (meter.sessionTotalTokens - meter.subagentTotalTokens).coerceAtLeast(0L)
+                        }
+                        val mainSteps = if (meter.mainSessionSteps > 0) {
+                            meter.mainSessionSteps
+                        } else {
+                            (meter.sessionSteps - meter.subagentSteps).coerceAtLeast(0)
+                        }
+                        val subCount = maxOf(meter.subagentCount, 1)
+                        HorizontalDivider(
+                            color = colors.border.copy(alpha = 0.65f),
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                        Text(
+                            text = when (L10n.currentLang) {
+                                L10n.AppLang.EN -> "Session Token Breakdown"
+                                L10n.AppLang.JA -> "累計トークン内訳"
+                                L10n.AppLang.ZH_HANT -> "累計消耗分項明細"
+                                L10n.AppLang.ZH -> "累计消耗分项明细"
+                            },
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textSecondary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = when (L10n.currentLang) {
+                                    L10n.AppLang.EN -> "Main Chat ($mainSteps steps)"
+                                    L10n.AppLang.JA -> "メイン会話 ($mainSteps ステップ)"
+                                    L10n.AppLang.ZH_HANT -> "主對話（$mainSteps 步）"
+                                    L10n.AppLang.ZH -> "主对话（$mainSteps 步）"
+                                },
+                                fontSize = 11.5.sp,
+                                color = colors.textSecondary
+                            )
+                            Text(
+                                text = buildString {
+                                    append(formatTokensCompact(mainTokens))
+                                    if (meter.mainSessionCostUsd > 0.0001) {
+                                        append(" · $${String.format(java.util.Locale.US, "%.2f", meter.mainSessionCostUsd)}")
+                                    }
+                                },
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = colors.textPrimary
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = when (L10n.currentLang) {
+                                    L10n.AppLang.EN -> "Subagents ×$subCount (${meter.subagentSteps} steps)"
+                                    L10n.AppLang.JA -> "サブエージェント ×$subCount (${meter.subagentSteps} ステップ)"
+                                    L10n.AppLang.ZH_HANT -> "子智慧體 ×$subCount（${meter.subagentSteps} 步）"
+                                    L10n.AppLang.ZH -> "子代理 ×$subCount（${meter.subagentSteps} 步）"
+                                },
+                                fontSize = 11.5.sp,
+                                color = colors.accentIndigo
+                            )
+                            Text(
+                                text = buildString {
+                                    append(formatTokensCompact(meter.subagentTotalTokens))
+                                    if (meter.subagentCostUsd > 0.0001) {
+                                        append(" · $${String.format(java.util.Locale.US, "%.2f", meter.subagentCostUsd)}")
+                                    }
+                                },
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = colors.accentIndigo
+                            )
+                        }
+                    }
                 }
             }
 

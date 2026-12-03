@@ -95,12 +95,26 @@ internal fun ChatViewModel.openMarkdownViewer(uri: String, title: String) {
 internal fun ChatViewModel.openAttachmentImageViewer(attachment: AttachmentImage) {
     val selected = _uiState.value.selectedImages
     val index = selected.indexOf(attachment).coerceAtLeast(0)
+    fun toViewerItem(img: AttachmentImage): ImageViewerItem {
+        val fullUrl = if (img.isThumbOnly && !img.attachmentId.isNullOrBlank()) {
+            apiClient.attachmentPreviewUrl(img.attachmentId, previewThumb = false)
+        } else null
+        return ImageViewerItem(
+            bitmap = img.bitmap,
+            url = fullUrl,
+            bytes = img.byteArray.takeIf { it.isNotEmpty() && fullUrl == null }
+        )
+    }
     val items = if (selected.isNotEmpty()) {
-        selected.map { ImageViewerItem(bitmap = it.bitmap, bytes = it.byteArray) }
+        selected.map { toViewerItem(it) }
     } else {
-        listOf(ImageViewerItem(bitmap = attachment.bitmap, bytes = attachment.byteArray))
+        listOf(toViewerItem(attachment))
     }
     openImageViewer(items = items, initialIndex = index)
+
+    if (attachment.byteArray.isEmpty() || (attachment.isThumbOnly && !attachment.attachmentId.isNullOrBlank())) {
+        return
+    }
 
     viewModelScope.launch(Dispatchers.IO) {
         try {

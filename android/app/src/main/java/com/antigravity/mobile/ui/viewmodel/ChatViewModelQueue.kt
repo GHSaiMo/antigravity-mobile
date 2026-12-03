@@ -298,7 +298,7 @@ internal fun ChatViewModel.editQueuedMessage(item: QueuedMessageItem) {
     saveSessionToCache()
 
     val (slashes, rest) = SlashCommandFilter.splitLeadingCommands(item.text, _uiState.value.slashCommands)
-    _inputText.value = rest
+    onInputTextChanged(rest)
     if (slashes.isNotEmpty()) {
         _uiState.value = _uiState.value.copy(selectedSlashCommands = slashes)
     }
@@ -306,6 +306,13 @@ internal fun ChatViewModel.editQueuedMessage(item: QueuedMessageItem) {
         val attachments = item.media.mapNotNull { decodeBase64ToAttachment(it) }
         if (attachments.isNotEmpty()) {
             _uiState.value = _uiState.value.copy(selectedImages = attachments)
+            if (cascadeId.isNotBlank()) {
+                prefs?.saveDraftImages(cascadeId, attachments.map { it.byteArray })
+                prefs?.saveDraftImageMetas(cascadeId, attachments.map { it.toPersistedMeta() })
+                attachments.forEach { att ->
+                    draftSyncManager?.uploadDraftImageEagerly(cascadeId, att.byteArray, att.mimeType)
+                }
+            }
         }
     }
 

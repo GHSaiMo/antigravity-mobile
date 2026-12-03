@@ -320,7 +320,7 @@ struct SwarmGraphTabView: View {
             HStack(spacing: 8) {
                 if let cur = currentReplayMessage {
                     let clock = SwarmHelpers.formatClock(cur.time)
-                    Text("\(currentPos) of \(total) · #\(cur.seq) · \(clock)")
+                    Text("\(currentPos)/\(total) · #\(cur.seq) · \(clock)")
                         .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .foregroundColor(SwarmTheme.muted)
                         .lineLimit(1)

@@ -133,6 +133,7 @@ public final class AppSettings {
     private let modelPickerQuotaEnabledKey = "antigravity.model_picker_quota_enabled"
     private let modelPickerQuotaWeeklyKey = "antigravity.model_picker_quota_weekly"
     private let themeModeKey = "antigravity.theme_mode"
+    private let appLanguageKey = "antigravity.app_language"
     private let shareCardSkinKey = "antigravity.share_card_skin_id"
     private let tokenHistoryChartKey = "antigravity.token_history_chart_type"
     private let fontSizeScaleKey = "antigravity.font_size_scale"
@@ -212,6 +213,28 @@ public final class AppSettings {
             if oldValue != conversationSortOrder {
                 NotificationCenter.default.post(name: .conversationSortOrderChanged, object: conversationSortOrder)
             }
+        }
+    }
+
+    public enum ConversationListOrder: String, Hashable, Sendable {
+        case recentActivity
+        case creationTime
+    }
+
+    /// Unified compatibility bridge over upstream `conversationSortOrder` so both Settings,
+    /// gear long-press toggle, and manual folder drag-reorder stay in complete sync.
+    public var conversationListOrder: ConversationListOrder {
+        get { conversationSortOrder == .created ? .creationTime : .recentActivity }
+        set { conversationSortOrder = (newValue == .creationTime) ? .created : .recent }
+    }
+
+    private let groupConversationsByWorkspaceKey = "antigravity.group_conversations_by_workspace"
+
+    /// 是否将首页会话按工作区折叠为文件夹分组（对齐桌面 Web 工作台体验，默认开启）
+    public var groupConversationsByWorkspace: Bool {
+        didSet {
+            UserDefaults.standard.set(groupConversationsByWorkspace, forKey: groupConversationsByWorkspaceKey)
+            pushRoamingUIPrefPatch(.init(groupByWorkspace: groupConversationsByWorkspace))
         }
     }
 
@@ -418,6 +441,7 @@ public final class AppSettings {
         didSet {
             UserDefaults.standard.set(weeklyPaceCursorEnabled, forKey: weeklyPaceCursorKey)
             syncWidgetConfiguration()
+            pushRoamingUIPrefPatch(.init(weeklyPaceCursor: weeklyPaceCursorEnabled))
         }
     }
 
@@ -425,6 +449,7 @@ public final class AppSettings {
     public var modelPickerQuotaEnabled: Bool {
         didSet {
             UserDefaults.standard.set(modelPickerQuotaEnabled, forKey: modelPickerQuotaEnabledKey)
+            pushRoamingUIPrefPatch(.init(modelPickerQuotaEnabled: modelPickerQuotaEnabled))
         }
     }
 
@@ -432,6 +457,7 @@ public final class AppSettings {
     public var modelPickerQuotaWeekly: Bool {
         didSet {
             UserDefaults.standard.set(modelPickerQuotaWeekly, forKey: modelPickerQuotaWeeklyKey)
+            pushRoamingUIPrefPatch(.init(modelPickerQuotaWindow: modelPickerQuotaWeekly ? "weekly" : "5h"))
         }
     }
 
@@ -439,6 +465,7 @@ public final class AppSettings {
     public var newChatLaunchpadEnabled: Bool {
         didSet {
             UserDefaults.standard.set(newChatLaunchpadEnabled, forKey: newChatLaunchpadEnabledKey)
+            pushRoamingUIPrefPatch(.init(newChatLaunchpadEnabled: newChatLaunchpadEnabled))
         }
     }
 
@@ -447,6 +474,42 @@ public final class AppSettings {
         didSet {
             UserDefaults.standard.set(selectedQuotaBucket.rawValue, forKey: selectedQuotaBucketKey)
             syncWidgetConfiguration()
+            pushRoamingUIPrefPatch(.init(selectedQuotaBucket: selectedQuotaBucket.rawValue))
+        }
+    }
+
+    /// 规范化漫游应用语言标签，与 Gateway `ui_preferences.go:normalizeAppLanguage` 严格对齐。
+    public static func normalizeAppLanguage(_ raw: String?) -> String {
+        let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let low = trimmed.replacingOccurrences(of: "_", with: "-").lowercased()
+        if low.isEmpty || low == "system" {
+            return "system"
+        }
+        if low == "zh-hant" || low.hasPrefix("zh-hant-") || low == "zh-tw" || low == "zh-hk" || low == "zh-mo" {
+            return "zh-Hant"
+        }
+        if low == "zh" || low == "zh-cn" || low.hasPrefix("zh-hans") {
+            return "zh-CN"
+        }
+        if low == "en" || low.hasPrefix("en-") {
+            return "en"
+        }
+        if low == "ja" || low.hasPrefix("ja-") {
+            return "ja"
+        }
+        return "system"
+    }
+
+    /// 跨端漫游应用语言偏好："system" | "zh-CN" | "zh-Hant" | "en" | "ja"（与 Gateway / Web / Android 对齐）
+    public var appLanguage: String {
+        didSet {
+            let normalized = Self.normalizeAppLanguage(appLanguage)
+            if appLanguage != normalized {
+                appLanguage = normalized
+                return
+            }
+            UserDefaults.standard.set(normalized, forKey: appLanguageKey)
+            pushRoamingUIPrefPatch(.init(appLanguage: normalized))
         }
     }
 
@@ -466,6 +529,7 @@ public final class AppSettings {
     public var shareCardSkinID: String {
         didSet {
             UserDefaults.standard.set(shareCardSkinID, forKey: shareCardSkinKey)
+            pushRoamingUIPrefPatch(.init(shareCardSkinId: shareCardSkinID))
         }
     }
 
@@ -487,6 +551,7 @@ public final class AppSettings {
     public var showToolExecutionDetails: Bool {
         didSet {
             UserDefaults.standard.set(showToolExecutionDetails, forKey: showToolDetailsKey)
+            pushRoamingUIPrefPatch(.init(showToolDetails: showToolExecutionDetails))
         }
     }
 
@@ -494,6 +559,7 @@ public final class AppSettings {
     public var showRunningTasksExpanded: Bool {
         didSet {
             UserDefaults.standard.set(showRunningTasksExpanded, forKey: showRunningTasksExpandedKey)
+            pushRoamingUIPrefPatch(.init(showRunningTasksExpanded: showRunningTasksExpanded))
         }
     }
 
@@ -501,6 +567,7 @@ public final class AppSettings {
     public var showAlwaysContextMeter: Bool {
         didSet {
             UserDefaults.standard.set(showAlwaysContextMeter, forKey: showAlwaysContextMeterKey)
+            pushRoamingUIPrefPatch(.init(showAlwaysContextMeter: showAlwaysContextMeter))
         }
     }
 
@@ -516,6 +583,110 @@ public final class AppSettings {
     public var showInputBarPermissionChip: Bool {
         didSet {
             UserDefaults.standard.set(showInputBarPermissionChip, forKey: showInputBarPermissionChipKey)
+            pushRoamingUIPrefPatch(.init(showInputBarPermissionChip: showInputBarPermissionChip))
+        }
+    }
+
+    private var isApplyingRemoteUIPrefs: Bool = false
+    private var lastRemoteUIPrefsUpdatedAtMs: Int64 = 0
+
+    public func pushCockpitEmailMaskedToGateway(_ masked: Bool) {
+        pushRoamingUIPrefPatch(.init(cockpitEmailMasked: masked))
+    }
+
+    private func pushRoamingUIPrefPatch(_ patch: APIClient.RoamingUIPreferencesPatch) {
+        guard !isApplyingRemoteUIPrefs, !isDemoMode, isPaired, let gwUrl = gatewayURL else { return }
+        Task {
+            if let resp = try? await APIClient.shared.updateUIPreferences(patch, baseURL: gwUrl) {
+                await MainActor.run {
+                    if resp.updatedAtMs > self.lastRemoteUIPrefsUpdatedAtMs {
+                        self.lastRemoteUIPrefsUpdatedAtMs = resp.updatedAtMs
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    public func syncUIPreferencesFromGateway(baseURL: URL) async {
+        guard !isDemoMode, isPaired else { return }
+        guard let remote = try? await APIClient.shared.fetchUIPreferences(baseURL: baseURL) else { return }
+        if remote.updatedAtMs == 0 {
+            let masked = UserDefaults.standard.bool(forKey: "cockpit_email_masked")
+            let seed = APIClient.RoamingUIPreferencesPatch(
+                showToolDetails: showToolExecutionDetails,
+                showRunningTasksExpanded: showRunningTasksExpanded,
+                showAlwaysContextMeter: showAlwaysContextMeter,
+                newChatLaunchpadEnabled: newChatLaunchpadEnabled,
+                weeklyPaceCursor: weeklyPaceCursorEnabled,
+                modelPickerQuotaEnabled: modelPickerQuotaEnabled,
+                modelPickerQuotaWindow: modelPickerQuotaWeekly ? "weekly" : "5h",
+                showInputBarPermissionChip: showInputBarPermissionChip,
+                groupByWorkspace: groupConversationsByWorkspace,
+                selectedQuotaBucket: selectedQuotaBucket.rawValue,
+                cockpitEmailMasked: masked,
+                shareCardSkinId: shareCardSkinID,
+                appLanguage: appLanguage,
+                ifUnsetOnly: true
+            )
+            if let seeded = try? await APIClient.shared.updateUIPreferences(seed, baseURL: baseURL) {
+                lastRemoteUIPrefsUpdatedAtMs = max(lastRemoteUIPrefsUpdatedAtMs, seeded.updatedAtMs)
+                // Always reconcile against returned server snapshot so losing a first-seed race converges immediately.
+                applyRemoteUIPreferences(seeded)
+            }
+            return
+        }
+        guard remote.updatedAtMs > lastRemoteUIPrefsUpdatedAtMs else { return }
+        lastRemoteUIPrefsUpdatedAtMs = remote.updatedAtMs
+        applyRemoteUIPreferences(remote)
+    }
+
+    @MainActor
+    private func applyRemoteUIPreferences(_ remote: APIClient.RoamingUIPreferences) {
+        isApplyingRemoteUIPrefs = true
+        defer { isApplyingRemoteUIPrefs = false }
+
+        if showToolExecutionDetails != remote.showToolDetails {
+            showToolExecutionDetails = remote.showToolDetails
+        }
+        if showRunningTasksExpanded != remote.showRunningTasksExpanded {
+            showRunningTasksExpanded = remote.showRunningTasksExpanded
+        }
+        if showAlwaysContextMeter != remote.showAlwaysContextMeter {
+            showAlwaysContextMeter = remote.showAlwaysContextMeter
+        }
+        if newChatLaunchpadEnabled != remote.newChatLaunchpadEnabled {
+            newChatLaunchpadEnabled = remote.newChatLaunchpadEnabled
+        }
+        if weeklyPaceCursorEnabled != remote.weeklyPaceCursor {
+            weeklyPaceCursorEnabled = remote.weeklyPaceCursor
+        }
+        if modelPickerQuotaEnabled != remote.modelPickerQuotaEnabled {
+            modelPickerQuotaEnabled = remote.modelPickerQuotaEnabled
+        }
+        let remoteWeekly = (remote.modelPickerQuotaWindow.lowercased() == "weekly")
+        if modelPickerQuotaWeekly != remoteWeekly {
+            modelPickerQuotaWeekly = remoteWeekly
+        }
+        if showInputBarPermissionChip != remote.showInputBarPermissionChip {
+            showInputBarPermissionChip = remote.showInputBarPermissionChip
+        }
+        if groupConversationsByWorkspace != remote.groupByWorkspace {
+            groupConversationsByWorkspace = remote.groupByWorkspace
+        }
+        if let bucket = QuotaBucketKind(rawValue: remote.selectedQuotaBucket), selectedQuotaBucket != bucket {
+            selectedQuotaBucket = bucket
+        }
+        if UserDefaults.standard.bool(forKey: "cockpit_email_masked") != remote.cockpitEmailMasked {
+            UserDefaults.standard.set(remote.cockpitEmailMasked, forKey: "cockpit_email_masked")
+            syncWidgetConfiguration()
+        }
+        if !remote.shareCardSkinId.isEmpty && shareCardSkinID != remote.shareCardSkinId {
+            shareCardSkinID = remote.shareCardSkinId
+        }
+        let normalizedLang = Self.normalizeAppLanguage(remote.appLanguage)
+        if appLanguage != normalizedLang {
+            appLanguage = normalizedLang
         }
     }
 
@@ -1069,6 +1240,7 @@ public final class AppSettings {
         self.gatewayPlatform = profile.platform
         self.workspaceNotes = profile.workspaceNotes
         self.cachedPermissionPreset = profile.cachedPermissionPreset
+        self.lastRemoteUIPrefsUpdatedAtMs = 0
 
         let token = KeychainHelper.shared.read(key: .deviceToken, profileId: profile.id)
         self.isPaired = (token != nil && !token!.isEmpty)
@@ -1131,6 +1303,7 @@ public final class AppSettings {
         self.gatewayPlatform = nil
         self.workspaceNotes = [:]
         self.cachedPermissionPreset = "strict"
+        self.lastRemoteUIPrefsUpdatedAtMs = 0
         UserDefaults.standard.removeObject(forKey: serverURLKey)
         UserDefaults.standard.removeObject(forKey: primaryCloudURLKey)
         UserDefaults.standard.removeObject(forKey: lanServerURLKey)
@@ -1330,6 +1503,7 @@ public final class AppSettings {
         } else {
             self.themeMode = rawThemeMode
         }
+        self.appLanguage = Self.normalizeAppLanguage(UserDefaults.standard.string(forKey: appLanguageKey))
         self.shareCardSkinID = UserDefaults.standard.string(forKey: shareCardSkinKey) ?? "auto"
         self.tokenHistoryChartType = UserDefaults.standard.string(forKey: tokenHistoryChartKey) ?? ""
         let savedScale = UserDefaults.standard.string(forKey: fontSizeScaleKey) ?? "standard"
@@ -1368,6 +1542,11 @@ public final class AppSettings {
         self.workspaceNotes = (UserDefaults.standard.dictionary(forKey: workspaceNotesKey) as? [String: String]) ?? [:]
         self.cachedPermissionPreset = UserDefaults.standard.string(forKey: cachedPermissionPresetKey) ?? "strict"
         self.showInputBarPermissionChip = UserDefaults.standard.bool(forKey: showInputBarPermissionChipKey)
+        if UserDefaults.standard.object(forKey: groupConversationsByWorkspaceKey) == nil {
+            self.groupConversationsByWorkspace = true
+        } else {
+            self.groupConversationsByWorkspace = UserDefaults.standard.bool(forKey: groupConversationsByWorkspaceKey)
+        }
         syncWidgetConfiguration(reloadWidget: false)
     }
 }

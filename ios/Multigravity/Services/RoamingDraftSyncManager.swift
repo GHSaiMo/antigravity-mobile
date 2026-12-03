@@ -1,0 +1,1965 @@
+import Foundation
+import Combine
+import CryptoKit
+import UIKit
+
+/// Orchestrates cross-device Roaming Drafts synchronization with the Gateway (`/gateway/drafts`),
+/// including real-time `/gateway/events` WebSocket updates, eager image/file attachment roaming,
+/// thumbnail caching, 800ms typing debounce, focus protection, and 4-rule non-destructive conflict resolution.
+@MainActor
+public final class RoamingDraftSyncManager: ObservableObject {
+    public static let shared = RoamingDraftSyncManager()
+
+    // MARK: - Published State
+
+    /// Active non-blocking draft conflicts keyed by `scopeKey` (`conv:<id>`, `session:<id>`, `new:home`, `new:project:<id>`).
+    @Published public private(set) var pendingConflictByScope: [String: DraftConflictState] = [:]
+    /// Highest server-acknowledged `globalRev` seen for the active gateway profile.
+    @Published public private(set) var globalRev: UInt64 = 0
+    /// Monotonic tick incremented whenever a remote draft state is applied or resolved.
+    @Published public private(set) var syncTick: UInt64 = 0
+
+    // MARK: - Device Identity
+
+    private static let deviceIdDefaultsKey = "ag_roaming_draft_device_id"
+    public let deviceId: String
+
+    public var deviceLabel: String {
+        let name = UIDevice.current.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let model = UIDevice.current.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        return model.isEmpty ? "iPhone" : model
+    }
+
+    // MARK: - Scope Mapping
+
+    private static let remoteSessionPrefix = "local_draft_s_"
+    private static let remoteProjectPrefix = "local_draft_p_"
+    private static let homeDraftLocalKey = "local_draft_new_home"
+
+    /// Maps an iOS local draft key (`cascadeId`, `local_draft_*`, `draft_project_*`) to the Gateway wire `scopeKey`.
+    public static func scopeKey(forLocalKey localKey: String) -> String? {
+        let key = localKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        if key == homeDraftLocalKey {
+            return "new:home"
+        }
+        if key.hasPrefix(remoteSessionPrefix) {
+            let suffix = String(key.dropFirst(remoteSessionPrefix.count))
+            return suffix.isEmpty ? nil : "session:\(suffix)"
+        }
+        if key.hasPrefix(remoteProjectPrefix) {
+            let suffix = String(key.dropFirst(remoteProjectPrefix.count))
+            return suffix.isEmpty ? nil : "new:project:\(suffix)"
+        }
+        if key.hasPrefix("draft_project_") {
+            let suffix = String(key.dropFirst("draft_project_".count))
+            return suffix.isEmpty ? nil : "new:project:\(suffix)"
+        }
+        if key.hasPrefix("local_draft_") || key.hasPrefix("draft_") {
+            return "session:\(key)"
+        }
+        return "conv:\(key)"
+    }
+
+    /// Maps a Gateway wire `scopeKey` back to an iOS local draft key used by `CacheManager` & `DraftFileStore`.
+    public static func localKey(forScopeKey scopeKey: String) -> String? {
+        let key = scopeKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        if key == "new:home" {
+            return homeDraftLocalKey
+        }
+        if key.hasPrefix("new:project:") {
+            let suffix = String(key.dropFirst("new:project:".count))
+            return suffix.isEmpty ? nil : "\(remoteProjectPrefix)\(suffix)"
+        }
+        if key.hasPrefix("conv:") {
+            let suffix = String(key.dropFirst("conv:".count))
+            return suffix.isEmpty ? nil : suffix
+        }
+        if key.hasPrefix("session:") {
+            let suffix = String(key.dropFirst("session:".count))
+            guard !suffix.isEmpty else { return nil }
+            if suffix.hasPrefix("local_draft_") {
+                return suffix
+            }
+            return "\(remoteSessionPrefix)\(suffix)"
+        }
+        return nil
+    }
+
+    public static func isSessionLikeScope(_ scopeKey: String) -> Bool {
+        scopeKey.hasPrefix("session:") || scopeKey == "new:home" || scopeKey.hasPrefix("new:project:")
+    }
+
+    // MARK: - Internal State
+
+    private struct WeakViewModelBox {
+        weak var viewModel: ChatViewModel?
+    }
+
+    private nonisolated struct PersistedState: Codable, Sendable {
+        var globalRev: UInt64
+        var revByScope: [String: UInt64]
+        var removedAttachmentIdsByScope: [String: [String]]
+        var imageRecordsByScope: [String: [DraftImageAttachmentRecord]]
+        var uploadedImageByLocalHash: [String: RoamingDraftAttachment]
+        var knownActiveServerScopes: [String]
+        var richTextByScope: [String: RoamingDraftRichText]
+    }
+
+    private var storageNamespace: String = ""
+    private var revByScope: [String: UInt64] = [:]
+    private var removedAttachmentIdsByScope: [String: [String]] = [:]
+    private var imageRecordsByScope: [String: [DraftImageAttachmentRecord]] = [:]
+    private var uploadedImageByLocalHash: [String: RoamingDraftAttachment] = [:]
+    private var imageRecordByLocalHash: [String: DraftImageAttachmentRecord] = [:]
+    private var knownActiveServerScopes: Set<String> = []
+    private var richTextByScope: [String: RoamingDraftRichText] = [:]
+
+    private(set) var focusedScopeKey: String? = nil
+    private(set) var dirtyScopes: Set<String> = []
+    private var localEditGenByScope: [String: UInt64] = [:]
+    private var debounceTasksByScope: [String: Task<Void, Never>] = [:]
+    private var inFlightPushScopes: Set<String> = []
+    private var pendingRepushScopes: Set<String> = []
+    private var inFlightImageUploads: [String: Task<RoamingDraftAttachment?, Never>] = [:]
+    private var inFlightThumbDownloads: [String: Task<Data?, Never>] = [:]
+    private var lastPushedSignatureByScope: [String: String] = [:]
+    private var isApplyingRemoteUpdateScopes: Set<String> = []
+    private var registeredViewModels: [WeakViewModelBox] = []
+
+    private var pullTask: Task<Void, Never>? = nil
+    private var lastIncrementalPullAt: Date = .distantPast
+    private var isEndpointUnsupportedForCurrentGateway: Bool = false
+
+    private static let debounceNanoseconds: UInt64 = 800_000_000 // 800 ms
+    private static let maxGatewayAttachmentsPerMessage = 24
+    private static let maxCachedUploadedImages = 200
+
+    private let baseStateRoot: URL
+    private let baseThumbRoot: URL
+    private var persistTask: Task<Void, Never>? = nil
+
+    // MARK: - Init & Multi-Gateway Namespace Switching
+
+    private init() {
+        let defaults = UserDefaults.standard
+        if let existing = defaults.string(forKey: Self.deviceIdDefaultsKey)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !existing.isEmpty {
+            self.deviceId = existing
+        } else {
+            let created = "ios-\(UUID().uuidString.lowercased())"
+            defaults.set(created, forKey: Self.deviceIdDefaultsKey)
+            self.deviceId = created
+        }
+
+        let fm = FileManager.default
+        let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fm.temporaryDirectory
+        self.baseStateRoot = appSupport.appendingPathComponent("roaming_drafts", isDirectory: true)
+        try? fm.createDirectory(at: self.baseStateRoot, withIntermediateDirectories: true)
+
+        let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? fm.temporaryDirectory
+        self.baseThumbRoot = caches.appendingPathComponent("AntigravityCache/roaming_att_thumbs", isDirectory: true)
+        try? fm.createDirectory(at: self.baseThumbRoot, withIntermediateDirectories: true)
+
+        loadPersistedState()
+    }
+
+    private func stateFileURL(forNamespace ns: String) -> URL {
+        if ns.isEmpty {
+            return baseStateRoot.appendingPathComponent("state.json")
+        }
+        let dir = baseStateRoot.appendingPathComponent("profiles", isDirectory: true).appendingPathComponent(ns, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("state.json")
+    }
+
+    private func thumbDir(forNamespace ns: String) -> URL {
+        let dir: URL
+        if ns.isEmpty {
+            dir = baseThumbRoot
+        } else {
+            dir = baseThumbRoot.appendingPathComponent("profiles", isDirectory: true).appendingPathComponent(ns, isDirectory: true)
+        }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    public func switchStorageNamespace(_ namespace: String) {
+        for task in debounceTasksByScope.values { task.cancel() }
+        debounceTasksByScope.removeAll()
+        pullTask?.cancel()
+        pullTask = nil
+        for task in inFlightImageUploads.values { task.cancel() }
+        inFlightImageUploads.removeAll()
+        for task in inFlightThumbDownloads.values { task.cancel() }
+        inFlightThumbDownloads.removeAll()
+
+        inFlightPushScopes.removeAll()
+        pendingRepushScopes.removeAll()
+        dirtyScopes.removeAll()
+        localEditGenByScope.removeAll()
+        lastPushedSignatureByScope.removeAll()
+        isApplyingRemoteUpdateScopes.removeAll()
+        pendingConflictByScope.removeAll()
+        focusedScopeKey = nil
+        isEndpointUnsupportedForCurrentGateway = false
+        lastIncrementalPullAt = .distantPast
+
+        storageNamespace = namespace
+        loadPersistedState()
+        syncTick &+= 1
+    }
+
+    public func clearStorage(forNamespace namespace: String) {
+        if storageNamespace == namespace {
+            switchStorageNamespace(namespace)
+            globalRev = 0
+            revByScope.removeAll()
+            removedAttachmentIdsByScope.removeAll()
+            imageRecordsByScope.removeAll()
+            uploadedImageByLocalHash.removeAll()
+            imageRecordByLocalHash.removeAll()
+            knownActiveServerScopes.removeAll()
+            richTextByScope.removeAll()
+            pendingConflictByScope.removeAll()
+        }
+        try? FileManager.default.removeItem(at: stateFileURL(forNamespace: namespace))
+        try? FileManager.default.removeItem(at: thumbDir(forNamespace: namespace))
+    }
+
+    public func clearAllStorage() {
+        switchStorageNamespace("")
+        globalRev = 0
+        revByScope.removeAll()
+        removedAttachmentIdsByScope.removeAll()
+        imageRecordsByScope.removeAll()
+        uploadedImageByLocalHash.removeAll()
+        imageRecordByLocalHash.removeAll()
+        knownActiveServerScopes.removeAll()
+        richTextByScope.removeAll()
+        pendingConflictByScope.removeAll()
+        try? FileManager.default.removeItem(at: baseStateRoot)
+        try? FileManager.default.removeItem(at: baseThumbRoot)
+        try? FileManager.default.createDirectory(at: baseStateRoot, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: baseThumbRoot, withIntermediateDirectories: true)
+    }
+
+    private func loadPersistedState() {
+        globalRev = 0
+        revByScope = [:]
+        removedAttachmentIdsByScope = [:]
+        imageRecordsByScope = [:]
+        uploadedImageByLocalHash = [:]
+        imageRecordByLocalHash = [:]
+        knownActiveServerScopes = []
+        richTextByScope = [:]
+
+        let url = stateFileURL(forNamespace: storageNamespace)
+        guard let data = try? Data(contentsOf: url),
+              let state = try? JSONDecoder().decode(PersistedState.self, from: data) else {
+            return
+        }
+        globalRev = state.globalRev
+        revByScope = state.revByScope
+        removedAttachmentIdsByScope = state.removedAttachmentIdsByScope
+        imageRecordsByScope = state.imageRecordsByScope
+        uploadedImageByLocalHash = state.uploadedImageByLocalHash
+        knownActiveServerScopes = Set(state.knownActiveServerScopes)
+        richTextByScope = state.richTextByScope
+        for records in state.imageRecordsByScope.values {
+            for rec in records {
+                imageRecordByLocalHash[rec.localHash] = rec
+            }
+        }
+    }
+
+    private func schedulePersistState() {
+        persistTask?.cancel()
+        let ns = storageNamespace
+        if uploadedImageByLocalHash.count > Self.maxCachedUploadedImages {
+            let trimmedKeys = Array(uploadedImageByLocalHash.keys.prefix(Self.maxCachedUploadedImages))
+            var next: [String: RoamingDraftAttachment] = [:]
+            for k in trimmedKeys { next[k] = uploadedImageByLocalHash[k] }
+            uploadedImageByLocalHash = next
+        }
+        let snapshot = PersistedState(
+            globalRev: globalRev,
+            revByScope: revByScope,
+            removedAttachmentIdsByScope: removedAttachmentIdsByScope,
+            imageRecordsByScope: imageRecordsByScope,
+            uploadedImageByLocalHash: uploadedImageByLocalHash,
+            knownActiveServerScopes: Array(knownActiveServerScopes),
+            richTextByScope: richTextByScope
+        )
+        let url = stateFileURL(forNamespace: ns)
+        persistTask = Task {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            await Task.detached(priority: .utility) {
+                if let encoded = try? JSONEncoder().encode(snapshot) {
+                    try? encoded.write(to: url, options: .atomic)
+                }
+            }.value
+        }
+    }
+
+    // MARK: - Live ViewModel Registry & Focus Tracking
+
+    public func register(viewModel: ChatViewModel) {
+        registeredViewModels.removeAll { $0.viewModel == nil }
+        if !registeredViewModels.contains(where: { $0.viewModel === viewModel }) {
+            registeredViewModels.append(WeakViewModelBox(viewModel: viewModel))
+        }
+    }
+
+    private func liveViewModel(forLocalKey localKey: String) -> ChatViewModel? {
+        registeredViewModels.removeAll { $0.viewModel == nil }
+        return registeredViewModels.first(where: { $0.viewModel?.draftKey == localKey })?.viewModel
+    }
+
+    public func setFocused(localKey: String?) {
+        if let localKey, let scope = Self.scopeKey(forLocalKey: localKey) {
+            focusedScopeKey = scope
+        } else {
+            focusedScopeKey = nil
+        }
+    }
+
+    public func clearFocus(localKey: String) {
+        guard let scope = Self.scopeKey(forLocalKey: localKey) else { return }
+        if focusedScopeKey == scope {
+            focusedScopeKey = nil
+        }
+    }
+
+    public func conflict(forLocalKey localKey: String) -> DraftConflictState? {
+        guard let scope = Self.scopeKey(forLocalKey: localKey) else { return nil }
+        return pendingConflictByScope[scope]
+    }
+
+    public func isApplyingRemoteUpdate(forLocalKey localKey: String) -> Bool {
+        guard let scope = Self.scopeKey(forLocalKey: localKey) else { return false }
+        return isApplyingRemoteUpdateScopes.contains(scope)
+    }
+
+    // MARK: - Hashing Utilities
+
+    public nonisolated static func sha256Hex(_ data: Data) -> String {
+        let digest = SHA256.hash(data: data)
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Mirrors `hashDraftText` in `internal/proxy/drafts.go` (first 16 bytes of SHA-256 as lowercase hex).
+    public nonisolated static func textHash(_ text: String) -> String {
+        let digest = SHA256.hash(data: Data(text.utf8))
+        return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    // MARK: - Local Edit Hooks
+
+    /// Called on every user text change in `ChatViewModel`. Schedules an 800ms debounced push.
+    public func noteLocalTextChanged(localKey: String, text: String) {
+        guard let scopeKey = Self.scopeKey(forLocalKey: localKey),
+              !isApplyingRemoteUpdateScopes.contains(scopeKey) else {
+            return
+        }
+        dirtyScopes.insert(scopeKey)
+        localEditGenByScope[scopeKey, default: 0] &+= 1
+
+        debounceTasksByScope[scopeKey]?.cancel()
+        debounceTasksByScope[scopeKey] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.debounceNanoseconds)
+            guard !Task.isCancelled, let self else { return }
+            self.debounceTasksByScope[scopeKey] = nil
+            await self.pushDraft(scopeKey: scopeKey, force: false)
+        }
+    }
+
+    /// Called when local draft images are added, replaced, or removed.
+    /// Eagerly uploads new images via `POST /api/v1/attachments` and pushes immediately.
+    public func noteLocalImagesChanged(localKey: String, images: [Data]) {
+        guard let scopeKey = Self.scopeKey(forLocalKey: localKey),
+              !isApplyingRemoteUpdateScopes.contains(scopeKey) else {
+            return
+        }
+
+        let hashes = images.map { Self.sha256Hex($0) }
+        let hashSet = Set(hashes)
+
+        // Track removed attachment IDs for OR-Set conflict resolution.
+        let prevRecords = imageRecordsByScope[scopeKey] ?? []
+        var removed = removedAttachmentIdsByScope[scopeKey] ?? []
+        for rec in prevRecords where !hashSet.contains(rec.localHash) {
+            let id = rec.attachment.attachmentId.lowercased()
+            if !id.isEmpty && !removed.contains(id) {
+                removed.append(id)
+            }
+        }
+
+        // Preserve existing records for remaining images, and reuse cached uploads by SHA-256.
+        var nextRecords: [DraftImageAttachmentRecord] = []
+        var missingUploads: [(data: Data, hash: String)] = []
+        var seenHashes = Set<String>()
+
+        for (data, hash) in zip(images, hashes) {
+            if !seenHashes.insert(hash).inserted { continue }
+            if let existing = prevRecords.first(where: { $0.localHash == hash }) {
+                nextRecords.append(existing)
+                removed.removeAll { $0 == existing.attachment.attachmentId.lowercased() }
+            } else if let knownRec = imageRecordByLocalHash[hash] {
+                nextRecords.append(knownRec)
+                removed.removeAll { $0 == knownRec.attachment.attachmentId.lowercased() }
+            } else if let uploaded = uploadedImageByLocalHash[hash] {
+                let rec = DraftImageAttachmentRecord(localHash: hash, attachment: uploaded, isThumbnailOnly: false)
+                nextRecords.append(rec)
+                imageRecordByLocalHash[hash] = rec
+                removed.removeAll { $0 == uploaded.attachmentId.lowercased() }
+            } else {
+                missingUploads.append((data, hash))
+            }
+        }
+
+        imageRecordsByScope[scopeKey] = nextRecords
+        removedAttachmentIdsByScope[scopeKey] = Array(removed.suffix(64))
+        dirtyScopes.insert(scopeKey)
+        localEditGenByScope[scopeKey, default: 0] &+= 1
+        schedulePersistState()
+
+        // Eagerly upload any newly added images.
+        for item in missingUploads {
+            startEagerImageUpload(scopeKey: scopeKey, localKey: localKey, imageData: item.data, localHash: item.hash)
+        }
+
+        // Push immediately if no new image uploads are pending (e.g. removal or dedup hit).
+        if missingUploads.isEmpty {
+            flushDraftNow(localKey: localKey)
+        }
+    }
+
+    /// Called when draft files finish uploading or are removed.
+    public func noteLocalFilesChanged(localKey: String, removedAttachmentId: String? = nil) {
+        guard let scopeKey = Self.scopeKey(forLocalKey: localKey),
+              !isApplyingRemoteUpdateScopes.contains(scopeKey) else {
+            return
+        }
+        if let rem = removedAttachmentId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !rem.isEmpty {
+            var list = removedAttachmentIdsByScope[scopeKey] ?? []
+            if !list.contains(rem) {
+                list.append(rem)
+                removedAttachmentIdsByScope[scopeKey] = Array(list.suffix(64))
+            }
+        }
+        dirtyScopes.insert(scopeKey)
+        localEditGenByScope[scopeKey, default: 0] &+= 1
+        schedulePersistState()
+        flushDraftNow(localKey: localKey)
+    }
+
+    /// Called when a `LocalDraftSession` switches its target workspace before sending.
+    public func noteDraftMetadataChanged(localKey: String) {
+        guard let scopeKey = Self.scopeKey(forLocalKey: localKey),
+              !isApplyingRemoteUpdateScopes.contains(scopeKey) else {
+            return
+        }
+        let payload = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
+        guard !payload.isEmpty || knownActiveServerScopes.contains(scopeKey) else { return }
+        dirtyScopes.insert(scopeKey)
+        localEditGenByScope[scopeKey, default: 0] &+= 1
+        flushDraftNow(localKey: localKey)
+    }
+
+    /// Cancels debounce and pushes a scope immediately (e.g. conversation switch or attachment change).
+    public func flushDraftNow(localKey: String) {
+        guard let scopeKey = Self.scopeKey(forLocalKey: localKey) else { return }
+        debounceTasksByScope[scopeKey]?.cancel()
+        debounceTasksByScope[scopeKey] = nil
+        guard dirtyScopes.contains(scopeKey) else { return }
+        Task { @MainActor [weak self] in
+            await self?.pushDraft(scopeKey: scopeKey, force: false)
+        }
+    }
+
+    /// Immediately flushes all dirty drafts when the app enters background, requesting a brief iOS background task window.
+    public func flushAllDirtyDraftsForBackground() {
+        for (scope, task) in debounceTasksByScope {
+            task.cancel()
+            dirtyScopes.insert(scope)
+        }
+        debounceTasksByScope.removeAll()
+
+        let scopesToFlush = Array(dirtyScopes).filter { pendingConflictByScope[$0] == nil }
+        guard !scopesToFlush.isEmpty else { return }
+        guard canSyncWithGateway else { return }
+
+        var bgTaskId: UIBackgroundTaskIdentifier = .invalid
+        bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "RoamingDraftFlush") {
+            if bgTaskId != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTaskId)
+                bgTaskId = .invalid
+            }
+        }
+
+        Task { @MainActor [weak self] in
+            defer {
+                if bgTaskId != .invalid {
+                    UIApplication.shared.endBackgroundTask(bgTaskId)
+                    bgTaskId = .invalid
+                }
+            }
+            guard let self else { return }
+            for scope in scopesToFlush {
+                await self.pushDraft(scopeKey: scope, force: false)
+            }
+        }
+    }
+
+    /// Cancels any pending debounce for `localKey` right before submitting a message (without deleting remote draft yet).
+    public func noteDraftSubmitting(localKey: String) {
+        guard let scopeKey = Self.scopeKey(forLocalKey: localKey) else { return }
+        debounceTasksByScope[scopeKey]?.cancel()
+        debounceTasksByScope[scopeKey] = nil
+        dirtyScopes.remove(scopeKey)
+        pendingConflictByScope.removeValue(forKey: scopeKey)
+    }
+
+    /// Marks a draft as sent after `SendUserCascadeMessage` or `createCascade` succeeds.
+    /// When `sendDeleteRequest` is true (e.g. `LocalDraftSession` / new conversation sends), also issues
+    /// `DELETE /gateway/drafts?scopeKey=...&reason=sent` so all other devices clear the draft immediately.
+    public func markDraftSent(scopeKey: String?, sendDeleteRequest: Bool) {
+        guard let scopeKey = scopeKey?.trimmingCharacters(in: .whitespacesAndNewlines), !scopeKey.isEmpty else {
+            return
+        }
+        debounceTasksByScope[scopeKey]?.cancel()
+        debounceTasksByScope[scopeKey] = nil
+        dirtyScopes.remove(scopeKey)
+        pendingConflictByScope.removeValue(forKey: scopeKey)
+        knownActiveServerScopes.remove(scopeKey)
+        removedAttachmentIdsByScope.removeValue(forKey: scopeKey)
+        imageRecordsByScope.removeValue(forKey: scopeKey)
+        richTextByScope.removeValue(forKey: scopeKey)
+        lastPushedSignatureByScope.removeValue(forKey: scopeKey)
+        schedulePersistState()
+
+        guard sendDeleteRequest, canSyncWithGateway, let baseURL = AppSettings.shared.serverURL else {
+            return
+        }
+        let baseRev = revByScope[scopeKey]
+        let reqEpoch = GatewayRuntimeState.shared.epoch
+        let ns = storageNamespace
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let resp = try await APIClient.shared.deleteRoamingDraft(
+                    scopeKey: scopeKey,
+                    baseRev: baseRev,
+                    reason: "sent",
+                    deviceId: self.deviceId,
+                    deviceLabel: self.deviceLabel,
+                    force: true,
+                    baseURL: baseURL
+                )
+                guard GatewayRuntimeState.shared.epoch == reqEpoch, self.storageNamespace == ns else { return }
+                if let rev = resp.draft?.rev {
+                    self.revByScope[scopeKey] = max(self.revByScope[scopeKey] ?? 0, rev)
+                }
+                self.schedulePersistState()
+            } catch {
+                self.handleSyncError(error, context: "markDraftSent(\(scopeKey))")
+            }
+        }
+    }
+
+    /// Explicitly deletes a draft on `/gateway/drafts` (e.g. when the user deletes a draft session in ConversationListView).
+    public func deleteRemoteDraft(localKey: String, reason: String = "deleted") {
+        guard let scopeKey = Self.scopeKey(forLocalKey: localKey) else { return }
+        debounceTasksByScope[scopeKey]?.cancel()
+        debounceTasksByScope[scopeKey] = nil
+        dirtyScopes.remove(scopeKey)
+        pendingConflictByScope.removeValue(forKey: scopeKey)
+        knownActiveServerScopes.remove(scopeKey)
+        removedAttachmentIdsByScope.removeValue(forKey: scopeKey)
+        imageRecordsByScope.removeValue(forKey: scopeKey)
+        richTextByScope.removeValue(forKey: scopeKey)
+        lastPushedSignatureByScope.removeValue(forKey: scopeKey)
+        schedulePersistState()
+
+        guard canSyncWithGateway, let baseURL = AppSettings.shared.serverURL else { return }
+        let baseRev = revByScope[scopeKey]
+        let reqEpoch = GatewayRuntimeState.shared.epoch
+        let ns = storageNamespace
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let resp = try await APIClient.shared.deleteRoamingDraft(
+                    scopeKey: scopeKey,
+                    baseRev: baseRev,
+                    reason: reason,
+                    deviceId: self.deviceId,
+                    deviceLabel: self.deviceLabel,
+                    force: true,
+                    baseURL: baseURL
+                )
+                guard GatewayRuntimeState.shared.epoch == reqEpoch, self.storageNamespace == ns else { return }
+                if let rev = resp.draft?.rev {
+                    self.revByScope[scopeKey] = max(self.revByScope[scopeKey] ?? 0, rev)
+                }
+                self.schedulePersistState()
+            } catch {
+                self.handleSyncError(error, context: "deleteRemoteDraft(\(scopeKey))")
+            }
+        }
+    }
+
+    // MARK: - Attachment Resolution for Sending
+
+    public nonisolated struct ResolvedSendAttachments: Sendable {
+        public let inlineImages: [Data]
+        public let attachmentIds: [String]
+    }
+
+    /// Resolves draft images & files for `SendUserCascadeMessage`:
+    /// - All uploaded `DraftFile`s go in `attachmentIds`.
+    /// - Remote-pulled draft images (`isThumbnailOnly == true`) go in `attachmentIds` (so Gateway attaches the full-res
+    ///   original image from Inbox without iOS sending a blurry thumbnail!). If total `attachmentIds` would exceed the
+    ///   Gateway's per-message cap (24), overflowing remote images are downloaded at full resolution into `inlineImages`.
+    /// - Locally-picked iOS images stay in `inlineImages` (already full 1600px JPEG).
+    public func resolveSendAttachments(
+        localKey: String,
+        images: [Data],
+        files: [DraftFile],
+        baseURL: URL
+    ) async -> ResolvedSendAttachments {
+        var attachmentIds: [String] = []
+        var seenAttIds = Set<String>()
+        for f in files {
+            if let attId = f.attachmentId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+               !attId.isEmpty,
+               seenAttIds.insert(attId).inserted {
+                attachmentIds.append(attId)
+            }
+        }
+
+        let scopeKey = Self.scopeKey(forLocalKey: localKey)
+        let scopeRecords = scopeKey.flatMap { imageRecordsByScope[$0] } ?? []
+
+        var inlineImages: [Data] = []
+        for imgData in images {
+            let hash = Self.sha256Hex(imgData)
+            let record = scopeRecords.first(where: { $0.localHash == hash }) ?? imageRecordByLocalHash[hash]
+            if let record, record.isThumbnailOnly {
+                let attId = record.attachment.attachmentId.lowercased()
+                if seenAttIds.contains(attId) {
+                    continue
+                }
+                if attachmentIds.count < Self.maxGatewayAttachmentsPerMessage {
+                    seenAttIds.insert(attId)
+                    attachmentIds.append(attId)
+                } else {
+                    // Overflow past gateway's 24-attachment limit: fetch full bytes for inline media[].
+                    if let fullData = try? await APIClient.shared.fetchAttachmentData(
+                        id: attId,
+                        preview: nil,
+                        baseURL: baseURL
+                    ), !fullData.isEmpty {
+                        inlineImages.append(fullData)
+                    } else {
+                        inlineImages.append(imgData)
+                    }
+                }
+            } else {
+                inlineImages.append(imgData)
+            }
+        }
+
+        return ResolvedSendAttachments(inlineImages: inlineImages, attachmentIds: attachmentIds)
+    }
+
+    // MARK: - Eager Image Upload
+
+    private func startEagerImageUpload(scopeKey: String, localKey: String, imageData: Data, localHash: String) {
+        guard canSyncWithGateway, let baseURL = AppSettings.shared.serverURL else { return }
+
+        if let existingTask = inFlightImageUploads[localHash] {
+            let reqEpoch = GatewayRuntimeState.shared.epoch
+            let ns = storageNamespace
+            Task { @MainActor [weak self] in
+                let uploaded = await existingTask.value
+                guard let self, let uploaded,
+                      GatewayRuntimeState.shared.epoch == reqEpoch,
+                      self.storageNamespace == ns else { return }
+                self.attachUploadedImageRecord(scopeKey: scopeKey, localKey: localKey, localHash: localHash, attachment: uploaded)
+            }
+            return
+        }
+
+        let reqEpoch = GatewayRuntimeState.shared.epoch
+        let ns = storageNamespace
+        let devId = self.deviceId
+        let displayName = "draft_\(localHash.prefix(8)).jpg"
+
+        let uploadTask = Task<RoamingDraftAttachment?, Never> {
+            let tmpURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("mgy_roam_img_\(UUID().uuidString).jpg")
+            do {
+                try imageData.write(to: tmpURL, options: .atomic)
+            } catch {
+                return nil
+            }
+            defer { try? FileManager.default.removeItem(at: tmpURL) }
+
+            do {
+                let uploaded = try await APIClient.shared.uploadAttachment(
+                    fileURL: tmpURL,
+                    displayName: displayName,
+                    baseURL: baseURL
+                )
+                return RoamingDraftAttachment(
+                    attachmentId: uploaded.id.lowercased(),
+                    kind: "image",
+                    filename: uploaded.name.isEmpty ? displayName : uploaded.name,
+                    mimeType: uploaded.mime.isEmpty ? "image/jpeg" : uploaded.mime,
+                    sizeBytes: uploaded.size,
+                    sha256: uploaded.sha256.lowercased(),
+                    gatewayPath: uploaded.path,
+                    estimatedTokens: uploaded.estimatedTokens.map(Int.init),
+                    addedAtMs: Int64(Date().timeIntervalSince1970 * 1000),
+                    addedByDeviceId: devId
+                )
+            } catch {
+                print("⚠️ [RoamingDrafts] eager image upload failed: \(error.localizedDescription)")
+                return nil
+            }
+        }
+
+        inFlightImageUploads[localHash] = uploadTask
+        Task { @MainActor [weak self] in
+            let uploaded = await uploadTask.value
+            guard let self else { return }
+            self.inFlightImageUploads.removeValue(forKey: localHash)
+            guard let uploaded,
+                  GatewayRuntimeState.shared.epoch == reqEpoch,
+                  self.storageNamespace == ns else {
+                return
+            }
+            self.uploadedImageByLocalHash[localHash] = uploaded
+            self.attachUploadedImageRecord(scopeKey: scopeKey, localKey: localKey, localHash: localHash, attachment: uploaded)
+        }
+    }
+
+    private func attachUploadedImageRecord(
+        scopeKey: String,
+        localKey: String,
+        localHash: String,
+        attachment: RoamingDraftAttachment
+    ) {
+        let rec = DraftImageAttachmentRecord(localHash: localHash, attachment: attachment, isThumbnailOnly: false)
+        imageRecordByLocalHash[localHash] = rec
+
+        // Verify the image is still attached to this draft before registering & pushing.
+        let currentImages = currentLocalImages(forLocalKey: localKey)
+        guard currentImages.contains(where: { Self.sha256Hex($0) == localHash }) else {
+            schedulePersistState()
+            return
+        }
+
+        var records = imageRecordsByScope[scopeKey] ?? []
+        if !records.contains(where: { $0.localHash == localHash }) {
+            records.append(rec)
+            imageRecordsByScope[scopeKey] = records
+        }
+        removedAttachmentIdsByScope[scopeKey]?.removeAll { $0 == attachment.attachmentId.lowercased() }
+        dirtyScopes.insert(scopeKey)
+        schedulePersistState()
+        flushDraftNow(localKey: localKey)
+    }
+
+    // MARK: - WS Events & Pulling
+
+    /// Invoked by `ConversationEventsClient` upon receiving `type == "drafts_changed"`.
+    public func handleWSEvent(_ event: DraftChangeEvent) {
+        guard canSyncWithGateway else { return }
+        let scopeKey = event.scopeKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !scopeKey.isEmpty, let localKey = Self.localKey(forScopeKey: scopeKey) else { return }
+
+        // If server globalRev regressed below our local watermark, Gateway store may have been reset;
+        // verify & recover via pull before dropping lower-rev events.
+        if event.globalRev > 0 && globalRev > 0 && event.globalRev < globalRev {
+            Task { @MainActor [weak self] in
+                await self?.pullDrafts(incremental: true, force: true)
+            }
+            return
+        }
+
+        // Skip echo of our own device's write that we already acknowledged.
+        if event.updatedByDeviceId == deviceId && event.rev <= (revByScope[scopeKey] ?? 0) {
+            return
+        }
+
+        if event.deleted {
+            let tombstone = RoamingDraft(
+                scopeKey: scopeKey,
+                rev: event.rev,
+                globalRev: event.globalRev,
+                text: "",
+                updatedAtMs: event.updatedAtMs,
+                updatedByDeviceId: event.updatedByDeviceId,
+                updatedByDeviceLabel: event.updatedByDeviceLabel,
+                deleted: true,
+                deletedReason: event.deletedReason
+            )
+            handleRemoteDeletedDraft(tombstone, scopeKey: scopeKey, localKey: localKey)
+            return
+        }
+
+        guard let baseURL = AppSettings.shared.serverURL else { return }
+        let reqEpoch = GatewayRuntimeState.shared.epoch
+        let ns = storageNamespace
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let resp = try await APIClient.shared.fetchRoamingDraft(scopeKey: scopeKey, baseURL: baseURL)
+                guard GatewayRuntimeState.shared.epoch == reqEpoch, self.storageNamespace == ns else { return }
+                if let draft = resp.draft {
+                    await self.applyIncomingRemoteDraft(draft, baseURL: baseURL, reqEpoch: reqEpoch, namespace: ns)
+                }
+            } catch {
+                self.handleSyncError(error, context: "handleWSEvent(\(scopeKey))")
+            }
+        }
+    }
+
+    /// Called when `/gateway/events` connects or reconnects (`hello` frame).
+    public func pullDraftsOnConnect() {
+        isEndpointUnsupportedForCurrentGateway = false
+        guard canSyncWithGateway else { return }
+        let isIncremental = globalRev > 0
+        Task { @MainActor [weak self] in
+            await self?.pullDrafts(incremental: isIncremental, force: true)
+        }
+    }
+
+    /// Called on app foreground (`scenePhase == .active`) or pull-to-refresh.
+    public func pullIncrementalIfPaired(force: Bool = false) async {
+        guard canSyncWithGateway else { return }
+        let now = Date()
+        if !force && now.timeIntervalSince(lastIncrementalPullAt) < 2.0 {
+            return
+        }
+        await pullDrafts(incremental: globalRev > 0, force: force)
+    }
+
+    /// Fetches the latest remote draft for a specific conversation when opening `ChatView`.
+    public func refreshScopeIfNeeded(localKey: String) async {
+        guard canSyncWithGateway,
+              let scopeKey = Self.scopeKey(forLocalKey: localKey),
+              let baseURL = AppSettings.shared.serverURL else { return }
+        let reqEpoch = GatewayRuntimeState.shared.epoch
+        let ns = storageNamespace
+        do {
+            let resp = try await APIClient.shared.fetchRoamingDraft(scopeKey: scopeKey, baseURL: baseURL)
+            guard GatewayRuntimeState.shared.epoch == reqEpoch, storageNamespace == ns else { return }
+            if let draft = resp.draft {
+                await applyIncomingRemoteDraft(draft, baseURL: baseURL, reqEpoch: reqEpoch, namespace: ns)
+            }
+        } catch {
+            handleSyncError(error, context: "refreshScope(\(scopeKey))")
+        }
+    }
+
+    private func pullDrafts(incremental: Bool, force: Bool) async {
+        guard canSyncWithGateway, let baseURL = AppSettings.shared.serverURL else { return }
+        if let existing = pullTask {
+            if !force {
+                await existing.value
+                return
+            }
+            await existing.value
+        }
+
+        let reqEpoch = GatewayRuntimeState.shared.epoch
+        let ns = storageNamespace
+        let since: UInt64? = incremental ? globalRev : nil
+
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                var effectiveSince = since
+                var resp = try await APIClient.shared.fetchRoamingDrafts(
+                    sinceRev: effectiveSince,
+                    includeDeleted: false,
+                    baseURL: baseURL
+                )
+                guard GatewayRuntimeState.shared.epoch == reqEpoch, self.storageNamespace == ns else { return }
+
+                // Gateway draft store reset/recreation recovery: server globalRev regressed below local watermark.
+                if let requestedSince = effectiveSince, resp.globalRev < requestedSince {
+                    print("ℹ️ [RoamingDrafts] Server globalRev regressed (\(resp.globalRev) < \(requestedSince)); resetting watermarks for full re-pull")
+                    self.resetWatermarksForServerStoreReset()
+                    effectiveSince = nil
+                    resp = try await APIClient.shared.fetchRoamingDrafts(
+                        sinceRev: nil,
+                        includeDeleted: false,
+                        baseURL: baseURL
+                    )
+                    guard GatewayRuntimeState.shared.epoch == reqEpoch, self.storageNamespace == ns else { return }
+                }
+
+                self.isEndpointUnsupportedForCurrentGateway = false
+                self.lastIncrementalPullAt = Date()
+                self.advanceGlobalRev(resp.globalRev)
+
+                let ordered = resp.drafts.values.sorted { $0.updatedAtMs < $1.updatedAtMs }
+                for draft in ordered {
+                    guard GatewayRuntimeState.shared.epoch == reqEpoch, self.storageNamespace == ns else { return }
+                    await self.applyIncomingRemoteDraft(draft, baseURL: baseURL, reqEpoch: reqEpoch, namespace: ns)
+                }
+
+                // On a full snapshot pull, reconcile any previously active server drafts that vanished remotely.
+                if effectiveSince == nil {
+                    let liveRemoteScopes = Set(resp.drafts.keys)
+                    let vanished = self.knownActiveServerScopes.subtracting(liveRemoteScopes)
+                    for scope in vanished {
+                        guard !self.dirtyScopes.contains(scope), self.focusedScopeKey != scope else { continue }
+                        if let localKey = Self.localKey(forScopeKey: scope) {
+                            self.applyRemoteTombstone(scopeKey: scope, localKey: localKey, rev: self.revByScope[scope] ?? 0, globalRev: resp.globalRev)
+                        }
+                    }
+                }
+
+                self.schedulePersistState()
+
+                // Flush any offline dirty scopes that are not blocked by an active conflict.
+                let pendingDirty = Array(self.dirtyScopes).filter { self.pendingConflictByScope[$0] == nil }
+                for scope in pendingDirty {
+                    guard GatewayRuntimeState.shared.epoch == reqEpoch, self.storageNamespace == ns else { return }
+                    await self.pushDraft(scopeKey: scope, force: false)
+                }
+            } catch {
+                self.handleSyncError(error, context: "pullDrafts(sinceRev:\(since.map(String.init) ?? "nil"))")
+            }
+        }
+        pullTask = task
+        await task.value
+        if pullTask == task {
+            pullTask = nil
+        }
+    }
+
+    // MARK: - Pushing Drafts (`PUT /gateway/drafts`)
+
+    private struct LocalDraftSnapshot {
+        let text: String
+        let images: [Data]
+        let files: [DraftFile]
+        let attachments: [RoamingDraftAttachment]
+        let removedAttachmentIds: [String]
+        let workspaceUri: String
+        let workspaceName: String
+        let title: String
+        let hasPendingUploads: Bool
+
+        var isEmpty: Bool {
+            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && attachments.isEmpty
+                && images.isEmpty
+                && files.isEmpty
+        }
+    }
+
+    private func pushDraft(scopeKey: String, force: Bool, overrideBaseRev: UInt64? = nil, overrideText: String? = nil, overrideAttachments: [RoamingDraftAttachment]? = nil) async {
+        guard canSyncWithGateway,
+              let localKey = Self.localKey(forScopeKey: scopeKey),
+              let baseURL = AppSettings.shared.serverURL else {
+            return
+        }
+
+        if inFlightPushScopes.contains(scopeKey) {
+            pendingRepushScopes.insert(scopeKey)
+            return
+        }
+
+        // If an unresolved conflict exists for this scope, never silently push non-force updates over it.
+        if !force && pendingConflictByScope[scopeKey] != nil {
+            return
+        }
+
+        let snapshot = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
+
+        // Retry uploading any local draft images that were added while offline or whose upload failed earlier.
+        if !snapshot.images.isEmpty {
+            let scopeRecs = imageRecordsByScope[scopeKey] ?? []
+            for imgData in snapshot.images {
+                let hash = Self.sha256Hex(imgData)
+                let hasUploaded = scopeRecs.contains(where: { $0.localHash == hash })
+                    || imageRecordByLocalHash[hash] != nil
+                    || uploadedImageByLocalHash[hash] != nil
+                if !hasUploaded && inFlightImageUploads[hash] == nil {
+                    startEagerImageUpload(scopeKey: scopeKey, localKey: localKey, imageData: imgData, localHash: hash)
+                }
+            }
+        }
+
+        let textToSend = overrideText ?? snapshot.text
+        let attachmentsToSend = overrideAttachments ?? snapshot.attachments
+        let removedToSend = force ? [] : snapshot.removedAttachmentIds
+        let isEmptyPayload = textToSend.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachmentsToSend.isEmpty
+
+        // Never push empty drafts that don't exist on the server (or while local images/files are still uploading).
+        if isEmptyPayload {
+            if snapshot.hasPendingUploads {
+                return
+            }
+            if !force && !knownActiveServerScopes.contains(scopeKey) && (revByScope[scopeKey] ?? 0) == 0 {
+                dirtyScopes.remove(scopeKey)
+                return
+            }
+        }
+
+        let baseRev = overrideBaseRev ?? revByScope[scopeKey] ?? 0
+        let signature = "\(baseRev)|\(force)|\(isEmptyPayload)|\(textToSend)|\(attachmentsToSend.map(\.attachmentId).joined(separator: ","))|\(removedToSend.joined(separator: ","))|\(snapshot.workspaceUri)|\(snapshot.workspaceName)"
+        if !force && lastPushedSignatureByScope[scopeKey] == signature {
+            dirtyScopes.remove(scopeKey)
+            return
+        }
+
+        // Preserve Desktop richText sidecar only when canonical text hash still matches.
+        let matchingRichText: RoamingDraftRichText? = {
+            guard let rt = richTextByScope[scopeKey] else { return nil }
+            let h = Self.textHash(textToSend)
+            if let base = rt.baseTextHash, !base.isEmpty, base != h {
+                return nil
+            }
+            return rt
+        }()
+
+        let req = DraftPutRequest(
+            scopeKey: scopeKey,
+            baseRev: baseRev,
+            deviceId: deviceId,
+            deviceLabel: deviceLabel,
+            text: textToSend,
+            richText: matchingRichText,
+            attachments: attachmentsToSend.isEmpty ? nil : attachmentsToSend,
+            removedAttachmentIds: removedToSend.isEmpty ? nil : removedToSend,
+            workspaceUri: snapshot.workspaceUri.isEmpty ? nil : snapshot.workspaceUri,
+            workspaceName: snapshot.workspaceName.isEmpty ? nil : snapshot.workspaceName,
+            title: snapshot.title.isEmpty ? nil : snapshot.title,
+            force: force ? true : nil,
+            clear: isEmptyPayload ? true : nil,
+            reason: isEmptyPayload ? "cleared" : nil
+        )
+
+        let editGenAtStart = localEditGenByScope[scopeKey] ?? 0
+        let reqEpoch = GatewayRuntimeState.shared.epoch
+        let ns = storageNamespace
+        inFlightPushScopes.insert(scopeKey)
+        defer {
+            inFlightPushScopes.remove(scopeKey)
+            if pendingRepushScopes.remove(scopeKey) != nil {
+                Task { @MainActor [weak self] in
+                    await self?.pushDraft(scopeKey: scopeKey, force: false)
+                }
+            }
+        }
+
+        do {
+            let resp = try await APIClient.shared.putRoamingDraft(req, baseURL: baseURL)
+            guard GatewayRuntimeState.shared.epoch == reqEpoch, storageNamespace == ns else { return }
+            isEndpointUnsupportedForCurrentGateway = false
+
+            if resp.isSupersededBySent {
+                // Rule 2: Authoritative Sent Tombstone — immediately clear local draft everywhere!
+                let rev = resp.draft?.rev ?? (baseRev + 1)
+                applyRemoteTombstone(scopeKey: scopeKey, localKey: localKey, rev: rev, globalRev: resp.globalRev)
+                return
+            }
+
+            if resp.isConflict {
+                // Rule 3: Non-destructive 409 Conflict — NEVER overwrite user's typing; surface sleek banner!
+                guard let serverDraft = resp.serverDraft else { return }
+                let mergedAtts = resp.mergedAttachments ?? Self.mergeAttachmentsORSet(
+                    serverAttachments: serverDraft.attachments,
+                    serverRemoved: serverDraft.removedAttachmentIds,
+                    clientAttachments: attachmentsToSend,
+                    clientRemoved: removedToSend
+                )
+                let latestLocalText = currentLocalText(forLocalKey: localKey)
+                pendingConflictByScope[scopeKey] = DraftConflictState(
+                    scopeKey: scopeKey,
+                    localText: latestLocalText,
+                    localAttachments: attachmentsToSend,
+                    remoteDraft: serverDraft,
+                    mergedAttachments: mergedAtts
+                )
+                syncTick &+= 1
+                return
+            }
+
+            // 200 OK ("ok" or "merged")
+            if let saved = resp.draft {
+                revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, saved.rev)
+                if saved.deleted {
+                    knownActiveServerScopes.remove(scopeKey)
+                } else {
+                    knownActiveServerScopes.insert(scopeKey)
+                }
+                lastPushedSignatureByScope[scopeKey] = signature
+                if force {
+                    pendingConflictByScope.removeValue(forKey: scopeKey)
+                }
+                let editedDuringFlight = (localEditGenByScope[scopeKey] ?? 0) != editGenAtStart
+                if !editedDuringFlight {
+                    dirtyScopes.remove(scopeKey)
+                    removedAttachmentIdsByScope[scopeKey] = saved.removedAttachmentIds
+                }
+
+                // Rule 3 auto-merged (prefix extension or OR-Set attachment union): adopt merged server result safely.
+                if resp.isMerged && !saved.deleted {
+                    if !editedDuringFlight {
+                        await adoptRemoteDraftSilently(saved, localKey: localKey, baseURL: baseURL, reqEpoch: reqEpoch, namespace: ns)
+                    } else {
+                        // User kept typing during the PUT: schedule another push on top of the new rev without disrupting typing.
+                        pendingRepushScopes.insert(scopeKey)
+                    }
+                }
+            } else if isEmptyPayload {
+                knownActiveServerScopes.remove(scopeKey)
+                if (localEditGenByScope[scopeKey] ?? 0) == editGenAtStart {
+                    dirtyScopes.remove(scopeKey)
+                }
+            }
+            schedulePersistState()
+        } catch {
+            handleSyncError(error, context: "pushDraft(\(scopeKey))")
+        }
+    }
+
+    // MARK: - Applying Incoming Remote Drafts (4-Rule & Focus Protection)
+
+    private func applyIncomingRemoteDraft(
+        _ remote: RoamingDraft,
+        baseURL: URL,
+        reqEpoch: UInt64,
+        namespace: String
+    ) async {
+        guard GatewayRuntimeState.shared.epoch == reqEpoch, storageNamespace == namespace else { return }
+        let scopeKey = remote.scopeKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !scopeKey.isEmpty, let localKey = Self.localKey(forScopeKey: scopeKey) else { return }
+
+        if remote.deleted {
+            handleRemoteDeletedDraft(remote, scopeKey: scopeKey, localKey: localKey)
+            return
+        }
+
+        // Self-echo guard: never pop a conflict banner against our own device's writes!
+        if remote.updatedByDeviceId == deviceId {
+            if remote.rev <= (revByScope[scopeKey] ?? 0) {
+                knownActiveServerScopes.insert(scopeKey)
+                return
+            }
+            if dirtyScopes.contains(scopeKey) || inFlightPushScopes.contains(scopeKey) || focusedScopeKey == scopeKey {
+                revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
+                knownActiveServerScopes.insert(scopeKey)
+                schedulePersistState()
+                return
+            }
+        }
+
+        let currentSnap = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
+        let sameText = (currentSnap.text == remote.text)
+        let sameAtts = Self.attachmentsEqual(currentSnap.attachments, remote.attachments)
+
+        if sameText && sameAtts {
+            revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
+            knownActiveServerScopes.insert(scopeKey)
+            pendingConflictByScope.removeValue(forKey: scopeKey)
+            if !dirtyScopes.contains(scopeKey) {
+                removedAttachmentIdsByScope[scopeKey] = remote.removedAttachmentIds
+                richTextByScope[scopeKey] = remote.richText
+            }
+            // Ensure session entry exists locally for remote session:* / new:* scopes.
+            if Self.isSessionLikeScope(scopeKey), CacheManager.shared.getLocalDraftSession(id: localKey) == nil {
+                await adoptRemoteDraftSilently(remote, localKey: localKey, baseURL: baseURL, reqEpoch: reqEpoch, namespace: namespace)
+            }
+            return
+        }
+
+        // Rule 4: Focus protection — if user is actively editing a dirty composer (or already has a dirty conflict),
+        // NEVER clobber text or disrupt typing; surface non-blocking conflict banner!
+        let isFocused = (focusedScopeKey == scopeKey)
+        let isDirty = dirtyScopes.contains(scopeKey)
+        let hasUnsyncedLocalDraft = isDirty && (!currentSnap.isEmpty || (revByScope[scopeKey] ?? 0) > 0)
+
+        if (isFocused && hasUnsyncedLocalDraft) || pendingConflictByScope[scopeKey] != nil {
+            let mergedAtts = Self.mergeAttachmentsORSet(
+                serverAttachments: remote.attachments,
+                serverRemoved: remote.removedAttachmentIds,
+                clientAttachments: currentSnap.attachments,
+                clientRemoved: currentSnap.removedAttachmentIds
+            )
+            pendingConflictByScope[scopeKey] = DraftConflictState(
+                scopeKey: scopeKey,
+                localText: currentSnap.text,
+                localAttachments: currentSnap.attachments,
+                remoteDraft: remote,
+                mergedAttachments: mergedAtts
+            )
+            syncTick &+= 1
+            return
+        }
+
+        // Unfocused or clean scope: silently adopt remote draft + attachments + LocalDraftSession!
+        await adoptRemoteDraftSilently(remote, localKey: localKey, baseURL: baseURL, reqEpoch: reqEpoch, namespace: namespace)
+    }
+
+    private func adoptRemoteDraftSilently(
+        _ remote: RoamingDraft,
+        localKey: String,
+        baseURL: URL,
+        reqEpoch: UInt64,
+        namespace: String
+    ) async {
+        let scopeKey = remote.scopeKey
+        let editGenBeforeDownload = localEditGenByScope[scopeKey] ?? 0
+
+        // 1. Download any missing image thumbnails before mutating local draft state.
+        let (adoptedImages, adoptedImageRecords) = await hydrateImageAttachments(
+            remote.attachments.filter(\.isImage),
+            existingLocalImages: currentLocalImages(forLocalKey: localKey),
+            existingRecords: imageRecordsByScope[scopeKey] ?? [],
+            baseURL: baseURL
+        )
+
+        guard GatewayRuntimeState.shared.epoch == reqEpoch, storageNamespace == namespace else { return }
+
+        // Re-check focus/dirty after async thumbnail downloads so we never overwrite typing started mid-download.
+        if (localEditGenByScope[scopeKey] ?? 0) != editGenBeforeDownload,
+           focusedScopeKey == scopeKey,
+           dirtyScopes.contains(scopeKey) {
+            let snap = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
+            let mergedAtts = Self.mergeAttachmentsORSet(
+                serverAttachments: remote.attachments,
+                serverRemoved: remote.removedAttachmentIds,
+                clientAttachments: snap.attachments,
+                clientRemoved: snap.removedAttachmentIds
+            )
+            pendingConflictByScope[scopeKey] = DraftConflictState(
+                scopeKey: scopeKey,
+                localText: snap.text,
+                localAttachments: snap.attachments,
+                remoteDraft: remote,
+                mergedAttachments: mergedAtts
+            )
+            syncTick &+= 1
+            return
+        }
+
+        // 2. Map non-image attachments to uploaded `DraftFile` items (preserving any matching local file entries).
+        let existingFiles = DraftFileStore.shared.load(key: localKey)
+        let adoptedFiles = mapRemoteFilesToDraftFiles(
+            remote.attachments.filter { !$0.isImage },
+            existingFiles: existingFiles
+        )
+
+        // 3. Apply atomically under re-entrancy guard.
+        isApplyingRemoteUpdateScopes.insert(scopeKey)
+        defer { isApplyingRemoteUpdateScopes.remove(scopeKey) }
+
+        debounceTasksByScope[scopeKey]?.cancel()
+        debounceTasksByScope[scopeKey] = nil
+        dirtyScopes.remove(scopeKey)
+        pendingConflictByScope.removeValue(forKey: scopeKey)
+        revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, remote.rev)
+        knownActiveServerScopes.insert(scopeKey)
+        removedAttachmentIdsByScope[scopeKey] = remote.removedAttachmentIds
+        imageRecordsByScope[scopeKey] = adoptedImageRecords
+        richTextByScope[scopeKey] = remote.richText
+        for rec in adoptedImageRecords {
+            imageRecordByLocalHash[rec.localHash] = rec
+        }
+
+        let updatedDate = remote.updatedAtMs > 0
+            ? Date(timeIntervalSince1970: Double(remote.updatedAtMs) / 1000.0)
+            : Date()
+
+        // Persist files & images FIRST so `CacheManager.saveDraft` / `saveLocalDraftSession` see non-empty attachments.
+        DraftFileStore.shared.save(key: localKey, files: adoptedFiles)
+        CacheManager.shared.saveDraftImages(key: localKey, images: adoptedImages)
+
+        if remote.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            CacheManager.shared.clearTextDraft(key: localKey)
+        } else {
+            CacheManager.shared.saveDraft(key: localKey, text: remote.text)
+        }
+        CacheManager.shared.recordDraftDate(key: localKey, date: updatedDate)
+
+        if Self.isSessionLikeScope(scopeKey) {
+            let existingSession = CacheManager.shared.getLocalDraftSession(id: localKey)
+            let resolvedProject = resolveProject(
+                workspaceUri: remote.workspaceUri,
+                workspaceName: remote.workspaceName,
+                fallback: existingSession?.project
+            )
+            let session = LocalDraftSession(
+                id: localKey,
+                project: resolvedProject,
+                draftText: remote.text,
+                draftImages: adoptedImages,
+                draftSlashCommands: existingSession?.draftSlashCommands ?? [],
+                createdAt: existingSession?.createdAt ?? updatedDate,
+                updatedAt: updatedDate
+            )
+            CacheManager.shared.saveLocalDraftSession(session)
+        }
+
+        // Update any live open ChatViewModel seamlessly.
+        if let vm = liveViewModel(forLocalKey: localKey) {
+            vm.applyRemoteDraft(
+                text: remote.text,
+                images: adoptedImages,
+                files: adoptedFiles,
+                workspaceUri: remote.workspaceUri,
+                workspaceName: remote.workspaceName
+            )
+        }
+
+        let sig = "\(remote.rev)|false|false|\(remote.text)|\(remote.attachments.map(\.attachmentId).joined(separator: ","))|\(remote.removedAttachmentIds.joined(separator: ","))|\(remote.workspaceUri)|\(remote.workspaceName)"
+        lastPushedSignatureByScope[scopeKey] = sig
+
+        NotificationCenter.default.post(name: .conversationDraftChanged, object: localKey)
+        syncTick &+= 1
+        schedulePersistState()
+    }
+
+    private func handleRemoteDeletedDraft(_ remote: RoamingDraft, scopeKey: String, localKey: String) {
+        let isSent = (remote.deletedReason == "sent")
+        let isFocusedAndDirty = (focusedScopeKey == scopeKey && dirtyScopes.contains(scopeKey))
+        let hasPendingConflict = pendingConflictByScope[scopeKey] != nil
+        if !isSent && (isFocusedAndDirty || hasPendingConflict) {
+            let currentSnap = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
+            if !currentSnap.isEmpty || hasPendingConflict {
+                debounceTasksByScope[scopeKey]?.cancel()
+                debounceTasksByScope[scopeKey] = nil
+                pendingConflictByScope[scopeKey] = DraftConflictState(
+                    scopeKey: scopeKey,
+                    localText: currentSnap.text,
+                    localAttachments: currentSnap.attachments,
+                    remoteDraft: remote,
+                    mergedAttachments: currentSnap.attachments
+                )
+                syncTick &+= 1
+                return
+            }
+        }
+        applyRemoteTombstone(scopeKey: scopeKey, localKey: localKey, rev: remote.rev, globalRev: remote.globalRev)
+    }
+
+    private func applyRemoteTombstone(scopeKey: String, localKey: String, rev: UInt64, globalRev: UInt64) {
+        debounceTasksByScope[scopeKey]?.cancel()
+        debounceTasksByScope[scopeKey] = nil
+        dirtyScopes.remove(scopeKey)
+        pendingConflictByScope.removeValue(forKey: scopeKey)
+        knownActiveServerScopes.remove(scopeKey)
+        removedAttachmentIdsByScope.removeValue(forKey: scopeKey)
+        imageRecordsByScope.removeValue(forKey: scopeKey)
+        richTextByScope.removeValue(forKey: scopeKey)
+        lastPushedSignatureByScope.removeValue(forKey: scopeKey)
+        if rev > 0 {
+            revByScope[scopeKey] = max(revByScope[scopeKey] ?? 0, rev)
+        }
+
+        isApplyingRemoteUpdateScopes.insert(scopeKey)
+        defer { isApplyingRemoteUpdateScopes.remove(scopeKey) }
+
+        if let vm = liveViewModel(forLocalKey: localKey) {
+            vm.clearFromRemoteTombstone()
+        }
+        if Self.isSessionLikeScope(scopeKey) {
+            CacheManager.shared.deleteLocalDraftSession(id: localKey)
+        } else {
+            CacheManager.shared.clearDraft(key: localKey)
+        }
+        NotificationCenter.default.post(name: .conversationDraftChanged, object: localKey)
+        syncTick &+= 1
+        schedulePersistState()
+    }
+
+    // MARK: - Conflict Resolution Actions (3 Banner Buttons)
+
+    /// User tapped **"使用远端版本"**: discards local divergence and adopts the remote draft completely.
+    public func resolveConflictUseRemote(scopeKey: String) {
+        guard let conflict = pendingConflictByScope.removeValue(forKey: scopeKey),
+              let localKey = Self.localKey(forScopeKey: scopeKey) else {
+            return
+        }
+        debounceTasksByScope[scopeKey]?.cancel()
+        debounceTasksByScope[scopeKey] = nil
+        dirtyScopes.remove(scopeKey)
+        removedAttachmentIdsByScope.removeValue(forKey: scopeKey)
+        syncTick &+= 1
+
+        if conflict.remoteDraft.deleted {
+            applyRemoteTombstone(
+                scopeKey: scopeKey,
+                localKey: localKey,
+                rev: conflict.remoteDraft.rev,
+                globalRev: conflict.remoteDraft.globalRev
+            )
+            return
+        }
+
+        guard let baseURL = AppSettings.shared.serverURL else {
+            // Even offline, apply the text & file metadata already in `conflict.remoteDraft`.
+            let reqEpoch = GatewayRuntimeState.shared.epoch
+            let ns = storageNamespace
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let fallbackURL = URL(string: "http://127.0.0.1")!
+                await self.adoptRemoteDraftSilently(conflict.remoteDraft, localKey: localKey, baseURL: fallbackURL, reqEpoch: reqEpoch, namespace: ns)
+            }
+            return
+        }
+        let reqEpoch = GatewayRuntimeState.shared.epoch
+        let ns = storageNamespace
+        Task { @MainActor [weak self] in
+            await self?.adoptRemoteDraftSilently(conflict.remoteDraft, localKey: localKey, baseURL: baseURL, reqEpoch: reqEpoch, namespace: ns)
+        }
+    }
+
+    /// User tapped **"保留当前并覆盖"**: force-pushes the current local composer text & attachments over the server revision.
+    public func resolveConflictKeepLocal(scopeKey: String) {
+        guard let conflict = pendingConflictByScope.removeValue(forKey: scopeKey) else {
+            return
+        }
+        debounceTasksByScope[scopeKey]?.cancel()
+        debounceTasksByScope[scopeKey] = nil
+        dirtyScopes.insert(scopeKey)
+        syncTick &+= 1
+
+        Task { @MainActor [weak self] in
+            await self?.pushDraft(
+                scopeKey: scopeKey,
+                force: true,
+                overrideBaseRev: conflict.remoteDraft.rev
+            )
+        }
+    }
+
+    /// User tapped **"合并两版"**: divider-concatenates local & remote text + applies OR-Set `mergedAttachments` -> `force: true` PUT.
+    public func resolveConflictMerge(scopeKey: String) {
+        guard let conflict = pendingConflictByScope.removeValue(forKey: scopeKey),
+              let localKey = Self.localKey(forScopeKey: scopeKey) else {
+            return
+        }
+        debounceTasksByScope[scopeKey]?.cancel()
+        debounceTasksByScope[scopeKey] = nil
+        syncTick &+= 1
+
+        let localTextNow = currentLocalText(forLocalKey: localKey)
+        let mergedText = Self.mergeTextsWithDivider(
+            localText: localTextNow,
+            remoteText: conflict.remoteDraft.text,
+            remoteDeviceLabel: conflict.remoteDeviceLabel
+        )
+        let currentSnap = buildLocalSnapshot(scopeKey: scopeKey, localKey: localKey)
+        let mergedAttachments = Self.mergeAttachmentsORSet(
+            serverAttachments: conflict.remoteDraft.attachments,
+            serverRemoved: conflict.remoteDraft.removedAttachmentIds,
+            clientAttachments: currentSnap.attachments,
+            clientRemoved: currentSnap.removedAttachmentIds
+        )
+
+        let reqEpoch = GatewayRuntimeState.shared.epoch
+        let ns = storageNamespace
+        let baseURL = AppSettings.shared.serverURL
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let existingImages = self.currentLocalImages(forLocalKey: localKey)
+            let existingRecords = self.imageRecordsByScope[scopeKey] ?? []
+
+            let (hydratedImages, hydratedRecords): ([Data], [DraftImageAttachmentRecord])
+            if let baseURL {
+                (hydratedImages, hydratedRecords) = await self.hydrateImageAttachments(
+                    mergedAttachments.filter(\.isImage),
+                    existingLocalImages: existingImages,
+                    existingRecords: existingRecords,
+                    baseURL: baseURL
+                )
+            } else {
+                (hydratedImages, hydratedRecords) = (existingImages, existingRecords)
+            }
+            guard GatewayRuntimeState.shared.epoch == reqEpoch, self.storageNamespace == ns else { return }
+
+            let existingFiles = DraftFileStore.shared.load(key: localKey)
+            let mergedFiles = self.mapRemoteFilesToDraftFiles(
+                mergedAttachments.filter { !$0.isImage },
+                existingFiles: existingFiles
+            )
+
+            // Apply merged draft locally immediately.
+            self.isApplyingRemoteUpdateScopes.insert(scopeKey)
+            self.imageRecordsByScope[scopeKey] = hydratedRecords
+            self.removedAttachmentIdsByScope[scopeKey] = []
+            for rec in hydratedRecords {
+                self.imageRecordByLocalHash[rec.localHash] = rec
+            }
+            DraftFileStore.shared.save(key: localKey, files: mergedFiles)
+            CacheManager.shared.saveDraftImages(key: localKey, images: hydratedImages)
+            if mergedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                CacheManager.shared.clearTextDraft(key: localKey)
+            } else {
+                CacheManager.shared.saveDraft(key: localKey, text: mergedText)
+            }
+            CacheManager.shared.recordDraftDate(key: localKey)
+
+            if let vm = self.liveViewModel(forLocalKey: localKey) {
+                vm.applyRemoteDraft(
+                    text: mergedText,
+                    images: hydratedImages,
+                    files: mergedFiles,
+                    workspaceUri: conflict.remoteDraft.workspaceUri,
+                    workspaceName: conflict.remoteDraft.workspaceName
+                )
+            }
+            self.isApplyingRemoteUpdateScopes.remove(scopeKey)
+            NotificationCenter.default.post(name: .conversationDraftChanged, object: localKey)
+
+            self.dirtyScopes.insert(scopeKey)
+            await self.pushDraft(
+                scopeKey: scopeKey,
+                force: true,
+                overrideBaseRev: conflict.remoteDraft.rev,
+                overrideText: mergedText,
+                overrideAttachments: mergedAttachments
+            )
+        }
+    }
+
+    // MARK: - Thumbnail Hydration & File Mapping
+
+    private func hydrateImageAttachments(
+        _ remoteImages: [RoamingDraftAttachment],
+        existingLocalImages: [Data],
+        existingRecords: [DraftImageAttachmentRecord],
+        baseURL: URL
+    ) async -> ([Data], [DraftImageAttachmentRecord]) {
+        guard !remoteImages.isEmpty else { return ([], []) }
+
+        var localByHash: [String: Data] = [:]
+        for img in existingLocalImages {
+            localByHash[Self.sha256Hex(img)] = img
+        }
+        var recordByAttId: [String: DraftImageAttachmentRecord] = [:]
+        for rec in existingRecords {
+            recordByAttId[rec.attachment.attachmentId.lowercased()] = rec
+        }
+
+        var resultImages: [Data] = []
+        var resultRecords: [DraftImageAttachmentRecord] = []
+
+        for att in remoteImages {
+            let attId = att.attachmentId.lowercased()
+            // 1. Already present locally in this scope?
+            if let existingRec = recordByAttId[attId], let existingBytes = localByHash[existingRec.localHash] {
+                resultImages.append(existingBytes)
+                resultRecords.append(existingRec)
+                continue
+            }
+            // 2. Check cached thumbnail on disk (`roaming_att_thumbs/<id>.jpg`).
+            if let cached = loadCachedThumbnail(attachmentId: attId) {
+                let hash = Self.sha256Hex(cached)
+                let rec = DraftImageAttachmentRecord(localHash: hash, attachment: att, isThumbnailOnly: true)
+                resultImages.append(cached)
+                resultRecords.append(rec)
+                continue
+            }
+            // 3. Download via `GET /api/v1/attachments/{id}?preview=thumb` (fallback to full bytes).
+            if let downloaded = await downloadAttachmentThumbnail(attachmentId: attId, baseURL: baseURL) {
+                saveCachedThumbnail(attachmentId: attId, data: downloaded)
+                let hash = Self.sha256Hex(downloaded)
+                let rec = DraftImageAttachmentRecord(localHash: hash, attachment: att, isThumbnailOnly: true)
+                resultImages.append(downloaded)
+                resultRecords.append(rec)
+            }
+        }
+
+        return (resultImages, resultRecords)
+    }
+
+    private func downloadAttachmentThumbnail(attachmentId: String, baseURL: URL) async -> Data? {
+        if let existing = inFlightThumbDownloads[attachmentId] {
+            return await existing.value
+        }
+        let task = Task<Data?, Never> {
+            do {
+                let data = try await APIClient.shared.fetchAttachmentData(
+                    id: attachmentId,
+                    preview: "thumb",
+                    baseURL: baseURL
+                )
+                if !data.isEmpty, UIImage(data: data) != nil {
+                    return data
+                }
+            } catch {
+                // Fall back to full attachment bytes when preview transcoding is unavailable.
+            }
+            do {
+                let full = try await APIClient.shared.fetchAttachmentData(
+                    id: attachmentId,
+                    preview: nil,
+                    baseURL: baseURL
+                )
+                if !full.isEmpty, UIImage(data: full) != nil {
+                    return full
+                }
+            } catch {
+                print("⚠️ [RoamingDrafts] failed to download image attachment \(attachmentId): \(error.localizedDescription)")
+            }
+            return nil
+        }
+        inFlightThumbDownloads[attachmentId] = task
+        let data = await task.value
+        inFlightThumbDownloads.removeValue(forKey: attachmentId)
+        return data
+    }
+
+    private func loadCachedThumbnail(attachmentId: String) -> Data? {
+        let fileURL = thumbDir(forNamespace: storageNamespace).appendingPathComponent("\(attachmentId).jpg")
+        guard let data = try? Data(contentsOf: fileURL), !data.isEmpty else { return nil }
+        return data
+    }
+
+    private func saveCachedThumbnail(attachmentId: String, data: Data) {
+        let fileURL = thumbDir(forNamespace: storageNamespace).appendingPathComponent("\(attachmentId).jpg")
+        Task.detached(priority: .utility) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+
+    private func mapRemoteFilesToDraftFiles(
+        _ remoteFiles: [RoamingDraftAttachment],
+        existingFiles: [DraftFile]
+    ) -> [DraftFile] {
+        var existingByAttId: [String: DraftFile] = [:]
+        for f in existingFiles {
+            if let attId = f.attachmentId?.lowercased(), !attId.isEmpty {
+                existingByAttId[attId] = f
+            }
+        }
+
+        var result: [DraftFile] = []
+        var seenIds = Set<String>()
+        for att in remoteFiles {
+            let attId = att.attachmentId.lowercased()
+            guard !attId.isEmpty, seenIds.insert(attId).inserted else { continue }
+            if var existing = existingByAttId[attId] {
+                existing.state = .done
+                existing.progress = 1
+                existing.error = nil
+                if existing.mimeType == nil { existing.mimeType = att.mimeType }
+                if existing.sha256 == nil { existing.sha256 = att.sha256 }
+                if existing.gatewayPath == nil { existing.gatewayPath = att.gatewayPath }
+                if existing.kind == nil { existing.kind = att.kind }
+                if existing.line == nil || existing.line?.isEmpty == true {
+                    existing.line = Self.formatGatewayLine(for: att)
+                }
+                result.append(existing)
+            } else {
+                result.append(DraftFile(
+                    id: "roam_\(attId)",
+                    name: att.filename,
+                    size: att.sizeBytes ?? 0,
+                    fileName: "",
+                    state: .done,
+                    progress: 1,
+                    attachmentId: attId,
+                    line: Self.formatGatewayLine(for: att),
+                    error: nil,
+                    estimatedTokens: att.estimatedTokens.map(Int64.init),
+                    mimeType: att.mimeType,
+                    sha256: att.sha256,
+                    gatewayPath: att.gatewayPath,
+                    kind: att.kind
+                ))
+            }
+        }
+        return result
+    }
+
+    private static func formatGatewayLine(for att: RoamingDraftAttachment) -> String? {
+        guard let path = att.gatewayPath?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty else {
+            return nil
+        }
+        let extRaw = (att.filename as NSString).pathExtension.lowercased()
+        let ext = extRaw.isEmpty ? att.kind : extRaw
+        let sizeLabel = Self.humanSize(att.sizeBytes ?? 0)
+        return "- \(path) (\(ext), \(sizeLabel))"
+    }
+
+    private static func humanSize(_ n: Int64) -> String {
+        if n >= (1 << 20) {
+            return String(format: "%.1f MB", Double(n) / Double(1 << 20))
+        }
+        if n >= (1 << 10) {
+            return "\(Int((Double(n) / Double(1 << 10)).rounded())) KB"
+        }
+        return "\(max(0, n)) B"
+    }
+
+    // MARK: - Local Snapshot Helpers
+
+    private func currentLocalText(forLocalKey localKey: String) -> String {
+        if let vm = liveViewModel(forLocalKey: localKey) {
+            return vm.inputText
+        }
+        let cached = CacheManager.shared.getDraft(for: localKey)
+        if !cached.isEmpty { return cached }
+        return CacheManager.shared.getLocalDraftSession(id: localKey)?.draftText ?? ""
+    }
+
+    private func currentLocalImages(forLocalKey localKey: String) -> [Data] {
+        if let vm = liveViewModel(forLocalKey: localKey) {
+            return vm.selectedImageData
+        }
+        return CacheManager.shared.getDraftImages(for: localKey)
+    }
+
+    private func buildLocalSnapshot(scopeKey: String, localKey: String) -> LocalDraftSnapshot {
+        let vm = liveViewModel(forLocalKey: localKey)
+        let text = currentLocalText(forLocalKey: localKey)
+        let images = currentLocalImages(forLocalKey: localKey)
+        let files = vm?.selectedFiles ?? DraftFileStore.shared.load(key: localKey)
+
+        var attachments: [RoamingDraftAttachment] = []
+        var seenDedup = Set<String>()
+        var hasPendingImageUpload = false
+
+        let scopeImageRecords = imageRecordsByScope[scopeKey] ?? []
+        for imgData in images {
+            let hash = Self.sha256Hex(imgData)
+            if let rec = scopeImageRecords.first(where: { $0.localHash == hash }) ?? imageRecordByLocalHash[hash] {
+                if seenDedup.insert(rec.attachment.dedupKey).inserted {
+                    attachments.append(rec.attachment)
+                }
+            } else if let uploaded = uploadedImageByLocalHash[hash] {
+                if seenDedup.insert(uploaded.dedupKey).inserted {
+                    attachments.append(uploaded)
+                }
+            } else {
+                hasPendingImageUpload = true
+            }
+        }
+
+        var hasPendingFileUpload = false
+        for file in files {
+            if let attId = file.attachmentId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+               file.isUploaded,
+               !attId.isEmpty {
+                let att = RoamingDraftAttachment(
+                    attachmentId: attId,
+                    kind: file.kind ?? Self.inferredAttachmentKind(for: file.name),
+                    filename: file.name,
+                    mimeType: file.mimeType,
+                    sizeBytes: file.size > 0 ? file.size : nil,
+                    sha256: file.sha256,
+                    gatewayPath: file.gatewayPath,
+                    estimatedTokens: file.estimatedTokens.map(Int.init),
+                    addedAtMs: nil,
+                    addedByDeviceId: deviceId
+                )
+                if seenDedup.insert(att.dedupKey).inserted {
+                    attachments.append(att)
+                }
+            } else if file.state == .pending || file.state == .uploading {
+                hasPendingFileUpload = true
+            }
+        }
+
+        var workspaceUri = ""
+        var workspaceName = ""
+        var title = ""
+
+        if Self.isSessionLikeScope(scopeKey) {
+            let proj = vm?.draftProject ?? vm?.draftSession?.project ?? CacheManager.shared.getLocalDraftSession(id: localKey)?.project
+            if let proj, !proj.isPureChat {
+                workspaceUri = proj.uri
+                workspaceName = proj.name
+            }
+            let firstLine = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                .components(separatedBy: .newlines)
+                .first?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !firstLine.isEmpty {
+                title = String(firstLine.prefix(48))
+            } else if !workspaceName.isEmpty {
+                title = workspaceName
+            }
+        } else if let vm {
+            if let wsUri = vm.workspaceUri, !wsUri.isEmpty {
+                workspaceUri = wsUri
+            }
+            if !vm.workspaceName.isEmpty && vm.workspaceName != "Chat" {
+                workspaceName = vm.workspaceName
+            }
+            if !vm.currentTitle.isEmpty {
+                title = vm.currentTitle
+            }
+        }
+
+        return LocalDraftSnapshot(
+            text: text,
+            images: images,
+            files: files,
+            attachments: attachments,
+            removedAttachmentIds: removedAttachmentIdsByScope[scopeKey] ?? [],
+            workspaceUri: workspaceUri,
+            workspaceName: workspaceName,
+            title: title,
+            hasPendingUploads: hasPendingImageUpload || hasPendingFileUpload
+        )
+    }
+
+    private func resolveProject(workspaceUri: String, workspaceName: String, fallback: ProjectItem?) -> ProjectItem {
+        let trimmedUri = workspaceUri.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedName = workspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedUri.isEmpty && (trimmedName.isEmpty || trimmedName == "Chat") {
+            if let fallback, fallback.isPureChat { return fallback }
+            return .pureChat
+        }
+        let projects = ProjectCacheManager.shared.loadProjects()
+        if !trimmedUri.isEmpty {
+            if let match = projects.first(where: { $0.uri == trimmedUri || $0.path == trimmedUri }) {
+                return match
+            }
+            let normalizedPath = trimmedUri.hasPrefix("file://")
+                ? String(trimmedUri.dropFirst(7)).removingPercentEncoding ?? String(trimmedUri.dropFirst(7))
+                : trimmedUri
+            if let match = projects.first(where: { $0.path == normalizedPath }) {
+                return match
+            }
+            let derivedName = !trimmedName.isEmpty ? trimmedName : ((normalizedPath as NSString).lastPathComponent)
+            return ProjectItem(
+                rawId: nil,
+                name: derivedName.isEmpty ? "Workspace" : derivedName,
+                uri: trimmedUri,
+                path: normalizedPath,
+                isWorkspace: true
+            )
+        }
+        if let match = projects.first(where: { $0.name == trimmedName || $0.displayName == trimmedName }) {
+            return match
+        }
+        if let fallback, !fallback.isPureChat, fallback.name == trimmedName {
+            return fallback
+        }
+        return ProjectItem(
+            rawId: nil,
+            name: trimmedName,
+            uri: "",
+            path: trimmedName,
+            isWorkspace: true
+        )
+    }
+
+    // MARK: - Deterministic OR-Set & Text Merge Helpers
+
+    public nonisolated static func mergeAttachmentsORSet(
+        serverAttachments: [RoamingDraftAttachment],
+        serverRemoved: [String],
+        clientAttachments: [RoamingDraftAttachment],
+        clientRemoved: [String]
+    ) -> [RoamingDraftAttachment] {
+        let clientRemSet = Set(clientRemoved.map { $0.lowercased() })
+        let serverRemSet = Set(serverRemoved.map { $0.lowercased() })
+        var seen = Set<String>()
+        var merged: [RoamingDraftAttachment] = []
+
+        func addIfAllowed(_ a: RoamingDraftAttachment, blocked: Set<String>) {
+            let id = a.attachmentId.lowercased()
+            guard !id.isEmpty, !blocked.contains(id) else { return }
+            guard seen.insert(a.dedupKey).inserted else { return }
+            merged.append(a)
+        }
+
+        for a in serverAttachments { addIfAllowed(a, blocked: clientRemSet) }
+        for a in clientAttachments { addIfAllowed(a, blocked: serverRemSet) }
+        if merged.count > 24 {
+            merged = Array(merged.prefix(24))
+        }
+        return merged
+    }
+
+    public nonisolated static func mergeTextsWithDivider(
+        localText: String,
+        remoteText: String,
+        remoteDeviceLabel: String = ""
+    ) -> String {
+        let localTrimmed = localText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let remoteTrimmed = remoteText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if localTrimmed.isEmpty { return remoteText }
+        if remoteTrimmed.isEmpty || localTrimmed == remoteTrimmed { return localText }
+        if localText.hasPrefix(remoteText) { return localText }
+        if remoteText.hasPrefix(localText) { return remoteText }
+        return "\(localTrimmed)\n\n---\n\n\(remoteTrimmed)"
+    }
+
+    private static func attachmentsEqual(_ a: [RoamingDraftAttachment], _ b: [RoamingDraftAttachment]) -> Bool {
+        guard a.count == b.count else { return false }
+        for i in 0..<a.count {
+            if a[i].attachmentId.lowercased() != b[i].attachmentId.lowercased() {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func inferredAttachmentKind(for filename: String) -> String {
+        let ext = (filename as NSString).pathExtension.lowercased()
+        // Intentionally omit svg for XSS safety.
+        if ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "avif"].contains(ext) {
+            return "image"
+        }
+        if ["mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "wma", "amr", "caf"].contains(ext) {
+            return "audio"
+        }
+        if ["mp4", "mov", "m4v", "webm", "mkv", "avi", "flv", "wmv", "3gp"].contains(ext) {
+            return "video"
+        }
+        return "file"
+    }
+
+    private var canSyncWithGateway: Bool {
+        AppSettings.shared.isPaired
+            && !AppSettings.shared.isDemoMode
+            && AppSettings.shared.serverURL != nil
+            && !isEndpointUnsupportedForCurrentGateway
+    }
+
+    private func advanceGlobalRev(_ rev: UInt64) {
+        if rev > globalRev {
+            globalRev = rev
+        }
+    }
+
+    private func resetWatermarksForServerStoreReset() {
+        globalRev = 0
+        revByScope.removeAll()
+        lastPushedSignatureByScope.removeAll()
+        schedulePersistState()
+    }
+
+    private func handleSyncError(_ error: Error, context: String) {
+        if case let APIError.serverError(statusCode, _) = error,
+           statusCode == 404 || statusCode == 405 || statusCode == 501 {
+            isEndpointUnsupportedForCurrentGateway = true
+            print("ℹ️ [RoamingDrafts] Gateway does not support /gateway/drafts (HTTP \(statusCode)); pausing sync until reconnect/switch")
+            return
+        }
+        print("⚠️ [RoamingDrafts] \(context) failed: \(error.localizedDescription)")
+    }
+}

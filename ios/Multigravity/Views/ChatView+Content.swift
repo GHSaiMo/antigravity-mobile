@@ -268,6 +268,7 @@ extension ChatView {
                     )
                 )
         }
+        .scrollClipDisabled()
         .defaultScrollAnchor(entryBookmark == nil ? .bottom : nil, for: .initialOffset)
         .defaultScrollAnchor(.top, for: .alignment)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

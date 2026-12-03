@@ -1008,7 +1008,7 @@ private struct WorkflowQuickGuideBanner: View {
                     .font(.system(size: 8.5, weight: .bold))
                     .foregroundColor(.indigo)
 
-                Text("Workflow")
+                Text("工作流")
                     .font(.system(size: 7.5, weight: .semibold))
                     .foregroundColor(.primary)
                     .padding(.horizontal, 6)

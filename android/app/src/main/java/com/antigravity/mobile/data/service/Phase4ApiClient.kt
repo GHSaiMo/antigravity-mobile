@@ -320,4 +320,102 @@ suspend fun ApiClient.setCascadeStarred(cascadeId: String, starred: Boolean): Re
         put("starred", starred)
     }).mapCatching { json.decodeFromString(it) }
 
+suspend fun ApiClient.fetchFileTransferLimits(): Result<FileTransferLimits> =
+    p3Get("/gateway/file-limits").mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.updateFileTransferLimits(
+    maxPreviewMB: Int? = null,
+    maxDownloadMB: Int? = null
+): Result<FileTransferLimits> =
+    p3PostJson("/gateway/file-limits", buildJsonObject {
+        if (maxPreviewMB != null) put("maxPreviewMB", maxPreviewMB)
+        if (maxDownloadMB != null) put("maxDownloadMB", maxDownloadMB)
+    }).mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.fetchConversationOrder(): Result<ConversationOrderPrefs> =
+    p3Get("/gateway/conversation-order").mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.updateConversationOrder(
+    orderMode: String? = null,
+    folderOrderAnchored: Boolean? = null,
+    customConversationOrder: Map<String, List<String>>? = null,
+    customFolderOrder: List<String>? = null,
+    pinnedFolderIds: List<String>? = null,
+    pinnedConversationOrder: List<String>? = null,
+    ifUnsetOnly: Boolean = false
+): Result<ConversationOrderPrefs> =
+    p3PostJson("/gateway/conversation-order", buildJsonObject {
+        if (!orderMode.isNullOrBlank()) put("orderMode", orderMode)
+        if (folderOrderAnchored != null) put("folderOrderAnchored", folderOrderAnchored)
+        if (customConversationOrder != null) {
+            put("customConversationOrder", buildJsonObject {
+                customConversationOrder.forEach { (k, v) ->
+                    put(k, kotlinx.serialization.json.JsonArray(v.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                }
+            })
+        }
+        if (customFolderOrder != null) {
+            put("customFolderOrder", kotlinx.serialization.json.JsonArray(customFolderOrder.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }
+        if (pinnedFolderIds != null) {
+            put("pinnedFolderIds", kotlinx.serialization.json.JsonArray(pinnedFolderIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }
+        if (pinnedConversationOrder != null) {
+            put("pinnedConversationOrder", kotlinx.serialization.json.JsonArray(pinnedConversationOrder.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }
+        if (ifUnsetOnly) put("ifUnsetOnly", true)
+    }).mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.fetchAIAssistLogs(
+    limit: Int = 100,
+    module: String = "",
+    status: String = ""
+): Result<TranslationLogsResponse> {
+    val params = mutableListOf("limit=$limit")
+    if (module.isNotBlank()) params.add("module=${urlEnc(module)}")
+    if (status.isNotBlank()) params.add("status=${urlEnc(status)}")
+    return p3Get("/gateway/ai-assist/logs?${params.joinToString("&")}").mapCatching {
+        json.decodeFromString(it)
+    }
+}
+
+suspend fun ApiClient.clearAIAssistLogs(): Result<Boolean> =
+    p3Delete("/gateway/ai-assist/logs").map { true }
+
+suspend fun ApiClient.fetchUIPreferences(): Result<RoamingUIPreferences> =
+    p3Get("/gateway/ui-preferences").mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.updateUIPreferences(
+    showToolDetails: Boolean? = null,
+    showRunningTasksExpanded: Boolean? = null,
+    showAlwaysContextMeter: Boolean? = null,
+    newChatLaunchpadEnabled: Boolean? = null,
+    weeklyPaceCursor: Boolean? = null,
+    modelPickerQuotaEnabled: Boolean? = null,
+    modelPickerQuotaWindow: String? = null,
+    showInputBarPermissionChip: Boolean? = null,
+    groupByWorkspace: Boolean? = null,
+    selectedQuotaBucket: String? = null,
+    cockpitEmailMasked: Boolean? = null,
+    shareCardSkinId: String? = null,
+    appLanguage: String? = null,
+    ifUnsetOnly: Boolean = false
+): Result<RoamingUIPreferences> =
+    p3PostJson("/gateway/ui-preferences", buildJsonObject {
+        if (showToolDetails != null) put("showToolDetails", showToolDetails)
+        if (showRunningTasksExpanded != null) put("showRunningTasksExpanded", showRunningTasksExpanded)
+        if (showAlwaysContextMeter != null) put("showAlwaysContextMeter", showAlwaysContextMeter)
+        if (newChatLaunchpadEnabled != null) put("newChatLaunchpadEnabled", newChatLaunchpadEnabled)
+        if (weeklyPaceCursor != null) put("weeklyPaceCursor", weeklyPaceCursor)
+        if (modelPickerQuotaEnabled != null) put("modelPickerQuotaEnabled", modelPickerQuotaEnabled)
+        if (modelPickerQuotaWindow != null) put("modelPickerQuotaWindow", modelPickerQuotaWindow)
+        if (showInputBarPermissionChip != null) put("showInputBarPermissionChip", showInputBarPermissionChip)
+        if (groupByWorkspace != null) put("groupByWorkspace", groupByWorkspace)
+        if (selectedQuotaBucket != null) put("selectedQuotaBucket", selectedQuotaBucket)
+        if (cockpitEmailMasked != null) put("cockpitEmailMasked", cockpitEmailMasked)
+        if (shareCardSkinId != null) put("shareCardSkinId", shareCardSkinId)
+        if (appLanguage != null) put("appLanguage", appLanguage)
+        if (ifUnsetOnly) put("ifUnsetOnly", true)
+    }).mapCatching { json.decodeFromString(it) }
+
 // endregion

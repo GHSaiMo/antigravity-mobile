@@ -62,7 +62,7 @@ public struct ManualPairingSheet: View {
                     
                     // Host input
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("网关 IP 或域名 (Host)")
+                        Text("网关 IP 或域名")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(.secondary)
                         
@@ -104,7 +104,7 @@ public struct ManualPairingSheet: View {
                     
                     // Port input
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("端口号 (Port)")
+                        Text("端口号")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(.secondary)
                         
@@ -142,7 +142,7 @@ public struct ManualPairingSheet: View {
                     
                     // Code input
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("配对码 (Code)")
+                        Text("配对码")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(.secondary)
                         

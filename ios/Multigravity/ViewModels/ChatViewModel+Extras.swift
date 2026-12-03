@@ -7,6 +7,7 @@ public struct ChangesSheetState: Sendable {
     public var isLoading: Bool = true
     public var data: CascadeChangesResponse? = nil
     public var error: String? = nil
+    public var initialTab: CascadeChangesSheet.SheetTab = .changes
 }
 
 /// Git 提交浮窗状态。
@@ -88,10 +89,17 @@ extension ChatViewModel {
         let prs = g?.pullRequests ?? []
         hasGitChanges = hasFiles || !prs.isEmpty
         hasUncommittedFiles = hasFiles
+        let commitWord: String = {
+            switch AppUILanguage.current {
+            case .zhHans, .zhHant: return "提交"
+            case .ja: return "コミット"
+            case .en: return "Commit"
+            }
+        }()
         if let firstPR = prs.first, firstPR.number > 0 {
-            gitChipLabel = hasFiles ? "Commit · #\(firstPR.number)" : "PR #\(firstPR.number)"
+            gitChipLabel = hasFiles ? "\(commitWord) · #\(firstPR.number)" : "PR #\(firstPR.number)"
         } else {
-            gitChipLabel = "Commit"
+            gitChipLabel = commitWord
         }
         hasSessionChanges = c?.hasChanges ?? false
     }
@@ -134,6 +142,11 @@ extension ChatViewModel {
             cacheManager.saveLocalDraftSession(created)
         }
 
+        let currentDraftKey = draftKey
+        if !currentDraftKey.isEmpty {
+            RoamingDraftSyncManager.shared.noteDraftMetadataChanged(localKey: currentDraftKey)
+        }
+
         Task { @MainActor [weak self] in
             guard let self else { return }
             await self.refreshActionAvailability()
@@ -172,21 +185,23 @@ extension ChatViewModel {
 
     // MARK: - 本会话改动
 
-    public func openChangesSheet() {
+    public func openChangesSheet(initialTab: CascadeChangesSheet.SheetTab = .changes) {
         guard let url = settings.serverURL else { return }
         guard !isLocalDraftSession else {
-            errorMessage = String(localized: "新会话还没有任何改动")
+            errorMessage = initialTab == .files
+                ? String(localized: "新会话还没有关联工作区文件")
+                : String(localized: "新会话还没有任何改动")
             return
         }
-        changesSheet = ChangesSheetState()
+        changesSheet = ChangesSheetState(initialTab: initialTab)
         let id = cascadeId
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
                 let res = try await apiClient.fetchCascadeChanges(cascadeId: id, baseURL: url)
-                self.changesSheet = ChangesSheetState(isLoading: false, data: res)
+                self.changesSheet = ChangesSheetState(isLoading: false, data: res, initialTab: initialTab)
             } catch {
-                self.changesSheet = ChangesSheetState(isLoading: false, error: error.localizedDescription)
+                self.changesSheet = ChangesSheetState(isLoading: false, error: error.localizedDescription, initialTab: initialTab)
             }
         }
     }

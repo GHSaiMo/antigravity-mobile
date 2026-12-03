@@ -87,9 +87,13 @@ import com.antigravity.mobile.data.service.LinkHealth
 import com.antigravity.mobile.data.service.LinkHealthState
 import com.antigravity.mobile.data.service.LinkSnapshot
 import com.antigravity.mobile.data.service.PreferencesManager
+import com.antigravity.mobile.data.service.clearAIAssistLogs
+import com.antigravity.mobile.data.service.fetchAIAssistLogs
 import com.antigravity.mobile.data.service.fetchDesktopUpdateStatus
+import com.antigravity.mobile.data.service.fetchFileTransferLimits
 import com.antigravity.mobile.data.service.fetchGatewaySelfUpdateStatus
 import com.antigravity.mobile.data.service.fetchPermissionSettings
+import com.antigravity.mobile.data.service.updateFileTransferLimits
 import com.antigravity.mobile.data.service.updatePermissionPreset
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.theme.modelProviderAccent
@@ -110,6 +114,8 @@ private enum class SettingsSubpage {
     NOTIFICATION_ALERTS,
     AI_ASSIST,
     AI_ASSIST_ENGINE,
+    AI_ASSIST_NEXT_PROMPT_ENGINE,
+    AI_ASSIST_LOGS,
     TIPS,
     HOST_UPDATES;
 
@@ -134,11 +140,25 @@ private enum class SettingsSubpage {
                 L10n.AppLang.ZH -> "智能辅助"
             }
             AI_ASSIST_ENGINE -> when (L10n.currentLang) {
-                L10n.AppLang.EN -> "Inference Channel"
-                L10n.AppLang.JA -> "推論チャネル"
-                L10n.AppLang.TR -> "Çıkarım Kanalı"
-                L10n.AppLang.ZH_HANT -> "推論通道"
-                L10n.AppLang.ZH -> "推理通道"
+                L10n.AppLang.EN -> "Translation Engine"
+                L10n.AppLang.JA -> "翻訳推論チャネル"
+                L10n.AppLang.TR -> "Çeviri Motoru"
+                L10n.AppLang.ZH_HANT -> "翻譯推論通道"
+                L10n.AppLang.ZH -> "翻译推理通道"
+            }
+            AI_ASSIST_NEXT_PROMPT_ENGINE -> when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Next-Prompt Engine"
+                L10n.AppLang.JA -> "プロンプト提案チャネル"
+                L10n.AppLang.TR -> "İstem Öneri Motoru"
+                L10n.AppLang.ZH_HANT -> "提示詞建議通道"
+                L10n.AppLang.ZH -> "提示词建议通道"
+            }
+            AI_ASSIST_LOGS -> when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Translation Logs"
+                L10n.AppLang.JA -> "翻訳ログ"
+                L10n.AppLang.TR -> "Çeviri Günlükleri"
+                L10n.AppLang.ZH_HANT -> "翻譯診斷日誌"
+                L10n.AppLang.ZH -> "翻译诊断日志"
             }
             TIPS -> "手势与使用技巧".loc
             HOST_UPDATES -> "宿主机更新".loc
@@ -304,9 +324,14 @@ fun SettingsSheet(
         renderedSubpage = target
         activeSubpage = target
     }
+    val isAIAssistChild: (SettingsSubpage?) -> Boolean = {
+        it == SettingsSubpage.AI_ASSIST_ENGINE ||
+            it == SettingsSubpage.AI_ASSIST_NEXT_PROMPT_ENGINE ||
+            it == SettingsSubpage.AI_ASSIST_LOGS
+    }
     val navigateBack: () -> Unit = {
         focusManager.clearFocus()
-        if (activeSubpage == SettingsSubpage.AI_ASSIST_ENGINE) {
+        if (isAIAssistChild(activeSubpage)) {
             renderedSubpage = SettingsSubpage.AI_ASSIST
             activeSubpage = SettingsSubpage.AI_ASSIST
         } else {
@@ -462,7 +487,7 @@ fun SettingsSheet(
                                         },
                                         onDragEnd = {
                                             if (widthPx > 0f && totalDragX > widthPx * 0.28f) {
-                                                if (activeSubpage == SettingsSubpage.AI_ASSIST_ENGINE) {
+                                                if (isAIAssistChild(activeSubpage)) {
                                                     navigateBack()
                                                     sheetScope.launch {
                                                         subpageProgress.animateTo(
@@ -503,7 +528,7 @@ fun SettingsSheet(
                             SettingsPageHeader(
                                 title = currentSubpage.title,
                                 showBack = true,
-                                backLabel = if (currentSubpage == SettingsSubpage.AI_ASSIST_ENGINE) {
+                                backLabel = if (isAIAssistChild(currentSubpage)) {
                                     SettingsSubpage.AI_ASSIST.title
                                 } else {
                                     "设置".loc
@@ -548,6 +573,7 @@ fun SettingsSheet(
                                     )
                                     SettingsSubpage.COMPACT -> CompactModeSubpageContent(prefs = prefs)
                                     SettingsSubpage.NOTIFICATION_ALERTS -> NotificationAlertsSubpageContent(
+                                        prefs = prefs,
                                         alertPrefs = alertPrefs,
                                         syncError = alertPrefsError,
                                         isPaired = prefs.isPaired(),
@@ -592,10 +618,30 @@ fun SettingsSheet(
                                                     com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
                                                 }
                                             }
+                                        },
+                                        onOpenNextPromptEngineSettings = {
+                                            openSubpage(SettingsSubpage.AI_ASSIST_NEXT_PROMPT_ENGINE)
+                                            if (prefs.isPaired()) {
+                                                sheetScope.launch {
+                                                    com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
+                                                }
+                                            }
+                                        },
+                                        onOpenTranslationLogs = {
+                                            openSubpage(SettingsSubpage.AI_ASSIST_LOGS)
                                         }
                                     )
                                     SettingsSubpage.AI_ASSIST_ENGINE -> AIAssistEngineSubpageContent(
                                         status = aiAssistStatus,
+                                        isPaired = prefs.isPaired(),
+                                        isNextPromptTarget = false
+                                    )
+                                    SettingsSubpage.AI_ASSIST_NEXT_PROMPT_ENGINE -> AIAssistEngineSubpageContent(
+                                        status = aiAssistStatus,
+                                        isPaired = prefs.isPaired(),
+                                        isNextPromptTarget = true
+                                    )
+                                    SettingsSubpage.AI_ASSIST_LOGS -> AIAssistLogsSubpageContent(
                                         isPaired = prefs.isPaired()
                                     )
                                     SettingsSubpage.TIPS -> TipsAndGesturesSubpageContent()
@@ -690,6 +736,13 @@ fun SettingsSheet(
                 Button(
                     onClick = {
                         showClearCacheAlert = false
+                        com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()
+                            ?.clearActiveLocalCache(context)
+                            ?: run {
+                                com.antigravity.mobile.data.service.CacheManager(context).clearAllSessions()
+                                com.antigravity.mobile.data.service.DocumentCacheManager(context).clearCache()
+                                com.antigravity.mobile.data.service.AIAssistCache.clearStepDetailCache()
+                            }
                         Toast.makeText(context, "本地缓存已清空".loc, Toast.LENGTH_SHORT).show()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accentRed)
@@ -1903,6 +1956,109 @@ private fun MainSettingsContent(
             }
         }
 
+        // MARK: - 6.5 文件传输限额（跨端同步 /gateway/file-limits）
+        if (isPaired) {
+            var maxPreviewMB by remember { mutableIntStateOf(50) }
+            var maxDownloadMB by remember { mutableIntStateOf(0) }
+            var showPreviewMenu by remember { mutableStateOf(false) }
+            var showDownloadMenu by remember { mutableStateOf(false) }
+            val limitsScope = rememberCoroutineScope()
+            val previewOptions = remember { listOf(20, 50, 100, 200, 500) }
+            val downloadOptions = remember { listOf(200, 500, 1024, 2048, 0) }
+            fun formatLimitMB(mb: Int): String = when {
+                mb <= 0 -> "不限制".loc
+                mb >= 1024 && mb % 1024 == 0 -> "${mb / 1024} GB"
+                else -> "$mb MB"
+            }
+            LaunchedEffect(isPaired) {
+                prefs.syncUIPreferencesFromGateway()
+                ApiClient.defaultInstance?.fetchFileTransferLimits()?.onSuccess { lim ->
+                    maxPreviewMB = if (lim.maxPreviewMB in previewOptions) lim.maxPreviewMB else 50
+                    maxDownloadMB = if (lim.maxDownloadMB in downloadOptions) lim.maxDownloadMB else 0
+                }
+            }
+            SettingsSection(
+                title = "文件传输限额".loc,
+                footer = "与桌面端和网页端共享同一套限额。超过在线预览上限的文件将提示直接下载，避免占用客户端内存。".loc
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showPreviewMenu = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(text = "在线预览上限".loc, color = colors.textPrimary, fontSize = 15.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(text = formatLimitMB(maxPreviewMB), color = colors.textSecondary, fontSize = 14.sp)
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        DropdownMenu(expanded = showPreviewMenu, onDismissRequest = { showPreviewMenu = false }) {
+                            previewOptions.forEach { mb ->
+                                DropdownMenuItem(
+                                    text = { Text(formatLimitMB(mb), color = if (mb == maxPreviewMB) colors.accentBlue else colors.textPrimary) },
+                                    onClick = {
+                                        showPreviewMenu = false
+                                        maxPreviewMB = mb
+                                        limitsScope.launch {
+                                            ApiClient.defaultInstance?.updateFileTransferLimits(maxPreviewMB = mb)?.onSuccess { lim ->
+                                                maxPreviewMB = lim.maxPreviewMB
+                                                maxDownloadMB = lim.maxDownloadMB
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showDownloadMenu = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(text = "单文件下载上限".loc, color = colors.textPrimary, fontSize = 15.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(text = formatLimitMB(maxDownloadMB), color = colors.textSecondary, fontSize = 14.sp)
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        DropdownMenu(expanded = showDownloadMenu, onDismissRequest = { showDownloadMenu = false }) {
+                            downloadOptions.forEach { mb ->
+                                DropdownMenuItem(
+                                    text = { Text(formatLimitMB(mb), color = if (mb == maxDownloadMB) colors.accentBlue else colors.textPrimary) },
+                                    onClick = {
+                                        showDownloadMenu = false
+                                        maxDownloadMB = mb
+                                        limitsScope.launch {
+                                            ApiClient.defaultInstance?.updateFileTransferLimits(maxDownloadMB = mb)?.onSuccess { lim ->
+                                                maxPreviewMB = lim.maxPreviewMB
+                                                maxDownloadMB = lim.maxDownloadMB
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // MARK: - 7. 存储 (整体下移一行，放在关于的上面)
         SettingsSection(
             title = "存储".loc,
@@ -2865,6 +3021,7 @@ private fun ThemeModeSegmentedRow(
 
 @Composable
 private fun NotificationAlertsSubpageContent(
+    prefs: PreferencesManager,
     alertPrefs: ApiClient.AlertPreferencesPayload,
     syncError: String?,
     isPaired: Boolean,
@@ -2873,6 +3030,7 @@ private fun NotificationAlertsSubpageContent(
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     val stallMins = if (alertPrefs.stallMinutes > 0) alertPrefs.stallMinutes else 8
+    val summaryVisibility by prefs.liveActivitySummaryVisibilityFlow.collectAsState()
 
     fun t5(zh: String, zhHant: String, en: String, ja: String, tr: String): String = when (L10n.currentLang) {
         L10n.AppLang.EN -> en
@@ -3055,6 +3213,86 @@ private fun NotificationAlertsSubpageContent(
                         onToggle("quota_anomaly", it)
                     }
                 )
+            }
+        }
+
+        SettingsSection(
+            title = t4("锁屏与通知摘要隐私", "鎖定畫面與通知摘要隱私", "Lock-Screen & Notification Privacy", "ロック画面と通知のプライバシー"),
+            footer = t4(
+                "控制实时任务通知与提醒横幅在锁屏及通知栏中是否隐藏会话标题与命令摘要。",
+                "控制即時任務通知與提醒橫幅在鎖定畫面及通知列中是否隱藏對話標題與命令摘要。",
+                "Control whether session titles and command snippets are redacted on the lock screen or in all notifications.",
+                "ロック画面や通知でセッション名・コマンド概要を隠すかどうかを設定します。"
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                val privacyOptions = listOf(
+                    Triple(
+                        PreferencesManager.SUMMARY_VISIBILITY_ALWAYS,
+                        t4("始终显示摘要", "始終顯示摘要", "Always Show Summary", "常に概要を表示"),
+                        t4("锁屏与解锁状态均展示会话标题与步骤摘要", "鎖定與解鎖皆顯示對話標題與步驟摘要", "Show session title and step summary on lock screen", "ロック画面でもタイトルと進捗を表示")
+                    ),
+                    Triple(
+                        PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN,
+                        t4("仅锁屏隐藏（推荐）", "僅鎖定畫面隱藏（推薦）", "Hide on Lock Screen (Recommended)", "ロック画面のみ非表示（推奨）"),
+                        t4("锁屏仅显示通用进度，解锁后展示完整详情", "鎖定畫面僅顯示通用進度，解鎖後顯示完整詳情", "Redact details while locked; reveal after unlocking", "ロック時は汎用表示、解除後に詳細を表示")
+                    ),
+                    Triple(
+                        PreferencesManager.SUMMARY_VISIBILITY_NEVER,
+                        t4("始终隐藏摘要", "始終隱藏摘要", "Always Hide Summary", "常に概要を非表示"),
+                        t4("通知栏始终仅显示「Multigravity」与通用状态", "通知列始終僅顯示「Multigravity」與通用狀態", "Always mask title and snippet in notifications", "通知欄でも常に汎用ステータスのみ表示")
+                    )
+                )
+                privacyOptions.forEachIndexed { idx, (value, titleText, descText) ->
+                    val selected = summaryVisibility == value
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptic.light()
+                                prefs.liveActivitySummaryVisibility = value
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = titleText,
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = descText,
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = colors.accentBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (idx < privacyOptions.lastIndex) {
+                        HorizontalDivider(
+                            color = colors.separator.copy(alpha = 0.35f),
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 16.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -3294,7 +3532,9 @@ private fun AIAssistSubpageContent(
     syncError: String?,
     isPaired: Boolean,
     onSyncError: (String?) -> Unit,
-    onOpenEngineSettings: () -> Unit
+    onOpenEngineSettings: () -> Unit,
+    onOpenNextPromptEngineSettings: () -> Unit = {},
+    onOpenTranslationLogs: () -> Unit = {}
 ) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
@@ -3689,47 +3929,129 @@ private fun AIAssistSubpageContent(
                 }
             }
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                    .clickable {
-                        haptic.light()
-                        onOpenEngineSettings()
-                    }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = when (L10n.currentLang) {
-                        L10n.AppLang.EN -> "Engine & API Source"
-                        L10n.AppLang.JA -> "エンジンと API ソース"
-                        L10n.AppLang.TR -> "Motor ve API Kaynağı"
-                        L10n.AppLang.ZH_HANT -> "推論引擎與 API 來源"
-                        L10n.AppLang.ZH -> "推理引擎与 API 来源"
-                    },
-                    color = colors.textPrimary,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptic.light()
+                            onOpenEngineSettings()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status),
-                        color = if (status.usingCustomEngine) colors.accentIndigo else colors.textSecondary,
-                        fontSize = 13.5.sp,
+                        text = when (L10n.currentLang) {
+                            L10n.AppLang.EN -> "Translation Engine"
+                            L10n.AppLang.JA -> "翻訳エンジン"
+                            L10n.AppLang.ZH_HANT -> "翻譯推理通道"
+                            L10n.AppLang.ZH -> "翻译推理通道"
+                        },
+                        color = colors.textPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 170.dp)
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = com.antigravity.mobile.data.service.AIAssistCache.engineSummaryLabel(status),
+                            color = if (status.usingCustomEngine) colors.accentIndigo else colors.textSecondary,
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 170.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptic.light()
+                            onOpenNextPromptEngineSettings()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = when (L10n.currentLang) {
+                            L10n.AppLang.EN -> "Next-Prompt Engine"
+                            L10n.AppLang.JA -> "プロンプト提案エンジン"
+                            L10n.AppLang.ZH_HANT -> "提示詞建議通道"
+                            L10n.AppLang.ZH -> "提示词建议通道"
+                        },
+                        color = colors.textPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = com.antigravity.mobile.data.service.AIAssistCache.nextPromptEngineSummaryLabel(status),
+                            color = if (status.prefs.nextPromptEngineMode.isNotBlank() && status.prefs.nextPromptEngineMode != "inherit") colors.accentIndigo else colors.textSecondary,
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 170.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptic.light()
+                            onOpenTranslationLogs()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = when (L10n.currentLang) {
+                            L10n.AppLang.EN -> "Translation & Diagnostic Logs"
+                            L10n.AppLang.JA -> "翻訳ログ・モジュール診断"
+                            L10n.AppLang.ZH_HANT -> "翻譯日誌與模組診斷"
+                            L10n.AppLang.ZH -> "翻译日志与模块诊断"
+                        },
+                        color = colors.textPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -3748,7 +4070,8 @@ private fun AIAssistSubpageContent(
 @Composable
 private fun AIAssistEngineSubpageContent(
     status: com.antigravity.mobile.data.service.AIAssistStatusPayload,
-    isPaired: Boolean
+    isPaired: Boolean,
+    isNextPromptTarget: Boolean = false
 ) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
@@ -3762,16 +4085,35 @@ private fun AIAssistEngineSubpageContent(
         L10n.AppLang.ZH -> zh
     }
 
-    val providers = remember(status.providers, L10n.currentLang) {
+    val baseProviders = remember(status.providers, L10n.currentLang) {
         com.antigravity.mobile.data.service.AIAssistCache.availableProviders(status)
     }
-    val savedMode = status.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "builtin" }
+    val providers = remember(baseProviders, isNextPromptTarget, L10n.currentLang) {
+        if (isNextPromptTarget) {
+            listOf(
+                com.antigravity.mobile.data.service.AIAssistProviderSpec(
+                    id = "inherit",
+                    name = t4("跟随翻译通道", "跟隨翻譯通道", "Follow Translation Engine", "翻訳エンジンに追従"),
+                    requiresApiKey = false
+                )
+            ) + baseProviders
+        } else {
+            baseProviders
+        }
+    }
+    val savedMode = if (isNextPromptTarget) {
+        status.prefs.nextPromptEngineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "inherit" }
+    } else {
+        status.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "builtin" }
+    }
+    val savedBaseUrl = if (isNextPromptTarget) status.prefs.nextPromptCustomBaseUrl else status.prefs.customBaseUrl
+    val savedModel = if (isNextPromptTarget) status.prefs.nextPromptCustomModel else status.prefs.customModel
 
-    var draftMode by remember { mutableStateOf(savedMode) }
-    var draftBaseUrl by remember { mutableStateOf(status.prefs.customBaseUrl) }
-    var draftModel by remember { mutableStateOf(status.prefs.customModel) }
-    var draftApiKey by remember { mutableStateOf("") }
-    var dirty by remember { mutableStateOf(false) }
+    var draftMode by remember(isNextPromptTarget) { mutableStateOf(savedMode) }
+    var draftBaseUrl by remember(isNextPromptTarget) { mutableStateOf(savedBaseUrl) }
+    var draftModel by remember(isNextPromptTarget) { mutableStateOf(savedModel) }
+    var draftApiKey by remember(isNextPromptTarget) { mutableStateOf("") }
+    var dirty by remember(isNextPromptTarget) { mutableStateOf(false) }
     var showKeyPlaintext by remember { mutableStateOf(false) }
 
     var isBusy by remember { mutableStateOf(false) }
@@ -3794,11 +4136,11 @@ private fun AIAssistEngineSubpageContent(
         }
     }
 
-    LaunchedEffect(status.prefs.engineMode, status.prefs.customBaseUrl, status.prefs.customModel) {
+    LaunchedEffect(savedMode, savedBaseUrl, savedModel, isNextPromptTarget) {
         if (!dirty) {
-            draftMode = status.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "builtin" }
-            draftBaseUrl = status.prefs.customBaseUrl
-            draftModel = status.prefs.customModel
+            draftMode = savedMode
+            draftBaseUrl = savedBaseUrl
+            draftModel = savedModel
         }
     }
 
@@ -3836,8 +4178,8 @@ private fun AIAssistEngineSubpageContent(
         remoteModels = emptyList()
         remoteModelsSlotKey = ""
         if (newMode == savedMode) {
-            draftBaseUrl = status.prefs.customBaseUrl
-            draftModel = status.prefs.customModel
+            draftBaseUrl = savedBaseUrl
+            draftModel = savedModel
         } else {
             val spec = providers.firstOrNull { it.id == newMode }
             draftBaseUrl = spec?.defaultBaseUrl.orEmpty()
@@ -3859,9 +4201,13 @@ private fun AIAssistEngineSubpageContent(
                 com.antigravity.mobile.data.service.AIAssistCache.update(updated)
                 draftApiKey = ""
                 dirty = false
-                draftMode = updated.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "builtin" }
-                draftBaseUrl = updated.prefs.customBaseUrl
-                draftModel = updated.prefs.customModel
+                draftMode = if (isNextPromptTarget) {
+                    updated.prefs.nextPromptEngineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "inherit" }
+                } else {
+                    updated.prefs.engineMode.trim().lowercase(java.util.Locale.ROOT).ifEmpty { "builtin" }
+                }
+                draftBaseUrl = if (isNextPromptTarget) updated.prefs.nextPromptCustomBaseUrl else updated.prefs.customBaseUrl
+                draftModel = if (isNextPromptTarget) updated.prefs.nextPromptCustomModel else updated.prefs.customModel
                 if (isTest && updated.testOk != null) {
                     feedbackOk = updated.testOk
                     feedbackLatencyMs = updated.testLatencyMs
@@ -4008,7 +4354,11 @@ private fun AIAssistEngineSubpageContent(
                         modifier = Modifier.weight(1f, fill = false).padding(end = 10.dp)
                     )
                     Text(
-                        text = status.modelName.ifBlank { "Gemini 3.8 Flash" },
+                        text = if (isNextPromptTarget) {
+                            com.antigravity.mobile.data.service.AIAssistCache.nextPromptEngineSummaryLabel(status)
+                        } else {
+                            status.modelName.ifBlank { "Gemini 3.8 Flash" }
+                        },
                         color = colors.textPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
@@ -4020,12 +4370,24 @@ private fun AIAssistEngineSubpageContent(
             }
         }
 
-        // Explicit switch back to builtin button when draft is builtin while custom is active
-        if (draftMode == "builtin" && status.usingCustomEngine) {
+        // Explicit switch button when draft is builtin or inherit while a different mode is active
+        val showSwitchToSimpleMode = if (isNextPromptTarget) {
+            (draftMode == "inherit" || draftMode == "builtin") && draftMode != savedMode
+        } else {
+            draftMode == "builtin" && status.usingCustomEngine
+        }
+        if (showSwitchToSimpleMode) {
             Button(
                 onClick = {
                     haptic.light()
-                    submitEnginePatch(buildJsonObject { put("engineMode", "builtin") }, isTest = false)
+                    val patch = if (isNextPromptTarget) {
+                        buildJsonObject {
+                            put("nextPromptEngineMode", if (draftMode == "inherit") "" else draftMode)
+                        }
+                    } else {
+                        buildJsonObject { put("engineMode", "builtin") }
+                    }
+                    submitEnginePatch(patch, isTest = false)
                 },
                 enabled = isPaired && !isBusy,
                 colors = ButtonDefaults.buttonColors(
@@ -4046,7 +4408,11 @@ private fun AIAssistEngineSubpageContent(
                     Spacer(modifier = Modifier.width(8.dp))
                 }
                 Text(
-                    text = t5("切换回内置通道", "切換回內建通道", "Switch Back to Built-in", "内蔵チャネルに戻す", "Yerleşik Kanala Dön"),
+                    text = if (isNextPromptTarget && draftMode == "inherit") {
+                        t5("恢复跟随翻译通道", "恢復跟隨翻譯通道", "Follow Translation Engine", "翻訳エンジンに追従する", "Çeviri Motorunu İzle")
+                    } else {
+                        t5("切换为 Antigravity 内置通道", "切換為 Antigravity 內建通道", "Use Antigravity Built-in", "Antigravity 内蔵を使用する", "Antigravity Dahili Kullan")
+                    },
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -4054,7 +4420,7 @@ private fun AIAssistEngineSubpageContent(
         }
 
         // Section 2: Custom Engine Configuration
-        if (draftMode != "builtin") {
+        if (draftMode != "builtin" && draftMode != "inherit") {
             if (currentProvider.endpointPresets.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -4480,11 +4846,19 @@ private fun AIAssistEngineSubpageContent(
                     onClick = {
                         haptic.light()
                         val patch = buildJsonObject {
-                            put("engineMode", draftMode)
-                            put("customBaseUrl", draftBaseUrl.trim())
-                            put("customModel", draftModel.trim())
-                            val k = draftApiKey.trim()
-                            if (k.isNotEmpty()) put("customApiKey", k)
+                            if (isNextPromptTarget) {
+                                put("nextPromptEngineMode", if (draftMode == "inherit") "" else draftMode)
+                                put("nextPromptCustomBaseUrl", draftBaseUrl.trim())
+                                put("nextPromptCustomModel", draftModel.trim())
+                                val k = draftApiKey.trim()
+                                if (k.isNotEmpty()) put("nextPromptCustomApiKey", k)
+                            } else {
+                                put("engineMode", draftMode)
+                                put("customBaseUrl", draftBaseUrl.trim())
+                                put("customModel", draftModel.trim())
+                                val k = draftApiKey.trim()
+                                if (k.isNotEmpty()) put("customApiKey", k)
+                            }
                         }
                         submitEnginePatch(patch, isTest = false)
                     },
@@ -4509,12 +4883,22 @@ private fun AIAssistEngineSubpageContent(
                     onClick = {
                         haptic.light()
                         val patch = buildJsonObject {
-                            put("engineMode", draftMode)
-                            put("customBaseUrl", draftBaseUrl.trim())
-                            put("customModel", draftModel.trim())
-                            val k = draftApiKey.trim()
-                            if (k.isNotEmpty()) put("customApiKey", k)
-                            put("testConnection", true)
+                            if (isNextPromptTarget) {
+                                put("nextPromptEngineMode", if (draftMode == "inherit") "" else draftMode)
+                                put("nextPromptCustomBaseUrl", draftBaseUrl.trim())
+                                put("nextPromptCustomModel", draftModel.trim())
+                                val k = draftApiKey.trim()
+                                if (k.isNotEmpty()) put("nextPromptCustomApiKey", k)
+                                put("testConnection", true)
+                                put("testTarget", "next_prompt")
+                            } else {
+                                put("engineMode", draftMode)
+                                put("customBaseUrl", draftBaseUrl.trim())
+                                put("customModel", draftModel.trim())
+                                val k = draftApiKey.trim()
+                                if (k.isNotEmpty()) put("customApiKey", k)
+                                put("testConnection", true)
+                            }
                         }
                         submitEnginePatch(patch, isTest = true)
                     },
@@ -4759,6 +5143,183 @@ private fun AIAssistEngineSubpageContent(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun AIAssistLogsSubpageContent(
+    isPaired: Boolean
+) {
+    val colors = AntigravityTheme.colors
+    val scope = rememberCoroutineScope()
+    var logsResponse by remember { mutableStateOf<com.antigravity.mobile.data.service.TranslationLogsResponse?>(null) }
+    var isLoading by remember { mutableStateOf(false) }
+    var statusFilter by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    fun t4(zh: String, zhHant: String, en: String, ja: String): String = when (L10n.currentLang) {
+        L10n.AppLang.EN -> en
+        L10n.AppLang.JA -> ja
+        L10n.AppLang.ZH_HANT -> zhHant
+        L10n.AppLang.ZH -> zh
+    }
+
+    fun reload() {
+        if (!isPaired) return
+        isLoading = true
+        errorMsg = null
+        scope.launch {
+            val res = ApiClient.defaultInstance?.fetchAIAssistLogs(limit = 100, status = statusFilter)
+            isLoading = false
+            if (res != null && res.isSuccess) {
+                logsResponse = res.getOrThrow()
+            } else {
+                errorMsg = res?.exceptionOrNull()?.message ?: t4("加载失败", "載入失敗", "Failed to load", "読み込み失敗")
+            }
+        }
+    }
+
+    LaunchedEffect(isPaired, statusFilter) { reload() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    "" to t4("全部", "全部", "All", "すべて"),
+                    "error" to t4("仅错误", "僅錯誤", "Errors", "エラー"),
+                    "cache_hit" to t4("缓存命中", "快取命中", "Cache", "キャッシュ")
+                ).forEach { (key, label) ->
+                    val selected = statusFilter == key
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (selected) colors.accentIndigo else colors.surface)
+                            .border(0.5.dp, if (selected) Color.Transparent else colors.border, RoundedCornerShape(999.dp))
+                            .clickable { statusFilter = key }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) Color.White else colors.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = t4("刷新", "重新整理", "Refresh", "更新"),
+                    color = colors.accentBlue,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable { reload() }.padding(4.dp)
+                )
+                Text(
+                    text = t4("清空", "清空", "Clear", "消去"),
+                    color = colors.accentRed,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable {
+                        scope.launch {
+                            ApiClient.defaultInstance?.clearAIAssistLogs()
+                            reload()
+                        }
+                    }.padding(4.dp)
+                )
+            }
+        }
+
+        if (isLoading && logsResponse == null) {
+            Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = colors.accentIndigo, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+            }
+        } else if (!errorMsg.isNullOrBlank()) {
+            Text(text = errorMsg.orEmpty(), color = colors.accentRed, fontSize = 13.sp)
+        } else {
+            val entries = logsResponse?.entries.orEmpty()
+            if (entries.isEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = t4("暂无翻译日志记录", "暫無翻譯日誌記錄", "No translation logs yet.", "翻訳ログはまだありません。"),
+                        color = colors.textSecondary,
+                        fontSize = 13.5.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(entries, key = { it.id.ifBlank { "${it.timestamp}-${it.module}-${it.durationMs}" } }) { entry ->
+                        val stColor = when (entry.status) {
+                            "error" -> colors.accentRed
+                            "cache_hit" -> colors.accentBlue
+                            else -> colors.accentGreen
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.surface)
+                                .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${entry.module.ifBlank { entry.category }} · ${entry.client}",
+                                    color = colors.textPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "${entry.status} · ${entry.durationMs}ms",
+                                    color = stColor,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                            Text(
+                                text = "${entry.provider.ifBlank { entry.engineMode }} / ${entry.model} · ${entry.translated}/${entry.requested} (cache ${entry.cacheHits})",
+                                color = colors.textSecondary,
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            if (entry.error.isNotBlank()) {
+                                Text(text = entry.error, color = colors.accentRed, fontSize = 11.5.sp)
+                            }
+                            entry.samples.take(2).forEach { smp ->
+                                Text(
+                                    text = "${smp.source} → ${smp.translated}",
+                                    color = colors.textMuted,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

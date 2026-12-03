@@ -70,9 +70,8 @@ public struct AgentEmbedView: View {
                         .foregroundColor(.primary)
                         .lineLimit(1)
                     
-                    Text("INTERACTIVE")
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .textCase(.uppercase)
+                    Text("可交互")
+                        .font(.system(size: 9.5, weight: .bold))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)
                         .background(Color.indigo.opacity(0.12))

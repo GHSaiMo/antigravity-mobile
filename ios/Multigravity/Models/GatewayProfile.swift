@@ -838,6 +838,7 @@ public final class GatewayProfileStore {
         DocumentCacheManager.shared.clearStorage(forNamespace: removed.storageNamespace)
         WeChatArchiveCacheManager.shared.clearStorage(forNamespace: removed.storageNamespace)
         DraftFileStore.shared.clearStorage(forNamespace: removed.storageNamespace)
+        RoamingDraftSyncManager.shared.clearStorage(forNamespace: removed.storageNamespace)
         summaries.removeValue(forKey: removed.id)
 
         if let ctx {
@@ -884,6 +885,7 @@ public final class GatewayProfileStore {
             DocumentCacheManager.shared.clearStorage(forNamespace: p.storageNamespace)
             WeChatArchiveCacheManager.shared.clearStorage(forNamespace: p.storageNamespace)
             DraftFileStore.shared.clearStorage(forNamespace: p.storageNamespace)
+            RoamingDraftSyncManager.shared.clearStorage(forNamespace: p.storageNamespace)
         }
         KeychainHelper.shared.clearLegacy()
         profiles.removeAll()

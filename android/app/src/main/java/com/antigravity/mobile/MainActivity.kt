@@ -34,6 +34,7 @@ import com.antigravity.mobile.data.service.AppReviewManager
 import com.antigravity.mobile.data.service.CacheManager
 import com.antigravity.mobile.data.service.ConnectionManager
 import com.antigravity.mobile.data.service.DemoGateway
+import com.antigravity.mobile.data.service.DraftSyncManager
 import com.antigravity.mobile.data.service.GatewayProfileStore
 import com.antigravity.mobile.data.service.GatewaySwitcher
 import com.antigravity.mobile.data.service.NotificationActionReceiver
@@ -81,6 +82,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var connectionManager: ConnectionManager
     private lateinit var apiClient: ApiClient
     private lateinit var wsClient: StreamWebSocketClient
+    private lateinit var draftSyncManager: DraftSyncManager
 
     private lateinit var pairingViewModel: PairingViewModel
     private lateinit var conversationListViewModel: ConversationListViewModel
@@ -117,6 +119,7 @@ class MainActivity : ComponentActivity() {
         connectionManager.startMonitoring(prefs)
         apiClient = ApiClient(applicationContext, prefs, connectionManager)
         wsClient = StreamWebSocketClient(prefs, connectionManager)
+        draftSyncManager = DraftSyncManager(apiClient, prefs)
         cacheManager = CacheManager(applicationContext)
         val documentCacheManager = com.antigravity.mobile.data.service.DocumentCacheManager(applicationContext)
         gatewayProfileStore.attachRuntimeDependencies(
@@ -142,6 +145,7 @@ class MainActivity : ComponentActivity() {
                 val path = request.url.encodedPath
                 val isGatewayPath = path.startsWith("/api/v1/files/raw") ||
                     path.startsWith("/api/v1/files/zip-entry") ||
+                    path.startsWith("/api/v1/attachments/") ||
                     path.startsWith("/static/")
                 val isTrustedGatewayOrigin = ApiClient.isConfiguredGatewayOrigin(request.url, prefs)
                 if (!token.isNullOrBlank() && isGatewayPath && isTrustedGatewayOrigin && request.header("Authorization") == null) {
@@ -199,12 +203,21 @@ class MainActivity : ComponentActivity() {
             prefs = prefs,
             cacheManager = cacheManager,
             liveActivityManager = liveActivityManager,
-            connectionManager = connectionManager
+            connectionManager = connectionManager,
+            draftSyncManager = draftSyncManager
         )
         pairingViewModel.setPreheatAction {
             conversationListViewModel.loadInitialData()
         }
-        chatViewModel = ChatViewModel(apiClient, wsClient, prefs, documentCacheManager, liveActivityManager, cacheManager).apply {
+        chatViewModel = ChatViewModel(
+            apiClient = apiClient,
+            wsClient = wsClient,
+            prefs = prefs,
+            documentCacheManager = documentCacheManager,
+            liveActivityManager = liveActivityManager,
+            cacheManager = cacheManager,
+            draftSyncManager = draftSyncManager
+        ).apply {
             onConversationUpdated = { item ->
                 conversationListViewModel.upsertConversation(item)
             }
@@ -257,6 +270,7 @@ class MainActivity : ComponentActivity() {
                         nav.popBackStack("conversations", false)
                     }
                     wsClient.disconnect(intentional = true)
+                    draftSyncManager.resetForGatewaySwitch()
                     chatViewModel.resetSession()
                     conversationListViewModel.resetForGatewaySwitch()
                 }
@@ -373,6 +387,8 @@ class MainActivity : ComponentActivity() {
                             },
                             openManualInputSignal = openUnpairedManualSignal,
                             onPairedSuccess = {
+                                draftSyncManager.resetForGatewaySwitch()
+                                draftSyncManager.pullAllOrIncremental(forceFull = true)
                                 AppReviewManager.recordActiveDayIfEligible(this@MainActivity, prefs)
                                 conversationListViewModel.startAutoRefresh()
                                 navController.navigate("conversations") {
@@ -958,6 +974,7 @@ class MainActivity : ComponentActivity() {
             )
             if (switched) {
                 wsClient.disconnect(intentional = true)
+                draftSyncManager.resetForGatewaySwitch()
                 chatViewModel.resetSession()
                 conversationListViewModel.resetForGatewaySwitch()
             }
@@ -1111,6 +1128,9 @@ class MainActivity : ComponentActivity() {
         }
         if (::connectionManager.isInitialized && ::prefs.isInitialized && prefs.isPaired()) {
             connectionManager.noteForegroundResume()
+            if (::draftSyncManager.isInitialized) {
+                draftSyncManager.pullAllOrIncremental()
+            }
             lifecycleScope.launch(Dispatchers.IO) {
                 com.antigravity.mobile.data.service.AIAssistCache.refresh(apiClient)
             }
@@ -1141,10 +1161,16 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         AppReviewManager.detachActivity(this)
         super.onPause()
+        if (::draftSyncManager.isInitialized) {
+            draftSyncManager.flushAllDirtyNow()
+        }
     }
 
     override fun onStop() {
         super.onStop()
+        if (::draftSyncManager.isInitialized) {
+            draftSyncManager.flushAllDirtyNow()
+        }
         // Session snapshots are written to disk in batches; persist the latest before the process may be killed.
         if (::cacheManager.isInitialized) {
             cacheManager.flushPendingSessionWrites()
@@ -1160,6 +1186,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (::draftSyncManager.isInitialized) {
+            draftSyncManager.close()
+        }
         connectionManager.stopMonitoring()
     }
 }

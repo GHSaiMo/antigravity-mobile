@@ -24,7 +24,10 @@ data class AIAssistPrefsPayload(
     val postCompactRehydrateEnabled: Boolean = false,
     val engineMode: String = "",
     val customBaseUrl: String = "",
-    val customModel: String = ""
+    val customModel: String = "",
+    val nextPromptEngineMode: String = "",
+    val nextPromptCustomBaseUrl: String = "",
+    val nextPromptCustomModel: String = ""
 ) {
     /** Unified "实时状态翻译" toggle combining live focus status + step plan checklist. */
     val liveStatusTranslateEnabled: Boolean
@@ -78,10 +81,56 @@ data class AIAssistStatusPayload(
     val maskedApiKey: String = "",
     val savedKeySlots: Map<String, String> = emptyMap(),
     val usingCustomEngine: Boolean = false,
+    val nextPromptModelId: String = "",
+    val nextPromptModelName: String = "",
+    val nextPromptAvailable: Boolean = true,
+    val nextPromptHasCustomApiKey: Boolean = false,
+    val nextPromptMaskedApiKey: String = "",
+    val nextPromptUsingCustomEngine: Boolean = false,
     val providers: List<AIAssistProviderSpec> = emptyList(),
     val testOk: Boolean? = null,
     val testMessage: String = "",
     val testLatencyMs: Long = 0L
+)
+
+@Serializable
+data class TranslationLogSample(
+    val source: String = "",
+    val translated: String = ""
+)
+
+@Serializable
+data class TranslationLogEntry(
+    val id: String = "",
+    val timestamp: String = "",
+    val client: String = "",
+    val module: String = "",
+    val category: String = "",
+    val kind: String = "",
+    val cascadeId: String = "",
+    val targetLang: String = "",
+    val engineMode: String = "",
+    val provider: String = "",
+    val model: String = "",
+    val status: String = "",
+    val requested: Int = 0,
+    val cacheHits: Int = 0,
+    val translated: Int = 0,
+    val durationMs: Long = 0L,
+    val force: Boolean = false,
+    val error: String = "",
+    val samples: List<TranslationLogSample> = emptyList()
+)
+
+@Serializable
+data class TranslationLogsResponse(
+    val ok: Boolean = false,
+    val count: Int = 0,
+    val total: Int = 0,
+    val logPath: String = "",
+    val byModule: Map<String, Int> = emptyMap(),
+    val byStatus: Map<String, Int> = emptyMap(),
+    val entries: List<TranslationLogEntry> = emptyList()
 )
 
 @Serializable
@@ -350,6 +399,35 @@ object AIAssistCache {
             L10n.AppLang.TR -> "Antigravity Yerleşik"
             L10n.AppLang.ZH_HANT -> "Antigravity 內建"
             L10n.AppLang.ZH -> "Antigravity 内置"
+        }
+    }
+
+    fun nextPromptEngineSummaryLabel(status: AIAssistStatusPayload): String {
+        val rawMode = status.prefs.nextPromptEngineMode.trim().lowercase(Locale.ROOT)
+        if (rawMode.isEmpty() || rawMode == "inherit") {
+            return when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Follow Translation"
+                L10n.AppLang.JA -> "翻訳エンジンに追従"
+                L10n.AppLang.ZH_HANT -> "跟隨翻譯通道"
+                L10n.AppLang.ZH -> "跟随翻译通道"
+            }
+        }
+        if (rawMode == "builtin") {
+            return when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Antigravity Built-in"
+                L10n.AppLang.JA -> "Antigravity 内蔵"
+                L10n.AppLang.ZH_HANT -> "Antigravity 內建"
+                L10n.AppLang.ZH -> "Antigravity 内置"
+            }
+        }
+        val rawModel = status.prefs.nextPromptCustomModel.trim()
+        if (rawModel.isNotEmpty()) return rawModel
+        if (status.nextPromptModelName.isNotBlank()) return status.nextPromptModelName
+        return when (L10n.currentLang) {
+            L10n.AppLang.EN -> "Custom API"
+            L10n.AppLang.JA -> "カスタム API"
+            L10n.AppLang.ZH_HANT -> "自訂 API"
+            L10n.AppLang.ZH -> "自有 API"
         }
     }
 

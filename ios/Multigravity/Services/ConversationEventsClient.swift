@@ -30,6 +30,9 @@ public final class ConversationEventsClient {
     public private(set) var startedAt: Date?
     public private(set) var isStarted = false
     public var onChange: (() -> Void)?
+    public var onDraftChange: ((DraftChangeEvent) -> Void)?
+    public var onUIPreferencesChange: (() -> Void)?
+    public var onConversationOrderChange: (() -> Void)?
     public var onConnectionStateChange: ((Bool) -> Void)?
     /// Invoked when the events socket hits relay 502/503 or fails to establish so the owner can
     /// trigger endpoint probing (e.g. fast-switching back to LAN or a healthy relay node).
@@ -326,6 +329,16 @@ public final class ConversationEventsClient {
                     }
                     if let data, !data.isEmpty, let frame = ConversationEventFrame.parse(data) {
                         self.noteFrame(frame)
+                        if frame.type == "drafts_changed", let draftEvent = frame.draft {
+                            RoamingDraftSyncManager.shared.handleWSEvent(draftEvent)
+                            self.onDraftChange?(draftEvent)
+                        } else if frame.type == "ui_preferences_changed" {
+                            self.onUIPreferencesChange?()
+                        } else if frame.type == "conversation_order_changed" {
+                            self.onConversationOrderChange?()
+                        } else if frame.type == "hello" {
+                            RoamingDraftSyncManager.shared.pullDraftsOnConnect()
+                        }
                         if frame.requestsRefresh {
                             self.onChange?()
                         }
