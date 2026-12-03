@@ -70,6 +70,15 @@ data class AIAssistModelsResponse(
 )
 
 @Serializable
+data class AIAssistEngineProfile(
+    val baseUrl: String = "",
+    val model: String = ""
+) {
+    val hasAnyValue: Boolean
+        get() = baseUrl.isNotBlank() || model.isNotBlank()
+}
+
+@Serializable
 data class AIAssistStatusPayload(
     val prefs: AIAssistPrefsPayload = AIAssistPrefsPayload(),
     val modelId: String = "",
@@ -81,6 +90,9 @@ data class AIAssistStatusPayload(
     val hasCustomApiKey: Boolean = false,
     val maskedApiKey: String = "",
     val savedKeySlots: Map<String, String> = emptyMap(),
+    val providerProfiles: Map<String, AIAssistEngineProfile> = emptyMap(),
+    val nextPromptProviderProfiles: Map<String, AIAssistEngineProfile> = emptyMap(),
+    val slotProfiles: Map<String, AIAssistEngineProfile> = emptyMap(),
     val usingCustomEngine: Boolean = false,
     val nextPromptModelId: String = "",
     val nextPromptModelName: String = "",
@@ -378,6 +390,56 @@ object AIAssistCache {
             }
         }
         return null
+    }
+
+    fun savedProfile(
+        status: AIAssistStatusPayload,
+        mode: String,
+        isNextPromptTarget: Boolean
+    ): AIAssistEngineProfile? {
+        val m = mode.trim().lowercase(Locale.ROOT)
+        if (m.isEmpty() || m == "builtin" || m == "inherit") return null
+        if (isNextPromptTarget) {
+            val activeNPMode = status.prefs.nextPromptEngineMode.trim().lowercase(Locale.ROOT)
+            if (activeNPMode == m) {
+                val u = status.prefs.nextPromptCustomBaseUrl.trim()
+                val mod = status.prefs.nextPromptCustomModel.trim()
+                if (u.isNotEmpty() || mod.isNotEmpty()) {
+                    return AIAssistEngineProfile(baseUrl = u, model = mod)
+                }
+            }
+            status.nextPromptProviderProfiles[m]?.takeIf { it.hasAnyValue }?.let { return it }
+            status.providerProfiles[m]?.takeIf { it.hasAnyValue }?.let { return it }
+            return null
+        }
+        val activeMode = status.prefs.engineMode.trim().lowercase(Locale.ROOT).ifEmpty { "openai" }
+        if (activeMode == m) {
+            val u = status.prefs.customBaseUrl.trim()
+            val mod = status.prefs.customModel.trim()
+            if (u.isNotEmpty() || mod.isNotEmpty()) {
+                return AIAssistEngineProfile(baseUrl = u, model = mod)
+            }
+        }
+        return status.providerProfiles[m]?.takeIf { it.hasAnyValue }
+    }
+
+    fun savedSlotProfile(
+        status: AIAssistStatusPayload,
+        mode: String,
+        baseUrl: String,
+        isNextPromptTarget: Boolean
+    ): AIAssistEngineProfile? {
+        val m = mode.trim().lowercase(Locale.ROOT)
+        if (m.isEmpty() || m == "builtin" || m == "inherit") return null
+        val providers = availableProviders(status)
+        val slot = originSlotKey(m, baseUrl, providers)
+        if (slot.isEmpty()) return null
+        savedProfile(status, m, isNextPromptTarget)?.let { channelProf ->
+            if (originSlotKey(m, channelProf.baseUrl, providers) == slot) {
+                return channelProf
+            }
+        }
+        return status.slotProfiles[slot]?.takeIf { it.hasAnyValue }
     }
 
     fun engineSummaryLabel(status: AIAssistStatusPayload): String {

@@ -1983,3 +1983,177 @@ func TestScriptCheckSkipsChineseWithCodeTokensAndLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestAIAssistEngineProfiles_PersistAcrossSwitchesAndReload(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MGY_AI_ASSIST_ENGINE", "")
+	t.Setenv("MGY_AI_ASSIST_API_KEY", "")
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+
+	postPrefs := func(target *Proxy, body string) AIAssistStatusResponse {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		target.HandleAIAssistPrefs(rec, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("POST %s -> status=%d body=%s", body, rec.Code, rec.Body.String())
+		}
+		var st AIAssistStatusResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+			t.Fatalf("unmarshal status: %v", err)
+		}
+		return st
+	}
+
+	getPrefs := func(target *Proxy) AIAssistStatusResponse {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		target.HandleAIAssistPrefs(rec, httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET prefs -> status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var st AIAssistStatusResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+			t.Fatalf("unmarshal status: %v", err)
+		}
+		return st
+	}
+
+	// 1. Save custom OpenAI relay (non-preset host)
+	postPrefs(p, `{"engineMode":"openai","customBaseUrl":"https://my-relay.example.com/v1","customModel":"hy-mt2-1.8b","customApiKey":"sk-relay-1234567890abcd"}`)
+
+	// 2. Switch within OpenAI to DeepSeek with custom model
+	postPrefs(p, `{"engineMode":"openai","customBaseUrl":"https://api.deepseek.com/v1","customModel":"deepseek-chat","customApiKey":"sk-ds-abcdef1234567890"}`)
+
+	// 3. Switch to Gemini with custom proxy
+	postPrefs(p, `{"engineMode":"gemini","customBaseUrl":"https://gemini-proxy.example.com","customModel":"gemini-3.8-flash","customApiKey":"AIzaSyProxy1234567890"}`)
+
+	// 4. Switch to Antigravity Built-in (even simulating legacy client sending empty URL/model!)
+	stBuiltin := postPrefs(p, `{"engineMode":"builtin","customBaseUrl":"","customModel":""}`)
+	if stBuiltin.Prefs.EngineMode != AIAssistEngineBuiltin {
+		t.Fatalf("expected engineMode=builtin, got %q", stBuiltin.Prefs.EngineMode)
+	}
+
+	// 5. Configure Next-Prompt dedicated Anthropic engine, then switch Next-Prompt back to inherit with legacy empty fields
+	postPrefs(p, `{"nextPromptEngineMode":"anthropic","nextPromptCustomBaseUrl":"https://api.anthropic.com","nextPromptCustomModel":"claude-sonnet-5-5","nextPromptCustomApiKey":"sk-ant-1234567890abcdef"}`)
+	postPrefs(p, `{"nextPromptEngineMode":"inherit","nextPromptCustomBaseUrl":"","nextPromptCustomModel":""}`)
+
+	// 6. Reload from disk via a fresh Proxy instance (simulates gateway restart)
+	pReload := NewProxy(inspector.NewInspector(time.Second))
+	st := getPrefs(pReload)
+
+	// Verify per-provider translation profiles survived switching to builtin and gateway restart
+	if got := st.ProviderProfiles[AIAssistEngineOpenAI]; got.BaseURL != "https://api.deepseek.com/v1" || got.Model != "deepseek-chat" {
+		t.Fatalf("expected persisted openai provider profile, got %+v", got)
+	}
+	if got := st.ProviderProfiles[AIAssistEngineGemini]; got.BaseURL != "https://gemini-proxy.example.com" || got.Model != "gemini-3.8-flash" {
+		t.Fatalf("expected persisted gemini provider profile, got %+v", got)
+	}
+	// Verify Next-Prompt provider profile survived switching to inherit
+	if got := st.NextPromptProviderProfiles[AIAssistEngineAnthropic]; got.BaseURL != "https://api.anthropic.com" || got.Model != "claude-sonnet-5-5" {
+		t.Fatalf("expected persisted next-prompt anthropic profile, got %+v", got)
+	}
+	// Verify per-slot profiles preserved BOTH my-relay AND DeepSeek under OpenAI
+	if got := st.SlotProfiles["openai|https://my-relay.example.com"]; got.BaseURL != "https://my-relay.example.com/v1" || got.Model != "hy-mt2-1.8b" {
+		t.Fatalf("expected persisted custom relay slot profile, got %+v", got)
+	}
+	if got := st.SlotProfiles["openai|https://api.deepseek.com"]; got.BaseURL != "https://api.deepseek.com/v1" || got.Model != "deepseek-chat" {
+		t.Fatalf("expected persisted deepseek slot profile, got %+v", got)
+	}
+	// Verify all API key slots survived and remain masked
+	for _, slot := range []string{
+		"openai|https://my-relay.example.com",
+		"openai|https://api.deepseek.com",
+		"gemini|https://gemini-proxy.example.com",
+		"anthropic|https://api.anthropic.com",
+	} {
+		if st.SavedKeySlots[slot] == "" {
+			t.Fatalf("expected saved masked key for slot %q, got %+v", slot, st.SavedKeySlots)
+		}
+	}
+
+	// Verify dispatched provider presets include saved custom relay & updated DeepSeek model WITHOUT mutating DefaultBaseURL
+	var openaiSpec, geminiSpec *AIAssistProviderSpec
+	for i := range st.Providers {
+		switch st.Providers[i].ID {
+		case AIAssistEngineOpenAI:
+			openaiSpec = &st.Providers[i]
+		case AIAssistEngineGemini:
+			geminiSpec = &st.Providers[i]
+		}
+	}
+	if openaiSpec == nil || openaiSpec.DefaultBaseURL != "https://api.openai.com/v1" {
+		t.Fatalf("expected canonical openai DefaultBaseURL preserved, got %+v", openaiSpec)
+	}
+	foundRelayPreset := false
+	foundDeepSeekUpdated := false
+	for _, ep := range openaiSpec.EndpointPresets {
+		if ep.BaseURL == "https://my-relay.example.com/v1" && ep.DefaultModel == "hy-mt2-1.8b" {
+			foundRelayPreset = true
+		}
+		if ep.ID == "deepseek" && ep.DefaultModel == "deepseek-chat" {
+			foundDeepSeekUpdated = true
+		}
+	}
+	if !foundRelayPreset || !foundDeepSeekUpdated {
+		t.Fatalf("expected openai presets enriched with custom relay & saved deepseek model, got %+v", openaiSpec.EndpointPresets)
+	}
+	if geminiSpec == nil || geminiSpec.DefaultBaseURL != "https://generativelanguage.googleapis.com" {
+		t.Fatalf("expected canonical gemini DefaultBaseURL preserved, got %+v", geminiSpec)
+	}
+	if len(geminiSpec.EndpointPresets) < 2 || geminiSpec.EndpointPresets[0].BaseURL != "https://generativelanguage.googleapis.com" || geminiSpec.EndpointPresets[1].BaseURL != "https://gemini-proxy.example.com" {
+		t.Fatalf("expected gemini presets with official + custom proxy, got %+v", geminiSpec.EndpointPresets)
+	}
+
+	// 7. Minimal switch-back patch (engineMode only) automatically restores OpenAI DeepSeek URL, model & key
+	stBackOpenAI := postPrefs(pReload, `{"engineMode":"openai"}`)
+	if stBackOpenAI.Prefs.CustomBaseURL != "https://api.deepseek.com/v1" || stBackOpenAI.Prefs.CustomModel != "deepseek-chat" || !stBackOpenAI.HasCustomAPIKey || !stBackOpenAI.UsingCustomEngine {
+		t.Fatalf("expected minimal switch back to openai to restore deepseek profile & key, got %+v", stBackOpenAI)
+	}
+
+	// 8. Minimal switch-back for Next-Prompt to anthropic restores Anthropic config without leaking OpenAI URL
+	stBackNP := postPrefs(pReload, `{"nextPromptEngineMode":"anthropic"}`)
+	if stBackNP.Prefs.NextPromptCustomBaseURL != "https://api.anthropic.com" || stBackNP.Prefs.NextPromptCustomModel != "claude-sonnet-5-5" || !stBackNP.NextPromptHasCustomAPIKey || !stBackNP.NextPromptUsingCustomEngine {
+		t.Fatalf("expected minimal next-prompt switch back to anthropic to restore profile & key, got %+v", stBackNP)
+	}
+}
+
+func TestAIAssistEngineProfiles_LegacyDiskUpgradeBackfill(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
+	t.Setenv("HOME", t.TempDir())
+
+	// Simulate pre-upgrade ai_assist_prefs.json without providerProfiles / slotProfiles
+	legacyJSON := `{
+  "engineMode": "openai",
+  "customBaseUrl": "https://legacy-relay.example.com/v1",
+  "customModel": "qwen3.8-flash",
+  "customApiKeys": {
+    "openai|https://legacy-relay.example.com": "sk-legacy-1234567890abcd"
+  }
+}`
+	if err := os.WriteFile(filepath.Join(tmp, "ai_assist_prefs.json"), []byte(legacyJSON), 0600); err != nil {
+		t.Fatalf("write legacy prefs: %v", err)
+	}
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+
+	// Immediately switch to builtin (like an older client) and verify legacy config was preserved
+	rec := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(rec, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(`{"engineMode":"builtin","customBaseUrl":"","customModel":""}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST builtin status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var st AIAssistStatusResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal status: %v", err)
+	}
+	if got := st.ProviderProfiles[AIAssistEngineOpenAI]; got.BaseURL != "https://legacy-relay.example.com/v1" || got.Model != "qwen3.8-flash" {
+		t.Fatalf("expected legacy openai profile backfilled and preserved, got %+v", got)
+	}
+	if got := st.SlotProfiles["openai|https://legacy-relay.example.com"]; got.BaseURL != "https://legacy-relay.example.com/v1" || got.Model != "qwen3.8-flash" {
+		t.Fatalf("expected legacy slot profile backfilled and preserved, got %+v", got)
+	}
+}

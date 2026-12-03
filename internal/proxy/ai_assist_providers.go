@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -117,6 +118,168 @@ func buildAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 		}
 	}
 	return defaultAIAssistProviderSpecsForLang(lang)
+}
+
+func customPresetLabelFromURL(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || strings.TrimSpace(u.Host) == "" {
+		return ""
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Host))
+	runes := []rune(host)
+	if len(runes) > 28 {
+		return string(runes[:27]) + "…"
+	}
+	return host
+}
+
+func officialPresetLabelForProvider(mode string) string {
+	switch mode {
+	case AIAssistEngineGemini:
+		return "Gemini"
+	case AIAssistEngineAnthropic:
+		return "Anthropic"
+	case AIAssistEngineOpenAI:
+		return "OpenAI"
+	default:
+		return mode
+	}
+}
+
+// enrichAIAssistProviderSpecsWithSaved merges persisted per-host URL/model records into the
+// gateway-dispatched endpointPresets so:
+//  1. Tapping a built-in preset (e.g. DeepSeek, DashScope) restores the user's saved URL/model.
+//  2. Custom third-party relay hosts saved by the user appear as clickable presets for easy round-trip switching.
+// Note: spec.DefaultBaseURL is NEVER mutated so empty-URL origin slot resolution stays canonical.
+func enrichAIAssistProviderSpecsWithSaved(
+	specs []AIAssistProviderSpec,
+	slotProfiles map[string]AIAssistEngineProfile,
+	savedKeySlots map[string]string,
+	activeMode, activeBaseURL string,
+	providerProfiles map[string]AIAssistEngineProfile,
+	nextPromptProviderProfiles map[string]AIAssistEngineProfile,
+) []AIAssistProviderSpec {
+	if len(specs) == 0 || len(slotProfiles) == 0 {
+		return specs
+	}
+	out := make([]AIAssistProviderSpec, len(specs))
+	copy(out, specs)
+
+	normActiveMode := normalizeAIAssistEngineMode(activeMode)
+	activeSlot := ""
+	if isCustomAIAssistMode(normActiveMode) && strings.TrimSpace(activeBaseURL) != "" {
+		activeSlot = normalizeAIAssistOriginKey(normActiveMode, activeBaseURL)
+	}
+
+	sortedSlots := make([]string, 0, len(slotProfiles))
+	for slot := range slotProfiles {
+		sortedSlots = append(sortedSlots, slot)
+	}
+	sort.Strings(sortedSlots)
+
+	for idx := range out {
+		spec := out[idx]
+		if !isCustomAIAssistMode(spec.ID) {
+			continue
+		}
+		presets := make([]AIAssistEndpointPreset, len(spec.EndpointPresets))
+		copy(presets, spec.EndpointPresets)
+
+		seenSlots := make(map[string]struct{}, len(presets)+2)
+		for i := range presets {
+			slot := normalizeAIAssistOriginKey(spec.ID, presets[i].BaseURL)
+			if slot == "" {
+				continue
+			}
+			seenSlots[slot] = struct{}{}
+			if saved, ok := slotProfiles[slot]; ok {
+				if strings.TrimSpace(saved.BaseURL) != "" {
+					presets[i].BaseURL = strings.TrimSpace(saved.BaseURL)
+				}
+				if strings.TrimSpace(saved.Model) != "" {
+					presets[i].DefaultModel = strings.TrimSpace(saved.Model)
+				}
+			}
+		}
+
+		defaultSlot := normalizeAIAssistOriginKey(spec.ID, spec.DefaultBaseURL)
+		providerLastSlot := ""
+		if pProf, ok := providerProfiles[spec.ID]; ok && strings.TrimSpace(pProf.BaseURL) != "" {
+			providerLastSlot = normalizeAIAssistOriginKey(spec.ID, pProf.BaseURL)
+		}
+		npProviderLastSlot := ""
+		if npProf, ok := nextPromptProviderProfiles[spec.ID]; ok && strings.TrimSpace(npProf.BaseURL) != "" {
+			npProviderLastSlot = normalizeAIAssistOriginKey(spec.ID, npProf.BaseURL)
+		}
+
+		prefix := spec.ID + "|"
+		var customPresets []AIAssistEndpointPreset
+		for _, slot := range sortedSlots {
+			if !strings.HasPrefix(slot, prefix) {
+				continue
+			}
+			if _, already := seenSlots[slot]; already {
+				continue
+			}
+			if len(presets) == 0 && slot == defaultSlot {
+				continue
+			}
+			prof := slotProfiles[slot]
+			baseURL := strings.TrimSpace(prof.BaseURL)
+			if baseURL == "" {
+				continue
+			}
+			hasSavedKey := strings.TrimSpace(savedKeySlots[slot]) != ""
+			isLocal := isLocalhostEndpointURL(baseURL)
+			isCurrent := slot == activeSlot
+			isProviderLast := slot == providerLastSlot || slot == npProviderLastSlot
+			if !hasSavedKey && !isLocal && !isCurrent && !isProviderLast {
+				continue
+			}
+			label := customPresetLabelFromURL(baseURL)
+			if label == "" {
+				continue
+			}
+			model := strings.TrimSpace(prof.Model)
+			if model == "" {
+				model = spec.DefaultModel
+			}
+			customPresets = append(customPresets, AIAssistEndpointPreset{
+				ID:           "saved:" + slot,
+				Label:        label,
+				BaseURL:      baseURL,
+				DefaultModel: model,
+			})
+			seenSlots[slot] = struct{}{}
+		}
+
+		if len(customPresets) > 0 {
+			if len(presets) == 0 {
+				officialURL := spec.DefaultBaseURL
+				officialModel := spec.DefaultModel
+				if saved, ok := slotProfiles[defaultSlot]; ok {
+					if strings.TrimSpace(saved.BaseURL) != "" {
+						officialURL = strings.TrimSpace(saved.BaseURL)
+					}
+					if strings.TrimSpace(saved.Model) != "" {
+						officialModel = strings.TrimSpace(saved.Model)
+					}
+				}
+				presets = append([]AIAssistEndpointPreset{{
+					ID:           spec.ID + "-official",
+					Label:        officialPresetLabelForProvider(spec.ID),
+					BaseURL:      officialURL,
+					DefaultModel: officialModel,
+				}}, customPresets...)
+			} else {
+				presets = append(customPresets, presets...)
+			}
+		}
+
+		spec.EndpointPresets = presets
+		out[idx] = spec
+	}
+	return out
 }
 
 var trailingVersionRe = regexp.MustCompile(`/v\d+$`)

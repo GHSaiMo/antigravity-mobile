@@ -346,6 +346,9 @@
     hasCustomApiKey: false,
     maskedApiKey: "",
     savedKeySlots: {},
+    providerProfiles: {},
+    nextPromptProviderProfiles: {},
+    slotProfiles: {},
     modelName: "",
     nextPromptUsingCustomEngine: false,
     nextPromptHasCustomApiKey: false,
@@ -711,6 +714,9 @@
     state.hasCustomApiKey = !!data.hasCustomApiKey;
     state.maskedApiKey = data.maskedApiKey || "";
     state.savedKeySlots = (data.savedKeySlots && typeof data.savedKeySlots === "object") ? data.savedKeySlots : {};
+    state.providerProfiles = (data.providerProfiles && typeof data.providerProfiles === "object") ? data.providerProfiles : {};
+    state.nextPromptProviderProfiles = (data.nextPromptProviderProfiles && typeof data.nextPromptProviderProfiles === "object") ? data.nextPromptProviderProfiles : {};
+    state.slotProfiles = (data.slotProfiles && typeof data.slotProfiles === "object") ? data.slotProfiles : {};
     state.modelName = data.modelName || data.modelId || "";
     state.nextPromptUsingCustomEngine = !!data.nextPromptUsingCustomEngine;
     state.nextPromptHasCustomApiKey = !!data.nextPromptHasCustomApiKey;
@@ -2838,18 +2844,90 @@
         return providers.find((p) => p.id === provSel.value) || providers[0];
       }
 
-      function currentSavedMaskedKey(spec) {
-        if (!spec || spec.id === "builtin" || spec.id === "inherit") return "";
-        const rawUrl = (baseInput.value || "").trim() || spec.defaultBaseUrl || "";
+      function originSlotKeyFor(modeId, rawUrl) {
+        const m = String(modeId || "").trim().toLowerCase();
+        if (!m || m === "builtin" || m === "inherit") return "";
+        const sp = providers.find((p) => p.id === m);
+        const eff = String(rawUrl || "").trim() || (sp && sp.defaultBaseUrl) || "";
+        if (!eff) return "";
         try {
-          const u = new URL(rawUrl);
+          const u = new URL(eff);
           let port = u.port;
           if ((u.protocol === "https:" && port === "443") || (u.protocol === "http:" && port === "80")) port = "";
-          const slot = spec.id + "|" + u.protocol + "//" + u.hostname.toLowerCase() + (port ? ":" + port : "");
-          if (state.savedKeySlots && state.savedKeySlots[slot]) return state.savedKeySlots[slot];
-        } catch (_) {}
-        if (isNP) return state.nextPromptHasCustomApiKey ? state.nextPromptMaskedApiKey : "";
-        return state.hasCustomApiKey ? state.maskedApiKey : "";
+          const rawHost = u.hostname.toLowerCase();
+          const host = rawHost.includes(":") && !rawHost.startsWith("[") ? "[" + rawHost + "]" : rawHost;
+          return m + "|" + u.protocol + "//" + host + (port ? ":" + port : "");
+        } catch (_) {
+          return "";
+        }
+      }
+
+      function savedProfileFor(modeId) {
+        const m = String(modeId || "").trim().toLowerCase();
+        if (!m || m === "builtin" || m === "inherit") return null;
+        if (isNP) {
+          const activeNP = String(state.prefs.nextPromptEngineMode || "").trim().toLowerCase();
+          if (activeNP === m) {
+            const u = String(state.prefs.nextPromptCustomBaseUrl || "").trim();
+            const mod = String(state.prefs.nextPromptCustomModel || "").trim();
+            if (u || mod) return { baseUrl: u, model: mod };
+          }
+          const npp = state.nextPromptProviderProfiles && state.nextPromptProviderProfiles[m];
+          if (npp && (String(npp.baseUrl || "").trim() || String(npp.model || "").trim())) {
+            return { baseUrl: String(npp.baseUrl || "").trim(), model: String(npp.model || "").trim() };
+          }
+          const pp = state.providerProfiles && state.providerProfiles[m];
+          if (pp && (String(pp.baseUrl || "").trim() || String(pp.model || "").trim())) {
+            return { baseUrl: String(pp.baseUrl || "").trim(), model: String(pp.model || "").trim() };
+          }
+          return null;
+        }
+        const activeMode = String(state.prefs.engineMode || "").trim().toLowerCase() || "openai";
+        if (activeMode === m) {
+          const u = String(state.prefs.customBaseUrl || "").trim();
+          const mod = String(state.prefs.customModel || "").trim();
+          if (u || mod) return { baseUrl: u, model: mod };
+        }
+        const pp = state.providerProfiles && state.providerProfiles[m];
+        if (pp && (String(pp.baseUrl || "").trim() || String(pp.model || "").trim())) {
+          return { baseUrl: String(pp.baseUrl || "").trim(), model: String(pp.model || "").trim() };
+        }
+        return null;
+      }
+
+      function savedSlotProfileFor(modeId, rawUrl) {
+        const slot = originSlotKeyFor(modeId, rawUrl);
+        if (!slot) return null;
+        const channelProf = savedProfileFor(modeId);
+        if (channelProf && originSlotKeyFor(modeId, channelProf.baseUrl) === slot) {
+          return channelProf;
+        }
+        const sp = state.slotProfiles && state.slotProfiles[slot];
+        if (sp && (String(sp.baseUrl || "").trim() || String(sp.model || "").trim())) {
+          return { baseUrl: String(sp.baseUrl || "").trim(), model: String(sp.model || "").trim() };
+        }
+        return null;
+      }
+
+      function currentSavedMaskedKey(spec) {
+        if (!spec || spec.id === "builtin" || spec.id === "inherit") return "";
+        const slot = originSlotKeyFor(spec.id, baseInput.value);
+        const slots = state.savedKeySlots || {};
+        if (slot && slots[slot]) return slots[slot];
+        if (Object.keys(slots).length === 0) {
+          if (isNP && state.nextPromptHasCustomApiKey) {
+            const activeNP = String(state.prefs.nextPromptEngineMode || "").trim().toLowerCase();
+            if (activeNP === spec.id && slot && slot === originSlotKeyFor(activeNP, state.prefs.nextPromptCustomBaseUrl)) {
+              return state.nextPromptMaskedApiKey || "";
+            }
+          } else if (!isNP && state.hasCustomApiKey) {
+            const activeMode = String(state.prefs.engineMode || "").trim().toLowerCase() || "openai";
+            if (activeMode === spec.id && slot && slot === originSlotKeyFor(activeMode, state.prefs.customBaseUrl)) {
+              return state.maskedApiKey || "";
+            }
+          }
+        }
+        return "";
       }
 
       function syncCustomFields(fromProviderChange) {
@@ -2865,8 +2943,11 @@
         customWrap.style.display = isNonCustom ? "none" : "flex";
         if (isNonCustom) return;
         if (fromProviderChange) {
-          baseInput.value = spec.defaultBaseUrl || "";
-          modelInput.value = spec.defaultModel || "";
+          const saved = savedProfileFor(spec.id);
+          baseInput.value = (saved && saved.baseUrl) ? saved.baseUrl : (spec.defaultBaseUrl || "");
+          modelInput.value = (saved && saved.model) ? saved.model : (spec.defaultModel || "");
+          keyInput.value = "";
+          state.pendingClearKey = false;
           remoteModelsWrap.textContent = "";
           remoteModelsWrap.style.display = "none";
         }
@@ -2888,13 +2969,17 @@
           spec.endpointPresets.forEach((ep) => {
             const c = document.createElement("button");
             c.type = "button";
-            c.className = "mgy-ai-chip" + ((baseInput.value || "").trim() === ep.baseUrl ? " active" : "");
+            c.className = "mgy-ai-chip" + ((baseInput.value || "").trim().toLowerCase() === (ep.baseUrl || "").trim().toLowerCase() ? " active" : "");
             c.textContent = ep.label;
             c.addEventListener("click", () => {
-              baseInput.value = ep.baseUrl;
-              if (!modelInput.value.trim() || spec.endpointPresets.some((x) => x.defaultModel === modelInput.value.trim())) {
-                modelInput.value = ep.defaultModel || "";
+              const slotSaved = savedSlotProfileFor(spec.id, ep.baseUrl);
+              baseInput.value = (slotSaved && slotSaved.baseUrl) ? slotSaved.baseUrl : ep.baseUrl;
+              const restoredModel = (slotSaved && slotSaved.model) ? slotSaved.model : (ep.defaultModel || "");
+              if (restoredModel) {
+                modelInput.value = restoredModel;
               }
+              keyInput.value = "";
+              state.pendingClearKey = false;
               remoteModelsWrap.textContent = "";
               remoteModelsWrap.style.display = "none";
               syncCustomFields(false);
@@ -3070,25 +3155,29 @@
           if (isNP) {
             const isNonCustom = mode === "inherit" || mode === "builtin";
             patch = {
-              nextPromptEngineMode: mode === "inherit" ? "" : mode,
-              nextPromptCustomBaseUrl: isNonCustom ? "" : baseInput.value.trim(),
-              nextPromptCustomModel: isNonCustom ? "" : modelInput.value.trim()
+              nextPromptEngineMode: mode === "inherit" ? "" : mode
             };
-            if (state.pendingClearKey) {
-              patch.nextPromptCustomApiKey = "";
-            } else if (keyInput.value.trim()) {
-              patch.nextPromptCustomApiKey = keyInput.value.trim();
+            if (!isNonCustom) {
+              patch.nextPromptCustomBaseUrl = baseInput.value.trim();
+              patch.nextPromptCustomModel = modelInput.value.trim();
+              if (state.pendingClearKey) {
+                patch.nextPromptCustomApiKey = "";
+              } else if (keyInput.value.trim()) {
+                patch.nextPromptCustomApiKey = keyInput.value.trim();
+              }
             }
           } else {
             patch = {
-              engineMode: mode,
-              customBaseUrl: mode === "builtin" ? "" : baseInput.value.trim(),
-              customModel: mode === "builtin" ? "" : modelInput.value.trim()
+              engineMode: mode
             };
-            if (state.pendingClearKey) {
-              patch.customApiKey = "";
-            } else if (keyInput.value.trim()) {
-              patch.customApiKey = keyInput.value.trim();
+            if (mode !== "builtin") {
+              patch.customBaseUrl = baseInput.value.trim();
+              patch.customModel = modelInput.value.trim();
+              if (state.pendingClearKey) {
+                patch.customApiKey = "";
+              } else if (keyInput.value.trim()) {
+                patch.customApiKey = keyInput.value.trim();
+              }
             }
           }
           await savePrefsPatch(patch);

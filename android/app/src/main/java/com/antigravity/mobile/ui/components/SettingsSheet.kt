@@ -4101,13 +4101,14 @@ private fun AIAssistEngineSubpageContent(
         invalidateRemoteModelsAndFeedback()
         remoteModels = emptyList()
         remoteModelsSlotKey = ""
-        if (newMode == savedMode) {
-            draftBaseUrl = savedBaseUrl
-            draftModel = savedModel
+        if (newMode == "builtin" || newMode == "inherit") {
+            draftBaseUrl = ""
+            draftModel = ""
         } else {
             val spec = providers.firstOrNull { it.id == newMode }
-            draftBaseUrl = spec?.defaultBaseUrl.orEmpty()
-            draftModel = spec?.defaultModel.orEmpty()
+            val saved = com.antigravity.mobile.data.service.AIAssistCache.savedProfile(status, newMode, isNextPromptTarget)
+            draftBaseUrl = saved?.baseUrl?.trim()?.ifEmpty { null } ?: spec?.defaultBaseUrl.orEmpty()
+            draftModel = saved?.model?.trim()?.ifEmpty { null } ?: spec?.defaultModel.orEmpty()
         }
     }
 
@@ -4414,9 +4415,17 @@ private fun AIAssistEngineSubpageContent(
                                     .clickable {
                                         haptic.light()
                                         dirty = true
-                                        draftBaseUrl = preset.baseUrl
-                                        if (preset.defaultModel.isNotBlank()) {
-                                            draftModel = preset.defaultModel
+                                        val slotSaved = com.antigravity.mobile.data.service.AIAssistCache.savedSlotProfile(
+                                            status,
+                                            draftMode,
+                                            preset.baseUrl,
+                                            isNextPromptTarget
+                                        )
+                                        draftBaseUrl = slotSaved?.baseUrl?.trim()?.ifEmpty { null } ?: preset.baseUrl
+                                        val restoredModel = slotSaved?.model?.trim()?.ifEmpty { null }
+                                            ?: preset.defaultModel.trim().ifEmpty { null }
+                                        if (restoredModel != null) {
+                                            draftModel = restoredModel
                                         }
                                         draftApiKey = ""
                                         invalidateRemoteModelsAndFeedback()
@@ -4498,10 +4507,17 @@ private fun AIAssistEngineSubpageContent(
                                                 haptic.light()
                                                 submitEnginePatch(
                                                     buildJsonObject {
-                                                        put("engineMode", draftMode)
-                                                        put("customBaseUrl", draftBaseUrl.trim())
-                                                        put("customModel", draftModel.trim())
-                                                        put("customApiKey", "")
+                                                        if (isNextPromptTarget) {
+                                                            put("nextPromptEngineMode", draftMode)
+                                                            put("nextPromptCustomBaseUrl", draftBaseUrl.trim())
+                                                            put("nextPromptCustomModel", draftModel.trim())
+                                                            put("nextPromptCustomApiKey", "")
+                                                        } else {
+                                                            put("engineMode", draftMode)
+                                                            put("customBaseUrl", draftBaseUrl.trim())
+                                                            put("customModel", draftModel.trim())
+                                                            put("customApiKey", "")
+                                                        }
                                                     },
                                                     isTest = false
                                                 )

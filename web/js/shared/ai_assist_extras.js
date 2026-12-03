@@ -103,10 +103,71 @@
     let feedback = "";
     let feedbackOk = true;
 
+    const originSlotKey = (m, rawUrl) => {
+      const mm = String(m || "").trim().toLowerCase();
+      if (!mm || mm === "inherit" || mm === "builtin") return "";
+      const sp = providers.find((p) => p.id === mm);
+      const eff = String(rawUrl || "").trim() || (sp && sp.defaultBaseUrl) || "";
+      if (!eff) return "";
+      try {
+        const u = new URL(eff);
+        const scheme = u.protocol.replace(":", "").toLowerCase();
+        if (scheme !== "http" && scheme !== "https") return "";
+        const rawHost = (u.hostname || "").toLowerCase().trim();
+        if (!rawHost) return "";
+        const host = rawHost.includes(":") && !rawHost.startsWith("[") ? `[${rawHost}]` : rawHost;
+        const port = u.port || "";
+        const includePort = Boolean(port) && !((scheme === "https" && port === "443") || (scheme === "http" && port === "80"));
+        const origin = includePort ? `${scheme}://${host}:${port}` : `${scheme}://${host}`;
+        return `${mm}|${origin}`;
+      } catch (_) {
+        return "";
+      }
+    };
+
+    const savedProfileForMode = (m) => {
+      const mm = String(m || "").trim().toLowerCase();
+      if (!mm || mm === "inherit" || mm === "builtin") return null;
+      const curData = lastStatus || data || {};
+      const curPrefs = curData.prefs || {};
+      const activeNP = String(curPrefs.nextPromptEngineMode || "").trim().toLowerCase();
+      if (activeNP === mm) {
+        const u = String(curPrefs.nextPromptCustomBaseUrl || "").trim();
+        const mod = String(curPrefs.nextPromptCustomModel || "").trim();
+        if (u || mod) return { baseUrl: u, model: mod };
+      }
+      const npp = curData.nextPromptProviderProfiles && curData.nextPromptProviderProfiles[mm];
+      if (npp && (String(npp.baseUrl || "").trim() || String(npp.model || "").trim())) {
+        return { baseUrl: String(npp.baseUrl || "").trim(), model: String(npp.model || "").trim() };
+      }
+      const pp = curData.providerProfiles && curData.providerProfiles[mm];
+      if (pp && (String(pp.baseUrl || "").trim() || String(pp.model || "").trim())) {
+        return { baseUrl: String(pp.baseUrl || "").trim(), model: String(pp.model || "").trim() };
+      }
+      return null;
+    };
+
+    const savedMaskedKeyFor = (m, rawUrl) => {
+      const curData = lastStatus || data || {};
+      const slot = originSlotKey(m, rawUrl);
+      const slots = curData.savedKeySlots || {};
+      if (slot && typeof slots[slot] === "string" && slots[slot].trim()) {
+        return slots[slot].trim();
+      }
+      if (Object.keys(slots).length === 0 && curData.nextPromptHasCustomApiKey) {
+        const activeNP = String(curData.prefs?.nextPromptEngineMode || "").trim().toLowerCase();
+        if (activeNP === m && slot && slot === originSlotKey(activeNP, curData.prefs?.nextPromptCustomBaseUrl || "")) {
+          return curData.nextPromptMaskedApiKey || "••••";
+        }
+      }
+      return "";
+    };
+
     const bodyEl = overlay.querySelector("#mgy-np-eng-body");
     const render = () => {
       const isCustom = mode !== "inherit" && mode !== "builtin";
       const curSpec = providers.find((p) => p.id === mode) || {};
+      const slotMasked = isCustom ? savedMaskedKeyFor(mode, baseUrl) : "";
       const builtinNotice = mode === "builtin"
         ? (curSpec.notice || _t("说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。"))
         : "";
@@ -128,7 +189,7 @@
             <input id="np-eng-url" type="url" class="p3-input monospaced" value="${_esc(baseUrl)}" placeholder="${_esc(curSpec.defaultBaseUrl || "https://api.openai.com/v1")}" />
           </div>
           <div style="display:flex;flex-direction:column;gap:6px;">
-            <label style="font-size:12px;color:var(--ios-secondary-label,#8e8e93);">API Key ${data.nextPromptHasCustomApiKey ? `(${_esc(_t("已保存: ") + (data.nextPromptMaskedApiKey || "••••"))})` : ""}</label>
+            <label id="np-eng-key-lbl" style="font-size:12px;color:var(--ios-secondary-label,#8e8e93);">API Key ${slotMasked ? `(${_esc(_t("已保存: ") + slotMasked)})` : ""}</label>
             <input id="np-eng-key" type="password" class="p3-input monospaced" value="${_esc(apiKey)}" placeholder="${_esc(_t("留空保持现有密钥"))}" autocomplete="off" />
           </div>
           <div style="display:flex;flex-direction:column;gap:6px;">
@@ -145,23 +206,40 @@
 
       bodyEl.querySelector("#np-eng-mode")?.addEventListener("change", (e) => {
         mode = e.target.value;
-        const sp = providers.find((p) => p.id === mode);
-        if (sp && !baseUrl) baseUrl = sp.defaultBaseUrl || "";
-        if (sp && !model) model = sp.defaultModel || "";
+        apiKey = "";
+        if (mode === "inherit" || mode === "builtin") {
+          baseUrl = "";
+          model = "";
+        } else {
+          const sp = providers.find((p) => p.id === mode);
+          const saved = savedProfileForMode(mode);
+          baseUrl = (saved && saved.baseUrl) ? saved.baseUrl : (sp?.defaultBaseUrl || "");
+          model = (saved && saved.model) ? saved.model : (sp?.defaultModel || "");
+        }
         feedback = "";
         render();
       });
-      bodyEl.querySelector("#np-eng-url")?.addEventListener("input", (e) => { baseUrl = e.target.value; });
+      bodyEl.querySelector("#np-eng-url")?.addEventListener("input", (e) => {
+        baseUrl = e.target.value;
+        const keyLbl = bodyEl.querySelector("#np-eng-key-lbl");
+        if (keyLbl) {
+          const masked = savedMaskedKeyFor(mode, baseUrl);
+          keyLbl.textContent = masked ? `API Key (${_t("已保存: ") + masked})` : "API Key";
+        }
+      });
       bodyEl.querySelector("#np-eng-key")?.addEventListener("input", (e) => { apiKey = e.target.value; });
       bodyEl.querySelector("#np-eng-model")?.addEventListener("input", (e) => { model = e.target.value; });
 
       const submit = async (withTest) => {
+        const isNonCustom = mode === "inherit" || mode === "builtin";
         const patch = {
           nextPromptEngineMode: mode === "inherit" ? "" : mode,
-          nextPromptCustomBaseUrl: baseUrl.trim(),
-          nextPromptCustomModel: model.trim(),
         };
-        if (apiKey.trim()) patch.nextPromptCustomApiKey = apiKey.trim();
+        if (!isNonCustom) {
+          patch.nextPromptCustomBaseUrl = baseUrl.trim();
+          patch.nextPromptCustomModel = model.trim();
+          if (apiKey.trim()) patch.nextPromptCustomApiKey = apiKey.trim();
+        }
         if (withTest) {
           patch.testConnection = true;
           patch.testTarget = "next_prompt";

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -98,6 +99,14 @@ type AIAssistProviderSpec struct {
 	Notice             string                   `json:"notice,omitempty"`
 }
 
+// AIAssistEngineProfile stores persisted non-secret endpoint & model configuration
+// for a provider or (provider, origin) slot so switching engines never overwrites
+// previously configured records.
+type AIAssistEngineProfile struct {
+	BaseURL string `json:"baseUrl,omitempty"`
+	Model   string `json:"model,omitempty"`
+}
+
 // AIAssistStatusResponse is returned by GET and POST /gateway/ai-assist/prefs.
 type AIAssistStatusResponse struct {
 	Prefs                  AIAssistPrefs          `json:"prefs"`
@@ -108,11 +117,14 @@ type AIAssistStatusResponse struct {
 	Available              bool                   `json:"available"`
 	RehydrateHookInstalled bool                   `json:"rehydrateHookInstalled"`
 
-	HasCustomAPIKey   bool                   `json:"hasCustomApiKey"`
-	MaskedAPIKey      string                 `json:"maskedApiKey,omitempty"`
-	SavedKeySlots     map[string]string      `json:"savedKeySlots,omitempty"` // "<mode>|<scheme>://<host>" -> masked preview
-	UsingCustomEngine bool                   `json:"usingCustomEngine"`
-	Providers         []AIAssistProviderSpec `json:"providers,omitempty"`
+	HasCustomAPIKey            bool                             `json:"hasCustomApiKey"`
+	MaskedAPIKey               string                           `json:"maskedApiKey,omitempty"`
+	SavedKeySlots              map[string]string                `json:"savedKeySlots,omitempty"`              // "<mode>|<scheme>://<host>" -> masked preview
+	ProviderProfiles           map[string]AIAssistEngineProfile `json:"providerProfiles,omitempty"`           // "<mode>" -> last saved translation profile
+	NextPromptProviderProfiles map[string]AIAssistEngineProfile `json:"nextPromptProviderProfiles,omitempty"` // "<mode>" -> last saved next-prompt profile
+	SlotProfiles               map[string]AIAssistEngineProfile `json:"slotProfiles,omitempty"`               // "<mode>|<scheme>://<host>" -> last saved host profile
+	UsingCustomEngine          bool                             `json:"usingCustomEngine"`
+	Providers                  []AIAssistProviderSpec           `json:"providers,omitempty"`
 
 	NextPromptModelID           string `json:"nextPromptModelId,omitempty"`
 	NextPromptModelName         string `json:"nextPromptModelName,omitempty"`
@@ -128,17 +140,40 @@ type AIAssistStatusResponse struct {
 
 type aiAssistPrefsDisk struct {
 	AIAssistPrefs
-	CustomAPIKeys    map[string]string `json:"customApiKeys,omitempty"`
-	EnvKeySuppressed bool              `json:"envKeySuppressed,omitempty"`
+	CustomAPIKeys              map[string]string                `json:"customApiKeys,omitempty"`
+	ProviderProfiles           map[string]AIAssistEngineProfile `json:"providerProfiles,omitempty"`
+	NextPromptProviderProfiles map[string]AIAssistEngineProfile `json:"nextPromptProviderProfiles,omitempty"`
+	SlotProfiles               map[string]AIAssistEngineProfile `json:"slotProfiles,omitempty"`
+	EnvKeySuppressed           bool                             `json:"envKeySuppressed,omitempty"`
 }
 
 type aiAssistPrefsStore struct {
-	mu               sync.RWMutex
-	loaded           bool
-	path             string
-	prefs            AIAssistPrefs
-	customAPIKeys    map[string]string
-	envKeySuppressed bool
+	mu                         sync.RWMutex
+	loaded                     bool
+	path                       string
+	prefs                      AIAssistPrefs
+	customAPIKeys              map[string]string
+	providerProfiles           map[string]AIAssistEngineProfile
+	nextPromptProviderProfiles map[string]AIAssistEngineProfile
+	slotProfiles               map[string]AIAssistEngineProfile
+	envKeySuppressed           bool
+}
+
+type aiAssistProfileMaps struct {
+	provider           map[string]AIAssistEngineProfile
+	nextPromptProvider map[string]AIAssistEngineProfile
+	slot               map[string]AIAssistEngineProfile
+}
+
+const maxSavedAIAssistSlotProfiles = 32
+
+func isCustomAIAssistMode(mode string) bool {
+	switch mode {
+	case AIAssistEngineOpenAI, AIAssistEngineGemini, AIAssistEngineAnthropic:
+		return true
+	default:
+		return false
+	}
 }
 
 func envBoolDefaultFalse(key string) bool {
@@ -281,6 +316,101 @@ func aiAssistPrefsFilePath() string {
 	return filepath.Join(config.GetDataDir(), "ai_assist_prefs.json")
 }
 
+func sanitizeAIAssistEngineProfile(raw AIAssistEngineProfile) (AIAssistEngineProfile, bool) {
+	u := strings.TrimSpace(raw.BaseURL)
+	if len(u) > 512 {
+		u = ""
+	}
+	m := strings.TrimSpace(raw.Model)
+	if len(m) > 128 {
+		m = ""
+	}
+	if u == "" && m == "" {
+		return AIAssistEngineProfile{}, false
+	}
+	return AIAssistEngineProfile{BaseURL: u, Model: m}, true
+}
+
+func cloneProfileMap(src map[string]AIAssistEngineProfile) map[string]AIAssistEngineProfile {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]AIAssistEngineProfile, len(src))
+	for k, v := range src {
+		if clean, ok := sanitizeAIAssistEngineProfile(v); ok && strings.TrimSpace(k) != "" {
+			out[k] = clean
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func setProfileEntry(dst map[string]AIAssistEngineProfile, key, baseURL, model string) {
+	if dst == nil || strings.TrimSpace(key) == "" {
+		return
+	}
+	if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: baseURL, Model: model}); ok {
+		dst[key] = clean
+	} else {
+		delete(dst, key)
+	}
+}
+
+func (s *aiAssistPrefsStore) pruneSlotProfilesLocked() {
+	if len(s.slotProfiles) <= maxSavedAIAssistSlotProfiles {
+		return
+	}
+	protected := make(map[string]struct{}, 8)
+	if m := normalizeAIAssistEngineMode(s.prefs.EngineMode); isCustomAIAssistMode(m) {
+		if slot := normalizeAIAssistOriginKey(m, s.prefs.CustomBaseURL); slot != "" {
+			protected[slot] = struct{}{}
+		}
+	}
+	if npM := normalizeNextPromptEngineMode(s.prefs.NextPromptEngineMode); isCustomAIAssistMode(npM) {
+		if slot := normalizeAIAssistOriginKey(npM, s.prefs.NextPromptCustomBaseURL); slot != "" {
+			protected[slot] = struct{}{}
+		}
+	}
+	for mode, prof := range s.providerProfiles {
+		if slot := normalizeAIAssistOriginKey(mode, prof.BaseURL); slot != "" {
+			protected[slot] = struct{}{}
+		}
+	}
+	for mode, prof := range s.nextPromptProviderProfiles {
+		if slot := normalizeAIAssistOriginKey(mode, prof.BaseURL); slot != "" {
+			protected[slot] = struct{}{}
+		}
+	}
+	var keyless []string
+	var keyed []string
+	for slot := range s.slotProfiles {
+		if _, keep := protected[slot]; keep {
+			continue
+		}
+		if strings.TrimSpace(s.customAPIKeys[slot]) != "" {
+			keyed = append(keyed, slot)
+		} else {
+			keyless = append(keyless, slot)
+		}
+	}
+	sort.Strings(keyless)
+	sort.Strings(keyed)
+	for _, slot := range keyless {
+		if len(s.slotProfiles) <= maxSavedAIAssistSlotProfiles {
+			return
+		}
+		delete(s.slotProfiles, slot)
+	}
+	for _, slot := range keyed {
+		if len(s.slotProfiles) <= maxSavedAIAssistSlotProfiles {
+			return
+		}
+		delete(s.slotProfiles, slot)
+	}
+}
+
 func (s *aiAssistPrefsStore) saveLocked() error {
 	if s.path == "" {
 		return nil
@@ -288,6 +418,7 @@ func (s *aiAssistPrefsStore) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
 		return err
 	}
+	s.pruneSlotProfilesLocked()
 	var keysCopy map[string]string
 	if len(s.customAPIKeys) > 0 {
 		keysCopy = make(map[string]string, len(s.customAPIKeys))
@@ -298,9 +429,12 @@ func (s *aiAssistPrefsStore) saveLocked() error {
 		}
 	}
 	diskPayload := aiAssistPrefsDisk{
-		AIAssistPrefs:    s.prefs,
-		CustomAPIKeys:    keysCopy,
-		EnvKeySuppressed: s.envKeySuppressed,
+		AIAssistPrefs:              s.prefs,
+		CustomAPIKeys:              keysCopy,
+		ProviderProfiles:           cloneProfileMap(s.providerProfiles),
+		NextPromptProviderProfiles: cloneProfileMap(s.nextPromptProviderProfiles),
+		SlotProfiles:               cloneProfileMap(s.slotProfiles),
+		EnvKeySuppressed:           s.envKeySuppressed,
 	}
 	data, err := json.MarshalIndent(diskPayload, "", "  ")
 	if err != nil {
@@ -326,6 +460,9 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	s.path = wantPath
 	s.prefs = defaultAIAssistPrefs()
 	s.customAPIKeys = make(map[string]string)
+	s.providerProfiles = make(map[string]AIAssistEngineProfile)
+	s.nextPromptProviderProfiles = make(map[string]AIAssistEngineProfile)
+	s.slotProfiles = make(map[string]AIAssistEngineProfile)
 	s.envKeySuppressed = false
 	if envKey := defaultEnvAIAssistAPIKey(); envKey != "" {
 		if slot := normalizeAIAssistOriginKey(s.prefs.EngineMode, s.prefs.CustomBaseURL); slot != "" {
@@ -340,9 +477,12 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	}
 	var disk struct {
 		AIAssistPrefsPatch
-		TitleTranslateEnabledAt string            `json:"titleTranslateEnabledAt,omitempty"`
-		CustomAPIKeys           map[string]string `json:"customApiKeys,omitempty"`
-		EnvKeySuppressed        bool              `json:"envKeySuppressed,omitempty"`
+		TitleTranslateEnabledAt    string                           `json:"titleTranslateEnabledAt,omitempty"`
+		CustomAPIKeys              map[string]string                `json:"customApiKeys,omitempty"`
+		ProviderProfiles           map[string]AIAssistEngineProfile `json:"providerProfiles,omitempty"`
+		NextPromptProviderProfiles map[string]AIAssistEngineProfile `json:"nextPromptProviderProfiles,omitempty"`
+		SlotProfiles               map[string]AIAssistEngineProfile `json:"slotProfiles,omitempty"`
+		EnvKeySuppressed           bool                             `json:"envKeySuppressed,omitempty"`
 	}
 	if err := json.Unmarshal(data, &disk); err != nil {
 		slog.Warn("[AIAssist] Failed to parse ai_assist_prefs.json, using defaults", "err", err)
@@ -359,12 +499,62 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 			}
 		}
 	}
+	for rawMode, prof := range disk.ProviderProfiles {
+		mode := normalizeAIAssistEngineMode(rawMode)
+		if isCustomAIAssistMode(mode) {
+			if clean, ok := sanitizeAIAssistEngineProfile(prof); ok {
+				s.providerProfiles[mode] = clean
+			}
+		}
+	}
+	for rawMode, prof := range disk.NextPromptProviderProfiles {
+		mode := normalizeNextPromptEngineMode(rawMode)
+		if isCustomAIAssistMode(mode) {
+			if clean, ok := sanitizeAIAssistEngineProfile(prof); ok {
+				s.nextPromptProviderProfiles[mode] = clean
+			}
+		}
+	}
+	for rawSlot, prof := range disk.SlotProfiles {
+		slot := strings.TrimSpace(rawSlot)
+		if slot == "" || !strings.Contains(slot, "|") {
+			continue
+		}
+		if clean, ok := sanitizeAIAssistEngineProfile(prof); ok {
+			s.slotProfiles[slot] = clean
+		}
+	}
 	// If the disk file explicitly saved settings, override env engineMode when disk stored builtin/empty.
 	if disk.EnvKeySuppressed && disk.EngineMode == nil {
 		s.prefs.EngineMode = ""
 	}
-	// Migrate legacy single customApiKey into the active (mode, origin) slot if present on disk.
-	applyAIAssistPrefsPatch(&s.prefs, s.customAPIKeys, &s.envKeySuppressed, disk.AIAssistPrefsPatch)
+	// Apply persisted top-level fields without mutating disk profile maps during load, then backfill
+	// legacy single-slot configs into providerProfiles/slotProfiles automatically on upgrade.
+	applyAIAssistPrefsPatch(&s.prefs, s.customAPIKeys, nil, &s.envKeySuppressed, disk.AIAssistPrefsPatch)
+	if isCustomAIAssistMode(s.prefs.EngineMode) {
+		if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: s.prefs.CustomBaseURL, Model: s.prefs.CustomModel}); ok {
+			if _, exists := s.providerProfiles[s.prefs.EngineMode]; !exists {
+				s.providerProfiles[s.prefs.EngineMode] = clean
+			}
+			if slot := normalizeAIAssistOriginKey(s.prefs.EngineMode, clean.BaseURL); slot != "" {
+				if _, exists := s.slotProfiles[slot]; !exists {
+					s.slotProfiles[slot] = clean
+				}
+			}
+		}
+	}
+	if npMode := normalizeNextPromptEngineMode(s.prefs.NextPromptEngineMode); isCustomAIAssistMode(npMode) {
+		if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: s.prefs.NextPromptCustomBaseURL, Model: s.prefs.NextPromptCustomModel}); ok {
+			if _, exists := s.nextPromptProviderProfiles[npMode]; !exists {
+				s.nextPromptProviderProfiles[npMode] = clean
+			}
+			if slot := normalizeAIAssistOriginKey(npMode, clean.BaseURL); slot != "" {
+				if _, exists := s.slotProfiles[slot]; !exists {
+					s.slotProfiles[slot] = clean
+				}
+			}
+		}
+	}
 	if s.prefs.TitleTranslateEnabled {
 		if _, ok := parseSummaryTimestamp(disk.TitleTranslateEnabledAt); ok {
 			s.prefs.TitleTranslateEnabledAt = strings.TrimSpace(disk.TitleTranslateEnabledAt)
@@ -378,7 +568,7 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	}
 }
 
-func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, envSuppressed *bool, patch AIAssistPrefsPatch) {
+func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profiles *aiAssistProfileMaps, envSuppressed *bool, patch AIAssistPrefsPatch) {
 	if patch.TitleTranslateEnabled != nil {
 		dst.TitleTranslateEnabled = *patch.TitleTranslateEnabled
 	}
@@ -419,72 +609,166 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, envSupp
 	if patch.PostCompactRehydrateEnabled != nil {
 		dst.PostCompactRehydrateEnabled = *patch.PostCompactRehydrateEnabled
 	}
-	if patch.EngineMode != nil {
-		rawMode := strings.TrimSpace(*patch.EngineMode)
-		if rawMode == "" {
-			dst.EngineMode = ""
-			if envSuppressed != nil {
-				*envSuppressed = true
+
+	enginePatchTouched := patch.EngineMode != nil || patch.CustomBaseURL != nil || patch.CustomModel != nil || patch.CustomAPIKey != nil
+	if enginePatchTouched {
+		prevRawMode := strings.TrimSpace(dst.EngineMode)
+		prevMode := normalizeAIAssistEngineMode(prevRawMode)
+		// Snapshot the previous custom engine configuration before overwriting/switching so it is never lost.
+		if profiles != nil && isCustomAIAssistMode(prevMode) && (prevRawMode != "" || strings.TrimSpace(dst.CustomBaseURL) != "" || strings.TrimSpace(dst.CustomModel) != "") {
+			if prevClean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: dst.CustomBaseURL, Model: dst.CustomModel}); ok {
+				if _, exists := profiles.provider[prevMode]; !exists {
+					profiles.provider[prevMode] = prevClean
+				}
+				if prevSlot := normalizeAIAssistOriginKey(prevMode, prevClean.BaseURL); prevSlot != "" {
+					if _, exists := profiles.slot[prevSlot]; !exists {
+						profiles.slot[prevSlot] = prevClean
+					}
+				}
 			}
-		} else {
-			mode := normalizeAIAssistEngineMode(rawMode)
-			dst.EngineMode = mode
-			if mode == AIAssistEngineBuiltin && envSuppressed != nil {
-				*envSuppressed = true
-			}
 		}
-	}
-	if patch.CustomBaseURL != nil {
-		u := strings.TrimSpace(*patch.CustomBaseURL)
-		if len(u) <= 512 {
-			dst.CustomBaseURL = u
-		}
-	}
-	if patch.CustomModel != nil {
-		m := strings.TrimSpace(*patch.CustomModel)
-		if len(m) <= 128 {
-			dst.CustomModel = m
-		}
-	}
-	if patch.CustomAPIKey != nil && keys != nil {
-		k := strings.TrimSpace(*patch.CustomAPIKey)
-		slot := normalizeAIAssistOriginKey(dst.EngineMode, dst.CustomBaseURL)
-		if slot != "" {
-			if k == "" {
-				delete(keys, slot)
+
+		if patch.EngineMode != nil {
+			rawMode := strings.TrimSpace(*patch.EngineMode)
+			if rawMode == "" {
+				dst.EngineMode = ""
 				if envSuppressed != nil {
 					*envSuppressed = true
 				}
-			} else if len(k) <= 2048 {
-				keys[slot] = k
+			} else {
+				mode := normalizeAIAssistEngineMode(rawMode)
+				dst.EngineMode = mode
+				if mode == AIAssistEngineBuiltin && envSuppressed != nil {
+					*envSuppressed = true
+				}
 			}
 		}
-	}
-	if patch.NextPromptEngineMode != nil {
-		dst.NextPromptEngineMode = normalizeNextPromptEngineMode(*patch.NextPromptEngineMode)
-	}
-	if patch.NextPromptCustomBaseURL != nil {
-		u := strings.TrimSpace(*patch.NextPromptCustomBaseURL)
-		if len(u) <= 512 {
-			dst.NextPromptCustomBaseURL = u
+
+		newMode := normalizeAIAssistEngineMode(dst.EngineMode)
+		// When switching to a different custom provider without explicit URL/model in the patch,
+		// automatically restore that provider's persisted profile instead of leaking the old provider's URL/model.
+		if patch.EngineMode != nil && newMode != prevMode && isCustomAIAssistMode(newMode) {
+			var restored AIAssistEngineProfile
+			if profiles != nil {
+				restored = profiles.provider[newMode]
+			}
+			if patch.CustomBaseURL == nil {
+				dst.CustomBaseURL = restored.BaseURL
+			}
+			if patch.CustomModel == nil {
+				dst.CustomModel = restored.Model
+			}
 		}
-	}
-	if patch.NextPromptCustomModel != nil {
-		m := strings.TrimSpace(*patch.NextPromptCustomModel)
-		if len(m) <= 128 {
-			dst.NextPromptCustomModel = m
+
+		if patch.CustomBaseURL != nil {
+			u := strings.TrimSpace(*patch.CustomBaseURL)
+			if len(u) <= 512 {
+				dst.CustomBaseURL = u
+			}
 		}
-	}
-	if patch.NextPromptCustomAPIKey != nil && keys != nil {
-		k := strings.TrimSpace(*patch.NextPromptCustomAPIKey)
-		npMode := normalizeNextPromptEngineMode(dst.NextPromptEngineMode)
-		if npMode != "" && npMode != AIAssistEngineBuiltin {
-			slot := normalizeAIAssistOriginKey(npMode, dst.NextPromptCustomBaseURL)
+		if patch.CustomModel != nil {
+			m := strings.TrimSpace(*patch.CustomModel)
+			if len(m) <= 128 {
+				dst.CustomModel = m
+			}
+		}
+		if patch.CustomAPIKey != nil && keys != nil {
+			k := strings.TrimSpace(*patch.CustomAPIKey)
+			slot := normalizeAIAssistOriginKey(dst.EngineMode, dst.CustomBaseURL)
 			if slot != "" {
 				if k == "" {
 					delete(keys, slot)
+					if envSuppressed != nil {
+						*envSuppressed = true
+					}
 				} else if len(k) <= 2048 {
 					keys[slot] = k
+				}
+			}
+		}
+
+		// Persist the active custom provider & (provider, origin) slot profile for future round-trip switches.
+		if profiles != nil && isCustomAIAssistMode(newMode) && (strings.TrimSpace(dst.EngineMode) != "" || patch.CustomBaseURL != nil || patch.CustomModel != nil || patch.CustomAPIKey != nil) {
+			setProfileEntry(profiles.provider, newMode, dst.CustomBaseURL, dst.CustomModel)
+			if slot := normalizeAIAssistOriginKey(newMode, dst.CustomBaseURL); slot != "" {
+				if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: dst.CustomBaseURL, Model: dst.CustomModel}); ok {
+					profiles.slot[slot] = clean
+				} else if patch.CustomBaseURL != nil && patch.CustomModel != nil {
+					delete(profiles.slot, slot)
+				}
+			}
+		}
+	}
+
+	nextPromptPatchTouched := patch.NextPromptEngineMode != nil || patch.NextPromptCustomBaseURL != nil || patch.NextPromptCustomModel != nil || patch.NextPromptCustomAPIKey != nil
+	if nextPromptPatchTouched {
+		prevNPMode := normalizeNextPromptEngineMode(dst.NextPromptEngineMode)
+		if profiles != nil && isCustomAIAssistMode(prevNPMode) {
+			if prevClean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: dst.NextPromptCustomBaseURL, Model: dst.NextPromptCustomModel}); ok {
+				if _, exists := profiles.nextPromptProvider[prevNPMode]; !exists {
+					profiles.nextPromptProvider[prevNPMode] = prevClean
+				}
+				if prevSlot := normalizeAIAssistOriginKey(prevNPMode, prevClean.BaseURL); prevSlot != "" {
+					if _, exists := profiles.slot[prevSlot]; !exists {
+						profiles.slot[prevSlot] = prevClean
+					}
+				}
+			}
+		}
+
+		if patch.NextPromptEngineMode != nil {
+			dst.NextPromptEngineMode = normalizeNextPromptEngineMode(*patch.NextPromptEngineMode)
+		}
+
+		newNPMode := normalizeNextPromptEngineMode(dst.NextPromptEngineMode)
+		if patch.NextPromptEngineMode != nil && newNPMode != prevNPMode && isCustomAIAssistMode(newNPMode) {
+			var restored AIAssistEngineProfile
+			if profiles != nil {
+				var ok bool
+				restored, ok = profiles.nextPromptProvider[newNPMode]
+				if !ok {
+					restored = profiles.provider[newNPMode]
+				}
+			}
+			if patch.NextPromptCustomBaseURL == nil {
+				dst.NextPromptCustomBaseURL = restored.BaseURL
+			}
+			if patch.NextPromptCustomModel == nil {
+				dst.NextPromptCustomModel = restored.Model
+			}
+		}
+
+		if patch.NextPromptCustomBaseURL != nil {
+			u := strings.TrimSpace(*patch.NextPromptCustomBaseURL)
+			if len(u) <= 512 {
+				dst.NextPromptCustomBaseURL = u
+			}
+		}
+		if patch.NextPromptCustomModel != nil {
+			m := strings.TrimSpace(*patch.NextPromptCustomModel)
+			if len(m) <= 128 {
+				dst.NextPromptCustomModel = m
+			}
+		}
+		if patch.NextPromptCustomAPIKey != nil && keys != nil {
+			k := strings.TrimSpace(*patch.NextPromptCustomAPIKey)
+			if isCustomAIAssistMode(newNPMode) {
+				slot := normalizeAIAssistOriginKey(newNPMode, dst.NextPromptCustomBaseURL)
+				if slot != "" {
+					if k == "" {
+						delete(keys, slot)
+					} else if len(k) <= 2048 {
+						keys[slot] = k
+					}
+				}
+			}
+		}
+
+		if profiles != nil && isCustomAIAssistMode(newNPMode) {
+			setProfileEntry(profiles.nextPromptProvider, newNPMode, dst.NextPromptCustomBaseURL, dst.NextPromptCustomModel)
+			if slot := normalizeAIAssistOriginKey(newNPMode, dst.NextPromptCustomBaseURL); slot != "" {
+				if clean, ok := sanitizeAIAssistEngineProfile(AIAssistEngineProfile{BaseURL: dst.NextPromptCustomBaseURL, Model: dst.NextPromptCustomModel}); ok {
+					profiles.slot[slot] = clean
 				}
 			}
 		}
@@ -516,6 +800,13 @@ func (s *aiAssistPrefsStore) GetWithSecret() (AIAssistPrefs, string, map[string]
 	return s.prefs, activeKey, maskedSlots
 }
 
+func (s *aiAssistPrefsStore) GetProfiles() (providerProfiles, nextPromptProviderProfiles, slotProfiles map[string]AIAssistEngineProfile) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked()
+	return cloneProfileMap(s.providerProfiles), cloneProfileMap(s.nextPromptProviderProfiles), cloneProfileMap(s.slotProfiles)
+}
+
 // GetKeyForSlot returns the persisted API key ONLY if an exact (mode, origin) slot matches.
 // This guarantees no key can ever be reused across different providers or domains.
 func (s *aiAssistPrefsStore) GetKeyForSlot(mode, baseURL string) string {
@@ -534,7 +825,11 @@ func (s *aiAssistPrefsStore) Update(patch AIAssistPrefsPatch) (AIAssistPrefs, er
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
 	wasEnabled := s.prefs.TitleTranslateEnabled
-	applyAIAssistPrefsPatch(&s.prefs, s.customAPIKeys, &s.envKeySuppressed, patch)
+	applyAIAssistPrefsPatch(&s.prefs, s.customAPIKeys, &aiAssistProfileMaps{
+		provider:           s.providerProfiles,
+		nextPromptProvider: s.nextPromptProviderProfiles,
+		slot:               s.slotProfiles,
+	}, &s.envKeySuppressed, patch)
 	if s.prefs.TitleTranslateEnabled {
 		if !wasEnabled || strings.TrimSpace(s.prefs.TitleTranslateEnabledAt) == "" {
 			s.prefs.TitleTranslateEnabledAt = time.Now().UTC().Format(time.RFC3339Nano)
@@ -573,8 +868,16 @@ func (p *Proxy) aiAssistPrefsWithSecret() (AIAssistPrefs, string, map[string]str
 	return p.aiAssistPrefs.GetWithSecret()
 }
 
+func (p *Proxy) aiAssistProfiles() (providerProfiles, nextPromptProviderProfiles, slotProfiles map[string]AIAssistEngineProfile) {
+	if p == nil {
+		return nil, nil, nil
+	}
+	return p.aiAssistPrefs.GetProfiles()
+}
+
 func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 	prefs, apiKey, maskedSlots := p.aiAssistPrefsWithSecret()
+	providerProfiles, nextPromptProviderProfiles, slotProfiles := p.aiAssistProfiles()
 	uiLang := resolveRequestUILang(r)
 	model := p.ResolveAIAssistModel(r.Context())
 	var resolvedLang, resolvedLangName string
@@ -596,6 +899,15 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 		_, npSecret, _, _, _, npCustomActive = p.activeCustomNextPromptConfig()
 		npApiKey = npSecret
 	}
+	providers := enrichAIAssistProviderSpecsWithSaved(
+		buildAIAssistProviderSpecsForLang(uiLang),
+		slotProfiles,
+		maskedSlots,
+		prefs.EngineMode,
+		prefs.CustomBaseURL,
+		providerProfiles,
+		nextPromptProviderProfiles,
+	)
 	return AIAssistStatusResponse{
 		Prefs:                       prefs,
 		ModelID:                     model.ID,
@@ -607,8 +919,11 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 		HasCustomAPIKey:             strings.TrimSpace(apiKey) != "",
 		MaskedAPIKey:                maskSecretAPIKey(apiKey),
 		SavedKeySlots:               maskedSlots,
+		ProviderProfiles:            providerProfiles,
+		NextPromptProviderProfiles:  nextPromptProviderProfiles,
+		SlotProfiles:                slotProfiles,
 		UsingCustomEngine:           customActive,
-		Providers:                   buildAIAssistProviderSpecsForLang(uiLang),
+		Providers:                   providers,
 		NextPromptModelID:           npModel.ID,
 		NextPromptModelName:         npModel.Name,
 		NextPromptAvailable:         p.IsNextPromptAvailable(),
@@ -648,15 +963,19 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		}
 
 		prev, prevKey, _ := p.aiAssistPrefsWithSecret()
+		prevProviderProfiles, prevNPProviderProfiles, _ := p.aiAssistProfiles()
 
 		// Validate candidate baseURL BEFORE persisting to disk when configuring an external provider.
-		targetMode := normalizeAIAssistEngineMode(prev.EngineMode)
+		prevMode := normalizeAIAssistEngineMode(prev.EngineMode)
+		targetMode := prevMode
 		if patch.EngineMode != nil {
 			targetMode = normalizeAIAssistEngineMode(*patch.EngineMode)
 		}
 		targetBaseURL := strings.TrimSpace(prev.CustomBaseURL)
 		if patch.CustomBaseURL != nil {
 			targetBaseURL = strings.TrimSpace(*patch.CustomBaseURL)
+		} else if patch.EngineMode != nil && targetMode != prevMode {
+			targetBaseURL = strings.TrimSpace(prevProviderProfiles[targetMode].BaseURL)
 		}
 		if targetMode != AIAssistEngineBuiltin && targetBaseURL != "" {
 			if err := p.validateAIAssistBaseURL(targetBaseURL, r.Host, uiLang); err != nil {
@@ -665,13 +984,20 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		targetNPMode := normalizeNextPromptEngineMode(prev.NextPromptEngineMode)
+		prevNPMode := normalizeNextPromptEngineMode(prev.NextPromptEngineMode)
+		targetNPMode := prevNPMode
 		if patch.NextPromptEngineMode != nil {
 			targetNPMode = normalizeNextPromptEngineMode(*patch.NextPromptEngineMode)
 		}
 		targetNPBaseURL := strings.TrimSpace(prev.NextPromptCustomBaseURL)
 		if patch.NextPromptCustomBaseURL != nil {
 			targetNPBaseURL = strings.TrimSpace(*patch.NextPromptCustomBaseURL)
+		} else if patch.NextPromptEngineMode != nil && targetNPMode != prevNPMode && isCustomAIAssistMode(targetNPMode) {
+			if prof, ok := prevNPProviderProfiles[targetNPMode]; ok {
+				targetNPBaseURL = strings.TrimSpace(prof.BaseURL)
+			} else {
+				targetNPBaseURL = strings.TrimSpace(prevProviderProfiles[targetNPMode].BaseURL)
+			}
 		}
 		if targetNPMode != "" && targetNPMode != AIAssistEngineBuiltin && targetNPBaseURL != "" {
 			if err := p.validateAIAssistBaseURL(targetNPBaseURL, r.Host, uiLang); err != nil {

@@ -389,7 +389,6 @@ struct AIAssistEngineSettingsView: View {
     @State private var draftBaseURL: String = ""
     @State private var draftModel: String = ""
     @State private var revealApiKey: Bool = false
-    @State private var hasSyncedDraftFromServer: Bool = false
     @State private var showRemoteModelSheet: Bool = false
 
     private var isNextPromptTarget: Bool {
@@ -465,7 +464,7 @@ struct AIAssistEngineSettingsView: View {
                         if isNextPromptTarget {
                             let inheritTitle = String(localized: "跟随翻译通道")
                             Button {
-                                followTranslationChannel = true
+                                selectFollowTranslation()
                             } label: {
                                 if followTranslationChannel {
                                     Label(inheritTitle, systemImage: "checkmark")
@@ -478,8 +477,7 @@ struct AIAssistEngineSettingsView: View {
                             let mode = AIAssistEngineMode.from(spec.id)
                             let title = localizedProviderTitle(for: spec)
                             Button {
-                                followTranslationChannel = false
-                                selectedEngineMode = mode
+                                selectEngineMode(mode)
                             } label: {
                                 if !followTranslationChannel && selectedEngineMode == mode {
                                     Label(title, systemImage: "checkmark")
@@ -501,40 +499,6 @@ struct AIAssistEngineSettingsView: View {
                         .contentShape(Rectangle())
                     }
                     .disabled(settings.isDemoMode)
-                }
-                .onChange(of: selectedEngineMode) { oldMode, newMode in
-                    guard hasSyncedDraftFromServer, oldMode != newMode else { return }
-                    // 安全红线：切换下拉框仅修改本地草稿，绝不自动 POST 网关，防止跨厂商复用/泄露 Key。
-                    manager.clearTestFeedback()
-                    manager.clearRemoteModels()
-                    draftApiKey = ""
-                    if newMode == .builtin {
-                        return
-                    }
-                    let newSpec = manager.providerSpec(for: newMode)
-                    if isNextPromptTarget {
-                        if !manager.prefs.nextPromptFollowsTranslation && manager.prefs.resolvedNextPromptEngineMode == newMode {
-                            draftBaseURL = manager.prefs.nextPromptCustomBaseUrl ?? (newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder)
-                            draftModel = manager.prefs.nextPromptCustomModel ?? (newSpec?.defaultModel ?? newMode.defaultModelPlaceholder)
-                        } else {
-                            draftBaseURL = newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder
-                            draftModel = newSpec?.defaultModel ?? newMode.defaultModelPlaceholder
-                        }
-                    } else {
-                        if manager.prefs.resolvedEngineMode == newMode {
-                            draftBaseURL = manager.prefs.customBaseUrl ?? (newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder)
-                            draftModel = manager.prefs.customModel ?? (newSpec?.defaultModel ?? newMode.defaultModelPlaceholder)
-                        } else {
-                            draftBaseURL = newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder
-                            draftModel = newSpec?.defaultModel ?? newMode.defaultModelPlaceholder
-                        }
-                    }
-                }
-                .onChange(of: followTranslationChannel) { _, _ in
-                    guard hasSyncedDraftFromServer else { return }
-                    manager.clearTestFeedback()
-                    manager.clearRemoteModels()
-                    draftApiKey = ""
                 }
 
                 HStack(spacing: 8) {
@@ -630,11 +594,19 @@ struct AIAssistEngineSettingsView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
                                 ForEach(gatewayEndpointPresets) { preset in
-                                    let isSelected = draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines) == preset.baseUrl
+                                    let isSelected = draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                        == preset.baseUrl.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                                     Button {
                                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                        draftBaseURL = preset.baseUrl
-                                        draftModel = preset.defaultModel
+                                        let slotSaved = manager.savedSlotProfile(
+                                            for: selectedEngineMode,
+                                            baseURL: preset.baseUrl,
+                                            target: target
+                                        )
+                                        let savedURL = (slotSaved?.baseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                        let savedModel = (slotSaved?.model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                        draftBaseURL = savedURL.isEmpty ? preset.baseUrl : savedURL
+                                        draftModel = savedModel.isEmpty ? preset.defaultModel : savedModel
                                         draftApiKey = ""
                                         manager.clearTestFeedback()
                                         manager.clearRemoteModels()
@@ -971,13 +943,42 @@ struct AIAssistEngineSettingsView: View {
         return String(localized: "当前已手动选择 Antigravity 内置通道执行；建议优先配置自有 API Key 独立计费。")
     }
 
+    private func selectFollowTranslation() {
+        guard !followTranslationChannel else { return }
+        followTranslationChannel = true
+        manager.clearTestFeedback()
+        manager.clearRemoteModels()
+        draftApiKey = ""
+    }
+
+    private func selectEngineMode(_ newMode: AIAssistEngineMode) {
+        let wasFollowing = followTranslationChannel
+        guard wasFollowing || selectedEngineMode != newMode else { return }
+        followTranslationChannel = false
+        selectedEngineMode = newMode
+        // 安全红线：切换下拉框仅修改本地草稿，绝不自动 POST 网关，防止跨厂商复用/泄露 Key。
+        manager.clearTestFeedback()
+        manager.clearRemoteModels()
+        draftApiKey = ""
+        if newMode == .builtin {
+            return
+        }
+        let newSpec = manager.providerSpec(for: newMode)
+        let saved = manager.savedProfile(for: newMode, target: target)
+        let savedURL = (saved?.baseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let savedModel = (saved?.model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        draftBaseURL = savedURL.isEmpty ? (newSpec?.defaultBaseUrl ?? newMode.defaultBaseURLPlaceholder) : savedURL
+        draftModel = savedModel.isEmpty ? (newSpec?.defaultModel ?? newMode.defaultModelPlaceholder) : savedModel
+    }
+
     private func syncDraftFieldsFromManager() {
         if isNextPromptTarget {
             followTranslationChannel = manager.prefs.nextPromptFollowsTranslation
             selectedEngineMode = followTranslationChannel ? .openai : manager.prefs.resolvedNextPromptEngineMode
             let spec = manager.providerSpec(for: selectedEngineMode)
-            draftBaseURL = manager.prefs.nextPromptCustomBaseUrl ?? ""
-            draftModel = manager.prefs.nextPromptCustomModel ?? ""
+            let saved = manager.savedProfile(for: selectedEngineMode, target: .nextPrompt)
+            draftBaseURL = (saved?.baseUrl ?? manager.prefs.nextPromptCustomBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            draftModel = (saved?.model ?? manager.prefs.nextPromptCustomModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if !followTranslationChannel && selectedEngineMode != .builtin {
                 if draftBaseURL.isEmpty {
                     draftBaseURL = spec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder
@@ -990,8 +991,9 @@ struct AIAssistEngineSettingsView: View {
             followTranslationChannel = false
             selectedEngineMode = manager.prefs.resolvedEngineMode
             let spec = manager.providerSpec(for: selectedEngineMode)
-            draftBaseURL = manager.prefs.customBaseUrl ?? ""
-            draftModel = manager.prefs.customModel ?? ""
+            let saved = manager.savedProfile(for: selectedEngineMode, target: .translation)
+            draftBaseURL = (saved?.baseUrl ?? manager.prefs.customBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            draftModel = (saved?.model ?? manager.prefs.customModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if selectedEngineMode != .builtin {
                 if draftBaseURL.isEmpty {
                     draftBaseURL = spec?.defaultBaseUrl ?? selectedEngineMode.defaultBaseURLPlaceholder
@@ -1001,7 +1003,6 @@ struct AIAssistEngineSettingsView: View {
                 }
             }
         }
-        hasSyncedDraftFromServer = true
     }
 
     private func saveCustomConfig(testAfterSave: Bool) {

@@ -242,6 +242,22 @@ public struct AIAssistRemoteModelItem: Codable, Equatable, Identifiable, Sendabl
     }
 }
 
+public struct AIAssistEngineProfile: Codable, Equatable, Sendable {
+    public let baseUrl: String?
+    public let model: String?
+
+    public init(baseUrl: String? = nil, model: String? = nil) {
+        self.baseUrl = baseUrl
+        self.model = model
+    }
+
+    public var hasAnyValue: Bool {
+        let u = (baseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let m = (model ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return !u.isEmpty || !m.isEmpty
+    }
+}
+
 public struct AIAssistStatusPayload: Codable, Equatable, Sendable {
     public let prefs: AIAssistPrefsPayload
     public let modelId: String?
@@ -253,6 +269,9 @@ public struct AIAssistStatusPayload: Codable, Equatable, Sendable {
     public let hasCustomApiKey: Bool?
     public let maskedApiKey: String?
     public let savedKeySlots: [String: String]?
+    public let providerProfiles: [String: AIAssistEngineProfile]?
+    public let nextPromptProviderProfiles: [String: AIAssistEngineProfile]?
+    public let slotProfiles: [String: AIAssistEngineProfile]?
     public let usingCustomEngine: Bool?
     public let providers: [AIAssistProviderSpec]?
     public let nextPromptModelId: String?
@@ -429,6 +448,9 @@ public final class AIAssistManager {
     public private(set) var hasCustomApiKey: Bool = false
     public private(set) var maskedApiKey: String = ""
     public private(set) var savedKeySlots: [String: String] = [:]
+    public private(set) var providerProfiles: [String: AIAssistEngineProfile] = [:]
+    public private(set) var nextPromptProviderProfiles: [String: AIAssistEngineProfile] = [:]
+    public private(set) var slotProfiles: [String: AIAssistEngineProfile] = [:]
     public private(set) var usingCustomEngine: Bool = false
     public private(set) var nextPromptUsingCustomEngine: Bool = false
     public private(set) var providers: [AIAssistProviderSpec] = []
@@ -510,6 +532,56 @@ public final class AIAssistManager {
         return nil
     }
 
+    /// Returns the gateway-persisted endpoint & model profile for a given provider on the requested channel,
+    /// so switching engines and switching back restores previous records without losing URL/model.
+    public func savedProfile(for mode: AIAssistEngineMode, target: AIAssistChannelTarget) -> AIAssistEngineProfile? {
+        guard mode != .builtin else { return nil }
+        if target == .nextPrompt {
+            if !prefs.nextPromptFollowsTranslation && prefs.resolvedNextPromptEngineMode == mode {
+                let u = (prefs.nextPromptCustomBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let m = (prefs.nextPromptCustomModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !u.isEmpty || !m.isEmpty {
+                    return AIAssistEngineProfile(baseUrl: u.isEmpty ? nil : u, model: m.isEmpty ? nil : m)
+                }
+            }
+            if let prof = nextPromptProviderProfiles[mode.rawValue], prof.hasAnyValue {
+                return prof
+            }
+            if let prof = providerProfiles[mode.rawValue], prof.hasAnyValue {
+                return prof
+            }
+            return nil
+        }
+        if prefs.resolvedEngineMode == mode {
+            let u = (prefs.customBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let m = (prefs.customModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !u.isEmpty || !m.isEmpty {
+                return AIAssistEngineProfile(baseUrl: u.isEmpty ? nil : u, model: m.isEmpty ? nil : m)
+            }
+        }
+        if let prof = providerProfiles[mode.rawValue], prof.hasAnyValue {
+            return prof
+        }
+        return nil
+    }
+
+    /// Returns the gateway-persisted endpoint & model profile for a specific (provider, origin) host slot.
+    public func savedSlotProfile(for mode: AIAssistEngineMode, baseURL: String, target: AIAssistChannelTarget) -> AIAssistEngineProfile? {
+        guard mode != .builtin else { return nil }
+        let slot = originSlotKey(mode: mode, baseURL: baseURL)
+        guard !slot.isEmpty else { return nil }
+        if let channelProf = savedProfile(for: mode, target: target) {
+            let channelSlot = originSlotKey(mode: mode, baseURL: channelProf.baseUrl ?? "")
+            if channelSlot == slot {
+                return channelProf
+            }
+        }
+        if let prof = slotProfiles[slot], prof.hasAnyValue {
+            return prof
+        }
+        return nil
+    }
+
     public var engineSummaryLabel: String {
         if usingCustomEngine {
             return modelName
@@ -586,6 +658,9 @@ public final class AIAssistManager {
         hasCustomApiKey = false
         maskedApiKey = ""
         savedKeySlots = [:]
+        providerProfiles = [:]
+        nextPromptProviderProfiles = [:]
+        slotProfiles = [:]
         usingCustomEngine = false
         nextPromptUsingCustomEngine = false
         providers = []
@@ -666,6 +741,9 @@ public final class AIAssistManager {
         } else if !self.hasCustomApiKey {
             self.savedKeySlots = [:]
         }
+        self.providerProfiles = status.providerProfiles ?? [:]
+        self.nextPromptProviderProfiles = status.nextPromptProviderProfiles ?? [:]
+        self.slotProfiles = status.slotProfiles ?? [:]
         self.usingCustomEngine = status.usingCustomEngine ?? false
         self.nextPromptUsingCustomEngine = status.nextPromptUsingCustomEngine ?? (status.prefs.nextPromptFollowsTranslation ? self.usingCustomEngine : false)
         if let dispatchedProviders = status.providers, !dispatchedProviders.isEmpty {
@@ -1421,15 +1499,14 @@ public final class AIAssistManager {
         if target == .nextPrompt {
             if followTranslation {
                 next.nextPromptEngineMode = nil
-                next.nextPromptCustomBaseUrl = ""
-                next.nextPromptCustomModel = ""
                 body["nextPromptEngineMode"] = "inherit"
-                body["nextPromptCustomBaseUrl"] = ""
-                body["nextPromptCustomModel"] = ""
+            } else if mode == .builtin {
+                next.nextPromptEngineMode = mode.rawValue
+                body["nextPromptEngineMode"] = mode.rawValue
             } else {
                 next.nextPromptEngineMode = mode.rawValue
-                next.nextPromptCustomBaseUrl = mode == .builtin ? "" : baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                next.nextPromptCustomModel = mode == .builtin ? "" : model.trimmingCharacters(in: .whitespacesAndNewlines)
+                next.nextPromptCustomBaseUrl = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                next.nextPromptCustomModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
                 body["nextPromptEngineMode"] = mode.rawValue
                 body["nextPromptCustomBaseUrl"] = next.nextPromptCustomBaseUrl ?? ""
                 body["nextPromptCustomModel"] = next.nextPromptCustomModel ?? ""
@@ -1441,14 +1518,19 @@ public final class AIAssistManager {
                 body["testTarget"] = "next_prompt"
             }
         } else {
-            next.engineMode = mode.rawValue
-            next.customBaseUrl = mode == .builtin ? "" : baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            next.customModel = mode == .builtin ? "" : model.trimmingCharacters(in: .whitespacesAndNewlines)
-            body["engineMode"] = mode.rawValue
-            body["customBaseUrl"] = next.customBaseUrl ?? ""
-            body["customModel"] = next.customModel ?? ""
-            if let key = newApiKey {
-                body["customApiKey"] = key.trimmingCharacters(in: .whitespacesAndNewlines)
+            if mode == .builtin {
+                next.engineMode = mode.rawValue
+                body["engineMode"] = mode.rawValue
+            } else {
+                next.engineMode = mode.rawValue
+                next.customBaseUrl = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                next.customModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+                body["engineMode"] = mode.rawValue
+                body["customBaseUrl"] = next.customBaseUrl ?? ""
+                body["customModel"] = next.customModel ?? ""
+                if let key = newApiKey {
+                    body["customApiKey"] = key.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
             }
         }
 

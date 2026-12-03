@@ -1011,6 +1011,9 @@ function initApp() {
     hasCustomApiKey: false,
     maskedApiKey: "",
     savedKeySlots: {},
+    providerProfiles: {},
+    nextPromptProviderProfiles: {},
+    slotProfiles: {},
     usingCustomEngine: false,
     providers: [],
     remoteModels: [],
@@ -1645,6 +1648,38 @@ function initApp() {
     return "";
   }
 
+  function getSavedProfileWeb(mode) {
+    const m = String(mode || "").trim().toLowerCase();
+    if (!m || m === "builtin") return null;
+    const savedMode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "openai";
+    if (m === savedMode) {
+      const u = String(aiAssistState.prefs.customBaseUrl || "").trim();
+      const mod = String(aiAssistState.prefs.customModel || "").trim();
+      if (u || mod) return { baseUrl: u, model: mod };
+    }
+    const prof = aiAssistState.providerProfiles && aiAssistState.providerProfiles[m];
+    if (prof && (String(prof.baseUrl || "").trim() || String(prof.model || "").trim())) {
+      return { baseUrl: String(prof.baseUrl || "").trim(), model: String(prof.model || "").trim() };
+    }
+    return null;
+  }
+
+  function getSavedSlotProfileWeb(mode, baseUrl) {
+    const m = String(mode || "").trim().toLowerCase();
+    if (!m || m === "builtin") return null;
+    const slot = originSlotKeyWeb(m, baseUrl);
+    if (!slot) return null;
+    const channelProf = getSavedProfileWeb(m);
+    if (channelProf && originSlotKeyWeb(m, channelProf.baseUrl) === slot) {
+      return channelProf;
+    }
+    const prof = aiAssistState.slotProfiles && aiAssistState.slotProfiles[slot];
+    if (prof && (String(prof.baseUrl || "").trim() || String(prof.model || "").trim())) {
+      return { baseUrl: String(prof.baseUrl || "").trim(), model: String(prof.model || "").trim() };
+    }
+    return null;
+  }
+
   function getEngineSummaryLabelWeb() {
     if (aiAssistState.usingCustomEngine) {
       const m = String(aiAssistState.prefs.customModel || "").trim();
@@ -1669,6 +1704,9 @@ function initApp() {
     aiAssistState.hasCustomApiKey = Boolean(data.hasCustomApiKey);
     aiAssistState.maskedApiKey = typeof data.maskedApiKey === "string" ? data.maskedApiKey : "";
     aiAssistState.savedKeySlots = (data.savedKeySlots && typeof data.savedKeySlots === "object") ? data.savedKeySlots : {};
+    aiAssistState.providerProfiles = (data.providerProfiles && typeof data.providerProfiles === "object") ? data.providerProfiles : {};
+    aiAssistState.nextPromptProviderProfiles = (data.nextPromptProviderProfiles && typeof data.nextPromptProviderProfiles === "object") ? data.nextPromptProviderProfiles : {};
+    aiAssistState.slotProfiles = (data.slotProfiles && typeof data.slotProfiles === "object") ? data.slotProfiles : {};
     aiAssistState.usingCustomEngine = Boolean(data.usingCustomEngine);
     if (Array.isArray(data.providers) && data.providers.length > 0) {
       aiAssistState.providers = data.providers;
@@ -2130,8 +2168,10 @@ function initApp() {
         btn.textContent = preset.label || preset.id;
         btn.addEventListener("click", () => {
           draft.dirty = true;
-          draft.baseUrl = preset.baseUrl || "";
-          if (preset.defaultModel) draft.model = preset.defaultModel;
+          const slotSaved = getSavedSlotProfileWeb(draft.mode, preset.baseUrl || "");
+          draft.baseUrl = (slotSaved && slotSaved.baseUrl) ? slotSaved.baseUrl : (preset.baseUrl || "");
+          const restoredModel = (slotSaved && slotSaved.model) ? slotSaved.model : (preset.defaultModel || "");
+          if (restoredModel) draft.model = restoredModel;
           draft.apiKey = "";
           invalidateRemoteModelsWeb();
           const urlInput = document.getElementById("settings-ai-base-url");
@@ -2543,14 +2583,14 @@ function initApp() {
     invalidateRemoteModelsWeb();
     aiAssistState.remoteModels = [];
     aiAssistState.remoteModelsSlotKey = "";
-    const savedMode = String(aiAssistState.prefs.engineMode || "").trim().toLowerCase() || "openai";
-    if (newMode === savedMode) {
-      draft.baseUrl = aiAssistState.prefs.customBaseUrl || "";
-      draft.model = aiAssistState.prefs.customModel || "";
+    if (newMode === "builtin") {
+      draft.baseUrl = "";
+      draft.model = "";
     } else {
       const spec = getAIAssistProvidersWeb().find((item) => item.id === newMode);
-      draft.baseUrl = spec?.defaultBaseUrl || "";
-      draft.model = spec?.defaultModel || "";
+      const saved = getSavedProfileWeb(newMode);
+      draft.baseUrl = (saved && saved.baseUrl) ? saved.baseUrl : (spec?.defaultBaseUrl || "");
+      draft.model = (saved && saved.model) ? saved.model : (spec?.defaultModel || "");
     }
     const keyInput = document.getElementById("settings-ai-api-key");
     const urlInput = document.getElementById("settings-ai-base-url");
