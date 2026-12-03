@@ -352,8 +352,10 @@
     } catch (_) {}
   }
 
-  function handleAlertFrame(alertPayload) {
+  function handleAlertFrame(alertPayload, opts = {}) {
     if (!state.enabled || !alertPayload) return;
+    const isLeader = opts.isLeader !== false;
+    const hasFocusedPeer = Boolean(opts.hasFocusedPeer);
     const kind = String(alertPayload.kind || "done").toLowerCase();
     const cascadeId = String(alertPayload.cascadeId || "").trim();
     const title = stripLeadingEmoji(alertPayload.title || "");
@@ -372,9 +374,11 @@
     const curActiveId = typeof window.getActiveCascadeId === "function"
       ? window.getActiveCascadeId()
       : (typeof window.activeCascadeId === "string" ? window.activeCascadeId : "");
-    const isViewingSame =
+    const isTabFocused =
       document.visibilityState === "visible" &&
-      document.hasFocus() &&
+      (typeof document.hasFocus === "function" ? document.hasFocus() : true);
+    const isViewingSame =
+      isTabFocused &&
       Boolean(cascadeId) &&
       typeof curActiveId === "string" &&
       curActiveId === cascadeId &&
@@ -395,10 +399,17 @@
     if (now - (state.dedupMap.get(dedupKey) || 0) < 4000) return;
     state.dedupMap.set(dedupKey, now);
 
-    playChime(kind);
+    // Cross-tab alert deduplication:
+    // - If this tab is currently visible & focused, chime + show toast here (no OS popup needed).
+    // - If no tab is focused, ONLY the single leader tab chimes and fires the OS notification once.
+    // - Background follower tabs still update their toast/title without duplicating sound or OS popups.
+    const shouldPlaySound = isTabFocused || (isLeader && !hasFocusedPeer);
+    const shouldFireOS = isLeader && !isTabFocused && !hasFocusedPeer && document.visibilityState !== "visible";
+
+    if (shouldPlaySound) playChime(kind);
     startTitleBlink(convTitle ? `${headingForKind(kind)} · ${convTitle}` : headingForKind(kind));
     showToastCard(kind, cascadeId, meta);
-    if (document.visibilityState !== "visible") {
+    if (shouldFireOS) {
       fireOSNotification(kind, cascadeId, meta);
     }
   }
@@ -407,6 +418,9 @@
     state.enabled = !!v;
     try { localStorage.setItem(KEY_ENABLED, state.enabled ? "1" : "0"); } catch (_) {}
     syncSettingsUI();
+    if (typeof window.syncListEventsParticipation === "function") {
+      window.syncListEventsParticipation();
+    }
   }
 
   function setSound(v) {

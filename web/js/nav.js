@@ -532,12 +532,24 @@ function pulseLinkDot() {
 }
 
 function reconnectListEvents() {
-  if (!listEventsWanted) return;
+  if (!listEventsWanted && !window.MgyBrowserAlerts?.isEnabled?.()) return;
+  const bus = ensureListEventsBus();
+  if (bus) {
+    linkHealth.connected = false;
+    linkHealth.startedAt = Date.now();
+    renderLinkHealth();
+    bus.requestReconnect();
+    return;
+  }
+  reconnectLeaderListEventsSocket();
+}
+
+function reconnectLeaderListEventsSocket() {
   closeListEventsSocket();
   linkHealth.connected = false;
   linkHealth.startedAt = Date.now();
   renderLinkHealth();
-  connectListEvents();
+  openLeaderListEventsSocket();
 }
 
 setInterval(() => {
@@ -562,6 +574,8 @@ window.addEventListener("resize", () => {
 });
 
 let pendingRefreshWhenVisible = false;
+let listEventsBusInitialized = false;
+let listEventsConnecting = false;
 
 function scheduleListRefresh() {
   if (document.visibilityState !== "visible") {
@@ -582,6 +596,7 @@ function scheduleListRefresh() {
 
 function closeListEventsSocket() {
   listEventsSeq++;
+  listEventsConnecting = false;
   if (listEventsReconnectTimer) {
     clearTimeout(listEventsReconnectTimer);
     listEventsReconnectTimer = null;
@@ -593,17 +608,178 @@ function closeListEventsSocket() {
   }
 }
 
+function applySharedLinkHealth(remote) {
+  if (!remote || typeof remote !== "object") return;
+  if (typeof remote.connected === "boolean") linkHealth.connected = remote.connected;
+  if (remote.hadConnection) linkHealth.hadConnection = true;
+  if (remote.supportsBeat) linkHealth.supportsBeat = true;
+  if (typeof remote.lastBeatAt === "number" && remote.lastBeatAt > linkHealth.lastBeatAt) {
+    linkHealth.lastBeatAt = remote.lastBeatAt;
+  }
+  if (typeof remote.desktop === "string") linkHealth.desktop = remote.desktop;
+  renderLinkHealth();
+}
+
+function handleListEventFrame(frame, { isLeader = true } = {}) {
+  if (!frame || typeof frame !== "object") return;
+  if (frame.type === "hello" || frame.type === "beat" || frame.type === "changed" || frame.type === "summaries_delta") {
+    linkHealth.connected = true;
+    linkHealth.hadConnection = true;
+    linkHealth.lastBeatAt = Date.now();
+    if (typeof frame.desktop === "string") {
+      linkHealth.supportsBeat = true;
+      linkHealth.desktop = frame.desktop;
+    }
+    if (typeof frame.bgTaskSig === "string" && typeof window.onGatewayBgTaskSig === "function") {
+      window.onGatewayBgTaskSig(frame.bgTaskSig);
+    }
+    renderLinkHealth();
+    pulseLinkDot();
+  }
+  if (typeof frame.rev === "number") {
+    listEventsLastRev = frame.rev;
+  }
+  if (frame.type === "alert" && frame.alert) {
+    const hasFocusedPeer = Boolean(window.MgyEventsBus?.hasFocusedPeer?.());
+    window.MgyBrowserAlerts?.handleAlertFrame?.(frame.alert, { isLeader, hasFocusedPeer });
+  } else if (frame.type === "account_switched") {
+    window.onGatewayAccountSwitched?.(frame.account, { isLeader });
+  } else if (frame.type === "quota_changed") {
+    window.onGatewayQuotaChanged?.(frame.account, { isLeader });
+  } else if (frame.type === "drafts_changed" && frame.draft) {
+    window.MgyDraftsSync?.handleWSEvent?.(frame.draft);
+  } else if (frame.type === "ui_preferences_changed") {
+    window.MgyUIPrefsSync?.handleWSEvent?.(frame);
+  } else if (frame.type === "conversation_order_changed") {
+    if (typeof syncMobileWebOrderModeFromGateway === "function") syncMobileWebOrderModeFromGateway();
+  } else if (frame.type === "summaries_delta" && frame.summariesDelta) {
+    if (!applyConversationSummariesDelta(frame.summariesDelta)) {
+      if (document.visibilityState !== "visible") {
+        pendingRefreshWhenVisible = true;
+      } else if (isConversationListActive()) {
+        scheduleListRefresh();
+      }
+    }
+  } else if (frame.type === "changed") {
+    if (document.visibilityState !== "visible") {
+      pendingRefreshWhenVisible = true;
+    } else if (isConversationListActive()) {
+      scheduleListRefresh();
+    }
+  } else if (frame.type === "hello") {
+    // Skip full HTTP list refetch when gateway confirms revision did not change while disconnected.
+    if (listEventsHadConnection && !frame.unchanged && isConversationListActive()) scheduleListRefresh();
+    listEventsHadConnection = true;
+  }
+}
+
+function ensureListEventsBus() {
+  const bus = window.MgyEventsBus;
+  if (!bus || typeof bus.init !== "function") return null;
+  if (!listEventsBusInitialized) {
+    listEventsBusInitialized = true;
+    bus.init({
+      onAcquireLeader: () => {
+        openLeaderListEventsSocket();
+      },
+      onReleaseLeader: () => {
+        closeListEventsSocket();
+      },
+      onRemoteOpen: (state) => {
+        linkHealth.connected = true;
+        linkHealth.hadConnection = true;
+        if (state && state.linkHealth) applySharedLinkHealth(state.linkHealth);
+        else renderLinkHealth();
+        if (state && typeof state.lastRev === "number") listEventsLastRev = state.lastRev;
+        if (listEventsHadConnection && document.visibilityState === "visible") {
+          window.MgyDraftsSync?.pullAll?.({ full: false, force: false });
+          if (typeof refreshGatewayCompat === "function") refreshGatewayCompat(true);
+        }
+      },
+      onRemoteFrame: (frame) => {
+        handleListEventFrame(frame, { isLeader: false });
+      },
+      onRemoteClose: () => {
+        linkHealth.connected = false;
+        renderLinkHealth();
+      },
+      onLeaderState: (state) => {
+        if (!state) return;
+        if (typeof state.lastRev === "number") listEventsLastRev = state.lastRev;
+        if (state.linkHealth) {
+          applySharedLinkHealth({ ...state.linkHealth, connected: Boolean(state.connected) });
+        } else {
+          linkHealth.connected = Boolean(state.connected);
+          if (state.connected) linkHealth.hadConnection = true;
+          renderLinkHealth();
+        }
+      },
+      onCommandReconnect: () => {
+        reconnectLeaderListEventsSocket();
+      },
+      onAuxMessage: (kind, payload) => {
+        if (kind === "quota_snapshot" && typeof window.onSharedCockpitQuotaSnapshot === "function") {
+          window.onSharedCockpitQuotaSnapshot(payload);
+        }
+      },
+      getLeaderState: () => ({
+        connected: linkHealth.connected,
+        linkHealth: {
+          connected: linkHealth.connected,
+          hadConnection: linkHealth.hadConnection,
+          supportsBeat: linkHealth.supportsBeat,
+          lastBeatAt: linkHealth.lastBeatAt,
+          desktop: linkHealth.desktop,
+        },
+        lastRev: listEventsLastRev,
+      }),
+    });
+  }
+  return bus;
+}
+
+function shouldParticipateInListEvents() {
+  const keepAliveForAlerts = Boolean(window.MgyBrowserAlerts?.isEnabled?.());
+  if (!listEventsWanted && !keepAliveForAlerts) return false;
+  if (!keepAliveForAlerts && document.visibilityState !== "visible") return false;
+  return true;
+}
+
+function syncListEventsParticipation() {
+  const want = shouldParticipateInListEvents();
+  const bus = ensureListEventsBus();
+  if (want) {
+    if (!linkHealth.started) {
+      linkHealth.started = true;
+      linkHealth.startedAt = Date.now();
+    }
+    if (bus) {
+      bus.setActive(true);
+      if (bus.isLeader() && !listEventsWs && !listEventsConnecting) openLeaderListEventsSocket();
+    } else {
+      openLeaderListEventsSocket();
+    }
+  } else {
+    if (bus) bus.setActive(false);
+    closeListEventsSocket();
+  }
+}
+window.syncListEventsParticipation = syncListEventsParticipation;
+
 function stopListEvents() {
   listEventsWanted = false;
-  linkHealth.started = false;
-  linkHealth.connected = false;
-  renderLinkHealth();
   listEventsAttempts = 0;
   if (listEventsRefreshTimer) {
     clearTimeout(listEventsRefreshTimer);
     listEventsRefreshTimer = null;
   }
-  closeListEventsSocket();
+  const keepAliveForAlerts = Boolean(window.MgyBrowserAlerts?.isEnabled?.());
+  if (!keepAliveForAlerts) {
+    linkHealth.started = false;
+    linkHealth.connected = false;
+    renderLinkHealth();
+  }
+  syncListEventsParticipation();
 }
 
 function startListEvents() {
@@ -615,12 +791,18 @@ function startListEvents() {
   connectListEvents();
 }
 
-async function connectListEvents() {
-  const keepAliveForAlerts = Boolean(window.MgyBrowserAlerts?.isEnabled?.());
-  if (!listEventsWanted && !keepAliveForAlerts) return;
-  if (!keepAliveForAlerts && document.visibilityState !== "visible") return;
+function connectListEvents() {
+  syncListEventsParticipation();
+}
+
+async function openLeaderListEventsSocket() {
+  if (!shouldParticipateInListEvents()) return;
+  const bus = ensureListEventsBus();
+  if (bus && !bus.isLeader()) return;
+  if (listEventsConnecting) return;
   if (listEventsWs && (listEventsWs.readyState === WebSocket.OPEN || listEventsWs.readyState === WebSocket.CONNECTING)) return;
   closeListEventsSocket();
+  listEventsConnecting = true;
   const mySeq = listEventsSeq;
 
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -638,9 +820,11 @@ async function connectListEvents() {
       }
     }
   } catch (_) {}
+  if (mySeq === listEventsSeq) listEventsConnecting = false;
   // The route may have changed or another connectListEvents superseded us while the ticket was in flight.
   if (mySeq !== listEventsSeq) return;
-  if (!listEventsWanted && !window.MgyBrowserAlerts?.isEnabled?.()) return;
+  if (!shouldParticipateInListEvents()) return;
+  if (bus && !bus.isLeader()) return;
   if (listEventsWs && (listEventsWs.readyState === WebSocket.OPEN || listEventsWs.readyState === WebSocket.CONNECTING)) return;
 
   try {
@@ -651,6 +835,7 @@ async function connectListEvents() {
       linkHealth.connected = true;
       linkHealth.hadConnection = true;
       renderLinkHealth();
+      bus?.notifyOpen?.();
       if (listEventsHadConnection) {
         window.MgyDraftsSync?.pullAll?.({ full: false, force: false });
         if (typeof refreshGatewayCompat === "function") refreshGatewayCompat(true);
@@ -659,62 +844,20 @@ async function connectListEvents() {
     ws.onmessage = (event) => {
       let frame;
       try { frame = JSON.parse(event.data); } catch (_) { return; }
-      if (frame.type === "hello" || frame.type === "beat" || frame.type === "changed" || frame.type === "summaries_delta") {
-        linkHealth.lastBeatAt = Date.now();
-        if (typeof frame.desktop === "string") {
-          linkHealth.supportsBeat = true;
-          linkHealth.desktop = frame.desktop;
-        }
-        if (typeof frame.bgTaskSig === "string" && typeof window.onGatewayBgTaskSig === "function") {
-          window.onGatewayBgTaskSig(frame.bgTaskSig);
-        }
-        renderLinkHealth();
-        pulseLinkDot();
-      }
-      if (typeof frame.rev === "number") {
-        listEventsLastRev = frame.rev;
-      }
-      if (frame.type === "alert" && frame.alert) {
-        window.MgyBrowserAlerts?.handleAlertFrame?.(frame.alert);
-      } else if (frame.type === "account_switched") {
-        window.onGatewayAccountSwitched?.(frame.account);
-      } else if (frame.type === "quota_changed") {
-        window.onGatewayQuotaChanged?.(frame.account);
-      } else if (frame.type === "drafts_changed" && frame.draft) {
-        window.MgyDraftsSync?.handleWSEvent?.(frame.draft);
-      } else if (frame.type === "ui_preferences_changed") {
-        window.MgyUIPrefsSync?.handleWSEvent?.(frame);
-      } else if (frame.type === "conversation_order_changed") {
-        if (typeof syncMobileWebOrderModeFromGateway === "function") syncMobileWebOrderModeFromGateway();
-      } else if (frame.type === "summaries_delta" && frame.summariesDelta) {
-        if (!applyConversationSummariesDelta(frame.summariesDelta)) {
-          if (document.visibilityState !== "visible") {
-            pendingRefreshWhenVisible = true;
-          } else if (isConversationListActive()) {
-            scheduleListRefresh();
-          }
-        }
-      } else if (frame.type === "changed") {
-        if (document.visibilityState !== "visible") {
-          pendingRefreshWhenVisible = true;
-        } else if (isConversationListActive()) {
-          scheduleListRefresh();
-        }
-      } else if (frame.type === "hello") {
-        // Skip full HTTP list refetch when gateway confirms revision did not change while disconnected.
-        if (listEventsHadConnection && !frame.unchanged && isConversationListActive()) scheduleListRefresh();
-        listEventsHadConnection = true;
-      }
+      handleListEventFrame(frame, { isLeader: true });
+      bus?.broadcastFrame?.(frame);
     };
     ws.onclose = () => {
       if (listEventsWs !== ws) return;
       listEventsWs = null;
       linkHealth.connected = false;
       renderLinkHealth();
-      if (!listEventsWanted && !window.MgyBrowserAlerts?.isEnabled?.()) return;
+      bus?.notifyClose?.();
+      if (!shouldParticipateInListEvents()) return;
+      if (bus && !bus.isLeader()) return;
       const delay = Math.min(1000 * Math.pow(1.5, listEventsAttempts), 30000);
       listEventsAttempts++;
-      listEventsReconnectTimer = setTimeout(connectListEvents, delay);
+      listEventsReconnectTimer = setTimeout(openLeaderListEventsSocket, delay);
     };
   } catch (_) {}
 }
@@ -724,17 +867,21 @@ document.addEventListener("visibilitychange", () => {
     const hadPending = pendingRefreshWhenVisible;
     pendingRefreshWhenVisible = false;
     if (listEventsWanted || window.MgyBrowserAlerts?.isEnabled?.()) {
-      // Don't trust an old green dot after the tab was suspended: restart the connect window.
-      linkHealth.connected = false;
-      linkHealth.startedAt = Date.now();
-      renderLinkHealth();
+      const bus = ensureListEventsBus();
+      const followingHealthy = Boolean(bus && bus.isFollowingHealthyLeader());
+      if (!followingHealthy) {
+        // Don't trust an old green dot after the tab was suspended: restart the connect window.
+        linkHealth.connected = false;
+        linkHealth.startedAt = Date.now();
+        renderLinkHealth();
+      }
       connectListEvents();
       if (hadPending || isConversationListActive()) scheduleListRefresh();
     } else if (hadPending && isConversationListActive()) {
       scheduleListRefresh();
     }
-  } else if (!window.MgyBrowserAlerts?.isEnabled?.()) {
-    closeListEventsSocket();
+  } else {
+    syncListEventsParticipation();
   }
 });
 

@@ -70,6 +70,7 @@ function resolveAccountQuotaDisplay(acc, preferredKey) {
 let lastObservedCockpitEmail = "";
 let lastObservedCockpitEpoch = 0;
 let lastCockpitQuotaFetchedAt = 0;
+let cockpitQuotaInFlight = null;
 
 function observeCockpitAccountChange(data) {
   const email = String(data?.current_account?.email || "").trim().toLowerCase();
@@ -81,7 +82,7 @@ function observeCockpitAccountChange(data) {
   }
 }
 
-function applyCockpitQuotaSnapshot(data) {
+function applyCockpitQuotaSnapshot(data, opts = {}) {
   if (!data || typeof data !== "object") return false;
   const incomingEpoch = Number(data.account_epoch || 0) || 0;
   if (incomingEpoch > 0 && lastObservedCockpitEpoch > 0 && incomingEpoch < lastObservedCockpitEpoch) {
@@ -96,10 +97,27 @@ function applyCockpitQuotaSnapshot(data) {
   renderQuotaStatusBar(data);
   renderQuotaSheet(data);
   if (typeof updateModelSwitchUI === "function") updateModelSwitchUI();
+  if (!opts.fromBroadcast) {
+    window.MgyEventsBus?.broadcastAux?.("quota_snapshot", data);
+  }
   return true;
 }
 
-window.onGatewayAccountSwitched = function onGatewayAccountSwitched(account) {
+window.onSharedCockpitQuotaSnapshot = function onSharedCockpitQuotaSnapshot(data) {
+  applyCockpitQuotaSnapshot(data, { fromBroadcast: true });
+};
+
+function scheduleFollowerQuotaFallback() {
+  if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+  const baselineAt = lastCockpitQuotaFetchedAt;
+  setTimeout(() => {
+    if (document.visibilityState === "visible" && lastCockpitQuotaFetchedAt <= baselineAt) {
+      fetchCockpitQuotas(false);
+    }
+  }, 1200);
+}
+
+window.onGatewayAccountSwitched = function onGatewayAccountSwitched(account, opts = {}) {
   const incomingEpoch = Number(account?.epoch || 0) || 0;
   if (incomingEpoch > lastObservedCockpitEpoch) {
     lastObservedCockpitEpoch = incomingEpoch;
@@ -107,15 +125,23 @@ window.onGatewayAccountSwitched = function onGatewayAccountSwitched(account) {
   if (typeof loadModelCatalog === "function") {
     loadModelCatalog(true);
   }
-  fetchCockpitQuotas(false);
+  if (opts.isLeader === false) {
+    scheduleFollowerQuotaFallback();
+  } else {
+    fetchCockpitQuotas(false);
+  }
 };
 
-window.onGatewayQuotaChanged = function onGatewayQuotaChanged(account) {
+window.onGatewayQuotaChanged = function onGatewayQuotaChanged(account, opts = {}) {
   const incomingEpoch = Number(account?.epoch || 0) || 0;
   if (incomingEpoch > lastObservedCockpitEpoch) {
     lastObservedCockpitEpoch = incomingEpoch;
   }
-  fetchCockpitQuotas(false);
+  if (opts.isLeader === false) {
+    scheduleFollowerQuotaFallback();
+  } else {
+    fetchCockpitQuotas(false);
+  }
 };
 
 let isLazyQuotaRefreshing = false;
@@ -159,57 +185,70 @@ async function triggerLazyBackupRefresh() {
 }
 
 async function fetchCockpitQuotas(isManual = false) {
-  const refreshBtn = document.getElementById("btn-quota-refresh");
-  const refreshIcon = refreshBtn ? refreshBtn.querySelector(".refresh-icon") : null;
-  if (isManual && refreshIcon) {
-    refreshIcon.classList.add("spinning");
+  if (!isManual && cockpitQuotaInFlight) {
+    return cockpitQuotaInFlight;
   }
+  const run = (async () => {
+    const refreshBtn = document.getElementById("btn-quota-refresh");
+    const refreshIcon = refreshBtn ? refreshBtn.querySelector(".refresh-icon") : null;
+    if (isManual && refreshIcon) {
+      refreshIcon.classList.add("spinning");
+    }
 
-  try {
-    if (isManual) {
-      const initialUpdatedAt = currentCockpitQuotas?.updated_at || 0;
-      const refreshResp = await fetch("/api/v1/cockpit/refresh?mode=manual", { method: "POST" }).catch(() => null);
-      if (refreshResp && refreshResp.ok) {
-        const directData = await refreshResp.json().catch(() => null);
-        if (directData) {
-          applyCockpitQuotaSnapshot(directData);
-          if (directData.refresh_status && directData.refresh_status !== "in_flight") {
-            return;
+    try {
+      if (isManual) {
+        const initialUpdatedAt = currentCockpitQuotas?.updated_at || 0;
+        const refreshResp = await fetch("/api/v1/cockpit/refresh?mode=manual", { method: "POST" }).catch(() => null);
+        if (refreshResp && refreshResp.ok) {
+          const directData = await refreshResp.json().catch(() => null);
+          if (directData) {
+            applyCockpitQuotaSnapshot(directData);
+            if (directData.refresh_status && directData.refresh_status !== "in_flight") {
+              return;
+            }
+            if (!directData.refresh_status && directData.updated_at > initialUpdatedAt) {
+              return;
+            }
           }
-          if (!directData.refresh_status && directData.updated_at > initialUpdatedAt) {
-            return;
+        }
+        // Poll for up to 20s if background batch refresh across accounts takes longer
+        const startTime = Date.now();
+        while (Date.now() - startTime < 20000) {
+          await new Promise((r) => setTimeout(r, 1500));
+          const pResp = await fetch("/api/v1/cockpit/quotas").catch(() => null);
+          if (pResp && pResp.ok) {
+            const pData = await pResp.json().catch(() => null);
+            if (pData && pData.updated_at > initialUpdatedAt) {
+              applyCockpitQuotaSnapshot(pData);
+              return;
+            }
           }
         }
       }
-      // Poll for up to 20s if background batch refresh across accounts takes longer
-      const startTime = Date.now();
-      while (Date.now() - startTime < 20000) {
-        await new Promise((r) => setTimeout(r, 1500));
-        const pResp = await fetch("/api/v1/cockpit/quotas").catch(() => null);
-        if (pResp && pResp.ok) {
-          const pData = await pResp.json().catch(() => null);
-          if (pData && pData.updated_at > initialUpdatedAt) {
-            applyCockpitQuotaSnapshot(pData);
-            return;
-          }
-        }
+      const resp = await fetch("/api/v1/cockpit/quotas");
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const data = await resp.json();
+      applyCockpitQuotaSnapshot(data);
+    } catch (err) {
+      console.warn("[CockpitQuota] Failed to fetch quotas:", err);
+      const statusDesc = document.getElementById("quota-status-desc");
+      if (statusDesc && !currentCockpitQuotas) {
+        statusDesc.textContent = "未能连接 Cockpit";
+      }
+    } finally {
+      if (refreshIcon) {
+        refreshIcon.classList.remove("spinning");
       }
     }
-    const resp = await fetch("/api/v1/cockpit/quotas");
-    if (!resp.ok) throw new Error("HTTP " + resp.status);
-    const data = await resp.json();
-    applyCockpitQuotaSnapshot(data);
-  } catch (err) {
-    console.warn("[CockpitQuota] Failed to fetch quotas:", err);
-    const statusDesc = document.getElementById("quota-status-desc");
-    if (statusDesc && !currentCockpitQuotas) {
-      statusDesc.textContent = "未能连接 Cockpit";
-    }
-  } finally {
-    if (refreshIcon) {
-      refreshIcon.classList.remove("spinning");
-    }
+  })();
+
+  if (!isManual) {
+    cockpitQuotaInFlight = run;
+    run.finally(() => {
+      if (cockpitQuotaInFlight === run) cockpitQuotaInFlight = null;
+    });
   }
+  return run;
 }
 
 function getQuotaStatusClass(percent) {

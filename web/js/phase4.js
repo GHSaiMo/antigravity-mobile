@@ -230,17 +230,15 @@
         } else {
           await this.pullBrowserFrame();
         }
+        this.ensureBrowserVisibilityBinding();
         this._bv.renewTick = 0;
         this._bv.pollTimer = setInterval(() => {
           if (!this._bv.open) return;
+          if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
           this.pullBrowserFrame();
           this._bv.renewTick++;
-          if (this._bv.renewTick % 18 === 0 && this._bv.sessionId && this._bv.tabId) {
-            fetch("/gateway/browser/renew", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ sessionId: this._bv.sessionId, tabId: this._bv.tabId, leaseSeconds: 60 }),
-            }).catch(() => {});
+          if (this._bv.renewTick % 18 === 0) {
+            this.renewBrowserLease();
           }
         }, 850);
       } catch (err) {
@@ -249,8 +247,29 @@
       }
     },
 
+    renewBrowserLease() {
+      if (!this._bv.open || !this._bv.sessionId || !this._bv.tabId) return;
+      fetch("/gateway/browser/renew", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: this._bv.sessionId, tabId: this._bv.tabId, leaseSeconds: 60 }),
+      }).catch(() => {});
+    },
+
+    ensureBrowserVisibilityBinding() {
+      if (this._bv.visBound || typeof document === "undefined") return;
+      this._bv.visBound = true;
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && this._bv.open && this._bv.sessionId && this._bv.tabId) {
+          this.renewBrowserLease();
+          this.pullBrowserFrame();
+        }
+      });
+    },
+
     async pullBrowserFrame() {
       if (!this._bv.sessionId || !this._bv.tabId || this._bv.pullingBrowserFrame) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       const reqSessionId = this._bv.sessionId;
       const reqTabId = this._bv.tabId;
       this._bv.pullingBrowserFrame = true;

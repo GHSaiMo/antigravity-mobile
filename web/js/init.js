@@ -103,9 +103,6 @@ function initApp() {
           connectStreamWs(activeCascadeId);
         }
       }
-      if (typeof fetchCockpitQuotas === "function") {
-        fetchCockpitQuotas();
-      }
     }
   });
 
