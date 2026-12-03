@@ -1793,7 +1793,13 @@ private func settingsDisplayToggle(
     subtitle: LocalizedStringKey,
     isOn: Binding<Bool>
 ) -> some View {
-    Toggle(isOn: isOn) {
+    Toggle(isOn: Binding(
+        get: { isOn.wrappedValue },
+        set: { newValue in
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            isOn.wrappedValue = newValue
+        }
+    )) {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
             Text(subtitle)
@@ -1801,87 +1807,56 @@ private func settingsDisplayToggle(
                 .foregroundColor(.secondary)
         }
     }
-    .onChange(of: isOn.wrappedValue) { _, _ in
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-    }
 }
 
 private struct InterfaceDisplaySettingsView: View {
     @State private var settings = AppSettings.shared
 
+    private var workbenchSummary: String {
+        let states = [
+            settings.groupConversationsByWorkspace,
+            settings.showHomeStatusFilterBar,
+            settings.useFloatingOverviewHub,
+            settings.useGlassAttachmentPopover
+        ]
+        let count = states.filter { $0 }.count
+        if count == 0 {
+            return String(localized: "已关闭")
+        } else if count == states.count {
+            return String(localized: "全部开启")
+        }
+        return String(localized: "已开 \(count)/\(states.count)")
+    }
+
     var body: some View {
         Form {
             Section(
-                header: Text("首页列表"),
-                footer: Text("以上选项仅作用于当前设备，默认保持极简扁平列表；按需开启后可获得与桌面工作台一致的分组与筛选体验。")
+                footer: Text("默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、概览浮层与气泡附件菜单。")
             ) {
-                settingsDisplayToggle(
-                    title: "工作区工作台模式",
-                    subtitle: "按工作区折叠分组，启用顶部工具胶囊、左侧工作区抽屉与长按拖动排序",
-                    isOn: $settings.groupConversationsByWorkspace
-                )
-                settingsDisplayToggle(
-                    title: "状态快捷筛选条",
-                    subtitle: "在首页顶部显示全部、运行中、待处理与草稿快捷筛选胶囊",
-                    isOn: $settings.showHomeStatusFilterBar
-                )
+                NavigationLink {
+                    WorkbenchModeSettingsView()
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("工作台模式")
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                        Spacer(minLength: 8)
+                        Text(workbenchSummary)
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                }
             }
 
             Section("对话界面") {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Text("任务与工具面板")
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        Spacer(minLength: 8)
-                        Picker("任务与工具面板", selection: $settings.useFloatingOverviewHub) {
-                            Text("底部辅助栏").tag(false)
-                            Text("概览浮层").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 176)
-                        .onChange(of: settings.useFloatingOverviewHub) { _, _ in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        }
-                    }
-                    Text(settings.useFloatingOverviewHub
-                         ? "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间"
-                         : "在输入栏上方直观展示运行中任务与子代理卡片，顶栏保持极简工具入口")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-
                 if !settings.useFloatingOverviewHub {
                     settingsDisplayToggle(
                         title: "底部任务辅助栏",
                         subtitle: "完整展示运行中的任务；关闭后单行折叠并保留终止按钮",
                         isOn: $settings.showRunningTasksExpanded
                     )
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Text("附件选择方式")
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        Spacer(minLength: 8)
-                        Picker("附件选择方式", selection: $settings.useGlassAttachmentPopover) {
-                            Text("相册抽屉").tag(false)
-                            Text("气泡菜单").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 176)
-                        .onChange(of: settings.useGlassAttachmentPopover) { _, _ in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        }
-                    }
-                    Text(settings.useGlassAttachmentPopover
-                         ? "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限"
-                         : "点 + 展开半高抽屉，一步直选最近相册照片与文件")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
                 }
 
                 settingsDisplayToggle(
@@ -1902,6 +1877,70 @@ private struct InterfaceDisplaySettingsView: View {
             }
         }
         .navigationTitle("界面显示")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - 工作台模式三级页
+
+private struct WorkbenchModeSettingsView: View {
+    @State private var settings = AppSettings.shared
+
+    private var isWorkbenchEnabled: Binding<Bool> {
+        Binding(
+            get: {
+                settings.groupConversationsByWorkspace
+                    || settings.showHomeStatusFilterBar
+                    || settings.useFloatingOverviewHub
+                    || settings.useGlassAttachmentPopover
+            },
+            set: { enabled in
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                    settings.groupConversationsByWorkspace = enabled
+                    settings.showHomeStatusFilterBar = enabled
+                    settings.useFloatingOverviewHub = enabled
+                    settings.useGlassAttachmentPopover = enabled
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        Form {
+            Section(
+                footer: Text("仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。")
+            ) {
+                Toggle("工作台模式", isOn: isWorkbenchEnabled)
+            }
+
+            Section("首页列表") {
+                settingsDisplayToggle(
+                    title: "工作区折叠分组与抽屉",
+                    subtitle: "按工作区折叠分组，启用顶部工具胶囊、左侧工作区抽屉与长按拖动排序",
+                    isOn: $settings.groupConversationsByWorkspace
+                )
+                settingsDisplayToggle(
+                    title: "状态快捷筛选条",
+                    subtitle: "在首页顶部显示全部、运行中、待处理与草稿快捷筛选胶囊",
+                    isOn: $settings.showHomeStatusFilterBar
+                )
+            }
+
+            Section("对话界面") {
+                settingsDisplayToggle(
+                    title: "右上角「概览」浮层",
+                    subtitle: "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间",
+                    isOn: $settings.useFloatingOverviewHub
+                )
+                settingsDisplayToggle(
+                    title: "轻量气泡附件菜单",
+                    subtitle: "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限",
+                    isOn: $settings.useGlassAttachmentPopover
+                )
+            }
+        }
+        .navigationTitle("工作台模式")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

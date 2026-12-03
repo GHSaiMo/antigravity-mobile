@@ -87488,6 +87488,216 @@
         }
       }
     },
+    "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applies to this device only and is off by default for a minimal mobile layout. Turning it on enables all modules below; you can also toggle individual options anytime."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末のみに適用されます（既定はオフ）。オンにすると下のモジュールがすべて有効になり、必要に応じて個別に調整できます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca bu cihazda geçerlidir ve sade düzen için varsayılan olarak kapalıdır. Açıldığında aşağıdaki tüm modüller etkinleşir; dilerseniz her birini ayrı ayrı ayarlayabilirsiniz."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅作用於目前裝置，預設關閉以維持行動端極簡版面；開啟後自動勾選下方全部模組，也可依需求單獨調整。"
+          }
+        }
+      }
+    },
+    "右上角「概览」浮层": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top-Right Overview Hub"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右上「概要」フローティング"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sağ Üst Genel Bakış Katmanı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右上角「概览」浮层"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右上角「概覽」浮層"
+          }
+        }
+      }
+    },
+    "工作区折叠分组与抽屉": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace Grouping & Drawer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペース分類とドロワー"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma Alanı Gruplama ve Çekmece"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作区折叠分组与抽屉"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作區摺疊分組與抽屜"
+          }
+        }
+      }
+    },
+    "工作台模式": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workbench Mode"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークベンチモード"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalışma Tezgahı Modu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作台模式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作台模式"
+          }
+        }
+      }
+    },
+    "轻量气泡附件菜单": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glass Attachment Popover"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "軽量バブル添付メニュー"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hafif Baloncuk Ek Menüsü"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻量气泡附件菜单"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕量氣泡附件選單"
+          }
+        }
+      }
+    },
+    "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、概览浮层与气泡附件菜单。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off by default to keep the mobile layout minimal. Tap to enable all desktop-style workbench modules at once or toggle individual options."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "既定ではオフでシンプルなモバイル表示を維持します。開くとワークスペース分類・状態フィルター・概要フローティング・バブル添付メニューを一括または個別に切り替えられます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sade mobil düzeni korumak için varsayılan olarak kapalıdır. Çalışma alanı gruplama, durum filtresi, genel bakış katmanı ve baloncuk ek menüsünü tek dokunuşla veya ayrı ayrı açmak için dokunun."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、概览浮层与气泡附件菜单。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設關閉以維持極簡行動版面；點進開啟後可一鍵啟用或依需求勾選工作區摺疊分組、狀態篩選、概覽浮層與氣泡附件選單。"
+          }
+        }
+      }
+    },
     "工作区工作台模式": {
       "localizations": {
         "en": {
