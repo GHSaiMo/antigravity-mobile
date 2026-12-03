@@ -89,7 +89,7 @@ final class ChatScrollHUDState {
         lastRowMaterialized = false
         isBottomAnchorMaterialized = false
         materializedMessageIds.removeAll()
-        lastVisibleMessageGeometries = []
+        lastTurnCheckOffsetY = -.greatestFiniteMagnitude
         lastQuantizedOffsetY = -1
         lastQuantizedDistanceFromBottom = 0
         wasScrollingDownward = false
@@ -220,7 +220,7 @@ final class ChatScrollHUDState {
     @ObservationIgnored var midScrollBlankHealTask: Task<Void, Never>? = nil
     @ObservationIgnored var turnJumpTask: Task<Void, Never>? = nil
     @ObservationIgnored var keyboardScrollSettleTask: Task<Void, Never>? = nil
-    @ObservationIgnored var lastVisibleMessageGeometries: [VisibleMessageGeometry] = []
+    @ObservationIgnored var lastTurnCheckOffsetY: CGFloat = -.greatestFiniteMagnitude
     @ObservationIgnored var lockedTurnIndex: Int? = nil
 
     func markProgrammaticScroll(duration: TimeInterval = 0.25) {
@@ -268,7 +268,7 @@ final class ChatScrollHUDState {
         rowFramesInContent.removeAll()
         messagesContentHeight = 0
         lastKnownVisibleMessageId = nil
-        lastVisibleMessageGeometries = []
+        lastTurnCheckOffsetY = -.greatestFiniteMagnitude
         cancelEntryPhaseTask()
         cancelScrollHealAndJumpTasks()
     }
@@ -291,6 +291,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
     let useLazyStack: Bool
     let lastMessageId: String?
     let onAttachScrollView: () -> Void
+    let onUserTouchScrollBegan: () -> Void
     let onUserInterruptFollow: () -> Void
     let onNeedLazyBottomSync: () -> Void
 
@@ -304,6 +305,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             useLazyStack: useLazyStack,
             lastMessageId: lastMessageId,
             onAttachScrollView: onAttachScrollView,
+            onUserTouchScrollBegan: onUserTouchScrollBegan,
             onUserInterruptFollow: onUserInterruptFollow,
             onNeedLazyBottomSync: onNeedLazyBottomSync
         )
@@ -327,6 +329,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         coord.useLazyStack = useLazyStack
         coord.lastMessageId = lastMessageId
         coord.onAttachScrollView = onAttachScrollView
+        coord.onUserTouchScrollBegan = onUserTouchScrollBegan
         coord.onUserInterruptFollow = onUserInterruptFollow
         coord.onNeedLazyBottomSync = onNeedLazyBottomSync
         if coord.scrollView == nil {
@@ -384,6 +387,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         var useLazyStack: Bool
         var lastMessageId: String?
         var onAttachScrollView: () -> Void
+        var onUserTouchScrollBegan: () -> Void
         var onUserInterruptFollow: () -> Void
         var onNeedLazyBottomSync: () -> Void
         weak var scrollView: UIScrollView?
@@ -414,6 +418,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             useLazyStack: Bool,
             lastMessageId: String?,
             onAttachScrollView: @escaping () -> Void,
+            onUserTouchScrollBegan: @escaping () -> Void,
             onUserInterruptFollow: @escaping () -> Void,
             onNeedLazyBottomSync: @escaping () -> Void
         ) {
@@ -425,6 +430,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             self.useLazyStack = useLazyStack
             self.lastMessageId = lastMessageId
             self.onAttachScrollView = onAttachScrollView
+            self.onUserTouchScrollBegan = onUserTouchScrollBegan
             self.onUserInterruptFollow = onUserInterruptFollow
             self.onNeedLazyBottomSync = onNeedLazyBottomSync
         }
@@ -784,6 +790,10 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 stopAllAnimations()
                 scrollHUD.markUserManualControl()
                 scrollHUD.isUserDragging = true
+                if scrollHUD.lockedTurnIndex != nil {
+                    scrollHUD.lockedTurnIndex = nil
+                }
+                onUserTouchScrollBegan()
             case .changed:
                 let translationY = gesture.translation(in: sv).y
                 if translationY > 6 {
@@ -1041,32 +1051,4 @@ struct ChatScrollMetrics: Equatable {
     let viewportHeight: CGFloat
     let contentHeight: CGFloat
     let overshoot: CGFloat
-}
-
-struct VisibleMessageGeometry: Equatable {
-    let id: String
-    let minY: CGFloat
-    let maxY: CGFloat
-    /// 未量化的原始视口坐标（不参与 Equatable 比较，避免高频触发 PreferenceKey 重算，但供离开时精确捕获锚点偏移）。
-    let rawMinY: CGFloat
-    let rawMaxY: CGFloat
-
-    init(id: String, minY: CGFloat, maxY: CGFloat, rawMinY: CGFloat? = nil, rawMaxY: CGFloat? = nil) {
-        self.id = id
-        self.minY = minY
-        self.maxY = maxY
-        self.rawMinY = rawMinY ?? minY
-        self.rawMaxY = rawMaxY ?? maxY
-    }
-
-    static func == (lhs: VisibleMessageGeometry, rhs: VisibleMessageGeometry) -> Bool {
-        lhs.id == rhs.id && lhs.minY == rhs.minY && lhs.maxY == rhs.maxY
-    }
-}
-
-struct ChatVisibleMessagesPreferenceKey: PreferenceKey {
-    static var defaultValue: [VisibleMessageGeometry] = []
-    static func reduce(value: inout [VisibleMessageGeometry], nextValue: () -> [VisibleMessageGeometry]) {
-        value.append(contentsOf: nextValue())
-    }
 }

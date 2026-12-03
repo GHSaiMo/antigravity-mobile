@@ -91,11 +91,10 @@ public struct MarkdownContentView: View {
                 .equatable()
             }
         }
-        .fullScreenCover(item: $internalPreviewImage) { item in
-            ImageViewerSheet(item: item)
-                .presentationBackground(.clear)
-                .ignoresSafeArea()
-        }
+        .modifier(OptionalInternalImageCoverModifier(
+            isEnabled: onImageTap == nil,
+            previewImage: $internalPreviewImage
+        ))
     }
 
     @ViewBuilder
@@ -290,6 +289,24 @@ private struct PluginCardBlockView: View {
                 statusText = String(localized: "安装失败: \(error.localizedDescription)")
             }
             isInstalling = false
+        }
+    }
+}
+
+private struct OptionalInternalImageCoverModifier: ViewModifier {
+    let isEnabled: Bool
+    @Binding var previewImage: IdentifiableImage?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.fullScreenCover(item: $previewImage) { item in
+                ImageViewerSheet(item: item)
+                    .presentationBackground(.clear)
+                    .ignoresSafeArea()
+            }
+        } else {
+            content
         }
     }
 }

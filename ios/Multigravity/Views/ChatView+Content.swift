@@ -238,6 +238,17 @@ extension ChatView {
                         onAttachScrollView: {
                             ensureFreshVisitPrepared()
                         },
+                        onUserTouchScrollBegan: {
+                            if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
+                                activeTurnJumpTask?.cancel()
+                                activeTurnJumpTask = nil
+                                jumpTransitionDimmed = false
+                                jumpingToTurnIndex = nil
+                            }
+                            if !hasInitiallyAligned && !viewModel.messages.isEmpty {
+                                hasInitiallyAligned = true
+                            }
+                        },
                         onUserInterruptFollow: {
                             if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
                                 activeTurnJumpTask?.cancel()
@@ -272,17 +283,6 @@ extension ChatView {
         .defaultScrollAnchor(entryBookmark == nil ? .bottom : nil, for: .initialOffset)
         .defaultScrollAnchor(.top, for: .alignment)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .coordinateSpace(name: "ChatScrollViewSpace")
-        .onPreferenceChange(ChatVisibleMessagesPreferenceKey.self) { visibleGeometries in
-            scrollHUD.lastVisibleMessageGeometries = visibleGeometries
-            updateCurrentVisibleTurn(viewportHeight: viewportHeight)
-            if visibleGeometries.isEmpty {
-                scheduleMidScrollBlankHealIfNeeded(proxy: proxy, viewportHeight: viewportHeight)
-            } else {
-                scrollHUD.midScrollBlankHealTask?.cancel()
-                scrollHUD.midScrollBlankHealTask = nil
-            }
-        }
         .onChange(of: viewModel.turns.count) { _, _ in
             updateCurrentVisibleTurn(viewportHeight: viewportHeight)
         }
@@ -303,42 +303,6 @@ extension ChatView {
                     }
                 }
             )
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 8)
-                    .onChanged { value in
-                        scrollHUD.bottomPinner?.stopAllAnimations()
-                        scrollHUD.markUserManualControl()
-                        scrollHUD.isUserDragging = true
-                        scrollHUD.isScrollMoving = true
-                        if value.translation.height > 6 {
-                            if !isScrollContentFitting() {
-                                let wasFollowing = scrollHUD.isAutoFollowing
-                                scrollHUD.enterUserBrowsing()
-                                if wasFollowing && liveDistanceFromBottom() >= 72 {
-                                    if scrollHUD.isNearBottom {
-                                        scrollHUD.isNearBottom = false
-                                    }
-                                    wakeStepper()
-                                }
-                            }
-                        } else if value.translation.height < -6 {
-                            scrollHUD.wasScrollingDownward = true
-                        }
-                        if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
-                            activeTurnJumpTask?.cancel()
-                            activeTurnJumpTask = nil
-                            jumpTransitionDimmed = false
-                            jumpingToTurnIndex = nil
-                        }
-                        if !hasInitiallyAligned && !viewModel.messages.isEmpty {
-                            hasInitiallyAligned = true
-                        }
-                        if scrollHUD.lockedTurnIndex != nil {
-                            scrollHUD.lockedTurnIndex = nil
-                        }
-                    }
-                    .onEnded { _ in scrollHUD.isUserDragging = false }
-            )
             .onScrollPhaseChange { _, newPhase in
                 switch newPhase {
                 case .interacting:
@@ -346,6 +310,12 @@ extension ChatView {
                     scrollHUD.markUserManualControl()
                     scrollHUD.isUserDragging = true
                     scrollHUD.isScrollMoving = true
+                    if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
+                        activeTurnJumpTask?.cancel()
+                        activeTurnJumpTask = nil
+                        jumpTransitionDimmed = false
+                        jumpingToTurnIndex = nil
+                    }
                     if !hasInitiallyAligned && !viewModel.messages.isEmpty {
                         hasInitiallyAligned = true
                     }
@@ -387,10 +357,10 @@ extension ChatView {
                         }
                         if !scrollHUD.isNearBottom {
                             scrollHUD.isNearBottom = true
-                            updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
                         }
                         hideStepperImmediately()
                     }
+                    updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
                     // 滚动停稳时实时同步阅读位置书签，绝不赌页面销毁瞬间底层 UIScrollView 仍存活
                     if hasInitiallyAligned && !preserveScrollOnReturn && scrollHUD.entryPhase == .settled {
                         captureLiveBookmarkIfNeeded()
@@ -492,9 +462,18 @@ extension ChatView {
                 let suppressNearBottomDropForKeyboard = scrollHUD.isKeyboardPinningBottom
                     && !scrollHUD.isUserDragging
                     && !isVisuallyAtBottom
-                if !suppressNearBottomDropForKeyboard && isVisuallyAtBottom != scrollHUD.isNearBottom {
+                let didNearBottomChange = !suppressNearBottomDropForKeyboard && isVisuallyAtBottom != scrollHUD.isNearBottom
+                if didNearBottomChange {
                     scrollHUD.isNearBottom = isVisuallyAtBottom
+                }
+                if didNearBottomChange || abs(metrics.quantizedOffsetY - scrollHUD.lastTurnCheckOffsetY) >= 32 {
+                    scrollHUD.lastTurnCheckOffsetY = metrics.quantizedOffsetY
                     updateCurrentVisibleTurn(viewportHeight: effectiveVH)
+                }
+                if scrollHUD.midScrollBlankHealTask != nil
+                    && hasAnyMaterializedMessageInViewport(viewportHeight: effectiveVH, margin: 80) {
+                    scrollHUD.midScrollBlankHealTask?.cancel()
+                    scrollHUD.midScrollBlankHealTask = nil
                 }
                 handleStepperScrollProgress(anchorMaxY: anchorMaxY, isNear: suppressNearBottomDropForKeyboard ? true : isVisuallyAtBottom)
             }
@@ -727,7 +706,9 @@ extension ChatView {
             }
             return nil
         }()
-        let shouldTrackVisibility = !viewModel.messages.isEmpty
+        let firstUserMessageId: String? = (viewModel.isScheduledTask && !viewModel.hasMore && !viewModel.isSubagentSession)
+            ? viewModel.messages.first(where: { $0.isUser })?.id
+            : nil
         let canRevert = GatewayCompatStore.shared.isAvailable(GatewayFeature.revert)
         let canExport = GatewayCompatStore.shared.isAvailable(GatewayFeature.export)
         let highlightedId = highlightedTurnMessageId
@@ -805,7 +786,7 @@ extension ChatView {
                             isActive: false,
                             isActivePlan: false,
                             isHighlighted: highlightedId == message.id,
-                            shouldTrackVisibility: shouldTrackVisibility,
+                            firstUserMessageId: firstUserMessageId,
                             canRevert: false,
                             canExport: canExport,
                             attachedSideQuestions: [],
@@ -833,7 +814,7 @@ extension ChatView {
                         isActive: (message.id == lastId) && isStreamingOrRunning,
                         isActivePlan: message.id == activePlanId,
                         isHighlighted: highlightedId == message.id,
-                        shouldTrackVisibility: shouldTrackVisibility,
+                        firstUserMessageId: firstUserMessageId,
                         canRevert: canRevert,
                         canExport: canExport,
                         attachedSideQuestions: sideQuestionsMap[message.id] ?? [],
@@ -880,9 +861,18 @@ extension ChatView {
                             .id(message.id)
                             .onGeometryChange(for: RowVerticalSpan.self) { geo in
                                 let f = geo.frame(in: .named("ChatScrollContentSpace"))
-                                return RowVerticalSpan(minY: f.minY, maxY: f.maxY)
+                                return RowVerticalSpan(
+                                    minY: (f.minY * 2).rounded() / 2,
+                                    maxY: (f.maxY * 2).rounded() / 2
+                                )
                             } action: { span in
                                 recordRowContentSpan(span, for: message.id)
+                            }
+                            .onAppear {
+                                scrollHUD.materializedMessageIds.insert(message.id)
+                            }
+                            .onDisappear {
+                                scrollHUD.materializedMessageIds.remove(message.id)
                             }
                     } else {
                         messageRow(
@@ -891,7 +881,7 @@ extension ChatView {
                             isActive: (message.id == lastId) && isStreamingOrRunning,
                             isActivePlan: message.id == activePlanId,
                             isHighlighted: highlightedId == message.id,
-                            shouldTrackVisibility: shouldTrackVisibility,
+                            firstUserMessageId: firstUserMessageId,
                             canRevert: canRevert,
                             canExport: canExport,
                             attachedSideQuestions: sideQuestionsMap[message.id] ?? [],
@@ -991,7 +981,7 @@ extension ChatView {
         isActive: Bool,
         isActivePlan: Bool,
         isHighlighted: Bool,
-        shouldTrackVisibility: Bool,
+        firstUserMessageId: String?,
         canRevert: Bool,
         canExport: Bool,
         attachedSideQuestions: [SideQuestionCardItem],
@@ -1002,7 +992,7 @@ extension ChatView {
             message: message,
             isActive: isActive,
             isActivePlan: isActivePlan,
-            isScheduledTaskPrompt: viewModel.isScheduledTaskPromptMessage(message),
+            isScheduledTaskPrompt: viewModel.isScheduledTaskPromptMessage(message, firstUserMessageId: firstUserMessageId),
             isHighlighted: isHighlighted,
             canRevert: canRevert,
             canExport: canExport,
@@ -1054,26 +1044,13 @@ extension ChatView {
         .id(message.id)
         .onGeometryChange(for: RowVerticalSpan.self) { geo in
             let f = geo.frame(in: .named("ChatScrollContentSpace"))
-            return RowVerticalSpan(minY: f.minY, maxY: f.maxY)
+            return RowVerticalSpan(
+                minY: (f.minY * 2).rounded() / 2,
+                maxY: (f.maxY * 2).rounded() / 2
+            )
         } action: { span in
             recordRowContentSpan(span, for: message.id)
         }
-        .background(
-            Group {
-                if shouldTrackVisibility {
-                    GeometryReader { geo in
-                        let frame = geo.frame(in: .named("ChatScrollViewSpace"))
-                        let isPossiblyVisible = frame.maxY >= -80 && frame.minY <= 1800
-                        let qMinY = (frame.minY / 32).rounded() * 32
-                        let qMaxY = (frame.maxY / 32).rounded() * 32
-                        Color.clear.preference(
-                            key: ChatVisibleMessagesPreferenceKey.self,
-                            value: isPossiblyVisible ? [VisibleMessageGeometry(id: message.id, minY: qMinY, maxY: qMaxY, rawMinY: frame.minY, rawMaxY: frame.maxY)] : []
-                        )
-                    }
-                }
-            }
-        )
         .onAppear {
             scrollHUD.materializedMessageIds.insert(message.id)
             if isLast {
@@ -1115,9 +1092,66 @@ extension ChatView {
         }
     }
     
-    func updateCurrentVisibleTurn(viewportHeight: CGFloat) {
+    /// 基于 `ChatScrollContentSpace` 静态行坐标与底层 `UIScrollView` 实时偏移推算当前视口内的可见消息区间，
+    /// 完全取代逐行 120Hz `GeometryReader` + `PreferenceKey` 归约。
+    func computeVisibleMessageSpans(
+        viewportHeight: CGFloat,
+        margin: CGFloat = -8,
+        onlyMaterialized: Bool = false
+    ) -> (spans: [(id: String, minY: CGFloat, maxY: CGFloat)], effectiveHeight: CGFloat) {
         let effectiveHeight = viewportHeight > 0 ? viewportHeight : (currentViewportHeight > 0 ? currentViewportHeight : 600)
-        let visibleInViewport = scrollHUD.lastVisibleMessageGeometries.filter { $0.maxY > 8 && $0.minY < effectiveHeight - 8 }
+        let visibleTopContentY: CGFloat
+        if let sv = scrollHUD.underlyingScrollView, sv.bounds.height > 1 {
+            let originY = scrollHUD.bottomPinner?.contentOriginYInScrollView() ?? 0
+            visibleTopContentY = sv.contentOffset.y + sv.adjustedContentInset.top - originY
+        } else if scrollHUD.lastQuantizedOffsetY >= 0 {
+            visibleTopContentY = scrollHUD.lastQuantizedOffsetY
+        } else {
+            visibleTopContentY = 0
+        }
+
+        let rendered = visibleRenderedMessages
+        let minVisibleY = -margin
+        let maxVisibleY = effectiveHeight + margin
+        var result: [(id: String, minY: CGFloat, maxY: CGFloat)] = []
+        result.reserveCapacity(min(rendered.count, 16))
+        for msg in rendered {
+            if onlyMaterialized && !scrollHUD.materializedMessageIds.contains(msg.id) {
+                continue
+            }
+            guard let span = scrollHUD.rowFramesInContent[msg.id] else { continue }
+            let viewMinY = span.minY - visibleTopContentY
+            let viewMaxY = span.maxY - visibleTopContentY
+            if viewMaxY > minVisibleY && viewMinY < maxVisibleY {
+                result.append((id: msg.id, minY: viewMinY, maxY: viewMaxY))
+            }
+        }
+        return (result, effectiveHeight)
+    }
+
+    func hasAnyMaterializedMessageInViewport(viewportHeight: CGFloat, margin: CGFloat = 80) -> Bool {
+        guard !scrollHUD.materializedMessageIds.isEmpty else { return false }
+        let (spans, _) = computeVisibleMessageSpans(
+            viewportHeight: viewportHeight,
+            margin: margin,
+            onlyMaterialized: true
+        )
+        if !spans.isEmpty {
+            return true
+        }
+        // 刚挂载尚未回报静态几何坐标的行视为有效，避免首帧误触发空白自愈
+        let hasRecordedAnyMaterialized = scrollHUD.materializedMessageIds.contains {
+            scrollHUD.rowFramesInContent[$0] != nil
+        }
+        return !hasRecordedAnyMaterialized
+    }
+
+    func updateCurrentVisibleTurn(viewportHeight: CGFloat) {
+        let (visibleInViewport, effectiveHeight) = computeVisibleMessageSpans(
+            viewportHeight: viewportHeight,
+            margin: -8,
+            onlyMaterialized: false
+        )
         let anchorY = effectiveHeight * 0.45
         let bestGeo = visibleInViewport.min { a, b in
             let distA: CGFloat = (anchorY >= a.minY && anchorY <= a.maxY) ? 0 : min(abs(a.minY - anchorY), abs(a.maxY - anchorY))

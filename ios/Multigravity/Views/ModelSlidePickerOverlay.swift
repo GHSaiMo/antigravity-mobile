@@ -834,13 +834,7 @@ public struct ModelSwitchChipButton: View {
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay {
                 if isXHigh {
-                    xhighChipShimmerBorder(style: xhighStyle)
-                        .shadow(
-                            color: xhighStyle.glowColor.opacity(isDark ? 0.36 : 0.26),
-                            radius: 4.5,
-                            x: 0,
-                            y: 0
-                        )
+                    xhighChipShimmerBorder(style: xhighStyle, isDark: isDark)
                 } else {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .stroke(borderColor, lineWidth: 1)
@@ -908,7 +902,7 @@ public struct ModelSwitchChipButton: View {
     }
 
     @ViewBuilder
-    private func xhighChipShimmerBorder(style: XHighChipBorderStyle) -> some View {
+    private func xhighChipShimmerBorder(style: XHighChipBorderStyle, isDark: Bool) -> some View {
         if reduceMotion {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(
@@ -920,19 +914,121 @@ public struct ModelSwitchChipButton: View {
                     lineWidth: 1.35
                 )
         } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                let angle = Angle.degrees((t * 48.0).truncatingRemainder(dividingBy: 360.0))
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(
-                        AngularGradient(
-                            gradient: Gradient(colors: style.rimColors),
-                            center: .center,
-                            angle: angle
-                        ),
-                        lineWidth: 1.35
-                    )
+            XHighShimmerBorderView(
+                providerKind: providerKind,
+                rimColors: style.rimColors,
+                glowColor: style.glowColor,
+                isDark: isDark
+            )
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// 零主线程刷新的 GPU 级锥形渐变流光边框（替代 24fps TimelineView + 离屏 shadow），
+/// 旋转完全由 CoreAnimation render server 的 CABasicAnimation 驱动。
+private struct XHighShimmerBorderView: UIViewRepresentable {
+    let providerKind: ModelProviderKind
+    let rimColors: [Color]
+    let glowColor: Color
+    let isDark: Bool
+
+    func makeUIView(context: Context) -> ShimmerUIView {
+        let view = ShimmerUIView()
+        view.apply(providerKind: providerKind, rimColors: rimColors, glowColor: glowColor, isDark: isDark)
+        return view
+    }
+
+    func updateUIView(_ uiView: ShimmerUIView, context: Context) {
+        uiView.apply(providerKind: providerKind, rimColors: rimColors, glowColor: glowColor, isDark: isDark)
+    }
+
+    final class ShimmerUIView: UIView {
+        private let haloLayer = CAShapeLayer()
+        private let shimmerHostLayer = CALayer()
+        private let conicLayer = CAGradientLayer()
+        private let rimMaskLayer = CAShapeLayer()
+        private var lastProviderKind: ModelProviderKind?
+        private var lastIsDark: Bool?
+        private var lastLaidOutBounds: CGRect = .zero
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+            clipsToBounds = false
+
+            haloLayer.fillColor = nil
+            haloLayer.lineWidth = 2.8
+            layer.addSublayer(haloLayer)
+
+            conicLayer.type = .conic
+            conicLayer.startPoint = CGPoint(x: 0.5, y: 0.5)
+            conicLayer.endPoint = CGPoint(x: 1.0, y: 0.5)
+            shimmerHostLayer.addSublayer(conicLayer)
+
+            rimMaskLayer.fillColor = nil
+            rimMaskLayer.strokeColor = UIColor.white.cgColor
+            rimMaskLayer.lineWidth = 1.35
+            shimmerHostLayer.mask = rimMaskLayer
+            layer.addSublayer(shimmerHostLayer)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        func apply(providerKind: ModelProviderKind, rimColors: [Color], glowColor: Color, isDark: Bool) {
+            guard lastProviderKind != providerKind || lastIsDark != isDark else { return }
+            lastProviderKind = providerKind
+            lastIsDark = isDark
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            conicLayer.colors = rimColors.map { UIColor($0).cgColor }
+            haloLayer.strokeColor = UIColor(glowColor).withAlphaComponent(isDark ? 0.24 : 0.16).cgColor
+            CATransaction.commit()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard bounds.width > 1, bounds.height > 1 else { return }
+            guard bounds != lastLaidOutBounds else { return }
+            lastLaidOutBounds = bounds
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let insetRect = bounds.insetBy(dx: 0.675, dy: 0.675)
+            let path = UIBezierPath(roundedRect: insetRect, cornerRadius: 10).cgPath
+            haloLayer.frame = bounds
+            haloLayer.path = path
+            shimmerHostLayer.frame = bounds
+            rimMaskLayer.frame = bounds
+            rimMaskLayer.path = path
+
+            let diameter = ceil(hypot(bounds.width, bounds.height)) + 4
+            conicLayer.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+            conicLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            CATransaction.commit()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                startRotationIfNeeded()
+            } else {
+                conicLayer.removeAnimation(forKey: "xhighRimSpin")
             }
+        }
+
+        private func startRotationIfNeeded() {
+            guard conicLayer.animation(forKey: "xhighRimSpin") == nil else { return }
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = 0.0
+            spin.toValue = Double.pi * 2.0
+            spin.duration = 7.5
+            spin.repeatCount = .infinity
+            spin.isRemovedOnCompletion = false
+            conicLayer.add(spin, forKey: "xhighRimSpin")
         }
     }
 }

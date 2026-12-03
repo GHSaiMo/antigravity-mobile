@@ -127,7 +127,7 @@ public final class ChatViewModel {
     }
     
     /// 当前会话按问答轮次自动聚合的结构列表（融合服务端全量目录索引与本地已加载消息）
-    public func isScheduledTaskPromptMessage(_ msg: ChatMessage) -> Bool {
+    public func isScheduledTaskPromptMessage(_ msg: ChatMessage, firstUserMessageId: String? = nil) -> Bool {
         guard msg.isUser else { return false }
         if msg.isScheduledTask == true { return true }
         guard isScheduledTask, !hasMore, !isSubagentSession else { return false }
@@ -136,7 +136,8 @@ public final class ChatViewModel {
             return false
         }
         guard msg.clientMessageId == nil else { return false }
-        return messages.first(where: { $0.isUser })?.id == msg.id
+        let resolvedFirstId = firstUserMessageId ?? messages.first(where: { $0.isUser })?.id
+        return resolvedFirstId == msg.id
     }
 
     public var turns: [ConversationTurn] {

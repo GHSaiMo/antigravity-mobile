@@ -1,18 +1,83 @@
 import Foundation
 
+public enum ConversationsFetchResult: Sendable {
+    case notModified(etag: String?)
+    case loaded(items: [ConversationItem], etag: String?, partialNodes: [String])
+}
+
 extension APIClient {
-    // Fetch all conversations (excluding internal subagents)
-    public func fetchConversations(baseURL: URL) async throws -> [ConversationItem] {
-        struct EmptyBody: Encodable {}
-        let resp: GetAllCascadeTrajectoriesResponse = try await rpc(
-            method: "GetAllCascadeTrajectories",
-            body: EmptyBody(),
-            baseURL: baseURL
-        )
-        
-        guard let summaries = resp.trajectorySummaries else { return [] }
-        
-        return summaries.compactMap { id, summary in
+    // Conditional conversation-list fetch supporting ETag / 304 Not Modified and X-Hub-Partial-Nodes.
+    public func fetchConversationsConditional(
+        baseURL: URL,
+        ifNoneMatch: String? = nil
+    ) async throws -> ConversationsFetchResult {
+        let endpoint = baseURL.appendingPathComponent("api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
+        if let etag = ifNoneMatch?.trimmingCharacters(in: .whitespacesAndNewlines), !etag.isEmpty {
+            request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        }
+        request.httpBody = Data("{}".utf8)
+        request.timeoutInterval = 15.0
+
+        let reqEpoch = GatewayRuntimeState.shared.epoch
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await transport.send(request: request)
+        } catch {
+            DiagnosticLogStore.shared.recordError(tag: "RPC", message: "GetAllCascadeTrajectories transport failed", error: error)
+            throw APIError.networkError(error.localizedDescription)
+        }
+
+        guard let httpResp = response as? HTTPURLResponse else {
+            throw APIError.networkError("Invalid response type")
+        }
+
+        let responseETag = httpResp.value(forHTTPHeaderField: "ETag")
+        if httpResp.statusCode == 304 {
+            return .notModified(etag: responseETag ?? ifNoneMatch)
+        }
+
+        guard (200...299).contains(httpResp.statusCode) else {
+            if httpResp.statusCode == 401 {
+                postTokenRevokedIfCurrentEpoch(reqEpoch, url: endpoint, data: data)
+            }
+            if let upstreamErr = APIError.upstreamUnavailableIfMatched(
+                statusCode: httpResp.statusCode,
+                headers: httpResp.allHeaderFields,
+                data: data
+            ) {
+                throw upstreamErr
+            }
+            let combinedMsg = Self.formattedServerErrorMessage(
+                data: data,
+                headers: httpResp.allHeaderFields,
+                statusCode: httpResp.statusCode
+            )
+            throw APIError.serverError(statusCode: httpResp.statusCode, message: combinedMsg)
+        }
+
+        let resp: GetAllCascadeTrajectoriesResponse
+        do {
+            resp = try Self.sharedDecoder.decode(GetAllCascadeTrajectoriesResponse.self, from: data)
+        } catch {
+            throw APIError.decodingError(error.localizedDescription)
+        }
+
+        let partialHeader = httpResp.value(forHTTPHeaderField: "X-Hub-Partial-Nodes") ?? ""
+        let partialNodes = partialHeader
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        guard let summaries = resp.trajectorySummaries else {
+            return .loaded(items: [], etag: responseETag, partialNodes: partialNodes)
+        }
+
+        let items = summaries.compactMap { id, summary -> ConversationItem? in
             if summary.isSubagent {
                 return nil
             }
@@ -23,6 +88,17 @@ extension APIClient {
             return item
         }.sorted { a, b in
             a.effectiveLastModified > b.effectiveLastModified
+        }
+        return .loaded(items: items, etag: responseETag, partialNodes: partialNodes)
+    }
+
+    // Fetch all conversations (excluding internal subagents)
+    public func fetchConversations(baseURL: URL) async throws -> [ConversationItem] {
+        switch try await fetchConversationsConditional(baseURL: baseURL, ifNoneMatch: nil) {
+        case .loaded(let items, _, _):
+            return items
+        case .notModified:
+            return []
         }
     }
     

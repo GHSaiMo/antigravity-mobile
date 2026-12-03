@@ -63,6 +63,27 @@ public final class MarkdownImageCache: @unchecked Sendable {
         let cost = Int(image.size.width * image.size.height * 4)
         cache.setObject(image, forKey: url as NSURL, cost: min(cost, 10 * 1024 * 1024))
     }
+
+    /// 在后台线程完成图片解码与显示预备（`preparingForDisplay()`），避免滚动挂载瞬间阻塞主线程或首次渲染解码掉帧。
+    public nonisolated static func decodeOffMainThread(data: Data) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) {
+            guard let img = UIImage(data: data) else { return nil }
+            return img.preparingForDisplay() ?? img
+        }.value
+    }
+
+    /// 在后台线程查询 `URLCache` 并解码预热图片，严禁在主线程 `.onAppear` 同步读磁盘缓存和解码。
+    public nonisolated static func loadFromURLCacheOffMainThread(url: URL) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) {
+            var request = URLRequest(url: url)
+            request.cachePolicy = .returnCacheDataElseLoad
+            guard let data = URLCache.shared.cachedResponse(for: request)?.data,
+                  let img = UIImage(data: data) else {
+                return nil
+            }
+            return img.preparingForDisplay() ?? img
+        }.value
+    }
 }
 
 // MARK: - Gateway-Aware Square Thumbnail View (ATS-Safe Replacement for AsyncImage)
@@ -196,7 +217,6 @@ struct CachedMarkdownAsyncImageView: View {
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
                         )
-                        .shadow(color: Color.black.opacity(0.06), radius: 3, x: 0, y: 1.5)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
@@ -215,18 +235,9 @@ struct CachedMarkdownAsyncImageView: View {
             }
         }
         .onAppear {
-            if uiImage == nil && !hasFailed {
-                if let cached = MarkdownImageCache.shared.image(for: fullURL) ?? MarkdownImageCache.shared.image(for: targetURL) {
-                    uiImage = cached
-                } else {
-                    var request = URLRequest(url: targetURL)
-                    request.cachePolicy = .returnCacheDataElseLoad
-                    if let cachedData = URLCache.shared.cachedResponse(for: request)?.data,
-                       let cached = UIImage(data: cachedData) {
-                        MarkdownImageCache.shared.insert(cached, for: targetURL)
-                        uiImage = cached
-                    }
-                }
+            if uiImage == nil && !hasFailed,
+               let cached = MarkdownImageCache.shared.image(for: fullURL) ?? MarkdownImageCache.shared.image(for: targetURL) {
+                uiImage = cached
             }
         }
     }
@@ -237,12 +248,10 @@ struct CachedMarkdownAsyncImageView: View {
             uiImage = cached
             return
         }
-        var request = URLRequest(url: fetchURL)
-        request.cachePolicy = .returnCacheDataElseLoad
-        if let cachedData = URLCache.shared.cachedResponse(for: request)?.data,
-           let cached = UIImage(data: cachedData) {
-            MarkdownImageCache.shared.insert(cached, for: fetchURL)
-            uiImage = cached
+        if let diskDecoded = await MarkdownImageCache.loadFromURLCacheOffMainThread(url: fetchURL) {
+            guard !Task.isCancelled else { return }
+            MarkdownImageCache.shared.insert(diskDecoded, for: fetchURL)
+            uiImage = diskDecoded
             return
         }
         if isLoading { return }
@@ -258,7 +267,8 @@ struct CachedMarkdownAsyncImageView: View {
                 hasFailed = true
                 return
             }
-            if let decoded = UIImage(data: data) {
+            if let decoded = await MarkdownImageCache.decodeOffMainThread(data: data) {
+                guard !Task.isCancelled else { return }
                 MarkdownImageCache.shared.insert(decoded, for: fetchURL)
                 uiImage = decoded
             } else {

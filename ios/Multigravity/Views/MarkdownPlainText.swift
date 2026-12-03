@@ -8,7 +8,7 @@ import UIKit
 /// while line breaks, list bullets / numbers, table rows and code block bodies are kept.
 public enum MarkdownPlainText {
     public static func convert(_ content: String) -> String {
-        let blocks = MarkdownParser.parse(content)
+        let blocks = MarkdownBlockCache.shared.blocks(for: content)
         var parts: [String] = []
 
         for block in blocks {

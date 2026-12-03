@@ -30,6 +30,9 @@ public final class ConversationEventsClient {
     public private(set) var startedAt: Date?
     public private(set) var isStarted = false
     public var onChange: (() -> Void)?
+    public var onSummariesDelta: ((SummariesDeltaEvent) -> Void)?
+    public var onAccountSwitched: ((AccountSwitchEvent) -> Void)?
+    public var onQuotaChanged: ((AccountSwitchEvent) -> Void)?
     public var onDraftChange: ((DraftChangeEvent) -> Void)?
     public var onUIPreferencesChange: (() -> Void)?
     public var onConversationOrderChange: (() -> Void)?
@@ -184,7 +187,10 @@ public final class ConversationEventsClient {
         lastRevHost = hostStr
 
         let deviceLang = DeviceTitleTargetLanguage.current().bcp47Tag
-        var queryItems = [URLQueryItem(name: "lang", value: deviceLang)]
+        var queryItems = [
+            URLQueryItem(name: "lang", value: deviceLang),
+            URLQueryItem(name: "delta", value: "1"),
+        ]
         if lastRev > 0 {
             queryItems.append(URLQueryItem(name: "sinceRev", value: "\(lastRev)"))
         }
@@ -332,6 +338,12 @@ public final class ConversationEventsClient {
                         if frame.type == "drafts_changed", let draftEvent = frame.draft {
                             RoamingDraftSyncManager.shared.handleWSEvent(draftEvent)
                             self.onDraftChange?(draftEvent)
+                        } else if frame.type == "summaries_delta", let delta = frame.summariesDelta {
+                            self.onSummariesDelta?(delta)
+                        } else if frame.type == "account_switched", let acc = frame.account {
+                            self.onAccountSwitched?(acc)
+                        } else if frame.type == "quota_changed", let acc = frame.account {
+                            self.onQuotaChanged?(acc)
                         } else if frame.type == "ui_preferences_changed" {
                             self.onUIPreferencesChange?()
                         } else if frame.type == "conversation_order_changed" {

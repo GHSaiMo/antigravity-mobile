@@ -89356,6 +89356,40 @@
           }
         }
       }
+    },
+    "收起较早会话（默认显示前 5 条）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Less (Top 5 by Default)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以前の会話を折りたたむ（既定5件）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daha Az Göster (Varsayılan İlk 5)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起较早会话（默认显示前 5 条）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起較早對話（預設顯示前 5 筆）"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -1,6 +1,18 @@
 import Foundation
 
-/// One frame of the gateway's `/gateway/events` channel. Frames carry a revision, never list data.
+public struct SummariesDeltaEvent: Equatable, Sendable {
+    public let baseRev: Int64
+    public let upsertedRaw: [String: Data]
+    public let removed: [String]
+}
+
+public struct AccountSwitchEvent: Equatable, Sendable {
+    public let email: String?
+    public let epoch: Int64
+    public let reason: String?
+}
+
+/// One frame of the gateway's `/gateway/events` channel.
 struct ConversationEventFrame: Equatable {
     let type: String
     let rev: Int64
@@ -12,11 +24,17 @@ struct ConversationEventFrame: Equatable {
     var unchanged: Bool = false
     /// Present when `type == "drafts_changed"`.
     var draft: DraftChangeEvent? = nil
+    /// Present when `type == "summaries_delta"`.
+    var summariesDelta: SummariesDeltaEvent? = nil
+    /// Present when `type == "account_switched"` or `type == "quota_changed"`.
+    var account: AccountSwitchEvent? = nil
 
     /// True for frames that prove the gateway is alive (every frame type does).
     var isHeartbeat: Bool {
-        type == "hello" || type == "beat" || type == "changed" || type == "drafts_changed"
-            || type == "ui_preferences_changed" || type == "conversation_order_changed"
+        type == "hello" || type == "beat" || type == "changed" || type == "summaries_delta"
+            || type == "drafts_changed" || type == "ui_preferences_changed"
+            || type == "conversation_order_changed" || type == "account_switched"
+            || type == "quota_changed"
     }
 
     /// `changed` and `hello` (when not `unchanged`) mean "refetch the conversation list".
@@ -35,6 +53,36 @@ struct ConversationEventFrame: Equatable {
            let draftData = try? JSONSerialization.data(withJSONObject: draftDict) {
             draftEvent = try? JSONDecoder().decode(DraftChangeEvent.self, from: draftData)
         }
-        return ConversationEventFrame(type: type, rev: rev, ts: ts, desktop: desktop, unchanged: unchanged, draft: draftEvent)
+        var deltaEvent: SummariesDeltaEvent? = nil
+        if let deltaDict = obj["summariesDelta"] as? [String: Any] {
+            let baseRev = (deltaDict["baseRev"] as? NSNumber)?.int64Value ?? 0
+            let removed = (deltaDict["removed"] as? [String]) ?? []
+            var upsertedRaw: [String: Data] = [:]
+            if let upDict = deltaDict["upserted"] as? [String: Any] {
+                for (cid, rawVal) in upDict {
+                    if let rawItemData = try? JSONSerialization.data(withJSONObject: rawVal) {
+                        upsertedRaw[cid] = rawItemData
+                    }
+                }
+            }
+            deltaEvent = SummariesDeltaEvent(baseRev: baseRev, upsertedRaw: upsertedRaw, removed: removed)
+        }
+        var accountEvent: AccountSwitchEvent? = nil
+        if let accDict = obj["account"] as? [String: Any] {
+            let email = accDict["email"] as? String
+            let epoch = (accDict["epoch"] as? NSNumber)?.int64Value ?? 0
+            let reason = accDict["reason"] as? String
+            accountEvent = AccountSwitchEvent(email: email, epoch: epoch, reason: reason)
+        }
+        return ConversationEventFrame(
+            type: type,
+            rev: rev,
+            ts: ts,
+            desktop: desktop,
+            unchanged: unchanged,
+            draft: draftEvent,
+            summariesDelta: deltaEvent,
+            account: accountEvent
+        )
     }
 }

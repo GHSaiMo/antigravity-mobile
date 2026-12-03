@@ -7,7 +7,7 @@ extension ChatView {
     var floatingActivityHub: some View {
         let suppressForVoiceTip = showVoiceTroubleshootBubble && !voiceCall.isInCall
         if !suppressForVoiceTip && !isInputExpanded {
-            let deliverables = Self.extractOverviewDeliverables(from: viewModel.messages)
+            let deliverables = isOverviewHubExpanded ? Self.extractOverviewDeliverables(from: viewModel.messages) : []
             ChatActivityFloatingHubView(
                 isExpanded: $isOverviewHubExpanded,
                 cascadeId: viewModel.cascadeId,
@@ -148,7 +148,6 @@ extension ChatView {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-
         if !viewModel.queuedMessages.isEmpty && !suppressAuxCardsForVoiceTip {
             let activeSubagents = viewModel.subagents.filter { $0.isRunning }
             let blockingTasks = viewModel.runningTasks.filter { $0.isDaemon != true }
