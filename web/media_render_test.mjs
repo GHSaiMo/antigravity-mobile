@@ -223,6 +223,140 @@ test("repairMermaid quotes bare subgraph titles and nested-paren node labels wit
   );
 });
 
+test("renderAllMermaidDiagrams pre-parses before render and cleans leaked Mermaid 10.9.1 error nodes on retry/failure", async () => {
+  const raw = [
+    "flowchart TD",
+    "  subgraph Container 1: 40ft FCL (4,000 Gallons)",
+    "    A[190-061G Matte: 2,000 G (1 batch / 11 pallets)]",
+    "  end",
+  ].join("\n");
+
+  function createHarness(mermaidMock) {
+    const domNodes = new Map();
+    const removedIds = [];
+    const targetAttrs = new Map([
+      ["data-processed", "false"],
+      ["data-raw-code", encodeURIComponent(raw)],
+    ]);
+    const target = {
+      isConnected: true,
+      innerHTML: "",
+      getAttribute: (k) => targetAttrs.get(k) ?? null,
+      setAttribute: (k, v) => targetAttrs.set(k, String(v)),
+    };
+    const fakeDoc = {
+      querySelectorAll: (sel) => (sel.includes("mermaid-render-target") ? [target] : []),
+      getElementById: (id) => domNodes.get(id) ?? null,
+    };
+    const leakErrorNode = (id) => {
+      domNodes.set("d" + id, {
+        id: "d" + id,
+        remove() {
+          removedIds.push("d" + id);
+          domNodes.delete("d" + id);
+        },
+      });
+    };
+    const ctx = {
+      window: {
+        location: { origin: "http://localhost:8080" },
+        matchMedia: () => ({ matches: false }),
+      },
+      location: { origin: "http://localhost:8080", host: "localhost:8080" },
+      document: fakeDoc,
+      DOMParser: class {
+        parseFromString(str) {
+          return {
+            querySelector: () => ({
+              tagName: "svg",
+              attributes: [],
+              outerHTML: str,
+              querySelectorAll: () => [],
+            }),
+          };
+        }
+      },
+      mermaid: mermaidMock(leakErrorNode),
+      fetch: () => Promise.resolve({ json: () => Promise.resolve({}) }),
+      URL,
+      URLSearchParams,
+      console,
+      setTimeout,
+      Map,
+      Set,
+      Object,
+      Array,
+      String,
+      Number,
+      Boolean,
+      RegExp,
+      Math,
+      Date,
+      Promise,
+      Error,
+      decodeURIComponent,
+      encodeURIComponent,
+    };
+    vm.runInNewContext(mediaSource, ctx, { filename: "web/js/media.js" });
+    return { ctx, target, domNodes, removedIds };
+  }
+
+  // Case 1: mermaid.parse catches raw syntax error before mermaid.render, so render is only called once with repaired code
+  const renderCalls1 = [];
+  const h1 = createHarness(() => ({
+    initialize() {},
+    async parse(code) {
+      if (code.includes("subgraph Container 1:")) throw new Error("Syntax error in text");
+      return true;
+    },
+    async render(id, code) {
+      renderCalls1.push({ id, code });
+      return { svg: "<svg><g>ok</g></svg>" };
+    },
+  }));
+  await h1.ctx.renderAllMermaidDiagrams(h1.ctx.document);
+  assert.equal(renderCalls1.length, 1, "mermaid.render should only be called once with repaired syntax");
+  assert.ok(renderCalls1[0].code.includes('subgraph "Container 1: 40ft FCL (4,000 Gallons)"'));
+  assert.equal(h1.domNodes.size, 0, "no leaked error nodes in DOM");
+  assert.equal(h1.target.innerHTML, "<svg><g>ok</g></svg>");
+
+  // Case 2: mermaid.render throws on first attempt (e.g. draw failure without parse) and leaks #d<id> before retry succeeds
+  const renderCalls2 = [];
+  const h2 = createHarness((leakErrorNode) => ({
+    initialize() {},
+    async render(id, code) {
+      renderCalls2.push({ id, code });
+      if (renderCalls2.length === 1) {
+        leakErrorNode(id);
+        throw new Error("Syntax error in text");
+      }
+      return { svg: "<svg><g>repaired-ok</g></svg>" };
+    },
+  }));
+  await h2.ctx.renderAllMermaidDiagrams(h2.ctx.document);
+  assert.equal(renderCalls2.length, 2, "should retry once with repaired code");
+  assert.equal(h2.domNodes.size, 0, "leaked #d<firstId> error SVG must be removed before/after retry");
+  assert.ok(h2.removedIds.includes("d" + renderCalls2[0].id));
+  assert.equal(h2.target.innerHTML, "<svg><g>repaired-ok</g></svg>");
+
+  // Case 3: both first attempt and retry fail -> both leaked #d<uniqueId> and #d<retryId> must be cleaned up
+  const renderCalls3 = [];
+  const h3 = createHarness((leakErrorNode) => ({
+    initialize() {},
+    async render(id) {
+      renderCalls3.push(id);
+      leakErrorNode(id);
+      throw new Error("Fatal draw error");
+    },
+  }));
+  await h3.ctx.renderAllMermaidDiagrams(h3.ctx.document);
+  assert.equal(renderCalls3.length, 2);
+  assert.equal(h3.domNodes.size, 0, "both leaked error SVGs must be cleaned up when retry also fails");
+  assert.ok(h3.removedIds.includes("d" + renderCalls3[0]));
+  assert.ok(h3.removedIds.includes("d" + renderCalls3[1]));
+  assert.match(h3.target.innerHTML, /class="mermaid-error"/);
+});
+
 function loadMediaRuntimeWithKatex() {
   const katexSource = fs.readFileSync(path.join(__dirname, "js", "vendor", "katex", "katex.min.js"), "utf8");
   const mhchemSource = fs.readFileSync(path.join(__dirname, "js", "vendor", "katex", "mhchem.min.js"), "utf8");

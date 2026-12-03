@@ -393,7 +393,8 @@ private enum MermaidHTMLTemplate {
               -webkit-overflow-scrolling: touch;
             }
             #container {
-              display: inline-block;
+              display: block;
+              width: 100%;
               max-width: 100%;
               text-align: center;
             }
@@ -577,9 +578,29 @@ private enum MermaidHTMLTemplate {
                   }
                 });
 
+                function cleanupMermaidTemp(id) {
+                  if (id) {
+                    ['d' + id, id, 'i' + id].forEach(function(elId) {
+                      const el = document.getElementById(elId);
+                      if (el) el.remove();
+                    });
+                  }
+                  document.querySelectorAll('body > [id^="dmermaid_"], body > svg[id^="mermaid_"], body > iframe[id^="imermaid_"]').forEach(function(el) {
+                    el.remove();
+                  });
+                }
+
+                function reportRenderError(err) {
+                  const msg = (err && err.message) ? err.message : String(err);
+                  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.errorNotifier) {
+                    window.webkit.messageHandlers.errorNotifier.postMessage({ error: msg });
+                  }
+                }
+
                 function doRender(targetCode, isRetry) {
                   const id = 'mermaid_' + Math.random().toString(36).substring(2, 9);
                   mermaid.render(id, targetCode).then(function(result) {
+                    cleanupMermaidTemp(id);
                     const container = document.getElementById('container');
                     container.innerHTML = result.svg;
                     
@@ -598,6 +619,7 @@ private enum MermaidHTMLTemplate {
                       }
                     }, 60);
                   }).catch(function(err) {
+                    cleanupMermaidTemp(id);
                     if (!isRetry) {
                       const repaired = repairMermaid(targetCode);
                       if (repaired && repaired !== targetCode) {
@@ -605,14 +627,34 @@ private enum MermaidHTMLTemplate {
                         return;
                       }
                     }
-                    const msg = (err && err.message) ? err.message : String(err);
-                    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.errorNotifier) {
-                      window.webkit.messageHandlers.errorNotifier.postMessage({ error: msg });
-                    }
+                    reportRenderError(err);
                   });
                 }
 
-                doRender(rawCode, false);
+                if (typeof mermaid.parse === 'function') {
+                  Promise.resolve().then(function() {
+                    return mermaid.parse(rawCode);
+                  }).then(function(ok) {
+                    if (ok === false) throw new Error('Mermaid syntax error');
+                    doRender(rawCode, false);
+                  }).catch(function(parseErr) {
+                    const repaired = repairMermaid(rawCode);
+                    if (repaired && repaired !== rawCode) {
+                      Promise.resolve().then(function() {
+                        return mermaid.parse(repaired);
+                      }).then(function(ok) {
+                        if (ok === false) throw parseErr;
+                        doRender(repaired, true);
+                      }).catch(function(retryParseErr) {
+                        reportRenderError(retryParseErr);
+                      });
+                    } else {
+                      reportRenderError(parseErr);
+                    }
+                  });
+                } else {
+                  doRender(rawCode, false);
+                }
               } catch (e) {
                 if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.errorNotifier) {
                   window.webkit.messageHandlers.errorNotifier.postMessage({ error: String(e) });

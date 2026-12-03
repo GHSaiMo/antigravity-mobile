@@ -3619,6 +3619,14 @@ function repairMermaid(code) {
   }
 }
 
+function cleanupMermaidTemp(id) {
+  if (!id || typeof document === "undefined") return;
+  ["d" + id, id, "i" + id].forEach((elId) => {
+    const el = typeof document.getElementById === "function" ? document.getElementById(elId) : null;
+    if (el && typeof el.remove === "function") el.remove();
+  });
+}
+
 let mermaidRenderCounter = 0;
 async function renderAllMermaidDiagrams(root = document) {
   const targets = (root && root.querySelectorAll) ? root.querySelectorAll('.mermaid-render-target[data-processed="false"]') : [];
@@ -3645,19 +3653,46 @@ async function renderAllMermaidDiagrams(root = document) {
     }
 
     const uniqueId = `mermaid-svg-${Date.now()}-${++mermaidRenderCounter}`;
+    let retryId = null;
     try {
+      let codeToRender = code;
+      let repairedUsed = false;
+      if (typeof mermaid.parse === "function") {
+        try {
+          const parsed = await mermaid.parse(code);
+          if (parsed === false) throw new Error("Mermaid syntax error");
+        } catch (parseErr) {
+          const repaired = repairMermaid(code);
+          if (repaired && repaired !== code) {
+            const retryParsed = await mermaid.parse(repaired);
+            if (retryParsed === false) throw parseErr;
+            codeToRender = repaired;
+            repairedUsed = true;
+          } else {
+            throw parseErr;
+          }
+        }
+      }
+
       let result;
       try {
-        result = await mermaid.render(uniqueId, code);
+        result = await mermaid.render(uniqueId, codeToRender);
       } catch (renderErr) {
-        const repaired = repairMermaid(code);
-        if (repaired && repaired !== code) {
-          const retryId = `mermaid-svg-${Date.now()}-${++mermaidRenderCounter}`;
-          result = await mermaid.render(retryId, repaired);
+        cleanupMermaidTemp(uniqueId);
+        if (!repairedUsed) {
+          const repaired = repairMermaid(codeToRender);
+          if (repaired && repaired !== codeToRender) {
+            retryId = `mermaid-svg-${Date.now()}-${++mermaidRenderCounter}`;
+            result = await mermaid.render(retryId, repaired);
+          } else {
+            throw renderErr;
+          }
         } else {
           throw renderErr;
         }
       }
+      cleanupMermaidTemp(uniqueId);
+      if (retryId) cleanupMermaidTemp(retryId);
 
       if (!target.isConnected) continue;
       target.innerHTML = sanitizeSVG(result.svg);
@@ -3665,12 +3700,10 @@ async function renderAllMermaidDiagrams(root = document) {
         result.bindFunctions(target);
       }
     } catch (err) {
+      cleanupMermaidTemp(uniqueId);
+      if (retryId) cleanupMermaidTemp(retryId);
       if (!target.isConnected) continue;
       console.warn("Mermaid render error:", err);
-      const tempErr = document.getElementById("d" + uniqueId);
-      if (tempErr) tempErr.remove();
-      const bodySvgs = document.querySelectorAll(`body > svg[id="${uniqueId}"], body > svg#d${uniqueId}`);
-      bodySvgs.forEach(s => s.remove());
 
       target.innerHTML = `
         <div class="mermaid-error">

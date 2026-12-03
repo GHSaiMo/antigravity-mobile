@@ -500,7 +500,8 @@ private fun buildMermaidHtml(code: String, isDark: Boolean, isFullscreen: Boolea
               -webkit-overflow-scrolling: touch;
             }
             #container {
-              display: inline-block;
+              display: block;
+              width: 100%;
               max-width: 100%;
               text-align: center;
             }
@@ -688,9 +689,22 @@ private fun buildMermaidHtml(code: String, isDark: Boolean, isFullscreen: Boolea
                   }
                 });
 
+                function cleanupMermaidTemp(id) {
+                  if (id) {
+                    ['d' + id, id, 'i' + id].forEach(function(elId) {
+                      const el = document.getElementById(elId);
+                      if (el) el.remove();
+                    });
+                  }
+                  document.querySelectorAll('body > [id^="dmermaid_"], body > svg[id^="mermaid_"], body > iframe[id^="imermaid_"]').forEach(function(el) {
+                    el.remove();
+                  });
+                }
+
                 function doRender(targetCode, isRetry) {
                   const id = 'mermaid_' + Math.random().toString(36).substring(2, 9);
                   mermaid.render(id, targetCode).then(function(result) {
+                    cleanupMermaidTemp(id);
                     const container = document.getElementById('container');
                     container.innerHTML = result.svg;
 
@@ -707,6 +721,7 @@ private fun buildMermaidHtml(code: String, isDark: Boolean, isFullscreen: Boolea
                       reportSize(h, w);
                     }, 60);
                   }).catch(function(err) {
+                    cleanupMermaidTemp(id);
                     if (!isRetry) {
                       const repaired = repairMermaid(targetCode);
                       if (repaired && repaired !== targetCode) {
@@ -719,7 +734,32 @@ private fun buildMermaidHtml(code: String, isDark: Boolean, isFullscreen: Boolea
                   });
                 }
 
-                doRender(rawCode, false);
+                if (typeof mermaid.parse === 'function') {
+                  Promise.resolve().then(function() {
+                    return mermaid.parse(rawCode);
+                  }).then(function(ok) {
+                    if (ok === false) throw new Error('Mermaid syntax error');
+                    doRender(rawCode, false);
+                  }).catch(function(parseErr) {
+                    const repaired = repairMermaid(rawCode);
+                    if (repaired && repaired !== rawCode) {
+                      Promise.resolve().then(function() {
+                        return mermaid.parse(repaired);
+                      }).then(function(ok) {
+                        if (ok === false) throw parseErr;
+                        doRender(repaired, true);
+                      }).catch(function(retryParseErr) {
+                        const msg = (retryParseErr && retryParseErr.message) ? retryParseErr.message : String(retryParseErr);
+                        reportError(msg);
+                      });
+                    } else {
+                      const msg = (parseErr && parseErr.message) ? parseErr.message : String(parseErr);
+                      reportError(msg);
+                    }
+                  });
+                } else {
+                  doRender(rawCode, false);
+                }
               } catch (e) {
                 reportError(String(e));
               }
