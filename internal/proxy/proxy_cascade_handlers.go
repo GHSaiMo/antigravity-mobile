@@ -409,8 +409,16 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 
 	var rawMap map[string]interface{}
 	cascadeID := ""
+	draftScopeKey := strings.TrimSpace(r.Header.Get("X-Mgy-Draft-Scope"))
+	if draftScopeKey != "" {
+		r.Header.Del("X-Mgy-Draft-Scope")
+	}
 	if err := json.Unmarshal(bodyBytes, &rawMap); err == nil {
 		cascadeID, _ = rawMap["cascadeId"].(string)
+		if dsk, ok := rawMap["draftScopeKey"].(string); ok {
+			draftScopeKey = strings.TrimSpace(dsk)
+			delete(rawMap, "draftScopeKey")
+		}
 		if strings.TrimSpace(cascadeID) == "" {
 			w.Header().Set(HeaderMgyError, ErrCodeInvalidCascadeID)
 			http.Error(w, `{"error":"invalid_argument: cascadeId is required"}`, http.StatusBadRequest)
@@ -697,6 +705,9 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
+	if cascadeID == "" && len(bodyBytes) > 0 {
+		cascadeID = extractCascadeIDFromBinaryBody(bodyBytes)
+	}
 	if verboseRPC {
 		slog.Info("[Proxy] SendUserCascadeMessage", "cascadeId", shortCascadeID(cascadeID), "payloadLen", len(bodyBytes))
 	} else {
@@ -737,6 +748,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		if supersedesMsgID != "" || supersedesClientID != "" {
 			p.cleanupSupersededQueuedMessage(cascadeID, supersedesMsgID, supersedesClientID, port, token)
 		}
+		p.MarkDraftSent(cascadeID, draftScopeKey)
 		p.notifyStreamTouch(cascadeID)
 	}
 	if rw.statusCode >= 200 && rw.statusCode < 300 {

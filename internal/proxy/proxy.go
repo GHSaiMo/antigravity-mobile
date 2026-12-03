@@ -1235,6 +1235,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/gateway/ui-preferences":
 		p.HandleUIPreferences(w, r)
 		return
+	case r.URL.Path == "/gateway/drafts":
+		p.HandleDrafts(w, r)
+		return
+	case strings.HasPrefix(r.URL.Path, "/api/v1/attachments/"):
+		p.HandleAttachmentRead(w, r)
+		return
 	// Phase 4 native feature routes (BrowserViewer, Remoting/SSH, Marketplace, Plugin/MCP OAuth, Desktop Update, Code Search, Artifact Snapshots, Worktree PR, Star)
 	case strings.HasPrefix(r.URL.Path, "/gateway/browser/"):
 		p.HandleBrowserViewer(w, r)

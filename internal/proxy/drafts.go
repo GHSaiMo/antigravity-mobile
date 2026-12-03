@@ -1,0 +1,1595 @@
+package proxy
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/e2ee"
+)
+
+const (
+	maxDraftsInStore             = 400
+	maxDraftTextBytes            = 512 * 1024 // 512 KB canonical text
+	maxDraftRichTextBytes        = 512 * 1024 // 512 KB Lexical JSON sidecar
+	maxDraftAttachmentsPerDraft  = 24
+	maxDraftRemovedAttachmentIDs = 64
+	draftTombstoneTTL            = 7 * 24 * time.Hour
+)
+
+// DraftAttachment is a lightweight content-addressed reference to a file/image uploaded via POST /api/v1/attachments.
+type DraftAttachment struct {
+	AttachmentID    string `json:"attachmentId"`
+	Kind            string `json:"kind"` // "image" | "file" | "audio" | "video"
+	Filename        string `json:"filename"`
+	MimeType        string `json:"mimeType,omitempty"`
+	SizeBytes       int64  `json:"sizeBytes,omitempty"`
+	SHA256          string `json:"sha256,omitempty"`
+	GatewayPath     string `json:"gatewayPath,omitempty"`
+	EstimatedTokens int    `json:"estimatedTokens,omitempty"`
+	AddedAtMs       int64  `json:"addedAtMs,omitempty"`
+	AddedByDeviceID string `json:"addedByDeviceId,omitempty"`
+}
+
+// DraftRichText stores an optional Desktop Web Lexical editor JSON sidecar bound to baseTextHash.
+type DraftRichText struct {
+	Format       string `json:"format"`                 // e.g. "lexical-v1"
+	BaseTextHash string `json:"baseTextHash,omitempty"` // sha256 hex of canonical text
+	PayloadJSON  string `json:"payloadJson"`            // serialized Lexical EditorState
+}
+
+// RoamingDraft represents one cross-device draft persisted on the Gateway/Hub.
+type RoamingDraft struct {
+	ScopeKey             string            `json:"scopeKey"`
+	Rev                  uint64            `json:"rev"`
+	GlobalRev            uint64            `json:"globalRev"`
+	Text                 string            `json:"text"`
+	TextHash             string            `json:"textHash"`
+	RichText             *DraftRichText    `json:"richText,omitempty"`
+	Attachments          []DraftAttachment `json:"attachments,omitempty"`
+	RemovedAttachmentIDs []string          `json:"removedAttachmentIds,omitempty"`
+	WorkspaceURI         string            `json:"workspaceUri,omitempty"`
+	WorkspaceName        string            `json:"workspaceName,omitempty"`
+	Title                string            `json:"title,omitempty"`
+	UpdatedAtMs          int64             `json:"updatedAtMs"`
+	UpdatedByDeviceID    string            `json:"updatedByDeviceId,omitempty"`
+	UpdatedByDeviceLabel string            `json:"updatedByDeviceLabel,omitempty"`
+	Deleted              bool              `json:"deleted"`
+	DeletedReason        string            `json:"deletedReason,omitempty"` // "" | "cleared" | "sent" | "deleted"
+}
+
+// DraftChangeEvent is broadcast over /gateway/events WebSocket whenever a draft changes.
+type DraftChangeEvent struct {
+	ScopeKey             string `json:"scopeKey"`
+	Rev                  uint64 `json:"rev"`
+	GlobalRev            uint64 `json:"globalRev"`
+	UpdatedAtMs          int64  `json:"updatedAtMs"`
+	UpdatedByDeviceID    string `json:"updatedByDeviceId,omitempty"`
+	UpdatedByDeviceLabel string `json:"updatedByDeviceLabel,omitempty"`
+	Deleted              bool   `json:"deleted"`
+	DeletedReason        string `json:"deletedReason,omitempty"`
+}
+
+type draftPutRequest struct {
+	ScopeKey             string            `json:"scopeKey"`
+	BaseRev              uint64            `json:"baseRev"`
+	DeviceID             string            `json:"deviceId,omitempty"`
+	DeviceLabel          string            `json:"deviceLabel,omitempty"`
+	Text                 string            `json:"text"`
+	RichText             *DraftRichText    `json:"richText,omitempty"`
+	Attachments          []DraftAttachment `json:"attachments,omitempty"`
+	RemovedAttachmentIDs []string          `json:"removedAttachmentIds,omitempty"`
+	WorkspaceURI         string            `json:"workspaceUri,omitempty"`
+	WorkspaceName        string            `json:"workspaceName,omitempty"`
+	Title                string            `json:"title,omitempty"`
+	Force                bool              `json:"force,omitempty"`
+	Clear                bool              `json:"clear,omitempty"`
+	Reason               string            `json:"reason,omitempty"`
+}
+
+type draftsDiskSnapshot struct {
+	Version   int                      `json:"version"`
+	GlobalRev uint64                   `json:"globalRev"`
+	Drafts    map[string]*RoamingDraft `json:"drafts"`
+}
+
+var (
+	draftsMu        sync.Mutex
+	draftsLoaded    bool
+	draftsPath      string
+	draftsGlobalRev uint64
+	draftsStore     = make(map[string]*RoamingDraft)
+	draftsSinkMu    sync.RWMutex
+	hubDraftSink    func(DraftChangeEvent)
+)
+
+// SetHubDraftChangeSink registers the Hub-level broadcaster notified on every draft mutation.
+func SetHubDraftChangeSink(fn func(DraftChangeEvent)) {
+	draftsSinkMu.Lock()
+	hubDraftSink = fn
+	draftsSinkMu.Unlock()
+}
+
+func emitDraftChange(p *Proxy, d *RoamingDraft) {
+	if d == nil {
+		return
+	}
+	ev := DraftChangeEvent{
+		ScopeKey:             d.ScopeKey,
+		Rev:                  d.Rev,
+		GlobalRev:            d.GlobalRev,
+		UpdatedAtMs:          d.UpdatedAtMs,
+		UpdatedByDeviceID:    d.UpdatedByDeviceID,
+		UpdatedByDeviceLabel: d.UpdatedByDeviceLabel,
+		Deleted:              d.Deleted,
+		DeletedReason:        d.DeletedReason,
+	}
+	if p != nil {
+		p.BroadcastDraftEvent(ev)
+	}
+	draftsSinkMu.RLock()
+	sink := hubDraftSink
+	draftsSinkMu.RUnlock()
+	if sink != nil {
+		sink(ev)
+	}
+}
+
+func draftsFilePath() string {
+	return filepath.Join(config.GetDataDir(), "drafts.json")
+}
+
+func hashDraftText(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:16])
+}
+
+func normalizeDraftScopeKey(raw string) (string, bool) {
+	k := strings.TrimSpace(raw)
+	if k == "" || len(k) > 256 {
+		return "", false
+	}
+	for _, r := range k {
+		if r < 0x20 || r == 0x7f {
+			return "", false
+		}
+	}
+	switch {
+	case strings.HasPrefix(k, "conv:") && len(k) > len("conv:"):
+		return k, true
+	case k == "new:home":
+		return k, true
+	case strings.HasPrefix(k, "new:project:") && len(k) > len("new:project:"):
+		return k, true
+	case strings.HasPrefix(k, "session:") && len(k) > len("session:"):
+		return k, true
+	default:
+		return "", false
+	}
+}
+
+func normalizeDraftReason(raw string, fallback string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "sent":
+		return "sent"
+	case "deleted":
+		return "deleted"
+	case "cleared":
+		return "cleared"
+	default:
+		return fallback
+	}
+}
+
+func attachmentDedupKey(a DraftAttachment) string {
+	if sha := strings.ToLower(strings.TrimSpace(a.SHA256)); sha != "" {
+		return "sha:" + sha
+	}
+	return "id:" + strings.ToLower(strings.TrimSpace(a.AttachmentID))
+}
+
+func sanitizeDraftAttachments(list []DraftAttachment) []DraftAttachment {
+	if len(list) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(list))
+	out := make([]DraftAttachment, 0, len(list))
+	inbox, _ := AttachmentInboxDir()
+	for _, raw := range list {
+		id := strings.ToLower(strings.TrimSpace(raw.AttachmentID))
+		if !attachmentIDPattern.MatchString(id) {
+			continue
+		}
+		a := DraftAttachment{
+			AttachmentID:    id,
+			Kind:            strings.ToLower(strings.TrimSpace(raw.Kind)),
+			Filename:        strings.TrimSpace(raw.Filename),
+			MimeType:        strings.TrimSpace(raw.MimeType),
+			SizeBytes:       raw.SizeBytes,
+			SHA256:          strings.ToLower(strings.TrimSpace(raw.SHA256)),
+			GatewayPath:     strings.TrimSpace(raw.GatewayPath),
+			EstimatedTokens: raw.EstimatedTokens,
+			AddedAtMs:       raw.AddedAtMs,
+			AddedByDeviceID: strings.TrimSpace(raw.AddedByDeviceID),
+		}
+		if a.Filename == "" || a.MimeType == "" || a.GatewayPath == "" || a.Kind == "" || a.SizeBytes <= 0 {
+			if inbox != "" {
+				if resolved, ok := findAttachment(inbox, id); ok {
+					if a.Filename == "" {
+						a.Filename = resolved.Name
+					}
+					if a.MimeType == "" {
+						a.MimeType = resolved.Mime
+					}
+					if a.Kind == "" {
+						a.Kind = resolved.Kind
+					}
+					if a.SizeBytes <= 0 {
+						a.SizeBytes = resolved.Size
+					}
+					if a.GatewayPath == "" {
+						a.GatewayPath = resolved.Path
+					}
+				}
+			}
+		}
+		if a.Kind == "" {
+			if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") {
+				a.Kind = "image"
+			} else {
+				a.Kind = attachmentKind(a.Filename)
+			}
+		}
+		if a.Filename == "" {
+			a.Filename = id
+		}
+		if a.AddedAtMs <= 0 {
+			a.AddedAtMs = time.Now().UnixMilli()
+		}
+		key := attachmentDedupKey(a)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, a)
+		if len(out) >= maxDraftAttachmentsPerDraft {
+			break
+		}
+	}
+	return out
+}
+
+func sanitizeRemovedIDs(ids []string) []string {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, raw := range ids {
+		id := strings.ToLower(strings.TrimSpace(raw))
+		if !attachmentIDPattern.MatchString(id) {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+		if len(out) >= maxDraftRemovedAttachmentIDs {
+			break
+		}
+	}
+	return out
+}
+
+// mergeDraftAttachmentsORSet performs a deterministic OR-Set union of attachments from server & client:
+// - Keeps server attachments not explicitly removed by client
+// - Adds client attachments not explicitly removed on server
+// - Deduplicates by content sha256 (or attachmentId)
+func mergeDraftAttachmentsORSet(
+	serverAtts []DraftAttachment,
+	serverRemoved []string,
+	clientAtts []DraftAttachment,
+	clientRemoved []string,
+) ([]DraftAttachment, []string) {
+	clientRemSet := make(map[string]struct{}, len(clientRemoved))
+	for _, id := range clientRemoved {
+		clientRemSet[strings.ToLower(id)] = struct{}{}
+	}
+	serverRemSet := make(map[string]struct{}, len(serverRemoved))
+	for _, id := range serverRemoved {
+		serverRemSet[strings.ToLower(id)] = struct{}{}
+	}
+
+	seen := make(map[string]struct{}, len(serverAtts)+len(clientAtts))
+	merged := make([]DraftAttachment, 0, len(serverAtts)+len(clientAtts))
+	addIfAllowed := func(a DraftAttachment, blocked map[string]struct{}) {
+		id := strings.ToLower(a.AttachmentID)
+		if _, isBlocked := blocked[id]; isBlocked {
+			return
+		}
+		key := attachmentDedupKey(a)
+		if _, dup := seen[key]; dup {
+			return
+		}
+		seen[key] = struct{}{}
+		merged = append(merged, a)
+	}
+
+	for _, a := range serverAtts {
+		addIfAllowed(a, clientRemSet)
+	}
+	for _, a := range clientAtts {
+		addIfAllowed(a, serverRemSet)
+	}
+	if len(merged) > maxDraftAttachmentsPerDraft {
+		merged = merged[:maxDraftAttachmentsPerDraft]
+	}
+
+	// Retain removed IDs that are not currently active in merged.
+	activeIDs := make(map[string]struct{}, len(merged))
+	for _, a := range merged {
+		activeIDs[strings.ToLower(a.AttachmentID)] = struct{}{}
+	}
+	remList := make([]string, 0, len(serverRemoved)+len(clientRemoved))
+	for _, id := range append(append([]string{}, serverRemoved...), clientRemoved...) {
+		low := strings.ToLower(id)
+		if _, active := activeIDs[low]; active {
+			continue
+		}
+		remList = append(remList, low)
+	}
+	return merged, sanitizeRemovedIDs(remList)
+}
+
+func cloneDraft(d *RoamingDraft) *RoamingDraft {
+	if d == nil {
+		return nil
+	}
+	cp := *d
+	if d.RichText != nil {
+		rt := *d.RichText
+		cp.RichText = &rt
+	}
+	if len(d.Attachments) > 0 {
+		cp.Attachments = append([]DraftAttachment(nil), d.Attachments...)
+	}
+	if len(d.RemovedAttachmentIDs) > 0 {
+		cp.RemovedAttachmentIDs = append([]string(nil), d.RemovedAttachmentIDs...)
+	}
+	return &cp
+}
+
+func ensureDraftsLoadedLocked() {
+	wantPath := draftsFilePath()
+	if draftsLoaded && draftsPath == wantPath {
+		return
+	}
+	draftsPath = wantPath
+	draftsStore = make(map[string]*RoamingDraft)
+	draftsGlobalRev = 0
+	draftsLoaded = true
+
+	data, err := os.ReadFile(wantPath)
+	if err != nil {
+		return
+	}
+	var snap draftsDiskSnapshot
+	if err := json.Unmarshal(data, &snap); err != nil {
+		slog.Warn("[Drafts] failed to decode drafts.json, starting fresh", "err", err)
+		return
+	}
+	draftsGlobalRev = snap.GlobalRev
+	for k, d := range snap.Drafts {
+		if d == nil {
+			continue
+		}
+		normKey, ok := normalizeDraftScopeKey(k)
+		if !ok {
+			continue
+		}
+		d.ScopeKey = normKey
+		if d.TextHash == "" {
+			d.TextHash = hashDraftText(d.Text)
+		}
+		if d.GlobalRev > draftsGlobalRev {
+			draftsGlobalRev = d.GlobalRev
+		}
+		draftsStore[normKey] = d
+	}
+	pruneDraftsLocked(time.Now())
+}
+
+func pruneDraftsLocked(now time.Time) {
+	cutoffMs := now.Add(-draftTombstoneTTL).UnixMilli()
+	for k, d := range draftsStore {
+		if d == nil {
+			delete(draftsStore, k)
+			continue
+		}
+		if d.Deleted && d.UpdatedAtMs > 0 && d.UpdatedAtMs < cutoffMs {
+			delete(draftsStore, k)
+		}
+	}
+	if len(draftsStore) <= maxDraftsInStore {
+		return
+	}
+	type pair struct {
+		key     string
+		deleted bool
+		ts      int64
+	}
+	items := make([]pair, 0, len(draftsStore))
+	for k, d := range draftsStore {
+		items = append(items, pair{key: k, deleted: d.Deleted, ts: d.UpdatedAtMs})
+	}
+	// Evict deleted tombstones first, then oldest drafts.
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].deleted != items[j].deleted {
+			return items[i].deleted
+		}
+		return items[i].ts < items[j].ts
+	})
+	excess := len(draftsStore) - maxDraftsInStore
+	for i := 0; i < excess && i < len(items); i++ {
+		delete(draftsStore, items[i].key)
+	}
+}
+
+func persistDraftsLocked() error {
+	pruneDraftsLocked(time.Now())
+	path := draftsFilePath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	snap := draftsDiskSnapshot{
+		Version:   1,
+		GlobalRev: draftsGlobalRev,
+		Drafts:    draftsStore,
+	}
+	raw, err := json.MarshalIndent(snap, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+const maxDraftHistoryEntries = 100
+
+type draftHistoryEntry struct {
+	SavedAtMs   int64             `json:"savedAtMs"`
+	Event       string            `json:"event"` // "cleared" | "deleted" | "shrunk"
+	ScopeKey    string            `json:"scopeKey"`
+	Rev         uint64            `json:"rev"`
+	PrevDevice  string            `json:"prevDevice,omitempty"`
+	ByDevice    string            `json:"byDevice,omitempty"`
+	Text        string            `json:"text"`
+	Attachments []DraftAttachment `json:"attachments,omitempty"`
+}
+
+func draftsHistoryFilePath() string {
+	return filepath.Join(filepath.Dir(draftsFilePath()), "drafts_history.jsonl")
+}
+
+// appendDraftHistoryLocked preserves a bounded ring buffer of non-empty drafts right before
+// they are cleared, deleted, or substantially shrunk so accidental client wipes remain recoverable.
+func appendDraftHistoryLocked(existing *RoamingDraft, event, byDevice string) {
+	if existing == nil || existing.Deleted {
+		return
+	}
+	if strings.TrimSpace(existing.Text) == "" && len(existing.Attachments) == 0 {
+		return
+	}
+	entry := draftHistoryEntry{
+		SavedAtMs:   time.Now().UnixMilli(),
+		Event:       event,
+		ScopeKey:    existing.ScopeKey,
+		Rev:         existing.Rev,
+		PrevDevice:  existing.UpdatedByDeviceLabel,
+		ByDevice:    byDevice,
+		Text:        existing.Text,
+		Attachments: existing.Attachments,
+	}
+	line, err := json.Marshal(entry)
+	if err != nil {
+		return
+	}
+	histPath := draftsHistoryFilePath()
+	_ = os.MkdirAll(filepath.Dir(histPath), 0o700)
+	var lines [][]byte
+	if raw, rerr := os.ReadFile(histPath); rerr == nil && len(raw) > 0 {
+		for _, ln := range bytes.Split(raw, []byte("\n")) {
+			if len(bytes.TrimSpace(ln)) > 0 {
+				lines = append(lines, ln)
+			}
+		}
+	}
+	lines = append(lines, line)
+	if len(lines) > maxDraftHistoryEntries {
+		lines = lines[len(lines)-maxDraftHistoryEntries:]
+	}
+	var out bytes.Buffer
+	for _, ln := range lines {
+		out.Write(ln)
+		out.WriteByte('\n')
+	}
+	tmp := histPath + ".tmp"
+	if err := os.WriteFile(tmp, out.Bytes(), 0o600); err == nil {
+		_ = os.Rename(tmp, histPath)
+	}
+}
+
+func sanitizeRichText(rt *DraftRichText, textHash string) *DraftRichText {
+	if rt == nil {
+		return nil
+	}
+	payload := strings.TrimSpace(rt.PayloadJSON)
+	if payload == "" || len(payload) > maxDraftRichTextBytes {
+		return nil
+	}
+	format := strings.TrimSpace(rt.Format)
+	if format == "" {
+		format = "lexical-v1"
+	}
+	baseHash := strings.TrimSpace(rt.BaseTextHash)
+	if baseHash != "" && baseHash != textHash {
+		return nil
+	}
+	return &DraftRichText{
+		Format:       format,
+		BaseTextHash: textHash,
+		PayloadJSON:  payload,
+	}
+}
+
+func activeDraftAttachmentIDsLocked() map[string]struct{} {
+	out := make(map[string]struct{})
+	for _, d := range draftsStore {
+		if d == nil || d.Deleted {
+			continue
+		}
+		for _, a := range d.Attachments {
+			if id := strings.ToLower(strings.TrimSpace(a.AttachmentID)); id != "" {
+				out[id] = struct{}{}
+			}
+		}
+	}
+	return out
+}
+
+func collectUnreferencedAttachmentIDsLocked(candidates []string) []string {
+	if len(candidates) == 0 {
+		return nil
+	}
+	active := activeDraftAttachmentIDsLocked()
+	seen := make(map[string]struct{}, len(candidates))
+	var orphans []string
+	for _, raw := range candidates {
+		id := strings.ToLower(strings.TrimSpace(raw))
+		if !attachmentIDPattern.MatchString(id) {
+			continue
+		}
+		if _, stillActive := active[id]; stillActive {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		orphans = append(orphans, id)
+	}
+	return orphans
+}
+
+func attachmentIDsFromDraft(d *RoamingDraft) []string {
+	if d == nil || d.Deleted || len(d.Attachments) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(d.Attachments))
+	for _, a := range d.Attachments {
+		if id := strings.ToLower(strings.TrimSpace(a.AttachmentID)); attachmentIDPattern.MatchString(id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// ActiveDraftAttachmentIDs returns the set of attachment IDs currently referenced by non-deleted drafts
+// so StartInboxJanitor never deletes media that still belongs to an unsent roaming draft.
+func ActiveDraftAttachmentIDs() map[string]struct{} {
+	draftsMu.Lock()
+	defer draftsMu.Unlock()
+	ensureDraftsLoadedLocked()
+	return activeDraftAttachmentIDsLocked()
+}
+
+// MarkDraftSent authoritatively marks a conversation (and optional source session draft) as sent,
+// creating a high-revision tombstone so offline devices cannot resurrect pre-send drafts.
+func (p *Proxy) MarkDraftSent(cascadeID string, extraScopeKeys ...string) {
+	markDraftSentInternal(p, cascadeID, nil, extraScopeKeys...)
+}
+
+// MarkDraftSentFromPayload marks a conversation draft as sent using a captured binary/WS payload
+// prefix (up to 64 KB) to also identify and tombstone any matching new:home / new:project:* composer draft.
+func (p *Proxy) MarkDraftSentFromPayload(cascadeID string, payload []byte, extraScopeKeys ...string) {
+	markDraftSentInternal(p, cascadeID, payload, extraScopeKeys...)
+}
+
+// MarkDraftSent marks a conversation draft as sent from package-level callers (e.g. Hub forwarding).
+func MarkDraftSent(cascadeID string, extraScopeKeys ...string) {
+	markDraftSentInternal(nil, cascadeID, nil, extraScopeKeys...)
+}
+
+func utf8Prefix(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.ValidString(s[:cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+func draftMatchesBinaryPayload(d *RoamingDraft, payload []byte) bool {
+	if d == nil || d.Deleted || len(payload) == 0 {
+		return false
+	}
+	trimmed := strings.TrimSpace(d.Text)
+	if trimmed != "" {
+		needle := utf8Prefix(trimmed, 128)
+		if len(needle) > 0 && bytes.Contains(payload, []byte(needle)) {
+			return true
+		}
+	}
+	for _, a := range d.Attachments {
+		if id := strings.TrimSpace(a.AttachmentID); id != "" && bytes.Contains(payload, []byte(id)) {
+			return true
+		}
+		if fn := strings.TrimSpace(a.Filename); len(fn) >= 4 && bytes.Contains(payload, []byte(fn)) {
+			return true
+		}
+	}
+	return false
+}
+
+func cachedFirstUserTextForCascade(cascadeID string) string {
+	if cascadeID == "" {
+		return ""
+	}
+	defaultTrajCache.trajCacheMu.RLock()
+	entry := defaultTrajCache.trajCache[cascadeID]
+	defaultTrajCache.trajCacheMu.RUnlock()
+	if entry == nil || entry.data == nil {
+		return ""
+	}
+	for _, st := range entry.data.Trajectory.Steps {
+		if st.UserInput == nil {
+			continue
+		}
+		if t := strings.TrimSpace(st.UserInput.UserResponse); t != "" {
+			return t
+		}
+		for _, it := range st.UserInput.Items {
+			if t := strings.TrimSpace(it.Text); t != "" {
+				return t
+			}
+		}
+	}
+	return ""
+}
+
+func markDraftSentInternal(p *Proxy, cascadeID string, payload []byte, extraScopeKeys ...string) {
+	cid := strings.TrimSpace(cascadeID)
+	keySet := make(map[string]struct{})
+	var keys []string
+	addKey := func(k string) {
+		if _, dup := keySet[k]; dup {
+			return
+		}
+		keySet[k] = struct{}{}
+		keys = append(keys, k)
+	}
+	if cid != "" {
+		addKey("conv:" + cid)
+	}
+	for _, raw := range extraScopeKeys {
+		if norm, ok := normalizeDraftScopeKey(raw); ok {
+			addKey(norm)
+		}
+	}
+	if len(keys) == 0 {
+		return
+	}
+
+	var changed []*RoamingDraft
+	var sentAttachmentIDs []string
+	nowMs := time.Now().UnixMilli()
+	cachedUserText := ""
+	if len(payload) == 0 && cid != "" {
+		cachedUserText = cachedFirstUserTextForCascade(cid)
+	}
+
+	draftsMu.Lock()
+	ensureDraftsLoadedLocked()
+
+	// Match active new:home / new:project:* drafts whose content corresponds to this sent message
+	// so home-composer sends never leave ghost drafts behind on other devices.
+	for scopeKey, d := range draftsStore {
+		if d == nil || d.Deleted {
+			continue
+		}
+		if scopeKey != "new:home" && !strings.HasPrefix(scopeKey, "new:project:") {
+			continue
+		}
+		if _, already := keySet[scopeKey]; already {
+			continue
+		}
+		matched := false
+		if len(payload) > 0 && draftMatchesBinaryPayload(d, payload) {
+			matched = true
+		} else if cid != "" && (strings.TrimSpace(d.Title) == cid || strings.Contains(d.WorkspaceURI, cid)) {
+			matched = true
+		} else if cachedUserText != "" {
+			if dt := strings.TrimSpace(d.Text); dt != "" && (dt == cachedUserText || strings.Contains(cachedUserText, utf8Prefix(dt, 128))) {
+				matched = true
+			}
+		}
+		if matched {
+			addKey(scopeKey)
+		}
+	}
+
+	for _, key := range keys {
+		existing := draftsStore[key]
+		if existing != nil && existing.Deleted && existing.DeletedReason == "sent" {
+			continue
+		}
+		if existing != nil && !existing.Deleted {
+			sentAttachmentIDs = append(sentAttachmentIDs, attachmentIDsFromDraft(existing)...)
+		}
+		var nextRev uint64 = 1
+		if existing != nil {
+			nextRev = existing.Rev + 1
+		}
+		draftsGlobalRev++
+		tomb := &RoamingDraft{
+			ScopeKey:             key,
+			Rev:                  nextRev,
+			GlobalRev:            draftsGlobalRev,
+			Text:                 "",
+			TextHash:             hashDraftText(""),
+			UpdatedAtMs:          nowMs,
+			UpdatedByDeviceID:    "gateway",
+			UpdatedByDeviceLabel: "Gateway",
+			Deleted:              true,
+			DeletedReason:        "sent",
+		}
+		draftsStore[key] = tomb
+		changed = append(changed, cloneDraft(tomb))
+	}
+	if len(changed) > 0 {
+		if err := persistDraftsLocked(); err != nil {
+			slog.Warn("[Drafts] failed to persist sent tombstone", "err", err)
+		}
+	}
+	draftsMu.Unlock()
+
+	if len(sentAttachmentIDs) > 0 {
+		MarkAttachmentsSent(sentAttachmentIDs)
+	}
+	for _, d := range changed {
+		slog.Info("[Drafts] sent tombstone", "scope", d.ScopeKey, "rev", d.Rev, "globalRev", d.GlobalRev)
+		emitDraftChange(p, d)
+	}
+}
+
+// HandleDrafts serves GET, PUT, POST, and DELETE /gateway/drafts.
+func (p *Proxy) HandleDrafts(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		p.handleDraftsGet(w, r)
+	case http.MethodPut, http.MethodPost:
+		p.handleDraftsPut(w, r)
+	case http.MethodDelete:
+		p.handleDraftsDelete(w, r)
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (p *Proxy) handleDraftsGet(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	scopeParam := strings.TrimSpace(q.Get("scopeKey"))
+	sinceRevStr := strings.TrimSpace(q.Get("sinceRev"))
+	includeDeleted := q.Get("includeDeleted") == "1" || q.Get("includeDeleted") == "true"
+
+	var sinceRev uint64
+	hasSinceRev := false
+	if sinceRevStr != "" {
+		if parsed, err := strconv.ParseUint(sinceRevStr, 10, 64); err == nil {
+			sinceRev = parsed
+			hasSinceRev = true
+		}
+	}
+
+	draftsMu.Lock()
+	ensureDraftsLoadedLocked()
+	gRev := draftsGlobalRev
+
+	if scopeParam != "" {
+		normKey, ok := normalizeDraftScopeKey(scopeParam)
+		if !ok {
+			draftsMu.Unlock()
+			http.Error(w, "invalid scopeKey", http.StatusBadRequest)
+			return
+		}
+		d := cloneDraft(draftsStore[normKey])
+		draftsMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"globalRev":    gRev,
+			"serverTimeMs": time.Now().UnixMilli(),
+			"draft":        d,
+		})
+		return
+	}
+
+	result := make(map[string]*RoamingDraft, len(draftsStore))
+	for k, d := range draftsStore {
+		if d == nil {
+			continue
+		}
+		if hasSinceRev {
+			if d.GlobalRev <= sinceRev {
+				continue
+			}
+			// Incremental sync ALWAYS includes deleted tombstones so clients clear remote-deleted/sent drafts.
+			result[k] = cloneDraft(d)
+			continue
+		}
+		if d.Deleted && !includeDeleted {
+			continue
+		}
+		result[k] = cloneDraft(d)
+	}
+	draftsMu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"globalRev":    gRev,
+		"serverTimeMs": time.Now().UnixMilli(),
+		"drafts":       result,
+	})
+}
+
+func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 2*1024*1024))
+	if err != nil {
+		http.Error(w, "failed to read request body", http.StatusBadRequest)
+		return
+	}
+	var req draftPutRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	scopeKey, ok := normalizeDraftScopeKey(req.ScopeKey)
+	if !ok {
+		http.Error(w, "invalid scopeKey", http.StatusBadRequest)
+		return
+	}
+	if len(req.Text) > maxDraftTextBytes {
+		http.Error(w, "draft text exceeds 512KB limit", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	deviceID := strings.TrimSpace(req.DeviceID)
+	deviceLabel := strings.TrimSpace(req.DeviceLabel)
+	cleanAtts := sanitizeDraftAttachments(req.Attachments)
+	cleanRemoved := sanitizeRemovedIDs(req.RemovedAttachmentIDs)
+	isEmpty := req.Clear || (strings.TrimSpace(req.Text) == "" && len(cleanAtts) == 0)
+	nowMs := time.Now().UnixMilli()
+
+	draftsMu.Lock()
+	ensureDraftsLoadedLocked()
+	existing := draftsStore[scopeKey]
+
+	// Rule 2: Authoritative Sent Tombstone protection (Telegram pattern).
+	// Prevent offline clients with stale baseRev from resurrecting a draft after the message was sent.
+	if existing != nil && existing.Deleted && existing.DeletedReason == "sent" && req.BaseRev < existing.Rev && !req.Force {
+		snap := cloneDraft(existing)
+		gRev := draftsGlobalRev
+		draftsMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":    "superseded_by_sent",
+			"globalRev": gRev,
+			"draft":     snap,
+		})
+		return
+	}
+
+	// Never allow a stale empty clear or stale simultaneous text+attachment drop to bypass OCC,
+	// even if it claims the same deviceId (e.g. F5 reload hydration race or out-of-order keepalive).
+	dropsTextAndAtts := existing != nil && len(req.Text) < len(existing.Text) && len(cleanAtts) < len(existing.Attachments)
+	sameDevice := existing != nil && deviceID != "" && existing.UpdatedByDeviceID == deviceID && !existing.Deleted && !isEmpty && !dropsTextAndAtts
+	isConcurrentCrossDevice := existing != nil && !existing.Deleted && !req.Force && req.BaseRev < existing.Rev && !sameDevice
+
+	if isConcurrentCrossDevice {
+		// Rule 3: OR-Set attachment merge + smart text merge or non-destructive 409 Conflict.
+		mergedAtts, mergedRem := mergeDraftAttachmentsORSet(existing.Attachments, existing.RemovedAttachmentIDs, cleanAtts, cleanRemoved)
+
+		if isEmpty {
+			// Stale empty/clear push must never wipe another device's newer non-empty draft!
+			snap := cloneDraft(existing)
+			gRev := draftsGlobalRev
+			draftsMu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":            "conflict",
+				"error":             "draft_conflict",
+				"globalRev":         gRev,
+				"serverDraft":       snap,
+				"mergedAttachments": mergedAtts,
+			})
+			return
+		}
+
+		serverText := existing.Text
+		clientText := req.Text
+		var resolvedText string
+		var resolvedRich *DraftRichText
+		canAutoMerge := false
+
+		switch {
+		case serverText == clientText:
+			resolvedText = serverText
+			resolvedRich = existing.RichText
+			if resolvedRich == nil {
+				resolvedRich = sanitizeRichText(req.RichText, hashDraftText(resolvedText))
+			}
+			canAutoMerge = true
+		case strings.TrimSpace(serverText) == "":
+			resolvedText = clientText
+			resolvedRich = sanitizeRichText(req.RichText, hashDraftText(resolvedText))
+			canAutoMerge = true
+		case strings.TrimSpace(clientText) == "":
+			resolvedText = serverText
+			resolvedRich = existing.RichText
+			canAutoMerge = true
+		case strings.HasPrefix(clientText, serverText):
+			resolvedText = clientText
+			resolvedRich = sanitizeRichText(req.RichText, hashDraftText(resolvedText))
+			canAutoMerge = true
+		case strings.HasPrefix(serverText, clientText):
+			resolvedText = serverText
+			resolvedRich = existing.RichText
+			canAutoMerge = true
+		}
+
+		if !canAutoMerge {
+			snap := cloneDraft(existing)
+			gRev := draftsGlobalRev
+			draftsMu.Unlock()
+			slog.Info("[Drafts] 409 conflict", "scope", scopeKey, "baseRev", req.BaseRev, "serverRev", snap.Rev, "from", deviceLabel, "serverDev", snap.UpdatedByDeviceLabel)
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":            "conflict",
+				"error":             "draft_conflict",
+				"globalRev":         gRev,
+				"serverDraft":       snap,
+				"mergedAttachments": mergedAtts,
+			})
+			return
+		}
+
+		// Auto-merged cleanly (prefix extension or attachment-only delta).
+		draftsGlobalRev++
+		wsURI := strings.TrimSpace(req.WorkspaceURI)
+		if wsURI == "" {
+			wsURI = existing.WorkspaceURI
+		}
+		wsName := strings.TrimSpace(req.WorkspaceName)
+		if wsName == "" {
+			wsName = existing.WorkspaceName
+		}
+		title := strings.TrimSpace(req.Title)
+		if title == "" {
+			title = existing.Title
+		}
+		nextHash := hashDraftText(resolvedText)
+		saved := &RoamingDraft{
+			ScopeKey:             scopeKey,
+			Rev:                  existing.Rev + 1,
+			GlobalRev:            draftsGlobalRev,
+			Text:                 resolvedText,
+			TextHash:             nextHash,
+			RichText:             sanitizeRichText(resolvedRich, nextHash),
+			Attachments:          mergedAtts,
+			RemovedAttachmentIDs: mergedRem,
+			WorkspaceURI:         wsURI,
+			WorkspaceName:        wsName,
+			Title:                title,
+			UpdatedAtMs:          nowMs,
+			UpdatedByDeviceID:    deviceID,
+			UpdatedByDeviceLabel: deviceLabel,
+			Deleted:              false,
+			DeletedReason:        "",
+		}
+		prevAttIDs := attachmentIDsFromDraft(existing)
+		draftsStore[scopeKey] = saved
+		activeIDs := attachmentIDsFromDraft(saved)
+		orphanIDs := collectUnreferencedAttachmentIDsLocked(append(prevAttIDs, mergedRem...))
+		if err := persistDraftsLocked(); err != nil {
+			slog.Warn("[Drafts] failed to persist auto-merged draft", "err", err)
+		}
+		snap := cloneDraft(saved)
+		gRev := draftsGlobalRev
+		draftsMu.Unlock()
+
+		if len(activeIDs) > 0 {
+			ClearAttachmentsOrphaned(activeIDs)
+		}
+		if len(orphanIDs) > 0 {
+			MarkAttachmentsOrphaned(orphanIDs, time.Now())
+		}
+		emitDraftChange(p, snap)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":    "merged",
+			"globalRev": gRev,
+			"draft":     snap,
+		})
+		return
+	}
+
+	// Rule 1: Fast-path monotonic save or clear.
+	if isEmpty {
+		clearReason := normalizeDraftReason(req.Reason, "cleared")
+		if existing == nil || (existing.Deleted && existing.DeletedReason == clearReason) {
+			// Already absent or cleared with same reason; return current snapshot idempotently.
+			snap := cloneDraft(existing)
+			gRev := draftsGlobalRev
+			draftsMu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":    "ok",
+				"globalRev": gRev,
+				"draft":     snap,
+			})
+			return
+		}
+		prevAttIDs := append(attachmentIDsFromDraft(existing), cleanRemoved...)
+		prevTextLen := len(existing.Text)
+		prevAttCount := len(existing.Attachments)
+		if clearReason != "sent" {
+			appendDraftHistoryLocked(existing, clearReason, deviceLabel)
+		}
+		nextRev := existing.Rev + 1
+		draftsGlobalRev++
+		saved := &RoamingDraft{
+			ScopeKey:             scopeKey,
+			Rev:                  nextRev,
+			GlobalRev:            draftsGlobalRev,
+			Text:                 "",
+			TextHash:             hashDraftText(""),
+			UpdatedAtMs:          nowMs,
+			UpdatedByDeviceID:    deviceID,
+			UpdatedByDeviceLabel: deviceLabel,
+			Deleted:              true,
+			DeletedReason:        clearReason,
+		}
+		draftsStore[scopeKey] = saved
+		var orphanIDs []string
+		if clearReason != "sent" {
+			orphanIDs = collectUnreferencedAttachmentIDsLocked(prevAttIDs)
+		}
+		if err := persistDraftsLocked(); err != nil {
+			slog.Warn("[Drafts] failed to persist cleared draft", "err", err)
+		}
+		snap := cloneDraft(saved)
+		gRev := draftsGlobalRev
+		draftsMu.Unlock()
+
+		slog.Info("[Drafts] cleared", "scope", scopeKey, "rev", snap.Rev, "globalRev", gRev, "device", deviceLabel, "reason", clearReason, "prevTextLen", prevTextLen, "prevAtts", prevAttCount, "force", req.Force)
+
+		if clearReason == "sent" {
+			if len(prevAttIDs) > 0 {
+				MarkAttachmentsSent(prevAttIDs)
+			}
+		} else if len(orphanIDs) > 0 {
+			MarkAttachmentsOrphaned(orphanIDs, time.Now())
+		}
+		emitDraftChange(p, snap)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":    "ok",
+			"globalRev": gRev,
+			"draft":     snap,
+		})
+		return
+	}
+
+	nextHash := hashDraftText(req.Text)
+	// Preserve Desktop Web Lexical richText sidecar when a plain-text client (mobile/PWA)
+	// saves the same canonical text with req.RichText == nil (T5-004 / T3-015).
+	resolvedRich := sanitizeRichText(req.RichText, nextHash)
+	if req.RichText == nil && existing != nil && !existing.Deleted && existing.TextHash == nextHash && existing.RichText != nil {
+		resolvedRich = sanitizeRichText(existing.RichText, nextHash)
+	}
+
+	// No-op write deduplication: if text, attachments, and metadata are identical to active draft, avoid rev churn.
+	if existing != nil && !existing.Deleted && existing.TextHash == nextHash &&
+		draftAttachmentsEqual(existing.Attachments, cleanAtts) &&
+		existing.WorkspaceURI == strings.TrimSpace(req.WorkspaceURI) &&
+		existing.Title == strings.TrimSpace(req.Title) &&
+		draftRichTextEqual(existing.RichText, resolvedRich) {
+		snap := cloneDraft(existing)
+		gRev := draftsGlobalRev
+		draftsMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":    "ok",
+			"globalRev": gRev,
+			"draft":     snap,
+		})
+		return
+	}
+
+	var nextRev uint64 = 1
+	if existing != nil {
+		nextRev = existing.Rev + 1
+	}
+	// Preserve previously recorded removed IDs not re-added in this save (capped).
+	var combinedRemoved []string
+	if existing != nil && !existing.Deleted {
+		activeSet := make(map[string]struct{}, len(cleanAtts))
+		for _, a := range cleanAtts {
+			activeSet[a.AttachmentID] = struct{}{}
+		}
+		for _, id := range append(append([]string{}, existing.RemovedAttachmentIDs...), cleanRemoved...) {
+			if _, ok := activeSet[id]; !ok {
+				combinedRemoved = append(combinedRemoved, id)
+			}
+		}
+		combinedRemoved = sanitizeRemovedIDs(combinedRemoved)
+	} else {
+		combinedRemoved = cleanRemoved
+	}
+
+	prevAttIDs := attachmentIDsFromDraft(existing)
+	if existing != nil && !existing.Deleted {
+		shrunkSignificantly := len(existing.Text)-len(req.Text) >= 32
+		lostAttachments := len(existing.Attachments) > 0 && len(cleanAtts) < len(existing.Attachments)
+		if shrunkSignificantly || lostAttachments {
+			appendDraftHistoryLocked(existing, "shrunk", deviceLabel)
+		}
+	}
+	draftsGlobalRev++
+	saved := &RoamingDraft{
+		ScopeKey:             scopeKey,
+		Rev:                  nextRev,
+		GlobalRev:            draftsGlobalRev,
+		Text:                 req.Text,
+		TextHash:             nextHash,
+		RichText:             resolvedRich,
+		Attachments:          cleanAtts,
+		RemovedAttachmentIDs: combinedRemoved,
+		WorkspaceURI:         strings.TrimSpace(req.WorkspaceURI),
+		WorkspaceName:        strings.TrimSpace(req.WorkspaceName),
+		Title:                strings.TrimSpace(req.Title),
+		UpdatedAtMs:          nowMs,
+		UpdatedByDeviceID:    deviceID,
+		UpdatedByDeviceLabel: deviceLabel,
+		Deleted:              false,
+		DeletedReason:        "",
+	}
+	draftsStore[scopeKey] = saved
+	activeIDs := attachmentIDsFromDraft(saved)
+	orphanIDs := collectUnreferencedAttachmentIDsLocked(append(prevAttIDs, combinedRemoved...))
+	if err := persistDraftsLocked(); err != nil {
+		slog.Warn("[Drafts] failed to persist draft", "err", err)
+	}
+	snap := cloneDraft(saved)
+	gRev := draftsGlobalRev
+	draftsMu.Unlock()
+
+	if len(activeIDs) > 0 {
+		ClearAttachmentsOrphaned(activeIDs)
+	}
+	if len(orphanIDs) > 0 {
+		MarkAttachmentsOrphaned(orphanIDs, time.Now())
+	}
+	slog.Info("[Drafts] saved", "scope", scopeKey, "rev", snap.Rev, "globalRev", gRev, "device", deviceLabel, "textLen", len(snap.Text), "atts", len(snap.Attachments), "force", req.Force)
+	emitDraftChange(p, snap)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status":    "ok",
+		"globalRev": gRev,
+		"draft":     snap,
+	})
+}
+
+func (p *Proxy) handleDraftsDelete(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	scopeKey, ok := normalizeDraftScopeKey(q.Get("scopeKey"))
+	if !ok {
+		http.Error(w, "invalid scopeKey", http.StatusBadRequest)
+		return
+	}
+	reason := normalizeDraftReason(q.Get("reason"), "cleared")
+	deviceID := strings.TrimSpace(q.Get("deviceId"))
+	deviceLabel := strings.TrimSpace(q.Get("deviceLabel"))
+	var baseRev uint64
+	hasBaseRev := false
+	if raw := strings.TrimSpace(q.Get("baseRev")); raw != "" {
+		if parsed, err := strconv.ParseUint(raw, 10, 64); err == nil {
+			baseRev = parsed
+			hasBaseRev = true
+		}
+	}
+	force := q.Get("force") == "1" || q.Get("force") == "true"
+
+	draftsMu.Lock()
+	ensureDraftsLoadedLocked()
+	existing := draftsStore[scopeKey]
+	if existing != nil && !existing.Deleted && hasBaseRev && baseRev < existing.Rev && !force && reason != "sent" &&
+		(deviceID == "" || existing.UpdatedByDeviceID != deviceID) {
+		snap := cloneDraft(existing)
+		gRev := draftsGlobalRev
+		draftsMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":      "conflict",
+			"error":       "draft_conflict",
+			"globalRev":   gRev,
+			"serverDraft": snap,
+		})
+		return
+	}
+
+	prevAttIDs := attachmentIDsFromDraft(existing)
+	if reason != "sent" {
+		appendDraftHistoryLocked(existing, reason, deviceLabel)
+	}
+	var nextRev uint64 = 1
+	if existing != nil {
+		nextRev = existing.Rev + 1
+	}
+	draftsGlobalRev++
+	tomb := &RoamingDraft{
+		ScopeKey:             scopeKey,
+		Rev:                  nextRev,
+		GlobalRev:            draftsGlobalRev,
+		Text:                 "",
+		TextHash:             hashDraftText(""),
+		UpdatedAtMs:          time.Now().UnixMilli(),
+		UpdatedByDeviceID:    deviceID,
+		UpdatedByDeviceLabel: deviceLabel,
+		Deleted:              true,
+		DeletedReason:        reason,
+	}
+	draftsStore[scopeKey] = tomb
+	var orphanIDs []string
+	if reason != "sent" {
+		orphanIDs = collectUnreferencedAttachmentIDsLocked(prevAttIDs)
+	}
+	if err := persistDraftsLocked(); err != nil {
+		slog.Warn("[Drafts] failed to persist deleted draft", "err", err)
+	}
+	snap := cloneDraft(tomb)
+	gRev := draftsGlobalRev
+	draftsMu.Unlock()
+
+	if reason == "sent" {
+		if len(prevAttIDs) > 0 {
+			MarkAttachmentsSent(prevAttIDs)
+		}
+	} else if len(orphanIDs) > 0 {
+		MarkAttachmentsOrphaned(orphanIDs, time.Now())
+	}
+	slog.Info("[Drafts] deleted", "scope", scopeKey, "rev", snap.Rev, "globalRev", gRev, "device", deviceLabel, "reason", reason)
+	emitDraftChange(p, snap)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status":    "ok",
+		"globalRev": gRev,
+		"draft":     snap,
+	})
+}
+
+func draftRichTextEqual(a, b *DraftRichText) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Format == b.Format && a.BaseTextHash == b.BaseTextHash && a.PayloadJSON == b.PayloadJSON
+}
+
+func draftAttachmentsEqual(a, b []DraftAttachment) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].AttachmentID != b[i].AttachmentID || a[i].SHA256 != b[i].SHA256 || a[i].Filename != b[i].Filename {
+			return false
+		}
+	}
+	return true
+}
+
+// isSafeInlineAttachment allows inline rendering only for safe raster images, audio, video, and PDF,
+// forcing Content-Disposition: attachment + sandbox CSP for active documents (.html, .svg, .xml, .js, etc.).
+func isSafeInlineAttachment(ext, mimeType string) bool {
+	switch strings.ToLower(strings.TrimSpace(ext)) {
+	case ".html", ".htm", ".svg", ".svgz", ".xml", ".xhtml", ".mhtml", ".js", ".mjs", ".cjs":
+		return false
+	}
+	baseMime := strings.ToLower(strings.TrimSpace(mimeType))
+	if idx := strings.IndexByte(baseMime, ';'); idx >= 0 {
+		baseMime = strings.TrimSpace(baseMime[:idx])
+	}
+	switch baseMime {
+	case "image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "application/pdf":
+		return true
+	case "text/html", "image/svg+xml", "application/xhtml+xml", "text/xml", "application/xml",
+		"application/javascript", "text/javascript", "application/x-javascript":
+		return false
+	}
+	if strings.HasPrefix(baseMime, "audio/") || strings.HasPrefix(baseMime, "video/") {
+		return true
+	}
+	return false
+}
+
+// HandleAttachmentRead serves GET /api/v1/attachments/{id} (with optional ?preview=thumb|1).
+// Lets any client render draft image thumbnails or fetch full uploaded bytes without exposing host paths.
+func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	id := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/api/v1/attachments/")))
+	if !attachmentIDPattern.MatchString(id) {
+		http.Error(w, "invalid attachment id", http.StatusBadRequest)
+		return
+	}
+	inbox, err := AttachmentInboxDir()
+	if err != nil {
+		http.Error(w, "inbox unavailable", http.StatusInternalServerError)
+		return
+	}
+	att, ok := findAttachment(inbox, id)
+	if !ok {
+		http.Error(w, "attachment not found", http.StatusNotFound)
+		return
+	}
+	f, err := openRegularNoFollow(att.Path)
+	if err != nil {
+		http.Error(w, "attachment not found", http.StatusNotFound)
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		http.Error(w, "attachment not found", http.StatusNotFound)
+		return
+	}
+
+	q := r.URL.Query()
+	ext := strings.ToLower(filepath.Ext(att.Path))
+	previewMode := parseImagePreviewMode(q.Get("preview"))
+	if previewMode == imagePreviewNone && q.Get("thumb") == "1" {
+		previewMode = imagePreviewThumb
+	}
+	forceDownload := q.Get("download") == "1"
+
+	if previewMode != imagePreviewNone && isTranscodablePreviewExt(ext) {
+		previewETag := buildFileRawETag(att.Path, fi, previewMode)
+		if ifNoneMatchMatches(r.Header.Get("If-None-Match"), previewETag) {
+			w.Header().Set("ETag", previewETag)
+			w.Header().Set("Cache-Control", "private, max-age=3600")
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		if previewBytes, ok := getOrBuildImagePreview(att.Path, ext, fi, f, previewMode); ok {
+			previewName := att.Name + ".jpg"
+			w.Header().Set("Content-Type", "image/jpeg")
+			w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q; filename*=UTF-8''%s", previewName, url.PathEscape(previewName)))
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'none'; script-src 'none'; sandbox")
+			w.Header().Set("ETag", previewETag)
+			w.Header().Set("Cache-Control", "private, max-age=3600")
+			w.Header().Set("X-Attachment-Id", id)
+			http.ServeContent(w, r, previewName, fi.ModTime(), bytes.NewReader(previewBytes))
+			return
+		}
+		_, _ = f.Seek(0, io.SeekStart)
+	}
+
+	// Relay OOM guard matching HandleFileRaw (SEC-04 / T5-001).
+	if (e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context())) &&
+		r.Method != http.MethodHead &&
+		exceedsRelayRawDownloadLimit(fi.Size(), r.Header.Get("Range"), e2ee.MaxRelayResponseBytes) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error":   "relay_response_too_large",
+			"message": "文件超过中继 64MB 传输上限，请切换局域网直连后预览或下载",
+		})
+		return
+	}
+
+	etag := fmt.Sprintf(`"att-%s-%d"`, id, fi.Size())
+	if ifNoneMatchMatches(r.Header.Get("If-None-Match"), etag) {
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	contentType := strings.TrimSpace(att.Mime)
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", contentType)
+
+	disposition := "attachment"
+	csp := "default-src 'none'; sandbox"
+	if !forceDownload && isSafeInlineAttachment(ext, contentType) {
+		disposition = "inline"
+		csp = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'none'; script-src 'none'; sandbox"
+	}
+	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q; filename*=UTF-8''%s", disposition, att.Name, url.PathEscape(att.Name)))
+	w.Header().Set("Content-Security-Policy", csp)
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	w.Header().Set("X-Attachment-Id", id)
+	http.ServeContent(w, r, att.Name, fi.ModTime(), f)
+}
+
+func isHexByte(b byte) bool {
+	return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+
+func isUUID36(b []byte) bool {
+	if len(b) != 36 {
+		return false
+	}
+	for i := 0; i < 36; i++ {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if b[i] != '-' {
+				return false
+			}
+		} else if !isHexByte(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+const maxBinaryCascadeIDScanBytes = 65536
+
+// extractJSONStringField reads a simple JSON string field value (e.g. "cascadeId", "streamId", "type")
+// from the leading bytes of a JSON / connect-websocket payload without allocating a full map.
+func extractJSONStringField(body []byte, key string) string {
+	limit := len(body)
+	if limit > maxBinaryCascadeIDScanBytes {
+		limit = maxBinaryCascadeIDScanBytes
+	}
+	if limit == 0 || key == "" {
+		return ""
+	}
+	needle := []byte(`"` + key + `"`)
+	scan := body[:limit]
+	offset := 0
+	for offset < len(scan) {
+		idx := bytes.Index(scan[offset:], needle)
+		if idx < 0 {
+			return ""
+		}
+		pos := offset + idx + len(needle)
+		for pos < len(scan) && (scan[pos] == ' ' || scan[pos] == '\t' || scan[pos] == '\r' || scan[pos] == '\n') {
+			pos++
+		}
+		if pos >= len(scan) || scan[pos] != ':' {
+			offset = offset + idx + len(needle)
+			continue
+		}
+		pos++
+		for pos < len(scan) && (scan[pos] == ' ' || scan[pos] == '\t' || scan[pos] == '\r' || scan[pos] == '\n') {
+			pos++
+		}
+		if pos >= len(scan) || scan[pos] != '"' {
+			offset = pos
+			continue
+		}
+		pos++
+		end := pos
+		maxEnd := pos + 128
+		if maxEnd > len(scan) {
+			maxEnd = len(scan)
+		}
+		for end < maxEnd && scan[end] != '"' && scan[end] != '\\' {
+			end++
+		}
+		if end < len(scan) && scan[end] == '"' && end > pos {
+			return string(scan[pos:end])
+		}
+		offset = pos
+	}
+	return ""
+}
+
+// extractCascadeIDFromBinaryBody locates the cascadeId inside the leading 64 KB of a
+// SendUserCascadeMessage request (JSON /connect-websocket envelope or binary protobuf).
+// For JSON /connect-websocket envelopes, it strictly reads "cascadeId"/"cascade_id" so
+// the outer RPC "streamId" UUID is never mistaken for the conversation cascadeId.
+func extractCascadeIDFromBinaryBody(body []byte) string {
+	limit := len(body)
+	if limit > maxBinaryCascadeIDScanBytes {
+		limit = maxBinaryCascadeIDScanBytes
+	}
+	if limit < 12 {
+		return ""
+	}
+	scan := body[:limit]
+	if cid := extractJSONStringField(scan, "cascadeId"); cid != "" {
+		return cid
+	}
+	if cid := extractJSONStringField(scan, "cascade_id"); cid != "" {
+		return cid
+	}
+	// If this is a JSON connect-websocket envelope (carries "streamId") and "cascadeId"
+	// has not appeared yet in the scanned bytes, NEVER fall back to raw UUID scanning
+	// because the first UUID in the envelope is the ephemeral streamId!
+	if extractJSONStringField(scan, "streamId") != "" {
+		return ""
+	}
+	if limit < 36 {
+		return ""
+	}
+	for i := 0; i+36 <= limit; i++ {
+		if scan[i+8] == '-' && scan[i+13] == '-' && scan[i+18] == '-' && scan[i+23] == '-' && isUUID36(scan[i:i+36]) {
+			return string(scan[i : i+36])
+		}
+	}
+	return ""
+}

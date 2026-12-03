@@ -71,6 +71,7 @@ type eventsFrame struct {
 	Desktop   string            `json:"desktop,omitempty"`   // ok | down | unknown (beat/hello)
 	Unchanged bool              `json:"unchanged,omitempty"` // true on hello when client's sinceRev matches current rev
 	Alert     *EventsAlert      `json:"alert,omitempty"`     // present when Type == "alert"
+	Draft     *DraftChangeEvent `json:"draft,omitempty"`     // present when Type == "drafts_changed"
 	BgTaskSig string            `json:"bgTaskSig,omitempty"` // short hash of active background tasks on beat/changed frames
 }
 
@@ -87,10 +88,11 @@ func (p *Proxy) desktopState() string {
 }
 
 type eventSub struct {
-	wake      chan struct{}    // capacity 1: bursts of changes coalesce into one frame
-	alerts    chan EventsAlert // verified task completion/approval/error alerts
-	uiPrefs   chan int64       // capacity 1: coalesced ui_preferences_changed timestamp
-	convOrder chan int64       // capacity 1: coalesced conversation_order_changed timestamp
+	wake      chan struct{}         // capacity 1: bursts of changes coalesce into one frame
+	alerts    chan EventsAlert      // verified task completion/approval/error alerts
+	drafts    chan DraftChangeEvent // real-time cross-device roaming draft updates
+	uiPrefs   chan int64            // capacity 1: coalesced ui_preferences_changed timestamp
+	convOrder chan int64            // capacity 1: coalesced conversation_order_changed timestamp
 }
 
 // eventsHub fans change notifications out to subscribers. The zero value is ready to use.
@@ -123,6 +125,7 @@ func (h *eventsHub) subscribe(start func(ctx context.Context, nudge <-chan struc
 	s := &eventSub{
 		wake:      make(chan struct{}, 1),
 		alerts:    make(chan EventsAlert, 16),
+		drafts:    make(chan DraftChangeEvent, 32),
 		uiPrefs:   make(chan int64, 1),
 		convOrder: make(chan int64, 1),
 	}
@@ -200,6 +203,17 @@ func (h *eventsHub) broadcastAlert(al EventsAlert) {
 	for s := range h.subs {
 		select {
 		case s.alerts <- al:
+		default:
+		}
+	}
+}
+
+func (h *eventsHub) broadcastDraft(ev DraftChangeEvent) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s := range h.subs {
+		select {
+		case s.drafts <- ev:
 		default:
 		}
 	}
@@ -428,6 +442,14 @@ func (h *eventsHub) NotifyConversationOrderChanged() {
 		sendCoalescedTimestamp(s.convOrder, ts)
 	}
 }
+
+// BroadcastDraftEvent fans a roaming draft change out to all connected /gateway/events WebSocket clients.
+func (p *Proxy) BroadcastDraftEvent(ev DraftChangeEvent) {
+	if p == nil || ev.ScopeKey == "" {
+		return
+	}
+	p.events.broadcastDraft(ev)
+}
 // listSignature hashes the visible-relevant state of every non-deleted cascade in a raw
 // GetAllCascadeTrajectories body. Any change to an entry (status, step count, timestamps,
 // title, ...) changes the signature; over-notifying is harmless, missing a change is not.
@@ -640,6 +662,11 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		case ts := <-sub.convOrder:
 			if err := write(eventsFrame{Type: "conversation_order_changed", Rev: p.events.currentRev(), TS: ts}); err != nil {
+				return
+			}
+		case ev := <-sub.drafts:
+			evCopy := ev
+			if err := write(eventsFrame{Type: "drafts_changed", Rev: p.events.currentRev(), TS: time.Now().UnixMilli(), Draft: &evCopy}); err != nil {
 				return
 			}
 		case <-beatTick.C:

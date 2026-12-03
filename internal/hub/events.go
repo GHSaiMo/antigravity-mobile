@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/proxy"
+
 	"github.com/gorilla/websocket"
 )
 
@@ -39,11 +41,13 @@ type hubEventsFrame struct {
 	Desktop   string                  `json:"desktop,omitempty"`
 	Unchanged bool                    `json:"unchanged,omitempty"`
 	Alert     *hubAlertPayload        `json:"alert,omitempty"`
+	Draft     *proxy.DraftChangeEvent `json:"draft,omitempty"`
 }
 
 type hubEventSub struct {
 	wake   chan struct{}
 	alerts chan hubAlertPayload
+	drafts chan proxy.DraftChangeEvent
 }
 
 // hubEventsBroadcaster fans out unified cluster revision updates to Hub /gateway/events clients.
@@ -77,6 +81,7 @@ func (b *hubEventsBroadcaster) subscribe() (*hubEventSub, func()) {
 	s := &hubEventSub{
 		wake:   make(chan struct{}, 1),
 		alerts: make(chan hubAlertPayload, 16),
+		drafts: make(chan proxy.DraftChangeEvent, 32),
 	}
 	b.mu.Lock()
 	if b.subs == nil {
@@ -121,6 +126,20 @@ func (h *Hub) BroadcastAlertEventWithMeta(kind, cascadeID, title, body, convTitl
 	h.events.mu.Unlock()
 }
 
+// BroadcastDraftEvent fans a roaming draft change out to all connected Hub /gateway/events WebSocket clients.
+func (h *Hub) BroadcastDraftEvent(ev proxy.DraftChangeEvent) {
+	if h == nil || ev.ScopeKey == "" {
+		return
+	}
+	h.events.mu.Lock()
+	for s := range h.events.subs {
+		select {
+		case s.drafts <- ev:
+		default:
+		}
+	}
+	h.events.mu.Unlock()
+}
 
 // BumpEvents increments the Hub's unified conversation-list revision and notifies all connected clients.
 func (h *Hub) BumpEvents() {
@@ -218,6 +237,11 @@ func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		case al := <-sub.alerts:
 			alCopy := al
 			if err := writeFrame(hubEventsFrame{Type: "alert", Rev: h.events.currentRev(), TS: time.Now().UnixMilli(), Alert: &alCopy}); err != nil {
+				return
+			}
+		case ev := <-sub.drafts:
+			evCopy := ev
+			if err := writeFrame(hubEventsFrame{Type: "drafts_changed", Rev: h.events.currentRev(), TS: time.Now().UnixMilli(), Draft: &evCopy}); err != nil {
 				return
 			}
 		case <-beatTick.C:

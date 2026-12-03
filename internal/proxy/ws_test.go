@@ -427,4 +427,252 @@ func TestHandleVoiceWebSocket_Upstream404EmitsSessionFailedAndMarksCompat(t *tes
 	}
 }
 
+func TestIsUpstreamWSErrorFrame(t *testing.T) {
+	if !isUpstreamWSErrorFrame([]byte(`{"code":"internal","message":"boom"}`)) {
+		t.Error("expected internal error frame detected")
+	}
+	if !isUpstreamWSErrorFrame([]byte(`{"error":{"code":"permission_denied"}}`)) {
+		t.Error("expected nested error object detected")
+	}
+	if !isUpstreamWSErrorFrame([]byte(`{"status":500,"body":"err"}`)) {
+		t.Error("expected HTTP 500 envelope detected")
+	}
+	if isUpstreamWSErrorFrame([]byte(`{"status":200,"result":{"ok":true}}`)) {
+		t.Error("normal 200 response must not be treated as error frame")
+	}
+}
+
+func TestHandleWebSocket_DefersDraftTombstoneOnErrorAndMarksOnSuccess(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	draftsMu.Lock()
+	draftsLoaded = false
+	draftsPath = ""
+	draftsGlobalRev = 0
+	draftsStore = make(map[string]*RoamingDraft)
+	draftsMu.Unlock()
+
+	const errCID = "11111111-2222-3333-4444-555555555555"
+	const okCID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+		conn, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for {
+			mt, data, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			if strings.Contains(string(data), errCID) {
+				_ = conn.WriteMessage(mt, []byte(`{"code":"internal","message":"upstream failed"}`))
+			} else {
+				_ = conn.WriteMessage(mt, []byte(`{"status":200,"ok":true}`))
+			}
+		}
+	}))
+	defer upstream.Close()
+
+	u, _ := url.Parse(upstream.URL)
+	upstreamPort, _ := strconv.Atoi(u.Port())
+
+	p := NewProxy(&stubDiscoverer{info: &inspector.InstanceInfo{
+		PID:          2001,
+		Port:         upstreamPort,
+		CSRFToken:    "tok",
+		DiscoveredAt: time.Now(),
+		IsHealthy:    true,
+	}})
+
+	// Seed drafts for errCID, okCID, and matching new:home
+	_ = doDraftPut(t, p, map[string]any{"scopeKey": "conv:" + errCID, "baseRev": 0, "deviceId": "d1", "text": "must survive error"})
+	_ = doDraftPut(t, p, map[string]any{"scopeKey": "conv:" + okCID, "baseRev": 0, "deviceId": "d1", "text": "will be sent"})
+	_ = doDraftPut(t, p, map[string]any{"scopeKey": "new:home", "baseRev": 0, "deviceId": "d1", "text": "fresh home prompt"})
+
+	gw := httptest.NewServer(http.HandlerFunc(p.HandleWebSocket))
+	defer gw.Close()
+	client, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gw.URL, "http")+"/connect-websocket", nil)
+	if err != nil {
+		t.Fatalf("dial gateway ws: %v", err)
+	}
+	defer client.Close()
+
+	// 1. Send for errCID -> upstream replies with error frame -> draft MUST remain alive
+	errFrame := append([]byte("SendUserCascadeMessage "+strings.Repeat("x", 1500)+errCID), []byte(" must survive error")...)
+	if err := client.WriteMessage(websocket.BinaryMessage, errFrame); err != nil {
+		t.Fatal(err)
+	}
+	_ = client.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, _, err := client.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+
+	draftsMu.Lock()
+	errDraft := cloneDraft(draftsStore["conv:"+errCID])
+	draftsMu.Unlock()
+	if errDraft == nil || errDraft.Deleted {
+		t.Fatalf("draft must NOT be tombstoned when upstream replies with error frame, got %+v", errDraft)
+	}
+
+	// 2. Send for okCID (with UUID past 1024B and matching new:home text) -> upstream replies OK -> both tombstoned!
+	okFrame := append([]byte("SendUserCascadeMessage "+strings.Repeat("y", 2500)+okCID), []byte(" fresh home prompt")...)
+	if err := client.WriteMessage(websocket.BinaryMessage, okFrame); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := client.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Poll briefly for tombstone persistence
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		draftsMu.Lock()
+		okDraft := cloneDraft(draftsStore["conv:"+okCID])
+		homeDraft := cloneDraft(draftsStore["new:home"])
+		draftsMu.Unlock()
+		if okDraft != nil && okDraft.Deleted && okDraft.DeletedReason == "sent" &&
+			homeDraft != nil && homeDraft.Deleted && homeDraft.DeletedReason == "sent" {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatal("expected okCID and matching new:home drafts to be tombstoned as sent after upstream OK response")
+}
+
+func TestConnectWebSocketJSONEnvelopeExtractsRealCascadeIDNotStreamID(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	draftsMu.Lock()
+	draftsLoaded = false
+	draftsPath = ""
+	draftsGlobalRev = 0
+	draftsStore = make(map[string]*RoamingDraft)
+	draftsMu.Unlock()
+
+	const (
+		streamUUID       = "9d30cb89-1e81-4611-af70-6199fec34985"
+		unrelatedStream  = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+		realCascadeID    = "13946c39-a613-47d0-8a8c-201a3c7b001f"
+		errStreamUUID    = "dd8493d7-2170-40c9-ba83-05e8c83c20c8"
+		errRealCascadeID = "ffde9c03-48e2-4c49-bdd1-eaa6f791bb12"
+	)
+
+	// Verify helper directly never confuses streamId with cascadeId
+	jsonReq := `{"streamId":"` + streamUUID + `","type":"start","procedure":"/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage","stream":false,"headers":{"x-codeium-csrf-token":"tok"},"payload":{"cascadeId":"` + realCascadeID + `","items":[{"text":"queued screenshot msg"}],"deliveryStrategy":"MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION"}}`
+	if got := extractCascadeIDFromBinaryBody([]byte(jsonReq)); got != realCascadeID {
+		t.Fatalf("extractCascadeIDFromBinaryBody(JSON envelope) = %q, want %q (must not return streamId)", got, realCascadeID)
+	}
+	partialWithoutCascadeID := `{"streamId":"` + streamUUID + `","type":"start","procedure":"/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage"}`
+	if got := extractCascadeIDFromBinaryBody([]byte(partialWithoutCascadeID)); got != "" {
+		t.Fatalf("extractCascadeIDFromBinaryBody(JSON envelope without cascadeId) = %q, want empty string", got)
+	}
+
+	upstreamSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for {
+			mt, msg, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			sid := extractJSONStringField(msg, "streamId")
+			if sid == errStreamUUID {
+				// First emit an unrelated stream's OK end frame (must NOT pop errStreamUUID!)
+				_ = conn.WriteMessage(mt, []byte(`{"streamId":"`+unrelatedStream+`","type":"end","statusCode":200}`))
+				// Then emit error end frame for errStreamUUID
+				_ = conn.WriteMessage(mt, []byte(`{"streamId":"`+errStreamUUID+`","type":"end","statusCode":500,"error":{"code":"internal","message":"boom"}}`))
+				continue
+			}
+			// First emit unrelated stream error (must NOT abort streamUUID!)
+			_ = conn.WriteMessage(mt, []byte(`{"streamId":"`+unrelatedStream+`","type":"end","statusCode":500,"error":{"code":"internal"}}`))
+			// Then emit data + end for streamUUID
+			_ = conn.WriteMessage(mt, []byte(`{"streamId":"`+streamUUID+`","type":"data","payload":{}}`))
+			_ = conn.WriteMessage(mt, []byte(`{"streamId":"`+streamUUID+`","type":"end","statusCode":200}`))
+		}
+	}))
+	defer upstreamSrv.Close()
+	u, _ := url.Parse(upstreamSrv.URL)
+	upstreamPort, _ := strconv.Atoi(u.Port())
+
+	p := NewProxy(&stubDiscoverer{info: &inspector.InstanceInfo{
+		PID:          2002,
+		Port:         upstreamPort,
+		CSRFToken:    "tok",
+		DiscoveredAt: time.Now(),
+		IsHealthy:    true,
+	}})
+
+	// Seed drafts with image attachments for both conversations
+	_ = doDraftPut(t, p, map[string]any{
+		"scopeKey":    "conv:" + realCascadeID,
+		"baseRev":     0,
+		"deviceId":    "d1",
+		"text":        "queued screenshot msg",
+		"attachments": []map[string]any{{"attachmentId": "0c1845a4698d0012", "kind": "image", "filename": "image.png", "mimeType": "image/png", "sizeBytes": 48335}},
+	})
+	_ = doDraftPut(t, p, map[string]any{
+		"scopeKey":    "conv:" + errRealCascadeID,
+		"baseRev":     0,
+		"deviceId":    "d1",
+		"text":        "must survive error",
+		"attachments": []map[string]any{{"attachmentId": "f8aacba5879a0df7", "kind": "image", "filename": "err.png", "mimeType": "image/png", "sizeBytes": 12345}},
+	})
+
+	gw := httptest.NewServer(http.HandlerFunc(p.HandleWebSocket))
+	defer gw.Close()
+	client, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gw.URL, "http")+"/connect-websocket", nil)
+	if err != nil {
+		t.Fatalf("dial gateway ws: %v", err)
+	}
+	defer client.Close()
+
+	// 1. Error stream: unrelated OK end frame must NOT prematurely clear draft; error end frame preserves draft
+	errReq := `{"streamId":"` + errStreamUUID + `","type":"start","procedure":"/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage","stream":false,"payload":{"cascadeId":"` + errRealCascadeID + `","items":[{"text":"must survive error"}]}}`
+	if err := client.WriteMessage(websocket.TextMessage, []byte(errReq)); err != nil {
+		t.Fatal(err)
+	}
+	_ = client.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, _ = client.ReadMessage()
+	_, _, _ = client.ReadMessage()
+	draftsMu.Lock()
+	errDraft := cloneDraft(draftsStore["conv:"+errRealCascadeID])
+	bogusErr := cloneDraft(draftsStore["conv:"+errStreamUUID])
+	draftsMu.Unlock()
+	if errDraft == nil || errDraft.Deleted || len(errDraft.Attachments) != 1 {
+		t.Fatalf("errRealCascadeID draft must survive error with attachment intact, got %+v", errDraft)
+	}
+	if bogusErr != nil {
+		t.Fatalf("ephemeral errStreamUUID must never get a tombstone, got %+v", bogusErr)
+	}
+
+	// 2. Success stream (queued message): unrelated error must NOT abort; data+end clears realCascadeID (and NOT streamUUID!)
+	if err := client.WriteMessage(websocket.TextMessage, []byte(jsonReq)); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _ = client.ReadMessage()
+	_, _, _ = client.ReadMessage()
+	_, _, _ = client.ReadMessage()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		draftsMu.Lock()
+		realDraft := cloneDraft(draftsStore["conv:"+realCascadeID])
+		bogusStream := cloneDraft(draftsStore["conv:"+streamUUID])
+		draftsMu.Unlock()
+		if bogusStream != nil {
+			t.Fatalf("ephemeral streamId %s must NEVER receive a sent tombstone", streamUUID)
+		}
+		if realDraft != nil && realDraft.Deleted && realDraft.DeletedReason == "sent" && len(realDraft.Attachments) == 0 {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("expected realCascadeID %s draft + image attachment to be tombstoned as sent", realCascadeID)
+}
+
 

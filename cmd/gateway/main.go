@@ -853,6 +853,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			log.Fatalf("❌ Failed to initialize Hub manager: %v", hErr)
 		}
 		hubMgr = hm
+		proxy.SetHubDraftChangeSink(hubMgr.BroadcastDraftEvent)
 		defer hubMgr.Stop()
 	} else {
 		passiveStandalone := hubCfg.Mode == modeStandalone
@@ -3427,6 +3428,8 @@ func buildRouterWithOptions(
 	rootMux.Handle("GET /api/v1/files/zip-entry", web.GzipHandler(http.HandlerFunc(p.HandleZipEntry)))
 	// Chat file attachments (documents, archives, source files) uploaded from mobile clients
 	rootMux.HandleFunc("POST /api/v1/attachments", p.HandleAttachmentUpload)
+	rootMux.HandleFunc("GET /api/v1/attachments/", p.HandleAttachmentRead)
+	rootMux.HandleFunc("HEAD /api/v1/attachments/", p.HandleAttachmentRead)
 
 	// Proxy routes: APIs, WebSocket, Artifacts, Gateway status
 	rootMux.Handle("/api/", web.GzipHandler(p))
