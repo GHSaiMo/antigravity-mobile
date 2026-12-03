@@ -231,6 +231,7 @@ public final class AppSettings {
 
     private let groupConversationsByWorkspaceKey = "antigravity.group_conversations_by_workspace"
     private let showHomeStatusFilterBarKey = "antigravity.show_home_status_filter_bar"
+    private let showConversationBranchBadgeKey = "antigravity.show_conversation_branch_badge"
     private let useFloatingOverviewHubKey = "antigravity.use_floating_overview_hub"
     private let useGlassAttachmentPopoverKey = "antigravity.use_glass_attachment_popover"
 
@@ -245,6 +246,13 @@ public final class AppSettings {
     public var showHomeStatusFilterBar: Bool {
         didSet {
             UserDefaults.standard.set(showHomeStatusFilterBar, forKey: showHomeStatusFilterBarKey)
+        }
+    }
+
+    /// 首页会话卡片 Git 分支标签（如 main；本机偏好，默认关闭）
+    public var showConversationBranchBadge: Bool {
+        didSet {
+            UserDefaults.standard.set(showConversationBranchBadge, forKey: showConversationBranchBadgeKey)
         }
     }
 
@@ -1587,6 +1595,7 @@ public final class AppSettings {
         self.confirmBeforeStop = UserDefaults.standard.bool(forKey: confirmBeforeStopKey)
         self.groupConversationsByWorkspace = UserDefaults.standard.bool(forKey: groupConversationsByWorkspaceKey)
         self.showHomeStatusFilterBar = UserDefaults.standard.bool(forKey: showHomeStatusFilterBarKey)
+        self.showConversationBranchBadge = UserDefaults.standard.bool(forKey: showConversationBranchBadgeKey)
         self.useFloatingOverviewHub = UserDefaults.standard.bool(forKey: useFloatingOverviewHubKey)
         self.useGlassAttachmentPopover = UserDefaults.standard.bool(forKey: useGlassAttachmentPopoverKey)
         syncWidgetConfiguration(reloadWidget: false)

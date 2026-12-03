@@ -898,6 +898,7 @@ public struct SettingsSheet: View {
     private var interfaceDisplaySummary: String {
         let workbenchCustomized = settings.groupConversationsByWorkspace
             || settings.showHomeStatusFilterBar
+            || settings.showConversationBranchBadge
             || settings.useFloatingOverviewHub
             || settings.useGlassAttachmentPopover
         if workbenchCustomized {
@@ -1816,6 +1817,7 @@ private struct InterfaceDisplaySettingsView: View {
         let states = [
             settings.groupConversationsByWorkspace,
             settings.showHomeStatusFilterBar,
+            settings.showConversationBranchBadge,
             settings.useFloatingOverviewHub,
             settings.useGlassAttachmentPopover
         ]
@@ -1831,7 +1833,7 @@ private struct InterfaceDisplaySettingsView: View {
     var body: some View {
         Form {
             Section(
-                footer: Text("默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、概览浮层与气泡附件菜单。")
+                footer: Text("默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。")
             ) {
                 NavigationLink {
                     WorkbenchModeSettingsView()
@@ -1891,6 +1893,7 @@ private struct WorkbenchModeSettingsView: View {
             get: {
                 settings.groupConversationsByWorkspace
                     || settings.showHomeStatusFilterBar
+                    || settings.showConversationBranchBadge
                     || settings.useFloatingOverviewHub
                     || settings.useGlassAttachmentPopover
             },
@@ -1899,6 +1902,7 @@ private struct WorkbenchModeSettingsView: View {
                 withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
                     settings.groupConversationsByWorkspace = enabled
                     settings.showHomeStatusFilterBar = enabled
+                    settings.showConversationBranchBadge = enabled
                     settings.useFloatingOverviewHub = enabled
                     settings.useGlassAttachmentPopover = enabled
                 }
@@ -1924,6 +1928,11 @@ private struct WorkbenchModeSettingsView: View {
                     title: "状态快捷筛选条",
                     subtitle: "在首页顶部显示全部、运行中、待处理与草稿快捷筛选胶囊",
                     isOn: $settings.showHomeStatusFilterBar
+                )
+                settingsDisplayToggle(
+                    title: "卡片 Git 分支标签",
+                    subtitle: "在首页会话卡片上显示当前所属分支（如 main）",
+                    isOn: $settings.showConversationBranchBadge
                 )
             }
 

@@ -3965,7 +3965,7 @@ public struct ConversationListView: View {
                     if isInWorkspaceFolder {
                         if let pr = item.pullRequest {
                             GitHubPRPillBadge(item: pr, compact: true)
-                        } else if let branch = item.normalizedBranchName {
+                        } else if settings.showConversationBranchBadge, let branch = item.normalizedBranchName {
                             HStack(spacing: 3) {
                                 Image(systemName: "arrow.triangle.branch")
                                     .font(.system(size: 9.5, weight: .semibold))
@@ -4033,7 +4033,7 @@ public struct ConversationListView: View {
 
                         if let pr = item.pullRequest {
                             GitHubPRPillBadge(item: pr, compact: true)
-                        } else if let branch = item.normalizedBranchName {
+                        } else if settings.showConversationBranchBadge, let branch = item.normalizedBranchName {
                             HStack(spacing: 2.5) {
                                 Image(systemName: "arrow.triangle.branch")
                                     .font(.system(size: 9, weight: .semibold))

@@ -87663,37 +87663,107 @@
         }
       }
     },
-    "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、概览浮层与气泡附件菜单。": {
+    "卡片 Git 分支标签": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Off by default to keep the mobile layout minimal. Tap to enable all desktop-style workbench modules at once or toggle individual options."
+            "value": "Card Git Branch Badge"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "既定ではオフでシンプルなモバイル表示を維持します。開くとワークスペース分類・状態フィルター・概要フローティング・バブル添付メニューを一括または個別に切り替えられます。"
+            "value": "カードの Git ブランチ表示"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sade mobil düzeni korumak için varsayılan olarak kapalıdır. Çalışma alanı gruplama, durum filtresi, genel bakış katmanı ve baloncuk ek menüsünü tek dokunuşla veya ayrı ayrı açmak için dokunun."
+            "value": "Kart Git Dal Etiketi"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、概览浮层与气泡附件菜单。"
+            "value": "卡片 Git 分支标签"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "預設關閉以維持極簡行動版面；點進開啟後可一鍵啟用或依需求勾選工作區摺疊分組、狀態篩選、概覽浮層與氣泡附件選單。"
+            "value": "卡片 Git 分支標籤"
+          }
+        }
+      }
+    },
+    "在首页会话卡片上显示当前所属分支（如 main）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the current Git branch badge (e.g. main) on home conversation cards"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホームの会話カードに現在の Git ブランチ（例: main）を表示"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana sayfadaki sohbet kartlarında mevcut Git dalını (örn. main) gösterir"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在首页会话卡片上显示当前所属分支（如 main）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在首頁對話卡片上顯示目前所屬分支（如 main）"
+          }
+        }
+      }
+    },
+    "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off by default to keep the mobile layout minimal. Tap to enable workspace grouping, status filters, branch badges, overview hub, and glass attachment popover all at once or individually."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "既定ではオフでシンプルなモバイル表示を維持します。開くとワークスペース分類・状態フィルター・ブランチ表示・概要フローティング・バブル添付メニューを一括または個別に切り替えられます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sade mobil düzeni korumak için varsayılan olarak kapalıdır. Çalışma alanı gruplama, durum filtresi, dal etiketi, genel bakış katmanı ve baloncuk ek menüsünü tek dokunuşla veya ayrı ayrı açmak için dokunun."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設關閉以維持極簡行動版面；點進開啟後可一鍵啟用或依需求勾選工作區摺疊分組、狀態篩選、分支標籤、概覽浮層與氣泡附件選單。"
           }
         }
       }
