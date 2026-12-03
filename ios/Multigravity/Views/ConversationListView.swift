@@ -28,12 +28,8 @@ public struct ConversationListView: View {
     @State private var shareInbox = ShareInbox.shared
     @State private var pendingShareItem: ConversationItem? = nil
     
-    @State private var conversationToDelete: ConversationItem?
-    @State private var showDeleteConfirm = false
-    @State private var conversationToPin: ConversationItem?
-    @State private var showPinConfirm = false
-    @State private var conversationToArchive: ConversationItem?
-    @State private var showArchiveConfirm = false
+    @State private var pendingRowConfirmation: ConversationRowConfirmation? = nil
+    @State private var pendingRowConfirmationTask: Task<Void, Never>? = nil
     @State private var conversationToRename: ConversationItem?
     @State private var renameText = ""
     @State private var showRenameAlert = false
@@ -769,15 +765,13 @@ public struct ConversationListView: View {
                     showRenameAlert = true
                 },
                 onArchive: item.isSideQuestion ? nil : {
-                    conversationToArchive = item
-                    showArchiveConfirm = true
+                    presentRowConfirmation(.archive(item))
                 },
                 onCopyId: {
                     copyConversationId(item.id)
                 },
                 onDelete: {
-                    conversationToDelete = item
-                    showDeleteConfirm = true
+                    presentRowConfirmation(.delete(item))
                 }
             ))
         let canDrag = viewModel.canDragReorderConversations && !item.isDraft && peerCount >= 2
@@ -861,10 +855,10 @@ public struct ConversationListView: View {
         showGatewayRenameAlert = false
         showGatewayRemoveAlert = false
         showRenameAlert = false
-        showDeleteConfirm = false
-        showPinConfirm = false
-        showArchiveConfirm = false
-        conversationToArchive = nil
+        if pendingRowConfirmation != nil {
+            hadModal = true
+        }
+        clearRowConfirmation()
         showPairingConfirm = false
         showQuickActionUnpairedAlert = false
         pendingPairing = nil
@@ -2165,6 +2159,7 @@ public struct ConversationListView: View {
                         peerIndex: peerIndex,
                         peerCount: peerCount
                     )
+                    .modifier(rowConfirmationModifier(for: item.id))
                     .listRowInsets(EdgeInsets(
                         top: isInWorkspaceFolder ? 4 : 6,
                         leading: 16,
@@ -2177,10 +2172,7 @@ public struct ConversationListView: View {
                         if !item.isSideQuestion {
                             Button {
                                 UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
-                                conversationToPin = item
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                                    showPinConfirm = true
-                                }
+                                presentRowConfirmation(.pin(item), delay: 0.12)
                             } label: {
                                 Image(uiImage: Self.pinActionImage(isPinned: item.isPinned))
                             }
@@ -2190,10 +2182,7 @@ public struct ConversationListView: View {
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button {
                             UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
-                            conversationToDelete = item
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                                showDeleteConfirm = true
-                            }
+                            presentRowConfirmation(.delete(item), delay: 0.12)
                         } label: {
                             Image(uiImage: Self.trashActionImage)
                         }
@@ -2202,10 +2191,7 @@ public struct ConversationListView: View {
                         if !item.isDraft && !item.isSideQuestion {
                             Button {
                                 UserDefaults.standard.set(true, forKey: "has_seen_swipe_gesture_hint")
-                                conversationToArchive = item
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                                    showArchiveConfirm = true
-                                }
+                                presentRowConfirmation(.archive(item), delay: 0.12)
                             } label: {
                                 Image(uiImage: Self.archiveActionImage(isArchived: item.isArchived))
                             }
@@ -2281,13 +2267,41 @@ public struct ConversationListView: View {
             }
         }
         }
-        .modifier(ListLevelConfirmationDialogsModifier(
-            showPinConfirm: $showPinConfirm,
-            conversationToPin: $conversationToPin,
-            showArchiveConfirm: $showArchiveConfirm,
-            conversationToArchive: $conversationToArchive,
-            showDeleteConfirm: $showDeleteConfirm,
-            conversationToDelete: $conversationToDelete,
+    }
+
+    private func presentRowConfirmation(_ confirmation: ConversationRowConfirmation, delay: TimeInterval = 0) {
+        pendingRowConfirmationTask?.cancel()
+        pendingRowConfirmationTask = nil
+        if delay <= 0 {
+            pendingRowConfirmation = confirmation
+            return
+        }
+        pendingRowConfirmationTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            pendingRowConfirmationTask = nil
+            pendingRowConfirmation = confirmation
+        }
+    }
+
+    private func clearRowConfirmation(matching targetId: String? = nil) {
+        if let targetId {
+            if pendingRowConfirmation?.targetId == targetId {
+                pendingRowConfirmation = nil
+            }
+            return
+        }
+        pendingRowConfirmationTask?.cancel()
+        pendingRowConfirmationTask = nil
+        pendingRowConfirmation = nil
+    }
+
+    private func rowConfirmationModifier(for rowId: String) -> ConversationRowConfirmationDialogModifier {
+        ConversationRowConfirmationDialogModifier(
+            confirmation: pendingRowConfirmation?.targetId == rowId ? pendingRowConfirmation : nil,
+            onDismiss: {
+                clearRowConfirmation(matching: rowId)
+            },
             onTogglePin: { target in
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 viewModel.togglePin(item: target)
@@ -2302,7 +2316,7 @@ public struct ConversationListView: View {
                     await viewModel.deleteConversation(item: target)
                 }
             }
-        ))
+        )
     }
 
     /// 内容命中里去掉已经按标题/工作区出现在上面列表中的会话，同时遵守当前项目筛选。
@@ -3598,16 +3612,14 @@ public struct ConversationListView: View {
                             },
                             onDelete: {
                                 swipedBranchChildId = nil
-                                conversationToDelete = child
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                                    showDeleteConfirm = true
-                                }
+                                presentRowConfirmation(.delete(child), delay: 0.08)
                             },
                             isSplit: usesSplitLayout,
                             statusBadge: {
                                 sideQuestionStatusBadge(item: child, hasDraft: childHasDraft)
                             }
                         )
+                        .modifier(rowConfirmationModifier(for: child.id))
                         .padding(.leading, 28)
                         .padding(.trailing, 8)
                         .padding(.bottom, bottomPad)
@@ -5965,13 +5977,57 @@ fileprivate enum ConversationStatusBadgeStrings {
     }
 }
 
-private struct ListLevelConfirmationDialogsModifier: ViewModifier {
-    @Binding var showPinConfirm: Bool
-    @Binding var conversationToPin: ConversationItem?
-    @Binding var showArchiveConfirm: Bool
-    @Binding var conversationToArchive: ConversationItem?
-    @Binding var showDeleteConfirm: Bool
-    @Binding var conversationToDelete: ConversationItem?
+private enum ConversationRowConfirmation: Equatable {
+    case pin(ConversationItem)
+    case archive(ConversationItem)
+    case delete(ConversationItem)
+
+    var item: ConversationItem {
+        switch self {
+        case .pin(let item), .archive(let item), .delete(let item):
+            return item
+        }
+    }
+
+    var targetId: String { item.id }
+
+    var title: String {
+        switch self {
+        case .pin(let item):
+            return item.isPinned
+                ? String(localized: "确定取消置顶此会话吗？")
+                : String(localized: "确定置顶此会话吗？\n置顶后该会话将固定显示在会话列表顶部。")
+        case .archive(let item):
+            return item.isArchived
+                ? String(localized: "确定取消归档此会话吗？")
+                : String(localized: "确定归档此会话吗？\n归档后该会话将移入「已归档」，随时可查看或恢复。")
+        case .delete(let item):
+            return item.isDraft
+                ? String(localized: "确定删除此草稿会话吗？\n此操作将删除本地临时会话且无法撤销。")
+                : String(localized: "确定删除此会话吗？\n此操作将永久删除会话记录且无法撤销。")
+        }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        switch (lhs, rhs) {
+        case (.pin(let a), .pin(let b)):
+            return a.id == b.id && a.isPinned == b.isPinned
+        case (.archive(let a), .archive(let b)):
+            return a.id == b.id && a.isArchived == b.isArchived
+        case (.delete(let a), .delete(let b)):
+            return a.id == b.id && a.isDraft == b.isDraft
+        default:
+            return false
+        }
+    }
+}
+
+/// 行级统一确认弹窗修饰器：
+/// - 挂载在具体会话卡片 / 旁路子行上，确保 iOS 26/27 Liquid Glass 与 iPad 气泡精准锚定在被操作行旁（避免挂在 List 容器级时飘到顶部）；
+/// - 将置顶 / 归档 / 删除三类确认收敛为单一 `.confirmationDialog`，未激活行不触发本地化字符串查找，兼顾列表滚动性能。
+private struct ConversationRowConfirmationDialogModifier: ViewModifier {
+    let confirmation: ConversationRowConfirmation?
+    let onDismiss: () -> Void
     let onTogglePin: (ConversationItem) -> Void
     let onToggleArchive: (ConversationItem) -> Void
     let onDelete: (ConversationItem) -> Void
@@ -5979,60 +6035,37 @@ private struct ListLevelConfirmationDialogsModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .confirmationDialog(
-                (conversationToPin?.isPinned == true)
-                    ? String(localized: "确定取消置顶此会话吗？")
-                    : String(localized: "确定置顶此会话吗？\n置顶后该会话将固定显示在会话列表顶部。"),
-                isPresented: $showPinConfirm,
-                titleVisibility: .visible
-            ) {
-                Button((conversationToPin?.isPinned == true) ? String(localized: "取消置顶") : String(localized: "置顶会话")) {
-                    showPinConfirm = false
-                    if let target = conversationToPin {
+                confirmation?.title ?? "",
+                isPresented: Binding(
+                    get: { confirmation != nil },
+                    set: { isPresented in
+                        if !isPresented {
+                            onDismiss()
+                        }
+                    }
+                ),
+                titleVisibility: .visible,
+                presenting: confirmation
+            ) { active in
+                switch active {
+                case .pin(let target):
+                    Button(target.isPinned ? String(localized: "取消置顶") : String(localized: "置顶会话")) {
+                        onDismiss()
                         onTogglePin(target)
                     }
-                    conversationToPin = nil
-                }
-                Button("取消", role: .cancel) {
-                    showPinConfirm = false
-                    conversationToPin = nil
-                }
-            }
-            .confirmationDialog(
-                (conversationToArchive?.isArchived == true)
-                    ? String(localized: "确定取消归档此会话吗？")
-                    : String(localized: "确定归档此会话吗？\n归档后该会话将移入「已归档」，随时可查看或恢复。"),
-                isPresented: $showArchiveConfirm,
-                titleVisibility: .visible
-            ) {
-                Button((conversationToArchive?.isArchived == true) ? String(localized: "取消归档") : String(localized: "归档会话")) {
-                    showArchiveConfirm = false
-                    if let target = conversationToArchive {
+                case .archive(let target):
+                    Button(target.isArchived ? String(localized: "取消归档") : String(localized: "归档会话")) {
+                        onDismiss()
                         onToggleArchive(target)
                     }
-                    conversationToArchive = nil
-                }
-                Button("取消", role: .cancel) {
-                    showArchiveConfirm = false
-                    conversationToArchive = nil
-                }
-            }
-            .confirmationDialog(
-                (conversationToDelete?.isDraft == true)
-                    ? String(localized: "确定删除此草稿会话吗？\n此操作将删除本地临时会话且无法撤销。")
-                    : String(localized: "确定删除此会话吗？\n此操作将永久删除会话记录且无法撤销。"),
-                isPresented: $showDeleteConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("删除", role: .destructive) {
-                    showDeleteConfirm = false
-                    if let target = conversationToDelete {
-                        conversationToDelete = nil
+                case .delete(let target):
+                    Button("删除", role: .destructive) {
+                        onDismiss()
                         onDelete(target)
                     }
                 }
                 Button("取消", role: .cancel) {
-                    showDeleteConfirm = false
-                    conversationToDelete = nil
+                    onDismiss()
                 }
             }
     }
