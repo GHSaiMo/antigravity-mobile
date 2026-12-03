@@ -786,13 +786,13 @@ object ModelDefaults {
         options.any { providerKind(it.id) == "orchestrator" || it.provider.equals("orchestrator", ignoreCase = true) }
 
     private val FALLBACK_FAMILY_ORDER = listOf(
-        "gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
-        "gemini-4-carbon-medium", "gemini-4-carbon-high", "gemini-4-carbon-low",
-        "gemini-4-argon-medium", "gemini-4-argon-high", "gemini-4-argon-low",
-        "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-high", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low",
-        "gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-3.8-flash-low",
-        "claude-opus-5-5-high", "claude-opus-5-5-medium", "claude-opus-5-5-low",
-        "claude-sonnet-5-5-high", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-low",
+        "gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh",
+        "gemini-4-carbon-low", "gemini-4-carbon-medium", "gemini-4-carbon-high",
+        "gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high",
+        "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh",
+        "gemini-3.8-flash-low", "gemini-3.8-flash-medium", "gemini-3.8-flash-high",
+        "claude-opus-5-5-low", "claude-opus-5-5-medium", "claude-opus-5-5-high",
+        "claude-sonnet-5-5-low", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-high",
         "claude-opus-4-6-thinking", "claude-sonnet-4-6",
         "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator", "gemini-pro-orchestrator-argon"
     )
@@ -818,16 +818,35 @@ object ModelDefaults {
         return lower.contains("gpt-oss") || lower.endsWith("-disabled")
     }
 
+    /**
+     * 与长按模型胶囊上滑菜单严格对齐的扁平模型列表：
+     * 1. 厂商顺序：Gemini -> Claude -> Orchestrator -> Other；
+     * 2. 模型家族顺序与 `modelFamilies` 一致；
+     * 3. 同一模型家族内的思考强度按 低 (Low) -> 中 (Medium) -> 高 (High) -> 极高 (XHigh) 从上到下排列。
+     */
     fun allSortedOptions(options: List<ModelOption>): List<ModelOption> {
         val filtered = options.filterNot { isExcludedPickerModelId(it.id) }
-        val list = if (filtered.isEmpty()) fallbackOptions() else filtered
-        return list.withIndex().sortedWith(
-            compareBy<IndexedValue<ModelOption>> { (_, opt) ->
-                val kind = providerKind(opt.id)
-                val resolved = if (kind == "orchestrator" || opt.provider.isBlank()) kind else opt.provider.lowercase()
-                providerSortRank(resolved)
-            }.thenBy { it.index }
-        ).map { it.value }
+        val effective = if (filtered.isEmpty()) fallbackOptions() else filtered
+        val optionById = LinkedHashMap<String, ModelOption>(effective.size)
+        for (opt in effective) {
+            optionById.putIfAbsent(opt.id, opt)
+        }
+        val families = modelFamilies(effective, provider = null)
+        val ordered = ArrayList<ModelOption>(effective.size)
+        val seenIds = HashSet<String>(effective.size)
+        for (family in families) {
+            for (variant in family.variantsTopToBottom) {
+                if (seenIds.add(variant.id)) {
+                    optionById[variant.id]?.let(ordered::add)
+                }
+            }
+        }
+        for (opt in effective) {
+            if (seenIds.add(opt.id)) {
+                ordered.add(opt)
+            }
+        }
+        return ordered
     }
 
     fun modelFamilies(options: List<ModelOption> = emptyList(), provider: String? = null): List<ModelFamily> {

@@ -21,13 +21,13 @@ const IGNORED_PICKER_TAGS = new Set(["new", "fast", "notice", "提示"]);
 const CLAUDE_ENUM_TOKENS = ["m26", "m35", "m400", "m401", "m402", "m403", "m404", "m405"];
 const ORCHESTRATOR_ENUM_TOKENS = ["m537", "m667", "m681"];
 const MODEL_FALLBACK_ORDER = [
-  "gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
-  "gemini-4-carbon-medium", "gemini-4-carbon-high", "gemini-4-carbon-low",
-  "gemini-4-argon-medium", "gemini-4-argon-high", "gemini-4-argon-low",
-  "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-high", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low",
-  "gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-3.8-flash-low",
-  "claude-opus-5-5-high", "claude-opus-5-5-medium", "claude-opus-5-5-low",
-  "claude-sonnet-5-5-high", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-low",
+  "gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh",
+  "gemini-4-carbon-low", "gemini-4-carbon-medium", "gemini-4-carbon-high",
+  "gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high",
+  "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh",
+  "gemini-3.8-flash-low", "gemini-3.8-flash-medium", "gemini-3.8-flash-high",
+  "claude-opus-5-5-low", "claude-opus-5-5-medium", "claude-opus-5-5-high",
+  "claude-sonnet-5-5-low", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-high",
   "claude-opus-4-6-thinking", "claude-sonnet-4-6",
   "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator", "gemini-pro-orchestrator-argon"
 ];
@@ -310,7 +310,7 @@ function isExcludedPickerModelId(id) {
   return lower.includes("gpt-oss") || lower.endsWith("-disabled");
 }
 
-function allSortedModelOptions() {
+function rawProviderSortedModelOptions() {
   const filtered = (modelCatalog.models || []).filter((m) => !isExcludedPickerModelId(m.id));
   const raw = filtered.length > 0
     ? filtered
@@ -325,6 +325,33 @@ function allSortedModelOptions() {
     if (ra !== rb) return ra - rb;
     return a.index - b.index;
   }).map((x) => x.opt);
+}
+
+// 与长按模型胶囊上滑菜单严格对齐的扁平列表：
+// 厂商顺序 Gemini -> Claude -> Orchestrator -> Other，家族顺序一致，同家族内按 Low -> Medium -> High -> XHigh 排列。
+function allSortedModelOptions() {
+  const raw = rawProviderSortedModelOptions();
+  const byId = new Map();
+  for (const opt of raw) {
+    if (!byId.has(opt.id)) byId.set(opt.id, opt);
+  }
+  const families = buildModelFamilies();
+  const ordered = [];
+  const seen = new Set();
+  for (const fam of families) {
+    for (const v of (fam.variantsTopToBottom || fam.variants || [])) {
+      if (seen.has(v.id)) continue;
+      seen.add(v.id);
+      const opt = byId.get(v.id);
+      if (opt) ordered.push(opt);
+    }
+  }
+  for (const opt of raw) {
+    if (seen.has(opt.id)) continue;
+    seen.add(opt.id);
+    ordered.push(opt);
+  }
+  return ordered;
 }
 
 function parseEffortRank(labelOrId) {
@@ -358,7 +385,7 @@ function modelEffortRank(id) {
 }
 
 function buildModelFamilies() {
-  const opts = allSortedModelOptions();
+  const opts = rawProviderSortedModelOptions();
   const map = new Map();
   const order = [];
   for (const opt of opts) {

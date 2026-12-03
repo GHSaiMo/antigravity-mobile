@@ -280,7 +280,9 @@ public final class PushNotificationManager: NSObject {
 
     public func refreshAuthorizationStatus() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
-        self.authorizationStatus = settings.authorizationStatus
+        if self.authorizationStatus != settings.authorizationStatus {
+            self.authorizationStatus = settings.authorizationStatus
+        }
         // If already authorized and paired (outside Demo Mode), ensure APNs token is fresh.
         if (settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional),
            AppSettings.shared.isPaired,
@@ -779,7 +781,9 @@ public final class PushNotificationManager: NSObject {
             let (data, response) = try await NetworkTransport.shared.send(request: request)
             if let httpResp = response as? HTTPURLResponse, (200...299).contains(httpResp.statusCode) {
                 let decoded = try JSONDecoder().decode(GatewayAlertPreferences.self, from: data)
-                self.alertPreferences = decoded
+                if self.alertPreferences != decoded {
+                    self.alertPreferences = decoded
+                }
             }
         } catch {
             // Older gateways without /api/v1/push/preferences keep local defaults silently.

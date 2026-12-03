@@ -253,4 +253,56 @@ class ModelDefaultsTest {
             ModelDefaults.validatedFavorite("gemini-4-neon-disabled", ModelDefaults.FALLBACK_GEMINI, catalog = catalog)
         )
     }
+
+    @Test
+    fun allSortedOptionsAlignsFamilyOrderAndOrdersEffortsLowToExtra() {
+        val upstreamOrder = listOf(
+            ModelOption(id = "gemini-pro-orchestrator-neon-high", name = "Orchestrator (Neon) (High)", provider = "orchestrator"),
+            ModelOption(id = "gemini-pro-orchestrator-neon-xhigh", name = "Orchestrator (Neon) (XHigh)", provider = "orchestrator"),
+            ModelOption(id = "gemini-pro-orchestrator-neon-low", name = "Orchestrator (Neon) (Low)", provider = "orchestrator"),
+            ModelOption(id = "gemini-4-neon-high", name = "Gemini 4 Neon (High)", provider = "gemini"),
+            ModelOption(id = "gemini-4-neon-xhigh", name = "Gemini 4 Neon (XHigh)", provider = "gemini"),
+            ModelOption(id = "gemini-4-neon-medium", name = "Gemini 4 Neon (Medium)", provider = "gemini"),
+            ModelOption(id = "gemini-4-neon-low", name = "Gemini 4 Neon (Low)", provider = "gemini"),
+            ModelOption(id = "claude-opus-5-5-high", name = "Claude Opus 5.5 (High)", provider = "claude"),
+            ModelOption(id = "gemini-4-carbon-medium", name = "Gemini 4 Carbon (Medium)", provider = "gemini"),
+            ModelOption(id = "gemini-4-carbon-high", name = "Gemini 4 Carbon (High)", provider = "gemini"),
+            ModelOption(id = "gemini-4-carbon-low", name = "Gemini 4 Carbon (Low)", provider = "gemini"),
+            ModelOption(id = "claude-opus-5-5-low", name = "Claude Opus 5.5 (Low)", provider = "claude"),
+            ModelOption(id = "claude-opus-5-5-medium", name = "Claude Opus 5.5 (Medium)", provider = "claude"),
+            ModelOption(id = "gemini-4-hydrogen-high", name = "Gemini 4 Hydrogen (High)", provider = "gemini"),
+            ModelOption(id = "gemini-4-hydrogen-xhigh", name = "Gemini 4 Hydrogen (XHigh)", provider = "gemini"),
+            ModelOption(id = "gemini-4-hydrogen-medium", name = "Gemini 4 Hydrogen (Medium)", provider = "gemini"),
+            ModelOption(id = "gemini-4-hydrogen-low", name = "Gemini 4 Hydrogen (Low)", provider = "gemini")
+        )
+
+        val sorted = ModelDefaults.allSortedOptions(upstreamOrder)
+        assertEquals(
+            listOf(
+                "gemini-4-neon-low",
+                "gemini-4-neon-medium",
+                "gemini-4-neon-high",
+                "gemini-4-neon-xhigh",
+                "gemini-4-carbon-low",
+                "gemini-4-carbon-medium",
+                "gemini-4-carbon-high",
+                "gemini-4-hydrogen-low",
+                "gemini-4-hydrogen-medium",
+                "gemini-4-hydrogen-high",
+                "gemini-4-hydrogen-xhigh",
+                "claude-opus-5-5-low",
+                "claude-opus-5-5-medium",
+                "claude-opus-5-5-high",
+                "gemini-pro-orchestrator-neon-low",
+                "gemini-pro-orchestrator-neon-high",
+                "gemini-pro-orchestrator-neon-xhigh"
+            ),
+            sorted.map { it.id }
+        )
+
+        val flattenedFamilies = ModelDefaults.modelFamilies(upstreamOrder).flatMap { fam ->
+            fam.variantsTopToBottom.map { it.id }
+        }
+        assertEquals(flattenedFamilies, sorted.map { it.id })
+    }
 }

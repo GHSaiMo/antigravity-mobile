@@ -189,11 +189,12 @@ public struct ModelFamily: Identifiable, Hashable, Sendable {
     public var variantsTopToBottom: [ModelVariant] {
         let shouldSortByEffort = hasEffortVariants || (variants.count > 1 && variants.contains(where: { $0.effortRank != nil }))
         guard shouldSortByEffort else { return variants }
-        return variants.sorted { lhs, rhs in
-            let l = lhs.effortRank?.rawValue ?? Int.max
-            let r = rhs.effortRank?.rawValue ?? Int.max
-            return l < r
-        }
+        return variants.enumerated().sorted { lhs, rhs in
+            let l = lhs.element.effortRank?.rawValue ?? Int.max
+            let r = rhs.element.effortRank?.rawValue ?? Int.max
+            if l != r { return l < r }
+            return lhs.offset < rhs.offset
+        }.map { $0.element }
     }
 
     /// Default variant when selecting the family:
@@ -260,7 +261,7 @@ public struct ModelPreferencesUpdateRequest: Encodable, Sendable {
     }
 }
 
-public struct ModelsResponse: Codable, Sendable {
+public struct ModelsResponse: Codable, Sendable, Equatable {
     public var models: [ModelOption]
     /// 网关建议的各厂商默认模型（provider -> model id）。
     public var defaults: [String: String]
@@ -829,13 +830,13 @@ public enum ModelDefaultsLogic {
     }
 
     private static let fallbackFamilyOrder: [String] = [
-        "gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
-        "gemini-4-carbon-medium", "gemini-4-carbon-high", "gemini-4-carbon-low",
-        "gemini-4-argon-medium", "gemini-4-argon-high", "gemini-4-argon-low",
-        "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-high", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low",
-        "gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-3.8-flash-low",
-        "claude-opus-5-5-high", "claude-opus-5-5-medium", "claude-opus-5-5-low",
-        "claude-sonnet-5-5-high", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-low",
+        "gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh",
+        "gemini-4-carbon-low", "gemini-4-carbon-medium", "gemini-4-carbon-high",
+        "gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high",
+        "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh",
+        "gemini-3.8-flash-low", "gemini-3.8-flash-medium", "gemini-3.8-flash-high",
+        "claude-opus-5-5-low", "claude-opus-5-5-medium", "claude-opus-5-5-high",
+        "claude-sonnet-5-5-low", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-high",
         "claude-opus-4-6-thinking", "claude-sonnet-4-6",
         "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator", "gemini-pro-orchestrator-argon"
     ]
@@ -941,6 +942,52 @@ public enum ModelDefaultsLogic {
             if lr != rr { return lr < rr }
             return lhs.offset < rhs.offset
         }.map { $0.element }
+    }
+
+    /// 按厂商分组并严格对齐长按模型胶囊上滑菜单顺序的可选模型列表：
+    /// 1. 厂商顺序：Gemini -> Claude -> Orchestrator -> Other；
+    /// 2. 模型家族顺序与 `modelFamilies(from:)`（模型胶囊上拉菜单一级列表）完全一致；
+    /// 3. 同一模型家族内的思考强度按 `variantsTopToBottom` 固定排布：低 (Low) 在最上，极高 (XHigh) 在最下。
+    public static func groupedPickerOptions(from options: [ModelOption]) -> [(provider: String, items: [ModelOption])] {
+        let filtered = options.filter { !isExcludedPickerModelID($0.id) }
+        let effective = filtered.isEmpty ? fallbackOptions : filtered
+        var optionByID: [String: ModelOption] = [:]
+        optionByID.reserveCapacity(effective.count)
+        for opt in effective where optionByID[opt.id] == nil {
+            optionByID[opt.id] = opt
+        }
+
+        let families = modelFamilies(from: effective)
+        var buckets: [String: [ModelOption]] = [:]
+        var seenIDs = Set<String>()
+
+        for family in families {
+            let p = family.provider.lowercased()
+            let key = ["gemini", "claude", "orchestrator"].contains(p) ? p : "other"
+            for variant in family.variantsTopToBottom {
+                guard seenIDs.insert(variant.id).inserted,
+                      let opt = optionByID[variant.id] else {
+                    continue
+                }
+                buckets[key, default: []].append(opt)
+            }
+        }
+        for opt in effective where seenIDs.insert(opt.id).inserted {
+            let kind = providerKind(forID: opt.id).rawValue
+            let resolved = (kind == "orchestrator" || opt.provider.isEmpty) ? kind : opt.provider.lowercased()
+            let key = ["gemini", "claude", "orchestrator"].contains(resolved) ? resolved : "other"
+            buckets[key, default: []].append(opt)
+        }
+
+        return ["gemini", "claude", "orchestrator", "other"].compactMap { key in
+            guard let items = buckets[key], !items.isEmpty else { return nil }
+            return (provider: key, items: items)
+        }
+    }
+
+    /// 扁平化的全量可选模型列表，顺序与 `groupedPickerOptions(from:)` 及模型胶囊上滑菜单完全对齐。
+    public static func allSortedOptions(from options: [ModelOption]) -> [ModelOption] {
+        groupedPickerOptions(from: options).flatMap(\.items)
     }
 
     /// 输入框上方胶囊的文字：只有厂商名，保持简洁。
@@ -1102,28 +1149,15 @@ public final class ModelCatalogStore {
         }
     }
 
-    /// 所有可用模型（实时/缓存目录优先，离线时退回内置常用列表），按 Gemini -> Claude -> Orchestrator -> Other 排序。
+    /// 所有可用模型（实时/缓存目录优先，离线时退回内置常用列表），与模型胶囊上滑菜单顺序对齐：
+    /// 按 Gemini -> Claude -> Orchestrator -> Other 分组，同家族内按 低 -> 中 -> 高 -> 极高 排序。
     public var allOptions: [ModelOption] {
-        let raw = (catalog?.models ?? []).filter { !ModelDefaultsLogic.isExcludedPickerModelID($0.id) }
-        let list = raw.isEmpty ? ModelDefaultsLogic.fallbackOptions : raw
-        let rank: (String) -> Int = { p in
-            switch p.lowercased() {
-            case "gemini": return 0
-            case "claude": return 1
-            case "orchestrator": return 2
-            default: return 3
-            }
-        }
-        return list.enumerated().sorted { lhs, rhs in
-            let lk = ModelDefaultsLogic.providerKind(forID: lhs.element.id).rawValue
-            let rk = ModelDefaultsLogic.providerKind(forID: rhs.element.id).rawValue
-            let lp = (lk == "orchestrator" || lhs.element.provider.isEmpty) ? lk : lhs.element.provider
-            let rp = (rk == "orchestrator" || rhs.element.provider.isEmpty) ? rk : rhs.element.provider
-            let lr = rank(lp)
-            let rr = rank(rp)
-            if lr != rr { return lr < rr }
-            return lhs.offset < rhs.offset
-        }.map { $0.element }
+        ModelDefaultsLogic.allSortedOptions(from: catalog?.models ?? [])
+    }
+
+    /// 按厂商分组的全量可选模型，顺序与模型胶囊上滑菜单及 `allOptions` 严格一致。
+    public var groupedPickerOptions: [(provider: String, items: [ModelOption])] {
+        ModelDefaultsLogic.groupedPickerOptions(from: catalog?.models ?? [])
     }
 
     public func options(for provider: String) -> [ModelOption] {
@@ -1323,19 +1357,23 @@ public final class ModelCatalogStore {
 
     /// 从网关刷新目录；成功后同步当前账号的跨端首选/次选模型并校验可用性。
     public func refresh(apiClient: APIClient = .shared, settings: AppSettings, baseURL: URL, force: Bool = false) async {
-        isLoading = true
-        loadFailed = false
+        if !isLoading { isLoading = true }
+        if loadFailed { loadFailed = false }
         let startGen = lastMutationGeneration
         let startEpoch = GatewayRuntimeState.shared.epoch
-        defer { isLoading = false }
+        defer {
+            if isLoading { isLoading = false }
+        }
         do {
             let fresh = try await apiClient.fetchModels(baseURL: baseURL, refresh: force)
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
-            catalog = fresh
             lastRefreshedAt = Date()
             lastRefreshedBaseURL = baseURL.absoluteString
-            if let data = try? JSONEncoder().encode(fresh) {
-                UserDefaults.standard.set(data, forKey: Self.storageKey)
+            if catalog != fresh {
+                catalog = fresh
+                if let data = try? JSONEncoder().encode(fresh) {
+                    UserDefaults.standard.set(data, forKey: Self.storageKey)
+                }
             }
             guard startGen == lastMutationGeneration else { return }
 
@@ -1364,10 +1402,16 @@ public final class ModelCatalogStore {
                 avoid: validatedFav1,
                 catalog: fresh
             )
-            settings.favoriteModel1 = validatedFav1
-            settings.favoriteModel2 = validatedFav2
+            if settings.favoriteModel1 != validatedFav1 {
+                settings.favoriteModel1 = validatedFav1
+            }
+            if settings.favoriteModel2 != validatedFav2 {
+                settings.favoriteModel2 = validatedFav2
+            }
             if fresh.isLive && (!fresh.models.contains(where: { $0.id == settings.activeModel }) || settings.activeModel == oldFav1) {
-                settings.activeModel = validatedFav1
+                if settings.activeModel != validatedFav1 {
+                    settings.activeModel = validatedFav1
+                }
             }
 
             // 升级过渡：网关尚无任何已保存配置，但本机已有用户自定义的首选/次选模型时，一次性静默迁移到网关（ifUnset 不覆盖）。
@@ -1386,15 +1430,17 @@ public final class ModelCatalogStore {
                        GatewayRuntimeState.shared.epoch == startEpoch,
                        var existing = self.catalog {
                         existing.modelPreferences = saved
-                        self.catalog = existing
-                        if let data = try? JSONEncoder().encode(existing) {
-                            UserDefaults.standard.set(data, forKey: Self.storageKey)
+                        if self.catalog != existing {
+                            self.catalog = existing
+                            if let data = try? JSONEncoder().encode(existing) {
+                                UserDefaults.standard.set(data, forKey: Self.storageKey)
+                            }
                         }
                     }
                 }
             }
         } catch {
-            loadFailed = true
+            if !loadFailed { loadFailed = true }
         }
     }
 }

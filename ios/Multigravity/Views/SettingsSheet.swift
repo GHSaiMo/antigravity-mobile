@@ -274,9 +274,6 @@ public struct SettingsSheet: View {
                         }
                     }
                 }
-                .task {
-                    await aiAssist.fetchStatus()
-                }
                 
                 // MARK: - 4b. 通知与实时活动
                 Section(
@@ -373,9 +370,6 @@ public struct SettingsSheet: View {
                                 .minimumScaleFactor(0.75)
                         }
                     }
-                }
-                .task {
-                    await pushManager.fetchAlertPreferences()
                 }
                 
                 // MARK: - 5. 外观与主题
@@ -659,8 +653,10 @@ public struct SettingsSheet: View {
         .task {
             DiagnosticLogStore.shared.setCurrentScreen("Settings")
             async let authRefresh: Void = pushManager.refreshAuthorizationStatus()
+            async let aiAssistRefresh: Void = aiAssist.fetchStatus()
+            async let alertPrefsRefresh: Void = pushManager.fetchAlertPreferences()
             _ = await connectionManager.probeEndpoints()
-            await authRefresh
+            _ = await (authRefresh, aiAssistRefresh, alertPrefsRefresh)
 
             guard !Task.isCancelled else { return }
             if let url = settings.serverURL {
@@ -668,18 +664,24 @@ public struct SettingsSheet: View {
             }
             if let gwUrl = settings.gatewayURL {
                 if let state = try? await APIClient.shared.fetchPermissionSettings(baseURL: gwUrl) {
-                    settings.cachedPermissionPreset = state.effectiveMode
-                    confirmedPermissionPreset = state.effectiveMode
-                    permissionPreset = state.effectiveMode
+                    if settings.cachedPermissionPreset != state.effectiveMode {
+                        settings.cachedPermissionPreset = state.effectiveMode
+                    }
+                    if confirmedPermissionPreset != state.effectiveMode {
+                        confirmedPermissionPreset = state.effectiveMode
+                    }
+                    if permissionPreset != state.effectiveMode {
+                        permissionPreset = state.effectiveMode
+                    }
                 }
                 if !settings.isDemoMode {
                     async let desktopUpd = try? APIClient.shared.fetchDesktopUpdateStatus(baseURL: gwUrl)
                     async let gwUpd = try? APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: gwUrl, refresh: false)
                     await settings.syncUIPreferencesFromGateway(baseURL: gwUrl)
-                    if let upd = await desktopUpd {
+                    if let upd = await desktopUpd, desktopUpdateStatus != upd {
                         desktopUpdateStatus = upd
                     }
-                    if let gUpd = await gwUpd {
+                    if let gUpd = await gwUpd, gatewayUpdateStatus != gUpd {
                         gatewayUpdateStatus = gUpd
                     }
                 }
@@ -886,39 +888,79 @@ public struct SettingsSheet: View {
 
 // MARK: - 网络连接与诊断二级页
 
+private struct NetworkStatusSummary: Equatable {
+    let dotColor: Color
+    let text: String
+    let textColor: Color
+}
+
+private struct NetworkStatusSummaryRowContent: View, Equatable {
+    let summary: NetworkStatusSummary
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("连接状态")
+                .lineLimit(1)
+                .layoutPriority(1)
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(summary.dotColor)
+                    .frame(width: 8, height: 8)
+                Text(summary.text)
+                    .font(.subheadline)
+                    .foregroundColor(summary.textColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+        }
+    }
+}
+
 private struct NetworkStatusEntryRow: View {
     let settings: AppSettings
     let connectionManager: ConnectionManager
     let linkMonitor: ConversationEventsClient?
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let summary = resolvedSummary(at: context.date)
-            HStack(spacing: 8) {
-                Text("连接状态")
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                Spacer(minLength: 8)
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(summary.dotColor)
-                        .frame(width: 8, height: 8)
-                    Text(summary.text)
-                        .font(.subheadline)
-                        .foregroundColor(summary.textColor)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-            }
+        let dates = nextTransitionDates()
+        TimelineView(.explicit(dates)) { context in
+            NetworkStatusSummaryRowContent(summary: resolvedSummary(at: context.date))
+                .equatable()
         }
     }
 
-    private func resolvedSummary(at now: Date) -> (dotColor: Color, text: String, textColor: Color) {
+    /// 仅在连接状态可能发生离散跃迁的时间点唤醒刷新（10s 连接宽限 / 12s 不稳 / 30s 断连），
+    /// 避免 Form 内每 1 秒无效刷新连带重置打开中的菜单滚动位置。
+    private func nextTransitionDates() -> [Date] {
+        guard !settings.isDemoMode, settings.isPaired,
+              let monitor = linkMonitor, monitor.isStarted else {
+            return []
+        }
+        let now = Date()
+        var dates: [Date] = []
+        if !monitor.isConnected {
+            if let started = monitor.startedAt {
+                let deadline = started.addingTimeInterval(LinkHealthState.connectingGrace + 0.1)
+                if deadline > now {
+                    dates.append(deadline)
+                }
+            }
+        } else if monitor.supportsBeat, let last = monitor.lastBeatAt {
+            let warn = last.addingTimeInterval(LinkHealthState.attentionAfter + 0.1)
+            let drop = last.addingTimeInterval(LinkHealthState.disconnectedAfter + 0.1)
+            if warn > now { dates.append(warn) }
+            if drop > now { dates.append(drop) }
+        }
+        return dates
+    }
+
+    private func resolvedSummary(at now: Date) -> NetworkStatusSummary {
         if settings.isDemoMode {
-            return (.green, String(localized: "演示模式"), .secondary)
+            return NetworkStatusSummary(dotColor: .green, text: String(localized: "演示模式"), textColor: .secondary)
         }
         guard settings.isPaired else {
-            return (.gray, String(localized: "未配对"), .secondary)
+            return NetworkStatusSummary(dotColor: .gray, text: String(localized: "未配对"), textColor: .secondary)
         }
 
         let activeURL = settings.serverURL
@@ -940,39 +982,39 @@ private struct NetworkStatusEntryRow: View {
             switch state {
             case .connected:
                 let base = route?.shortLabel ?? String(localized: "已连接电脑")
-                return (.green, "\(base)\(latencySuffix)", .secondary)
+                return NetworkStatusSummary(dotColor: .green, text: "\(base)\(latencySuffix)", textColor: .secondary)
             case .attention:
                 if monitor.desktopState == "down" {
-                    return (.orange, String(localized: "电脑端未就绪"), .orange)
+                    return NetworkStatusSummary(dotColor: .orange, text: String(localized: "电脑端未就绪"), textColor: .orange)
                 }
                 if !monitor.isConnected {
-                    return (.orange, String(localized: "重连中"), .orange)
+                    return NetworkStatusSummary(dotColor: .orange, text: String(localized: "重连中"), textColor: .orange)
                 }
-                return (.orange, String(localized: "连接不稳"), .orange)
+                return NetworkStatusSummary(dotColor: .orange, text: String(localized: "连接不稳"), textColor: .orange)
             case .disconnected:
-                return (.red, String(localized: "未连接"), .red)
+                return NetworkStatusSummary(dotColor: .red, text: String(localized: "未连接"), textColor: .red)
             case .unknown:
                 if connectionManager.isProbing {
-                    return (.gray, String(localized: "测速中..."), .secondary)
+                    return NetworkStatusSummary(dotColor: .gray, text: String(localized: "测速中..."), textColor: .secondary)
                 }
                 if let st = activeStatus, st.isReachable, let route {
-                    return (.green, "\(route.shortLabel)\(latencySuffix)", .secondary)
+                    return NetworkStatusSummary(dotColor: .green, text: "\(route.shortLabel)\(latencySuffix)", textColor: .secondary)
                 }
-                return (.gray, String(localized: "连接中"), .secondary)
+                return NetworkStatusSummary(dotColor: .gray, text: String(localized: "连接中"), textColor: .secondary)
             }
         }
 
         if connectionManager.isProbing {
-            return (.gray, String(localized: "测速中..."), .secondary)
+            return NetworkStatusSummary(dotColor: .gray, text: String(localized: "测速中..."), textColor: .secondary)
         }
         if let st = activeStatus {
             if st.isReachable {
                 let base = route?.shortLabel ?? String(localized: "已连接电脑")
-                return (.green, "\(base)\(latencySuffix)", .secondary)
+                return NetworkStatusSummary(dotColor: .green, text: "\(base)\(latencySuffix)", textColor: .secondary)
             }
-            return (.red, String(localized: "未连接"), .red)
+            return NetworkStatusSummary(dotColor: .red, text: String(localized: "未连接"), textColor: .red)
         }
-        return (.gray, route?.shortLabel ?? String(localized: "连接中"), .secondary)
+        return NetworkStatusSummary(dotColor: .gray, text: route?.shortLabel ?? String(localized: "连接中"), textColor: .secondary)
     }
 }
 
@@ -1932,51 +1974,44 @@ private struct WorkbenchModeSettingsView: View {
 
 // MARK: - 模型
 
-extension SettingsSheet {
-    fileprivate var favoriteModelFooter: String {
-        if modelCatalog.isLoading && modelCatalog.catalog == nil { return String(localized: "正在读取可用模型...") }
-        if modelCatalog.loadFailed && modelCatalog.catalog == nil {
-            return String(localized: "暂时无法读取实时模型列表，可先从内置列表中选择模型；新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
-        }
-        return String(localized: "新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
+private struct FavoriteModelMenuItem: Equatable, Identifiable {
+    let id: String
+    let label: String
+}
+
+private struct FavoriteModelMenuSection: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let items: [FavoriteModelMenuItem]
+}
+
+private struct FavoriteModelMenuSnapshot: Equatable {
+    let selectedID: String
+    let missingSelectedLabel: String?
+    let sections: [FavoriteModelMenuSection]
+}
+
+/// 隔离于 SettingsSheet.body 的模型选择行：
+/// 1. `Equatable` 拦截与菜单内容无关的父视图刷新；
+/// 2. 底层使用原生 `UIButton(showsMenuAsPrimaryAction = true)` 并固定 `preferredMenuElementOrder = .fixed`；
+/// 3. 在 `UIMenu` 展开期间严格冻结 `button.menu` 重建（延后至关闭后再应用），彻底杜绝滚动中跳回顶部。
+private struct FavoriteModelPickerRow: View, Equatable {
+    let title: String
+    let subtitle: String?
+    let selectedDisplayLabel: String
+    let snapshot: FavoriteModelMenuSnapshot
+    let isDisabled: Bool
+    let onSelect: (String) -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.title == rhs.title
+            && lhs.subtitle == rhs.subtitle
+            && lhs.selectedDisplayLabel == rhs.selectedDisplayLabel
+            && lhs.snapshot == rhs.snapshot
+            && lhs.isDisabled == rhs.isDisabled
     }
 
-    private func providerSectionTitle(_ key: String) -> String {
-        switch key {
-        case "gemini": return "Gemini"
-        case "claude": return "Claude"
-        case "orchestrator": return "Orchestrator"
-        default: return String(localized: "其他模型")
-        }
-    }
-
-    /// 列表来自网关实时取到的全部可用模型（离线回退到内置列表），按厂商分组并保留全部思考强度。
-    @ViewBuilder
-    fileprivate func favoriteModelPicker(
-        title: String,
-        subtitle: String? = nil,
-        selection: Binding<String>,
-        onSelect: ((String) -> Void)? = nil
-    ) -> some View {
-        let all = modelCatalog.allOptions
-        let groups: [(key: String, items: [ModelOption])] = ["gemini", "claude", "orchestrator", "other"].compactMap { key in
-            let items = all.filter { opt in
-                let kind = ModelDefaultsLogic.providerKind(forID: opt.id).rawValue
-                let resolved = (kind == "orchestrator" || opt.provider.isEmpty) ? kind : opt.provider.lowercased()
-                if key == "other" {
-                    return !["gemini", "claude", "orchestrator"].contains(resolved)
-                }
-                return resolved == key
-            }
-            return items.isEmpty ? nil : (key, items)
-        }
-        let selectedDisplayLabel: String = {
-            if let opt = all.first(where: { $0.id == selection.wrappedValue }) {
-                return ModelDefaultsLogic.formatPickerLabel(name: opt.name, tag: opt.tag)
-            }
-            return modelCatalog.resolvedDisplayName(forID: selection.wrappedValue)
-        }()
-
+    var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -1992,52 +2027,273 @@ extension SettingsSheet {
 
             Spacer(minLength: 8)
 
-            Menu {
-                if !all.contains(where: { $0.id == selection.wrappedValue }) {
-                    Button {
-                        if let onSelect {
-                            onSelect(selection.wrappedValue)
-                        } else {
-                            selection.wrappedValue = selection.wrappedValue
-                        }
-                    } label: {
-                        Label(modelCatalog.resolvedDisplayName(forID: selection.wrappedValue), systemImage: "checkmark")
-                    }
-                }
-                ForEach(groups, id: \.key) { group in
-                    Section(providerSectionTitle(group.key)) {
-                        ForEach(group.items) { option in
-                            let label = ModelDefaultsLogic.formatPickerLabel(name: option.name, tag: option.tag)
-                            Button {
-                                if let onSelect {
-                                    onSelect(option.id)
-                                } else {
-                                    selection.wrappedValue = option.id
-                                }
-                            } label: {
-                                if selection.wrappedValue == option.id {
-                                    Label(label, systemImage: "checkmark")
-                                } else {
-                                    Text(label)
-                                }
-                            }
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(selectedDisplayLabel)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.secondary.opacity(0.75))
-                }
-                .contentShape(Rectangle())
-            }
-            .disabled(all.isEmpty)
+            StableModelMenuButton(
+                accessibilityRowTitle: title,
+                selectedDisplayLabel: selectedDisplayLabel,
+                snapshot: snapshot,
+                isDisabled: isDisabled,
+                onSelect: onSelect
+            )
         }
+    }
+}
+
+private final class StableMenuUIButton: UIButton {
+    private(set) var isMenuPresented: Bool = false
+    private var presentationGeneration: UInt64 = 0
+    private var appliedTitle: String?
+    private var appliedSnapshot: FavoriteModelMenuSnapshot?
+    private var pendingSnapshot: FavoriteModelMenuSnapshot?
+    var onSelect: ((String) -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        showsMenuAsPrimaryAction = true
+        changesSelectionAsPrimaryAction = false
+        preferredMenuElementOrder = .fixed
+        contentHorizontalAlignment = .trailing
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        setContentHuggingPriority(.required, for: .vertical)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let expanded = bounds.inset(by: UIEdgeInsets(top: -10, left: -16, bottom: -10, right: -8))
+        return expanded.contains(point)
+    }
+
+    func applyTitle(_ title: String, accessibilityRowTitle: String, isDisabled: Bool) {
+        isEnabled = !isDisabled
+        alpha = isDisabled ? 0.5 : 1.0
+        accessibilityLabel = "\(accessibilityRowTitle), \(title)"
+        guard appliedTitle != title else { return }
+        appliedTitle = title
+
+        var config = UIButton.Configuration.plain()
+        config.contentInsets = .zero
+        config.imagePlacement = .trailing
+        config.imagePadding = 4
+        config.titleLineBreakMode = .byTruncatingTail
+        config.baseForegroundColor = .secondaryLabel
+        config.title = title
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = UIFont.preferredFont(forTextStyle: .body)
+            out.foregroundColor = UIColor.secondaryLabel
+            return out
+        }
+        let symbolConfig = UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+        config.image = UIImage(systemName: "chevron.up.chevron.down", withConfiguration: symbolConfig)
+        config.imageColorTransformer = UIConfigurationColorTransformer { _ in
+            UIColor.secondaryLabel.withAlphaComponent(0.75)
+        }
+        configuration = config
+
+        titleLabel?.numberOfLines = 1
+        titleLabel?.adjustsFontForContentSizeCategory = true
+        titleLabel?.adjustsFontSizeToFitWidth = true
+        titleLabel?.minimumScaleFactor = 0.8
+        titleLabel?.lineBreakMode = .byTruncatingTail
+        invalidateIntrinsicContentSize()
+    }
+
+    func applyMenuSnapshot(_ snapshot: FavoriteModelMenuSnapshot) {
+        guard snapshot != appliedSnapshot else {
+            pendingSnapshot = nil
+            return
+        }
+        if isMenuPresented {
+            // 菜单展开期间绝不替换 `self.menu`，防止 UIKit 触发 updateVisibleMenu 导致列表跳回顶部。
+            pendingSnapshot = snapshot
+            return
+        }
+        commitMenuSnapshot(snapshot)
+    }
+
+    private func commitMenuSnapshot(_ snapshot: FavoriteModelMenuSnapshot) {
+        appliedSnapshot = snapshot
+        pendingSnapshot = nil
+        menu = buildMenu(from: snapshot)
+    }
+
+    private func flushPendingMenuIfNeeded() {
+        guard !isMenuPresented, let pending = pendingSnapshot else { return }
+        pendingSnapshot = nil
+        if pending != appliedSnapshot {
+            commitMenuSnapshot(pending)
+        }
+    }
+
+    private func buildMenu(from snapshot: FavoriteModelMenuSnapshot) -> UIMenu {
+        var topChildren: [UIMenuElement] = []
+        if let missingLabel = snapshot.missingSelectedLabel {
+            let selectedID = snapshot.selectedID
+            topChildren.append(
+                UIAction(title: missingLabel, state: .on) { [weak self] _ in
+                    self?.onSelect?(selectedID)
+                }
+            )
+        }
+        for section in snapshot.sections {
+            let actions: [UIAction] = section.items.map { item in
+                let itemID = item.id
+                let isSelected = (itemID == snapshot.selectedID)
+                return UIAction(title: item.label, state: isSelected ? .on : .off) { [weak self] _ in
+                    self?.onSelect?(itemID)
+                }
+            }
+            topChildren.append(
+                UIMenu(title: section.title, options: .displayInline, children: actions)
+            )
+        }
+        return UIMenu(title: "", children: topChildren)
+    }
+
+    override func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        willDisplayMenuFor configuration: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?
+    ) {
+        super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+        presentationGeneration &+= 1
+        isMenuPresented = true
+    }
+
+    override func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        willEndFor configuration: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?
+    ) {
+        super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+        let endGen = presentationGeneration
+        let finishDismissal: @MainActor () -> Void = { [weak self] in
+            guard let self, self.presentationGeneration == endGen else { return }
+            self.isMenuPresented = false
+            self.flushPendingMenuIfNeeded()
+        }
+        if let animator {
+            animator.addCompletion {
+                Task { @MainActor in
+                    finishDismissal()
+                }
+            }
+        } else {
+            DispatchQueue.main.async {
+                finishDismissal()
+            }
+        }
+    }
+}
+
+private struct StableModelMenuButton: UIViewRepresentable {
+    let accessibilityRowTitle: String
+    let selectedDisplayLabel: String
+    let snapshot: FavoriteModelMenuSnapshot
+    let isDisabled: Bool
+    let onSelect: (String) -> Void
+
+    func makeUIView(context: Context) -> StableMenuUIButton {
+        let button = StableMenuUIButton(frame: .zero)
+        button.onSelect = onSelect
+        button.applyTitle(selectedDisplayLabel, accessibilityRowTitle: accessibilityRowTitle, isDisabled: isDisabled)
+        button.applyMenuSnapshot(snapshot)
+        return button
+    }
+
+    func updateUIView(_ uiView: StableMenuUIButton, context: Context) {
+        uiView.onSelect = onSelect
+        uiView.applyTitle(selectedDisplayLabel, accessibilityRowTitle: accessibilityRowTitle, isDisabled: isDisabled)
+        uiView.applyMenuSnapshot(snapshot)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: StableMenuUIButton, context: Context) -> CGSize? {
+        let maxW = proposal.width ?? .greatestFiniteMagnitude
+        let maxH = proposal.height ?? .greatestFiniteMagnitude
+        let fitting = uiView.sizeThatFits(CGSize(width: maxW, height: maxH))
+        let width = proposal.width.map { min(fitting.width, $0) } ?? fitting.width
+        return CGSize(width: max(0, width), height: max(22, fitting.height))
+    }
+}
+
+extension SettingsSheet {
+    fileprivate var favoriteModelFooter: String {
+        if modelCatalog.catalog == nil {
+            if modelCatalog.isLoading { return String(localized: "正在读取可用模型...") }
+            if modelCatalog.loadFailed {
+                return String(localized: "暂时无法读取实时模型列表，可先从内置列表中选择模型；新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
+            }
+        }
+        return String(localized: "新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
+    }
+
+    private func providerSectionTitle(_ key: String) -> String {
+        switch key {
+        case "gemini": return "Gemini"
+        case "claude": return "Claude"
+        case "orchestrator": return "Orchestrator"
+        default: return String(localized: "其他模型")
+        }
+    }
+
+    /// 列表来自网关实时取到的全部可用模型（离线回退到内置列表），
+    /// 顺序严格对齐模型胶囊上拉菜单：厂商分组 Gemini -> Claude -> Orchestrator -> Other，
+    /// 同模型家族内按 低 -> 中 -> 高 -> 极高 从上到下排列。
+    @ViewBuilder
+    fileprivate func favoriteModelPicker(
+        title: String,
+        subtitle: String? = nil,
+        selection: Binding<String>,
+        onSelect: ((String) -> Void)? = nil
+    ) -> some View {
+        let grouped = modelCatalog.groupedPickerOptions
+        let all = grouped.flatMap(\.items)
+        let selectedID = selection.wrappedValue
+        let selectedDisplayLabel: String = {
+            if let opt = all.first(where: { $0.id == selectedID }) {
+                return ModelDefaultsLogic.formatPickerLabel(name: opt.name, tag: opt.tag)
+            }
+            return modelCatalog.resolvedDisplayName(forID: selectedID)
+        }()
+        let missingSelectedLabel: String? = all.contains(where: { $0.id == selectedID })
+            ? nil
+            : modelCatalog.resolvedDisplayName(forID: selectedID)
+        let sections: [FavoriteModelMenuSection] = grouped.map { group in
+            FavoriteModelMenuSection(
+                id: group.provider,
+                title: providerSectionTitle(group.provider),
+                items: group.items.map { option in
+                    FavoriteModelMenuItem(
+                        id: option.id,
+                        label: ModelDefaultsLogic.formatPickerLabel(name: option.name, tag: option.tag)
+                    )
+                }
+            )
+        }
+        let snapshot = FavoriteModelMenuSnapshot(
+            selectedID: selectedID,
+            missingSelectedLabel: missingSelectedLabel,
+            sections: sections
+        )
+
+        FavoriteModelPickerRow(
+            title: title,
+            subtitle: subtitle,
+            selectedDisplayLabel: selectedDisplayLabel,
+            snapshot: snapshot,
+            isDisabled: all.isEmpty,
+            onSelect: { chosenID in
+                if let onSelect {
+                    onSelect(chosenID)
+                } else {
+                    selection.wrappedValue = chosenID
+                }
+            }
+        )
+        .equatable()
     }
 }
 

@@ -721,7 +721,9 @@ public final class AIAssistManager {
     }
 
     private func applyStatus(_ status: AIAssistStatusPayload) {
-        self.prefs = status.prefs
+        if self.prefs != status.prefs {
+            self.prefs = status.prefs
+        }
         if let name = status.modelName, !name.isEmpty {
             self.modelName = name
         }
