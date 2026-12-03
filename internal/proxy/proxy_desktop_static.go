@@ -901,7 +901,7 @@ func desktopTextInterceptorJS(lang string) string {
         }` + safeHooksJS + `
       })();`
 	case i18n.LangTr:
-		return `      // High-performance O(1) text node and attribute interceptor for dynamic Turkish strings
+		return `      // Ancestor-aware O(1) DOM text/attribute interceptor for dynamic Turkish strings
       (() => {
         const dict = {
           "Ask anything, @ to mention, / for actions": "Her şeyi sor, bahsetmek için @, işlemler için /",
@@ -912,37 +912,85 @@ func desktopTextInterceptorJS(lang string) string {
           "No models are available for your current project or organization.": "Mevcut projeniz veya kuruluşunuz için kullanılabilir model yok.",
           "No Project": "Proje Yok",
           "Main Agent": "Ana Ajan",
-          "Conversations": "Sohbetler",
-          "Workspaces": "Çalışma Alanları",
           "New Conversation": "Yeni Sohbet",
           "New Workspace": "Yeni Çalışma Alanı",
           "Thinking...": "Düşünüyor...",
           "No conversations yet": "Henüz sohbet yok",
-          "Pin": "Sabitle",
-          "Unpin": "Sabitlemeyi Kaldır",
-          "Delete": "Sil",
-          "Rename": "Yeniden Adlandır"
+          "Pinned Conversations": "Sabitlenen Sohbetler",
+          "Search settings": "Ayarlarda ara",
+          "Knowledge Work": "Bilgi Çalışması",
+          "Simplified interface for research, writing, and everyday tasks.": "Araştırma, yazma ve günlük görevler için sadeleştirilmiş arayüz.",
+          "Software Engineering": "Yazılım Mühendisliği",
+          "Full interface for coding, developer tools, and managing agents.": "Kodlama, geliştirici araçları ve ajan yönetimi için tam arayüz.",
+          "Gemini Models": "Gemini Modelleri",
+          "Claude and GPT models": "Claude ve GPT modelleri",
+          "Weekly Limit Remaining": "Kalan Haftalık Kota",
+          "Five Hour Limit Remaining": "Kalan 5 Saatlik Kota",
+          "You are subscribed to the best Google AI plan.": "En üst düzey Google AI planına abonesiniz.",
+          "Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Her grup içindeki modeller haftalık ve 5 saatlik kotayı paylaşır. Kota, token maliyetiyle orantılı olarak tüketilir; bu nedenle kısa görevlerde veya daha verimli modellerde limitler daha uzun dayanır. 5 saatlik limit küresel kapasiteyi adil dağıtmak için talebi dengeler, haftalık limit ise doğrudan bireysel planınıza bağlıdır.",
+          "Manage project folders and settings.": "Proje klasörlerini ve ayarlarını yönetin.",
+          "Manage workspace folders and settings.": "Çalışma alanı klasörlerini ve ayarlarını yönetin.",
+          "Mcp Tools": "MCP Araçları",
+          "Run until the specified goal is completely finished.": "Belirtilen hedef tamamen tamamlanana kadar çalıştır.",
+          "Compact the conversation now (summarize history to free up the context window).": "Sohbeti şimdi sıkıştır (bağlam penceresini boşaltmak için geçmişi özetle).",
+          "Run an instruction on a recurring schedule or as a one-time timer.": "Bir talimatı yinelenen zamanlamada veya tek seferlik zamanlayıcıda çalıştır.",
+          "Invoke a browser agent for web tasks.": "Web görevleri için tarayıcı ajanı başlat.",
+          "Plan carefully before executing a task.": "Görevi yürütmeden önce dikkatlice planla.",
+          "Interview me to align on a plan.": "Planı netleştirmek için bana sorular sor.",
+          "Invoke a team of agents to autonomously tackle large projects.": "Büyük projeleri otonom çözmek için ajan ekibi başlat.",
+          "Persist a correction or setup so the agent remembers it in future tasks.": "Ajanın gelecekteki görevlerde hatırlaması için düzeltmeyi veya kurulumu kaydet.",
+          "Run a deep-thinking, multi-perspective coding or research workflow.": "Derin düşünme, çoklu bakış açısı ve sıkı doğrulama içeren iş akışı çalıştır.",
+          "Design and create a scheduled background automation.": "Zamanlanmış arka plan otomasyonu tasarla ve oluştur.",
+          "Manage plugins — install, enable, disable, or create plugins.": "Eklentileri yönet — yükle, etkinleştir, devre dışı bırak veya oluştur.",
+          "Copy Project Name": "Proje Adını Kopyala",
+          "Copy Workspace Name": "Çalışma Alanı Adını Kopyala",
+          "Project Settings": "Proje Ayarları",
+          "Workspace Settings": "Çalışma Alanı Ayarları",
+          "Delete Project": "Projeyi Sil",
+          "Delete Workspace": "Çalışma Alanını Sil",
+          "Archive Project": "Projeyi Arşivle",
+          "Archive Workspace": "Çalışma Alanını Arşivle",
+          "Pin Project": "Projeyi Sabitle",
+          "Unpin Project": "Proje Sabitlemesini Kaldır",
+          "Pin Workspace": "Çalışma Alanını Sabitle",
+          "Unpin Workspace": "Çalışma Alanı Sabitlemesini Kaldır",
+          "Custom Order": "Özel Sıra",
+          "Manual Order": "Manuel Sıra",
+          "Sort Projects": "Projeleri Sırala",
+          "Sort Workspaces": "Çalışma Alanlarını Sırala",
+          "Auto Pin": "Otomatik Sabitle"
         };
-        const origCreateText = document.createTextNode.bind(document);
-        document.createTextNode = function(text) {
-          if (typeof text === 'string') {
-            const tr = text.trim();
-            if (dict[tr]) {
-              text = text.replace(tr, dict[tr]);
+        const reQuotaUsed = /^You have used (some|all) of your (weekly|5-hour) limit, it will fully refresh in (.+)\.$/;
+        const reQuotaGroup = /^Models within this group: (.+)$/;
+        const reYourPlan = /^Your plan: (.+)$/;
+        const reAvailCredits = /^Available AI credits: (.+)$/;
+        const reDurUnit = /(\d+)\s+(day|hour|minute|second)s?/g;
+        const unitMap = { day: "gün", hour: "saat", minute: "dakika", second: "saniye" };
+        function fmtDur(s) {
+          return s.replace(reDurUnit, (_, n, u) => n + " " + (unitMap[u] || u))
+            .replace(/, and /g, " ").replace(/, /g, " ").replace(/ and /g, " ");
+        }
+        function translateText(text) {
+          if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
+          const tr = text.trim();
+          if (!tr) return text;
+          if (dict[tr]) return text.replace(tr, dict[tr]);
+          let m;
+          const c0 = tr.charCodeAt(0);
+          if (c0 === 89) {
+            if ((m = reQuotaUsed.exec(tr))) {
+              const amt = m[1] === "all" ? "tamamını" : "bir kısmını";
+              const kind = m[2] === "weekly" ? "Haftalık" : "5 saatlik";
+              return text.replace(tr, kind + " limitinizin " + amt + " kullandınız, " + fmtDur(m[3]) + " içinde tamamen yenilenecek.");
             }
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "Planınız: " + m[1]);
+          } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
+            return text.replace(tr, "Bu gruptaki modeller: " + m[1]);
+          } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
+            return text.replace(tr, "Kullanılabilir AI kredisi: " + m[1]);
           }
-          return origCreateText(text);
-        };
-        const origSetAttr = Element.prototype.setAttribute;
-        Element.prototype.setAttribute = function(name, val) {
-          if (typeof val === 'string' && (name === 'placeholder' || name === 'title' || name === 'aria-label')) {
-            const tr = val.trim();
-            if (dict[tr]) {
-              val = val.replace(tr, dict[tr]);
-            }
-          }
-          return origSetAttr.call(this, name, val);
-        };
+          return text;
+        }` + safeHooksJS + `
       })();`
 	default:
 		return ""

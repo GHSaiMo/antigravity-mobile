@@ -221,7 +221,7 @@ func TestDesktopStaticTurkishHelpers(t *testing.T) {
 
 func TestDesktopTextInterceptorSafetyAndThemePresetFix(t *testing.T) {
 	// T2-001: No createTextNode hijack, full ancestor closest() guard, no bare programming keywords in DOM interceptor dict
-	for _, lang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangJa} {
+	for _, lang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangJa, i18n.LangTr} {
 		js := desktopTextInterceptorJS(lang)
 		if strings.Contains(js, "Document.prototype.createTextNode") {
 			t.Fatalf("desktopTextInterceptorJS(%q) must NOT hijack Document.prototype.createTextNode (T2-001)", lang)
@@ -324,6 +324,7 @@ func TestHandleDesktopBundleAndIndexContracts(t *testing.T) {
 		{i18n.LangEn, false},
 		{i18n.LangZhHant, false},
 		{i18n.LangJa, false},
+		{i18n.LangTr, false},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/?lang="+tc.lang, nil)
 		rec := httptest.NewRecorder()
@@ -382,6 +383,10 @@ func TestDesktopAIAssistScriptContracts(t *testing.T) {
 		"syncTranslationObserver",
 		"translationObs.disconnect()",
 		"bootMountObs.disconnect()",
+		// 5-language Turkish support & Antigravity Built-in GetModelResponse quota notice
+		"const IS_TR = UI_LANG === \"tr\"",
+		"mgy-ai-builtin-notice",
+		"GetModelResponse",
 	} {
 		if !strings.Contains(js, want) {
 			t.Fatalf("desktop_ai_assist.js missing expected contract %q", want)

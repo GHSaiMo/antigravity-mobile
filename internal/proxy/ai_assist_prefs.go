@@ -95,6 +95,7 @@ type AIAssistProviderSpec struct {
 	EndpointPresets    []AIAssistEndpointPreset `json:"endpointPresets,omitempty"`
 	SupportsModelFetch bool                     `json:"supportsModelFetch"`
 	RequiresAPIKey     bool                     `json:"requiresApiKey"`
+	Notice             string                   `json:"notice,omitempty"`
 }
 
 // AIAssistStatusResponse is returned by GET and POST /gateway/ai-assist/prefs.

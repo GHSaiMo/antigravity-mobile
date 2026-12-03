@@ -454,7 +454,7 @@ func (p *Proxy) TestNextPromptConnectionForLang(ctx context.Context, reqHost str
 			return "", AIAssistModelInfo{Name: displayName}, err
 		}
 		if !active {
-			return "", AIAssistModelInfo{Name: displayName}, fmt.Errorf("%s", i18n.T4For(lang, "该域名尚未保存 API Key，请先填写有效的 API Key", "此網域尚未儲存 API Key，請先填寫有效的 API Key", "No saved API key for this host. Please enter a valid API key", "このホストの API Key が未保存です。有効な API Key を入力してください"))
+			return "", AIAssistModelInfo{Name: displayName}, fmt.Errorf("%s", i18n.T5For(lang, "该域名尚未保存 API Key，请先填写有效的 API Key", "此網域尚未儲存 API Key，請先填寫有效的 API Key", "No saved API key for this host. Please enter a valid API key", "このホストの API Key が未保存です。有効な API Key を入力してください", "Bu alan adı için kayıtlı API anahtarı yok. Lütfen geçerli bir API anahtarı girin"))
 		}
 	}
 	return p.CallNextPromptModelResponse(ctx, "Reply with the single word OK.")

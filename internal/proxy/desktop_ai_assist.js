@@ -3,9 +3,11 @@
   window.__MGY_DESKTOP_AI_ASSIST_INIT__ = true;
 
   const UI_LANG = String(window.__MGY_DESKTOP_LANG__ || "zh");
-  const IS_EN = UI_LANG === "en";
-  const IS_JA = UI_LANG === "ja";
+  const IS_ZH = UI_LANG === "zh" || UI_LANG === "zh-Hans";
   const IS_ZH_HANT = UI_LANG === "zh-Hant";
+  const IS_JA = UI_LANG === "ja";
+  const IS_TR = UI_LANG === "tr";
+  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR;
 
   const L = IS_EN ? {
     btnLabel: "AI Translate",
@@ -33,6 +35,7 @@
     engineTabNextPrompt: "Next-Prompt Engine",
     optInheritTranslate: "Follow Translation Engine",
     provider: "Provider",
+    builtinNotice: "Note: Antigravity Built-in calls a lightweight model via the local language_server GetModelResponse RPC and consumes a small amount of your Antigravity subscription quota. If you are concerned about quota usage or account risk, choose a custom inference/translation engine (OpenAI-compatible, Gemini, or Anthropic).",
     presets: "Quick Presets",
     baseUrl: "Base URL",
     apiKey: "API Key",
@@ -68,6 +71,68 @@
     hookReady: "Hook Ready",
     hookPending: "Hook Inactive",
     peekTip: "Double-click to toggle original / translated"
+  } : IS_TR ? {
+    btnLabel: "AI Çeviri",
+    modalTitle: "AI Yardım ve Çeviri Günlükleri",
+    tabSettings: "Ayarlar ve Motor",
+    tabLogs: "Çeviri Günlükleri",
+    secToggles: "Çeviri ve Yardım Anahtarları",
+    tTitle: "Yeni sohbet başlıklarını otomatik çevir",
+    tTitleSub: "Yeni oluşturulan İngilizce sohbet başlıklarını arka planda çevirir (mevcut geçmişe dokunulmaz).",
+    tStepPlan: "Canlı Adım Planı çevirisi",
+    tStepPlanSub: "Sohbet görünümündeki İngilizce kontrol listesi adımlarını otomatik çevirir.",
+    tFocus: "Canlı Odak / durum çevirisi",
+    tFocusSub: "Gerçek zamanlı ajan etkinlik durumu metnini çevirir.",
+    tDetail: "Düşünce ve Araç Özeti isteğe bağlı çeviri",
+    tDetailSub: "Düşünce bloklarını yalnızca açıldığında ve araç grubu başlıklarını çevirir. Araç çıktıları ASLA otomatik çevrilmez.",
+    tChapter: "Anahat bölüm başlığı çevirisi",
+    tChapterSub: "Sohbet Anahattı çekmecesinde bölüm başlıklarını otomatik oluşturur ve çevirir.",
+    tNextPrompt: "Sonraki istem öneri çipleri",
+    tNextPromptSub: "Bir tur tamamlandıktan sonra giriş kutusunun üstünde AI destekli takip önerileri gösterir.",
+    tRehydrate: "Sıkıştırma sonrası bağlam yenileme",
+    tRehydrateSub: "/compact sonrasında son hedefleri, düzenlenen dosyaları ve açık maddeleri bir kez geri yükleyen yerel kanca kurar.",
+    tLang: "Hedef çeviri dili",
+    secEngine: "Çıkarım Kanalları (Çeviri ve İstem Önerisi)",
+    engineTabTranslate: "Çeviri Motoru",
+    engineTabNextPrompt: "İstem Öneri Motoru",
+    optInheritTranslate: "Çeviri Motorunu İzle",
+    provider: "Sağlayıcı",
+    builtinNotice: "Not: Antigravity Dahili motoru, yerel language_server üzerindeki GetModelResponse RPC çağrısıyla hafif bir model kullanır ve Antigravity abonelik kotanızdan az miktarda tüketir. Kota tüketimi veya hesap riski konusunda endişeliyseniz OpenAI uyumlu, Gemini veya Anthropic gibi özel bir çıkarım/çeviri motoru seçebilirsiniz.",
+    presets: "Hızlı Ön Ayarlar",
+    baseUrl: "Base URL",
+    apiKey: "API Anahtarı",
+    apiKeySaved: "Kayıtlı: ",
+    apiKeyClear: "Anahtarı Temizle",
+    modelId: "Model ID",
+    fetchModels: "Uzak Modelleri Getir",
+    fetching: "Alınıyor...",
+    saveBtn: "Ayarları Kaydet",
+    testBtn: "Çeviriyi Şimdi Test Et",
+    testPromptBtn: "Öneri Motorunu Test Et",
+    testing: "Test ediliyor...",
+    savedOk: "Başarıyla kaydedildi",
+    logsFilterAll: "Tüm Modüller",
+    logsStatusAll: "Tüm Durumlar",
+    logsStatusErr: "Yalnızca Hatalar",
+    logsStatusCache: "Önbellek İsabetleri",
+    logsRefresh: "Yenile",
+    logsClear: "Günlükleri Temizle",
+    logsEmpty: "Henüz kayıtlı çeviri günlüğü yok.",
+    logsNote: "İstemci, tetikleyici modül, sağlayıcı/model, gecikme, önbellek isabeti, hata ve örnekleri kaydeder (API anahtarı asla kaydedilmez).",
+    pillTranslate: "Çevir",
+    pillTranslating: "Çevriliyor...",
+    pillOriginal: "Özgün",
+    pillTranslated: "Çeviri",
+    close: "Kapat",
+    langAuto: "Sistemi İzle / Otomatik",
+    curEnginePrefix: "Etkin motor: ",
+    targetLangPrefix: "Hedef: ",
+    noTranslationReturned: "Çeviri dönmedi — ayrıntılar için Günlükler sekmesine bakın.",
+    loadingLogs: "Günlükler yükleniyor...",
+    logMetaTr: (tr, req, cacheHits) => `${tr}/${req} çevrildi` + (cacheHits ? ` (${cacheHits} önbellek)` : ""),
+    hookReady: "Kanca Hazır",
+    hookPending: "Kanca Etkin Değil",
+    peekTip: "Özgün / çeviri arasında geçiş yapmak için çift tıklayın"
   } : IS_JA ? {
     btnLabel: "AI 翻訳",
     modalTitle: "AI アシスト・翻訳ログ",
@@ -94,6 +159,7 @@
     engineTabNextPrompt: "プロンプト提案エンジン",
     optInheritTranslate: "翻訳エンジンに追従",
     provider: "プロバイダー",
+    builtinNotice: "注意：Antigravity 内蔵エンジンはローカル language_server の GetModelResponse RPC を通じて軽量モデルを呼び出し、Antigravity サブスクリプション枠を少量消費します。枠消費やアカウントリスクが気になる場合は、OpenAI 互換・Gemini・Anthropic などのカスタム推論／翻訳エンジンをご利用ください。",
     presets: "プリセット",
     baseUrl: "Base URL",
     apiKey: "API キー",
@@ -155,6 +221,7 @@
     engineTabNextPrompt: "提示詞建議通道",
     optInheritTranslate: "跟隨翻譯通道",
     provider: "服務商",
+    builtinNotice: "說明：Antigravity 內建引擎透過本機 language_server 的 GetModelResponse RPC 呼叫輕量模型執行翻譯／推理，會消耗少量 Antigravity 訂閱額度。如果您擔心額度或帳號風控風險，建議選擇 OpenAI 相容、Gemini 或 Anthropic 等自訂推理／翻譯引擎。",
     presets: "常用預設",
     baseUrl: "Base URL",
     apiKey: "API Key",
@@ -216,6 +283,7 @@
     engineTabNextPrompt: "提示词建议通道",
     optInheritTranslate: "跟随翻译通道",
     provider: "服务商",
+    builtinNotice: "说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。",
     presets: "常用预设",
     baseUrl: "Base URL",
     apiKey: "API Key",
@@ -927,6 +995,15 @@
       Analyzing: "分析中", Analyzed: "分析済み", Checking: "確認中", Checked: "確認済み",
       "Running command": "コマンドを実行中", "Exploring": "探索中", "Explored": "探索済み",
       "Working": "作業中", "Thinking": "思考中", "Compacting": "圧縮中"
+    },
+    "tr": {
+      Reading: "Okunuyor", Read: "Okundu", Editing: "Düzenleniyor", Edited: "Düzenlendi",
+      Writing: "Yazılıyor", Wrote: "Yazıldı", Creating: "Oluşturuluyor", Created: "Oluşturuldu",
+      Deleting: "Siliniyor", Deleted: "Silindi", Viewing: "Görüntüleniyor", Viewed: "Görüntülendi",
+      Listing: "Listeleniyor", Listed: "Listelendi", Searching: "Aranıyor", Searched: "Arandı",
+      Analyzing: "İnceleniyor", Analyzed: "İncelendi", Checking: "Kontrol ediliyor", Checked: "Kontrol edildi",
+      "Running command": "Komut çalıştırılıyor", "Exploring": "Keşfediliyor", "Explored": "Keşfedildi",
+      "Working": "Çalışıyor", "Thinking": "Düşünüyor", "Compacting": "Sıkıştırılıyor"
     }
   };
 
@@ -936,7 +1013,7 @@
     const lowerLang = String(targetLang || "").toLowerCase();
     const mapKey = lowerLang.startsWith("zh-hant") || lowerLang.startsWith("zh-tw") || lowerLang.startsWith("zh-hk")
       ? "zh-hant"
-      : (lowerLang.startsWith("zh") ? "zh" : (lowerLang.startsWith("ja") ? "ja" : ""));
+      : (lowerLang.startsWith("zh") ? "zh" : (lowerLang.startsWith("ja") ? "ja" : (lowerLang.startsWith("tr") ? "tr" : "")));
     if (!mapKey) return null;
     const dict = LOCAL_VERB_MAPS[mapKey];
     if (dict[t]) return dict[t];
@@ -1633,6 +1710,17 @@
     engineOff: "Off",
     engineUnset: "Unset",
     engineBuiltin: "Built-in"
+  } : IS_TR ? {
+    title: "Model Kotası",
+    titleShort: "Kota",
+    refresh: "Kotayı yenile",
+    loading: "Kota yükleniyor...",
+    unavailable: "Kota alınamıyor",
+    w5h: "5sa",
+    wWeek: "Hafta",
+    engineOff: "Kapalı",
+    engineUnset: "Ayarlı değil",
+    engineBuiltin: "Dahili"
   } : IS_JA ? {
     title: "残りクォータ",
     titleShort: "残枠",
@@ -1727,9 +1815,9 @@
     const days = Math.floor(diffSec / 86400);
     const hours = Math.floor((diffSec % 86400) / 3600);
     const mins = Math.floor((diffSec % 3600) / 60);
-    const uDay = IS_EN ? "d" : (IS_JA ? "日" : "天");
-    const uHour = IS_EN ? "h" : (IS_JA ? "時間" : (IS_ZH_HANT ? "時" : "时"));
-    const uMin = IS_EN ? "m" : "分";
+    const uDay = IS_EN ? "d" : (IS_TR ? "g" : (IS_JA ? "日" : "天"));
+    const uHour = IS_EN ? "h" : (IS_TR ? "sa" : (IS_JA ? "時間" : (IS_ZH_HANT ? "時" : "时")));
+    const uMin = IS_EN ? "m" : (IS_TR ? "dk" : "分");
     if (days > 0) return days + uDay + (hours > 0 ? (hours + uHour) : "");
     if (hours > 0) return hours + uHour + (mins > 0 ? (mins + uMin) : "");
     return mins + uMin;
@@ -2276,7 +2364,7 @@
     btn.id = "mgy-desktop-ai-btn";
     btn.type = "button";
 
-    const settingsCenterLabel = IS_EN ? "Multigravity Center" : (IS_JA ? "Multigravity 設定" : (IS_ZH_HANT ? "Multigravity 設定中心" : "Multigravity 设置中心"));
+    const settingsCenterLabel = IS_EN ? "Multigravity Center" : (IS_TR ? "Multigravity Merkezi" : (IS_JA ? "Multigravity 設定" : (IS_ZH_HANT ? "Multigravity 設定中心" : "Multigravity 设置中心")));
     const leftWrap = document.createElement("span");
     leftWrap.style.cssText = "display:inline-flex;align-items:center;gap:8px;min-width:0;";
     leftWrap.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;opacity:0.78;"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>`;
@@ -2588,12 +2676,12 @@
             }
           }
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
           }
         } catch (_) {
           sw.setAttribute("aria-checked", prevVal ? "true" : "false");
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : "保存失败", true);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
           }
         }
       });
@@ -2616,6 +2704,7 @@
       ["zh-Hans", "简体中文 (zh-Hans)"],
       ["zh-Hant", "繁體中文 (zh-Hant)"],
       ["ja", "日本語 (ja)"],
+      ["tr", "Türkçe (tr)"],
       ["ko", "한국어 (ko)"],
       ["en", "English (en)"]
     ].forEach(([val, label]) => {
@@ -2632,12 +2721,12 @@
         state.cache.clear();
         scheduleDomScan();
         if (typeof window.__mgyFlashCenterSyncPill === "function") {
-          window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+          window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
         }
       } catch (_) {
         langSel.value = prevLang;
         if (typeof window.__mgyFlashCenterSyncPill === "function") {
-          window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : "保存失败", true);
+          window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
         }
       }
     });
@@ -2680,10 +2769,10 @@
 
       const isNP = state.engineTarget === "next_prompt";
       const baseProviders = state.providers.length ? state.providers : [
-        { id: "openai", name: IS_EN ? "OpenAI-Compatible API" : (IS_JA ? "OpenAI 互換 API" : (IS_ZH_HANT ? "OpenAI 相容介面" : "OpenAI 兼容接口")), defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
+        { id: "openai", name: IS_EN ? "OpenAI-Compatible API" : (IS_TR ? "OpenAI Uyumlu API" : (IS_JA ? "OpenAI 互換 API" : (IS_ZH_HANT ? "OpenAI 相容介面" : "OpenAI 兼容接口"))), defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
           { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", defaultModel: "deepseek-chat" }
         ] },
-        { id: "builtin", name: IS_EN ? "Antigravity Built-in" : (IS_JA ? "Antigravity 内蔵" : (IS_ZH_HANT ? "Antigravity 內建" : "Antigravity 内置")), defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false }
+        { id: "builtin", name: IS_EN ? "Antigravity Built-in" : (IS_TR ? "Antigravity Dahili" : (IS_JA ? "Antigravity 内蔵" : (IS_ZH_HANT ? "Antigravity 內建" : "Antigravity 内置"))), defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false, notice: L.builtinNotice }
       ];
       const providers = isNP
         ? [{ id: "inherit", name: L.optInheritTranslate, requiresApiKey: false }].concat(baseProviders)
@@ -2707,6 +2796,11 @@
       provRow.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;display:flex;justify-content:space-between;gap:8px;"><span>${escHtml(L.provider)}</span><span style="opacity:0.85;">${escHtml(activeEffectiveLabel)}</span></div>`;
       provRow.appendChild(provSel);
       card2.appendChild(provRow);
+
+      const builtinNoticeBox = document.createElement("div");
+      builtinNoticeBox.id = "mgy-ai-builtin-notice";
+      builtinNoticeBox.style.cssText = "display:none;padding:9px 11px;border-radius:8px;border:1px solid rgba(245,158,11,0.38);background:rgba(245,158,11,0.10);color:inherit;font-size:11.5px;line-height:1.5;";
+      card2.appendChild(builtinNoticeBox);
 
       const customWrap = document.createElement("div");
       customWrap.style.cssText = "display:flex;flex-direction:column;gap:10px;";
@@ -2760,6 +2854,13 @@
 
       function syncCustomFields(fromProviderChange) {
         const spec = currentSpec();
+        const isBuiltin = !!(spec && spec.id === "builtin");
+        if (isBuiltin) {
+          builtinNoticeBox.textContent = (spec && spec.notice) || L.builtinNotice;
+          builtinNoticeBox.style.display = "block";
+        } else {
+          builtinNoticeBox.style.display = "none";
+        }
         const isNonCustom = !spec || spec.id === "builtin" || spec.id === "inherit";
         customWrap.style.display = isNonCustom ? "none" : "flex";
         if (isNonCustom) return;
@@ -2899,7 +3000,7 @@
           if (data.error) {
             remoteModelsWrap.innerHTML = `<span style="color:var(--mgy-red,#f87171);font-size:11.5px;">${escHtml(data.error)}</span>`;
           } else if (!models.length) {
-            remoteModelsWrap.innerHTML = `<span class="mgy-ai-sub" style="margin-top:0;">${IS_EN ? "No models returned" : (IS_JA ? "モデルが返されませんでした" : (IS_ZH_HANT ? "未傳回模型" : "未返回模型"))}</span>`;
+            remoteModelsWrap.innerHTML = `<span class="mgy-ai-sub" style="margin-top:0;">${IS_EN ? "No models returned" : (IS_TR ? "Model dönmedi" : (IS_JA ? "モデルが返されませんでした" : (IS_ZH_HANT ? "未傳回模型" : "未返回模型")))}</span>`;
           } else {
             const shown = models.slice(0, 60);
             const cap = document.createElement("div");
@@ -2907,7 +3008,7 @@
             cap.style.cssText = "margin-top:0;font-size:11px;opacity:0.72;";
             cap.textContent = IS_EN
               ? `Fetched models (${models.length})`
-              : (IS_JA ? `取得したモデル (${models.length})` : (IS_ZH_HANT ? `已取得的模型 (${models.length})` : `已获取的模型 (${models.length})`));
+              : (IS_TR ? `Alınan modeller (${models.length})` : (IS_JA ? `取得したモデル (${models.length})` : (IS_ZH_HANT ? `已取得的模型 (${models.length})` : `已获取的模型 (${models.length})`)));
             const listBox = document.createElement("div");
             listBox.className = "mgy-ai-chips";
             listBox.style.cssText = "max-height:132px;overflow-y:auto;padding-top:2px;";
@@ -2999,7 +3100,7 @@
           feedback.style.color = "var(--mgy-green,#22c55e)";
           feedback.textContent = "✓ " + L.savedOk + (effName ? (" (" + effName + ")") : "");
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
           }
           if (!isNP) scheduleDomScan();
         } catch (err) {
@@ -3257,6 +3358,18 @@
     cancel: "Cancel",
     emptyErr: "Please enter a folder name.",
     failed: "Failed to create folder."
+  } : IS_TR ? {
+    btn: "Yeni Klasör",
+    pickerBtn: "+ Burada yeni klasör oluştur",
+    parentLabel: "Üst klasör",
+    nameLabel: "Yeni klasör adı",
+    namePh: "örn. my-new-project",
+    createAndAdd: "Oluştur ve Ekle",
+    createAndSelect: "Oluştur ve Seç",
+    creating: "Oluşturuluyor...",
+    cancel: "İptal",
+    emptyErr: "Lütfen bir klasör adı girin.",
+    failed: "Klasör oluşturulamadı."
   } : IS_JA ? {
     btn: "新規フォルダ",
     pickerBtn: "+ この場所に新規フォルダを作成",
