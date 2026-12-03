@@ -351,7 +351,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		ProceedDismissed:        details.ProceedDismissed,
 		ProceedArtifactURI:      details.ProceedArtifactURI,
 		PendingInteraction:      details.PendingInteraction,
-		Swarm:                   GetSwarmBrief(cascadeID),
+		Swarm:                   p.ApplySwarmBriefTranslation(cascadeID, GetSwarmBrief(cascadeID), extractRequestLangHint(r), true),
 		ContextMeter:            sanitizeContextMeterForClient(details.ContextMeter),
 		SuggestedResponses:      sugResponses,
 		SuggestedResponseSource: sugSource,

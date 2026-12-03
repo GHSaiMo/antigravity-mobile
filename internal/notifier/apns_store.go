@@ -63,6 +63,9 @@ type APNsAlertTarget struct {
 type FCMAlertTarget struct {
 	DeviceID         string
 	Token            string
+	SoundComplete    string
+	SoundAction      string
+	SoundError       string
 	Lang             string
 	RawLocale        string
 	ShowGatewayLabel bool
@@ -306,6 +309,7 @@ func pruneActivityTokensLocked(rec *PushDeviceRecord) {
 func normalizeSoundPreference(raw string) string {
 	clean := strings.ToLower(strings.TrimSpace(raw))
 	clean = strings.TrimSuffix(clean, ".caf")
+	clean = strings.TrimSuffix(clean, ".ogg")
 	if clean == "" {
 		return ""
 	}
@@ -511,6 +515,9 @@ func (s *PushDeviceStore) ListFCMTargets() []FCMAlertTarget {
 			out = append(out, FCMAlertTarget{
 				DeviceID:         rec.DeviceID,
 				Token:            rec.FCMDeviceToken,
+				SoundComplete:    rec.SoundComplete,
+				SoundAction:      rec.SoundAction,
+				SoundError:       rec.SoundError,
 				Lang:             i18n.NormalizeLang(rec.Lang),
 				RawLocale:        rec.RawLocale,
 				ShowGatewayLabel: rec.ShowGatewayLabel,
@@ -527,6 +534,18 @@ func (s *PushDeviceStore) HasFCMTargets() bool {
 	defer s.mu.RUnlock()
 	for _, rec := range s.devices {
 		if rec.NotificationsEnabled && rec.FCMDeviceToken != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// HasAnyFCMDevice reports whether at least one device record holds an FCM token regardless of opt-in toggle.
+func (s *PushDeviceStore) HasAnyFCMDevice() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, rec := range s.devices {
+		if rec.FCMDeviceToken != "" {
 			return true
 		}
 	}

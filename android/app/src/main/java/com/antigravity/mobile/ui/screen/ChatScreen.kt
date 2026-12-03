@@ -8,6 +8,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -43,12 +44,14 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.LinearScale
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.filled.Warning
 import com.antigravity.mobile.data.model.ConversationTurnBuilder
 import com.antigravity.mobile.data.model.hasBlockingTasks
@@ -77,6 +80,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -816,7 +821,7 @@ fun ChatScreen(
 
 
 
-    // "+" panel state, system file picker (SAF) and camera capture
+    // "+" panel state, system file picker (SAF), Play-safe Photo Picker, and camera capture
     var showAttachmentSheet by remember { mutableStateOf(false) }
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -824,6 +829,39 @@ fun ChatScreen(
         if (uris.isNotEmpty()) {
             showAttachmentSheet = false
             viewModel.addAttachmentsFromUris(context, uris)
+        }
+    }
+    val glassMaxVisualPickItems = (ChatViewModel.MAX_DRAFT_IMAGES +
+        com.antigravity.mobile.data.service.AttachmentRules.MAX_FILES_PER_MESSAGE).coerceAtLeast(2)
+    val glassMultiVisualMediaLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(glassMaxVisualPickItems)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            showAttachmentSheet = false
+            val st = viewModel.uiState.value
+            val allowedSlots = ((ChatViewModel.MAX_DRAFT_IMAGES - st.selectedImages.size).coerceAtLeast(0) +
+                (com.antigravity.mobile.data.service.AttachmentRules.MAX_FILES_PER_MESSAGE - st.selectedFiles.size).coerceAtLeast(0))
+                .coerceAtLeast(1)
+            viewModel.addAttachmentsFromUris(context, uris.take(allowedSlots))
+        }
+    }
+    val glassSingleVisualMediaLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            showAttachmentSheet = false
+            viewModel.addAttachmentsFromUris(context, listOf(uri))
+        }
+    }
+    val launchGlassVisualMediaPicker: () -> Unit = {
+        val st = viewModel.uiState.value
+        val remainingSlots = (ChatViewModel.MAX_DRAFT_IMAGES - st.selectedImages.size).coerceAtLeast(0) +
+            (com.antigravity.mobile.data.service.AttachmentRules.MAX_FILES_PER_MESSAGE - st.selectedFiles.size).coerceAtLeast(0)
+        val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+        if (remainingSlots <= 1) {
+            glassSingleVisualMediaLauncher.launch(request)
+        } else {
+            glassMultiVisualMediaLauncher.launch(request)
         }
     }
     var pendingCameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -957,6 +995,22 @@ fun ChatScreen(
     val newChatLaunchpadEnabled by voicePrefs.newChatLaunchpadEnabledFlow.collectAsState()
     val showInputBarPermissionChip by voicePrefs.showInputBarPermissionChipFlow.collectAsState()
     val confirmBeforeStop by voicePrefs.confirmBeforeStopFlow.collectAsState()
+    val useFloatingOverviewHub by voicePrefs.useFloatingOverviewHubFlow.collectAsState()
+    val useGlassAttachmentPopover by voicePrefs.useGlassAttachmentPopoverFlow.collectAsState()
+    var isOverviewHubExpanded by remember(cascadeId) { mutableStateOf(false) }
+    LaunchedEffect(useFloatingOverviewHub) {
+        if (!useFloatingOverviewHub) {
+            isOverviewHubExpanded = false
+        }
+    }
+    LaunchedEffect(isInputExpanded) {
+        if (isInputExpanded && isOverviewHubExpanded) {
+            isOverviewHubExpanded = false
+        }
+    }
+    var rootBoxTopLeftInRoot by remember { mutableStateOf(Offset.Zero) }
+    var rootBoxSize by remember { mutableStateOf(IntSize.Zero) }
+    var plusButtonOffsetInRoot by remember { mutableStateOf<Offset?>(null) }
     var showStopTaskConfirmDialog by remember { mutableStateOf(false) }
     val requestCancelExecution: () -> Unit = {
         if (confirmBeforeStop) {
@@ -1108,6 +1162,7 @@ fun ChatScreen(
             showWorkflowTemplateSheet = false
             workflowSheetStartEditing = false
             showAttachmentSheet = false
+            isOverviewHubExpanded = false
             showVoiceTroubleshootBubble = false
             showPermissionMenu = false
             pendingTurboModeConfirm = false
@@ -1250,6 +1305,12 @@ fun ChatScreen(
     }
     BackHandler(enabled = isInputExpanded && !hasNavigatedBack) {
         isInputExpanded = false
+    }
+    BackHandler(enabled = isOverviewHubExpanded && !hasNavigatedBack) {
+        isOverviewHubExpanded = false
+    }
+    BackHandler(enabled = showAttachmentSheet && useGlassAttachmentPopover && !hasNavigatedBack) {
+        showAttachmentSheet = false
     }
 
     fun saveCurrentScrollBookmarkAndReadState() {
@@ -1888,6 +1949,8 @@ fun ChatScreen(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned {
+                rootBoxTopLeftInRoot = it.positionInRoot()
+                rootBoxSize = it.size
                 modelSlidePickerState.containerSize = it.size
                 permissionSlidePickerState.containerSize = it.size
                 workflowSlidePickerState.containerSize = it.size
@@ -2056,9 +2119,10 @@ fun ChatScreen(
                         toolsButtonBoundsInRoot.width > 0f,
                         showPermissionMenu,
                         showMcpSkillsSheet,
+                        isOverviewHubExpanded,
                         uiState.pendingInteraction != null
                     ) {
-                        if (showPermissionMenu || showMcpSkillsSheet || uiState.pendingInteraction != null || isReadOnlySubagent) {
+                        if (showPermissionMenu || showMcpSkillsSheet || isOverviewHubExpanded || uiState.pendingInteraction != null || isReadOnlySubagent) {
                             showToolsPermissionTip = false
                             return@LaunchedEffect
                         }
@@ -2071,7 +2135,7 @@ fun ChatScreen(
                             return@LaunchedEffect
                         }
                         kotlinx.coroutines.delay(1100L)
-                        if (showPermissionMenu || showMcpSkillsSheet || uiState.pendingInteraction != null || isReadOnlySubagent) {
+                        if (showPermissionMenu || showMcpSkillsSheet || isOverviewHubExpanded || uiState.pendingInteraction != null || isReadOnlySubagent) {
                             return@LaunchedEffect
                         }
                         if (com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowChatToolsPermissionTip(
@@ -2103,7 +2167,12 @@ fun ChatScreen(
                                     onClick = {
                                         showToolsPermissionTip = false
                                         haptic.light()
-                                        showMcpSkillsSheet = true
+                                        if (useFloatingOverviewHub) {
+                                            dismissKeyboard()
+                                            isOverviewHubExpanded = !isOverviewHubExpanded
+                                        } else {
+                                            showMcpSkillsSheet = true
+                                        }
                                     },
                                     onLongClick = {
                                         showToolsPermissionTip = false
@@ -2114,7 +2183,38 @@ fun ChatScreen(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (hasAnyBgTasks) {
+                            if (useFloatingOverviewHub) {
+                                val isSessionTurbo = uiState.effectiveConversationPermissionMode == "turbo"
+                                val hasLiveHubActivity = uiState.runningTasks.isNotEmpty() ||
+                                    uiState.subagents.any { it.isRunning } ||
+                                    uiState.swarmBrief?.active == true
+                                Box(
+                                    modifier = Modifier.size(28.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSessionTurbo && !isOverviewHubExpanded) Icons.Default.Bolt else Icons.Default.ViewSidebar,
+                                        contentDescription = "打开会话概览".loc,
+                                        tint = when {
+                                            isOverviewHubExpanded -> colors.accentIndigo
+                                            isSessionTurbo -> colors.accentOrange
+                                            else -> colors.textPrimary
+                                        },
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    if (hasLiveHubActivity && !isOverviewHubExpanded) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .offset(x = 1.dp, y = 1.dp)
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.accentGreen)
+                                                .border(1.4.dp, colors.background, CircleShape)
+                                        )
+                                    }
+                                }
+                            } else if (hasAnyBgTasks) {
                                 Box(
                                     modifier = Modifier
                                         .size(26.dp)
@@ -2195,6 +2295,25 @@ fun ChatScreen(
                                         cm?.setPrimaryClip(android.content.ClipData.newPlainText("Conversation ID", effectiveCascadeId))
                                         haptic.light()
                                         phase3Notice = "已复制会话 ID".loc
+                                    }
+                                )
+                            }
+                            if (useFloatingOverviewHub) {
+                                DropdownMenuItem(
+                                    text = { Text("打开插件与任务中心".loc) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Extension,
+                                            contentDescription = "打开插件与任务中心".loc,
+                                            tint = colors.accentIndigo,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        showPermissionMenu = false
+                                        pendingTurboModeConfirm = false
+                                        isOverviewHubExpanded = false
+                                        showMcpSkillsSheet = true
                                     }
                                 )
                             }
@@ -3053,16 +3172,121 @@ fun ChatScreen(
                             .padding(top = 8.dp, bottom = 8.dp)
                     )
                 }
+
+                // Workbench Module 4: Top-Right Collapsible Floating Overview Hub (概览)
+                if (useFloatingOverviewHub && !(showVoiceTroubleshootBubble && !isInVoiceCall) && !isInputExpanded) {
+                    val effectiveCid = uiState.cascadeId.ifBlank { cascadeId }
+                    val isDraftHub = effectiveCid.isBlank() || effectiveCid.startsWith("local_draft_") || effectiveCid.startsWith("draft_")
+                    val overviewDeliverables = remember(uiState.messages, isOverviewHubExpanded) {
+                        if (isOverviewHubExpanded) extractOverviewDeliverables(uiState.messages) else emptyList()
+                    }
+                    ChatActivityFloatingHub(
+                        isExpanded = isOverviewHubExpanded,
+                        onExpandedChange = { expanded ->
+                            if (expanded) dismissKeyboard()
+                            isOverviewHubExpanded = expanded
+                        },
+                        cascadeId = effectiveCid,
+                        isDraftConversation = isDraftHub,
+                        runningTasks = uiState.runningTasks,
+                        globalBackgroundTasksCount = uiState.globalBackgroundTasks.size,
+                        subagents = uiState.subagents,
+                        sideQuestions = uiState.sideQuestions,
+                        pendingInteraction = uiState.pendingInteraction,
+                        deliverables = overviewDeliverables,
+                        isSwarmActive = uiState.swarmBrief?.active == true,
+                        swarmWorkingCount = uiState.swarmBrief?.workingCount ?: 0,
+                        swarmTotalCount = uiState.swarmBrief?.totalMembers ?: 0,
+                        permissionCompactLabel = uiState.conversationPermissionCompactLabel,
+                        effectivePermissionMode = uiState.effectiveConversationPermissionMode,
+                        isPermissionOverridden = uiState.isConversationPermissionOverridden,
+                        globalPermissionMode = uiState.permissionState.effectiveGlobalMode,
+                        cachedChangesData = uiState.changesSheet?.data,
+                        messageCount = uiState.messages.size,
+                        canStopSubagents = compat.isAvailable(com.antigravity.mobile.data.model.GatewayFeature.SUBAGENTS),
+                        confirmBeforeStop = confirmBeforeStop,
+                        maxAvailableHeight = maxHeight,
+                        onOpenReview = {
+                            isOverviewHubExpanded = false
+                            viewModel.openChangesSheet()
+                        },
+                        onOpenWorkspaceFiles = {
+                            isOverviewHubExpanded = false
+                            viewModel.openChangesSheet()
+                        },
+                        onOpenGitCommit = {
+                            isOverviewHubExpanded = false
+                            viewModel.openGitSheet()
+                        },
+                        onOpenPluginsCenter = {
+                            isOverviewHubExpanded = false
+                            mcpSkillsInitialTabOverride = McpSkillsTab.MCP
+                            showMcpSkillsSheet = true
+                        },
+                        onOpenBackgroundTasksCenter = {
+                            isOverviewHubExpanded = false
+                            mcpSkillsInitialTabOverride = McpSkillsTab.TASKS
+                            showMcpSkillsSheet = true
+                        },
+                        onOpenSwarm = {
+                            isOverviewHubExpanded = false
+                            showSwarmSheet = true
+                        },
+                        onStartSideQuestion = {
+                            isOverviewHubExpanded = false
+                            btwAnchorStepIndex = null
+                            btwAnchorPreview = null
+                            showBtwSheet = true
+                        },
+                        onOpenSideQuestion = { targetId, targetTitle ->
+                            isOverviewHubExpanded = false
+                            preserveScrollOnReturn = true
+                            savedScrollIndex = listState.firstVisibleItemIndex
+                            savedScrollOffset = listState.firstVisibleItemScrollOffset
+                            onOpenConversation(targetId, targetTitle)
+                        },
+                        onOpenSubagentDetail = { sub ->
+                            isOverviewHubExpanded = false
+                            selectedWorkflowSubagent = sub
+                        },
+                        onOpenDeliverable = { uri, title ->
+                            isOverviewHubExpanded = false
+                            handleFileOrLinkClick(uri, title)
+                        },
+                        onJumpPendingInteraction = {
+                            isOverviewHubExpanded = false
+                            dismissKeyboard()
+                        },
+                        onSelectPermissionMode = { chosen ->
+                            showToolsPermissionTip = false
+                            com.antigravity.mobile.data.service.DiscoveryTooltipManager.markChatToolsPermissionTipSeen(context)
+                            if (chosen == "turbo" && !(uiState.isConversationPermissionOverridden && uiState.effectiveConversationPermissionMode == "turbo")) {
+                                isOverviewHubExpanded = false
+                                pendingTurboModeConfirm = true
+                            } else {
+                                viewModel.setConversationPermissionMode(chosen) { msg -> phase3Notice = msg }
+                            }
+                        },
+                        onStopTask = { task -> viewModel.stopTask(task) },
+                        onSendTaskToBackground = { task ->
+                            viewModel.sendTaskToBackground(task.stepIndex) { msg -> phase3Notice = msg }
+                        },
+                        onStopSubagent = { sub -> viewModel.stopSubagent(sub.conversationId) },
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    )
+                }
             }
 
             // Floating Cards (RunningTasksCard, QueuedMessagesCard, InteractionCard, AudioRecordingCard) 对齐 iOS floatingCards
             // 底部只放仍在运行的子代理（方便随时关停）；已结束的留在消息流里的内联卡片中，不占底部位置
             val runningSubagents = uiState.subagents.filter { it.isRunning }
+            val showBottomTasksCard = !useFloatingOverviewHub && uiState.runningTasks.isNotEmpty()
+            val showBottomSubagentsCard = !useFloatingOverviewHub && runningSubagents.isNotEmpty()
             val isActivelyRunningForCards = uiState.isRunning || uiState.isAwaitingResponse || uiState.runningTasks.hasBlockingTasks
             val hasInlineError = uiState.errorMessage != null && (uiState.messages.isNotEmpty() || uiState.isNewConversation)
             val hasFloatingCards = hasInlineError ||
-                    uiState.runningTasks.isNotEmpty() ||
-                    runningSubagents.isNotEmpty() ||
+                    showBottomTasksCard ||
+                    showBottomSubagentsCard ||
                     uiState.queuedMessages.isNotEmpty() ||
                     uiState.pendingInteraction != null ||
                     isRecordingAudio ||
@@ -3126,7 +3350,7 @@ fun ChatScreen(
                         )
                     }
 
-                    if (uiState.runningTasks.isNotEmpty()) {
+                    if (showBottomTasksCard) {
                         RunningTasksCard(
                             tasks = uiState.runningTasks,
                             onStopTask = { viewModel.stopTask(it) },
@@ -3143,7 +3367,7 @@ fun ChatScreen(
                         )
                     }
 
-                    if (runningSubagents.isNotEmpty()) {
+                    if (showBottomSubagentsCard) {
                         SubagentsCard(
                             items = runningSubagents,
                             canStop = compat.isAvailable(com.antigravity.mobile.data.model.GatewayFeature.SUBAGENTS),
@@ -3296,7 +3520,11 @@ fun ChatScreen(
                             modelSlidePickerState = modelSlidePickerState,
                             onAddImage = {
                                 dismissKeyboard()
-                                showAttachmentSheet = true
+                                if (useGlassAttachmentPopover) {
+                                    showAttachmentSheet = !showAttachmentSheet
+                                } else {
+                                    showAttachmentSheet = true
+                                }
                             },
                             onAddImageLongClick = {
                                 dismissKeyboard()
@@ -3380,6 +3608,19 @@ fun ChatScreen(
                             allowModelLongPressTip = uiState.pendingInteraction == null,
                             onLongPressTipShown = {
                                 shownModelTipThisVisit = true
+                            },
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                val pos = coords.positionInRoot()
+                                val padStartPx = with(density) { 16.dp.toPx() }
+                                val padTopPx = with(density) { 8.dp.toPx() }
+                                val next = Offset(
+                                    x = pos.x - rootBoxTopLeftInRoot.x + padStartPx,
+                                    y = pos.y - rootBoxTopLeftInRoot.y + padTopPx
+                                )
+                                val prev = plusButtonOffsetInRoot
+                                if (prev == null || kotlin.math.abs(prev.x - next.x) > 1f || kotlin.math.abs(prev.y - next.y) > 1f) {
+                                    plusButtonOffsetInRoot = next
+                                }
                             }
                         )
 
@@ -4074,8 +4315,8 @@ fun ChatScreen(
         )
     }
 
-    // "+" attachment panel (camera, recent photos & videos, add file)
-    if (showAttachmentSheet) {
+    // "+" attachment panel (camera, recent photos & videos, add file) — classic sheet when Glass Popover is OFF
+    if (showAttachmentSheet && !useGlassAttachmentPopover) {
         AttachmentPickerSheet(
             remainingImageSlots = (ChatViewModel.MAX_DRAFT_IMAGES - uiState.selectedImages.size).coerceAtLeast(0),
             remainingFileSlots = (com.antigravity.mobile.data.service.AttachmentRules.MAX_FILES_PER_MESSAGE - uiState.selectedFiles.size).coerceAtLeast(0),
@@ -4600,7 +4841,11 @@ fun ChatScreen(
                                     .clickable {
                                         haptic.light()
                                         dismissKeyboard()
-                                        showAttachmentSheet = true
+                                        if (useGlassAttachmentPopover) {
+                                            showAttachmentSheet = !showAttachmentSheet
+                                        } else {
+                                            showAttachmentSheet = true
+                                        }
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -4990,6 +5235,38 @@ fun ChatScreen(
             }
         }
     }
+
+    // Workbench Module 5: Lightweight Glass Attachment Popover (轻量气泡附件菜单)
+    ChatAttachmentGlassPopover(
+        visible = showAttachmentSheet && useGlassAttachmentPopover,
+        remainingImageSlots = (ChatViewModel.MAX_DRAFT_IMAGES - uiState.selectedImages.size).coerceAtLeast(0),
+        remainingFileSlots = (com.antigravity.mobile.data.service.AttachmentRules.MAX_FILES_PER_MESSAGE - uiState.selectedFiles.size).coerceAtLeast(0),
+        isDocumentScannerSupported = isDocumentScannerSupported,
+        plusButtonOffsetInRoot = plusButtonOffsetInRoot,
+        rootContainerSize = rootBoxSize,
+        isExpandedComposer = isInputExpanded,
+        onDismiss = { showAttachmentSheet = false },
+        onOpenCamera = {
+            if (androidx.core.content.ContextCompat.checkSelfPermission(
+                    context, android.Manifest.permission.CAMERA
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                launchCamera()
+            } else {
+                cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+            }
+        },
+        onOpenDocumentScanner = launchDocumentScanner,
+        onPickVisualMedia = launchGlassVisualMediaPicker,
+        onPickDocuments = { filePickerLauncher.launch(GlassAttachmentMimeTypes.DOCUMENTS) },
+        onPickCodeAndMedia = { filePickerLauncher.launch(GlassAttachmentMimeTypes.CODE_AND_MEDIA) },
+        onOpenAudioRecorder = launchAudioRecording,
+        onPickAllFiles = { filePickerLauncher.launch(GlassAttachmentMimeTypes.ALL_FILES) },
+        onOpenContextMention = {
+            dismissKeyboard()
+            viewModel.openMentionPicker("", manual = true)
+        }
+    )
     }
     }
 }

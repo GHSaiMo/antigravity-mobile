@@ -257,6 +257,7 @@ var (
 	reNonProseInlineCode      = regexp.MustCompile("`[^`]*`")
 	reNonProseFilePath        = regexp.MustCompile(`(?:^|[\s(])(?:/[\w.+\-]+){2,}`)
 	reNonProseFileName        = regexp.MustCompile(`(?i)\b[\w.+\-]+\.(?:tsx?|jsx?|go|swift|py|rs|md|json|ya?ml|css|scss|html|sh|sql|proto|pb|xcstrings|toml|lock|mjs|cjs|vue|svelte|kt|java|c|cpp|h|hpp)\b`)
+	reNonProseMention         = regexp.MustCompile(`@[a-zA-Z0-9_\-]+`)
 	reNonProseCodeIdent       = regexp.MustCompile(`\b(?:[a-z]+[A-Z]\w*|\w+_\w+)\b`)
 	reShellQuoted             = regexp.MustCompile(`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`)
 	reShellEnvAssign          = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=\S*$`)
@@ -399,6 +400,7 @@ func stripNonProseTokensForScriptCheck(s string) string {
 	cleaned = reNonProseBareURL.ReplaceAllString(cleaned, " ")
 	cleaned = reNonProseFilePath.ReplaceAllString(cleaned, " ")
 	cleaned = reNonProseFileName.ReplaceAllString(cleaned, " ")
+	cleaned = reNonProseMention.ReplaceAllString(cleaned, " ")
 	cleaned = reNonProseCodeIdent.ReplaceAllString(cleaned, " ")
 	return strings.TrimSpace(cleaned)
 }
@@ -506,7 +508,7 @@ func buildStepDetailBatchPrompt(texts []string, targetLang, targetLangName strin
 	sb.WriteString(langSpec)
 	sb.WriteString(".\n")
 	sb.WriteString("Rules:\n")
-	sb.WriteString("1. Keep code identifiers, file names, CLI flags, API names, model names (e.g. Carbon, Turbo, Gemini, Claude), and paths in their original form.\n")
+	sb.WriteString("1. Keep code identifiers, file names, @mentions, status tags (e.g. [done], [stall]), CLI flags, API names, model names (e.g. Carbon, Turbo, Gemini, Claude), and paths in their original form.\n")
 	sb.WriteString("2. Preserve any placeholder tokens like [[MGY_0]], [[MGY_1]] verbatim without translating, modifying, or dropping them.\n")
 	sb.WriteString("3. Preserve paragraph tone and technical precision without adding commentary.\n")
 	sb.WriteString("4. Output ONLY a valid JSON array of objects [{\"i\":0,\"t\":\"...\"}, ...] matching the exact input indices `i`. No markdown fences.\n\n")
@@ -525,7 +527,7 @@ func buildSingleItemDirectPrompt(text, targetLang, targetLangName string) string
 	var sb strings.Builder
 	sb.WriteString("Translate the following technical text into natural, accurate, concise ")
 	sb.WriteString(langSpec)
-	sb.WriteString(". Keep code identifiers, file names, URLs, Markdown links, CLI flags, model names, and any placeholder tokens like [[MGY_0]], [[MGY_1]] verbatim. Output ONLY the translated text with no explanation or quotes:\n\n")
+	sb.WriteString(". Keep code identifiers, file names, @mentions, status tags (e.g. [done], [stall]), URLs, Markdown links, CLI flags, model names, and any placeholder tokens like [[MGY_0]], [[MGY_1]] verbatim. Output ONLY the translated text with no explanation or quotes:\n\n")
 	sb.WriteString(redactSensitiveForAI(text))
 	return sb.String()
 }
@@ -750,6 +752,10 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 	case "prose", "artifact", "title", "subagent", "task":
 		featureEnabled = anyTranslateOn
 		disabledReason = "allTranslateToggles=false"
+	case "swarm", "swarm_board", "swarm,swarm_board", "swarm_board,swarm":
+		logCategory = "swarm"
+		featureEnabled = prefs.SwarmTranslateEnabled
+		disabledReason = "swarmTranslateEnabled=false"
 	}
 	// Strict server-side gate: when the feature is disabled, perform zero model calls
 	// (req.Force only bypasses failBackoff, except explicit settings connectivity probes).
@@ -831,6 +837,10 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 		case "tool_title":
 			if !strings.Contains(trimmed, "\n") && utf8.RuneCountInString(trimmed) <= liveTextMaxInputRunes {
 				liveCacheKey = makeLiveTextCacheKey(liveTextKindFocus, targetLang, trimmed)
+			}
+		case "swarm":
+			if !strings.Contains(trimmed, "\n") && utf8.RuneCountInString(trimmed) <= swarmTextMaxInputRunes {
+				liveCacheKey = makeLiveTextCacheKey(liveTextKindSwarm, targetLang, trimmed)
 			}
 		}
 

@@ -1,11 +1,28 @@
 package com.antigravity.mobile.data.model
 
 import com.antigravity.mobile.ui.util.loc
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import java.text.SimpleDateFormat
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.*
 
 @Serializable
@@ -48,6 +65,7 @@ data class TrajectorySummary(
     val needsInput: Boolean? = null,
     val hasError: Boolean? = null,
     val errorMessage: String? = null,
+    val latestExecutorTerminationReason: String? = null,
     val parentConversationId: String? = null,
     val nestingDepth: Int? = null,
     val hasRunningTasks: Boolean? = null,
@@ -80,7 +98,76 @@ data class TrajectorySummary(
         }
 }
 
-@Serializable
+/**
+ * Fault-tolerant per-item serializer for [GetAllCascadeTrajectoriesResponse]: a single malformed
+ * or schema-drifted trajectory summary is skipped instead of failing the whole conversation list.
+ */
+object GetAllCascadeTrajectoriesResponseSerializer : KSerializer<GetAllCascadeTrajectoriesResponse> {
+    private val mapSerializer = MapSerializer(String.serializer(), TrajectorySummary.serializer())
+
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor(
+        "com.antigravity.mobile.data.model.GetAllCascadeTrajectoriesResponse"
+    ) {
+        element("trajectorySummaries", mapSerializer.nullable.descriptor, isOptional = true)
+    }
+
+    override fun deserialize(decoder: Decoder): GetAllCascadeTrajectoriesResponse {
+        if (decoder is JsonDecoder) {
+            val root = decoder.decodeJsonElement()
+            if (root !is JsonObject) {
+                return GetAllCascadeTrajectoriesResponse(null)
+            }
+            val summariesEl = root["trajectorySummaries"]
+            if (summariesEl == null || summariesEl is JsonNull || summariesEl !is JsonObject) {
+                return GetAllCascadeTrajectoriesResponse(null)
+            }
+            val parsed = LinkedHashMap<String, TrajectorySummary>(summariesEl.size)
+            var skippedCount = 0
+            for ((cid, itemEl) in summariesEl) {
+                try {
+                    parsed[cid] = decoder.json.decodeFromJsonElement(TrajectorySummary.serializer(), itemEl)
+                } catch (e: Exception) {
+                    skippedCount++
+                    runCatching {
+                        android.util.Log.w(
+                            "ConversationDecode",
+                            "Skipped malformed summary for $cid: ${e.message}"
+                        )
+                    }
+                }
+            }
+            if (skippedCount > 0) {
+                runCatching {
+                    android.util.Log.w(
+                        "ConversationDecode",
+                        "Decoded ${parsed.size} summaries, skipped $skippedCount malformed item(s)"
+                    )
+                }
+            }
+            return GetAllCascadeTrajectoriesResponse(parsed)
+        }
+        val map = decoder.decodeSerializableValue(mapSerializer.nullable)
+        return GetAllCascadeTrajectoriesResponse(map)
+    }
+
+    override fun serialize(encoder: Encoder, value: GetAllCascadeTrajectoriesResponse) {
+        if (encoder is JsonEncoder) {
+            val jsonObj = buildJsonObject {
+                value.trajectorySummaries?.let { summaries ->
+                    put(
+                        "trajectorySummaries",
+                        encoder.json.encodeToJsonElement(mapSerializer, summaries)
+                    )
+                }
+            }
+            encoder.encodeJsonElement(jsonObj)
+            return
+        }
+        encoder.encodeSerializableValue(mapSerializer.nullable, value.trajectorySummaries)
+    }
+}
+
+@Serializable(with = GetAllCascadeTrajectoriesResponseSerializer::class)
 data class GetAllCascadeTrajectoriesResponse(
     val trajectorySummaries: Map<String, TrajectorySummary>? = null
 )
@@ -125,16 +212,60 @@ data class ConversationItem(
     val isSideQuestion: Boolean = false,
     val branchParentId: String? = null,
     val branchParentTitle: String? = null,
-    val forkStepIndex: Int? = null
+    val forkStepIndex: Int? = null,
+    val projectId: String? = null,
+    val workspaceUri: String? = null
 ) {
     val displayTitle: String
         get() = title.ifBlank { "未命名会话".loc }
 
-    val lastModifiedEpochMs: Long
-        get() = parseIsoDate(lastModifiedTime)
+    @Transient
+    val lastModifiedEpochMs: Long = parseIsoDate(lastModifiedTime)
 
-    val createdAtEpochMs: Long
-        get() = parseIsoDate(createdTime).takeIf { it > 0L } ?: lastModifiedEpochMs
+    @Transient
+    val createdAtEpochMs: Long = parseIsoDate(createdTime).takeIf { it > 0L } ?: lastModifiedEpochMs
+
+    /** Normalized branch label for G4 badge: trimmed, non-blank, and never detached `"HEAD"`. */
+    val normalizedBranchName: String?
+        get() {
+            val raw = currentBranch?.trim() ?: return null
+            if (raw.isEmpty() || raw == "HEAD") return null
+            return raw
+        }
+
+    /** Stable workspace folder identifier matching Desktop/Web/iOS (`chat`, `project:<id>`, `folder:<uri>`, `name:<ws>`). */
+    val manualFolderId: String
+        get() {
+            val pid = projectId?.trim()?.takeIf { it.isNotEmpty() }
+                ?: draftProject?.rawId?.trim()?.takeIf { it.isNotEmpty() }
+            if (pid != null) {
+                return if (pid == "outside-of-project") MANUAL_CHAT_FOLDER_ID else "project:$pid"
+            }
+            val uri = workspaceUri?.trim()?.takeIf { it.isNotEmpty() }
+                ?: draftProject?.uri?.trim()?.takeIf { it.isNotEmpty() }
+            if (uri != null) {
+                return "folder:$uri"
+            }
+            return if (isPureChat) MANUAL_CHAT_FOLDER_ID else "name:$workspaceName"
+        }
+
+    val createdTimeDisplayString: String
+        get() {
+            val ms = createdAtEpochMs
+            if (ms <= 0L) return ""
+            return try {
+                val zone = ZoneId.systemDefault()
+                val zdt = Instant.ofEpochMilli(ms).atZone(zone)
+                val today = LocalDate.now(zone)
+                when {
+                    zdt.toLocalDate() == today -> zdt.format(TIME_ONLY_FMT)
+                    zdt.year == today.year -> zdt.format(MONTH_DAY_FMT)
+                    else -> zdt.format(YEAR_MONTH_DAY_FMT)
+                }
+            } catch (_: Exception) {
+                ""
+            }
+        }
 
     val relativeTimeString: String
         get() {
@@ -163,9 +294,32 @@ data class ConversationItem(
     val isDraft: Boolean
         get() = id.startsWith("local_draft_") || id.startsWith("draft_") || draftProject != null
 
+    /** Preserves ordering/grouping metadata when incremental deltas omit optional fields. */
+    fun withFallbackOrderingMetadata(previous: ConversationItem?): ConversationItem {
+        if (previous == null) return this
+        val resolvedCreated = createdTime?.takeIf { it.isNotBlank() } ?: previous.createdTime
+        val resolvedProject = projectId?.takeIf { it.isNotBlank() } ?: previous.projectId
+        val resolvedUri = workspaceUri?.takeIf { it.isNotBlank() } ?: previous.workspaceUri
+        if (resolvedCreated == createdTime && resolvedProject == projectId && resolvedUri == workspaceUri) {
+            return this
+        }
+        return copy(
+            createdTime = resolvedCreated,
+            projectId = resolvedProject,
+            workspaceUri = resolvedUri
+        )
+    }
+
     companion object {
+        const val MANUAL_CHAT_FOLDER_ID = "chat"
+        private const val EXECUTOR_TERMINATION_REASON_ERROR = "EXECUTOR_TERMINATION_REASON_ERROR"
+
+        private val TIME_ONLY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+        private val MONTH_DAY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d", Locale.getDefault())
+        private val YEAR_MONTH_DAY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy/M/d", Locale.getDefault())
+
         fun sanitizeTitle(raw: String): String {
-            val stripped = raw.replace(Regex("<[^>]+>"), "").trim()
+            val stripped = if (raw.contains('<')) raw.replace(Regex("<[^>]+>"), "").trim() else raw.trim()
             val firstLine = stripped.lines().firstOrNull { it.isNotBlank() }?.trim() ?: ""
             if (firstLine.isEmpty()) return "未命名会话".loc
             return if (firstLine.length > 36) firstLine.take(36) + "..." else firstLine
@@ -185,6 +339,8 @@ data class ConversationItem(
                     sanitizeTitle(annotationTitle)
                 !summaryText.isNullOrBlank() && summaryText != "未命名会话".loc ->
                     sanitizeTitle(summaryText)
+                !localTitle.isNullOrBlank() && localTitle != "未命名会话".loc ->
+                    sanitizeTitle(localTitle)
                 else -> "未命名会话".loc
             }
 
@@ -197,10 +353,14 @@ data class ConversationItem(
             val swarmWorkingCount = (summary.swarmWorkingCount ?: 0).coerceAtLeast(0)
             val swarmTotalMembers = (summary.swarmTotalMembers ?: 0).coerceAtLeast(0)
 
+            val terminationIsError = summary.latestExecutorTerminationReason
+                ?.trim()
+                ?.equals(EXECUTOR_TERMINATION_REASON_ERROR, ignoreCase = true) == true
+
             val status = when {
                 summary.needsInput == true || summary.status?.contains("WAITING", ignoreCase = true) == true -> ConversationStatus.ACTION
-                summary.hasError == true || summary.status.equals("CASCADE_RUN_STATUS_ERROR", ignoreCase = true) || summary.status.equals("ERROR", ignoreCase = true) || summary.status.equals("CASCADE_RUN_STATUS_FAILED", ignoreCase = true) -> ConversationStatus.ERROR
                 summary.status.equals("CASCADE_RUN_STATUS_RUNNING", ignoreCase = true) || summary.status.equals("RUNNING", ignoreCase = true) || hasRunningSubagents || swarmWorkingCount > 0 -> ConversationStatus.RUNNING
+                summary.hasError == true || summary.status.equals("CASCADE_RUN_STATUS_ERROR", ignoreCase = true) || summary.status.equals("ERROR", ignoreCase = true) || summary.status.equals("CASCADE_RUN_STATUS_FAILED", ignoreCase = true) || terminationIsError -> ConversationStatus.ERROR
                 summary.status.equals("CASCADE_RUN_STATUS_IDLE", ignoreCase = true) || summary.status.equals("IDLE", ignoreCase = true) || summary.status.equals("CASCADE_RUN_STATUS_DONE", ignoreCase = true) || summary.status.equals("CASCADE_RUN_STATUS_COMPLETED", ignoreCase = true) -> ConversationStatus.IDLE
                 else -> ConversationStatus.UNKNOWN
             }
@@ -245,6 +405,8 @@ data class ConversationItem(
 
             val parentId = summary.parentConversationId ?: summary.trajectoryMetadata?.parentConversationId
             val depth = summary.nestingDepth ?: summary.trajectoryMetadata?.nestingDepth ?: 0
+            val projectId = summary.trajectoryMetadata?.projectId?.trim()?.takeIf { it.isNotEmpty() }
+            val normalizedWsUri = wsUri.trim().takeIf { it.isNotEmpty() }
 
             return ConversationItem(
                 id = id,
@@ -272,18 +434,90 @@ data class ConversationItem(
                 isSideQuestion = isSideQ,
                 branchParentId = summary.branchParentId,
                 branchParentTitle = summary.branchParentTitle,
-                forkStepIndex = summary.forkStepIndex
+                forkStepIndex = summary.forkStepIndex,
+                projectId = projectId,
+                workspaceUri = normalizedWsUri
             )
+        }
+
+        /**
+         * Fast-path pure-ASCII RFC3339 UTC parser (`YYYY-MM-DDTHH:MM:SS[.fffffffff]Z`),
+         * avoiding java.time / SimpleDateFormat overhead across 2,000+ conversation summaries.
+         */
+        fun parseRfc3339MillisFast(input: String): Long? {
+            val n = input.length
+            if (n < 20) return null
+            if (input[4] != '-' || input[7] != '-') return null
+            val sep = input[10]
+            if (sep != 'T' && sep != 't') return null
+            if (input[13] != ':' || input[16] != ':') return null
+            val tail = input[n - 1]
+            if (tail != 'Z' && tail != 'z') return null
+
+            fun digit(idx: Int): Int {
+                val d = input[idx].code - '0'.code
+                return if (d in 0..9) d else -1
+            }
+
+            val y0 = digit(0); val y1 = digit(1); val y2 = digit(2); val y3 = digit(3)
+            val m0 = digit(5); val m1 = digit(6)
+            val d0 = digit(8); val d1 = digit(9)
+            val h0 = digit(11); val h1 = digit(12)
+            val min0 = digit(14); val min1 = digit(15)
+            val s0 = digit(17); val s1 = digit(18)
+            if ((y0 or y1 or y2 or y3 or m0 or m1 or d0 or d1 or h0 or h1 or min0 or min1 or s0 or s1) < 0) {
+                return null
+            }
+
+            val year = y0 * 1000 + y1 * 100 + y2 * 10 + y3
+            val month = m0 * 10 + m1
+            val day = d0 * 10 + d1
+            val hour = h0 * 10 + h1
+            val minute = min0 * 10 + min1
+            val second = s0 * 10 + s1
+            if (month !in 1..12 || day !in 1..31 || hour !in 0..23 || minute !in 0..59 || second !in 0..60) {
+                return null
+            }
+
+            var fracMillis = 0L
+            if (n > 20) {
+                if (input[19] != '.') return null
+                val end = n - 1
+                if (20 >= end) return null
+                var weight = 100L
+                var i = 20
+                while (i < end) {
+                    val d = digit(i)
+                    if (d < 0) return null
+                    if (weight > 0L) {
+                        fracMillis += d * weight
+                        weight /= 10L
+                    }
+                    i++
+                }
+            }
+
+            // Howard Hinnant days-from-civil algorithm (exact Gregorian days since 1970-01-01).
+            val yAdj = year.toLong() - if (month <= 2) 1L else 0L
+            val era = (if (yAdj >= 0L) yAdj else yAdj - 399L) / 400L
+            val yoe = yAdj - era * 400L
+            val doy = (153L * (month + if (month > 2) -3 else 9) + 2L) / 5L + day - 1L
+            val doe = yoe * 365L + yoe / 4L - yoe / 100L + doy
+            val daysSinceEpoch = era * 146097L + doe - 719468L
+            val unixSeconds = daysSinceEpoch * 86400L + hour * 3600L + minute * 60L + second
+            return unixSeconds * 1000L + fracMillis
         }
 
         fun parseIsoDate(isoString: String?): Long {
             if (isoString.isNullOrBlank()) return 0L
             val trimmed = isoString.trim()
+            parseRfc3339MillisFast(trimmed)?.let { return it }
             val normalized = if (trimmed.contains(' ') && !trimmed.contains('T')) {
                 trimmed.replace(' ', 'T')
             } else {
                 trimmed
             }
+            parseRfc3339MillisFast(normalized)?.let { return it }
             return try {
                 Instant.parse(normalized).toEpochMilli()
             } catch (_: Exception) {
@@ -346,7 +580,9 @@ data class LocalDraftSession(
             isSubagent = false,
             isUnread = false,
             isPinned = isPinned,
-            draftProject = project
+            draftProject = project,
+            projectId = project.rawId?.takeIf { it.isNotBlank() },
+            workspaceUri = project.uri.takeIf { it.isNotBlank() }
         )
     }
 }

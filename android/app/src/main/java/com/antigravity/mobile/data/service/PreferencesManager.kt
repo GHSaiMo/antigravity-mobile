@@ -440,6 +440,97 @@ class PreferencesManager(context: Context) {
     private val _groupByWorkspaceFlow = MutableStateFlow(groupByWorkspace)
     val groupByWorkspaceFlow: StateFlow<Boolean> = _groupByWorkspaceFlow.asStateFlow()
 
+    // MARK: - Workbench Mode (工作台模式，严格仅作用于当前设备，默认全部关闭，不受远端 ui-prefs 覆盖)
+
+    /** 首页：工作区折叠分组与抽屉（设备本地，默认关闭） */
+    var groupConversationsByWorkspace: Boolean
+        get() = prefs.getBoolean(KEY_GROUP_CONVERSATIONS_BY_WORKSPACE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_GROUP_CONVERSATIONS_BY_WORKSPACE, value).apply()
+            _groupConversationsByWorkspaceFlow.value = value
+        }
+
+    private val _groupConversationsByWorkspaceFlow = MutableStateFlow(groupConversationsByWorkspace)
+    val groupConversationsByWorkspaceFlow: StateFlow<Boolean> = _groupConversationsByWorkspaceFlow.asStateFlow()
+
+    /** 首页：状态快捷筛选条（设备本地，默认关闭） */
+    var showHomeStatusFilterBar: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_HOME_STATUS_FILTER_BAR, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_HOME_STATUS_FILTER_BAR, value).apply()
+            _showHomeStatusFilterBarFlow.value = value
+        }
+
+    private val _showHomeStatusFilterBarFlow = MutableStateFlow(showHomeStatusFilterBar)
+    val showHomeStatusFilterBarFlow: StateFlow<Boolean> = _showHomeStatusFilterBarFlow.asStateFlow()
+
+    /** 首页：会话卡片 Git 分支标签（设备本地，默认关闭） */
+    var showConversationBranchBadge: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_CONVERSATION_BRANCH_BADGE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_CONVERSATION_BRANCH_BADGE, value).apply()
+            _showConversationBranchBadgeFlow.value = value
+        }
+
+    private val _showConversationBranchBadgeFlow = MutableStateFlow(showConversationBranchBadge)
+    val showConversationBranchBadgeFlow: StateFlow<Boolean> = _showConversationBranchBadgeFlow.asStateFlow()
+
+    /** 对话界面：右上角「概览」浮层（设备本地，默认关闭） */
+    var useFloatingOverviewHub: Boolean
+        get() = prefs.getBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, value).apply()
+            _useFloatingOverviewHubFlow.value = value
+        }
+
+    private val _useFloatingOverviewHubFlow = MutableStateFlow(useFloatingOverviewHub)
+    val useFloatingOverviewHubFlow: StateFlow<Boolean> = _useFloatingOverviewHubFlow.asStateFlow()
+
+    /** 对话界面：轻量气泡附件菜单（设备本地，默认关闭） */
+    var useGlassAttachmentPopover: Boolean
+        get() = prefs.getBoolean(KEY_USE_GLASS_ATTACHMENT_POPOVER, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_USE_GLASS_ATTACHMENT_POPOVER, value).apply()
+            _useGlassAttachmentPopoverFlow.value = value
+        }
+
+    private val _useGlassAttachmentPopoverFlow = MutableStateFlow(useGlassAttachmentPopover)
+    val useGlassAttachmentPopoverFlow: StateFlow<Boolean> = _useGlassAttachmentPopoverFlow.asStateFlow()
+
+    /** 是否有任意工作台模块开启 */
+    val isWorkbenchModeActive: Boolean
+        get() = groupConversationsByWorkspace ||
+            showHomeStatusFilterBar ||
+            showConversationBranchBadge ||
+            useFloatingOverviewHub ||
+            useGlassAttachmentPopover
+
+    /** 当前开启的工作台模块数量（0..5） */
+    val enabledWorkbenchModuleCount: Int
+        get() = listOf(
+            groupConversationsByWorkspace,
+            showHomeStatusFilterBar,
+            showConversationBranchBadge,
+            useFloatingOverviewHub,
+            useGlassAttachmentPopover
+        ).count { it }
+
+    /** 一键开启或关闭全部 5 个工作台模块（设备本地） */
+    fun setAllWorkbenchModulesEnabled(enabled: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_GROUP_CONVERSATIONS_BY_WORKSPACE, enabled)
+            .putBoolean(KEY_SHOW_HOME_STATUS_FILTER_BAR, enabled)
+            .putBoolean(KEY_SHOW_CONVERSATION_BRANCH_BADGE, enabled)
+            .putBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, enabled)
+            .putBoolean(KEY_USE_GLASS_ATTACHMENT_POPOVER, enabled)
+            .apply()
+        _groupConversationsByWorkspaceFlow.value = enabled
+        _showHomeStatusFilterBarFlow.value = enabled
+        _showConversationBranchBadgeFlow.value = enabled
+        _useFloatingOverviewHubFlow.value = enabled
+        _useGlassAttachmentPopoverFlow.value = enabled
+    }
+
     var cockpitEmailMasked: Boolean
         get() = prefs.getBoolean(KEY_COCKPIT_EMAIL_MASKED, false)
         set(value) {
@@ -797,7 +888,8 @@ class PreferencesManager(context: Context) {
             if (modelPickerQuotaWeekly != remoteWeekly) modelPickerQuotaWeekly = remoteWeekly
             if (showInputBarPermissionChip != remote.showInputBarPermissionChip) showInputBarPermissionChip = remote.showInputBarPermissionChip
             remote.confirmBeforeStop?.let { if (confirmBeforeStop != it) confirmBeforeStop = it }
-            if (groupByWorkspace != remote.groupByWorkspace) groupByWorkspace = remote.groupByWorkspace
+            // Workbench Mode toggles (including groupConversationsByWorkspace) are strictly device-local
+            // and must never be overwritten by remote Desktop ui-prefs.
             val bucket = QuotaBucketKind.fromKey(remote.selectedQuotaBucket)
             if (selectedQuotaBucket != bucket) selectedQuotaBucket = bucket
             if (cockpitEmailMasked != remote.cockpitEmailMasked) cockpitEmailMasked = remote.cockpitEmailMasked
@@ -937,6 +1029,65 @@ class PreferencesManager(context: Context) {
     var enableLiveNotifications: Boolean
         get() = prefs.getBoolean(KEY_LIVE_NOTIFICATIONS, true)
         set(value) = prefs.edit().putBoolean(KEY_LIVE_NOTIFICATIONS, value).apply()
+
+    // MARK: - Notification Sounds (通知提示音，与 iOS AppSettings 保持一致)
+
+    private fun normalizeSoundPref(raw: String?, fallback: String): String {
+        val clean = raw?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
+        return when {
+            clean.isEmpty() -> fallback
+            clean == "none" -> "silence"
+            else -> clean
+        }
+    }
+
+    /** 任务完成提示音（默认 "glass"） */
+    var notificationCompleteSound: String
+        get() = normalizeSoundPref(prefs.getString(KEY_NOTIFICATION_COMPLETE_SOUND, DEFAULT_COMPLETE_SOUND), DEFAULT_COMPLETE_SOUND)
+        set(value) {
+            val normalized = normalizeSoundPref(value, DEFAULT_COMPLETE_SOUND)
+            prefs.edit().putString(KEY_NOTIFICATION_COMPLETE_SOUND, normalized).apply()
+            _notificationCompleteSoundFlow.value = normalized
+        }
+
+    private val _notificationCompleteSoundFlow = MutableStateFlow(notificationCompleteSound)
+    val notificationCompleteSoundFlow: StateFlow<String> = _notificationCompleteSoundFlow.asStateFlow()
+
+    /** 需要确认提示音（默认 "alarm"） */
+    var notificationActionSound: String
+        get() = normalizeSoundPref(prefs.getString(KEY_NOTIFICATION_ACTION_SOUND, DEFAULT_ACTION_SOUND), DEFAULT_ACTION_SOUND)
+        set(value) {
+            val normalized = normalizeSoundPref(value, DEFAULT_ACTION_SOUND)
+            prefs.edit().putString(KEY_NOTIFICATION_ACTION_SOUND, normalized).apply()
+            _notificationActionSoundFlow.value = normalized
+        }
+
+    private val _notificationActionSoundFlow = MutableStateFlow(notificationActionSound)
+    val notificationActionSoundFlow: StateFlow<String> = _notificationActionSoundFlow.asStateFlow()
+
+    /** 失败与异常提示音（默认 "suspense"） */
+    var notificationErrorSound: String
+        get() = normalizeSoundPref(prefs.getString(KEY_NOTIFICATION_ERROR_SOUND, DEFAULT_ERROR_SOUND), DEFAULT_ERROR_SOUND)
+        set(value) {
+            val normalized = normalizeSoundPref(value, DEFAULT_ERROR_SOUND)
+            prefs.edit().putString(KEY_NOTIFICATION_ERROR_SOUND, normalized).apply()
+            _notificationErrorSoundFlow.value = normalized
+        }
+
+    private val _notificationErrorSoundFlow = MutableStateFlow(notificationErrorSound)
+    val notificationErrorSoundFlow: StateFlow<String> = _notificationErrorSoundFlow.asStateFlow()
+
+    /** 恢复默认提示音（完成=glass，需确认=alarm，失败与异常=suspense） */
+    fun resetNotificationSoundsToDefault() {
+        prefs.edit()
+            .putString(KEY_NOTIFICATION_COMPLETE_SOUND, DEFAULT_COMPLETE_SOUND)
+            .putString(KEY_NOTIFICATION_ACTION_SOUND, DEFAULT_ACTION_SOUND)
+            .putString(KEY_NOTIFICATION_ERROR_SOUND, DEFAULT_ERROR_SOUND)
+            .apply()
+        _notificationCompleteSoundFlow.value = DEFAULT_COMPLETE_SOUND
+        _notificationActionSoundFlow.value = DEFAULT_ACTION_SOUND
+        _notificationErrorSoundFlow.value = DEFAULT_ERROR_SOUND
+    }
 
     private val _liveActivitySummaryVisibilityFlow = MutableStateFlow(
         prefs.getString(KEY_LIVE_ACTIVITY_SUMMARY_VISIBILITY, SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN)
@@ -1728,6 +1879,14 @@ class PreferencesManager(context: Context) {
         lastRemoteUIPrefsUpdatedAtMs = 0L
         _themeModeFlow.value = "system"
         _groupByWorkspaceFlow.value = true
+        _groupConversationsByWorkspaceFlow.value = false
+        _showHomeStatusFilterBarFlow.value = false
+        _showConversationBranchBadgeFlow.value = false
+        _useFloatingOverviewHubFlow.value = false
+        _useGlassAttachmentPopoverFlow.value = false
+        _notificationCompleteSoundFlow.value = DEFAULT_COMPLETE_SOUND
+        _notificationActionSoundFlow.value = DEFAULT_ACTION_SOUND
+        _notificationErrorSoundFlow.value = DEFAULT_ERROR_SOUND
         _conversationSortOrderFlow.value = SORT_ORDER_RECENT
         _gatewayPlatformFlow.value = null
         _gatewayBaseUrlFlow.value = null
@@ -1809,6 +1968,11 @@ class PreferencesManager(context: Context) {
         private const val KEY_SHOW_INPUT_BAR_PERMISSION_CHIP = "show_input_bar_permission_chip"
         private const val KEY_CONFIRM_BEFORE_STOP = "confirm_before_stop"
         private const val KEY_GROUP_BY_WORKSPACE = "group_by_workspace"
+        const val KEY_GROUP_CONVERSATIONS_BY_WORKSPACE = "group_conversations_by_workspace"
+        const val KEY_SHOW_HOME_STATUS_FILTER_BAR = "show_home_status_filter_bar"
+        const val KEY_SHOW_CONVERSATION_BRANCH_BADGE = "show_conversation_branch_badge"
+        const val KEY_USE_FLOATING_OVERVIEW_HUB = "use_floating_overview_hub"
+        const val KEY_USE_GLASS_ATTACHMENT_POPOVER = "use_glass_attachment_popover"
         private const val KEY_FAVORITE_MODEL_1 = "favorite_model_1"
         private const val KEY_FAVORITE_MODEL_2 = "favorite_model_2"
         private const val KEY_DEFAULT_GEMINI_MODEL = "default_gemini_model"
@@ -1816,6 +1980,12 @@ class PreferencesManager(context: Context) {
         private const val KEY_DEFAULT_ORCHESTRATOR_MODEL = "default_orchestrator_model"
         private const val KEY_DEFAULT_NEW_SESSION_PROVIDER = "default_new_session_provider"
         private const val KEY_LIVE_NOTIFICATIONS = "live_notifications"
+        const val KEY_NOTIFICATION_COMPLETE_SOUND = "notification_complete_sound"
+        const val KEY_NOTIFICATION_ACTION_SOUND = "notification_action_sound"
+        const val KEY_NOTIFICATION_ERROR_SOUND = "notification_error_sound"
+        const val DEFAULT_COMPLETE_SOUND = "glass"
+        const val DEFAULT_ACTION_SOUND = "alarm"
+        const val DEFAULT_ERROR_SOUND = "suspense"
         private const val KEY_LIVE_ACTIVITY_SUMMARY_VISIBILITY = "live_activity_summary_visibility"
         const val SUMMARY_VISIBILITY_ALWAYS = "always"
         const val SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN = "lockScreenHidden"

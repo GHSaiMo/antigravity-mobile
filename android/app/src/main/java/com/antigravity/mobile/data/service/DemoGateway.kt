@@ -1135,6 +1135,21 @@ object DemoGateway {
                 put("reset_time", isoNowOffset(6720))
                 put("reset_friendly", "4d 16h")
             })
+            put("banked_resets", buildJsonArray {
+                add(buildJsonObject {
+                    put("reset_id", "demo-reset-ultra-all")
+                    put("display_label", t("额度重置卡", "Quota Reset", "クォータリセット", zhHant = "額度重設卡", tr = "Kota Sıfırlama"))
+                    put("expire_time", isoNowOffset(14L * 24L * 60L))
+                    put("claimable", true)
+                    put("remaining_count", 2)
+                    put("bucket_ids", buildJsonArray {
+                        add(JsonPrimitive("gemini-5h"))
+                        add(JsonPrimitive("gemini-weekly"))
+                        add(JsonPrimitive("3p-5h"))
+                        add(JsonPrimitive("3p-weekly"))
+                    })
+                })
+            })
             put("updated_at", nowSec)
         }
         val pro = buildJsonObject {
@@ -1166,6 +1181,22 @@ object DemoGateway {
                 put("remaining_percent", 91.0)
                 put("reset_time", isoNowOffset(8400))
                 put("reset_friendly", "5d 20h")
+            })
+            put("banked_resets", buildJsonArray {
+                add(buildJsonObject {
+                    put("reset_id", "demo-reset-pro-all")
+                    put("display_label", t("额度重置卡", "Quota Reset", "クォータリセット", zhHant = "額度重設卡", tr = "Kota Sıfırlama"))
+                    put("expire_time", isoNowOffset(9L * 24L * 60L))
+                    put("claimable", false)
+                    put("ineligible_reason", "USAGE_BELOW_THRESHOLD")
+                    put("remaining_count", 1)
+                    put("bucket_ids", buildJsonArray {
+                        add(JsonPrimitive("gemini-5h"))
+                        add(JsonPrimitive("gemini-weekly"))
+                        add(JsonPrimitive("3p-5h"))
+                        add(JsonPrimitive("3p-weekly"))
+                    })
+                })
             })
             put("updated_at", nowSec)
         }

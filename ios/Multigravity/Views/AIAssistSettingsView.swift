@@ -143,6 +143,36 @@ struct AIAssistSettingsView: View {
         }
     }
 
+    private var swarmToggleLabel: String {
+        switch devLang.kind {
+        case .simplifiedChinese:
+            return "蜂群界面翻译"
+        case .traditionalChinese:
+            return "蜂群介面翻譯"
+        case .japanese:
+            return "スウォーム画面の翻訳"
+        case .turkish:
+            return "Swarm Arayüzü Çevirisi"
+        default:
+            return "Swarm Board Translation"
+        }
+    }
+
+    private var swarmToggleSubtitle: String {
+        switch devLang.kind {
+        case .simplifiedChinese:
+            return "打开蜂群看板时将英文标题、目标、工作流主题、状态与协作板消息翻译为简体中文"
+        case .traditionalChinese:
+            return "開啟蜂群看板時將英文標題、目標、工作流主題、狀態與協作板訊息翻譯為繁體中文"
+        case .japanese:
+            return "スウォームボードの英語タイトル・目標・スレッド・状況・ボード投稿を日本語に翻訳"
+        case .turkish:
+            return "Swarm panosundaki İngilizce başlıkları, hedefleri, akışları, durumları ve pano mesajlarını Türkçeye çevirir"
+        default:
+            return "Translate English swarm titles, goals, threads, statuses, and board posts into \(devLang.englishDisplayName)"
+        }
+    }
+
     private var translationSectionFooter: String {
         switch devLang.kind {
         case .simplifiedChinese:
@@ -224,6 +254,22 @@ struct AIAssistSettingsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(stepDetailToggleLabel)
                             Text(stepDetailToggleSubtitle)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .disabled(settings.isDemoMode || !manager.isAvailable)
+
+                    Toggle(isOn: Binding(
+                        get: { manager.prefs.swarmTranslateEnabled },
+                        set: { newVal in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            Task { await manager.setSwarmTranslateEnabled(newVal) }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(swarmToggleLabel)
+                            Text(swarmToggleSubtitle)
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }

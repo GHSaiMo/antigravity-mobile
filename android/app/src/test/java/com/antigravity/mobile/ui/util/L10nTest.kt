@@ -668,4 +668,56 @@ class L10nTest {
             L10n.setLanguagePreference("system")
         }
     }
+
+    @Test
+    fun testWorkbenchAndNotificationSoundsLocalization() {
+        val prevLocale = Locale.getDefault()
+        try {
+            // English
+            L10n.setLanguagePreference("en")
+            assertEquals("Workbench Mode", "工作台模式".loc)
+            assertEquals("3/5 On", "已开 %d/5".loc(3))
+            assertEquals("Failure & Errors", "失败与异常".loc)
+            assertEquals("Suspense", "悬疑低音".loc)
+            assertEquals("Restore Default Sounds", "恢复默认提示音".loc)
+            assertEquals("Follow system default alert sound", "跟随系统默认提示音".loc)
+            assertEquals("No Running chats in \"Demo\"", "「%s」暂无%s会话".loc("Demo", "Running"))
+            assertEquals("Show 4 More", "展开其余 %d 个会话".loc(4))
+            assertEquals("Tasks 2 · Agents 1", "终端 %1\$d · 子智能体 %2\$d".loc(2, 1))
+            assertEquals("Show Original", "查看原文".loc)
+
+            // Japanese
+            L10n.setLanguagePreference("ja")
+            assertEquals("ワークベンチモード", "工作台模式".loc)
+            assertEquals("3/5 オン", "已开 %d/5".loc(3))
+            assertEquals("失敗と異常", "失败与异常".loc)
+            assertEquals("システム標準の通知音を使用", "跟随系统默认提示音".loc)
+            assertEquals("「Demo」に実行中の会話はありません", "「%s」暂无%s会话".loc("Demo", "実行中"))
+            assertEquals("ターミナル 2 · サブAgent 1", "终端 %1\$d · 子智能体 %2\$d".loc(2, 1))
+
+            // Traditional Chinese
+            L10n.setLanguagePreference("zh-Hant")
+            assertEquals("工作台模式", "工作台模式".loc)
+            assertEquals("已開 3/5", "已开 %d/5".loc(3))
+            assertEquals("失敗與異常", "失败与异常".loc)
+            assertEquals("跟隨系統預設提示音", "跟随系统默认提示音".loc)
+            assertEquals("「Demo」暫無執行中對話", "「%s」暂无%s会话".loc("Demo", "執行中"))
+            assertEquals("終端 2 · 子智慧體 1", "终端 %1\$d · 子智能体 %2\$d".loc(2, 1))
+
+            // Turkish
+            L10n.setLanguagePreference("tr")
+            assertEquals("Çalışma Tezgahı Modu", "工作台模式".loc)
+            assertEquals("3/5 Açık", "已开 %d/5".loc(3))
+            assertEquals("Başarısızlık ve Hatalar", "失败与异常".loc)
+            assertEquals("Sistem varsayılan bildirim sesini kullan", "跟随系统默认提示音".loc)
+            assertEquals("\"Demo\" içinde Çalışıyor sohbet yok", "「%s」暂无%s会话".loc("Demo", "Çalışıyor"))
+            assertEquals("Görev 2 · Ajan 1", "终端 %1\$d · 子智能体 %2\$d".loc(2, 1))
+
+            // Key-set parity check (EN vs TR exposed maps)
+            assertEquals(L10n.dictEnForTest().keys, L10n.dictTrForTest().keys)
+        } finally {
+            Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference("system")
+        }
+    }
 }

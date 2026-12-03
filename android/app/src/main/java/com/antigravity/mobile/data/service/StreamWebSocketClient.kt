@@ -21,7 +21,7 @@ enum class ConnectionStatus {
 
 class StreamWebSocketClient(
     private val prefs: PreferencesManager,
-    private val connectionManager: ConnectionManager? = null
+    internal val connectionManager: ConnectionManager? = null
 ) {
     private val json = JsonConfig.instance
 
@@ -51,6 +51,9 @@ class StreamWebSocketClient(
     @Volatile private var lastFrameAtMs: Long = 0L
     @Volatile private var lastStreamRev: Long = 0L
     @Volatile private var revCascadeId: String? = null
+    @Volatile private var activeRouteKey: String? = null
+    @Volatile internal var lastConnectedRouteKey: String? = null
+    @Volatile internal var lastResumeAtMs: Long = 0L
     private val deltaReassembler = StreamDeltaReassembler()
 
     private val demoConversationListener: (String) -> Unit = { mutatedId ->
@@ -78,9 +81,25 @@ class StreamWebSocketClient(
             (System.currentTimeMillis() - last) <= withinMs
     }
 
+    internal fun currentEffectiveRouteKey(): String? {
+        if (prefs.isDemoMode || DemoGateway.isEnabled) {
+            return ConnectionManager.normalizedEndpointKey(DemoGateway.BASE_URL)
+        }
+        val avoidLan = connectionManager?.let { !it.isDirectWifi } ?: false
+        val baseUrl = prefs.getEffectiveGatewayUrl(avoidLan, connectionManager) ?: prefs.gatewayBaseUrl
+        return ConnectionManager.normalizedEndpointKey(baseUrl)
+    }
+
     init {
         connectionManager?.addOnRouteChangedListener { newUrl ->
             if (activeCascadeId != null && !isIntentionallyClosed) {
+                val latestKey = currentEffectiveRouteKey() ?: ConnectionManager.normalizedEndpointKey(newUrl)
+                val status = _connectionStatus.value
+                if (latestKey != null && latestKey == activeRouteKey &&
+                    (status == ConnectionStatus.CONNECTED || status == ConnectionStatus.CONNECTING)
+                ) {
+                    return@addOnRouteChangedListener
+                }
                 Log.d("StreamWS", "Route changed to $newUrl, reconnecting stream...")
                 disconnect(intentional = false)
                 startConnection()
@@ -94,8 +113,16 @@ class StreamWebSocketClient(
         startConnection()
     }
 
-    fun connect(cascadeId: String) {
-        if (_connectionStatus.value == ConnectionStatus.CONNECTED && activeCascadeId == cascadeId) {
+    fun connect(cascadeId: String, force: Boolean = false) {
+        val currentStatus = _connectionStatus.value
+        val currentRoute = currentEffectiveRouteKey()
+        if (!force && activeCascadeId == cascadeId &&
+            (currentStatus == ConnectionStatus.CONNECTED || currentStatus == ConnectionStatus.CONNECTING) &&
+            (currentRoute == null || currentRoute == activeRouteKey)
+        ) {
+            if (currentRoute != null) {
+                lastConnectedRouteKey = currentRoute
+            }
             return
         }
 
@@ -133,6 +160,9 @@ class StreamWebSocketClient(
     private fun startConnection() {
         val cascadeId = activeCascadeId ?: return
         if (prefs.isDemoMode || DemoGateway.isEnabled) {
+            val demoKey = ConnectionManager.normalizedEndpointKey(DemoGateway.BASE_URL)
+            activeRouteKey = demoKey
+            lastConnectedRouteKey = demoKey
             _connectionStatus.value = ConnectionStatus.CONNECTED
             openedAtMs = System.currentTimeMillis()
             DemoGateway.addConversationListener(demoConversationListener)
@@ -144,6 +174,9 @@ class StreamWebSocketClient(
             _connectionStatus.value = ConnectionStatus.FAILED
             return
         }
+        val routeKey = ConnectionManager.normalizedEndpointKey(baseUrl)
+        activeRouteKey = routeKey
+        lastConnectedRouteKey = routeKey
 
         val gen = ++connectionGeneration
         connectWatchdogJob?.cancel()

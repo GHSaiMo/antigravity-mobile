@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	liveTextCacheMaxEntries         = 1000
+	liveTextCacheMaxEntries         = 1500
 	liveTextFailBackoff             = 5 * time.Minute
 	liveTextBatchTimeout            = 15 * time.Second
 	liveTextSingleTimeout           = 12 * time.Second
@@ -43,6 +43,7 @@ const (
 	liveTextKindStep    = "step"
 	liveTextKindFocus   = "focus"
 	liveTextKindChapter = "chapter"
+	liveTextKindSwarm   = "swarm"
 )
 
 type liveTextCacheEntry struct {

@@ -25,6 +25,8 @@
     tDetailSub: "Translates thinking blocks only when expanded and tool group headers. Tool output results are NEVER auto-translated.",
     tChapter: "Outline chapter title translation",
     tChapterSub: "Generates and translates section chapter titles in the Conversation Outline drawer.",
+    tSwarm: "Swarm board translation",
+    tSwarmSub: "Translates English Swarm titles, goals, threads, statuses, and board posts across mobile & web dashboards.",
     tNextPrompt: "Next-prompt suggestion chips",
     tNextPromptSub: "Shows AI-predicted follow-up prompt chips above the input box after a turn completes.",
     tRehydrate: "Post-compact context rehydration",
@@ -87,6 +89,8 @@
     tDetailSub: "Düşünce bloklarını yalnızca açıldığında ve araç grubu başlıklarını çevirir. Araç çıktıları ASLA otomatik çevrilmez.",
     tChapter: "Anahat bölüm başlığı çevirisi",
     tChapterSub: "Sohbet Anahattı çekmecesinde bölüm başlıklarını otomatik oluşturur ve çevirir.",
+    tSwarm: "Swarm arayüzü çevirisi",
+    tSwarmSub: "Swarm panosundaki İngilizce başlıkları, hedefleri, akışları, durumları ve pano mesajlarını çevirir.",
     tNextPrompt: "Sonraki istem öneri çipleri",
     tNextPromptSub: "Bir tur tamamlandıktan sonra giriş kutusunun üstünde AI destekli takip önerileri gösterir.",
     tRehydrate: "Sıkıştırma sonrası bağlam yenileme",
@@ -149,6 +153,8 @@
     tDetailSub: "思考ブロックは展開時のみ翻訳。ツール実行結果は自動翻訳しません。",
     tChapter: "アウトライン章タイトル自動翻訳",
     tChapterSub: "会話アウトラインドロワーのセクション見出しを自動生成・翻訳します。",
+    tSwarm: "スウォーム画面の翻訳",
+    tSwarmSub: "スウォームボードの英語タイトル・目標・スレッド・状況・ボード投稿を翻訳します。",
     tNextPrompt: "次のプロンプト提案チップ",
     tNextPromptSub: "応答完了後に入力欄の上に次の質問・指示候補を表示します。",
     tRehydrate: "圧縮後のコンテキスト再注入",
@@ -211,6 +217,8 @@
     tDetailSub: "僅在手動展開思考過程時按需翻譯，並翻譯工具步驟標題；命令輸出與檔案內容永不翻譯。",
     tChapter: "大綱章節標題自動翻譯",
     tChapterSub: "在右側對話大綱抽屜中自動產生並翻譯階段章節標題。",
+    tSwarm: "蜂群介面翻譯",
+    tSwarmSub: "開啟蜂群看板時將英文標題、目標、工作流主題、狀態與協作板訊息翻譯為繁體中文。",
     tNextPrompt: "下一步提示詞建議氣泡",
     tNextPromptSub: "每輪對話完成後在輸入框上方顯示快捷後續指令建議。",
     tRehydrate: "壓縮後自動補回關鍵記憶",
@@ -273,6 +281,8 @@
     tDetailSub: "仅在手动展开思考过程时按需翻译，并翻译工具步骤标题；命令输出与文件内容永不翻译。",
     tChapter: "对话大纲章节标题翻译",
     tChapterSub: "在右侧「第 X/Y 轮」大纲抽屉中自动生成并翻译阶段章节标题。",
+    tSwarm: "蜂群界面翻译",
+    tSwarmSub: "打开蜂群看板时将英文标题、目标、工作流主题、状态与协作板消息翻译为简体中文。",
     tNextPrompt: "下一步提示词建议气泡",
     tNextPromptSub: "每轮对话完成后在输入框上方挂载快捷追问与后续指令建议。",
     tRehydrate: "压缩后自动补回关键记忆",
@@ -331,6 +341,7 @@
       focusTranslateEnabled: false,
       stepDetailTranslateEnabled: false,
       chapterTitleTranslateEnabled: false,
+      swarmTranslateEnabled: false,
       nextPromptEnabled: false,
       postCompactRehydrateEnabled: false,
       engineMode: "",
@@ -1763,7 +1774,7 @@
   };
 
   function shortEngineTag() {
-    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.nextPromptEnabled);
+    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.swarmTranslateEnabled || state.prefs.nextPromptEnabled);
     if (!anyOn) return QL.engineOff;
     if (!state.usingCustomEngine) {
       return String(state.prefs.engineMode || "").toLowerCase() === "builtin" ? QL.engineBuiltin : QL.engineUnset;
@@ -1792,7 +1803,7 @@
       if (tag) tag.textContent = "";
       return;
     }
-    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.nextPromptEnabled);
+    const anyOn = !!(state.prefs.titleTranslateEnabled || state.prefs.stepPlanTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled || state.prefs.chapterTitleTranslateEnabled || state.prefs.swarmTranslateEnabled || state.prefs.nextPromptEnabled);
     const isBuiltin = String(state.prefs.engineMode || "").toLowerCase() === "builtin";
     if (rightWrap) {
       rightWrap.style.display = anyOn ? "inline-flex" : "none";
@@ -2637,6 +2648,7 @@
       ["focusTranslateEnabled", L.tFocus, L.tFocusSub],
       ["stepDetailTranslateEnabled", L.tDetail, L.tDetailSub],
       ["chapterTitleTranslateEnabled", L.tChapter, L.tChapterSub],
+      ["swarmTranslateEnabled", L.tSwarm, L.tSwarmSub],
       ["nextPromptEnabled", L.tNextPrompt, L.tNextPromptSub],
       ["postCompactRehydrateEnabled", L.tRehydrate, L.tRehydrateSub]
     ];

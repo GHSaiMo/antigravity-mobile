@@ -29,8 +29,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.SubagentItem
+import com.antigravity.mobile.data.service.AIAssistCache
+import com.antigravity.mobile.data.service.AIAssistTranslateItem
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.rememberHaptic
+
+internal fun localizeSubagentTypeBadge(rawType: String?, displayName: String): String? {
+    val raw = rawType?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (raw == displayName) return null
+    if (L10n.currentLang == L10n.AppLang.EN) return raw
+    return when (raw.lowercase()) {
+        "browser" -> "浏览器".loc
+        "research" -> "调研".loc
+        "self" -> "通用".loc
+        "image-generator", "image_generator" -> "图像".loc
+        else -> raw
+    }
+}
 
 /** 当前会话派发的子代理：点一行进入子会话（只读），运行中的可单独关停。 */
 @Composable
@@ -49,6 +65,55 @@ fun SubagentsCard(
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     val runningCount = items.count { it.isRunning }
+
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
+    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val currentCascadeId = LocalCurrentCascadeId.current
+    var translatedTexts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val itemsSignature = remember(items) {
+        items.joinToString("\u001F") { "${it.conversationId}:${it.displayName}:${it.prompt.orEmpty()}" }
+    }
+
+    LaunchedEffect(itemsSignature, contentTranslateActive, currentCascadeId) {
+        if (!contentTranslateActive) return@LaunchedEffect
+        val reqItems = buildList {
+            for (item in items) {
+                val rawName = item.displayName.trim()
+                if (rawName.isNotEmpty() && AIAssistCache.needsStepDetailTranslation(rawName)) {
+                    add(AIAssistTranslateItem(id = "n:${item.conversationId}", kind = "subagent", text = rawName))
+                }
+                val rawPrompt = item.prompt?.trim().orEmpty()
+                if (rawPrompt.isNotEmpty() && AIAssistCache.needsStepDetailTranslation(rawPrompt)) {
+                    add(AIAssistTranslateItem(id = "p:${item.conversationId}", kind = "subagent", text = rawPrompt))
+                }
+            }
+        }
+        if (reqItems.isEmpty()) return@LaunchedEffect
+        val map = AIAssistCache.translateStepDetailsOnDemand(
+            items = reqItems,
+            sourceModule = "android.subagents_card",
+            cascadeId = currentCascadeId,
+            allowAnyContentGate = true
+        )
+        if (map.isNotEmpty()) {
+            translatedTexts = translatedTexts + map
+        }
+    }
+
+    fun resolvedDisplayName(item: SubagentItem): String {
+        if (!contentTranslateActive) return item.displayName
+        return translatedTexts["n:${item.conversationId}"]
+            ?: AIAssistCache.cachedStepDetailTranslation("subagent", item.displayName)
+            ?: item.displayName
+    }
+
+    fun resolvedPrompt(item: SubagentItem): String? {
+        val p = item.prompt?.takeIf { it.isNotBlank() } ?: return null
+        if (!contentTranslateActive) return p
+        return translatedTexts["p:${item.conversationId}"]
+            ?: AIAssistCache.cachedStepDetailTranslation("subagent", p)
+            ?: p
+    }
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -88,7 +153,7 @@ fun SubagentsCard(
                     }
                     Text(
                         text = when {
-                            singleOpenable != null -> "%s · 点按查看".loc(singleOpenable.displayName)
+                            singleOpenable != null -> "%s · 点按查看".loc(resolvedDisplayName(singleOpenable))
                             runningCount > 0 -> "$runningCount 个子代理运行中".loc
                             else -> "${items.size} 个子代理".loc
                         },
@@ -148,7 +213,11 @@ fun SubagentsCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                SubagentInfo(item)
+                                SubagentInfo(
+                                    item = item,
+                                    displayName = resolvedDisplayName(item),
+                                    prompt = resolvedPrompt(item)
+                                )
                                 if (!item.isGone) {
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowRight,
@@ -197,7 +266,7 @@ fun SubagentsCard(
 
     pendingStop?.let { target ->
         ConfirmStopSubagentDialog(
-            name = target.displayName,
+            name = resolvedDisplayName(target),
             onConfirm = {
                 pendingStop = null
                 onStop(target)
@@ -208,7 +277,11 @@ fun SubagentsCard(
 }
 
 @Composable
-private fun SubagentInfo(item: SubagentItem) {
+private fun SubagentInfo(
+    item: SubagentItem,
+    displayName: String = item.displayName,
+    prompt: String? = item.prompt
+) {
     val colors = AntigravityTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -219,7 +292,7 @@ private fun SubagentInfo(item: SubagentItem) {
                     .background(if (item.isRunning) colors.accentGreen else colors.textMuted.copy(alpha = 0.6f))
             )
             Text(
-                text = item.displayName,
+                text = displayName,
                 color = if (item.isGone) colors.textSecondary else colors.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
@@ -227,7 +300,7 @@ private fun SubagentInfo(item: SubagentItem) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
-            item.typeName?.takeIf { it.isNotBlank() && it != item.displayName }?.let { type ->
+            localizeSubagentTypeBadge(item.typeName, displayName)?.let { type ->
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
@@ -245,7 +318,7 @@ private fun SubagentInfo(item: SubagentItem) {
         if (meta.isNotEmpty()) {
             Text(text = meta, color = colors.textSecondary, fontSize = 11.sp)
         }
-        item.prompt?.takeIf { it.isNotBlank() }?.let {
+        prompt?.takeIf { it.isNotBlank() }?.let {
             Text(text = it, color = colors.textSecondary, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -316,6 +389,40 @@ fun SubagentInlineCard(
 ) {
     val colors = AntigravityTheme.colors
     val clickable = onClick != null && !item.isGone
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
+    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val currentCascadeId = LocalCurrentCascadeId.current
+    var translatedDisplayName by remember(item.conversationId, item.displayName, contentTranslateActive) {
+        mutableStateOf(
+            if (contentTranslateActive && item.displayName.isNotBlank()) {
+                AIAssistCache.cachedStepDetailTranslation("title", item.displayName)
+            } else null
+        )
+    }
+
+    LaunchedEffect(item.conversationId, item.displayName, contentTranslateActive, currentCascadeId) {
+        val raw = item.displayName.trim()
+        if (!contentTranslateActive || raw.isEmpty() || !AIAssistCache.needsStepDetailTranslation(raw)) return@LaunchedEffect
+        val hit = AIAssistCache.cachedStepDetailTranslation("title", raw)
+        if (!hit.isNullOrBlank()) {
+            translatedDisplayName = hit
+            return@LaunchedEffect
+        }
+        val res = AIAssistCache.translateStepDetailsOnDemand(
+            items = listOf(AIAssistTranslateItem(id = "sa", kind = "title", text = raw)),
+            sourceModule = "android.subagent_inline",
+            cascadeId = currentCascadeId,
+            allowAnyContentGate = true
+        )
+        res["sa"]?.takeIf { it.isNotBlank() }?.let { translatedDisplayName = it }
+    }
+
+    val resolvedDisplayName = if (contentTranslateActive) {
+        translatedDisplayName ?: AIAssistCache.cachedStepDetailTranslation("title", item.displayName) ?: item.displayName
+    } else {
+        item.displayName
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -340,7 +447,7 @@ fun SubagentInlineCard(
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = item.displayName,
+                text = resolvedDisplayName,
                 color = if (item.isGone) colors.textSecondary else colors.textPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
@@ -348,7 +455,7 @@ fun SubagentInlineCard(
                 overflow = TextOverflow.Ellipsis
             )
             val meta = buildList {
-                item.typeName?.takeIf { it.isNotBlank() && it != item.displayName }?.let { add(it) }
+                localizeSubagentTypeBadge(item.typeName, resolvedDisplayName)?.let { add(it) }
                 item.modelBadgeText?.takeIf { it.isNotBlank() }?.let { add(it) }
                 if (item.status != "done") item.statusText.takeIf { it.isNotEmpty() }?.let { add(it) }
                 if (item.isRunning) item.stepCount?.takeIf { it > 0 }?.let { add("$it 步".loc) }

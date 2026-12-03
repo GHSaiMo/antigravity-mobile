@@ -12,7 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,7 +47,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.ModelDefaults
 import com.antigravity.mobile.data.model.ModelOption
 import com.antigravity.mobile.data.model.ModelsResponse
+import com.antigravity.mobile.data.service.AlertSoundCategory
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.AppReleaseInfo
 import com.antigravity.mobile.data.service.AppUpdateInstaller
@@ -86,6 +87,9 @@ import com.antigravity.mobile.data.service.GatewayRouteKind
 import com.antigravity.mobile.data.service.LinkHealth
 import com.antigravity.mobile.data.service.LinkHealthState
 import com.antigravity.mobile.data.service.LinkSnapshot
+import com.antigravity.mobile.data.service.NotificationChannelManager
+import com.antigravity.mobile.data.service.NotificationSoundOption
+import com.antigravity.mobile.data.service.NotificationSoundPlayer
 import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.clearAIAssistLogs
 import com.antigravity.mobile.data.service.fetchAIAssistLogs
@@ -98,75 +102,18 @@ import com.antigravity.mobile.ui.theme.modelProviderAccent
 import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-private enum class SettingsSubpage {
-    MAIN,
-    NETWORK_DIAGNOSTICS,
-    COMPACT,
-    AGENT_PERMISSIONS,
-    NOTIFICATION_ALERTS,
-    AI_ASSIST,
-    AI_ASSIST_ENGINE,
-    AI_ASSIST_NEXT_PROMPT_ENGINE,
-    AI_ASSIST_LOGS,
-    TIPS,
-    HOST_UPDATES;
-
-    val title: String
-        get() = when (this) {
-            MAIN -> "设置".loc
-            NETWORK_DIAGNOSTICS -> "网络连接与诊断".loc
-            COMPACT -> "界面显示".loc
-            AGENT_PERMISSIONS -> "Agent 权限模式".loc
-            NOTIFICATION_ALERTS -> when (L10n.currentLang) {
-                L10n.AppLang.EN -> "Alert Types"
-                L10n.AppLang.JA -> "通知項目"
-                L10n.AppLang.TR -> "Bildirim Türleri"
-                L10n.AppLang.ZH_HANT -> "提醒內容"
-                L10n.AppLang.ZH -> "提醒内容"
-            }
-            AI_ASSIST -> when (L10n.currentLang) {
-                L10n.AppLang.EN -> "AI Assist"
-                L10n.AppLang.JA -> "AI アシスト"
-                L10n.AppLang.TR -> "AI Yardımcı"
-                L10n.AppLang.ZH_HANT -> "智慧輔助"
-                L10n.AppLang.ZH -> "智能辅助"
-            }
-            AI_ASSIST_ENGINE -> when (L10n.currentLang) {
-                L10n.AppLang.EN -> "Translation Engine"
-                L10n.AppLang.JA -> "翻訳推論チャネル"
-                L10n.AppLang.TR -> "Çeviri Motoru"
-                L10n.AppLang.ZH_HANT -> "翻譯推論通道"
-                L10n.AppLang.ZH -> "翻译推理通道"
-            }
-            AI_ASSIST_NEXT_PROMPT_ENGINE -> when (L10n.currentLang) {
-                L10n.AppLang.EN -> "Next-Prompt Engine"
-                L10n.AppLang.JA -> "プロンプト提案チャネル"
-                L10n.AppLang.TR -> "İstem Öneri Motoru"
-                L10n.AppLang.ZH_HANT -> "提示詞建議通道"
-                L10n.AppLang.ZH -> "提示词建议通道"
-            }
-            AI_ASSIST_LOGS -> when (L10n.currentLang) {
-                L10n.AppLang.EN -> "Translation Logs"
-                L10n.AppLang.JA -> "翻訳ログ"
-                L10n.AppLang.TR -> "Çeviri Günlükleri"
-                L10n.AppLang.ZH_HANT -> "翻譯診斷日誌"
-                L10n.AppLang.ZH -> "翻译诊断日志"
-            }
-            TIPS -> "手势与使用技巧".loc
-            HOST_UPDATES -> "宿主机更新".loc
-        }
-}
-
 private fun resolveAppShareUrl(): String {
     // 统一按当前语言指向官网 OG 落地页（direct / play 均合规；待 play 变体正式上架 Google Play 后可在此按渠道覆写）
     return when (L10n.currentLang) {
-        L10n.AppLang.ZH, L10n.AppLang.ZH_HANT -> "https://multigravity.app/zh.html"
+        L10n.AppLang.ZH -> "https://multigravity.app/zh.html"
+        L10n.AppLang.ZH_HANT -> "https://multigravity.app/zh-hant.html"
         L10n.AppLang.JA -> "https://multigravity.app/ja.html"
         L10n.AppLang.EN, L10n.AppLang.TR -> "https://multigravity.app/"
     }
@@ -229,6 +176,7 @@ fun SettingsSheet(
     var showUnpairAlert by remember { mutableStateOf(false) }
     var showClearCacheAlert by remember { mutableStateOf(false) }
     var showMcpSkillsSheet by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
     var alertPrefs by remember { mutableStateOf(ApiClient.AlertPreferencesPayload()) }
     var alertPrefsError by remember { mutableStateOf<String?>(null) }
     val aiAssistStatus by com.antigravity.mobile.data.service.AIAssistCache.statusFlow.collectAsState()
@@ -237,7 +185,8 @@ fun SettingsSheet(
     var gatewayUpdateStatus by remember { mutableStateOf<com.antigravity.mobile.data.model.GatewaySelfUpdateStatus?>(null) }
     var hostUpdatesRefreshSignal by remember { mutableIntStateOf(0) }
     var isHostUpdatesBusy by remember { mutableStateOf(false) }
-    var activeSubpage by remember { mutableStateOf(SettingsSubpage.MAIN) }
+    var navStack by remember { mutableStateOf(SettingsNavStack()) }
+    var lastRenderedDepth by remember { mutableIntStateOf(1) }
     val sheetScope = rememberCoroutineScope()
     val context = LocalContext.current
     val permPrefs = remember { context.getSharedPreferences("antigravity_tips", Context.MODE_PRIVATE) }
@@ -294,367 +243,518 @@ fun SettingsSheet(
             }
         }
     }
-    var renderedSubpage by remember { mutableStateOf<SettingsSubpage?>(null) }
-    val subpageProgress = remember { Animatable(0f) }
-    LaunchedEffect(activeSubpage) {
-        if (activeSubpage != SettingsSubpage.MAIN) {
-            subpageProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-            )
-        } else {
-            subpageProgress.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-            )
-            if (activeSubpage == SettingsSubpage.MAIN) {
-                renderedSubpage = null
-            }
-        }
-    }
+
     val colors = AntigravityTheme.colors
     val focusManager = LocalFocusManager.current
     val resolvedConnectionManager = connectionManager ?: remember { ConnectionManager(context) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val currentThemeMode by prefs.themeModeFlow.collectAsState()
-    val openSubpage: (SettingsSubpage) -> Unit = { target ->
-        focusManager.clearFocus()
-        renderedSubpage = target
-        activeSubpage = target
+
+    val openProgress = remember { Animatable(0f) }
+    val dismissPreviewProgress = remember { Animatable(0f) }
+    val topEnterProgress = remember { Animatable(1f) }
+    val popProgress = remember { Animatable(0f) }
+    var isDismissing by remember { mutableStateOf(false) }
+    var isPopCommitting by remember { mutableStateOf(false) }
+    var popJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(Unit) {
+        openProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+        )
     }
-    val isAIAssistChild: (SettingsSubpage?) -> Boolean = {
-        it == SettingsSubpage.AI_ASSIST_ENGINE ||
-            it == SettingsSubpage.AI_ASSIST_NEXT_PROMPT_ENGINE ||
-            it == SettingsSubpage.AI_ASSIST_LOGS
-    }
-    val navigateBack: () -> Unit = {
-        focusManager.clearFocus()
-        if (isAIAssistChild(activeSubpage)) {
-            renderedSubpage = SettingsSubpage.AI_ASSIST
-            activeSubpage = SettingsSubpage.AI_ASSIST
+
+    LaunchedEffect(navStack.depth) {
+        if (navStack.depth > lastRenderedDepth) {
+            popProgress.snapTo(0f)
+            topEnterProgress.snapTo(0f)
+            lastRenderedDepth = navStack.depth
+            topEnterProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
+            )
         } else {
-            activeSubpage = SettingsSubpage.MAIN
+            lastRenderedDepth = navStack.depth
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = Dp.Unspecified,
-        containerColor = Color.Transparent,
-        shape = RectangleShape,
-        tonalElevation = 0.dp,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        modifier = modifier
-            .fillMaxWidth()
-            .fillMaxHeight()
-    ) {
-        TallSheetBody(containerColor = colors.background, onDismiss = onDismiss) {
-            BackHandler(enabled = activeSubpage != SettingsSubpage.MAIN) {
-                navigateBack()
-            }
+    fun dismissWithAnimation() {
+        if (isDismissing) return
+        isDismissing = true
+        focusManager.clearFocus()
+        popJob?.cancel()
+        sheetScope.launch {
+            openProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing)
+            )
+            onDismiss()
+        }
+    }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-            ) {
-                // Floating grab handle hinting pull-down dismissal (matching iOS Capsule 38x5)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 38.dp, height = 5.dp)
-                            .clip(CircleShape)
-                            .background(colors.textMuted.copy(alpha = 0.35f))
+    val openSubpage: (SettingsSubpage) -> Unit = { target ->
+        if (!isDismissing) {
+            focusManager.clearFocus()
+            if (isPopCommitting) {
+                popJob?.cancel()
+                val popped = navStack.pop()
+                navStack = popped.nextStack
+                lastRenderedDepth = navStack.depth
+                isPopCommitting = false
+            }
+            val next = navStack.push(target)
+            if (next != navStack) {
+                navStack = next
+            }
+        }
+    }
+
+    fun commitPopAnimated(fromProgress: Float? = null) {
+        if (isDismissing) return
+        focusManager.clearFocus()
+        if (!navStack.canPop) {
+            dismissWithAnimation()
+            return
+        }
+        if (isPopCommitting) return
+        isPopCommitting = true
+        popJob?.cancel()
+        popJob = sheetScope.launch {
+            try {
+                val startProgress = fromProgress ?: (1f - (topEnterProgress.value - popProgress.value).coerceIn(0f, 1f))
+                topEnterProgress.snapTo(1f)
+                popProgress.snapTo(startProgress.coerceIn(0f, 1f))
+                val remaining = (1f - popProgress.value).coerceIn(0f, 1f)
+                val durationMs = (remaining * 230f).toInt().coerceIn(80, 230)
+                popProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
+                )
+                val res = navStack.pop()
+                navStack = res.nextStack
+                lastRenderedDepth = navStack.depth
+                topEnterProgress.snapTo(1f)
+                popProgress.snapTo(0f)
+            } finally {
+                isPopCommitting = false
+            }
+        }
+    }
+
+    val latestNavStack by rememberUpdatedState(navStack)
+    PredictiveBackHandler(enabled = !isDismissing) { backEvents ->
+        val poppingSubpage = latestNavStack.canPop
+        var sawProgress = false
+        try {
+            backEvents.collect { event ->
+                sawProgress = true
+                val p = event.progress.coerceIn(0f, 1f)
+                if (poppingSubpage) {
+                    topEnterProgress.snapTo(1f)
+                    popProgress.snapTo(p)
+                } else {
+                    dismissPreviewProgress.snapTo(p)
+                }
+            }
+            if (poppingSubpage) {
+                commitPopAnimated(fromProgress = if (sawProgress) popProgress.value else 0f)
+            } else {
+                dismissWithAnimation()
+            }
+        } catch (_: CancellationException) {
+            if (poppingSubpage) {
+                sheetScope.launch {
+                    popProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
                     )
                 }
+            } else {
+                sheetScope.launch {
+                    dismissPreviewProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
+        }
+    }
 
-                // Sliding navigation container: keep MAIN mounted so its scroll position is never reset
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clipToBounds()
-                ) {
-                    val widthPx = constraints.maxWidth.toFloat()
+    val topGap = WindowInsets.statusBars.union(WindowInsets.displayCutout)
+        .asPaddingValues()
+        .calculateTopPadding() + 8.dp
 
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                translationX = -widthPx * subpageProgress.value
-                            }
-                    ) {
-                        SettingsPageHeader(
-                            title = SettingsSubpage.MAIN.title,
-                            showBack = false,
-                            onBack = {}
-                        )
-                        HorizontalDivider(thickness = 0.5.dp, color = colors.border)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                        ) {
-                            MainSettingsContent(
-                                prefs = prefs,
-                                connectionManager = resolvedConnectionManager,
-                                linkSnapshot = linkSnapshot,
-                                currentThemeMode = currentThemeMode,
-                                alertPrefs = alertPrefs,
-                                aiAssistStatus = aiAssistStatus,
-                                globalPermMode = permMode,
-                                desktopUpdateStatus = desktopUpdateStatus,
-                                gatewayUpdateStatus = gatewayUpdateStatus,
-                                onThemeModeChange = onThemeModeChange,
-                                onOpenNetworkDiagnostics = { openSubpage(SettingsSubpage.NETWORK_DIAGNOSTICS) },
-                                onOpenCompactSettings = { openSubpage(SettingsSubpage.COMPACT) },
-                                onOpenAgentPermissions = {
-                                    permSyncError = null
-                                    openSubpage(SettingsSubpage.AGENT_PERMISSIONS)
-                                    if (prefs.isPaired()) {
-                                        sheetScope.launch {
-                                            ApiClient.defaultInstance?.fetchPermissionSettings()?.onSuccess {
-                                                permMode = it.effectiveGlobalMode
-                                                permPrefs.edit().putString("cached_permission_preset", it.effectiveGlobalMode).apply()
-                                            }
-                                        }
-                                    }
-                                },
-                                onOpenAIAssist = {
-                                    openSubpage(SettingsSubpage.AI_ASSIST)
-                                    if (prefs.isPaired()) {
-                                        sheetScope.launch {
-                                            aiAssistSyncError = null
-                                            com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
-                                        }
-                                    }
-                                },
-                                onOpenNotificationAlerts = {
-                                    openSubpage(SettingsSubpage.NOTIFICATION_ALERTS)
-                                    if (prefs.isPaired()) {
-                                        sheetScope.launch {
-                                            ApiClient.defaultInstance?.fetchAlertPreferences()?.onSuccess {
-                                                alertPrefs = it
-                                                alertPrefsError = null
-                                            }
-                                        }
-                                    }
-                                },
-                                onOpenTipsGuide = { openSubpage(SettingsSubpage.TIPS) },
-                                onOpenHostUpdates = { openSubpage(SettingsSubpage.HOST_UPDATES) },
-                                onPromptUnpair = { showUnpairAlert = true },
-                                onPromptClearCache = { showClearCacheAlert = true },
-                                onOpenMcpSkills = { showMcpSkillsSheet = true },
-                                onLoadModels = onLoadModels,
-                                onSaveFavoriteModels = onSaveFavoriteModels
-                            )
-                        }
-                    }
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize()
+    ) {
+        val heightPx = constraints.maxHeight.toFloat()
 
-                    val currentSubpage = renderedSubpage
-                    if (currentSubpage != null && currentSubpage != SettingsSubpage.MAIN) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    translationX = widthPx * (1f - subpageProgress.value)
-                                }
-                                .background(colors.background)
-                                .pointerInput(currentSubpage, widthPx) {
-                                    var totalDragX = 0f
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { totalDragX = 0f },
-                                        onHorizontalDrag = { change, dragAmount ->
-                                            val nextDrag = (totalDragX + dragAmount).coerceIn(0f, widthPx)
-                                            if (nextDrag > 0f || totalDragX > 0f) {
-                                                change.consume()
-                                                totalDragX = nextDrag
-                                                if (widthPx > 0f) {
-                                                    sheetScope.launch {
-                                                        subpageProgress.snapTo((1f - totalDragX / widthPx).coerceIn(0f, 1f))
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        onDragEnd = {
-                                            if (widthPx > 0f && totalDragX > widthPx * 0.28f) {
-                                                if (isAIAssistChild(activeSubpage)) {
-                                                    navigateBack()
-                                                    sheetScope.launch {
-                                                        subpageProgress.animateTo(
-                                                            targetValue = 1f,
-                                                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                                                        )
-                                                    }
-                                                } else {
-                                                    navigateBack()
-                                                }
-                                            } else {
+        // Full-screen touch-absorbing scrim; tapping the exposed topGap strip closes Settings cleanly.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Color.Black.copy(
+                        alpha = (0.36f * openProgress.value * (1f - dismissPreviewProgress.value * 0.4f))
+                            .coerceIn(0f, 0.36f)
+                    )
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { dismissWithAnimation() }
+                )
+        )
+
+        // In-window TallSheet card: zero AnchoredDraggableState / zero nested-scroll collapse.
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxSize()
+                .padding(top = topGap)
+                .graphicsLayer {
+                    val slideY = heightPx * (1f - openProgress.value) +
+                        heightPx * 0.14f * dismissPreviewProgress.value
+                    translationY = slideY
+                    val s = 1f - 0.03f * dismissPreviewProgress.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .background(colors.background)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .imePadding()
+        ) {
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Scroll-preserving multi-level navigation stack (L1 -> L2 -> L3 -> ...)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clipToBounds()
+            ) {
+                val widthPx = constraints.maxWidth.toFloat()
+                val entries = navStack.entries
+                val lastIndex = entries.lastIndex
+                val isAwaitingPushAnim = navStack.depth > lastRenderedDepth
+                val effectiveProgress = if (isAwaitingPushAnim) {
+                    0f
+                } else {
+                    (topEnterProgress.value - popProgress.value).coerceIn(0f, 1f)
+                }
+
+                entries.forEachIndexed { index, page ->
+                    key(page) {
+                        val isTop = index == lastIndex
+                        val isImmediateParent = lastIndex > 0 && index == lastIndex - 1
+                        val isHiddenAncestor = index < lastIndex - 1
+
+                        val dragModifier = if (isTop && lastIndex > 0) {
+                            Modifier.pointerInput(page, widthPx) {
+                                var totalDragX = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { totalDragX = 0f },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        val nextDrag = (totalDragX + dragAmount).coerceIn(0f, widthPx)
+                                        if (nextDrag > 0f || totalDragX > 0f) {
+                                            change.consume()
+                                            totalDragX = nextDrag
+                                            if (widthPx > 0f) {
                                                 sheetScope.launch {
-                                                    subpageProgress.animateTo(
-                                                        targetValue = 1f,
-                                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                                                    )
+                                                    topEnterProgress.snapTo(1f)
+                                                    popProgress.snapTo((totalDragX / widthPx).coerceIn(0f, 1f))
                                                 }
                                             }
-                                            totalDragX = 0f
-                                        },
-                                        onDragCancel = {
-                                            totalDragX = 0f
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        if (widthPx > 0f && totalDragX > widthPx * 0.28f) {
+                                            commitPopAnimated(fromProgress = (totalDragX / widthPx).coerceIn(0f, 1f))
+                                        } else {
                                             sheetScope.launch {
-                                                subpageProgress.animateTo(
-                                                    targetValue = 1f,
+                                                popProgress.animateTo(
+                                                    targetValue = 0f,
                                                     animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
                                                 )
                                             }
                                         }
-                                    )
+                                        totalDragX = 0f
+                                    },
+                                    onDragCancel = {
+                                        totalDragX = 0f
+                                        sheetScope.launch {
+                                            popProgress.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    translationX = when {
+                                        lastIndex == 0 -> 0f
+                                        isTop -> widthPx * (1f - effectiveProgress)
+                                        isImmediateParent -> -0.28f * widthPx * effectiveProgress
+                                        else -> -0.28f * widthPx
+                                    }
+                                    alpha = if (isHiddenAncestor) 0f else 1f
                                 }
+                                .background(colors.background)
+                                .then(dragModifier)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                     onClick = {}
                                 )
                         ) {
-                            SettingsPageHeader(
-                                title = currentSubpage.title,
-                                showBack = true,
-                                backLabel = if (isAIAssistChild(currentSubpage)) {
-                                    SettingsSubpage.AI_ASSIST.title
-                                } else {
-                                    "设置".loc
-                                },
-                                onBack = { navigateBack() },
-                                trailingContent = if (currentSubpage == SettingsSubpage.HOST_UPDATES) {
-                                    {
-                                        IconButton(
-                                            onClick = {
-                                                if (!isHostUpdatesBusy) {
-                                                    hostUpdatesRefreshSignal++
-                                                }
-                                            },
-                                            enabled = !isHostUpdatesBusy,
-                                            modifier = Modifier
-                                                .align(Alignment.CenterEnd)
-                                                .size(34.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Refresh,
-                                                contentDescription = "刷新".loc,
-                                                tint = if (isHostUpdatesBusy) colors.textMuted else colors.accentBlue,
-                                                modifier = Modifier.size(20.dp)
-                                            )
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                val headerTrailing: (@Composable BoxScope.() -> Unit)? = when (page) {
+                                    SettingsSubpage.MAIN -> {
+                                        {
+                                            IconButton(
+                                                onClick = { dismissWithAnimation() },
+                                                modifier = Modifier
+                                                    .align(Alignment.CenterEnd)
+                                                    .size(34.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "关闭".loc,
+                                                    tint = colors.textSecondary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
                                         }
                                     }
-                                } else null
-                            )
-                            HorizontalDivider(thickness = 0.5.dp, color = colors.border)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
-                            ) {
-                                when (currentSubpage) {
-                                    SettingsSubpage.NETWORK_DIAGNOSTICS -> NetworkDiagnosticsSubpageContent(
-                                        prefs = prefs,
-                                        connectionManager = resolvedConnectionManager,
-                                        linkSnapshot = linkSnapshot,
-                                        onReconnectEvents = onReconnectEvents,
-                                        onRunLinkProbe = onRunLinkProbe
-                                    )
-                                    SettingsSubpage.COMPACT -> CompactModeSubpageContent(prefs = prefs)
-                                    SettingsSubpage.NOTIFICATION_ALERTS -> NotificationAlertsSubpageContent(
-                                        prefs = prefs,
-                                        alertPrefs = alertPrefs,
-                                        syncError = alertPrefsError,
-                                        isPaired = prefs.isPaired(),
-                                        onToggle = { key, value ->
-                                            val prev = alertPrefs
-                                            alertPrefs = prev.withUpdated(key, value)
-                                            alertPrefsError = null
-                                            if (prefs.isPaired()) {
-                                                sheetScope.launch {
-                                                    val res = ApiClient.defaultInstance?.updateAlertPreference(key, value)
-                                                    if (res != null && res.isSuccess) {
-                                                        alertPrefs = res.getOrThrow()
-                                                    } else {
-                                                        alertPrefs = prev
-                                                        alertPrefsError = when (L10n.currentLang) {
-                                                            L10n.AppLang.EN -> "Sync failed. Check gateway connection."
-                                                            L10n.AppLang.JA -> "同期に失敗しました。接続を確認してください。"
-                                                            L10n.AppLang.TR -> "Eşitleme başarısız. Ağ geçidi bağlantısını kontrol edin."
-                                                            L10n.AppLang.ZH_HANT -> "同步失敗，請檢查閘道連線"
-                                                            L10n.AppLang.ZH -> "同步失败，请检查网关连接"
+                                    SettingsSubpage.HOST_UPDATES -> {
+                                        {
+                                            IconButton(
+                                                onClick = {
+                                                    if (!isHostUpdatesBusy) {
+                                                        hostUpdatesRefreshSignal++
+                                                    }
+                                                },
+                                                enabled = !isHostUpdatesBusy,
+                                                modifier = Modifier
+                                                    .align(Alignment.CenterEnd)
+                                                    .size(34.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Refresh,
+                                                    contentDescription = "刷新".loc,
+                                                    tint = if (isHostUpdatesBusy) colors.textMuted else colors.accentBlue,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    else -> null
+                                }
+
+                                SettingsPageHeader(
+                                    title = page.title,
+                                    showBack = index > 0,
+                                    backLabel = if (index > 0) navStack.backLabelFor(index) else "设置".loc,
+                                    onBack = { commitPopAnimated(fromProgress = 0f) },
+                                    trailingContent = headerTrailing
+                                )
+                                HorizontalDivider(thickness = 0.5.dp, color = colors.border)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                ) {
+                                    when (page) {
+                                        SettingsSubpage.MAIN -> MainSettingsContent(
+                                            prefs = prefs,
+                                            connectionManager = resolvedConnectionManager,
+                                            linkSnapshot = linkSnapshot,
+                                            currentThemeMode = currentThemeMode,
+                                            alertPrefs = alertPrefs,
+                                            aiAssistStatus = aiAssistStatus,
+                                            globalPermMode = permMode,
+                                            desktopUpdateStatus = desktopUpdateStatus,
+                                            gatewayUpdateStatus = gatewayUpdateStatus,
+                                            onThemeModeChange = onThemeModeChange,
+                                            onOpenNetworkDiagnostics = { openSubpage(SettingsSubpage.NETWORK_DIAGNOSTICS) },
+                                            onOpenCompactSettings = { openSubpage(SettingsSubpage.COMPACT) },
+                                            onOpenAgentPermissions = {
+                                                permSyncError = null
+                                                openSubpage(SettingsSubpage.AGENT_PERMISSIONS)
+                                                if (prefs.isPaired()) {
+                                                    sheetScope.launch {
+                                                        ApiClient.defaultInstance?.fetchPermissionSettings()?.onSuccess {
+                                                            permMode = it.effectiveGlobalMode
+                                                            permPrefs.edit().putString("cached_permission_preset", it.effectiveGlobalMode).apply()
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            onOpenAIAssist = {
+                                                openSubpage(SettingsSubpage.AI_ASSIST)
+                                                if (prefs.isPaired()) {
+                                                    sheetScope.launch {
+                                                        aiAssistSyncError = null
+                                                        com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
+                                                    }
+                                                }
+                                            },
+                                            onOpenNotificationAlerts = {
+                                                openSubpage(SettingsSubpage.NOTIFICATION_ALERTS)
+                                                if (prefs.isPaired()) {
+                                                    sheetScope.launch {
+                                                        ApiClient.defaultInstance?.fetchAlertPreferences()?.onSuccess {
+                                                            alertPrefs = it
+                                                            alertPrefsError = null
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            onOpenNotificationSounds = { openSubpage(SettingsSubpage.NOTIFICATION_SOUNDS) },
+                                            onOpenTipsGuide = { openSubpage(SettingsSubpage.TIPS) },
+                                            onOpenHostUpdates = { openSubpage(SettingsSubpage.HOST_UPDATES) },
+                                            onOpenLicenses = { showLicensesDialog = true },
+                                            onPromptUnpair = { showUnpairAlert = true },
+                                            onPromptClearCache = { showClearCacheAlert = true },
+                                            onOpenMcpSkills = { showMcpSkillsSheet = true },
+                                            onLoadModels = onLoadModels,
+                                            onSaveFavoriteModels = onSaveFavoriteModels
+                                        )
+                                        SettingsSubpage.NETWORK_DIAGNOSTICS -> NetworkDiagnosticsSubpageContent(
+                                            prefs = prefs,
+                                            connectionManager = resolvedConnectionManager,
+                                            linkSnapshot = linkSnapshot,
+                                            onReconnectEvents = onReconnectEvents,
+                                            onRunLinkProbe = onRunLinkProbe
+                                        )
+                                        SettingsSubpage.COMPACT -> CompactModeSubpageContent(
+                                            prefs = prefs,
+                                            onOpenWorkbenchMode = { openSubpage(SettingsSubpage.WORKBENCH_MODE) }
+                                        )
+                                        SettingsSubpage.WORKBENCH_MODE -> WorkbenchModeSubpageContent(
+                                            prefs = prefs
+                                        )
+                                        SettingsSubpage.NOTIFICATION_ALERTS -> NotificationAlertsSubpageContent(
+                                            prefs = prefs,
+                                            alertPrefs = alertPrefs,
+                                            syncError = alertPrefsError,
+                                            isPaired = prefs.isPaired(),
+                                            onToggle = { key, value ->
+                                                val prev = alertPrefs
+                                                alertPrefs = prev.withUpdated(key, value)
+                                                alertPrefsError = null
+                                                if (prefs.isPaired()) {
+                                                    sheetScope.launch {
+                                                        val res = ApiClient.defaultInstance?.updateAlertPreference(key, value)
+                                                        if (res != null && res.isSuccess) {
+                                                            alertPrefs = res.getOrThrow()
+                                                        } else {
+                                                            alertPrefs = prev
+                                                            alertPrefsError = when (L10n.currentLang) {
+                                                                L10n.AppLang.EN -> "Sync failed. Check gateway connection."
+                                                                L10n.AppLang.JA -> "同期に失敗しました。接続を確認してください。"
+                                                                L10n.AppLang.TR -> "Eşitleme başarısız. Ağ geçidi bağlantısını kontrol edin."
+                                                                L10n.AppLang.ZH_HANT -> "同步失敗，請檢查閘道連線"
+                                                                L10n.AppLang.ZH -> "同步失败，请检查网关连接"
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
-                                        }
-                                    )
-                                    SettingsSubpage.AGENT_PERMISSIONS -> AgentPermissionsSubpageContent(
-                                        prefs = prefs,
-                                        globalPermMode = permMode,
-                                        syncError = permSyncError,
-                                        onApplyGlobalMode = { applyGlobalPermissionMode(it) }
-                                    )
-                                    SettingsSubpage.AI_ASSIST -> AIAssistSubpageContent(
-                                        status = aiAssistStatus,
-                                        syncError = aiAssistSyncError,
-                                        isPaired = prefs.isPaired(),
-                                        onSyncError = { aiAssistSyncError = it },
-                                        onOpenEngineSettings = {
-                                            openSubpage(SettingsSubpage.AI_ASSIST_ENGINE)
-                                            if (prefs.isPaired()) {
-                                                sheetScope.launch {
-                                                    com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
+                                        )
+                                        SettingsSubpage.NOTIFICATION_SOUNDS -> NotificationSoundsSubpageContent(
+                                            prefs = prefs
+                                        )
+                                        SettingsSubpage.AGENT_PERMISSIONS -> AgentPermissionsSubpageContent(
+                                            prefs = prefs,
+                                            globalPermMode = permMode,
+                                            syncError = permSyncError,
+                                            onApplyGlobalMode = { applyGlobalPermissionMode(it) }
+                                        )
+                                        SettingsSubpage.AI_ASSIST -> AIAssistSubpageContent(
+                                            status = aiAssistStatus,
+                                            syncError = aiAssistSyncError,
+                                            isPaired = prefs.isPaired(),
+                                            onSyncError = { aiAssistSyncError = it },
+                                            onOpenEngineSettings = {
+                                                openSubpage(SettingsSubpage.AI_ASSIST_ENGINE)
+                                                if (prefs.isPaired()) {
+                                                    sheetScope.launch {
+                                                        com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
+                                                    }
                                                 }
-                                            }
-                                        },
-                                        onOpenNextPromptEngineSettings = {
-                                            openSubpage(SettingsSubpage.AI_ASSIST_NEXT_PROMPT_ENGINE)
-                                            if (prefs.isPaired()) {
-                                                sheetScope.launch {
-                                                    com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
+                                            },
+                                            onOpenNextPromptEngineSettings = {
+                                                openSubpage(SettingsSubpage.AI_ASSIST_NEXT_PROMPT_ENGINE)
+                                                if (prefs.isPaired()) {
+                                                    sheetScope.launch {
+                                                        com.antigravity.mobile.data.service.AIAssistCache.refresh(ApiClient.defaultInstance)
+                                                    }
                                                 }
+                                            },
+                                            onOpenTranslationLogs = {
+                                                openSubpage(SettingsSubpage.AI_ASSIST_LOGS)
                                             }
-                                        },
-                                        onOpenTranslationLogs = {
-                                            openSubpage(SettingsSubpage.AI_ASSIST_LOGS)
-                                        }
-                                    )
-                                    SettingsSubpage.AI_ASSIST_ENGINE -> AIAssistEngineSubpageContent(
-                                        status = aiAssistStatus,
-                                        isPaired = prefs.isPaired(),
-                                        isNextPromptTarget = false
-                                    )
-                                    SettingsSubpage.AI_ASSIST_NEXT_PROMPT_ENGINE -> AIAssistEngineSubpageContent(
-                                        status = aiAssistStatus,
-                                        isPaired = prefs.isPaired(),
-                                        isNextPromptTarget = true
-                                    )
-                                    SettingsSubpage.AI_ASSIST_LOGS -> AIAssistLogsSubpageContent(
-                                        isPaired = prefs.isPaired()
-                                    )
-                                    SettingsSubpage.TIPS -> TipsAndGesturesSubpageContent()
-                                    SettingsSubpage.HOST_UPDATES -> HostUpdatesSubpageContent(
-                                        initialDesktopStatus = desktopUpdateStatus,
-                                        initialGatewayStatus = gatewayUpdateStatus,
-                                        refreshSignal = hostUpdatesRefreshSignal,
-                                        onBusyChange = { isHostUpdatesBusy = it },
-                                        onStatusUpdated = { dSt, gSt ->
-                                            if (dSt != null) desktopUpdateStatus = dSt
-                                            if (gSt != null) gatewayUpdateStatus = gSt
-                                        }
-                                    )
-                                    SettingsSubpage.MAIN -> Unit
+                                        )
+                                        SettingsSubpage.AI_ASSIST_ENGINE -> AIAssistEngineSubpageContent(
+                                            status = aiAssistStatus,
+                                            isPaired = prefs.isPaired(),
+                                            isNextPromptTarget = false
+                                        )
+                                        SettingsSubpage.AI_ASSIST_NEXT_PROMPT_ENGINE -> AIAssistEngineSubpageContent(
+                                            status = aiAssistStatus,
+                                            isPaired = prefs.isPaired(),
+                                            isNextPromptTarget = true
+                                        )
+                                        SettingsSubpage.AI_ASSIST_LOGS -> AIAssistLogsSubpageContent(
+                                            isPaired = prefs.isPaired()
+                                        )
+                                        SettingsSubpage.TIPS -> TipsAndGesturesSubpageContent()
+                                        SettingsSubpage.HOST_UPDATES -> HostUpdatesSubpageContent(
+                                            initialDesktopStatus = desktopUpdateStatus,
+                                            initialGatewayStatus = gatewayUpdateStatus,
+                                            refreshSignal = hostUpdatesRefreshSignal,
+                                            onBusyChange = { isHostUpdatesBusy = it },
+                                            onStatusUpdated = { dSt, gSt ->
+                                                if (dSt != null) desktopUpdateStatus = dSt
+                                                if (gSt != null) gatewayUpdateStatus = gSt
+                                            }
+                                        )
+                                    }
                                 }
+                            }
+
+                            // Subtle depth scrim & touch guard on parent pages underneath the active page
+                            if (!isTop) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            if (isImmediateParent) {
+                                                Color.Black.copy(alpha = (0.12f * effectiveProgress).coerceIn(0f, 0.12f))
+                                            } else {
+                                                Color.Transparent
+                                            }
+                                        )
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = {}
+                                        )
+                                )
                             }
                         }
                     }
@@ -767,6 +867,10 @@ fun SettingsSheet(
                 }
             }
         )
+    }
+
+    if (showLicensesDialog) {
+        OpenSourceLicensesDialog(onDismiss = { showLicensesDialog = false })
     }
 }
 
@@ -883,8 +987,10 @@ private fun MainSettingsContent(
     onOpenAgentPermissions: () -> Unit,
     onOpenAIAssist: () -> Unit,
     onOpenNotificationAlerts: () -> Unit,
+    onOpenNotificationSounds: () -> Unit,
     onOpenTipsGuide: () -> Unit,
     onOpenHostUpdates: () -> Unit,
+    onOpenLicenses: () -> Unit,
     onPromptUnpair: () -> Unit,
     onPromptClearCache: () -> Unit,
     onOpenMcpSkills: () -> Unit,
@@ -1484,9 +1590,10 @@ private fun MainSettingsContent(
                     val chapterOn = showTrans && aiAssistStatus.prefs.chapterTitleTranslateEnabled
                     val liveStatusOn = showTrans && aiAssistStatus.prefs.liveStatusTranslateEnabled
                     val detailOn = showTrans && aiAssistStatus.prefs.stepDetailTranslateEnabled
+                    val swarmOn = showTrans && aiAssistStatus.prefs.swarmTranslateEnabled
                     val nextOn = aiAssistStatus.prefs.nextPromptEnabled
                     val rehydrateOn = aiAssistStatus.prefs.postCompactRehydrateEnabled
-                    val enabledCount = listOf(titleOn, chapterOn, liveStatusOn, detailOn, nextOn, rehydrateOn).count { it }
+                    val enabledCount = listOf(titleOn, chapterOn, liveStatusOn, detailOn, swarmOn, nextOn, rehydrateOn).count { it }
                     when {
                         enabledCount >= 2 -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "$enabledCount Enabled"
@@ -1522,6 +1629,13 @@ private fun MainSettingsContent(
                             L10n.AppLang.TR -> "Adım Çevirisi"
                             L10n.AppLang.ZH_HANT -> "步驟翻譯"
                             L10n.AppLang.ZH -> "步骤翻译"
+                        }
+                        swarmOn -> when (L10n.currentLang) {
+                            L10n.AppLang.EN -> "Swarm Translation"
+                            L10n.AppLang.JA -> "スウォーム翻訳"
+                            L10n.AppLang.TR -> "Swarm Çevirisi"
+                            L10n.AppLang.ZH_HANT -> "蜂群翻譯"
+                            L10n.AppLang.ZH -> "蜂群翻译"
                         }
                         nextOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Prompt Suggestions"
@@ -1619,6 +1733,9 @@ private fun MainSettingsContent(
                         onCheckedChange = {
                             enableLiveNotifications = it
                             prefs.enableLiveNotifications = it
+                            coroutineScope.launch {
+                                ApiClient.defaultInstance?.syncPushPreferencesToAllGateways(prefs)
+                            }
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = colors.surface,
@@ -1695,6 +1812,54 @@ private fun MainSettingsContent(
                     }
                 }
 
+                HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                val completeSound by prefs.notificationCompleteSoundFlow.collectAsState()
+                val actionSound by prefs.notificationActionSoundFlow.collectAsState()
+                val errorSound by prefs.notificationErrorSoundFlow.collectAsState()
+                val soundSummary = remember(completeSound, actionSound, errorSound, L10n.currentLang) {
+                    val completeName = NotificationSoundOption.displayName(AlertSoundCategory.COMPLETE, completeSound)
+                    val actionName = NotificationSoundOption.displayName(AlertSoundCategory.ACTION, actionSound)
+                    val errorName = NotificationSoundOption.displayName(AlertSoundCategory.ERROR, errorSound)
+                    "$completeName · $actionName · $errorName"
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenNotificationSounds() }
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "通知提示音".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Text(
+                            text = soundSummary,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End
+                        )
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
                 if (!isNotificationPermissionGranted) {
                     HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
                     Row(
@@ -1747,6 +1912,11 @@ private fun MainSettingsContent(
         val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
         val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
         val pickerQuotaEnabled by prefs.modelPickerQuotaEnabledFlow.collectAsState()
+        val groupConversationsByWorkspace by prefs.groupConversationsByWorkspaceFlow.collectAsState()
+        val showHomeStatusFilterBar by prefs.showHomeStatusFilterBarFlow.collectAsState()
+        val showConversationBranchBadge by prefs.showConversationBranchBadgeFlow.collectAsState()
+        val useFloatingOverviewHub by prefs.useFloatingOverviewHubFlow.collectAsState()
+        val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
         val currentFontScale by prefs.fontSizeScaleFlow.collectAsState()
         val displaySummary = remember(
             showToolDetails,
@@ -1755,20 +1925,34 @@ private fun MainSettingsContent(
             newChatLaunchpadEnabled,
             weeklyPaceCursor,
             pickerQuotaEnabled,
+            groupConversationsByWorkspace,
+            showHomeStatusFilterBar,
+            showConversationBranchBadge,
+            useFloatingOverviewHub,
+            useGlassAttachmentPopover,
             currentLang
         ) {
-            val activeCount = listOf(
-                showToolDetails,
-                showRunningTasksExpanded,
-                showAlwaysContextMeter,
-                newChatLaunchpadEnabled,
-                weeklyPaceCursor,
-                pickerQuotaEnabled
-            ).count { it }
-            when (activeCount) {
-                6 -> "全部开启".loc
-                0 -> "全部关闭".loc
-                else -> "已开 %d/6".loc(activeCount)
+            val workbenchCustomized = groupConversationsByWorkspace ||
+                showHomeStatusFilterBar ||
+                showConversationBranchBadge ||
+                useFloatingOverviewHub ||
+                useGlassAttachmentPopover
+            if (workbenchCustomized) {
+                "自定义".loc
+            } else {
+                val activeCount = listOf(
+                    showToolDetails,
+                    showRunningTasksExpanded,
+                    showAlwaysContextMeter,
+                    newChatLaunchpadEnabled,
+                    weeklyPaceCursor,
+                    pickerQuotaEnabled
+                ).count { it }
+                when (activeCount) {
+                    6 -> "全部开启".loc
+                    0 -> "全部关闭".loc
+                    else -> "已开 %d/6".loc(activeCount)
+                }
             }
         }
         val currentAppLanguage by prefs.appLanguageFlow.collectAsState()
@@ -1820,7 +2004,7 @@ private fun MainSettingsContent(
                     options = languageOptions,
                     onSelect = { selected ->
                         prefs.appLanguage = selected
-                        com.antigravity.mobile.data.service.NotificationChannelManager.createNotificationChannels(localContext)
+                        NotificationChannelManager.syncSoundChannels(localContext, prefs)
                         val cachedFcm = prefs.fcmPushToken
                         if (prefs.isPaired() && !cachedFcm.isNullOrBlank()) {
                             coroutineScope.launch {
@@ -2343,6 +2527,45 @@ private fun MainSettingsContent(
                         modifier = Modifier.size(15.dp)
                     )
                 }
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            updateHaptic.light()
+                            onOpenLicenses()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "开源许可".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "MIT",
+                            color = colors.textSecondary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -2616,19 +2839,21 @@ private fun AppUpdateDialog(
 
 @Composable
 private fun SettingsSection(
-    title: String,
+    title: String? = null,
     footer: String? = null,
     content: @Composable () -> Unit
 ) {
     val colors = AntigravityTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = L10n.uppercaseUi(title),
-            color = colors.textSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+        if (!title.isNullOrBlank()) {
+            Text(
+                text = L10n.uppercaseUi(title),
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
         content()
         if (!footer.isNullOrBlank()) {
             Text(
@@ -2646,7 +2871,8 @@ private data class PickerMenuOption(
     val id: String,
     val label: String,
     val accentColor: Color? = null,
-    val isGroupStart: Boolean = false
+    val isGroupStart: Boolean = false,
+    val groupHeader: String? = null
 )
 
 @Composable
@@ -2713,6 +2939,15 @@ private fun SettingsMenuPickerRow(
             options.forEach { option ->
                 if (option.isGroupStart) {
                     HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                }
+                if (!option.groupHeader.isNullOrBlank()) {
+                    Text(
+                        text = option.groupHeader,
+                        color = colors.textMuted,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 7.dp, bottom = 3.dp)
+                    )
                 }
                 DropdownMenuItem(
                     text = {
@@ -2832,19 +3067,32 @@ private fun FavoriteModelPickerRow(
     onSelect: (String) -> Unit
 ) {
     val colors = AntigravityTheme.colors
+    val currentLang = L10n.currentLang
     val selectedName = ModelDefaults.displayName(selectedId, options)
     val selectedColor = colors.modelProviderAccent(ModelDefaults.providerKind(selectedId))
-    val menuOptions = remember(options, colors) {
+    val menuOptions = remember(options, colors, currentLang) {
         var prevGroup: String? = null
         options.map { opt ->
             val kind = ModelDefaults.providerKind(opt.id)
-            val isStart = prevGroup != null && prevGroup != kind
+            val isNewGroup = prevGroup != kind
+            val isStart = prevGroup != null && isNewGroup
+            val header = if (isNewGroup) {
+                when (kind.lowercase()) {
+                    "gemini" -> "Gemini"
+                    "claude" -> "Claude"
+                    "orchestrator" -> "Orchestrator"
+                    else -> "其他模型".loc
+                }
+            } else {
+                null
+            }
             prevGroup = kind
             PickerMenuOption(
                 id = opt.id,
                 label = ModelDefaults.formatPickerLabel(opt.name, opt.tag),
                 accentColor = colors.modelProviderAccent(kind),
-                isGroupStart = isStart
+                isGroupStart = isStart,
+                groupHeader = header
             )
         }
     }
@@ -3225,9 +3473,13 @@ private fun NotificationAlertsSubpageContent(
 }
 
 @Composable
-private fun CompactModeSubpageContent(prefs: PreferencesManager) {
+private fun CompactModeSubpageContent(
+    prefs: PreferencesManager,
+    onOpenWorkbenchMode: () -> Unit
+) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
+    val currentLang = L10n.currentLang
     val showToolDetails by prefs.showToolDetailsFlow.collectAsState()
     val showRunningTasksExpanded by prefs.showRunningTasksExpandedFlow.collectAsState()
     val showAlwaysContextMeter by prefs.showAlwaysContextMeterFlow.collectAsState()
@@ -3235,6 +3487,34 @@ private fun CompactModeSubpageContent(prefs: PreferencesManager) {
     val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
     val pickerQuotaEnabled by prefs.modelPickerQuotaEnabledFlow.collectAsState()
     val weekly by com.antigravity.mobile.data.service.ModelPickerQuotaCache.weekly.collectAsState()
+
+    val groupConversationsByWorkspace by prefs.groupConversationsByWorkspaceFlow.collectAsState()
+    val showHomeStatusFilterBar by prefs.showHomeStatusFilterBarFlow.collectAsState()
+    val showConversationBranchBadge by prefs.showConversationBranchBadgeFlow.collectAsState()
+    val useFloatingOverviewHub by prefs.useFloatingOverviewHubFlow.collectAsState()
+    val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
+
+    val workbenchSummary = remember(
+        groupConversationsByWorkspace,
+        showHomeStatusFilterBar,
+        showConversationBranchBadge,
+        useFloatingOverviewHub,
+        useGlassAttachmentPopover,
+        currentLang
+    ) {
+        val count = listOf(
+            groupConversationsByWorkspace,
+            showHomeStatusFilterBar,
+            showConversationBranchBadge,
+            useFloatingOverviewHub,
+            useGlassAttachmentPopover
+        ).count { it }
+        when (count) {
+            0 -> "已关闭".loc
+            5 -> "全部开启".loc
+            else -> "已开 %d/5".loc(count)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -3244,6 +3524,58 @@ private fun CompactModeSubpageContent(prefs: PreferencesManager) {
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
+        SettingsSection(
+            footer = "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。".loc
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptic.light()
+                            onOpenWorkbenchMode()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "工作台模式".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = workbenchSummary,
+                            color = colors.textSecondary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         SettingsSection(title = "对话界面".loc) {
             Column(
                 modifier = Modifier
@@ -3252,6 +3584,23 @@ private fun CompactModeSubpageContent(prefs: PreferencesManager) {
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
+                if (!useFloatingOverviewHub) {
+                    CompactSubpageToggleRow(
+                        title = "底部任务辅助栏".loc,
+                        subtitle = "完整展示运行中的任务；关闭后单行折叠并保留终止按钮".loc,
+                        checked = showRunningTasksExpanded,
+                        enabled = true,
+                        onCheckedChange = {
+                            haptic.light()
+                            prefs.showRunningTasksExpanded = it
+                        }
+                    )
+                    HorizontalDivider(
+                        color = colors.separator.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                }
                 CompactSubpageToggleRow(
                     title = "工具执行详情".loc,
                     subtitle = "展开检索与命令步骤；关闭后收起为单行摘要".loc,
@@ -3260,21 +3609,6 @@ private fun CompactModeSubpageContent(prefs: PreferencesManager) {
                     onCheckedChange = {
                         haptic.light()
                         prefs.showToolDetails = it
-                    }
-                )
-                HorizontalDivider(
-                    color = colors.separator.copy(alpha = 0.35f),
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = 16.dp)
-                )
-                CompactSubpageToggleRow(
-                    title = "底部任务辅助栏".loc,
-                    subtitle = "完整展示运行中的任务；关闭后单行折叠并保留终止按钮".loc,
-                    checked = showRunningTasksExpanded,
-                    enabled = true,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.showRunningTasksExpanded = it
                     }
                 )
                 HorizontalDivider(
@@ -3398,6 +3732,401 @@ private fun CompactModeSubpageContent(prefs: PreferencesManager) {
 
         Spacer(modifier = Modifier.height(16.dp))
     }
+}
+
+@Composable
+private fun WorkbenchModeSubpageContent(prefs: PreferencesManager) {
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    val groupConversationsByWorkspace by prefs.groupConversationsByWorkspaceFlow.collectAsState()
+    val showHomeStatusFilterBar by prefs.showHomeStatusFilterBarFlow.collectAsState()
+    val showConversationBranchBadge by prefs.showConversationBranchBadgeFlow.collectAsState()
+    val useFloatingOverviewHub by prefs.useFloatingOverviewHubFlow.collectAsState()
+    val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
+
+    val isWorkbenchEnabled = groupConversationsByWorkspace ||
+        showHomeStatusFilterBar ||
+        showConversationBranchBadge ||
+        useFloatingOverviewHub ||
+        useGlassAttachmentPopover
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        SettingsSection(
+            footer = "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。".loc
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "工作台模式".loc,
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f).padding(end = 12.dp)
+                )
+                Switch(
+                    checked = isWorkbenchEnabled,
+                    onCheckedChange = { enabled ->
+                        haptic.light()
+                        prefs.setAllWorkbenchModulesEnabled(enabled)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.surface,
+                        checkedTrackColor = colors.accentIndigo
+                    )
+                )
+            }
+        }
+
+        SettingsSection(title = "首页列表".loc) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                CompactSubpageToggleRow(
+                    title = "工作区折叠分组与抽屉".loc,
+                    subtitle = "按工作区折叠分组，启用顶部工具胶囊、左侧工作区抽屉与长按拖动排序".loc,
+                    checked = groupConversationsByWorkspace,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.groupConversationsByWorkspace = it
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                CompactSubpageToggleRow(
+                    title = "状态快捷筛选条".loc,
+                    subtitle = "在首页顶部显示全部、运行中、待处理与草稿快捷筛选胶囊".loc,
+                    checked = showHomeStatusFilterBar,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.showHomeStatusFilterBar = it
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                CompactSubpageToggleRow(
+                    title = "卡片 Git 分支标签".loc,
+                    subtitle = "在首页会话卡片上显示当前所属分支（如 main）".loc,
+                    checked = showConversationBranchBadge,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.showConversationBranchBadge = it
+                    }
+                )
+            }
+        }
+
+        SettingsSection(title = "对话界面".loc) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                CompactSubpageToggleRow(
+                    title = "右上角「概览」浮层".loc,
+                    subtitle = "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间".loc,
+                    checked = useFloatingOverviewHub,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.useFloatingOverviewHub = it
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                CompactSubpageToggleRow(
+                    title = "轻量气泡附件菜单".loc,
+                    subtitle = "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限".loc,
+                    checked = useGlassAttachmentPopover,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.useGlassAttachmentPopover = it
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun NotificationSoundsSubpageContent(prefs: PreferencesManager) {
+    val colors = AntigravityTheme.colors
+    val context = LocalContext.current
+    val haptic = rememberHaptic()
+    val scope = rememberCoroutineScope()
+    val soundPlayer = remember { NotificationSoundPlayer() }
+
+    DisposableEffect(Unit) {
+        onDispose { soundPlayer.stop() }
+    }
+
+    val completeSound by prefs.notificationCompleteSoundFlow.collectAsState()
+    val actionSound by prefs.notificationActionSoundFlow.collectAsState()
+    val errorSound by prefs.notificationErrorSoundFlow.collectAsState()
+
+    fun selectSound(category: AlertSoundCategory, soundId: String) {
+        haptic.light()
+        when (category) {
+            AlertSoundCategory.COMPLETE -> prefs.notificationCompleteSound = soundId
+            AlertSoundCategory.ACTION -> prefs.notificationActionSound = soundId
+            AlertSoundCategory.ERROR -> prefs.notificationErrorSound = soundId
+        }
+        soundPlayer.preview(context, soundId)
+        NotificationChannelManager.syncSoundChannels(context, prefs)
+        scope.launch {
+            ApiClient.defaultInstance?.syncPushPreferencesToAllGateways(prefs)
+        }
+    }
+
+    val isCustom = completeSound != PreferencesManager.DEFAULT_COMPLETE_SOUND ||
+        actionSound != PreferencesManager.DEFAULT_ACTION_SOUND ||
+        errorSound != PreferencesManager.DEFAULT_ERROR_SOUND
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        NotificationSoundSection(
+            title = "任务完成".loc,
+            footer = "AI 完成全部步骤时播放。点击任意选项可立即试听并自动同步至网关。".loc,
+            options = NotificationSoundOption.completeOptions,
+            selectedId = completeSound,
+            onSelect = { selectSound(AlertSoundCategory.COMPLETE, it) }
+        )
+
+        NotificationSoundSection(
+            title = "需要确认".loc,
+            footer = "命令审批、文件权限或计划待确认时播放，建议使用辨识度较高的提醒音。".loc,
+            options = NotificationSoundOption.actionOptions,
+            selectedId = actionSound,
+            onSelect = { selectSound(AlertSoundCategory.ACTION, it) }
+        )
+
+        NotificationSoundSection(
+            title = "失败与异常".loc,
+            footer = "任务执行失败、长时间卡顿或服务离线异常时播放。".loc,
+            options = NotificationSoundOption.errorOptions,
+            selectedId = errorSound,
+            onSelect = { selectSound(AlertSoundCategory.ERROR, it) }
+        )
+
+        if (isCustom) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                    .clickable {
+                        haptic.light()
+                        prefs.resetNotificationSoundsToDefault()
+                        soundPlayer.preview(context, PreferencesManager.DEFAULT_COMPLETE_SOUND)
+                        NotificationChannelManager.syncSoundChannels(context, prefs)
+                        scope.launch {
+                            ApiClient.defaultInstance?.syncPushPreferencesToAllGateways(prefs)
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "恢复默认提示音".loc,
+                    color = colors.accentIndigo,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun NotificationSoundSection(
+    title: String,
+    footer: String,
+    options: List<NotificationSoundOption>,
+    selectedId: String,
+    onSelect: (String) -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    SettingsSection(title = title, footer = footer) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surface)
+                .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+        ) {
+            options.forEachIndexed { idx, option ->
+                val isSelected = selectedId == option.id
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelect(option.id) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = option.displayName,
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
+                        )
+                        Text(
+                            text = option.subtitle,
+                            color = colors.textSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+
+                    if (!option.isSilent) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = null,
+                            tint = if (isSelected) colors.accentIndigo else colors.textMuted.copy(alpha = 0.65f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        tint = colors.accentIndigo,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .alpha(if (isSelected) 1f else 0f)
+                    )
+                }
+                if (idx < options.lastIndex) {
+                    HorizontalDivider(
+                        color = colors.separator.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
+    val colors = AntigravityTheme.colors
+    val items = remember {
+        listOf(
+            Triple("Multigravity", "MIT License", "Copyright (c) 2026 Multigravity Contributors"),
+            Triple("Mermaid", "MIT License", "Diagram and flowchart rendering engine bundled for offline preview."),
+            Triple("KaTeX", "MIT License", "Fast math typesetting library used for offline LaTeX rendering."),
+            Triple("Bark Sounds", "MIT License", "Notification alert sound effects by Finb/Bark.")
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        title = {
+            Text(
+                text = "开源许可".loc,
+                color = colors.textPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items.forEachIndexed { idx, (name, license, summary) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = name,
+                                color = colors.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = license,
+                                color = colors.textSecondary,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(colors.surfaceVariant)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = summary,
+                            color = colors.textSecondary,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                    if (idx < items.lastIndex) {
+                        HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "关闭".loc, color = colors.accentIndigo)
+            }
+        }
+    )
 }
 
 @Composable
@@ -3528,6 +4257,20 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "実行ステップや思考プロセスを展開した時に英語内容を日本語に翻訳"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Adımlar ve düşünce süreçleri açıldığında İngilizce detayları Türkçeye çevirir"
         else -> "Translate English details into ${devLang.englishDisplayName} when expanding steps and thoughts"
+    }
+    val swarmToggleLabel = when (devLang.kind) {
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "蜂群界面翻译"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "蜂群介面翻譯"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "スウォーム画面の翻訳"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Swarm Arayüzü Çevirisi"
+        else -> "Swarm Board Translation"
+    }
+    val swarmToggleSubtitle = when (devLang.kind) {
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "打开蜂群看板时将英文标题、目标、工作流主题、状态与协作板消息翻译为简体中文"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> "開啟蜂群看板時將英文標題、目標、工作流主題、狀態與協作板訊息翻譯為繁體中文"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.JAPANESE -> "スウォームボードの英語タイトル・目標・スレッド・状況・ボード投稿を日本語に翻訳"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.TURKISH -> "Swarm panosundaki İngilizce başlıkları, hedefleri, akışları, durumları ve pano mesajlarını Türkçeye çevirir"
+        else -> "Translate English swarm titles, goals, threads, statuses, and board posts into ${devLang.englishDisplayName}"
     }
     val translationSectionFooter = when (devLang.kind) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE -> "会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端展示译文，不修改桌面端原始记录。"
@@ -3691,6 +4434,35 @@ private fun AIAssistSubpageContent(
                             }
                             val patch = buildJsonObject {
                                 put("stepDetailTranslateEnabled", enabled)
+                                if (enabled && !devLang.isEnglish) {
+                                    put("titleTranslateLang", devLang.bcp47Tag)
+                                    put("titleTranslateLangName", devLang.englishDisplayName)
+                                }
+                            }
+                            applyPatch(next, patch)
+                        }
+                    )
+
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.35f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+
+                    CompactSubpageToggleRow(
+                        title = swarmToggleLabel,
+                        subtitle = swarmToggleSubtitle,
+                        checked = prefs.swarmTranslateEnabled,
+                        enabled = isPaired && status.available,
+                        onCheckedChange = { enabled ->
+                            haptic.light()
+                            val next = if (enabled && !devLang.isEnglish) {
+                                prefs.copy(
+                                    swarmTranslateEnabled = true,
+                                    titleTranslateLang = devLang.bcp47Tag,
+                                    titleTranslateLangName = devLang.englishDisplayName
+                                )
+                            } else {
+                                prefs.copy(swarmTranslateEnabled = enabled)
+                            }
+                            val patch = buildJsonObject {
+                                put("swarmTranslateEnabled", enabled)
                                 if (enabled && !devLang.isEnglish) {
                                     put("titleTranslateLang", devLang.bcp47Tag)
                                     put("titleTranslateLangName", devLang.englishDisplayName)

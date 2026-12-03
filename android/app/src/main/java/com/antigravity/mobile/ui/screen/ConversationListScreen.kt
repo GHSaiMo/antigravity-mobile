@@ -95,12 +95,16 @@ import kotlin.math.roundToInt
 import com.antigravity.mobile.data.model.CockpitQuotaResponse
 import com.antigravity.mobile.data.model.ConversationItem
 import com.antigravity.mobile.data.model.ProjectItem
+import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.ui.components.*
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.viewmodel.ConversationListUiState
 import com.antigravity.mobile.ui.viewmodel.ConversationListViewModel
+import com.antigravity.mobile.ui.viewmodel.StatusFilterCounts
+import com.antigravity.mobile.ui.viewmodel.StatusQuickFilter
 import com.antigravity.mobile.ui.viewmodel.WorkspaceFilter
 import com.antigravity.mobile.ui.viewmodel.WorkspaceFilterOption
+import com.antigravity.mobile.ui.viewmodel.WorkspaceSection
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -142,6 +146,15 @@ fun ConversationListScreen(
     val selectedQuotaBucket by viewModel.prefs.selectedQuotaBucketFlow.collectAsStateWithLifecycle()
     val isEmailMasked by viewModel.prefs.cockpitEmailMaskedFlow.collectAsStateWithLifecycle()
     val conversationSortOrder by viewModel.prefs.conversationSortOrderFlow.collectAsStateWithLifecycle()
+    val groupConversationsByWorkspace by viewModel.prefs.groupConversationsByWorkspaceFlow.collectAsStateWithLifecycle()
+    val showHomeStatusFilterBar by viewModel.prefs.showHomeStatusFilterBarFlow.collectAsStateWithLifecycle()
+    val showConversationBranchBadge by viewModel.prefs.showConversationBranchBadgeFlow.collectAsStateWithLifecycle()
+    val selectedStatusFilter by viewModel.selectedStatusFilter.collectAsStateWithLifecycle()
+    val statusFilterCounts by viewModel.statusFilterCounts.collectAsStateWithLifecycle()
+    val isGroupedByWorkspace by viewModel.isGroupedByWorkspace.collectAsStateWithLifecycle()
+    val workspaceSections by viewModel.workspaceSections.collectAsStateWithLifecycle()
+    val allWorkspaceSections by viewModel.allWorkspaceSections.collectAsStateWithLifecycle()
+    val syncWarningMessage by viewModel.syncWarningMessage.collectAsStateWithLifecycle()
     val textToolbar = LocalTextToolbar.current
     val screenContext = LocalContext.current
     val appUpdateState by AppUpdateInstaller.state.collectAsStateWithLifecycle()
@@ -163,6 +176,10 @@ fun ConversationListScreen(
     var showBackgroundTasksSheet by remember { mutableStateOf(false) }
     var showNewConvSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showWorkspaceDrawer by remember { mutableStateOf(false) }
+    var highlightedFolderId by remember { mutableStateOf<String?>(null) }
+    var pendingScrollToFolderId by remember { mutableStateOf<String?>(null) }
+    var longPressedFolderSection by remember { mutableStateOf<WorkspaceSection?>(null) }
     var firstCardWorkspaceIconBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var showWorkspaceFilterTip by remember { mutableStateOf(false) }
     val p3Scope = rememberCoroutineScope()
@@ -311,6 +328,7 @@ fun ConversationListScreen(
         }
     }
     val hasBlockingHomeOverlay = showSettingsSheet ||
+        showWorkspaceDrawer ||
         showNewConvSheet ||
         showQuotaSheet ||
         showBackgroundTasksSheet ||
@@ -320,7 +338,8 @@ fun ConversationListScreen(
         deletingItem != null ||
         pinningItem != null ||
         archivingItem != null ||
-        longPressedItem != null
+        longPressedItem != null ||
+        longPressedFolderSection != null
     val successConversationCount = (uiState as? ConversationListUiState.Success)?.conversations?.size ?: 0
     LaunchedEffect(
         successConversationCount > 0,
@@ -363,12 +382,14 @@ fun ConversationListScreen(
             showBackgroundTasksSheet = false
             showNewConvSheet = false
             showSettingsSheet = false
+            showWorkspaceDrawer = false
             showEasterEgg = false
             renamingItem = null
             deletingItem = null
             pinningItem = null
             archivingItem = null
             longPressedItem = null
+            longPressedFolderSection = null
             editingAliasProject = null
         }
     }
@@ -378,12 +399,14 @@ fun ConversationListScreen(
             showBackgroundTasksSheet = false
             showNewConvSheet = false
             showSettingsSheet = false
+            showWorkspaceDrawer = false
             showEasterEgg = false
             renamingItem = null
             deletingItem = null
             pinningItem = null
             archivingItem = null
             longPressedItem = null
+            longPressedFolderSection = null
             editingAliasProject = null
             showQuotaSheet = true
             viewModel.loadQuotas()
@@ -423,6 +446,50 @@ fun ConversationListScreen(
 
     LaunchedEffect(uiState) {
         swipedConversationId = null
+    }
+
+    LaunchedEffect(highlightedFolderId) {
+        val target = highlightedFolderId
+        if (target != null) {
+            kotlinx.coroutines.delay(1250L)
+            if (highlightedFolderId == target) {
+                highlightedFolderId = null
+            }
+        }
+    }
+
+    val startNewConversationInSection: (WorkspaceSection) -> Unit = { section ->
+        dismissHomeDiscoveryTooltips()
+        swipedConversationId = null
+        showWorkspaceDrawer = false
+        haptic.light()
+        val project = viewModel.resolveProjectForSection(section)
+        val draftSession = viewModel.createLocalDraftSession(project)
+        val title = if (project.isPureChat) "新对话".loc else project.displayName
+        onSelectConversation(
+            draftSession.id,
+            title,
+            true,
+            false,
+            com.antigravity.mobile.data.model.ConversationStatus.IDLE,
+            null
+        )
+    }
+
+    val jumpToWorkspaceFolder: (WorkspaceSection) -> Unit = { section ->
+        dismissHomeDiscoveryTooltips()
+        swipedConversationId = null
+        haptic.medium()
+        if (selectedWorkspaceFilter != null) {
+            viewModel.clearWorkspaceFilter()
+        }
+        if (!viewModel.prefs.groupConversationsByWorkspace) {
+            viewModel.prefs.groupConversationsByWorkspace = true
+        }
+        viewModel.expandFolderIfCollapsed(section.folderId)
+        showWorkspaceDrawer = false
+        pendingScrollToFolderId = section.folderId
+        highlightedFolderId = section.folderId
     }
 
     var previousActiveGatewayId by rememberSaveable { mutableStateOf(activeGatewayId) }
@@ -634,6 +701,64 @@ fun ConversationListScreen(
                             },
                             conversationSortOrder = conversationSortOrder,
                             onSelectSortOrder = selectConversationSortOrder,
+                            groupConversationsByWorkspace = groupConversationsByWorkspace,
+                            onToggleGrouping = {
+                                dismissHomeDiscoveryTooltips()
+                                swipedConversationId = null
+                                haptic.light()
+                                viewModel.prefs.groupConversationsByWorkspace = !groupConversationsByWorkspace
+                            },
+                            showHomeStatusFilterBar = showHomeStatusFilterBar,
+                            showConversationBranchBadge = showConversationBranchBadge,
+                            selectedStatusFilter = selectedStatusFilter,
+                            statusFilterCounts = statusFilterCounts,
+                            onSelectStatusFilter = { filter ->
+                                dismissHomeDiscoveryTooltips()
+                                swipedConversationId = null
+                                haptic.light()
+                                viewModel.selectStatusFilter(filter)
+                            },
+                            onClearStatusFilter = {
+                                swipedConversationId = null
+                                haptic.light()
+                                viewModel.clearStatusFilter()
+                            },
+                            isGroupedByWorkspace = isGroupedByWorkspace,
+                            workspaceSections = workspaceSections,
+                            allWorkspaceSections = allWorkspaceSections,
+                            highlightedFolderId = highlightedFolderId,
+                            pendingScrollToFolderId = pendingScrollToFolderId,
+                            onConsumePendingScrollToFolder = { pendingScrollToFolderId = null },
+                            onOpenWorkspaceDrawer = {
+                                dismissHomeDiscoveryTooltips()
+                                swipedConversationId = null
+                                haptic.light()
+                                showWorkspaceDrawer = true
+                            },
+                            onToggleAllFoldersCollapse = { sections ->
+                                swipedConversationId = null
+                                haptic.light()
+                                viewModel.toggleAllFoldersCollapse(sections)
+                            },
+                            onToggleFolderCollapse = { folderId ->
+                                swipedConversationId = null
+                                haptic.light()
+                                viewModel.toggleFolderCollapse(folderId)
+                            },
+                            onLongPressFolder = { section ->
+                                swipedConversationId = null
+                                haptic.longPress()
+                                longPressedFolderSection = section
+                            },
+                            onNewConversationInFolder = startNewConversationInSection,
+                            onToggleFolderOverflow = { folderId ->
+                                swipedConversationId = null
+                                haptic.light()
+                                viewModel.toggleFolderOverflow(folderId)
+                            },
+                            syncWarningMessage = syncWarningMessage,
+                            onRetrySyncWarning = { viewModel.loadConversations(force = true) },
+                            onDismissSyncWarning = { viewModel.dismissSyncWarning() },
                             onFirstCardWorkspaceIconBoundsChanged = { rect ->
                                 if (rect.width > 0f && (kotlin.math.abs(firstCardWorkspaceIconBoundsInRoot.top - rect.top) > 1f || kotlin.math.abs(firstCardWorkspaceIconBoundsInRoot.left - rect.left) > 1f)) {
                                     firstCardWorkspaceIconBoundsInRoot = rect
@@ -1122,6 +1247,115 @@ fun ConversationListScreen(
                 }
             }
         }
+
+        // 6. Left-edge swipe gesture strip to open Workspace Quick Drawer (only when Workbench grouping is active & no blocking overlay is shown)
+        val drawerSections = if (allWorkspaceSections.isNotEmpty()) allWorkspaceSections else workspaceSections
+        if (groupConversationsByWorkspace &&
+            !hasBlockingHomeOverlay &&
+            searchQuery.isBlank() &&
+            drawerSections.size > 1
+        ) {
+            var edgeDragAccumPx by remember { mutableFloatStateOf(0f) }
+            val edgeTriggerPx = with(density) { 28.dp.toPx() }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .padding(top = topBarHeight, bottom = 84.dp)
+                    .width(20.dp)
+                    .zIndex(500f)
+                    .draggable(
+                        orientation = Orientation.Horizontal,
+                        state = rememberDraggableState { delta ->
+                            if (delta > 0f) {
+                                edgeDragAccumPx += delta
+                                if (edgeDragAccumPx >= edgeTriggerPx && !showWorkspaceDrawer) {
+                                    edgeDragAccumPx = 0f
+                                    dismissHomeDiscoveryTooltips()
+                                    swipedConversationId = null
+                                    haptic.light()
+                                    showWorkspaceDrawer = true
+                                }
+                            }
+                        },
+                        onDragStarted = { edgeDragAccumPx = 0f },
+                        onDragStopped = { edgeDragAccumPx = 0f }
+                    )
+            )
+        }
+
+        // 7. Workspace Quick Drawer Overlay (G2)
+        WorkspaceQuickDrawerOverlay(
+            isOpen = showWorkspaceDrawer,
+            sections = drawerSections,
+            totalVisibleCount = totalVisibleCount,
+            isGroupedByWorkspace = isGroupedByWorkspace,
+            allCollapsed = viewModel.areAllFoldersCollapsed(drawerSections),
+            onClose = { showWorkspaceDrawer = false },
+            onSelectAllWorkspaces = {
+                showWorkspaceDrawer = false
+                haptic.light()
+                if (selectedWorkspaceFilter != null) {
+                    viewModel.clearWorkspaceFilter()
+                }
+                if (selectedStatusFilter != StatusQuickFilter.ALL) {
+                    viewModel.clearStatusFilter()
+                }
+                coroutineScope.launch {
+                    listState.animateScrollToItem(0)
+                }
+            },
+            onToggleAllCollapse = {
+                haptic.light()
+                viewModel.toggleAllFoldersCollapse(drawerSections)
+            },
+            onJumpToFolder = jumpToWorkspaceFolder,
+            onStartNewConversation = startNewConversationInSection,
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(850f)
+        )
+
+        // 8. In-Window Full-Screen Settings Overlay (shares MainActivity Window & OnBackPressedDispatcher cleanly)
+        if (showSettingsSheet) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(900f)
+            ) {
+                SettingsSheet(
+                    prefs = viewModel.prefs,
+                    connectionManager = viewModel.connectionManager,
+                    linkSnapshot = linkSnapshot,
+                    onReconnectEvents = { viewModel.reconnectEvents() },
+                    onRunLinkProbe = { viewModel.runLinkProbe() },
+                    onThemeModeChange = { viewModel.prefs.themeMode = it },
+                    onCreateAutomationWithPrompt = {
+                        showSettingsSheet = false
+                        val automationCmd = com.antigravity.mobile.data.model.SlashCommandOption(
+                            name = "automation",
+                            title = "automation",
+                            description = "交互式创建定时自动化任务".loc,
+                            icon = "schedule",
+                            kind = "skill"
+                        )
+                        val draftSession = viewModel.createLocalDraftSession(
+                            project = ProjectItem.PURE_CHAT,
+                            draftText = "引导我创建一个定时自动化任务".loc,
+                            draftSlashCommands = listOf(automationCmd)
+                        )
+                        onSelectConversation(draftSession.id, "新对话".loc, true, false, com.antigravity.mobile.data.model.ConversationStatus.IDLE, null)
+                    },
+                    onUnpair = {
+                        showSettingsSheet = false
+                        onNavigateToPair()
+                    },
+                    onDismiss = { showSettingsSheet = false },
+                    onLoadModels = { viewModel.loadModelCatalog(force = true) },
+                    onSaveFavoriteModels = { f1, f2 -> viewModel.saveFavoriteModels(f1, f2) }
+                )
+            }
+        }
     }
 
     // Rename Gateway Dialog
@@ -1314,41 +1548,198 @@ fun ConversationListScreen(
         )
     }
 
-    if (showSettingsSheet) {
-        SettingsSheet(
-            prefs = viewModel.prefs,
-            connectionManager = viewModel.connectionManager,
-            linkSnapshot = linkSnapshot,
-            onReconnectEvents = { viewModel.reconnectEvents() },
-            onRunLinkProbe = { viewModel.runLinkProbe() },
-            onThemeModeChange = { viewModel.prefs.themeMode = it },
-            onCreateAutomationWithPrompt = {
-                showSettingsSheet = false
-                val automationCmd = com.antigravity.mobile.data.model.SlashCommandOption(
-                    name = "automation",
-                    title = "automation",
-                    description = "交互式创建定时自动化任务".loc,
-                    icon = "schedule",
-                    kind = "skill"
+    // Long-Press Workspace Folder Context Dialog (G2: New / Filter / Pin / Move / Reset / Collapse All)
+    longPressedFolderSection?.let { section ->
+        val sectionsSnapshot = workspaceSections
+        val allCollapsedNow = viewModel.areAllFoldersCollapsed(sectionsSnapshot)
+        val canMoveUp = viewModel.canMoveFolder(section.folderId, down = false, sections = sectionsSnapshot)
+        val canMoveDown = viewModel.canMoveFolder(section.folderId, down = true, sections = sectionsSnapshot)
+        AlertDialog(
+            onDismissRequest = { longPressedFolderSection = null },
+            containerColor = colors.surface,
+            title = {
+                Text(
+                    text = section.displayName,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 16.sp
                 )
-                val draftSession = viewModel.createLocalDraftSession(
-                    project = ProjectItem.PURE_CHAT,
-                    draftText = "引导我创建一个定时自动化任务".loc,
-                    draftSlashCommands = listOf(automationCmd)
-                )
-                onSelectConversation(draftSession.id, "新对话".loc, true, false, com.antigravity.mobile.data.model.ConversationStatus.IDLE, null)
             },
-            onUnpair = {
-                showSettingsSheet = false
-                onNavigateToPair()
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                longPressedFolderSection = null
+                                startNewConversationInSection(section)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, tint = colors.accentIndigo, modifier = Modifier.size(18.dp))
+                        Text("在此工作区新建会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                longPressedFolderSection = null
+                                haptic.light()
+                                val targetFilter = if (section.isPureChat) {
+                                    WorkspaceFilter.Chat
+                                } else {
+                                    WorkspaceFilter.Workspace(section.workspaceName)
+                                }
+                                viewModel.selectWorkspaceFilter(targetFilter)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Default.FilterList, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                        Text("仅看此工作区".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                longPressedFolderSection = null
+                                haptic.light()
+                                viewModel.togglePinFolder(section.folderId)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PushPin,
+                            contentDescription = null,
+                            tint = if (section.isPinned) colors.accentOrange else colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (section.isPinned) "取消置顶工作区".loc else "置顶工作区".loc,
+                            fontSize = 14.5.sp,
+                            color = colors.textPrimary
+                        )
+                    }
+                    if (canMoveUp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    longPressedFolderSection = null
+                                    haptic.light()
+                                    viewModel.moveFolder(section.folderId, down = false, sections = sectionsSnapshot)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                            Text("上移工作区".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
+                    }
+                    if (canMoveDown) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    longPressedFolderSection = null
+                                    haptic.light()
+                                    viewModel.moveFolder(section.folderId, down = true, sections = sectionsSnapshot)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.ArrowDownward, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                            Text("下移工作区".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
+                    }
+                    if (viewModel.hasCustomFolderOrder) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    longPressedFolderSection = null
+                                    haptic.light()
+                                    viewModel.resetCustomFolderOrder()
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                            Text("恢复默认工作区顺序".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
+                    }
+                    if (conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED && section.hasCustomOrder) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    longPressedFolderSection = null
+                                    haptic.light()
+                                    viewModel.resetManualOrderForFolder(section.folderId)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                            Text("恢复默认创建时间顺序".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
+                    }
+                    if (sectionsSnapshot.size > 1) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    longPressedFolderSection = null
+                                    haptic.light()
+                                    viewModel.toggleAllFoldersCollapse(sectionsSnapshot)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (allCollapsedNow) Icons.Default.UnfoldMore else Icons.Default.UnfoldLess,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (allCollapsedNow) "展开全部工作区".loc else "折叠全部工作区".loc,
+                                fontSize = 14.5.sp,
+                                color = colors.textPrimary
+                            )
+                        }
+                    }
+                }
             },
-            onDismiss = { showSettingsSheet = false },
-            onLoadModels = { viewModel.loadModelCatalog(force = true) },
-            onSaveFavoriteModels = { f1, f2 -> viewModel.saveFavoriteModels(f1, f2) }
+            confirmButton = {
+                TextButton(onClick = { longPressedFolderSection = null }) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
+            }
         )
     }
 
-    // Unified Long-Press Conversation Context Dialog (Rename / Pin / Archive / Delete)
+    // Unified Long-Press Conversation Context Dialog (Rename / Pin / Reorder / Archive / Delete)
     longPressedItem?.let { item ->
         AlertDialog(
             onDismissRequest = { longPressedItem = null },
@@ -1404,6 +1795,46 @@ fun ConversationListScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(if (item.isPinned) "取消置顶".loc else "置顶会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        }
+                        if (groupConversationsByWorkspace || selectedWorkspaceFilter != null) {
+                            if (viewModel.canMoveConversationInFolder(item, down = false)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            val target = item
+                                            longPressedItem = null
+                                            haptic.light()
+                                            viewModel.moveConversationInFolder(target, down = false)
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                    Text("上移会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                                }
+                            }
+                            if (viewModel.canMoveConversationInFolder(item, down = true)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            val target = item
+                                            longPressedItem = null
+                                            haptic.light()
+                                            viewModel.moveConversationInFolder(target, down = true)
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(Icons.Default.ArrowDownward, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                    Text("下移会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                                }
+                            }
                         }
                         Row(
                             modifier = Modifier
@@ -1720,6 +2151,29 @@ private fun ConversationListContent(
     onClearWorkspaceFilter: () -> Unit,
     conversationSortOrder: String = com.antigravity.mobile.data.service.PreferencesManager.SORT_ORDER_RECENT,
     onSelectSortOrder: (String) -> Unit = {},
+    groupConversationsByWorkspace: Boolean = false,
+    onToggleGrouping: () -> Unit = {},
+    showHomeStatusFilterBar: Boolean = false,
+    showConversationBranchBadge: Boolean = false,
+    selectedStatusFilter: StatusQuickFilter = StatusQuickFilter.ALL,
+    statusFilterCounts: StatusFilterCounts = StatusFilterCounts(),
+    onSelectStatusFilter: (StatusQuickFilter) -> Unit = {},
+    onClearStatusFilter: () -> Unit = {},
+    isGroupedByWorkspace: Boolean = false,
+    workspaceSections: List<WorkspaceSection> = emptyList(),
+    allWorkspaceSections: List<WorkspaceSection> = emptyList(),
+    highlightedFolderId: String? = null,
+    pendingScrollToFolderId: String? = null,
+    onConsumePendingScrollToFolder: () -> Unit = {},
+    onOpenWorkspaceDrawer: () -> Unit = {},
+    onToggleAllFoldersCollapse: (List<WorkspaceSection>) -> Unit = {},
+    onToggleFolderCollapse: (String) -> Unit = {},
+    onLongPressFolder: (WorkspaceSection) -> Unit = {},
+    onNewConversationInFolder: (WorkspaceSection) -> Unit = {},
+    onToggleFolderOverflow: (String) -> Unit = {},
+    syncWarningMessage: String? = null,
+    onRetrySyncWarning: () -> Unit = {},
+    onDismissSyncWarning: () -> Unit = {},
     onFirstCardWorkspaceIconBoundsChanged: (Rect) -> Unit = {},
     contentResults: List<com.antigravity.mobile.data.model.ConversationSearchResult>,
     isSearchingContent: Boolean,
@@ -1816,7 +2270,68 @@ private fun ConversationListContent(
         ConversationListViewModel.groupConversationsWithBranches(conversations)
     }
     val isSearchingBranches = searchQuery.trim().isNotEmpty()
-    val firstConversationId = conversations.firstOrNull()?.id
+    val hasQuotaBar = quotaData?.currentAccount?.resolvedQuotaDisplay(selectedQuotaBucket) != null
+    val hasSyncWarning = !syncWarningMessage.isNullOrBlank()
+    val showWorkbenchToolbar = groupConversationsByWorkspace && selectedWorkspaceFilter == null
+    val showStatusFilter = showHomeStatusFilterBar
+    val showWorkbenchHeaderBlock = searchQuery.isBlank() &&
+        (totalVisibleCount > 0 || conversations.isNotEmpty()) &&
+        (showWorkbenchToolbar || showStatusFilter)
+    val headerSections = if (allWorkspaceSections.isNotEmpty()) allWorkspaceSections else workspaceSections
+    val firstConversationId = remember(isGroupedByWorkspace, workspaceSections, displayGroups) {
+        if (isGroupedByWorkspace) {
+            workspaceSections.firstOrNull { !it.isCollapsed }?.visibleGroups?.firstOrNull()?.root?.id
+        } else {
+            displayGroups.firstOrNull()?.root?.id
+        }
+    }
+
+    val folderHeaderIndexById = remember(
+        compat.isIncompatible,
+        hasQuotaBar,
+        hasSyncWarning,
+        selectedWorkspaceFilter,
+        hiddenPendingApprovalCount,
+        showWorkbenchHeaderBlock,
+        hasGlobalTasks,
+        isGroupedByWorkspace,
+        workspaceSections
+    ) {
+        if (!isGroupedByWorkspace) {
+            emptyMap()
+        } else {
+            var idx = 1 // header_large_title
+            if (compat.isIncompatible) idx++
+            if (hasQuotaBar) idx++
+            if (hasSyncWarning) idx++
+            if (selectedWorkspaceFilter != null) {
+                idx++
+                if (hiddenPendingApprovalCount > 0) idx++
+            }
+            if (showWorkbenchHeaderBlock || hasGlobalTasks) idx++
+            val map = HashMap<String, Int>(workspaceSections.size)
+            for (sec in workspaceSections) {
+                map[sec.folderId] = idx
+                idx++ // folder_header
+                if (!sec.isCollapsed) {
+                    idx += sec.visibleGroups.size
+                    if (sec.hiddenOverflowCount > 0 || sec.isExpandedOverflow) {
+                        idx++ // folder_overflow
+                    }
+                }
+            }
+            map
+        }
+    }
+
+    LaunchedEffect(pendingScrollToFolderId, folderHeaderIndexById) {
+        val targetId = pendingScrollToFolderId ?: return@LaunchedEffect
+        val targetIdx = folderHeaderIndexById[targetId]
+        if (targetIdx != null) {
+            onConsumePendingScrollToFolder()
+            listState.animateScrollToItem(targetIdx)
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -1902,72 +2417,19 @@ private fun ConversationListContent(
             }
         }
 
-        // Global Background Tasks Capsule (appears right below QuotaStatusBar when count > 0)
-        if (hasGlobalTasks) {
-            item(key = "header_global_tasks") {
-                val count = globalBackgroundTasks.size
-                val daemonCount = globalBackgroundTasks.count { it.isDaemon }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                        .zIndex(-1f)
-                        .animateItem(
-                            fadeInSpec = null,
-                            placementSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessLow
-                            ),
-                            fadeOutSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        )
-                        .graphicsLayer {
-                            val p = globalTasksAppearAnim.value
-                            val scale = 0.92f + 0.08f * p
-                            scaleX = scale
-                            scaleY = scale
-                            translationY = -12.dp.toPx() * (1f - p)
-                            alpha = p.coerceIn(0f, 1f)
-                        }
-                        .clip(CircleShape)
-                        .background(colors.surface)
-                        .border(0.8.dp, colors.accentIndigo.copy(alpha = 0.28f), CircleShape)
-                        .clickable { onBackgroundTasksTap() }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = ">_",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.accentIndigo
-                    )
-                    Text(
-                        text = if (daemonCount > 0) "${count} 个后台任务运行中（${daemonCount} 个常驻）".loc else "${count} 个后台任务运行中".loc,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = "管理 ›".loc,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.accentIndigo,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+        // G8: Dismissible sync warning banner (partial hub nodes or fallback to local cache)
+        if (hasSyncWarning) {
+            item(key = "header_sync_warning") {
+                SyncWarningBanner(
+                    message = syncWarningMessage.orEmpty(),
+                    onRetry = onRetrySyncWarning,
+                    onDismiss = onDismissSyncWarning,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
         }
 
-        // Workspace Filter Capsule (appears below quota / background tasks when filtering by project or Chat)
+        // Workspace Filter Capsule (appears below quota when filtering by project or Chat)
         selectedWorkspaceFilter?.let { activeFilter ->
             item(key = "header_workspace_filter") {
                 WorkspaceFilterCapsule(
@@ -2049,9 +2511,89 @@ private fun ConversationListContent(
             }
         }
 
+        // G2 & G3: Workbench toolbar + Status quick filter bar, or classic Global Background Tasks capsule
+        if (showWorkbenchHeaderBlock) {
+            item(key = "header_workbench_bar") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (showWorkbenchToolbar) {
+                        WorkspaceSectionsToolbar(
+                            sectionCount = headerSections.size,
+                            isGroupedByWorkspace = isGroupedByWorkspace,
+                            allCollapsed = headerSections.isNotEmpty() && headerSections.all { it.isCollapsed },
+                            conversationSortOrder = conversationSortOrder,
+                            showCollapseToggle = isGroupedByWorkspace && headerSections.size > 1 && selectedStatusFilter == StatusQuickFilter.ALL,
+                            backgroundTaskCount = globalBackgroundTasks.size,
+                            onOpenDrawer = onOpenWorkspaceDrawer,
+                            onBackgroundTasksTap = onBackgroundTasksTap,
+                            onToggleAllCollapse = { onToggleAllFoldersCollapse(headerSections) },
+                            onSelectSortOrder = onSelectSortOrder,
+                            onToggleGrouping = onToggleGrouping
+                        )
+                    } else if (hasGlobalTasks) {
+                        if (groupConversationsByWorkspace) {
+                            CompactBackgroundTasksPill(
+                                count = globalBackgroundTasks.size,
+                                onClick = onBackgroundTasksTap
+                            )
+                        } else {
+                            GlobalBackgroundTasksCapsuleRow(
+                                globalBackgroundTasks = globalBackgroundTasks,
+                                appearProgress = globalTasksAppearAnim.value,
+                                onBackgroundTasksTap = onBackgroundTasksTap
+                            )
+                        }
+                    }
+                    if (showStatusFilter) {
+                        StatusQuickFilterBar(
+                            selectedFilter = selectedStatusFilter,
+                            counts = statusFilterCounts,
+                            onSelectFilter = onSelectStatusFilter
+                        )
+                    }
+                }
+            }
+        } else if (hasGlobalTasks) {
+            item(key = "header_global_tasks") {
+                if (groupConversationsByWorkspace) {
+                    Box(modifier = Modifier.padding(top = 6.dp)) {
+                        CompactBackgroundTasksPill(
+                            count = globalBackgroundTasks.size,
+                            onClick = onBackgroundTasksTap
+                        )
+                    }
+                } else {
+                    GlobalBackgroundTasksCapsuleRow(
+                        globalBackgroundTasks = globalBackgroundTasks,
+                        appearProgress = globalTasksAppearAnim.value,
+                        onBackgroundTasksTap = onBackgroundTasksTap,
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .zIndex(-1f)
+                            .animateItem(
+                                fadeInSpec = null,
+                                placementSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessLow
+                                ),
+                                fadeOutSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
+                    )
+                }
+            }
+        }
+
         if (conversations.isEmpty() && contentResults.isEmpty() && !isSearchingContent) {
             item(key = "empty_placeholder") {
                 val activeFilter = selectedWorkspaceFilter
+                val hasStatusFilter = selectedStatusFilter != StatusQuickFilter.ALL
                 Column(
                     modifier = Modifier
                         .animateItem(
@@ -2068,6 +2610,7 @@ private fun ConversationListContent(
                     Icon(
                         imageVector = when {
                             searchQuery.isNotEmpty() -> Icons.Default.Search
+                            hasStatusFilter -> Icons.Default.FilterList
                             activeFilter != null && !activeFilter.isPureChat -> Icons.Default.Folder
                             else -> Icons.Default.ChatBubbleOutline
                         },
@@ -2079,7 +2622,9 @@ private fun ConversationListContent(
                     Text(
                         text = when {
                             activeFilter != null && searchQuery.isNotEmpty() -> "在「%s」中未找到匹配会话".loc(activeFilter.displayName)
+                            activeFilter != null && hasStatusFilter -> "「%s」暂无%s会话".loc(activeFilter.displayName, selectedStatusFilter.title)
                             activeFilter != null -> "「%s」暂无会话".loc(activeFilter.displayName)
+                            hasStatusFilter -> "暂无「%s」状态的会话".loc(selectedStatusFilter.title)
                             searchQuery.isEmpty() -> "暂无会话".loc
                             else -> "未找到匹配会话".loc
                         },
@@ -2091,6 +2636,7 @@ private fun ConversationListContent(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = when {
+                            hasStatusFilter -> "可切换其他状态胶囊，或清除状态筛选查看全部会话".loc
                             activeFilter != null -> "可点击右上角 + 新建会话，或返回全部会话".loc
                             searchQuery.isEmpty() -> "可点击右上角 + 开启新会话，或下拉刷新同步".loc
                             else -> "请尝试其他关键词搜索".loc
@@ -2099,7 +2645,15 @@ private fun ConversationListContent(
                         fontSize = 13.sp,
                         textAlign = TextAlign.Center
                     )
-                    if (activeFilter != null) {
+                    if (hasStatusFilter) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(
+                            onClick = onClearStatusFilter,
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo)
+                        ) {
+                            Text("清除状态筛选".loc)
+                        }
+                    } else if (activeFilter != null) {
                         Spacer(modifier = Modifier.height(16.dp))
                         Button(
                             onClick = onClearWorkspaceFilter,
@@ -2114,6 +2668,180 @@ private fun ConversationListContent(
                             colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo)
                         ) {
                             Text("刷新列表".loc)
+                        }
+                    }
+                }
+            }
+        } else if (isGroupedByWorkspace) {
+            workspaceSections.forEachIndexed { secIdx, section ->
+                item(key = "folder_header_${section.folderId}") {
+                    WorkspaceFolderHeaderRow(
+                        section = section,
+                        isHighlighted = highlightedFolderId == section.folderId,
+                        onToggleCollapse = { onToggleFolderCollapse(section.folderId) },
+                        onLongPress = { onLongPressFolder(section) },
+                        onNewConversation = { onNewConversationInFolder(section) },
+                        modifier = Modifier
+                            .padding(top = if (secIdx == 0) 6.dp else 10.dp, bottom = 2.dp)
+                            .animateItem(
+                                placementSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
+                    )
+                }
+
+                if (!section.isCollapsed) {
+                    items(section.visibleGroups, key = { it.root.id }) { group ->
+                        val conversation = group.root
+                        val hasDraft = conversation.isDraft || hasDraftFor(conversation.id)
+                        val isFirst = conversation.id == firstConversationId
+                        val hasBranches = group.branches.isNotEmpty()
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .animateItem(
+                                    placementSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                        ) {
+                            SwipeableConversationCard(
+                                modifier = Modifier
+                                    .offset { androidx.compose.ui.unit.IntOffset(if (isFirst) firstCardPeekOffset.toInt() else 0, 0) },
+                                conversation = conversation,
+                                hasDraft = hasDraft,
+                                isEmbeddedBranchChild = false,
+                                isInWorkspaceFolder = true,
+                                showConversationBranchBadge = showConversationBranchBadge,
+                                conversationSortOrder = conversationSortOrder,
+                                isSwiped = (swipedConversationId == conversation.id),
+                                onSwipeOpened = {
+                                    tipsPrefs.edit().putBoolean("has_seen_swipe_gesture_hint", true).apply()
+                                    onSwipedConversationIdChange(conversation.id)
+                                },
+                                onSwipeClosed = {
+                                    if (swipedConversationId == conversation.id) {
+                                        onSwipedConversationIdChange(null)
+                                    }
+                                },
+                                onStartDrag = {
+                                    if (swipedConversationId != null && swipedConversationId != conversation.id) {
+                                        onSwipedConversationIdChange(null)
+                                    }
+                                },
+                                onClick = {
+                                    if (swipedConversationId != null) {
+                                        onSwipedConversationIdChange(null)
+                                    } else {
+                                        onSelect(
+                                            conversation.id,
+                                            conversation.displayTitle,
+                                            false,
+                                            conversation.isUnread,
+                                            conversation.status,
+                                            conversation.lastModifiedTime
+                                        )
+                                    }
+                                },
+                                onWorkspaceTap = {
+                                    if (swipedConversationId != null) {
+                                        onSwipedConversationIdChange(null)
+                                    } else {
+                                        onWorkspaceTagTap(conversation)
+                                    }
+                                },
+                                onWorkspaceIconBoundsChanged = null,
+                                onLongClick = { onRename(conversation) },
+                                onDelete = {
+                                    onSwipedConversationIdChange(null)
+                                    onDelete(conversation)
+                                },
+                                onPin = {
+                                    onSwipedConversationIdChange(null)
+                                    onPin(conversation)
+                                },
+                                onArchive = {
+                                    onSwipedConversationIdChange(null)
+                                    onArchive(conversation)
+                                }
+                            )
+
+                            if (hasBranches) {
+                                val hasAction = group.branches.any { it.status.needsAction }
+                                val isExpanded = when {
+                                    isSearchingBranches -> conversation.id !in searchCollapsedBranchParentIds
+                                    hasAction -> conversation.id !in manuallyCollapsedActionBranchParentIds
+                                    else -> conversation.id in expandedBranchParentIds
+                                }
+                                val aggStatus = when {
+                                    hasAction -> BranchAggregateStatus.ACTION
+                                    group.branches.any { it.status.isError } -> BranchAggregateStatus.ERROR
+                                    group.branches.any { it.isWorking } -> BranchAggregateStatus.WORKING
+                                    group.branches.any { it.isDraft || hasDraftFor(it.id) } -> BranchAggregateStatus.DRAFT
+                                    group.branches.any { it.isUnread } -> BranchAggregateStatus.UNREAD
+                                    else -> BranchAggregateStatus.NONE
+                                }
+
+                                BranchGroupDrawer(
+                                    branches = group.branches,
+                                    isExpanded = isExpanded,
+                                    aggregateStatus = aggStatus,
+                                    hasDraftFor = hasDraftFor,
+                                    swipedConversationId = swipedConversationId,
+                                    onSwipedConversationIdChange = { id ->
+                                        if (id != null) {
+                                            tipsPrefs.edit().putBoolean("has_seen_swipe_gesture_hint", true).apply()
+                                        }
+                                        onSwipedConversationIdChange(id)
+                                    },
+                                    onToggle = {
+                                        onSwipedConversationIdChange(null)
+                                        onToggleBranchGroup(conversation.id, hasAction)
+                                    },
+                                    onSelectChild = { child ->
+                                        if (swipedConversationId != null) {
+                                            onSwipedConversationIdChange(null)
+                                        } else {
+                                            onSelect(
+                                                child.id,
+                                                child.displayTitle,
+                                                false,
+                                                child.isUnread,
+                                                child.status,
+                                                child.lastModifiedTime
+                                            )
+                                        }
+                                    },
+                                    onLongClickChild = { child -> onRename(child) },
+                                    onDeleteChild = { child ->
+                                        onSwipedConversationIdChange(null)
+                                        onDelete(child)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    if (section.hiddenOverflowCount > 0 || section.isExpandedOverflow) {
+                        item(key = "folder_overflow_${section.folderId}") {
+                            WorkspaceOverflowRow(
+                                section = section,
+                                hasLocalDraft = hasDraftFor,
+                                onToggleOverflow = { onToggleFolderOverflow(section.folderId) },
+                                modifier = Modifier
+                                    .padding(top = 4.dp, bottom = 2.dp)
+                                    .animateItem(
+                                        placementSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    )
+                            )
                         }
                     }
                 }
@@ -2142,6 +2870,9 @@ private fun ConversationListContent(
                         conversation = conversation,
                         hasDraft = hasDraft,
                         isEmbeddedBranchChild = false,
+                        isInWorkspaceFolder = false,
+                        showConversationBranchBadge = showConversationBranchBadge,
+                        conversationSortOrder = conversationSortOrder,
                         isSwiped = (swipedConversationId == conversation.id),
                         onSwipeOpened = {
                             tipsPrefs.edit().putBoolean("has_seen_swipe_gesture_hint", true).apply()
@@ -2995,10 +3726,69 @@ private fun BranchGroupDrawer(
 }
 
 @Composable
+private fun GlobalBackgroundTasksCapsuleRow(
+    globalBackgroundTasks: List<com.antigravity.mobile.data.model.GlobalBackgroundTaskItem>,
+    appearProgress: Float,
+    onBackgroundTasksTap: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AntigravityTheme.colors
+    val count = globalBackgroundTasks.size
+    val daemonCount = globalBackgroundTasks.count { it.isDaemon }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val p = appearProgress
+                val scale = 0.92f + 0.08f * p
+                scaleX = scale
+                scaleY = scale
+                translationY = -12.dp.toPx() * (1f - p)
+                alpha = p.coerceIn(0f, 1f)
+            }
+            .clip(CircleShape)
+            .background(colors.surface)
+            .border(0.8.dp, colors.accentIndigo.copy(alpha = 0.28f), CircleShape)
+            .clickable { onBackgroundTasksTap() }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = ">_",
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            color = colors.accentIndigo
+        )
+        Text(
+            text = if (daemonCount > 0) "${count} 个后台任务运行中（${daemonCount} 个常驻）".loc else "${count} 个后台任务运行中".loc,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "管理 ›".loc,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.accentIndigo,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
 private fun SwipeableConversationCard(
     conversation: ConversationItem,
     hasDraft: Boolean,
     isEmbeddedBranchChild: Boolean = false,
+    isInWorkspaceFolder: Boolean = false,
+    showConversationBranchBadge: Boolean = false,
+    conversationSortOrder: String = PreferencesManager.SORT_ORDER_RECENT,
     isSwiped: Boolean,
     onSwipeOpened: () -> Unit,
     onSwipeClosed: () -> Unit,
@@ -3189,6 +3979,9 @@ private fun SwipeableConversationCard(
                 conversation = conversation,
                 hasDraft = hasDraft,
                 isEmbeddedBranchChild = isEmbeddedBranchChild,
+                isInWorkspaceFolder = isInWorkspaceFolder,
+                showConversationBranchBadge = showConversationBranchBadge,
+                conversationSortOrder = conversationSortOrder,
                 onClick = {
                     if (offsetX.value != 0f) {
                         onSwipeClosed()
@@ -3236,6 +4029,9 @@ fun ConversationCard(
     conversation: ConversationItem,
     hasDraft: Boolean = false,
     isEmbeddedBranchChild: Boolean = false,
+    isInWorkspaceFolder: Boolean = false,
+    showConversationBranchBadge: Boolean = false,
+    conversationSortOrder: String = PreferencesManager.SORT_ORDER_RECENT,
     onClick: () -> Unit,
     onWorkspaceTap: (() -> Unit)? = null,
     onWorkspaceIconBoundsChanged: ((Rect) -> Unit)? = null,
@@ -3504,83 +4300,145 @@ fun ConversationCard(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.weight(1f, fill = false)
-                    ) {
-                        // Preserve 24dp touch target without inflating the 17dp metadata row height.
-                        Box(
-                            modifier = Modifier
-                                .layout { measurable, constraints ->
-                                    val hitPx = 24.dp.roundToPx()
-                                    val placeable = measurable.measure(
-                                        constraints.copy(
-                                            minWidth = hitPx,
-                                            maxWidth = hitPx,
-                                            minHeight = hitPx,
-                                            maxHeight = hitPx
-                                        )
+                    if (isInWorkspaceFolder) {
+                        val pr = conversation.pullRequest
+                        val branch = conversation.normalizedBranchName
+                        when {
+                            pr != null -> {
+                                GitHubPRPillBadge(item = pr, compact = true)
+                            }
+                            showConversationBranchBadge && branch != null -> {
+                                ConversationBranchBadgePill(branchName = branch, compact = false)
+                            }
+                            conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED &&
+                                conversation.createdTimeDisplayString.isNotBlank() -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarToday,
+                                        contentDescription = null,
+                                        tint = colors.textMuted,
+                                        modifier = Modifier.size(11.dp)
                                     )
-                                    val layoutSize = 17.dp.roundToPx()
-                                    layout(layoutSize, layoutSize) {
-                                        placeable.placeRelative(
-                                            x = (layoutSize - placeable.width) / 2,
-                                            y = (layoutSize - placeable.height) / 2
-                                        )
-                                    }
+                                    Text(
+                                        text = "创建 %s".loc(conversation.createdTimeDisplayString),
+                                        color = colors.textSecondary,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 17.sp,
+                                        style = ConversationCardCompactTextStyle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                .then(
-                                    if (onWorkspaceIconBoundsChanged != null) {
-                                        Modifier.onGloballyPositioned { coords ->
-                                            onWorkspaceIconBoundsChanged(coords.boundsInRoot())
-                                        }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .then(
-                                    if (onWorkspaceTap != null) {
-                                        Modifier.clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            onClick = onWorkspaceTap
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (conversation.isPureChat) Icons.Default.ChatBubbleOutline else Icons.Default.Folder,
-                                contentDescription = "工作区".loc,
-                                tint = colors.textMuted,
-                                modifier = Modifier.size(13.dp)
-                            )
+                            }
+                            conversation.isScheduledTask && !conversation.isPureChat -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Alarm,
+                                        contentDescription = "定时任务".loc,
+                                        tint = colors.textMuted,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "定时任务".loc,
+                                        color = colors.textSecondary,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 17.sp,
+                                        style = ConversationCardCompactTextStyle,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
-                        Text(
-                            text = conversation.workspaceName,
-                            color = colors.textSecondary,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            style = ConversationCardCompactTextStyle,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (conversation.isScheduledTask && !conversation.isPureChat) {
-                            Icon(
-                                imageVector = Icons.Default.Alarm,
-                                contentDescription = "定时任务".loc,
-                                tint = colors.textMuted,
-                                modifier = Modifier.size(12.5.dp)
+                        ) {
+                            // Preserve 24dp touch target without inflating the 17dp metadata row height.
+                            Box(
+                                modifier = Modifier
+                                    .layout { measurable, constraints ->
+                                        val hitPx = 24.dp.roundToPx()
+                                        val placeable = measurable.measure(
+                                            constraints.copy(
+                                                minWidth = hitPx,
+                                                maxWidth = hitPx,
+                                                minHeight = hitPx,
+                                                maxHeight = hitPx
+                                            )
+                                        )
+                                        val layoutSize = 17.dp.roundToPx()
+                                        layout(layoutSize, layoutSize) {
+                                            placeable.placeRelative(
+                                                x = (layoutSize - placeable.width) / 2,
+                                                y = (layoutSize - placeable.height) / 2
+                                            )
+                                        }
+                                    }
+                                    .then(
+                                        if (onWorkspaceIconBoundsChanged != null) {
+                                            Modifier.onGloballyPositioned { coords ->
+                                                onWorkspaceIconBoundsChanged(coords.boundsInRoot())
+                                            }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .then(
+                                        if (onWorkspaceTap != null) {
+                                            Modifier.clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = onWorkspaceTap
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (conversation.isPureChat) Icons.Default.ChatBubbleOutline else Icons.Default.Folder,
+                                    contentDescription = "工作区".loc,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Text(
+                                text = conversation.workspaceName,
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                style = ConversationCardCompactTextStyle,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
+                            if (conversation.isScheduledTask && !conversation.isPureChat) {
+                                Icon(
+                                    imageVector = Icons.Default.Alarm,
+                                    contentDescription = "定时任务".loc,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(12.5.dp)
+                                )
+                            }
                         }
-                    }
-                    conversation.pullRequest?.let { pr ->
-                        GitHubPRPillBadge(item = pr, compact = true)
+                        val pr = conversation.pullRequest
+                        if (pr != null) {
+                            GitHubPRPillBadge(item = pr, compact = true)
+                        } else if (showConversationBranchBadge) {
+                            conversation.normalizedBranchName?.let { branch ->
+                                ConversationBranchBadgePill(branchName = branch, compact = true)
+                            }
+                        }
                     }
                 }
 

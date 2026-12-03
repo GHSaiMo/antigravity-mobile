@@ -129,8 +129,8 @@ class MainActivity : ComponentActivity() {
             apiClient = apiClient,
             wsClient = wsClient
         )
-        // Refresh notification channels with current system locale on every activity creation
-        com.antigravity.mobile.data.service.NotificationChannelManager.createNotificationChannels(applicationContext)
+        // Refresh notification channels & active per-category sound channels on every activity creation
+        com.antigravity.mobile.data.service.NotificationChannelManager.syncSoundChannels(applicationContext, prefs)
         liveActivityManager = com.antigravity.mobile.data.service.LiveActivityNotificationManager.getOrCreate(
             context = applicationContext,
             prefs = prefs,

@@ -1,15 +1,33 @@
 package com.antigravity.mobile.data.service
 
 import com.antigravity.mobile.ui.util.L10n
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
 import java.net.URI
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @Serializable
 data class AIAssistPrefsPayload(
@@ -20,6 +38,7 @@ data class AIAssistPrefsPayload(
     val stepPlanTranslateEnabled: Boolean = false,
     val focusTranslateEnabled: Boolean = false,
     val stepDetailTranslateEnabled: Boolean = false,
+    val swarmTranslateEnabled: Boolean = false,
     val nextPromptEnabled: Boolean = false,
     val postCompactRehydrateEnabled: Boolean = false,
     val engineMode: String = "",
@@ -157,7 +176,10 @@ data class AIAssistTranslateItem(
 data class AIAssistTranslateRequest(
     val items: List<AIAssistTranslateItem>,
     val targetLang: String,
-    val force: Boolean = false
+    val force: Boolean = false,
+    val client: String = "android",
+    val sourceModule: String? = null,
+    val cascadeId: String? = null
 )
 
 @Serializable
@@ -242,10 +264,373 @@ data class DeviceTitleTargetLanguage(
     }
 }
 
+/**
+ * Pure, deterministic planner that splits Markdown into translatable prose lines vs. untouched
+ * structural blocks (fenced code / Mermaid blocks, Markdown tables, display LaTeX `$$...$$` / `\[...\]`,
+ * horizontal rules, standalone images, and bare URLs/paths) and reconstructs translated Markdown while
+ * preserving all structural blocks and list/heading/blockquote prefixes verbatim.
+ */
+data class MarkdownProseTranslationPlan(
+    val lines: List<LinePlan>,
+    val items: List<ProseItem>
+) {
+    data class ProseItem(
+        val id: String,
+        val text: String
+    )
+
+    sealed interface LinePlan {
+        data class Passthrough(val line: String) : LinePlan
+        data class ProseLine(
+            val prefix: String,
+            val id: String,
+            val core: String,
+            val original: String
+        ) : LinePlan
+    }
+
+    fun apply(resolved: Map<String, String>): String? {
+        if (items.isEmpty() || resolved.isEmpty()) return null
+        var anyApplied = false
+        val out = ArrayList<String>(lines.size)
+        for (plan in lines) {
+            when (plan) {
+                is LinePlan.Passthrough -> out.add(plan.line)
+                is LinePlan.ProseLine -> {
+                    val tr = resolved[plan.id]?.trim()
+                    if (!tr.isNullOrEmpty()) {
+                        out.add(plan.prefix + tr)
+                        anyApplied = true
+                    } else {
+                        out.add(plan.original)
+                    }
+                }
+            }
+        }
+        return if (anyApplied) out.joinToString("\n") else null
+    }
+
+    companion object {
+        private val urlOnlyRegex = Regex("""^(?:<)?(?:https?|file)://\S+(?:>)?$""", RegexOption.IGNORE_CASE)
+        private val mdLinkUrlOnlyRegex = Regex("""^\[(?:https?|file)://[^\]]+]\((?:https?|file)://[^)]+\)$""", RegexOption.IGNORE_CASE)
+
+        fun build(
+            markdown: String,
+            target: DeviceTitleTargetLanguage = DeviceTitleTargetLanguage.current()
+        ): MarkdownProseTranslationPlan {
+            if (markdown.isEmpty()) {
+                return MarkdownProseTranslationPlan(emptyList(), emptyList())
+            }
+            val normalized = markdown.replace("\r\n", "\n")
+            val rawLines = normalized.split("\n")
+            val plans = ArrayList<LinePlan>(rawLines.size)
+            val items = mutableListOf<ProseItem>()
+
+            var inFence = false
+            var fenceChar = '`'
+            var fenceLen = 0
+            var inMathBlock = false
+            var mathCloseToken = ""
+            var inTableBlock = false
+
+            for (lineIdx in rawLines.indices) {
+                val line = rawLines[lineIdx]
+                val trimmed = line.trim()
+
+                // 1. Fenced code / Mermaid blocks (``` or ~~~, including nested 4+ fence markers)
+                val fenceOpen = detectFenceMarker(trimmed)
+                if (inFence) {
+                    plans.add(LinePlan.Passthrough(line))
+                    if (isClosingFence(trimmed, fenceChar, fenceLen)) {
+                        inFence = false
+                        fenceLen = 0
+                    }
+                    continue
+                } else if (fenceOpen != null) {
+                    inTableBlock = false
+                    inFence = true
+                    fenceChar = fenceOpen.first
+                    fenceLen = fenceOpen.second
+                    plans.add(LinePlan.Passthrough(line))
+                    continue
+                }
+
+                // 2. Display LaTeX blocks ($$...$$ and \[...\])
+                if (inMathBlock) {
+                    plans.add(LinePlan.Passthrough(line))
+                    if (trimmed.endsWith(mathCloseToken)) {
+                        inMathBlock = false
+                        mathCloseToken = ""
+                    }
+                    continue
+                }
+                if (trimmed.startsWith("$$")) {
+                    inTableBlock = false
+                    plans.add(LinePlan.Passthrough(line))
+                    if (!(trimmed.length >= 4 && trimmed.endsWith("$$"))) {
+                        inMathBlock = true
+                        mathCloseToken = "$$"
+                    }
+                    continue
+                }
+                if (trimmed.startsWith("\\[")) {
+                    inTableBlock = false
+                    plans.add(LinePlan.Passthrough(line))
+                    if (!trimmed.endsWith("\\]")) {
+                        inMathBlock = true
+                        mathCloseToken = "\\]"
+                    }
+                    continue
+                }
+
+                if (trimmed.isEmpty()) {
+                    inTableBlock = false
+                    plans.add(LinePlan.Passthrough(line))
+                    continue
+                }
+
+                // 3. Markdown tables (preserved verbatim: bordered `|...|` and header+separator pipe tables)
+                if (inTableBlock) {
+                    if (trimmed.contains('|')) {
+                        plans.add(LinePlan.Passthrough(line))
+                        continue
+                    } else {
+                        inTableBlock = false
+                    }
+                }
+                val isBorderedTable = trimmed.startsWith("|") && trimmed.endsWith("|") && trimmed.length >= 3
+                val isTableSeparator = isMarkdownTableSeparator(trimmed)
+                val nextIsTableSeparator = trimmed.contains('|') &&
+                    lineIdx + 1 < rawLines.size &&
+                    isMarkdownTableSeparator(rawLines[lineIdx + 1].trim())
+                if (isBorderedTable || isTableSeparator || nextIsTableSeparator) {
+                    inTableBlock = true
+                    plans.add(LinePlan.Passthrough(line))
+                    continue
+                }
+
+                // 4. Horizontal rules, standalone images, standalone HTML comments
+                if (isHorizontalRule(trimmed) ||
+                    (trimmed.startsWith("![") && trimmed.endsWith(")")) ||
+                    (trimmed.startsWith("<!--") && trimmed.endsWith("-->"))
+                ) {
+                    plans.add(LinePlan.Passthrough(line))
+                    continue
+                }
+
+                // 5. Split structural Markdown prefix (indent, blockquote, heading, list, checkbox) from prose core
+                val (prefix, core) = splitMarkdownPrefixAndCore(line)
+                val cleanCore = core.trim()
+                if (cleanCore.isEmpty() ||
+                    isPureUrlOrPath(cleanCore) ||
+                    isInlineCodeOnly(cleanCore)
+                ) {
+                    plans.add(LinePlan.Passthrough(line))
+                    continue
+                }
+
+                if (AIAssistCache.needsStepDetailTranslation(cleanCore, target)) {
+                    val id = "ln_$lineIdx"
+                    plans.add(LinePlan.ProseLine(prefix = prefix, id = id, core = cleanCore, original = line))
+                    items.add(ProseItem(id = id, text = cleanCore))
+                } else {
+                    plans.add(LinePlan.Passthrough(line))
+                }
+            }
+
+            return MarkdownProseTranslationPlan(lines = plans, items = items)
+        }
+
+        private fun detectFenceMarker(trimmed: String): Pair<Char, Int>? {
+            if (trimmed.length < 3) return null
+            val first = trimmed[0]
+            if (first != '`' && first != '~') return null
+            var count = 0
+            while (count < trimmed.length && trimmed[count] == first) {
+                count++
+            }
+            if (count < 3) return null
+            // Inline code span like ```foo``` on a single line is not a fenced block opener if backticks appear later.
+            if (first == '`' && trimmed.substring(count).contains('`')) return null
+            return first to count
+        }
+
+        private fun isClosingFence(trimmed: String, fenceChar: Char, minLen: Int): Boolean {
+            if (trimmed.length < minLen || trimmed[0] != fenceChar) return false
+            var count = 0
+            while (count < trimmed.length && trimmed[count] == fenceChar) {
+                count++
+            }
+            return count >= minLen && trimmed.substring(count).isBlank()
+        }
+
+        private fun isMarkdownTableSeparator(trimmed: String): Boolean {
+            if (!trimmed.contains('|') || !trimmed.contains('-')) return false
+            if (!trimmed.all { it == '|' || it == '-' || it == ':' || it == ' ' || it == '\t' }) return false
+            val cells = trimmed.trim('|').split('|')
+            return cells.isNotEmpty() && cells.all { cell ->
+                val c = cell.trim()
+                c.isNotEmpty() && c.contains('-') && c.all { it == '-' || it == ':' }
+            }
+        }
+
+        private fun isHorizontalRule(trimmed: String): Boolean {
+            if (trimmed.length < 3) return false
+            return trimmed.all { it == '-' || it == '*' || it == '_' || it == ' ' } &&
+                trimmed.count { it == '-' || it == '*' || it == '_' } >= 3
+        }
+
+        private fun isPureUrlOrPath(cleanCore: String): Boolean {
+            if (urlOnlyRegex.matches(cleanCore) || mdLinkUrlOnlyRegex.matches(cleanCore)) return true
+            if (cleanCore.none { it.isWhitespace() }) {
+                if (cleanCore.startsWith("/") || cleanCore.startsWith("./") || cleanCore.startsWith("../") ||
+                    cleanCore.startsWith("~/") || cleanCore.contains("/Users/") || cleanCore.contains("/home/") ||
+                    cleanCore.matches(Regex("""^[A-Za-z]:\\.*"""))
+                ) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        private fun isInlineCodeOnly(cleanCore: String): Boolean {
+            if (cleanCore.length < 2 || !cleanCore.startsWith("`") || !cleanCore.endsWith("`")) return false
+            val inner = cleanCore.substring(1, cleanCore.length - 1)
+            return !inner.contains('`')
+        }
+
+        internal fun splitMarkdownPrefixAndCore(line: String): Pair<String, String> {
+            val len = line.length
+            var idx = 0
+
+            fun consumeSpaces() {
+                while (idx < len && (line[idx] == ' ' || line[idx] == '\t')) {
+                    idx++
+                }
+            }
+
+            consumeSpaces()
+
+            // Blockquotes (`> `)
+            while (idx < len && line[idx] == '>') {
+                idx++
+                consumeSpaces()
+            }
+
+            // ATX Headings (`#`..`######` followed by space)
+            var hashEnd = idx
+            var hashCount = 0
+            while (hashEnd < len && line[hashEnd] == '#' && hashCount < 6) {
+                hashEnd++
+                hashCount++
+            }
+            if (hashCount > 0 && hashEnd < len && (line[hashEnd] == ' ' || line[hashEnd] == '\t')) {
+                idx = hashEnd
+                consumeSpaces()
+                return line.substring(0, idx) to line.substring(idx)
+            }
+
+            // Unordered list (`- `, `* `, `+ `) + optional task checkbox (`[ ] `, `[x] `)
+            if (idx < len && (line[idx] == '-' || line[idx] == '*' || line[idx] == '+')) {
+                val next = idx + 1
+                if (next < len && (line[next] == ' ' || line[next] == '\t')) {
+                    idx = next
+                    consumeSpaces()
+                    val rem = line.substring(idx)
+                    if (rem.startsWith("[ ] ") || rem.startsWith("[x] ") || rem.startsWith("[X] ")) {
+                        idx += 4
+                        consumeSpaces()
+                    }
+                    return line.substring(0, idx) to line.substring(idx)
+                }
+            }
+
+            // Ordered list (`1. ` or `1) `)
+            var numEnd = idx
+            var digitCount = 0
+            while (numEnd < len && line[numEnd].isDigit() && digitCount < 6) {
+                numEnd++
+                digitCount++
+            }
+            if (digitCount > 0 && numEnd < len && (line[numEnd] == '.' || line[numEnd] == ')')) {
+                val afterPunct = numEnd + 1
+                if (afterPunct < len && (line[afterPunct] == ' ' || line[afterPunct] == '\t')) {
+                    idx = afterPunct
+                    consumeSpaces()
+                    return line.substring(0, idx) to line.substring(idx)
+                }
+            }
+
+            return line.substring(0, idx) to line.substring(idx)
+        }
+    }
+}
+
+private val aiAssistJsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+private suspend fun Call.awaitAIAssist(): Response = suspendCancellableCoroutine { cont ->
+    cont.invokeOnCancellation {
+        try { cancel() } catch (_: Throwable) {}
+    }
+    enqueue(object : Callback {
+        override fun onResponse(call: Call, response: Response) {
+            if (cont.isCancelled) response.close() else cont.resume(response)
+        }
+        override fun onFailure(call: Call, e: IOException) {
+            cont.resumeWithException(e)
+        }
+    })
+}
+
+private suspend fun ApiClient.postAIAssistTranslate(
+    items: List<AIAssistTranslateItem>,
+    targetLang: String,
+    force: Boolean,
+    sourceModule: String?,
+    cascadeId: String?
+): Result<AIAssistTranslateResponse> = withContext(Dispatchers.IO) {
+    val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("Gateway unavailable"))
+    val url = "$baseUrl/gateway/ai-assist/translate"
+    try {
+        val payload = buildJsonObject {
+            putJsonArray("items") {
+                for (item in items) {
+                    addJsonObject {
+                        put("id", item.id)
+                        put("kind", item.kind)
+                        put("text", item.text)
+                    }
+                }
+            }
+            put("targetLang", targetLang)
+            put("force", force)
+            put("client", "android")
+            sourceModule?.trim()?.takeIf { it.isNotEmpty() }?.let { put("sourceModule", it) }
+            cascadeId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("cascadeId", it) }
+        }
+        val req = buildAuthorizedRequest(url)
+            .post(payload.toString().toRequestBody(aiAssistJsonMediaType))
+            .build()
+        val callClient = okHttpClient.newBuilder()
+            .readTimeout(24, TimeUnit.SECONDS)
+            .build()
+        callClient.newCall(req).awaitAIAssist().use { response ->
+            val bodyStr = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
+            }
+            Result.success(JsonConfig.instance.decodeFromString<AIAssistTranslateResponse>(bodyStr))
+        }
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+}
+
 object AIAssistCache {
-    private const val STEP_DETAIL_CACHE_MAX_ENTRIES = 400
-    private const val STEP_DETAIL_CHUNK_MAX_ITEMS = 12
-    private const val STEP_DETAIL_CHUNK_MAX_CHARS = 6500
+    private const val STEP_DETAIL_CACHE_MAX_ENTRIES = 800
+    private const val MARKDOWN_PROSE_CACHE_MAX_ENTRIES = 160
+    private const val STEP_DETAIL_CHUNK_MAX_ITEMS = 8
+    private const val STEP_DETAIL_CHUNK_MAX_CHARS = 3600
 
     private val _statusFlow = MutableStateFlow(AIAssistStatusPayload())
     val statusFlow: StateFlow<AIAssistStatusPayload> = _statusFlow.asStateFlow()
@@ -256,6 +641,12 @@ object AIAssistCache {
             return size > STEP_DETAIL_CACHE_MAX_ENTRIES
         }
     }
+    private val markdownProseCache = object : LinkedHashMap<String, String>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
+            return size > MARKDOWN_PROSE_CACHE_MAX_ENTRIES
+        }
+    }
+    private val inFlightProseRequests = ConcurrentHashMap<String, CompletableDeferred<String?>>()
 
     fun update(status: AIAssistStatusPayload) {
         _statusFlow.value = status
@@ -268,6 +659,7 @@ object AIAssistCache {
     fun clearStepDetailCache() {
         synchronized(cacheLock) {
             stepDetailCache.clear()
+            markdownProseCache.clear()
         }
     }
 
@@ -518,13 +910,42 @@ object AIAssistCache {
 
     /**
      * Strict single gate for both UI controls and translation requests:
-     * when disabled (default OFF), unpaired, unavailable, or English device -> zero UI chrome & zero calls.
+     * when disabled (default OFF), demo mode, unpaired, unavailable, or English device -> zero UI chrome & zero calls.
      */
     fun isStepDetailTranslateActive(status: AIAssistStatusPayload = _statusFlow.value): Boolean {
+        if (DemoGateway.isEnabled) return false
         val client = ApiClient.defaultInstance
         if (client == null || client.currentBaseUrl.isNullOrBlank()) return false
         val dev = DeviceTitleTargetLanguage.current()
         return dev.shouldShowSmartTranslation && status.available && status.prefs.stepDetailTranslateEnabled
+    }
+
+    /**
+     * Strict single gate for Swarm dashboard & board translation:
+     * when disabled (default OFF), demo mode, unpaired, unavailable, or English device -> zero calls.
+     */
+    fun isSwarmTranslateActive(status: AIAssistStatusPayload = _statusFlow.value): Boolean {
+        if (DemoGateway.isEnabled) return false
+        val client = ApiClient.defaultInstance
+        if (client == null || client.currentBaseUrl.isNullOrBlank()) return false
+        val dev = DeviceTitleTargetLanguage.current()
+        return dev.shouldShowSmartTranslation && status.available && status.prefs.swarmTranslateEnabled
+    }
+
+    /**
+     * Gate for seamless prose auto-translation across agent replies, inline thoughts,
+     * artifact cards, Markdown viewer, step plan cards, and subagent cards.
+     */
+    fun isAnyContentTranslateActive(status: AIAssistStatusPayload = _statusFlow.value): Boolean {
+        if (DemoGateway.isEnabled) return false
+        val client = ApiClient.defaultInstance
+        if (client == null || client.currentBaseUrl.isNullOrBlank()) return false
+        val dev = DeviceTitleTargetLanguage.current()
+        return dev.shouldShowSmartTranslation &&
+            status.available &&
+            (status.prefs.stepDetailTranslateEnabled ||
+                status.prefs.liveStatusTranslateEnabled ||
+                status.prefs.titleTranslateEnabled)
     }
 
     private fun looksLikeBareCodeToken(t: String): Boolean {
@@ -547,9 +968,11 @@ object AIAssistCache {
         return hasLower && hasInternalUpper
     }
 
-    fun needsStepDetailTranslation(raw: String): Boolean {
-        val dev = DeviceTitleTargetLanguage.current()
-        if (dev.isEnglish) return false
+    fun needsStepDetailTranslation(
+        raw: String,
+        target: DeviceTitleTargetLanguage = DeviceTitleTargetLanguage.current()
+    ): Boolean {
+        if (target.isEnglish) return false
         val t = raw.trim()
         if (t.isEmpty()) return false
         if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) {
@@ -573,7 +996,7 @@ object AIAssistCache {
             }
         }
 
-        return when (dev.kind) {
+        return when (target.kind) {
             DeviceTitleTargetLanguage.Kind.ENGLISH -> false
             DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE,
             DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> {
@@ -612,9 +1035,18 @@ object AIAssistCache {
 
     suspend fun translateStepDetailsOnDemand(
         items: List<AIAssistTranslateItem>,
-        force: Boolean = false
+        force: Boolean = false,
+        sourceModule: String? = null,
+        cascadeId: String? = null,
+        allowAnyContentGate: Boolean = false,
+        allowSwarmGate: Boolean = false
     ): Map<String, String> {
-        if (!isStepDetailTranslateActive()) return emptyMap()
+        val gateOpen = when {
+            allowSwarmGate -> isSwarmTranslateActive()
+            allowAnyContentGate -> isAnyContentTranslateActive()
+            else -> isStepDetailTranslateActive()
+        }
+        if (!gateOpen) return emptyMap()
         val client = ApiClient.defaultInstance ?: return emptyMap()
         val targetLang = DeviceTitleTargetLanguage.current().bcp47Tag
 
@@ -626,7 +1058,7 @@ object AIAssistCache {
             val clean = entry.text.trim()
             if (!needsStepDetailTranslation(clean)) continue
             val cKey = detailCacheKey(entry.kind, clean)
-            val hit = synchronized(cacheLock) { stepDetailCache[cKey] }
+            val hit = if (!force) synchronized(cacheLock) { stepDetailCache[cKey] } else null
             if (!hit.isNullOrBlank()) {
                 resolved[entry.id] = hit
             } else {
@@ -652,13 +1084,28 @@ object AIAssistCache {
 
         for (chunk in chunks) {
             currentCoroutineContext().ensureActive()
-            if (!isStepDetailTranslateActive()) break
+            val stillOpen = when {
+                allowSwarmGate -> isSwarmTranslateActive()
+                allowAnyContentGate -> isAnyContentTranslateActive()
+                else -> isStepDetailTranslateActive()
+            }
+            if (!stillOpen) break
             val keyById = chunk.associate { it.item.id to it.cacheKey }
-            val res = client.translateStepDetails(
-                items = chunk.map { it.item },
-                targetLang = targetLang,
-                force = force
-            )
+            val res = if (!sourceModule.isNullOrBlank() || !cascadeId.isNullOrBlank()) {
+                client.postAIAssistTranslate(
+                    items = chunk.map { it.item },
+                    targetLang = targetLang,
+                    force = force,
+                    sourceModule = sourceModule,
+                    cascadeId = cascadeId
+                )
+            } else {
+                client.translateStepDetails(
+                    items = chunk.map { it.item },
+                    targetLang = targetLang,
+                    force = force
+                )
+            }
             currentCoroutineContext().ensureActive()
             res.getOrNull()?.translations?.forEach { (id, tr) ->
                 val cleanTr = tr.trim()
@@ -673,5 +1120,186 @@ object AIAssistCache {
             }
         }
         return resolved
+    }
+
+    /**
+     * Synchronous 0ms cache lookup for Markdown prose so LazyColumn bubbles render already-translated
+     * content immediately without flashing original text.
+     */
+    fun cachedMarkdownProseTranslation(
+        raw: String,
+        sourceModule: String? = null,
+        cascadeId: String? = null,
+        kind: String = "prose"
+    ): String? {
+        if (raw.isBlank() || !isAnyContentTranslateActive()) return null
+        val wholeKey = detailCacheKey("md_$kind", raw)
+        synchronized(cacheLock) { markdownProseCache[wholeKey] }?.let { return it }
+
+        val plan = MarkdownProseTranslationPlan.build(raw)
+        if (plan.items.isEmpty()) return null
+        val resolved = HashMap<String, String>(plan.items.size)
+        for (item in plan.items) {
+            cachedStepDetailTranslation(kind, item.text)?.let { hit ->
+                resolved[item.id] = hit
+            }
+        }
+        if (resolved.isEmpty()) return null
+        val assembled = plan.apply(resolved) ?: return null
+        if (resolved.size == plan.items.size) {
+            synchronized(cacheLock) {
+                markdownProseCache[wholeKey] = assembled
+            }
+        }
+        return assembled
+    }
+
+    /**
+     * Translates Markdown prose on demand while preserving fenced code blocks, Mermaid blocks,
+     * Markdown tables, display LaTeX blocks, URLs/paths, and headings/list prefixes verbatim.
+     * Coalesces concurrent identical requests via in-flight deduplication and caches results in LRU.
+     */
+    suspend fun translateMarkdownProseOnDemand(
+        raw: String,
+        sourceModule: String,
+        cascadeId: String? = null,
+        kind: String = "prose",
+        force: Boolean = false
+    ): String? {
+        if (raw.isBlank() || !isAnyContentTranslateActive()) return null
+        val wholeKey = detailCacheKey("md_$kind", raw)
+        if (!force) {
+            synchronized(cacheLock) { markdownProseCache[wholeKey] }?.let { return it }
+        }
+
+        if (!force) {
+            val existing = inFlightProseRequests[wholeKey]
+            if (existing != null) {
+                return existing.await()
+            }
+        }
+
+        val deferred = CompletableDeferred<String?>()
+        val registered = if (!force) inFlightProseRequests.putIfAbsent(wholeKey, deferred) else null
+        if (registered != null) {
+            return registered.await()
+        }
+
+        return try {
+            val plan = MarkdownProseTranslationPlan.build(raw)
+            if (plan.items.isEmpty()) {
+                deferred.complete(null)
+                return null
+            }
+            val reqItems = plan.items.map { AIAssistTranslateItem(id = it.id, kind = kind, text = it.text) }
+            val resolved = translateStepDetailsOnDemand(
+                items = reqItems,
+                force = force,
+                sourceModule = sourceModule,
+                cascadeId = cascadeId,
+                allowAnyContentGate = true
+            )
+            val assembled = plan.apply(resolved)
+            if (!assembled.isNullOrBlank()) {
+                synchronized(cacheLock) {
+                    markdownProseCache[wholeKey] = assembled
+                }
+            }
+            deferred.complete(assembled)
+            assembled
+        } catch (t: Throwable) {
+            if (!deferred.isCompleted) {
+                deferred.complete(null)
+            }
+            throw t
+        } finally {
+            if (!force) {
+                inFlightProseRequests.remove(wholeKey, deferred)
+            }
+            if (!deferred.isCompleted) {
+                deferred.complete(null)
+            }
+        }
+    }
+
+    /**
+     * Synchronous 0ms cache lookup for Swarm board Markdown posts gated strictly by `swarmTranslateEnabled`.
+     */
+    fun cachedSwarmMarkdownTranslation(
+        raw: String,
+        kind: String = "swarm_board"
+    ): String? {
+        if (raw.isBlank() || !isSwarmTranslateActive()) return null
+        val wholeKey = detailCacheKey("md_$kind", raw)
+        synchronized(cacheLock) { markdownProseCache[wholeKey] }?.let { return it }
+
+        val plan = MarkdownProseTranslationPlan.build(raw)
+        if (plan.items.isEmpty()) return null
+        val resolved = HashMap<String, String>(plan.items.size)
+        for (item in plan.items) {
+            cachedStepDetailTranslation(kind, item.text)?.let { hit ->
+                resolved[item.id] = hit
+            }
+        }
+        if (resolved.isEmpty()) return null
+        val assembled = plan.apply(resolved) ?: return null
+        if (resolved.size == plan.items.size) {
+            synchronized(cacheLock) {
+                markdownProseCache[wholeKey] = assembled
+            }
+        }
+        return assembled
+    }
+
+    /**
+     * Translates Swarm board Markdown posts on demand while preserving fenced code blocks, tables, and @mentions.
+     */
+    suspend fun translateSwarmMarkdownOnDemand(
+        raw: String,
+        sourceModule: String = "android.swarm_board",
+        cascadeId: String? = null,
+        kind: String = "swarm_board",
+        force: Boolean = false
+    ): String? {
+        if (raw.isBlank() || !isSwarmTranslateActive()) return null
+        val wholeKey = detailCacheKey("md_$kind", raw)
+        if (!force) {
+            synchronized(cacheLock) { markdownProseCache[wholeKey] }?.let { return it }
+            inFlightProseRequests[wholeKey]?.let { return it.await() }
+        }
+
+        val deferred = CompletableDeferred<String?>()
+        val registered = if (!force) inFlightProseRequests.putIfAbsent(wholeKey, deferred) else null
+        if (registered != null) return registered.await()
+
+        return try {
+            val plan = MarkdownProseTranslationPlan.build(raw)
+            if (plan.items.isEmpty()) {
+                deferred.complete(null)
+                return null
+            }
+            val reqItems = plan.items.map { AIAssistTranslateItem(id = it.id, kind = kind, text = it.text) }
+            val resolved = translateStepDetailsOnDemand(
+                items = reqItems,
+                force = force,
+                sourceModule = sourceModule,
+                cascadeId = cascadeId,
+                allowSwarmGate = true
+            )
+            val assembled = plan.apply(resolved)
+            if (!assembled.isNullOrBlank()) {
+                synchronized(cacheLock) {
+                    markdownProseCache[wholeKey] = assembled
+                }
+            }
+            deferred.complete(assembled)
+            assembled
+        } catch (t: Throwable) {
+            if (!deferred.isCompleted) deferred.complete(null)
+            throw t
+        } finally {
+            if (!force) inFlightProseRequests.remove(wholeKey, deferred)
+            if (!deferred.isCompleted) deferred.complete(null)
+        }
     }
 }

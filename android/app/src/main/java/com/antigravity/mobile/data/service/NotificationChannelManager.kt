@@ -30,7 +30,7 @@ object NotificationChannelManager {
             enableVibration(false)
         }
 
-        // 2. High-Priority Alerts Channel (High importance: heads-up pop-up, sound, vibration for approvals & completions)
+        // 2. Legacy High-Priority Alerts Channel (kept as fallback for older gateways)
         val alertChannel = NotificationChannel(
             CHANNEL_ALERTS,
             "重要通知与审批".loc,
@@ -44,14 +44,140 @@ object NotificationChannelManager {
             vibrationPattern = longArrayOf(0, 250, 150, 250)
 
             val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val audioAttributes = AudioAttributes.Builder()
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                .build()
-            setSound(soundUri, audioAttributes)
+            setSound(soundUri, notificationAudioAttributes())
         }
 
         notificationManager.createNotificationChannel(liveChannel)
         notificationManager.createNotificationChannel(alertChannel)
     }
+
+    /**
+     * Ensures the 3 active per-category notification sound channels exist with up-to-date
+     * localized titles/descriptions and deletes superseded `antigravity_(complete|action|error)_*`
+     * channels so Android System Notification Settings stays clean.
+     */
+    fun syncSoundChannels(context: Context, prefs: PreferencesManager) {
+        createNotificationChannels(context)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+
+        val appCtx = context.applicationContext
+        val notificationManager = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+
+        val activeIds = mutableMapOf<AlertSoundCategory, String>()
+        for (category in AlertSoundCategory.entries) {
+            val soundId = configuredSoundForCategory(prefs, category)
+            val activeId = ensureSoundChannel(appCtx, notificationManager, category, soundId)
+            activeIds[category] = activeId
+        }
+
+        // Delete superseded channels for each category so Android Settings shows only the 3 active channels.
+        val existingChannels = try {
+            notificationManager.notificationChannels.orEmpty()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        for (channel in existingChannels) {
+            val chId = channel.id ?: continue
+            for (category in AlertSoundCategory.entries) {
+                val activeId = activeIds[category] ?: continue
+                if (NotificationSoundOption.isSoundChannelForCategory(chId, category) && chId != activeId) {
+                    try {
+                        notificationManager.deleteNotificationChannel(chId)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+    }
+
+    /**
+     * Resolves (and creates if needed) the active NotificationChannel ID for the given category.
+     */
+    fun channelIdForCategory(
+        context: Context,
+        prefs: PreferencesManager,
+        category: AlertSoundCategory
+    ): String {
+        val soundId = configuredSoundForCategory(prefs, category)
+        val channelId = NotificationSoundOption.channelIdFor(category, soundId)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val appCtx = context.applicationContext
+            val notificationManager = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (notificationManager != null && notificationManager.getNotificationChannel(channelId) == null) {
+                ensureSoundChannel(appCtx, notificationManager, category, soundId)
+            }
+        }
+        return channelId
+    }
+
+    private fun configuredSoundForCategory(prefs: PreferencesManager, category: AlertSoundCategory): String {
+        val raw = when (category) {
+            AlertSoundCategory.COMPLETE -> prefs.notificationCompleteSound
+            AlertSoundCategory.ACTION -> prefs.notificationActionSound
+            AlertSoundCategory.ERROR -> prefs.notificationErrorSound
+        }
+        return NotificationSoundOption.normalizeSoundId(category, raw)
+    }
+
+    private fun ensureSoundChannel(
+        context: Context,
+        notificationManager: NotificationManager,
+        category: AlertSoundCategory,
+        soundId: String
+    ): String {
+        val normalizedSound = NotificationSoundOption.normalizeSoundId(category, soundId)
+        val channelId = NotificationSoundOption.channelIdFor(category, normalizedSound)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return channelId
+
+        val (name, desc, lightHex) = when (category) {
+            AlertSoundCategory.COMPLETE -> Triple(
+                "任务完成".loc,
+                "任务执行完成时的提醒通知".loc,
+                "#4F46E5"
+            )
+            AlertSoundCategory.ACTION -> Triple(
+                "需要确认".loc,
+                "审批、权限确认与计划待处理的高优先级提醒".loc,
+                "#F59E0B"
+            )
+            AlertSoundCategory.ERROR -> Triple(
+                "失败与异常".loc,
+                "任务执行失败、长时间卡顿或服务离线异常时提醒".loc,
+                "#EF4444"
+            )
+        }
+
+        val channel = NotificationChannel(
+            channelId,
+            name,
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = desc
+            setShowBadge(true)
+            enableLights(true)
+            lightColor = Color.parseColor(lightHex)
+            if (normalizedSound == NotificationSoundOption.SOUND_SILENCE) {
+                // Keep IMPORTANCE_HIGH for silent heads-up banner delivery without sound.
+                enableVibration(false)
+                setSound(null, null)
+            } else {
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 250, 150, 250)
+                val uri = if (normalizedSound == NotificationSoundOption.SOUND_DEFAULT) {
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                } else {
+                    NotificationSoundPlayer.rawSoundUri(context, normalizedSound)
+                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                }
+                setSound(uri, notificationAudioAttributes())
+            }
+        }
+
+        notificationManager.createNotificationChannel(channel)
+        return channelId
+    }
+
+    private fun notificationAudioAttributes(): AudioAttributes = AudioAttributes.Builder()
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+        .build()
 }

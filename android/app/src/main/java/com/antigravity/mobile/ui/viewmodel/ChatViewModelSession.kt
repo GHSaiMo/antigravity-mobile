@@ -4,7 +4,9 @@ import com.antigravity.mobile.ui.util.loc
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.*
+import com.antigravity.mobile.data.service.ConnectionManager
 import com.antigravity.mobile.data.service.ConnectionStatus
+import com.antigravity.mobile.data.service.DemoGateway
 import com.antigravity.mobile.data.service.LiveActivityStatusHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -119,6 +121,7 @@ internal fun ChatViewModel.resetSession() {
     wsJob?.cancel()
     wsJob = null
     wsClient.disconnect()
+    wsClient.lastConnectedRouteKey = null
     pendingOptimisticMessageId = null
     knownServerMessageIds = emptySet()
     preSendMaxStepIndex = -1
@@ -254,6 +257,7 @@ internal fun ChatViewModel.prepareSession(
     wsJob?.cancel()
     wsJob = null
     wsClient.disconnect()
+    wsClient.lastConnectedRouteKey = null
     pendingOptimisticMessageId = null
     knownServerMessageIds = emptySet()
     preSendMaxStepIndex = -1
@@ -414,6 +418,7 @@ internal fun ChatViewModel.initSession(
         fetchJob?.cancel()
         fetchJob = null
         wsClient.disconnect()
+    wsClient.lastConnectedRouteKey = null
         pendingOptimisticQueueItems.clear()
         deletedQueueTombstones.clear()
         inFlightDeletingQueueIds.clear()
@@ -695,6 +700,7 @@ internal fun ChatViewModel.initSession(
             }
     }
 
+    wsClient.lastConnectedRouteKey = wsClient.currentEffectiveRouteKey()
     wsClient.connect(cascadeId)
     ensureWebSocketObserving()
 }
@@ -767,14 +773,58 @@ internal fun ChatViewModel.handleAppBackgrounded() {
 }
 
 internal fun ChatViewModel.handleAppForegrounded() {
+    val hadActiveGraceWindow = backgroundDisconnectJob?.isActive == true
     isAppInBackground = false
     backgroundDisconnectJob?.cancel()
     backgroundDisconnectJob = null
+
+    val nowMs = System.currentTimeMillis()
+    if (nowMs - wsClient.lastResumeAtMs <= 1_000L) return
+    wsClient.lastResumeAtMs = nowMs
+
     draftSyncManager?.pullAllOrIncremental()
     val activeCid = _uiState.value.cascadeId
-    if (activeCid.isNotBlank() && !activeCid.startsWith("local_draft_") && !activeCid.startsWith("draft_")) {
+    val isDraftCid = activeCid.isBlank() || activeCid.startsWith("local_draft_") || activeCid.startsWith("draft_")
+    if (!isDraftCid) {
         liveActivityManager?.dismissAlert(activeCid)
-        reconnectWebSocketIfDisconnected()
+    }
+
+    viewModelScope.launch {
+        val cm = wsClient.connectionManager
+        val p = prefs
+        cm?.noteForegroundResume()
+        var switchedToLan = false
+        if (cm != null && p != null && p.isPaired() && !p.isDemoMode && !DemoGateway.isEnabled) {
+            switchedToLan = cm.probeLanFastIfNeeded(p, force = false)
+            if (!switchedToLan) {
+                val lastProbe = cm.lastProbeTime.value
+                val probeStale = lastProbe == null || (System.currentTimeMillis() - lastProbe) > 15_000L
+                val lanKey = ConnectionManager.normalizedEndpointKey(p.lanServerUrl)
+                val activeKey = ConnectionManager.normalizedEndpointKey(p.gatewayBaseUrl)
+                val needsVpnLanCheck = cm.isVpnActive && !cm.isDirectWifi && lanKey != null && activeKey != lanKey
+                val streamNotConnected = !isDraftCid && wsClient.connectionStatus.value != ConnectionStatus.CONNECTED
+                if (probeStale || needsVpnLanCheck || streamNotConnected) {
+                    launch(Dispatchers.IO) {
+                        cm.probeEndpoints(p)
+                    }
+                }
+            }
+        }
+
+        if (isDraftCid || _uiState.value.cascadeId != activeCid || isAppInBackground) return@launch
+
+        val currentRouteKey = wsClient.currentEffectiveRouteKey()
+        val routeChanged = currentRouteKey != null && currentRouteKey != wsClient.lastConnectedRouteKey
+        wsClient.lastConnectedRouteKey = currentRouteKey
+
+        val healthy = hadActiveGraceWindow && wsClient.connectionStatus.value == ConnectionStatus.CONNECTED
+        val shouldForceReconnect = switchedToLan || routeChanged || !healthy
+        if (shouldForceReconnect) {
+            wsClient.connect(activeCid, force = true)
+        } else {
+            reconnectWebSocketIfDisconnected()
+        }
+        ensureWebSocketObserving()
         ensureRunningFallbackPolling()
         refresh()
     }

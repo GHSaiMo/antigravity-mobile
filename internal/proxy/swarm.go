@@ -1444,6 +1444,12 @@ func GetSwarmSnapshot(cascadeID string, afterSeq int, clientETag string) (*Swarm
 // GetSwarmSnapshotPaged returns swarm state with optional tail-window pagination (limit),
 // backward paging (beforeSeq), or forward incremental polling (afterSeq), plus ETag short-circuit.
 func GetSwarmSnapshotPaged(cascadeID string, afterSeq, beforeSeq, limit int, clientETag string) (*SwarmSnapshot, bool, error) {
+	return GetSwarmSnapshotPagedWithETagSuffix(cascadeID, afterSeq, beforeSeq, limit, clientETag, "")
+}
+
+// GetSwarmSnapshotPagedWithETagSuffix behaves like GetSwarmSnapshotPaged while incorporating an
+// optional caller-supplied ETag suffix (e.g. translation preference & cache version) before 304 matching.
+func GetSwarmSnapshotPagedWithETagSuffix(cascadeID string, afterSeq, beforeSeq, limit int, clientETag, etagSuffix string) (*SwarmSnapshot, bool, error) {
 	swarmDir, coordID := resolveSwarmDir(cascadeID)
 	if swarmDir == "" {
 		return nil, false, os.ErrNotExist
@@ -1481,9 +1487,9 @@ func GetSwarmSnapshotPaged(cascadeID string, afterSeq, beforeSeq, limit int, cli
 	plan, planMod, planSize := readSwarmPlan(swarmDir)
 	tDigest := computeMembersTranscriptDigest(brainBase, rawMembers.Members)
 
-	currentETag := fmt.Sprintf(`"%d-%d-%d-%d-%d-%d-%d-%x-%d-%d-%d"`,
+	currentETag := fmt.Sprintf(`"%d-%d-%d-%d-%d-%d-%d-%x-%d-%d-%d%s"`,
 		fiMembers.ModTime().UnixNano(), fiMembers.Size(), boardMod, boardSize,
-		viewMod, planMod, planSize, tDigest, afterSeq, beforeSeq, limit)
+		viewMod, planMod, planSize, tDigest, afterSeq, beforeSeq, limit, etagSuffix)
 	if clientETag != "" && ifNoneMatchMatches(clientETag, currentETag) {
 		return nil, true, nil
 	}
@@ -1683,8 +1689,11 @@ func (p *Proxy) HandleGetSwarm(w http.ResponseWriter, r *http.Request) {
 		limit = defaultSwarmSnapshotMsgLimit
 	}
 	clientETag := r.Header.Get("If-None-Match")
+	reqLangHint := extractRequestLangHint(r)
+	_, preCoordID := resolveSwarmDir(cascadeID)
+	preSuffix := p.swarmTranslateETagSuffix(preCoordID, reqLangHint)
 
-	snap, notModified, err := GetSwarmSnapshotPaged(cascadeID, afterSeq, beforeSeq, limit, clientETag)
+	snap, notModified, err := GetSwarmSnapshotPagedWithETagSuffix(cascadeID, afterSeq, beforeSeq, limit, clientETag, preSuffix)
 	if err != nil {
 		if os.IsNotExist(err) {
 			writeJSONError(w, "no active swarm found for this conversation", http.StatusNotFound)
@@ -1697,6 +1706,15 @@ func (p *Proxy) HandleGetSwarm(w http.ResponseWriter, r *http.Request) {
 	if notModified {
 		w.WriteHeader(http.StatusNotModified)
 		return
+	}
+
+	waitCap := swarmTranslateInitialWait
+	if afterSeq > 0 || beforeSeq > 0 {
+		waitCap = swarmTranslatePollWait
+	}
+	p.ApplySwarmSnapshotTranslation(r.Context(), snap, reqLangHint, waitCap)
+	if postSuffix := p.swarmTranslateETagSuffix(snap.CoordinatorID, reqLangHint); postSuffix != preSuffix && strings.HasSuffix(snap.ETag, preSuffix+`"`) {
+		snap.ETag = strings.TrimSuffix(snap.ETag, preSuffix+`"`) + postSuffix + `"`
 	}
 
 	w.Header().Set("Content-Type", "application/json")

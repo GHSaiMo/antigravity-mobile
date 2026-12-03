@@ -867,30 +867,125 @@ struct SwarmMarkdownBodyView: View {
     var scaleMultiplier: CGFloat = 0.88
     var blockSpacing: CGFloat = 6
 
+    @Environment(\.currentCascadeId) private var currentCascadeId
+    @State private var aiAssist = AIAssistManager.shared
+    @State private var translatedMarkdown: String? = nil
+
+    private var displayedMarkdown: String {
+        guard aiAssist.isSwarmTranslateActive else { return markdown }
+        if let tr = translatedMarkdown, !tr.isEmpty {
+            return tr
+        }
+        if let cached = aiAssist.cachedSwarmMarkdownTranslation(markdown) {
+            return cached
+        }
+        return markdown
+    }
+
     var body: some View {
-        if collapsed {
-            let preview = SwarmHelpers.collapsedMarkdownPreview(markdown)
-            SwarmClampedMarkdownLayout(maxHeight: maxCollapsedHeight) {
-                MarkdownContentView(content: preview)
+        Group {
+            if collapsed {
+                let preview = SwarmHelpers.collapsedMarkdownPreview(displayedMarkdown)
+                SwarmClampedMarkdownLayout(maxHeight: maxCollapsedHeight) {
+                    MarkdownContentView(content: preview)
+                        .environment(\.markdownFontScaleMultiplier, scaleMultiplier)
+                        .environment(\.markdownBlockSpacing, blockSpacing)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    LinearGradient(
+                        colors: [fadeColor.opacity(0), fadeColor],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 28)
+                    .allowsHitTesting(false)
+                }
+                .clipped()
+            } else {
+                MarkdownContentView(content: displayedMarkdown)
                     .environment(\.markdownFontScaleMultiplier, scaleMultiplier)
                     .environment(\.markdownBlockSpacing, blockSpacing)
+                    .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-
-                LinearGradient(
-                    colors: [fadeColor.opacity(0), fadeColor],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 28)
-                .allowsHitTesting(false)
             }
-            .clipped()
-        } else {
-            MarkdownContentView(content: markdown)
-                .environment(\.markdownFontScaleMultiplier, scaleMultiplier)
-                .environment(\.markdownBlockSpacing, blockSpacing)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .task(id: "\(markdown)|\(aiAssist.isSwarmTranslateActive)") {
+            guard aiAssist.isSwarmTranslateActive else {
+                translatedMarkdown = nil
+                return
+            }
+            if let cached = aiAssist.cachedSwarmMarkdownTranslation(markdown) {
+                translatedMarkdown = cached
+            }
+            if let tr = await aiAssist.translateSwarmMarkdownOnDemand(
+                markdown,
+                sourceModule: "ios.swarm_board",
+                cascadeId: currentCascadeId
+            ) {
+                translatedMarkdown = tr
+            }
+        }
+    }
+}
+
+/// Lightweight inline translator for Swarm fallback text derived from board posts
+/// (e.g. idle member last-post preview, fallback role hints, coordinator status, or stall banner).
+/// Performs zero work when `swarmTranslateEnabled` is off or text is already localized.
+struct SwarmTranslatableText: View {
+    let text: String
+    var sourceModule: String = "ios.swarm_member"
+    var font: Font = .system(size: 12.5)
+    var color: Color = SwarmTheme.muted
+    var lineLimit: Int? = 1
+    var compactMarkdownFontSize: CGFloat? = nil
+
+    @Environment(\.currentCascadeId) private var currentCascadeId
+    @State private var aiAssist = AIAssistManager.shared
+    @State private var translatedText: String? = nil
+
+    private var displayedText: String {
+        guard aiAssist.isSwarmTranslateActive else { return text }
+        if let tr = translatedText, !tr.isEmpty {
+            return tr
+        }
+        if let cached = aiAssist.cachedStepDetailTranslation(kind: "swarm", text: text) {
+            return cached
+        }
+        return text
+    }
+
+    var body: some View {
+        Group {
+            if let mdSize = compactMarkdownFontSize {
+                Text(CompactMarkdownPreviewRenderer.attributed(displayedText, fontSize: mdSize))
+                    .font(font)
+                    .foregroundColor(color)
+                    .lineLimit(lineLimit)
+            } else {
+                Text(displayedText)
+                    .font(font)
+                    .foregroundColor(color)
+                    .lineLimit(lineLimit)
+            }
+        }
+        .task(id: "\(text)|\(aiAssist.isSwarmTranslateActive)") {
+            guard aiAssist.isSwarmTranslateActive,
+                  AIAssistManager.needsStepDetailTranslation(text) else {
+                translatedText = nil
+                return
+            }
+            if let cached = aiAssist.cachedStepDetailTranslation(kind: "swarm", text: text) {
+                translatedText = cached
+                return
+            }
+            if let tr = await aiAssist.translateSwarmTextOnDemand(
+                text,
+                kind: "swarm",
+                sourceModule: sourceModule,
+                cascadeId: currentCascadeId
+            ) {
+                translatedText = tr
+            }
         }
     }
 }

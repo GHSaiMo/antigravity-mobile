@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -289,5 +291,425 @@ func TestFCMClientSend_PriorityForCompletionAndPassive(t *testing.T) {
 	}
 	if received[1].Priority != "normal" {
 		t.Errorf("expected normal priority for passive notifications, got %q", received[1].Priority)
+	}
+}
+
+func TestFCMClient_SoundCategoriesAndLegacyFallback(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		received []FCMPayload
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p FCMPayload
+		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		received = append(received, p)
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"success":1}`))
+	}))
+	defer server.Close()
+
+	storePath := filepath.Join(t.TempDir(), "push_devices.json")
+	store, err := NewPushDeviceStore(storePath)
+	if err != nil {
+		t.Fatalf("NewPushDeviceStore failed: %v", err)
+	}
+
+	n := NewNotifier(config.NotificationConfig{
+		Enabled:       true,
+		FCMEnabled:    true,
+		FCMEndpoint:   server.URL,
+		SoundAction:   "alarm",
+		SoundComplete: "glass",
+	})
+	n.AttachPushStore(store)
+
+	// Legacy Android client: never sends sound_* fields
+	if err := n.UpsertFCMDevice("and-legacy", "tok_legacy", "zh", nil, nil, ""); err != nil {
+		t.Fatalf("UpsertFCMDevice(legacy) failed: %v", err)
+	}
+	// Sound-aware Android client: custom sounds across all 3 categories
+	if err := n.UpsertFCMDeviceWithSounds("and-custom", "tok_custom", "en", nil, nil, "", "chime", "electronic", "horn"); err != nil {
+		t.Fatalf("UpsertFCMDeviceWithSounds(custom) failed: %v", err)
+	}
+
+	// Reload store from disk to verify sound prefs persist across restarts
+	reloaded, err := NewPushDeviceStore(storePath)
+	if err != nil {
+		t.Fatalf("reload NewPushDeviceStore failed: %v", err)
+	}
+	n2 := NewNotifier(config.NotificationConfig{
+		Enabled:       true,
+		FCMEnabled:    true,
+		FCMEndpoint:   server.URL,
+		SoundAction:   "alarm",
+		SoundComplete: "glass",
+	})
+	n2.AttachPushStore(reloaded)
+
+	// Send events covering all 3 sound groups (complete, action, error) + quota critical/non-critical
+	if err := n2.NotifyCompleted("cas-c1", "Done Task", 3); err != nil {
+		t.Fatalf("NotifyCompleted: %v", err)
+	}
+	if err := n2.NotifyAction("cas-a1", "Action Task", &proxy.PendingInteraction{
+		Type:      "run_command",
+		StepIndex: 1,
+		Target:    "go test ./...",
+	}); err != nil {
+		t.Fatalf("NotifyAction: %v", err)
+	}
+	if err := n2.NotifyAction("cas-a2", "High Risk Task", &proxy.PendingInteraction{
+		Type:            "run_command",
+		StepIndex:       2,
+		Target:          "rm -rf /tmp/foo",
+		ApprovalPreview: &proxy.ApprovalPreviewDetails{RiskLevel: "high"},
+	}); err != nil {
+		t.Fatalf("NotifyAction(high): %v", err)
+	}
+	if err := n2.NotifyProceed("cas-p1", "Plan Ready", 4); err != nil {
+		t.Fatalf("NotifyProceed: %v", err)
+	}
+	if err := n2.NotifyFailed("cas-e1", "Failed Task", 5); err != nil {
+		t.Fatalf("NotifyFailed: %v", err)
+	}
+	if err := n2.NotifyCockpitAlert("Cockpit Offline", "timeout"); err != nil {
+		t.Fatalf("NotifyCockpitAlert: %v", err)
+	}
+	if err := n2.NotifyStallAlert("cas-s1", "Stalled Task", 12, 6); err != nil {
+		t.Fatalf("NotifyStallAlert: %v", err)
+	}
+	if err := n2.sendToAll(context.Background(), PushPayload{
+		Title:    "Cache Miss",
+		Body:     "Repeated misses",
+		Level:    "timeSensitive",
+		Sound:    "alarm",
+		Category: "cache_miss_alert",
+	}); err != nil {
+		t.Fatalf("cache_miss_alert send: %v", err)
+	}
+	if err := n2.NotifyQuotaAlert("q-crit", "Quota Critical", "5% left", true); err != nil {
+		t.Fatalf("NotifyQuotaAlert(critical): %v", err)
+	}
+	if err := n2.NotifyQuotaAlert("q-warn", "Quota Warn", "20% left", false); err != nil {
+		t.Fatalf("NotifyQuotaAlert(warn): %v", err)
+	}
+
+	mu.Lock()
+	snap := append([]FCMPayload(nil), received...)
+	mu.Unlock()
+
+	if len(snap) != 20 {
+		t.Fatalf("expected 20 FCM dispatches (10 events x 2 devices), got %d", len(snap))
+	}
+
+	byKey := make(map[string]FCMPayload, len(snap))
+	for _, p := range snap {
+		key := p.To + "|" + p.Data["category"] + "|" + p.Data["level"]
+		byKey[key] = p
+	}
+
+	type expectation struct {
+		cat       string
+		level     string
+		wantGroup string
+		wantSound string
+		wantChan  string
+	}
+	customExpectations := []expectation{
+		{"antigravity_complete", "active", "complete", "chime", "antigravity_complete_chime"},
+		{"antigravity_action", "timeSensitive", "action", "electronic", "antigravity_action_electronic"},
+		{"antigravity_action_high", "timeSensitive", "action", "electronic", "antigravity_action_electronic"},
+		{"antigravity_proceed", "timeSensitive", "action", "electronic", "antigravity_action_electronic"},
+		{"antigravity_error", "timeSensitive", "error", "horn", "antigravity_error_horn"},
+		{"cockpit_alert", "timeSensitive", "error", "horn", "antigravity_error_horn"},
+		{"task_stall_alert", "timeSensitive", "error", "horn", "antigravity_error_horn"},
+		{"cache_miss_alert", "timeSensitive", "error", "horn", "antigravity_error_horn"},
+		{"quota_alert", "timeSensitive", "action", "electronic", "antigravity_action_electronic"},
+		{"quota_alert", "active", "complete", "chime", "antigravity_complete_chime"},
+	}
+
+	for _, exp := range customExpectations {
+		kCustom := "tok_custom|" + exp.cat + "|" + exp.level
+		got, ok := byKey[kCustom]
+		if !ok {
+			t.Fatalf("missing custom payload for %s", kCustom)
+		}
+		if got.Notification == nil {
+			t.Fatalf("%s: expected non-nil Notification", kCustom)
+		}
+		if got.Notification.ChannelID != exp.wantChan {
+			t.Errorf("%s: ChannelID = %q, want %q", kCustom, got.Notification.ChannelID, exp.wantChan)
+		}
+		if got.Notification.Sound != exp.wantSound {
+			t.Errorf("%s: Notification.Sound = %q, want %q", kCustom, got.Notification.Sound, exp.wantSound)
+		}
+		if got.Data["sound"] != exp.wantSound {
+			t.Errorf("%s: data[sound] = %q, want %q", kCustom, got.Data["sound"], exp.wantSound)
+		}
+		if got.Data["androidChannelId"] != exp.wantChan {
+			t.Errorf("%s: data[androidChannelId] = %q, want %q", kCustom, got.Data["androidChannelId"], exp.wantChan)
+		}
+		if got.Data["soundCategory"] != exp.wantGroup {
+			t.Errorf("%s: data[soundCategory] = %q, want %q", kCustom, got.Data["soundCategory"], exp.wantGroup)
+		}
+
+		// Legacy device must always preserve antigravity_alerts + default notification sound
+		kLegacy := "tok_legacy|" + exp.cat + "|" + exp.level
+		gotLeg, ok := byKey[kLegacy]
+		if !ok {
+			t.Fatalf("missing legacy payload for %s", kLegacy)
+		}
+		if gotLeg.Notification == nil {
+			t.Fatalf("%s: expected non-nil Notification", kLegacy)
+		}
+		if gotLeg.Notification.ChannelID != "antigravity_alerts" {
+			t.Errorf("%s: legacy ChannelID = %q, want antigravity_alerts", kLegacy, gotLeg.Notification.ChannelID)
+		}
+		if gotLeg.Notification.Sound != "default" {
+			t.Errorf("%s: legacy Notification.Sound = %q, want default", kLegacy, gotLeg.Notification.Sound)
+		}
+		if gotLeg.Data["androidChannelId"] != "antigravity_alerts" {
+			t.Errorf("%s: legacy data[androidChannelId] = %q, want antigravity_alerts", kLegacy, gotLeg.Data["androidChannelId"])
+		}
+		if gotLeg.Data["soundCategory"] != exp.wantGroup {
+			t.Errorf("%s: legacy data[soundCategory] = %q, want %q", kLegacy, gotLeg.Data["soundCategory"], exp.wantGroup)
+		}
+	}
+}
+
+func TestFCMClient_DefaultSilenceNoneAndNormalization(t *testing.T) {
+	var (
+		mu        sync.Mutex
+		rawBodies []map[string]any
+		decoded   []FCMPayload
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var raw map[string]any
+		dec := json.NewDecoder(r.Body)
+		if err := dec.Decode(&raw); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		b, _ := json.Marshal(raw)
+		var p FCMPayload
+		_ = json.Unmarshal(b, &p)
+		mu.Lock()
+		rawBodies = append(rawBodies, raw)
+		decoded = append(decoded, p)
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"success":1}`))
+	}))
+	defer server.Close()
+
+	store, err := NewPushDeviceStore("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := NewNotifier(config.NotificationConfig{
+		Enabled:     true,
+		FCMEnabled:  true,
+		FCMEndpoint: server.URL,
+	})
+	n.AttachPushStore(store)
+
+	// Device with default (complete), silence (action), and "none" -> normalized to silence (error)
+	if err := n.UpsertFCMDeviceWithSounds("and-modes", "tok_modes", "en", nil, nil, "", "default", "silence", "none"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := n.NotifyCompleted("cas-m1", "Done", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.NotifyAction("cas-m2", "Approve", &proxy.PendingInteraction{Type: "run_command", StepIndex: 1, Target: "ls"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.NotifyFailed("cas-m3", "Failed", 2); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	if len(decoded) != 3 {
+		mu.Unlock()
+		t.Fatalf("expected 3 FCM payloads, got %d", len(decoded))
+	}
+	pComplete, rawComplete := decoded[0], rawBodies[0]
+	pAction, rawAction := decoded[1], rawBodies[1]
+	pError, rawError := decoded[2], rawBodies[2]
+	mu.Unlock()
+
+	// 1. "default"
+	if pComplete.Notification.ChannelID != "antigravity_complete_default" || pComplete.Notification.Sound != "default" {
+		t.Errorf("default complete notification = %+v", pComplete.Notification)
+	}
+	if pComplete.Data["sound"] != "default" || pComplete.Data["androidChannelId"] != "antigravity_complete_default" || pComplete.Data["soundCategory"] != "complete" {
+		t.Errorf("default complete data = %+v", pComplete.Data)
+	}
+	if notifMap, _ := rawComplete["notification"].(map[string]any); notifMap["sound"] != "default" {
+		t.Errorf("expected raw notification.sound=default, got %v", notifMap["sound"])
+	}
+
+	// 2. "silence" -> Notification.Sound must be empty & omitted from JSON notification object
+	if pAction.Notification.ChannelID != "antigravity_action_silence" || pAction.Notification.Sound != "" {
+		t.Errorf("silence action notification = %+v", pAction.Notification)
+	}
+	if pAction.Data["sound"] != "silence" || pAction.Data["androidChannelId"] != "antigravity_action_silence" || pAction.Data["soundCategory"] != "action" {
+		t.Errorf("silence action data = %+v", pAction.Data)
+	}
+	if notifMap, _ := rawAction["notification"].(map[string]any); notifMap["sound"] != nil {
+		t.Errorf("expected raw notification.sound omitted for silence, got %v", notifMap["sound"])
+	}
+
+	// 3. "none" -> normalized to "silence"
+	if pError.Notification.ChannelID != "antigravity_error_silence" || pError.Notification.Sound != "" {
+		t.Errorf("none error notification = %+v", pError.Notification)
+	}
+	if pError.Data["sound"] != "silence" || pError.Data["androidChannelId"] != "antigravity_error_silence" || pError.Data["soundCategory"] != "error" {
+		t.Errorf("none error data = %+v", pError.Data)
+	}
+	if notifMap, _ := rawError["notification"].(map[string]any); notifMap["sound"] != nil {
+		t.Errorf("expected raw notification.sound omitted for none, got %v", notifMap["sound"])
+	}
+
+	// 4. Unit test normalization & partial-preference defaults directly
+	partialTarget := FCMAlertTarget{DeviceID: "and-partial", Token: "tok", SoundComplete: "BELL.ogg"}
+	rComp := resolveFCMSoundAndChannel(partialTarget, PushPayload{Category: "antigravity_complete"})
+	if rComp.channelID != "antigravity_complete_bell" || rComp.sound != "bell" || rComp.notifSound != "bell" {
+		t.Errorf("partial complete = %+v, want bell", rComp)
+	}
+	rAct := resolveFCMSoundAndChannel(partialTarget, PushPayload{Category: "antigravity_action"})
+	if rAct.channelID != "antigravity_action_alarm" || rAct.sound != "alarm" || rAct.notifSound != "alarm" {
+		t.Errorf("partial action default = %+v, want alarm", rAct)
+	}
+	// Even when payload.Sound is "alarm" (e.g. task_stall_alert), missing SoundError defaults to "suspense"
+	rErr := resolveFCMSoundAndChannel(partialTarget, PushPayload{Category: "task_stall_alert", Sound: "alarm"})
+	if rErr.channelID != "antigravity_error_suspense" || rErr.sound != "suspense" || rErr.notifSound != "suspense" {
+		t.Errorf("partial error default = %+v, want suspense", rErr)
+	}
+	// Invalid/unrecognized sound falls back safely to group default; "failure" maps to "suspense"
+	if got := normalizeFCMSound("complete", "../evil"); got != "glass" {
+		t.Errorf("normalizeFCMSound(complete, ../evil) = %q, want glass", got)
+	}
+	if got := normalizeFCMSound("action", "unknown_tone"); got != "alarm" {
+		t.Errorf("normalizeFCMSound(action, unknown_tone) = %q, want alarm", got)
+	}
+	if got := normalizeFCMSound("error", "failure"); got != "suspense" {
+		t.Errorf("normalizeFCMSound(error, failure) = %q, want suspense", got)
+	}
+}
+
+func TestNotifier_FCMPreferenceOnlyUpdatePersistence(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		received []FCMPayload
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p FCMPayload
+		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		received = append(received, p)
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"success":1}`))
+	}))
+	defer server.Close()
+
+	storePath := filepath.Join(t.TempDir(), "push_devices.json")
+	store, err := NewPushDeviceStore(storePath)
+	if err != nil {
+		t.Fatalf("NewPushDeviceStore: %v", err)
+	}
+
+	n := NewNotifier(config.NotificationConfig{
+		Enabled:     true,
+		FCMEnabled:  true,
+		FCMEndpoint: server.URL,
+	})
+	n.AttachPushStore(store)
+
+	enTrue := true
+	enFalse := false
+
+	// 1. Initial token registration with default sounds
+	if err := n.UpsertFCMDeviceWithSounds("and-pref", "fcm_tok_keep", "zh", &enTrue, nil, "", "glass", "alarm", "suspense"); err != nil {
+		t.Fatalf("initial UpsertFCMDeviceWithSounds: %v", err)
+	}
+
+	// 2. Preference-only update (empty token) changes complete & error while preserving action & token
+	if err := n.UpsertFCMDeviceWithSounds("and-pref", "", "", nil, nil, "", "fanfare", "", "bell"); err != nil {
+		t.Fatalf("preference-only sound update: %v", err)
+	}
+
+	// Verify persistence across disk reload
+	reloaded, err := NewPushDeviceStore(storePath)
+	if err != nil {
+		t.Fatalf("reload store: %v", err)
+	}
+	targets := reloaded.ListFCMTargets()
+	if len(targets) != 1 {
+		t.Fatalf("expected 1 FCM target after reload, got %d", len(targets))
+	}
+	if targets[0].Token != "fcm_tok_keep" || targets[0].SoundComplete != "fanfare" || targets[0].SoundAction != "alarm" || targets[0].SoundError != "bell" {
+		t.Fatalf("unexpected reloaded FCM target: %+v", targets[0])
+	}
+
+	// 3. Preference-only opt-out (notifications_enabled=false) suppresses delivery without leaking to legacy token
+	if err := n.UpsertFCMDeviceWithSounds("and-pref", "", "", &enFalse, nil, "", "", "", ""); err != nil {
+		t.Fatalf("preference-only disable: %v", err)
+	}
+	if err := n.NotifyCompleted("cas-muted", "Should Not Deliver", 1); err != nil {
+		t.Fatalf("NotifyCompleted while opted out returned err: %v", err)
+	}
+	mu.Lock()
+	countWhileDisabled := len(received)
+	mu.Unlock()
+	if countWhileDisabled != 0 {
+		t.Fatalf("expected 0 FCM sends when notifications_enabled=false, got %d", countWhileDisabled)
+	}
+
+	// 4. Simulate gateway restart while opted out, then re-enable via preference-only update + sound change
+	reloaded2, err := NewPushDeviceStore(storePath)
+	if err != nil {
+		t.Fatalf("reload2 store: %v", err)
+	}
+	nRestarted := NewNotifier(config.NotificationConfig{
+		Enabled:     false,
+		FCMEnabled:  false,
+		FCMEndpoint: server.URL,
+	})
+	nRestarted.AttachPushStore(reloaded2)
+
+	if err := nRestarted.UpsertFCMDeviceWithSounds("and-pref", "", "", &enTrue, nil, "", "paymentsuccess", "anticipate", ""); err != nil {
+		t.Fatalf("preference-only re-enable: %v", err)
+	}
+	if err := nRestarted.UpdateFCMSoundPreferences("and-pref", "", "", "silence"); err != nil {
+		t.Fatalf("UpdateFCMSoundPreferences: %v", err)
+	}
+
+	if err := nRestarted.NotifyCompleted("cas-reenabled", "Back On", 2); err != nil {
+		t.Fatalf("NotifyCompleted after re-enable: %v", err)
+	}
+	if err := nRestarted.NotifyFailed("cas-err-silent", "Silent Error", 3); err != nil {
+		t.Fatalf("NotifyFailed after silence update: %v", err)
+	}
+
+	mu.Lock()
+	snap := append([]FCMPayload(nil), received...)
+	mu.Unlock()
+	if len(snap) != 2 {
+		t.Fatalf("expected 2 FCM deliveries after re-enable, got %d", len(snap))
+	}
+	if snap[0].Notification.ChannelID != "antigravity_complete_paymentsuccess" || snap[0].Notification.Sound != "paymentsuccess" {
+		t.Errorf("re-enabled complete = %+v", snap[0].Notification)
+	}
+	if snap[1].Notification.ChannelID != "antigravity_error_silence" || snap[1].Notification.Sound != "" {
+		t.Errorf("silent error = %+v", snap[1].Notification)
 	}
 }

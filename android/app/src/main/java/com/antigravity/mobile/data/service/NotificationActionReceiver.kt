@@ -84,7 +84,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                         deeplink = reviewLink,
                                         isAction = true,
                                         cascadeId = cascadeId,
-                                        isHighRisk = true
+                                        isHighRisk = true,
+                                        soundCategory = AlertSoundCategory.ACTION
                                     )
                                 }
                                 return@launch

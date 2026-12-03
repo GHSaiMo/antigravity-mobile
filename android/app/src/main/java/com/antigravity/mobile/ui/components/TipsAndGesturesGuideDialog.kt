@@ -104,6 +104,26 @@ fun TipsAndGesturesSubpageContent() {
                     light = Color(0xFF10B981), // 浅色模式恢复清透翡翠绿
                     dark = Color(0xFF598070) // 深色模式保持沉稳鼠尾草绿
                 ),
+                title = "工作区折叠分组与秒开新会话".loc,
+                desc = "轻点工作区标题即可折叠或展开对应项目的会话，点击标题右侧「+」直接在该工作区发起新对话；长按工作区标题还可置顶工作区或一键收起全部。".loc
+            )
+            GuideDivider()
+            GuideRow(
+                icon = Icons.Default.SwapVert,
+                badgeColor = badgeColor(
+                    light = Color(0xFF6366F1), // 浅色模式靛蓝
+                    dark = Color(0xFF6B70B8) // 深色模式低饱和靛蓝
+                ),
+                title = "长按拖动排序与左缘工作区抽屉".loc,
+                desc = "按住会话卡片或工作区标题触发原生震动后即可上下拖动排序（即使已弹出快捷菜单也可直接拖走）；从首页左侧边缘向右滑拉出工作区抽屉，非边缘右滑卡片则触发置顶。".loc
+            )
+            GuideDivider()
+            GuideRow(
+                icon = Icons.Default.FolderSpecial,
+                badgeColor = badgeColor(
+                    light = Color(0xFF14B8A6), // 浅色模式清透水鸭青
+                    dark = Color(0xFF578F8F) // 深色模式低饱和水鸭青
+                ),
                 title = "点击左下角项目图标".loc,
                 desc = "精准轻按卡片左下角的文件夹或气泡图标，一键聚合筛选该项目的所有会话；在聚合模式下，下拉菜单可切换会话排序，点击「新建对话」即可直接在该项目里新建对话。".loc
             )

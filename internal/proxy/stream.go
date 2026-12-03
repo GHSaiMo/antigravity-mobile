@@ -753,7 +753,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			DesktopActiveModel:      desktopModel,
 			DesktopActiveModelName:  desktopModelName,
 			StartedAt:               details.StartedAt,
-			Swarm:                   GetSwarmBrief(cascadeID),
+			Swarm:                   p.ApplySwarmBriefTranslation(cascadeID, GetSwarmBrief(cascadeID), streamLangHint, true),
 			ContextMeter:            sanitizeContextMeterForClient(details.ContextMeter),
 			SuggestedResponses:      sugResponses,
 			SuggestedResponseSource: sugSource,

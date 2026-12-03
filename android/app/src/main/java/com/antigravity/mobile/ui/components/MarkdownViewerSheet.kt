@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,10 +19,12 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -33,7 +37,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.antigravity.mobile.data.model.ArtifactSnapshotItem
 import com.antigravity.mobile.data.model.MarkdownFileViewerData
+import com.antigravity.mobile.data.service.AIAssistCache
 import com.antigravity.mobile.data.service.ApiClient
+import com.antigravity.mobile.data.service.MarkdownProseTranslationPlan
 import com.antigravity.mobile.data.service.fetchArtifactSnapshots
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.rememberHaptic
@@ -81,6 +87,64 @@ fun MarkdownViewerSheet(
     }
 
     val effectiveContent = activeSnapshot?.content ?: data.content
+
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
+    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    var translatedMarkdown by remember(data.uri, activeSnapshot?.index, effectiveContent, contentTranslateActive) {
+        mutableStateOf(
+            if (!data.isLoading && contentTranslateActive && effectiveContent.isNotBlank()) {
+                AIAssistCache.cachedMarkdownProseTranslation(
+                    raw = effectiveContent,
+                    sourceModule = "android.markdown_viewer",
+                    cascadeId = cascadeId.ifBlank { null }
+                )
+            } else {
+                null
+            }
+        )
+    }
+    var isTranslatingMarkdown by remember(data.uri, activeSnapshot?.index, effectiveContent) { mutableStateOf(false) }
+    var showOriginalMarkdown by remember(data.uri, activeSnapshot?.index) { mutableStateOf(false) }
+
+    LaunchedEffect(data.uri, activeSnapshot?.index, effectiveContent, contentTranslateActive, data.isLoading, cascadeId) {
+        showOriginalMarkdown = false
+        if (data.isLoading || !contentTranslateActive || effectiveContent.isBlank()) {
+            isTranslatingMarkdown = false
+            return@LaunchedEffect
+        }
+        val cid = cascadeId.ifBlank { null }
+        val cached = AIAssistCache.cachedMarkdownProseTranslation(
+            raw = effectiveContent,
+            sourceModule = "android.markdown_viewer",
+            cascadeId = cid
+        )
+        if (!cached.isNullOrBlank()) {
+            translatedMarkdown = cached
+        }
+        val plan = MarkdownProseTranslationPlan.build(effectiveContent)
+        if (plan.items.isNotEmpty()) {
+            isTranslatingMarkdown = true
+            try {
+                val tr = AIAssistCache.translateMarkdownProseOnDemand(
+                    raw = effectiveContent,
+                    sourceModule = "android.markdown_viewer",
+                    cascadeId = cid
+                )
+                if (!tr.isNullOrBlank()) {
+                    translatedMarkdown = tr
+                }
+            } finally {
+                isTranslatingMarkdown = false
+            }
+        }
+    }
+
+    val hasMarkdownTranslation = contentTranslateActive && !translatedMarkdown.isNullOrBlank()
+    val displayedContent = if (hasMarkdownTranslation && !showOriginalMarkdown) {
+        translatedMarkdown!!
+    } else {
+        effectiveContent
+    }
 
     val rawTitle = data.title.ifBlank { data.filename }
     val displayTitle = remember(rawTitle) {
@@ -147,8 +211,54 @@ fun MarkdownViewerSheet(
                     textAlign = TextAlign.Center
                 )
 
-                // Top-right: Artifact History button (only when >1 snapshots) + Apple native Share button
+                // Top-right: AI Assist Original/Translated toggle chip + Artifact History button + Apple native Share button
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (isTranslatingMarkdown && !hasMarkdownTranslation) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(colors.surfaceVariant.copy(alpha = 0.7f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(15.dp),
+                                strokeWidth = 2.dp,
+                                color = colors.accentIndigo
+                            )
+                        }
+                    } else if (hasMarkdownTranslation) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (showOriginalMarkdown) colors.surfaceVariant
+                                    else colors.accentIndigo.copy(alpha = 0.14f)
+                                )
+                                .clickable {
+                                    haptic.light()
+                                    showOriginalMarkdown = !showOriginalMarkdown
+                                }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Translate,
+                                contentDescription = if (showOriginalMarkdown) "查看译文".loc else "查看原文".loc,
+                                tint = if (showOriginalMarkdown) colors.textSecondary else colors.accentIndigo,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = if (showOriginalMarkdown) "译文".loc else "原文".loc,
+                                color = if (showOriginalMarkdown) colors.textSecondary else colors.accentIndigo,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                     if (snapshots.size > 1) {
                         ApplePreviewCircleButton(
                             icon = Icons.Default.History,
@@ -215,7 +325,7 @@ fun MarkdownViewerSheet(
                         }
                     }
                     MarkdownContentView(
-                        content = effectiveContent,
+                        content = displayedContent,
                         urlResolver = urlResolver,
                         onImageClick = onImageClick
                     )

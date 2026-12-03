@@ -57,6 +57,14 @@ private suspend fun Call.await(): Response = suspendCancellableCoroutine { conti
     })
 }
 
+data class ConditionalConversationsResult(
+    val notModified: Boolean,
+    val etag: String? = null,
+    val partialNodes: List<String> = emptyList(),
+    val items: List<ConversationItem> = emptyList(),
+    val response: GetAllCascadeTrajectoriesResponse? = null
+)
+
 class ApiClient(
     private val context: Context,
     private val prefs: PreferencesManager,
@@ -526,21 +534,47 @@ class ApiClient(
     }
 
     /**
-     * Fetch all conversations via ConnectRPC GetAllCascadeTrajectories
+     * Conditional conversation-list fetch supporting ETag / 304 Not Modified and
+     * partial-node warnings (`X-Hub-Partial-Nodes` / `X-MGY-Partial-Nodes`).
      */
-    suspend fun fetchConversations(): Result<List<ConversationItem>> = withContext(Dispatchers.IO) {
+    suspend fun fetchConversationsConditional(
+        ifNoneMatch: String? = null
+    ): Result<ConditionalConversationsResult> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories"
 
         try {
-            val req = buildAuthorizedRequest(url)
+            val reqBuilder = buildAuthorizedRequest(url)
                 .post("{}".toRequestBody(jsonMediaType))
-                .build()
+            val cleanIfNoneMatch = ifNoneMatch?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanIfNoneMatch != null) {
+                reqBuilder.header("If-None-Match", cleanIfNoneMatch)
+            }
+            val req = reqBuilder.build()
 
             client.newCall(req).await().use { response ->
+                val responseEtag = response.header("ETag")?.trim()?.takeIf { it.isNotEmpty() }
+                if (response.code == 304) {
+                    return@withContext Result.success(
+                        ConditionalConversationsResult(
+                            notModified = true,
+                            etag = responseEtag ?: cleanIfNoneMatch
+                        )
+                    )
+                }
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(RuntimeException(formatHttpError(response, "获取会话列表失败".loc)))
                 }
+                val rawPartial = listOfNotNull(
+                    response.header("X-Hub-Partial-Nodes"),
+                    response.header("X-MGY-Partial-Nodes")
+                ).joinToString(",")
+                val partialNodes = rawPartial
+                    .split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+
                 val bodyStr = response.body?.string() ?: "{}"
                 val resp = json.decodeFromString<GetAllCascadeTrajectoriesResponse>(bodyStr)
                 val summaries = resp.trajectorySummaries ?: emptyMap()
@@ -571,12 +605,26 @@ class ApiClient(
                         .thenByDescending { it.id }
                 )
 
-                Result.success(list)
+                Result.success(
+                    ConditionalConversationsResult(
+                        notModified = false,
+                        etag = responseEtag,
+                        partialNodes = partialNodes,
+                        items = list,
+                        response = resp
+                    )
+                )
             }
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
+
+    /**
+     * Fetch all conversations via ConnectRPC GetAllCascadeTrajectories
+     */
+    suspend fun fetchConversations(): Result<List<ConversationItem>> =
+        fetchConversationsConditional(ifNoneMatch = null).map { it.items }
 
     /**
      * Fetch Cockpit Quota status
@@ -2528,6 +2576,10 @@ class ApiClient(
             put("token", token)
             put("fcm_token", token)
             put("lang", currentPushLangCode())
+            put("notifications_enabled", prefs.enableLiveNotifications)
+            put("sound_complete", prefs.notificationCompleteSound)
+            put("sound_action", prefs.notificationActionSound)
+            put("sound_error", prefs.notificationErrorSound)
             prefs.deviceId?.let { put("device_id", it) }
         }
 
@@ -2582,6 +2634,10 @@ class ApiClient(
             put("lang", currentPushLangCode())
             put("show_gateway_label", showGatewayLabel)
             put("gateway_label", gatewayLabel)
+            put("notifications_enabled", prefs.enableLiveNotifications)
+            put("sound_complete", prefs.notificationCompleteSound)
+            put("sound_action", prefs.notificationActionSound)
+            put("sound_error", prefs.notificationErrorSound)
             context.deviceId?.takeIf { it.isNotBlank() }?.let { put("device_id", it) }
         }.toString()
 
@@ -2607,6 +2663,74 @@ class ApiClient(
             }
         }
         Result.failure(lastErr ?: RuntimeException("registerPushTokenForContext failed"))
+    }
+
+    /**
+     * Syncs notification enabled flag and per-category ringtone preferences across all paired gateways
+     * without requiring a new FCM token.
+     */
+    suspend fun syncPushPreferencesToAllGateways(prefs: PreferencesManager = this.prefs) = withContext(Dispatchers.IO) {
+        val store = GatewayProfileStore.getOrCreate(context, prefs)
+        val contexts = store.allRequestContexts()
+        if (contexts.isNotEmpty()) {
+            val showLabel = contexts.size > 1
+            for (ctx in contexts) {
+                val candidates = candidateUrlsFor(ctx)
+                if (candidates.isEmpty()) continue
+                val payload = buildJsonObject {
+                    put("token_type", "preferences")
+                    put("platform", "android")
+                    put("lang", currentPushLangCode())
+                    put("notifications_enabled", prefs.enableLiveNotifications)
+                    put("sound_complete", prefs.notificationCompleteSound)
+                    put("sound_action", prefs.notificationActionSound)
+                    put("sound_error", prefs.notificationErrorSound)
+                    put("show_gateway_label", showLabel)
+                    put("gateway_label", ctx.displayName)
+                    val resolvedDeviceId = ctx.deviceId?.takeIf { it.isNotBlank() }
+                        ?: prefs.deviceId?.takeIf { it.isNotBlank() }
+                    resolvedDeviceId?.let { put("device_id", it) }
+                }.toString()
+                for (base in candidates) {
+                    try {
+                        val req = buildContextRequest("$base/api/v1/device/push-token", ctx)
+                            .post(payload.toRequestBody(jsonMediaType))
+                            .build()
+                        val callClient = if (ConnectionManager.isLanHost(ConnectionManager.extractHost(base))) {
+                            client.newBuilder().connectTimeout(2, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS).build()
+                        } else {
+                            client
+                        }
+                        callClient.newCall(req).await().use { resp ->
+                            if (resp.isSuccessful) break
+                        }
+                    } catch (e: Exception) {
+                        Log.d("ApiClient", "syncPushPreferencesToAllGateways($base) error: ${e.message}")
+                    }
+                }
+            }
+            return@withContext
+        }
+
+        val baseUrl = currentBaseUrl ?: return@withContext
+        val payload = buildJsonObject {
+            put("token_type", "preferences")
+            put("platform", "android")
+            put("lang", currentPushLangCode())
+            put("notifications_enabled", prefs.enableLiveNotifications)
+            put("sound_complete", prefs.notificationCompleteSound)
+            put("sound_action", prefs.notificationActionSound)
+            put("sound_error", prefs.notificationErrorSound)
+            prefs.deviceId?.takeIf { it.isNotBlank() }?.let { put("device_id", it) }
+        }.toString()
+        try {
+            val req = buildAuthorizedRequest("$baseUrl/api/v1/device/push-token")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).await().use { _ -> }
+        } catch (e: Exception) {
+            Log.d("ApiClient", "syncPushPreferencesToAllGateways fallback error: ${e.message}")
+        }
     }
 
     suspend fun unregisterPushTokenForContext(context: GatewayRequestContext): Result<Unit> = withContext(Dispatchers.IO) {

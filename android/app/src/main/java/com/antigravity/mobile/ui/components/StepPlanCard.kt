@@ -39,10 +39,12 @@ import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,9 +68,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.StepPlanItem
+import com.antigravity.mobile.data.model.StepPlanItemEntry
 import com.antigravity.mobile.data.model.ThinkingBlockItem
 import com.antigravity.mobile.data.model.ToolCallItem
 import com.antigravity.mobile.data.model.ToolDetailItem
+import com.antigravity.mobile.data.service.AIAssistCache
+import com.antigravity.mobile.data.service.AIAssistTranslateItem
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.ToolLocalization
 import com.antigravity.mobile.ui.util.loc
@@ -190,6 +195,41 @@ fun StepPlanCard(
     val haptic = rememberHaptic()
     var isManuallyExpanded by remember(plan.anchorStepIndex) { mutableStateOf(false) }
 
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
+    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val currentCascadeId = LocalCurrentCascadeId.current
+    var translatedTitles by remember(plan.anchorStepIndex) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val itemsSignature = remember(plan.items) { plan.items.joinToString("\u001F") { "${it.key}:${it.title}" } }
+
+    LaunchedEffect(plan.anchorStepIndex, isActivePlan, isManuallyExpanded, itemsSignature, contentTranslateActive, currentCascadeId) {
+        if (!(isActivePlan || isManuallyExpanded) || !contentTranslateActive) return@LaunchedEffect
+        val reqItems = plan.items.mapNotNull { item ->
+            val raw = item.title.trim()
+            if (raw.isEmpty() || !AIAssistCache.needsStepDetailTranslation(raw)) return@mapNotNull null
+            AIAssistTranslateItem(id = item.key, kind = "step_plan", text = raw)
+        }
+        if (reqItems.isEmpty()) return@LaunchedEffect
+        val map = AIAssistCache.translateStepDetailsOnDemand(
+            items = reqItems,
+            sourceModule = "android.step_plan",
+            cascadeId = currentCascadeId,
+            allowAnyContentGate = true
+        )
+        if (map.isNotEmpty()) {
+            translatedTitles = translatedTitles + map
+        }
+    }
+
+    val resolveTitle: (StepPlanItemEntry) -> String = { item ->
+        if (!contentTranslateActive) {
+            item.title
+        } else {
+            translatedTitles[item.key]
+                ?: AIAssistCache.cachedStepDetailTranslation("step_plan", item.title)
+                ?: item.title
+        }
+    }
+
     LaunchedEffect(isActivePlan) {
         if (!isActivePlan) {
             isManuallyExpanded = false
@@ -223,7 +263,7 @@ fun StepPlanCard(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (isActivePlan) {
-            StepPlanChecklistBox(plan = plan, isRunning = true)
+            StepPlanChecklistBox(plan = plan, isRunning = true, resolveTitle = resolveTitle)
         } else {
             Row(
                 modifier = Modifier
@@ -269,7 +309,7 @@ fun StepPlanCard(
                     animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
                 ) + fadeOut()
             ) {
-                StepPlanChecklistBox(plan = plan, isRunning = false)
+                StepPlanChecklistBox(plan = plan, isRunning = false, resolveTitle = resolveTitle)
             }
         }
     }
@@ -278,7 +318,8 @@ fun StepPlanCard(
 @Composable
 private fun StepPlanChecklistBox(
     plan: StepPlanItem,
-    isRunning: Boolean
+    isRunning: Boolean,
+    resolveTitle: (StepPlanItemEntry) -> String = { it.title }
 ) {
     val colors = AntigravityTheme.colors
     Column(
@@ -361,7 +402,7 @@ private fun StepPlanChecklistBox(
                     else -> colors.textPrimary
                 }
                 Text(
-                    text = item.title,
+                    text = resolveTitle(item),
                     color = textColor,
                     fontSize = 13.5.sp,
                     lineHeight = 19.sp,
@@ -412,6 +453,48 @@ fun CollapsibleThinkingBlock(
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     var isExpanded by remember { mutableStateOf(initiallyExpanded) }
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
+    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val currentCascadeId = LocalCurrentCascadeId.current
+    var translatedThinking by remember(thinkingText, contentTranslateActive) {
+        mutableStateOf(
+            if (contentTranslateActive && thinkingText.isNotBlank()) {
+                AIAssistCache.cachedMarkdownProseTranslation(
+                    raw = thinkingText,
+                    sourceModule = "android.agent_inline_thought",
+                    cascadeId = currentCascadeId,
+                    kind = "thought"
+                )
+            } else null
+        )
+    }
+    var showOriginalThinking by remember(thinkingText) { mutableStateOf(false) }
+
+    LaunchedEffect(isExpanded, thinkingText, contentTranslateActive, currentCascadeId) {
+        if (!isExpanded || !contentTranslateActive || thinkingText.isBlank()) return@LaunchedEffect
+        val cached = AIAssistCache.cachedMarkdownProseTranslation(
+            raw = thinkingText,
+            sourceModule = "android.agent_inline_thought",
+            cascadeId = currentCascadeId,
+            kind = "thought"
+        )
+        if (!cached.isNullOrBlank()) {
+            translatedThinking = cached
+        }
+        val tr = AIAssistCache.translateMarkdownProseOnDemand(
+            raw = thinkingText,
+            sourceModule = "android.agent_inline_thought",
+            cascadeId = currentCascadeId,
+            kind = "thought"
+        )
+        if (!tr.isNullOrBlank()) {
+            translatedThinking = tr
+        }
+    }
+
+    val hasTranslatedThinking = contentTranslateActive && !translatedThinking.isNullOrBlank()
+    val displayedThinking = if (hasTranslatedThinking && !showOriginalThinking) translatedThinking!! else thinkingText
+
     val chevronAngle by animateFloatAsState(
         targetValue = if (isExpanded) 90f else 0f,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
@@ -449,6 +532,33 @@ fun CollapsibleThinkingBlock(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
+            if (isExpanded && hasTranslatedThinking) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(colors.accentIndigo.copy(alpha = 0.12f))
+                        .clickable {
+                            haptic.light()
+                            showOriginalThinking = !showOriginalThinking
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Translate,
+                        contentDescription = if (showOriginalThinking) "查看译文".loc else "查看原文".loc,
+                        tint = colors.accentIndigo,
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Text(
+                        text = if (showOriginalThinking) "译文".loc else "原文".loc,
+                        color = colors.accentIndigo,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = if (isExpanded) "Collapse" else "Expand",
@@ -470,7 +580,7 @@ fun CollapsibleThinkingBlock(
         ) {
             SelectionContainer {
                 Text(
-                    text = thinkingText,
+                    text = displayedThinking,
                     color = colors.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
@@ -504,6 +614,33 @@ fun ActiveFocusToolRow(
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     var isExpanded by remember { mutableStateOf(false) }
+
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
+    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val currentCascadeId = LocalCurrentCascadeId.current
+    var translatedFocus by remember(focusText, contentTranslateActive) {
+        mutableStateOf(
+            if (contentTranslateActive && focusText.isNotBlank()) {
+                AIAssistCache.cachedStepDetailTranslation("focus", focusText)
+            } else null
+        )
+    }
+    LaunchedEffect(focusText, contentTranslateActive, currentCascadeId) {
+        val clean = focusText.trim()
+        if (!contentTranslateActive || clean.isEmpty() || !AIAssistCache.needsStepDetailTranslation(clean)) return@LaunchedEffect
+        val res = AIAssistCache.translateStepDetailsOnDemand(
+            items = listOf(AIAssistTranslateItem(id = "focus", kind = "focus", text = clean)),
+            sourceModule = "android.active_focus",
+            cascadeId = currentCascadeId,
+            allowAnyContentGate = true
+        )
+        res["focus"]?.takeIf { it.isNotBlank() }?.let { translatedFocus = it }
+    }
+    val resolvedFocusText = if (contentTranslateActive) {
+        translatedFocus ?: AIAssistCache.cachedStepDetailTranslation("focus", focusText) ?: focusText
+    } else {
+        focusText
+    }
 
     val hasTools = !toolDetails.isNullOrEmpty() || toolCalls.isNotEmpty() || toolNames.isNotEmpty()
     val hasDetails = isExpandable && (!thinkingText.isNullOrBlank() || !thinkingBlocks.isNullOrEmpty() || hasTools)
@@ -560,7 +697,7 @@ fun ActiveFocusToolRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = focusText,
+                text = resolvedFocusText,
                 color = colors.textSecondary.copy(alpha = textAlpha),
                 fontSize = 13.sp,
                 maxLines = 1,

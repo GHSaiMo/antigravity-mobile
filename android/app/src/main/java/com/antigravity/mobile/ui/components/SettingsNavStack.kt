@@ -1,0 +1,127 @@
+package com.antigravity.mobile.ui.components
+
+import com.antigravity.mobile.ui.util.L10n
+import com.antigravity.mobile.ui.util.loc
+
+internal enum class SettingsSubpage {
+    MAIN,
+    NETWORK_DIAGNOSTICS,
+    COMPACT,
+    WORKBENCH_MODE,
+    AGENT_PERMISSIONS,
+    NOTIFICATION_ALERTS,
+    NOTIFICATION_SOUNDS,
+    AI_ASSIST,
+    AI_ASSIST_ENGINE,
+    AI_ASSIST_NEXT_PROMPT_ENGINE,
+    AI_ASSIST_LOGS,
+    TIPS,
+    HOST_UPDATES;
+
+    val title: String
+        get() = when (this) {
+            MAIN -> "设置".loc
+            NETWORK_DIAGNOSTICS -> "网络连接与诊断".loc
+            COMPACT -> "界面显示".loc
+            WORKBENCH_MODE -> "工作台模式".loc
+            AGENT_PERMISSIONS -> "Agent 权限模式".loc
+            NOTIFICATION_ALERTS -> when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Alert Types"
+                L10n.AppLang.JA -> "通知項目"
+                L10n.AppLang.TR -> "Bildirim Türleri"
+                L10n.AppLang.ZH_HANT -> "提醒內容"
+                L10n.AppLang.ZH -> "提醒内容"
+            }
+            NOTIFICATION_SOUNDS -> "通知提示音".loc
+            AI_ASSIST -> when (L10n.currentLang) {
+                L10n.AppLang.EN -> "AI Assist"
+                L10n.AppLang.JA -> "AI アシスト"
+                L10n.AppLang.TR -> "AI Yardımcı"
+                L10n.AppLang.ZH_HANT -> "智慧輔助"
+                L10n.AppLang.ZH -> "智能辅助"
+            }
+            AI_ASSIST_ENGINE -> when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Translation Engine"
+                L10n.AppLang.JA -> "翻訳推論チャネル"
+                L10n.AppLang.TR -> "Çeviri Motoru"
+                L10n.AppLang.ZH_HANT -> "翻譯推論通道"
+                L10n.AppLang.ZH -> "翻译推理通道"
+            }
+            AI_ASSIST_NEXT_PROMPT_ENGINE -> when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Next-Prompt Engine"
+                L10n.AppLang.JA -> "プロンプト提案チャネル"
+                L10n.AppLang.TR -> "İstem Öneri Motoru"
+                L10n.AppLang.ZH_HANT -> "提示詞建議通道"
+                L10n.AppLang.ZH -> "提示词建议通道"
+            }
+            AI_ASSIST_LOGS -> when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Translation Logs"
+                L10n.AppLang.JA -> "翻訳ログ"
+                L10n.AppLang.TR -> "Çeviri Günlükleri"
+                L10n.AppLang.ZH_HANT -> "翻譯診斷日誌"
+                L10n.AppLang.ZH -> "翻译诊断日志"
+            }
+            TIPS -> "手势与使用技巧".loc
+            HOST_UPDATES -> "宿主机更新".loc
+        }
+}
+
+internal data class SettingsPopResult(
+    val nextStack: SettingsNavStack,
+    val poppedPage: SettingsSubpage?,
+    val shouldDismissSheet: Boolean
+)
+
+/**
+ * Pure immutable multi-level back-stack for Settings navigation (L1 -> L2 -> L3 -> ...).
+ * Guarantees:
+ * - Root entry is always [SettingsSubpage.MAIN].
+ * - Pushing a duplicate top is a no-op.
+ * - Pushing an already-present ancestor unwinds cleanly without duplicating composition keys.
+ * - Popping removes exactly one level (L3 -> L2 -> L1) and signals dismissal only when at root.
+ */
+internal data class SettingsNavStack(
+    val entries: List<SettingsSubpage> = listOf(SettingsSubpage.MAIN)
+) {
+    init {
+        require(entries.isNotEmpty()) { "SettingsNavStack must not be empty" }
+        require(entries.first() == SettingsSubpage.MAIN) { "SettingsNavStack root must be MAIN" }
+    }
+
+    val current: SettingsSubpage get() = entries.last()
+    val parent: SettingsSubpage? get() = if (entries.size > 1) entries[entries.lastIndex - 1] else null
+    val depth: Int get() = entries.size
+    val canPop: Boolean get() = entries.size > 1
+    val isAtRoot: Boolean get() = entries.size == 1
+
+    fun push(target: SettingsSubpage): SettingsNavStack {
+        if (target == current) return this
+        if (target == SettingsSubpage.MAIN) return SettingsNavStack(listOf(SettingsSubpage.MAIN))
+        val existingIdx = entries.indexOf(target)
+        if (existingIdx >= 0) {
+            return SettingsNavStack(entries.subList(0, existingIdx + 1))
+        }
+        return SettingsNavStack(entries + target)
+    }
+
+    fun pop(): SettingsPopResult {
+        if (entries.size <= 1) {
+            return SettingsPopResult(
+                nextStack = this,
+                poppedPage = null,
+                shouldDismissSheet = true
+            )
+        }
+        return SettingsPopResult(
+            nextStack = SettingsNavStack(entries.dropLast(1)),
+            poppedPage = entries.last(),
+            shouldDismissSheet = false
+        )
+    }
+
+    fun parentOf(index: Int): SettingsSubpage? =
+        if (index in 1 until entries.size) entries[index - 1] else null
+
+    fun backLabelFor(index: Int): String =
+        parentOf(index)?.title ?: SettingsSubpage.MAIN.title
+}

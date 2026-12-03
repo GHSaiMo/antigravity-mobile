@@ -300,6 +300,22 @@ func (n *Notifier) PushStore() *PushDeviceStore {
 
 // UpsertFCMDevice registers or updates a paired Android device's FCM token and preferences in the multi-device store.
 func (n *Notifier) UpsertFCMDevice(deviceID, token, lang string, notifEnabled *bool, showGatewayLabel *bool, gatewayLabel string) error {
+	return n.UpsertFCMDeviceWithSounds(deviceID, token, lang, notifEnabled, showGatewayLabel, gatewayLabel, "", "", "")
+}
+
+// UpsertFCMDeviceWithSounds registers or updates a paired Android device's FCM token, notification
+// opt-in/label preferences, and per-category sound preferences in the multi-device store.
+// When token is empty (e.g. token_type == "preferences"), preferences for deviceID are updated
+// in place without requiring a new FCM registration token.
+func (n *Notifier) UpsertFCMDeviceWithSounds(
+	deviceID, token, lang string,
+	notifEnabled *bool,
+	showGatewayLabel *bool,
+	gatewayLabel string,
+	soundComplete, soundAction, soundError string,
+) error {
+	cleanToken := strings.TrimSpace(token)
+
 	n.mu.Lock()
 	store := n.pushStore
 	if store == nil && n.apns != nil {
@@ -310,44 +326,74 @@ func (n *Notifier) UpsertFCMDevice(deviceID, token, lang string, notifEnabled *b
 		store, _ = NewPushDeviceStore("")
 		n.pushStore = store
 	}
+	n.mu.Unlock()
+
+	if cleanToken != "" {
+		if err := store.UpsertFCMToken(deviceID, cleanToken, lang, notifEnabled); err != nil {
+			return err
+		}
+	} else {
+		if notifEnabled != nil {
+			if err := store.UpdatePreferences(deviceID, notifEnabled, nil); err != nil {
+				return err
+			}
+		}
+		if strings.TrimSpace(lang) != "" {
+			if err := store.UpdateLanguage(deviceID, lang); err != nil {
+				return err
+			}
+		}
+	}
+	if soundComplete != "" || soundAction != "" || soundError != "" {
+		if err := store.UpdateSoundPreferences(deviceID, soundComplete, soundAction, soundError); err != nil {
+			return err
+		}
+	}
+	if showGatewayLabel != nil || strings.TrimSpace(gatewayLabel) != "" {
+		if err := store.UpdateGatewayLabel(deviceID, showGatewayLabel, gatewayLabel); err != nil {
+			return err
+		}
+	}
+
 	var fcmClient *FCMClient
+	hasTargets := store.HasFCMTargets()
+	n.mu.Lock()
 	for _, s := range n.senders {
 		if fc, ok := s.(*FCMClient); ok {
 			fcmClient = fc
 			break
 		}
 	}
-	if fcmClient == nil {
+	if fcmClient == nil && (cleanToken != "" || hasTargets) {
 		fcmCfg := n.cfg
 		fcmCfg.FCMEnabled = true
 		n.cfg.Enabled = true
 		fcmClient = NewFCMClient(fcmCfg)
 		n.senders = append(n.senders, fcmClient)
-	} else {
+	} else if fcmClient != nil && (cleanToken != "" || hasTargets) {
 		n.cfg.Enabled = true
 	}
 	n.mu.Unlock()
 
-	fcmClient.SetPushStore(store)
-	if strings.TrimSpace(token) != "" {
-		if err := store.UpsertFCMToken(deviceID, token, lang, notifEnabled); err != nil {
-			return err
+	if fcmClient != nil {
+		fcmClient.SetPushStore(store)
+		if cleanToken != "" {
+			// Keep legacy single-token field updated as well for fallback diagnostics.
+			fcmClient.SetDeviceToken(cleanToken)
+			fcmClient.SetDeviceLang(lang)
 		}
-		// Keep legacy single-token field updated as well for fallback diagnostics.
-		fcmClient.SetDeviceToken(token)
-		fcmClient.SetDeviceLang(lang)
-	} else {
-		if notifEnabled != nil {
-			_ = store.UpdatePreferences(deviceID, notifEnabled, nil)
-		}
-		if strings.TrimSpace(lang) != "" {
-			_ = store.UpdateLanguage(deviceID, lang)
-		}
-	}
-	if showGatewayLabel != nil || strings.TrimSpace(gatewayLabel) != "" {
-		_ = store.UpdateGatewayLabel(deviceID, showGatewayLabel, gatewayLabel)
 	}
 	return nil
+}
+
+// UpdateFCMSoundPreferences updates per-category notification sound preferences for an Android device
+// without requiring a new FCM registration token.
+func (n *Notifier) UpdateFCMSoundPreferences(deviceID, soundComplete, soundAction, soundError string) error {
+	store := n.PushStore()
+	if store == nil {
+		return nil
+	}
+	return store.UpdateSoundPreferences(deviceID, soundComplete, soundAction, soundError)
 }
 
 // AttachAPNsClient attaches an APNs relay client (and Live Activity dispatcher) for native iOS push delivery.

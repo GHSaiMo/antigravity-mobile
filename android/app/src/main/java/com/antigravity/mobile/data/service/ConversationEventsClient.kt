@@ -24,8 +24,11 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import com.antigravity.mobile.data.model.DraftChangeEvent
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -34,7 +37,20 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
-/** One frame of the gateway's `/gateway/events` channel. Frames carry a revision, never list data. */
+data class SummariesDeltaEvent(
+    val baseRev: Long = 0L,
+    val upserted: Map<String, JsonObject> = emptyMap(),
+    val removed: List<String> = emptyList(),
+    val etag: String? = null
+)
+
+data class AccountSwitchEvent(
+    val email: String? = null,
+    val epoch: Long = 0L,
+    val reason: String? = null
+)
+
+/** One frame of the gateway's `/gateway/events` channel. */
 internal data class ConversationEventFrame(
     val type: String,
     val rev: Long,
@@ -44,23 +60,60 @@ internal data class ConversationEventFrame(
     /** Set on `hello` when `?sinceRev=` matches the gateway's current revision. */
     val unchanged: Boolean = false,
     /** Present when `type == "drafts_changed"` for cross-device roaming drafts. */
-    val draft: DraftChangeEvent? = null
-)
+    val draft: DraftChangeEvent? = null,
+    /** Present when `type == "summaries_delta"` for incremental conversation list patches. */
+    val summariesDelta: SummariesDeltaEvent? = null,
+    /** Present when `type == "account_switched"` or `type == "quota_changed"`. */
+    val account: AccountSwitchEvent? = null
+) {
+    /** True for every valid frame type that proves the gateway link is alive. */
+    val isHeartbeat: Boolean
+        get() = type.isNotBlank()
+}
 
 internal fun parseConversationEventFrame(text: String): ConversationEventFrame? = try {
     val obj = Json.parseToJsonElement(text).jsonObject
-    val type = obj["type"]?.jsonPrimitive?.content
-    if (type == null) null else {
+    val type = (obj["type"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+    if (type.isNullOrBlank()) null else {
         val draftEvent = (obj["draft"] as? JsonObject)?.let { draftObj ->
             runCatching { JsonConfig.instance.decodeFromJsonElement<DraftChangeEvent>(draftObj) }.getOrNull()
         }
+        val deltaEvent = (obj["summariesDelta"] as? JsonObject)?.let { deltaObj ->
+            val baseRev = (deltaObj["baseRev"] as? JsonPrimitive)?.longOrNull ?: 0L
+            val removed = (deltaObj["removed"] as? JsonArray)
+                ?.mapNotNull { el -> (el as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() } }
+                ?: emptyList()
+            val upserted = LinkedHashMap<String, JsonObject>()
+            (deltaObj["upserted"] as? JsonObject)?.forEach { (cid, rawEl) ->
+                if (rawEl is JsonObject) {
+                    upserted[cid] = rawEl
+                }
+            }
+            val etag = (deltaObj["etag"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: (obj["etag"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            SummariesDeltaEvent(
+                baseRev = baseRev,
+                upserted = upserted,
+                removed = removed,
+                etag = etag
+            )
+        }
+        val accountEvent = (obj["account"] as? JsonObject)?.let { accObj ->
+            AccountSwitchEvent(
+                email = (accObj["email"] as? JsonPrimitive)?.contentOrNull,
+                epoch = (accObj["epoch"] as? JsonPrimitive)?.longOrNull ?: 0L,
+                reason = (accObj["reason"] as? JsonPrimitive)?.contentOrNull
+            )
+        }
         ConversationEventFrame(
             type = type,
-            rev = obj["rev"]?.jsonPrimitive?.longOrNull ?: 0L,
-            ts = obj["ts"]?.jsonPrimitive?.longOrNull,
-            desktop = obj["desktop"]?.jsonPrimitive?.content,
-            unchanged = obj["unchanged"]?.jsonPrimitive?.booleanOrNull ?: false,
-            draft = draftEvent
+            rev = (obj["rev"] as? JsonPrimitive)?.longOrNull ?: 0L,
+            ts = (obj["ts"] as? JsonPrimitive)?.longOrNull,
+            desktop = (obj["desktop"] as? JsonPrimitive)?.contentOrNull,
+            unchanged = (obj["unchanged"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            draft = draftEvent,
+            summariesDelta = deltaEvent,
+            account = accountEvent
         )
     }
 } catch (_: Exception) {
@@ -128,6 +181,24 @@ class ConversationEventsClient(
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
     )
     val conversationOrderChanges: SharedFlow<Unit> = _conversationOrderChanges.asSharedFlow()
+
+    private val _summariesDeltas = MutableSharedFlow<SummariesDeltaEvent>(
+        extraBufferCapacity = 32,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
+    val summariesDeltas: SharedFlow<SummariesDeltaEvent> = _summariesDeltas.asSharedFlow()
+
+    private val _accountSwitches = MutableSharedFlow<AccountSwitchEvent>(
+        extraBufferCapacity = 8,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
+    val accountSwitches: SharedFlow<AccountSwitchEvent> = _accountSwitches.asSharedFlow()
+
+    private val _quotaChanges = MutableSharedFlow<AccountSwitchEvent>(
+        extraBufferCapacity = 8,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
+    val quotaChanges: SharedFlow<AccountSwitchEvent> = _quotaChanges.asSharedFlow()
 
     private val _snapshot = MutableStateFlow(LinkSnapshot())
     /** Heartbeat facts for the connection dot in the home quota bar. */
@@ -248,7 +319,7 @@ class ConversationEventsClient(
         lastHost = hostPart
         val langTag = DeviceTitleTargetLanguage.current().bcp47Tag
         val encodedLang = URLEncoder.encode(langTag, "UTF-8")
-        val query = if (lastRev > 0L) "?sinceRev=$lastRev&lang=$encodedLang" else "?lang=$encodedLang"
+        val query = if (lastRev > 0L) "?sinceRev=$lastRev&lang=$encodedLang&delta=1" else "?lang=$encodedLang&delta=1"
         val url = "$scheme://$hostPart/gateway/events$query"
 
         val builder = Request.Builder()
@@ -283,18 +354,27 @@ class ConversationEventsClient(
                 if (frame.rev > 0L) {
                     lastRev = frame.rev
                 }
-                if (frame.type == "hello" || frame.type == "beat" || frame.type == "changed") {
+                if (frame.isHeartbeat) {
                     _snapshot.update {
                         it.copy(
                             lastBeatAtMs = now,
                             beatCount = it.beatCount + 1,
-                            supportsBeat = it.supportsBeat || frame.desktop != null,
+                            supportsBeat = it.supportsBeat || frame.desktop != null || frame.type == "beat",
                             desktop = frame.desktop ?: it.desktop
                         )
                     }
                 }
                 if (frame.type == "changed" || (frame.type == "hello" && !frame.unchanged)) {
                     _changes.tryEmit(Unit)
+                }
+                if (frame.type == "summaries_delta" && frame.summariesDelta != null) {
+                    _summariesDeltas.tryEmit(frame.summariesDelta)
+                }
+                if (frame.type == "account_switched") {
+                    _accountSwitches.tryEmit(frame.account ?: AccountSwitchEvent())
+                }
+                if (frame.type == "quota_changed") {
+                    _quotaChanges.tryEmit(frame.account ?: AccountSwitchEvent())
                 }
                 if (frame.type == "drafts_changed" && frame.draft != null) {
                     _draftChanges.tryEmit(frame.draft)

@@ -12,6 +12,9 @@ const SwarmManager = (() => {
   let loadingEarlier = false;
   const SWARM_PAGE_SIZE = 80;
   const SWARM_MAX_MESSAGES = 600;
+  const swarmBoardTrCache = new Map();
+  const swarmBoardTrInFlight = new Set();
+  const SWARM_TR_CACHE_MAX = 300;
 
   function init() {
     createSwarmUI();
@@ -511,6 +514,126 @@ const SwarmManager = (() => {
     return highlightSwarmMentionsInHtml(escapeHtml(text).replace(/\n/g, "<br/>"));
   }
 
+  function swarmBoardCacheKey(lang, text) {
+    return `${lang}|${text}`;
+  }
+
+  function swarmBoardCacheSet(key, value) {
+    if (swarmBoardTrCache.size >= SWARM_TR_CACHE_MAX) {
+      const firstKey = swarmBoardTrCache.keys().next().value;
+      if (firstKey !== undefined) swarmBoardTrCache.delete(firstKey);
+    }
+    swarmBoardTrCache.set(key, value);
+  }
+
+  function buildWebSwarmMarkdownPlan(markdown) {
+    const rawLines = String(markdown || "").replace(/\r\n/g, "\n").split("\n");
+    const plans = [];
+    const items = [];
+    let inFence = false;
+    let fenceMarker = "";
+    const needsTr = (s) =>
+      typeof window.AIAssist?.needsStepDetailTranslation === "function"
+        ? window.AIAssist.needsStepDetailTranslation(s)
+        : /[A-Za-z]{4,}/.test(s);
+
+    for (let i = 0; i < rawLines.length; i++) {
+      const line = rawLines[i];
+      const trimmed = line.trim();
+      if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+        const marker = trimmed.startsWith("```") ? "```" : "~~~";
+        if (!inFence) {
+          inFence = true;
+          fenceMarker = marker;
+        } else if (trimmed.startsWith(fenceMarker)) {
+          inFence = false;
+          fenceMarker = "";
+        }
+        plans.push({ pass: true, line });
+        continue;
+      }
+      if (inFence || !trimmed || /^([-*_]\s*){3,}$/.test(trimmed) || (trimmed.startsWith("|") && trimmed.endsWith("|"))) {
+        plans.push({ pass: true, line });
+        continue;
+      }
+      const m = line.match(/^(\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)?)(.*)$/);
+      const prefix = m ? m[1] : "";
+      const core = (m ? m[2] : line).trim();
+      if (core && needsTr(core)) {
+        const id = `ln_${i}`;
+        plans.push({ pass: false, prefix, id, original: line });
+        items.push({ id, text: core });
+      } else {
+        plans.push({ pass: true, line });
+      }
+    }
+    return { plans, items };
+  }
+
+  function applyWebSwarmMarkdownPlan(plans, resolved) {
+    let any = false;
+    const out = plans.map((p) => {
+      if (p.pass) return p.line;
+      const tr = (resolved[p.id] || "").trim();
+      if (tr) {
+        any = true;
+        return p.prefix + tr;
+      }
+      return p.original;
+    });
+    return any ? out.join("\n") : null;
+  }
+
+  async function translateSwarmBoardMessagesAsync(container, pendingEntries) {
+    if (!window.AIAssist?.isSwarmTranslateActive?.() || !pendingEntries.length) return;
+    const lang = window.AIAssist.getTargetLangTag?.() || "";
+    if (!lang) return;
+    const targetEntries = pendingEntries.slice(-16);
+    for (const entry of targetEntries) {
+      if (!window.AIAssist?.isSwarmTranslateActive?.()) break;
+      const key = swarmBoardCacheKey(lang, entry.bodyText);
+      if (swarmBoardTrCache.has(key) || swarmBoardTrInFlight.has(key)) continue;
+      const { plans, items } = buildWebSwarmMarkdownPlan(entry.bodyText);
+      if (!items.length) continue;
+      swarmBoardTrInFlight.add(key);
+      try {
+        const resolved = {};
+        for (let start = 0; start < items.length; start += 6) {
+          if (!window.AIAssist?.isSwarmTranslateActive?.()) break;
+          const chunk = items.slice(start, start + 6);
+          const resp = await fetch("/gateway/ai-assist/translate", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              items: chunk.map((it) => ({ id: it.id, kind: "swarm_board", text: it.text })),
+              targetLang: lang,
+              client: "web",
+              sourceModule: "web.swarm_board",
+              cascadeId: activeCascadeId || "",
+            }),
+          });
+          if (!resp.ok) break;
+          const data = await resp.json().catch(() => null);
+          if (data && data.translations) {
+            Object.assign(resolved, data.translations);
+          }
+        }
+        const assembled = applyWebSwarmMarkdownPlan(plans, resolved);
+        if (assembled) {
+          swarmBoardCacheSet(key, assembled);
+          const el = container?.querySelector?.(`.swarm-msg-text[data-swarm-seq="${entry.seq}"]`);
+          if (el && window.AIAssist?.isSwarmTranslateActive?.()) {
+            el.innerHTML = renderBoardMessageHtml(assembled);
+          }
+        }
+      } catch (_) {
+      } finally {
+        swarmBoardTrInFlight.delete(key);
+      }
+    }
+  }
+
   function renderBoardTab(container) {
     const msgs = swarmSnapshot.messages || [];
     if (msgs.length === 0) {
@@ -522,13 +645,26 @@ const SwarmManager = (() => {
       ? `<div style="text-align:center;padding:8px 0 12px;"><button id="swarm-load-earlier-btn" class="swarm-nudge-btn" ${loadingEarlier ? "disabled" : ""}>${loadingEarlier ? "正在加载更早消息..." : "加载更早消息"}</button></div>`
       : "";
 
+    const swarmTrOn = Boolean(window.AIAssist?.isSwarmTranslateActive?.());
+    const targetLang = swarmTrOn ? (window.AIAssist?.getTargetLangTag?.() || "") : "";
+    const pendingTranslate = [];
+
     container.innerHTML = `
       <div class="swarm-board-container">
         ${loadMoreHtml}
         ${msgs.map(m => {
           const targets = extractBoardTargets(m);
           const bodyText = targets.length > 0 ? stripLeadingMentions(m.text || "") : (m.text || "");
-          const bodyHtml = renderBoardMessageHtml(bodyText);
+          let renderText = bodyText;
+          if (swarmTrOn && targetLang) {
+            const key = swarmBoardCacheKey(targetLang, bodyText);
+            if (swarmBoardTrCache.has(key)) {
+              renderText = swarmBoardTrCache.get(key);
+            } else {
+              pendingTranslate.push({ seq: m.seq, bodyText });
+            }
+          }
+          const bodyHtml = renderBoardMessageHtml(renderText);
           const targetsHtml = targets.length > 0
             ? `<span class="swarm-msg-arrow">→</span><span class="swarm-msg-targets">${escapeHtml(targets.map(t => "@" + t).join(" "))}</span>`
             : "";
@@ -540,7 +676,7 @@ const SwarmManager = (() => {
                 <span class="swarm-msg-seq">#${m.seq}</span>
                 <span class="swarm-msg-time">${m.time ? formatTime(m.time) : ""}</span>
               </div>
-              <div class="swarm-msg-text swarm-markdown markdown-body">${bodyHtml}</div>
+              <div class="swarm-msg-text swarm-markdown markdown-body" data-swarm-seq="${m.seq}">${bodyHtml}</div>
             </div>
           `;
         }).join("")}
@@ -549,6 +685,9 @@ const SwarmManager = (() => {
     const earlierBtn = document.getElementById("swarm-load-earlier-btn");
     if (earlierBtn) {
       earlierBtn.onclick = () => loadEarlierMessages();
+    }
+    if (swarmTrOn && pendingTranslate.length > 0) {
+      translateSwarmBoardMessagesAsync(container, pendingTranslate);
     }
   }
 
@@ -1187,11 +1326,20 @@ const SwarmManager = (() => {
     return `<span class="conv-swarm-bee${isWorking ? " is-working" : ""}" style="background-image:url('${url}')" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"></span>`;
   }
 
+  function onTranslatePrefChanged() {
+    lastETag = "";
+    const modal = document.getElementById("swarm-modal");
+    if (modal && !modal.classList.contains("hidden")) {
+      fetchSnapshot(false);
+    }
+  }
+
   return {
     init,
     sync,
     toggleSwarmModal,
     renderListBeeBadge,
+    onTranslatePrefChanged,
   };
 })();
 

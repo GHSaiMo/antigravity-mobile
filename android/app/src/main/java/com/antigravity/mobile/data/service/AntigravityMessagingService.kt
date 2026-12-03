@@ -62,24 +62,43 @@ class AntigravityMessagingService : FirebaseMessagingService() {
         val prefs = PreferencesManager(applicationContext)
         if (!prefs.enableLiveNotifications) return
 
-        NotificationChannelManager.createNotificationChannels(applicationContext)
+        NotificationChannelManager.syncSoundChannels(applicationContext, prefs)
 
         val title = remoteMessage.notification?.title ?: data["title"] ?: "Antigravity 任务通知".loc
         val body = remoteMessage.notification?.body ?: data["body"] ?: ""
         val level = data["level"] ?: "active"
 
         val lowerCatForChannel = category.lowercase()
-        val isAction = level == "timeSensitive" || lowerCatForChannel.contains("action") || lowerCatForChannel.contains("proceed") || lowerCatForChannel.contains("error")
-        val isAlertDelivery = isAction || (
+        val explicitSoundCategory = AlertSoundCategory.fromWireKey(data["soundCategory"])
+        val soundCategory = explicitSoundCategory
+            ?: NotificationSoundOption.classifyAlertCategory(
+                category = category,
+                level = level,
+                rawTitle = title
+            )
+        val isAction = soundCategory == AlertSoundCategory.ACTION ||
+            level.equals("timeSensitive", ignoreCase = true) ||
+            level.equals("time-sensitive", ignoreCase = true) ||
+            lowerCatForChannel.contains("action") ||
+            lowerCatForChannel.contains("proceed")
+        val isError = soundCategory == AlertSoundCategory.ERROR ||
+            lowerCatForChannel.contains("error") ||
+            lowerCatForChannel.contains("fail") ||
+            lowerCatForChannel.contains("stall") ||
+            lowerCatForChannel.contains("cache_miss") ||
+            lowerCatForChannel.contains("cockpit")
+        val isAlertDelivery = isAction || isError || explicitSoundCategory != null || (
             !level.equals("passive", ignoreCase = true) && (
                 lowerCatForChannel.contains("complete") ||
                     lowerCatForChannel.contains("done") ||
-                    lowerCatForChannel.contains("quota") ||
-                    lowerCatForChannel.contains("stall") ||
-                    lowerCatForChannel.contains("cache_miss")
+                    lowerCatForChannel.contains("quota")
                 )
             )
-        val channelId = if (isAlertDelivery) NotificationChannelManager.CHANNEL_ALERTS else NotificationChannelManager.CHANNEL_LIVE_ACTIVITY
+        val channelId = if (isAlertDelivery) {
+            NotificationChannelManager.channelIdForCategory(applicationContext, prefs, soundCategory)
+        } else {
+            NotificationChannelManager.CHANNEL_LIVE_ACTIVITY
+        }
 
         val intent = Intent(applicationContext, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
@@ -113,9 +132,15 @@ class AntigravityMessagingService : FirebaseMessagingService() {
             .build()
 
         val accentColor = when {
-            isHighRiskApproval -> 0xFFEF4444.toInt()
+            isHighRiskApproval || isError -> 0xFFEF4444.toInt()
             isAction -> 0xFFF59E0B.toInt()
             else -> 0xFF4F46E5.toInt()
+        }
+
+        val notifCategory = when {
+            isAction -> NotificationCompat.CATEGORY_ALARM
+            isError -> NotificationCompat.CATEGORY_ERROR
+            else -> NotificationCompat.CATEGORY_EVENT
         }
 
         val builder = NotificationCompat.Builder(applicationContext, channelId)
@@ -128,8 +153,7 @@ class AntigravityMessagingService : FirebaseMessagingService() {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicNotif)
             .setPriority(if (isAlertDelivery) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .setCategory(if (isAction) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_EVENT)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setCategory(notifCategory)
 
         if (!gatewayLabel.isNullOrBlank()) {
             builder.setSubText(gatewayLabel)

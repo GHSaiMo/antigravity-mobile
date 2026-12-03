@@ -19,8 +19,15 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.launch
 
 class ConversationEventsClientTest {
     @get:Rule
@@ -89,6 +96,144 @@ class ConversationEventsClientTest {
         val orderFrame = parseConversationEventFrame("""{"type":"conversation_order_changed","ts":1765000002000}""")
         assertEquals("conversation_order_changed", orderFrame?.type)
         assertEquals(1765000002000L, orderFrame?.ts)
+    }
+
+    @Test
+    fun parsesSummariesDeltaAccountSwitchedAndQuotaChangedFrames() {
+        val deltaRaw = """
+            {
+              "type": "summaries_delta",
+              "rev": 42,
+              "ts": 1765000003000,
+              "etag": "W/\"rev-42\"",
+              "summariesDelta": {
+                "baseRev": 41,
+                "upserted": {
+                  "cid-1": {"summary": "Updated title", "status": "CASCADE_RUN_STATUS_RUNNING"}
+                },
+                "removed": ["cid-old-1", "cid-old-2"]
+              }
+            }
+        """.trimIndent()
+        val deltaFrame = parseConversationEventFrame(deltaRaw)
+        assertEquals("summaries_delta", deltaFrame?.type)
+        assertEquals(42L, deltaFrame?.rev)
+        assertTrue(deltaFrame?.isHeartbeat == true)
+        assertEquals(41L, deltaFrame?.summariesDelta?.baseRev)
+        assertEquals(listOf("cid-old-1", "cid-old-2"), deltaFrame?.summariesDelta?.removed)
+        assertTrue(deltaFrame?.summariesDelta?.upserted?.containsKey("cid-1") == true)
+        assertEquals("W/\"rev-42\"", deltaFrame?.summariesDelta?.etag)
+
+        val accountFrame = parseConversationEventFrame(
+            """{"type":"account_switched","rev":43,"account":{"email":"user@example.com","epoch":9,"reason":"manual_switch"}}"""
+        )
+        assertEquals("account_switched", accountFrame?.type)
+        assertEquals("user@example.com", accountFrame?.account?.email)
+        assertEquals(9L, accountFrame?.account?.epoch)
+        assertEquals("manual_switch", accountFrame?.account?.reason)
+        assertTrue(accountFrame?.isHeartbeat == true)
+
+        val quotaFrame = parseConversationEventFrame(
+            """{"type":"quota_changed","rev":44,"account":{"email":"user@example.com","epoch":10,"reason":"quota_refresh"}}"""
+        )
+        assertEquals("quota_changed", quotaFrame?.type)
+        assertEquals(10L, quotaFrame?.account?.epoch)
+        assertEquals("quota_refresh", quotaFrame?.account?.reason)
+        assertTrue(quotaFrame?.isHeartbeat == true)
+    }
+
+    @Test
+    fun nonBeatValidFramesEmitAndRefreshHeartbeatPreventingWatchdogDisconnect() {
+        val prefs = PreferencesManager(FakeAppContext(tempFolder.newFolder("delta-heartbeat")))
+        val nowMs = AtomicLong(600_000L)
+        val probeCount = AtomicInteger(0)
+        val sockets = CopyOnWriteArrayList<FakeWebSocket>()
+        val receivedDeltas = CopyOnWriteArrayList<SummariesDeltaEvent>()
+        val receivedAccounts = CopyOnWriteArrayList<AccountSwitchEvent>()
+        val receivedQuotas = CopyOnWriteArrayList<AccountSwitchEvent>()
+        val collectorScope = CoroutineScope(Dispatchers.Default)
+        val client = ConversationEventsClient(
+            prefs = prefs,
+            baseUrlProvider = { "http://192.168.50.10:58900" },
+            onRelayUnavailable = { probeCount.incrementAndGet() },
+            handshakeTimeoutMs = 12_000L,
+            initialHelloTimeoutMs = 12_000L,
+            heartbeatSilenceTimeoutMs = 20_000L,
+            watchdogCheckIntervalMs = 15L,
+            healthyReconnectDelayMs = 20L,
+            failureReconnectBaseDelayMs = 20L,
+            clockMs = { nowMs.get() },
+            socketOpener = { _, request, _, listener ->
+                FakeWebSocket(request, listener).also { ws ->
+                    sockets.add(ws)
+                    ws.emitOpen()
+                    ws.emitMessage("""{"type":"hello","rev":1,"ts":600000,"desktop":"ok"}""")
+                }
+            }
+        )
+        val subscribed = CountDownLatch(3)
+        collectorScope.launch {
+            client.summariesDeltas.onSubscription { subscribed.countDown() }.collect { receivedDeltas.add(it) }
+        }
+        collectorScope.launch {
+            client.accountSwitches.onSubscription { subscribed.countDown() }.collect { receivedAccounts.add(it) }
+        }
+        collectorScope.launch {
+            client.quotaChanges.onSubscription { subscribed.countDown() }.collect { receivedQuotas.add(it) }
+        }
+        try {
+            assertTrue("Collectors should subscribe before starting client", subscribed.await(2, TimeUnit.SECONDS))
+            client.start()
+            assertTrue(waitUntil { sockets.size == 1 && client.connected.value && client.snapshot.value.supportsBeat })
+            assertTrue("Events WS URL should advertise delta=1", sockets[0].request().url.queryParameter("delta") == "1")
+
+            val initialBeatCount = client.snapshot.value.beatCount
+
+            // Advance 35s total in 7s increments sending ONLY non-beat valid event frames.
+            nowMs.addAndGet(7_000L)
+            sockets[0].emitMessage(
+                """{"type":"summaries_delta","rev":2,"ts":${nowMs.get()},"summariesDelta":{"baseRev":1,"upserted":{"c1":{"summary":"Delta"}},"removed":["c0"]}}"""
+            )
+            Thread.sleep(25L)
+
+            nowMs.addAndGet(7_000L)
+            sockets[0].emitMessage(
+                """{"type":"account_switched","rev":3,"ts":${nowMs.get()},"account":{"email":"a@b.com","epoch":2,"reason":"manual"}}"""
+            )
+            Thread.sleep(25L)
+
+            nowMs.addAndGet(7_000L)
+            sockets[0].emitMessage(
+                """{"type":"quota_changed","rev":4,"ts":${nowMs.get()},"account":{"email":"a@b.com","epoch":2,"reason":"refresh"}}"""
+            )
+            Thread.sleep(25L)
+
+            nowMs.addAndGet(7_000L)
+            sockets[0].emitMessage(
+                """{"type":"conversation_order_changed","rev":5,"ts":${nowMs.get()}}"""
+            )
+            Thread.sleep(25L)
+
+            nowMs.addAndGet(7_000L)
+            sockets[0].emitMessage(
+                """{"type":"ui_preferences_changed","rev":6,"ts":${nowMs.get()}}"""
+            )
+            Thread.sleep(30L)
+
+            assertTrue("Should emit summaries_delta", waitUntil { receivedDeltas.size == 1 })
+            assertTrue("Should emit account_switched", waitUntil { receivedAccounts.size == 1 })
+            assertTrue("Should emit quota_changed", waitUntil { receivedQuotas.size == 1 })
+            assertEquals("c0", receivedDeltas[0].removed.firstOrNull())
+            assertEquals("a@b.com", receivedAccounts[0].email)
+            assertEquals("refresh", receivedQuotas[0].reason)
+            assertTrue("Non-beat valid frames must advance beatCount", client.snapshot.value.beatCount >= initialBeatCount + 5)
+            assertEquals("Socket kept alive by non-beat frames must not reconnect", 1, sockets.size)
+            assertFalse("Socket must not be cancelled by silence watchdog", sockets[0].cancelled.get())
+            assertEquals("Healthy socket must not trigger route probe", 0, probeCount.get())
+        } finally {
+            collectorScope.cancel()
+            client.close()
+        }
     }
 
     @Test

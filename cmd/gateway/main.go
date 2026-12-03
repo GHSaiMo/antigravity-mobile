@@ -3175,24 +3175,61 @@ func buildRouterWithOptions(
 		sink, ok := p.NotificationSink().(*notifier.Notifier)
 		if !ok || sink == nil {
 			cfg := config.GetNotificationConfig()
-			cfg.FCMDeviceToken = pushToken
-			cfg.FCMEnabled = true
-			cfg.Enabled = true
+			if tokenType != "preferences" {
+				cfg.FCMDeviceToken = pushToken
+				cfg.FCMEnabled = true
+				cfg.Enabled = true
+			}
 			newNotif := notifier.NewNotifier(cfg)
 			gwID, gwName := p.GatewayIdentity()
 			newNotif.SetGatewayIdentity(gwID, gwName)
 			p.SetNotificationSink(newNotif)
 			sink = newNotif
 		}
-		if err := sink.UpsertFCMDevice(deviceID, pushToken, req.Lang, req.NotificationsEnabled, req.ShowGatewayLabel, req.GatewayLabel); err != nil {
+		fcmToken := pushToken
+		if tokenType == "preferences" {
+			fcmToken = ""
+		}
+		if err := sink.UpsertFCMDeviceWithSounds(
+			deviceID,
+			fcmToken,
+			req.Lang,
+			req.NotificationsEnabled,
+			req.ShowGatewayLabel,
+			req.GatewayLabel,
+			req.SoundComplete,
+			req.SoundAction,
+			req.SoundError,
+		); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
 
-		slog.Info(fmt.Sprintf("[PushToken] 📱 Registered %s push token: %s", req.Platform, config.RedactFCMKey(pushToken)), "device_id", deviceID)
+		respPlatform := strings.TrimSpace(req.Platform)
+		if respPlatform == "" {
+			respPlatform = "android"
+		}
+		if tokenType == "preferences" {
+			slog.Info("[PushToken] 🔔 Updated Android push preferences",
+				"device_id", deviceID,
+				"sound_complete", req.SoundComplete,
+				"sound_action", req.SoundAction,
+				"sound_error", req.SoundError,
+			)
+			writeJSON(w, http.StatusOK, map[string]string{
+				"status":     "ok",
+				"platform":   respPlatform,
+				"token_type": "preferences",
+				"device_id":  deviceID,
+				"message":    "push preferences updated successfully",
+			})
+			return
+		}
+
+		slog.Info(fmt.Sprintf("[PushToken] 📱 Registered %s push token: %s", respPlatform, config.RedactFCMKey(pushToken)), "device_id", deviceID)
 		writeJSON(w, http.StatusOK, map[string]string{
 			"status":    "ok",
-			"platform":  req.Platform,
+			"platform":  respPlatform,
 			"device_id": deviceID,
 			"message":   "push token registered successfully",
 		})

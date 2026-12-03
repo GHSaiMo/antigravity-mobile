@@ -1,0 +1,734 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	swarmTextMaxInputRunes      = 600
+	swarmTextMaxOutputRunes     = 600
+	swarmTranslateMaxBatchItems = 32
+	swarmTranslateChunkSize     = 8
+	swarmTranslateBatchTimeout  = 18 * time.Second
+	swarmTranslateInitialWait   = 2500 * time.Millisecond
+	swarmTranslatePollWait      = 1000 * time.Millisecond
+)
+
+// translateSwarmToolActivityFast deterministically translates synthetic tool-activity labels
+// produced by describeSwarmToolCall / readMemberTranscriptSummary in 0ms with zero LLM tokens.
+// When preserveGenericWait is true (active working member), "Waiting for posts" is kept compatible
+// with client isGenericWaitLabel checks so generic idle wait text stays suppressed.
+func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait bool) (string, bool) {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return "", false
+	}
+
+	lowerLang := strings.ToLower(strings.TrimSpace(targetLang))
+	baseLang := lowerLang
+	if idx := strings.IndexByte(lowerLang, '-'); idx > 0 {
+		baseLang = lowerLang[:idx]
+	}
+	isHant := strings.HasPrefix(lowerLang, "zh-hant") ||
+		strings.HasPrefix(lowerLang, "zh-tw") ||
+		strings.HasPrefix(lowerLang, "zh-hk") ||
+		strings.HasPrefix(lowerLang, "zh-mo")
+
+	if t == "Waiting for posts" {
+		if preserveGenericWait {
+			if baseLang == "zh" && !isHant {
+				return "等待新消息", true
+			}
+			// Keep verbatim so client isGenericWaitLabel suppresses it without billing the LLM.
+			return t, true
+		}
+		switch baseLang {
+		case "zh":
+			if isHant {
+				return "等待新訊息", true
+			}
+			return "等待新消息", true
+		case "ja":
+			return "投稿を待機中", true
+		case "tr":
+			return "Yeni mesaj bekleniyor", true
+		}
+		return "", false
+	}
+
+	switch t {
+	case "Reading the board":
+		switch baseLang {
+		case "zh":
+			if isHant {
+				return "查看協作板", true
+			}
+			return "查看协作板", true
+		case "ja":
+			return "ボードを確認中", true
+		case "tr":
+			return "Pano okunuyor", true
+		}
+		return "", false
+	case "Posting to the board":
+		switch baseLang {
+		case "zh":
+			if isHant {
+				return "發送協作板訊息", true
+			}
+			return "发送协作板消息", true
+		case "ja":
+			return "ボードに投稿中", true
+		case "tr":
+			return "Panoya yazılıyor", true
+		}
+		return "", false
+	case "Replying…", "Replying...":
+		switch baseLang {
+		case "zh":
+			if isHant {
+				return "正在回覆…", true
+			}
+			return "正在回复…", true
+		case "ja":
+			return "返信中…", true
+		case "tr":
+			return "Yanıtlanıyor…", true
+		}
+		return "", false
+	}
+
+	type prefixMap struct {
+		prefix string
+		zhHans string
+		zhHant string
+		ja     string
+		tr     string
+	}
+	for _, pm := range []prefixMap{
+		{prefix: "Read ", zhHans: "读取 ", zhHant: "讀取 ", ja: "読み込み: ", tr: "Okunuyor: "},
+		{prefix: "Edit ", zhHans: "编辑 ", zhHant: "編輯 ", ja: "編集: ", tr: "Düzenleniyor: "},
+		{prefix: "Write ", zhHans: "写入 ", zhHant: "寫入 ", ja: "書き込み: ", tr: "Yazılıyor: "},
+		{prefix: "Search ", zhHans: "搜索 ", zhHant: "搜尋 ", ja: "検索: ", tr: "Aranıyor: "},
+	} {
+		if strings.HasPrefix(t, pm.prefix) {
+			rest := strings.TrimSpace(strings.TrimPrefix(t, pm.prefix))
+			if rest == "" {
+				return "", false
+			}
+			switch baseLang {
+			case "zh":
+				if isHant {
+					return pm.zhHant + rest, true
+				}
+				return pm.zhHans + rest, true
+			case "ja":
+				return pm.ja + rest, true
+			case "tr":
+				return pm.tr + rest, true
+			}
+			return "", false
+		}
+	}
+
+	return "", false
+}
+
+// swarmTextNeedsTranslation decides whether a structured Swarm dashboard string needs translation
+// into targetLang while skipping code tokens, shell commands, @mentions-only, and text already
+// written in the target script.
+func swarmTextNeedsTranslation(raw, targetLang string) bool {
+	t := strings.TrimSpace(raw)
+	if t == "" || utf8.RuneCountInString(t) > swarmTextMaxInputRunes {
+		return false
+	}
+	if (strings.HasPrefix(t, "{") && strings.HasSuffix(t, "}")) ||
+		(strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]")) {
+		return false
+	}
+	if looksLikeBareCodeToken(t) || looksLikeShellCommand(t) {
+		return false
+	}
+
+	proseOnly := stripNonProseTokensForScriptCheck(t)
+	if proseOnly == "" {
+		return false
+	}
+
+	c := countScripts(proseOnly)
+	lower := strings.ToLower(strings.TrimSpace(targetLang))
+	baseLang := lower
+	if idx := strings.IndexByte(lower, '-'); idx > 0 {
+		baseLang = lower[:idx]
+	}
+
+	switch baseLang {
+	case "en":
+		return false
+	case "zh":
+		if c.kana >= 1 || c.hangul >= 2 || c.cyrillic >= 3 || c.arabic >= 3 || c.thai >= 3 || c.hebrew >= 3 {
+			return true
+		}
+		if c.han >= 2 {
+			if c.latin == 0 || c.han*3 >= (c.han+c.latin) {
+				return false
+			}
+			if !hasCommonEnglishGlueWord(proseOnly) && !looksLikeEnglishPhrase(proseOnly) {
+				return false
+			}
+		}
+		return c.latin >= 3
+	case "ja":
+		if c.hangul >= 2 || c.cyrillic >= 3 || c.arabic >= 3 || c.thai >= 3 || c.hebrew >= 3 {
+			return true
+		}
+		if c.kana >= 1 && ((c.kana+c.han)*3 >= (c.kana+c.han+c.latin) || !hasCommonEnglishGlueWord(proseOnly)) {
+			return false
+		}
+		return c.latin >= 3 || c.han >= 2
+	case "ko":
+		if c.kana >= 1 || c.cyrillic >= 3 || c.arabic >= 3 || c.thai >= 3 || c.hebrew >= 3 {
+			return true
+		}
+		if c.hangul >= 2 && (c.hangul*3 >= (c.hangul+c.latin) || !hasCommonEnglishGlueWord(proseOnly)) {
+			return false
+		}
+		return c.latin >= 3 || c.han >= 2
+	case "ru", "uk", "bg", "sr":
+		if c.cyrillic >= 2 {
+			return false
+		}
+		return c.latin >= 3 || c.han >= 2
+	case "ar", "fa":
+		if c.arabic >= 2 {
+			return false
+		}
+		return c.latin >= 3 || c.han >= 2
+	case "th":
+		if c.thai >= 2 {
+			return false
+		}
+		return c.latin >= 3 || c.han >= 2
+	case "he", "iw":
+		if c.hebrew >= 2 {
+			return false
+		}
+		return c.latin >= 3 || c.han >= 2
+	default:
+		return c.latin >= 3 || c.han >= 2 || c.kana >= 1 || c.hangul >= 2
+	}
+}
+
+func buildSwarmBatchTranslatePrompt(items []string, targetLang, targetLangName string) string {
+	type promptItem struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	}
+	arr := make([]promptItem, len(items))
+	for i, text := range items {
+		arr[i] = promptItem{
+			ID:   strconv.Itoa(i + 1),
+			Text: redactSensitiveForAI(text),
+		}
+	}
+	rawJSON, _ := json.Marshal(arr)
+	return fmt.Sprintf(`You are a precise UI translator for a multi-agent Swarm collaboration dashboard. Translate EVERY item in the Input JSON into concise, natural %s (%s).
+Rules:
+- You MUST translate all non-%s prose words into %s. Do NOT leave English titles, goals, workstreams, or status lines untranslated.
+- Keep code identifiers, filenames, @agent-names, CLI flags, API/RPC names, model names, product/platform names, and acronyms verbatim (e.g. iOS, Android, Web, UX, ETag, FCM, API, RPC, Git, Xcode, Docker, Markdown, @coordinator).
+- Only return an item unchanged if it is ALREADY written in %s.
+- Keep each translation clean and natural for a mobile dashboard card (no numbering, no bullet prefix, no surrounding quotes).
+- Return ONLY a valid JSON object mapping each id string to its translated text. No markdown code fences, no commentary.
+
+Input JSON:
+%s`, targetLangName, targetLang, targetLangName, targetLangName, targetLangName, string(rawJSON))
+}
+
+func cleanSwarmTranslatedOutput(raw string, maxRunes int, orig string) string {
+	s := stripOuterMarkdownFence(raw)
+	if idx := strings.IndexByte(s, '\n'); idx >= 0 && !strings.Contains(orig, "\n") {
+		s = strings.TrimSpace(s[:idx])
+	}
+	s = strings.Trim(s, "\"'`「」『』«»“”")
+	origTrim := strings.TrimSpace(orig)
+	if !strings.HasSuffix(origTrim, ".") && !strings.HasSuffix(origTrim, "。") && !strings.HasSuffix(origTrim, "…") {
+		s = strings.TrimRight(s, "。.")
+	}
+	s = strings.TrimSpace(s)
+	if s == "" || utf8.RuneCountInString(s) > maxRunes {
+		return ""
+	}
+	return s
+}
+
+func (p *Proxy) swarmTranslateETagSuffix(coordID, fallbackLang string) string {
+	if p == nil {
+		return "-st0"
+	}
+	prefs := p.AIAssistPrefs()
+	if !prefs.SwarmTranslateEnabled || !p.IsAIAssistAvailable() {
+		return "-st0"
+	}
+	targetLang, _, ok := resolveLiveTranslateTargetLang(prefs, fallbackLang)
+	if !ok {
+		return "-st0"
+	}
+	return fmt.Sprintf("-st1-%s-%s", targetLang, p.liveTextTranslateSignature(coordID))
+}
+
+func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string, items []string, targetLang, targetLangName string) []chan struct{} {
+	if p == nil || len(items) == 0 {
+		return nil
+	}
+	now := time.Now()
+	lt := &p.liveTextTranslator
+	lt.mu.Lock()
+	lt.ensureLoadedLocked()
+
+	var toTranslate []string
+	var toKeys []string
+	var waitChs []chan struct{}
+	batchDone := make(chan struct{})
+
+	for _, orig := range items {
+		key := makeLiveTextCacheKey(liveTextKindSwarm, targetLang, orig)
+		if _, cached := lt.cache[key]; cached {
+			continue
+		}
+		if retryAt, backedOff := lt.failBackoff[key]; backedOff && now.Before(retryAt) {
+			continue
+		}
+		if ch, busy := lt.inFlight[key]; busy {
+			waitChs = append(waitChs, ch)
+			continue
+		}
+		lt.inFlight[key] = batchDone
+		toTranslate = append(toTranslate, orig)
+		toKeys = append(toKeys, key)
+	}
+	lt.mu.Unlock()
+
+	if len(toTranslate) == 0 {
+		return waitChs
+	}
+	waitChs = append(waitChs, batchDone)
+
+	go func() {
+		defer func() {
+			lt.mu.Lock()
+			for _, k := range toKeys {
+				if lt.inFlight[k] == batchDone {
+					delete(lt.inFlight, k)
+				}
+			}
+			lt.mu.Unlock()
+			close(batchDone)
+		}()
+
+		startedAt := time.Now()
+		accepted := make(map[int]string, len(toTranslate))
+		extractBatch := func(resp string, indices []int) {
+			if parsed, parseErr := parseBatchTitleJSON(resp); parseErr == nil {
+				for pos, idx := range indices {
+					val, ok := parsed[strconv.Itoa(pos+1)]
+					if !ok {
+						continue
+					}
+					if cleaned := cleanSwarmTranslatedOutput(val, swarmTextMaxOutputRunes, toTranslate[idx]); isTranslationAcceptable(toTranslate[idx], cleaned, targetLang) {
+						accepted[idx] = cleaned
+					}
+				}
+				return
+			}
+			if fallbackMap := parseStepDetailBatchResponse(resp, len(indices)); len(fallbackMap) > 0 {
+				for pos, val := range fallbackMap {
+					if pos >= 0 && pos < len(indices) {
+						idx := indices[pos]
+						if cleaned := cleanSwarmTranslatedOutput(val, swarmTextMaxOutputRunes, toTranslate[idx]); isTranslationAcceptable(toTranslate[idx], cleaned, targetLang) {
+							accepted[idx] = cleaned
+						}
+					}
+				}
+			}
+		}
+
+		var usedModel AIAssistModelInfo
+		var lastCallErr error
+		usedFallback := false
+
+		for start := 0; start < len(toTranslate); start += swarmTranslateChunkSize {
+			end := start + swarmTranslateChunkSize
+			if end > len(toTranslate) {
+				end = len(toTranslate)
+			}
+			chunkItems := toTranslate[start:end]
+			chunkIdx := make([]int, len(chunkItems))
+			for j := range chunkItems {
+				chunkIdx[j] = start + j
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), swarmTranslateBatchTimeout)
+			prompt := buildSwarmBatchTranslatePrompt(chunkItems, targetLang, targetLangName)
+			rawResp, mdlSpec, err := p.CallLSModelResponse(ctx, prompt, nil)
+			cancel()
+			if mdlSpec.ID != "" {
+				usedModel = mdlSpec
+			}
+			if err != nil {
+				lastCallErr = err
+				continue
+			}
+			extractBatch(rawResp, chunkIdx)
+		}
+
+		var missingIdx []int
+		for i := range toTranslate {
+			if _, ok := accepted[i]; !ok {
+				missingIdx = append(missingIdx, i)
+			}
+		}
+		if len(missingIdx) > 0 && len(missingIdx) <= swarmTranslateChunkSize {
+			fbCtx, fbCancel := context.WithTimeout(context.Background(), swarmTranslateBatchTimeout)
+			if fbModel := p.ResolveAIAssistFallbackModel(fbCtx, usedModel.Enum); fbModel != nil {
+				subItems := make([]string, len(missingIdx))
+				for j, idx := range missingIdx {
+					subItems[j] = toTranslate[idx]
+				}
+				fbResp, fbUsed, fbErr := p.CallLSModelResponse(fbCtx, buildSwarmBatchTranslatePrompt(subItems, targetLang, targetLangName), fbModel)
+				if fbErr == nil {
+					before := len(accepted)
+					extractBatch(fbResp, missingIdx)
+					if len(accepted) > before {
+						usedFallback = true
+						if fbUsed.ID != "" {
+							usedModel = fbUsed
+						}
+						lastCallErr = nil
+					}
+				}
+			}
+			fbCancel()
+		}
+
+		updated := false
+		translatedCount := 0
+		var samples []TranslationLogSample
+		lt.mu.Lock()
+		backoffUntil := time.Now().Add(liveTextFailBackoff)
+		for i, k := range toKeys {
+			if cleaned, ok := accepted[i]; ok && cleaned != "" {
+				lt.putLocked(k, cleaned)
+				updated = true
+				translatedCount++
+				if len(samples) < translationLogMaxSamples {
+					samples = append(samples, TranslationLogSample{Source: toTranslate[i], Translated: cleaned})
+				}
+			} else {
+				lt.failBackoff[k] = backoffUntil
+				if len(samples) < translationLogMaxSamples {
+					samples = append(samples, TranslationLogSample{Source: toTranslate[i]})
+				}
+			}
+		}
+		if updated {
+			if coordID != "" {
+				lt.bumpCascadeVersionLocked(coordID)
+			}
+			if cascadeID != "" && cascadeID != coordID {
+				lt.bumpCascadeVersionLocked(cascadeID)
+			}
+		}
+		lt.mu.Unlock()
+
+		engMode, prov, mdl := p.activeAIAssistEngineLogMeta(usedModel)
+		st := "ok"
+		errStr := ""
+		if translatedCount == 0 {
+			st = "error"
+			if lastCallErr != nil {
+				errStr = lastCallErr.Error()
+			} else {
+				errStr = "model returned 0 accepted swarm translations"
+			}
+			slog.Debug("[SwarmTranslate] batch failed", "coord_id", shortCascadeID(coordID), "count", len(toTranslate), "err", errStr)
+		} else if usedFallback {
+			st = "fallback_ok"
+		}
+		logCascade := cascadeID
+		if logCascade == "" {
+			logCascade = coordID
+		}
+		p.recordTranslationLog(TranslationLogEntry{
+			Client:     "gateway",
+			Module:     module,
+			Category:   "swarm",
+			Kind:       liveTextKindSwarm,
+			CascadeID:  logCascade,
+			TargetLang: targetLang,
+			EngineMode: engMode,
+			Provider:   prov,
+			Model:      mdl,
+			Status:     st,
+			Requested:  len(toTranslate),
+			Translated: translatedCount,
+			DurationMs: time.Since(startedAt).Milliseconds(),
+			Error:      errStr,
+			Samples:    samples,
+		})
+
+		if updated {
+			if coordID != "" {
+				p.notifyStreamTouch(coordID)
+			}
+			if cascadeID != "" && cascadeID != coordID {
+				p.notifyStreamTouch(cascadeID)
+			}
+		}
+	}()
+
+	return waitChs
+}
+
+type swarmTextSlot struct {
+	get         func() string
+	set         func(string)
+	fastTool    bool
+	workingWait bool
+}
+
+// ApplySwarmSnapshotTranslation translates human-readable structured fields in snap (Title, Brief,
+// Goal, RunningSummary, Phase, Workstreams, Threads, Attention, Milestones, Risks, Plan.Goal/Tasks/Threads,
+// View.Now values, and Member.LastActivity) when SwarmTranslateEnabled is on.
+// Never mutates member names, IDs, map keys, or board Messages[].Text so client state synthesis
+// (@mentions, [done], [stall], [channel], filters) remains 100% intact.
+func (p *Proxy) ApplySwarmSnapshotTranslation(ctx context.Context, snap *SwarmSnapshot, fallbackLang string, waitCap time.Duration) bool {
+	if p == nil || snap == nil {
+		return false
+	}
+	prefs := p.AIAssistPrefs()
+	if !prefs.SwarmTranslateEnabled || !p.IsAIAssistAvailable() {
+		return false
+	}
+	targetLang, targetLangName, ok := resolveLiveTranslateTargetLang(prefs, fallbackLang)
+	if !ok {
+		return false
+	}
+
+	var slots []swarmTextSlot
+	addPtr := func(ptr *string, fastTool, workingWait bool) {
+		if ptr == nil || strings.TrimSpace(*ptr) == "" {
+			return
+		}
+		slots = append(slots, swarmTextSlot{
+			get:         func() string { return *ptr },
+			set:         func(v string) { *ptr = v },
+			fastTool:    fastTool,
+			workingWait: workingWait,
+		})
+	}
+	addMapVal := func(m map[string]string, key string, fastTool bool) {
+		if m == nil || strings.TrimSpace(m[key]) == "" {
+			return
+		}
+		slots = append(slots, swarmTextSlot{
+			get:      func() string { return m[key] },
+			set:      func(v string) { m[key] = v },
+			fastTool: fastTool,
+		})
+	}
+
+	addPtr(&snap.Title, false, false)
+	addPtr(&snap.Brief.Title, false, false)
+	addPtr(&snap.Brief.Headline, false, false)
+	addPtr(&snap.Brief.Phase, false, false)
+
+	if snap.View != nil {
+		v := snap.View
+		addPtr(&v.Headline, false, false)
+		if v.Goal != nil {
+			addPtr(&v.Goal.Title, false, false)
+			addPtr(&v.Goal.Line, false, false)
+		}
+		addPtr(&v.RunningSummary, false, false)
+		if v.Phase != nil {
+			addPtr(&v.Phase.Label, false, false)
+		}
+		for i := range v.Workstreams {
+			addPtr(&v.Workstreams[i].Title, false, false)
+			addPtr(&v.Workstreams[i].Note, true, false)
+		}
+		for i := range v.Threads {
+			addPtr(&v.Threads[i].Title, false, false)
+			addPtr(&v.Threads[i].Goal, false, false)
+			addPtr(&v.Threads[i].Now, true, false)
+		}
+		for i := range v.Attention {
+			addPtr(&v.Attention[i].Title, false, false)
+			addPtr(&v.Attention[i].Why, false, false)
+		}
+		if len(v.Now) > 0 {
+			keys := make([]string, 0, len(v.Now))
+			for k := range v.Now {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				addMapVal(v.Now, k, true)
+			}
+		}
+		for i := range v.Milestones {
+			addPtr(&v.Milestones[i].Text, false, false)
+		}
+		for i := range v.Risks {
+			addPtr(&v.Risks[i].Text, false, false)
+		}
+	}
+
+	if snap.Plan != nil {
+		pl := snap.Plan
+		if pl.Goal != nil {
+			addPtr(&pl.Goal.Title, false, false)
+			addPtr(&pl.Goal.Line, false, false)
+		}
+		if len(pl.Tasks) > 0 {
+			keys := make([]string, 0, len(pl.Tasks))
+			for k := range pl.Tasks {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				addMapVal(pl.Tasks, k, false)
+			}
+		}
+		for i := range pl.Threads {
+			addPtr(&pl.Threads[i].Title, false, false)
+			addPtr(&pl.Threads[i].Goal, false, false)
+		}
+	}
+
+	for i := range snap.Members {
+		isWorking := strings.EqualFold(strings.TrimSpace(snap.Members[i].Status), "working")
+		addPtr(&snap.Members[i].LastActivity, true, isWorking)
+	}
+
+	changed := false
+	var uncachedSlots []int
+	var missing []string
+	seen := make(map[string]bool)
+
+	for idx, slot := range slots {
+		orig := strings.TrimSpace(slot.get())
+		if orig == "" {
+			continue
+		}
+		if slot.fastTool {
+			if fast, ok := translateSwarmToolActivityFast(orig, targetLang, slot.workingWait); ok {
+				if fast != orig {
+					slot.set(fast)
+					changed = true
+				}
+				continue
+			}
+		}
+		if !swarmTextNeedsTranslation(orig, targetLang) {
+			continue
+		}
+		if tr, hit := p.lookupLiveTextTranslation(liveTextKindSwarm, targetLang, orig); hit && tr != "" {
+			if tr != orig {
+				slot.set(tr)
+				changed = true
+			}
+			continue
+		}
+		uncachedSlots = append(uncachedSlots, idx)
+		norm := normalizeLiveTextKey(orig)
+		if !seen[norm] && len(missing) < swarmTranslateMaxBatchItems {
+			seen[norm] = true
+			missing = append(missing, orig)
+		}
+	}
+
+	if len(missing) > 0 {
+		waitChs := p.scheduleSwarmTranslationBatch(snap.CoordinatorID, snap.CascadeID, "gateway.swarm_snapshot", missing, targetLang, targetLangName)
+		if waitCap > 0 && len(waitChs) > 0 {
+			waitCtx, cancel := context.WithTimeout(ctx, waitCap)
+		waitLoop:
+			for _, ch := range waitChs {
+				select {
+				case <-ch:
+				case <-waitCtx.Done():
+					break waitLoop
+				}
+			}
+			cancel()
+
+			for _, idx := range uncachedSlots {
+				orig := strings.TrimSpace(slots[idx].get())
+				if tr, hit := p.lookupLiveTextTranslation(liveTextKindSwarm, targetLang, orig); hit && tr != "" && tr != orig {
+					slots[idx].set(tr)
+					changed = true
+				}
+			}
+		}
+	}
+
+	return changed
+}
+
+// ApplySwarmBriefTranslation overlays cached Swarm brief translations onto brief (never mutating
+// swarmBriefCache) and optionally schedules non-blocking background translation for uncached items.
+func (p *Proxy) ApplySwarmBriefTranslation(cascadeID string, brief *SwarmBrief, fallbackLang string, allowSchedule bool) *SwarmBrief {
+	if p == nil || brief == nil || !brief.Active {
+		return brief
+	}
+	prefs := p.AIAssistPrefs()
+	if !prefs.SwarmTranslateEnabled || !p.IsAIAssistAvailable() {
+		return brief
+	}
+	targetLang, targetLangName, ok := resolveLiveTranslateTargetLang(prefs, fallbackLang)
+	if !ok {
+		return brief
+	}
+
+	cp := *brief
+	var missing []string
+	seen := make(map[string]bool)
+	applyField := func(ptr *string) {
+		orig := strings.TrimSpace(*ptr)
+		if orig == "" || !swarmTextNeedsTranslation(orig, targetLang) {
+			return
+		}
+		if tr, hit := p.lookupLiveTextTranslation(liveTextKindSwarm, targetLang, orig); hit && tr != "" {
+			*ptr = tr
+			return
+		}
+		if allowSchedule {
+			norm := normalizeLiveTextKey(orig)
+			if !seen[norm] && len(missing) < swarmTranslateMaxBatchItems {
+				seen[norm] = true
+				missing = append(missing, orig)
+			}
+		}
+	}
+
+	applyField(&cp.Title)
+	applyField(&cp.Headline)
+	applyField(&cp.Phase)
+
+	if len(missing) > 0 {
+		coordID := cp.CoordinatorID
+		if coordID == "" {
+			coordID = cascadeID
+		}
+		p.scheduleSwarmTranslationBatch(coordID, cascadeID, "gateway.swarm_brief", missing, targetLang, targetLangName)
+	}
+
+	return &cp
+}

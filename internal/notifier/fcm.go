@@ -149,16 +149,21 @@ func (f *FCMClient) Send(ctx context.Context, payload PushPayload) error {
 	}
 
 	var targets []FCMAlertTarget
+	hasStoredFCM := false
 	if store != nil {
 		targets = store.ListFCMTargets()
+		hasStoredFCM = store.HasAnyFCMDevice()
 	}
-	if len(targets) == 0 && legacyToken != "" {
+	if len(targets) == 0 && !hasStoredFCM && legacyToken != "" {
 		targets = []FCMAlertTarget{{
 			Token: legacyToken,
 			Lang:  legacyLang,
 		}}
 	}
 	if len(targets) == 0 {
+		if hasStoredFCM {
+			return nil
+		}
 		return fmt.Errorf("fcm device token not configured")
 	}
 
@@ -243,7 +248,6 @@ func (f *FCMClient) sendOne(
 		logLabel = "silent:" + action
 	} else {
 		priority := "normal"
-		channelID := "antigravity_alerts"
 		if !strings.EqualFold(payload.Level, "passive") &&
 			(strings.EqualFold(payload.Level, "timeSensitive") ||
 				strings.EqualFold(payload.Level, "active") ||
@@ -256,6 +260,9 @@ func (f *FCMClient) sendOne(
 				strings.Contains(payload.Category, "cache_miss")) {
 			priority = "high"
 		}
+
+		resolved := resolveFCMSoundAndChannel(target, payload)
+		channelID := resolved.channelID
 
 		icon := payload.Icon
 		if icon == "" {
@@ -279,16 +286,18 @@ func (f *FCMClient) sendOne(
 		logLabel = cleanTitle
 
 		data := map[string]string{
-			"title":     cleanTitle,
-			"body":      cleanBody,
-			"url":       payload.URL,
-			"deeplink":  payload.URL,
-			"level":     payload.Level,
-			"sound":     payload.Sound,
-			"group":     payload.Group,
-			"category":  payload.Category,
-			"cascadeId": payload.CascadeID,
-			"icon":      icon,
+			"title":            cleanTitle,
+			"body":             cleanBody,
+			"url":              payload.URL,
+			"deeplink":         payload.URL,
+			"level":            payload.Level,
+			"sound":            resolved.sound,
+			"androidChannelId": channelID,
+			"soundCategory":    resolved.group,
+			"group":            payload.Group,
+			"category":         payload.Category,
+			"cascadeId":        payload.CascadeID,
+			"icon":             icon,
 		}
 		if gwID != "" {
 			data["gatewayId"] = gwID
@@ -303,7 +312,7 @@ func (f *FCMClient) sendOne(
 			Notification: &FCMNotification{
 				Title:       cleanTitle,
 				Body:        cleanBody,
-				Sound:       "default",
+				Sound:       resolved.notifSound,
 				Icon:        "ic_stat_antigravity",
 				ChannelID:   channelID,
 				ClickAction: "FLUTTER_NOTIFICATION_CLICK", // standard Android notification intent flag
@@ -372,4 +381,113 @@ func (f *FCMClient) sendOne(
 	}
 
 	return lastErr
+}
+
+const (
+	fcmLegacyChannelID = "antigravity_alerts"
+	fcmGroupComplete   = "complete"
+	fcmGroupAction     = "action"
+	fcmGroupError      = "error"
+	fcmDefaultComplete = "glass"
+	fcmDefaultAction   = "alarm"
+	fcmDefaultError    = "suspense"
+)
+
+type resolvedFCMSound struct {
+	group      string
+	sound      string
+	notifSound string
+	channelID  string
+}
+
+// classifyFCMSoundGroup maps a PushPayload's category and level into one of the three
+// configurable notification sound groups ("complete", "action", "error"), mirroring apns.go.
+func classifyFCMSoundGroup(payload PushPayload) string {
+	switch strings.ToLower(strings.TrimSpace(payload.Category)) {
+	case "antigravity_action", "antigravity_action_high", "antigravity_proceed":
+		return fcmGroupAction
+	case "antigravity_error", "antigravity_stall", "cockpit_alert", "task_stall_alert", "cache_miss_alert":
+		return fcmGroupError
+	case "quota_alert":
+		if strings.EqualFold(payload.Level, "timeSensitive") || strings.EqualFold(payload.Level, "time-sensitive") {
+			return fcmGroupAction
+		}
+		return fcmGroupComplete
+	case "antigravity_complete":
+		return fcmGroupComplete
+	default:
+		return fcmGroupComplete
+	}
+}
+
+func defaultFCMSoundForGroup(group string) string {
+	switch group {
+	case fcmGroupAction:
+		return fcmDefaultAction
+	case fcmGroupError:
+		return fcmDefaultError
+	default:
+		return fcmDefaultComplete
+	}
+}
+
+func normalizeFCMSound(group, raw string) string {
+	clean := normalizeSoundPreference(raw)
+	switch clean {
+	case "default":
+		return "default"
+	case "silence", "none":
+		return "silence"
+	case "failure":
+		return fcmDefaultError
+	case "alarm", "anticipate", "bell", "chime", "electronic", "fanfare", "glass", "horn", "paymentsuccess", "suspense":
+		return clean
+	default:
+		return defaultFCMSoundForGroup(group)
+	}
+}
+
+func resolveFCMSoundAndChannel(target FCMAlertTarget, payload PushPayload) resolvedFCMSound {
+	group := classifyFCMSoundGroup(payload)
+
+	// Backward compatibility: older Android clients never send sound_* fields.
+	// Preserve the legacy single notification channel ("antigravity_alerts") and "default" sound.
+	if strings.TrimSpace(target.SoundComplete) == "" &&
+		strings.TrimSpace(target.SoundAction) == "" &&
+		strings.TrimSpace(target.SoundError) == "" {
+		return resolvedFCMSound{
+			group:      group,
+			sound:      payload.Sound,
+			notifSound: "default",
+			channelID:  fcmLegacyChannelID,
+		}
+	}
+
+	var raw string
+	switch group {
+	case fcmGroupAction:
+		raw = target.SoundAction
+	case fcmGroupError:
+		raw = target.SoundError
+	default:
+		raw = target.SoundComplete
+	}
+
+	sound := normalizeFCMSound(group, raw)
+	channelID := "antigravity_" + group + "_" + sound
+
+	notifSound := sound
+	switch sound {
+	case "silence":
+		notifSound = ""
+	case "default":
+		notifSound = "default"
+	}
+
+	return resolvedFCMSound{
+		group:      group,
+		sound:      sound,
+		notifSound: notifSound,
+		channelID:  channelID,
+	}
 }

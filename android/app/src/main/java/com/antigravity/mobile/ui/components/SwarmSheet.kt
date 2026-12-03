@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.*
+import com.antigravity.mobile.data.service.AIAssistCache
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import kotlinx.coroutines.Job
@@ -74,6 +75,7 @@ fun SwarmSheet(
     val tabs = listOf("概览".loc, "协作板".loc, "成员".loc, "拓扑".loc)
 
     var snapshot by remember { mutableStateOf<SwarmSnapshot?>(null) }
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
     var isLoading by remember { mutableStateOf(true) }
     var isPollingInFlight by remember { mutableStateOf(false) }
     var consecutivePollFailures by remember { mutableIntStateOf(0) }
@@ -172,6 +174,7 @@ fun SwarmSheet(
     }
 
     LaunchedEffect(cascadeId) {
+        launch { AIAssistCache.refresh(apiClient) }
         lastETag = null
         consecutivePollFailures = 0
         fetchDataNow(silent = false)
@@ -186,6 +189,13 @@ fun SwarmSheet(
                 continue
             }
             fetchDataNow(silent = true)
+        }
+    }
+
+    LaunchedEffect(aiAssistStatus.prefs.swarmTranslateEnabled) {
+        if (snapshot != null) {
+            lastETag = null
+            fetchDataNow(silent = false)
         }
     }
 
@@ -1914,6 +1924,37 @@ internal fun SwarmMarkdownBody(
     blockSpacing: Dp = 6.dp,
     modifier: Modifier = Modifier
 ) {
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
+    val swarmTranslateActive = AIAssistCache.isSwarmTranslateActive(aiAssistStatus)
+    var translatedMarkdown by remember(markdown, swarmTranslateActive) {
+        mutableStateOf(
+            if (swarmTranslateActive) AIAssistCache.cachedSwarmMarkdownTranslation(markdown) else null
+        )
+    }
+    LaunchedEffect(markdown, swarmTranslateActive) {
+        if (!swarmTranslateActive) {
+            translatedMarkdown = null
+            return@LaunchedEffect
+        }
+        val cached = AIAssistCache.cachedSwarmMarkdownTranslation(markdown)
+        if (cached != null) {
+            translatedMarkdown = cached
+            return@LaunchedEffect
+        }
+        val tr = AIAssistCache.translateSwarmMarkdownOnDemand(
+            raw = markdown,
+            sourceModule = "android.swarm_board"
+        )
+        if (!tr.isNullOrBlank()) {
+            translatedMarkdown = tr
+        }
+    }
+    val displayedMarkdown = if (swarmTranslateActive && !translatedMarkdown.isNullOrBlank()) {
+        translatedMarkdown!!
+    } else {
+        markdown
+    }
+
     val baseBodyScale = LocalMarkdownBodyScale.current
     val baseCodeScale = LocalMarkdownCodeScale.current
     val scaledBody = (baseBodyScale * scaleMultiplier).coerceAtLeast(0.75f)
@@ -1924,7 +1965,7 @@ internal fun SwarmMarkdownBody(
         LocalMarkdownCodeScale provides scaledCode
     ) {
         if (collapsed) {
-            val preview = remember(markdown) { buildSwarmCollapsedMarkdownPreview(markdown) }
+            val preview = remember(displayedMarkdown) { buildSwarmCollapsedMarkdownPreview(displayedMarkdown) }
             Layout(
                 modifier = modifier
                     .fillMaxWidth()
@@ -1968,7 +2009,7 @@ internal fun SwarmMarkdownBody(
             }
         } else {
             MarkdownContentView(
-                content = markdown,
+                content = displayedMarkdown,
                 selectable = false,
                 blockSpacing = blockSpacing,
                 modifier = modifier.fillMaxWidth()

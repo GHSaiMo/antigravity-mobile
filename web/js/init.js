@@ -995,6 +995,7 @@ function initApp() {
       stepPlanTranslateEnabled: false,
       focusTranslateEnabled: false,
       stepDetailTranslateEnabled: false,
+      swarmTranslateEnabled: false,
       nextPromptEnabled: false,
       postCompactRehydrateEnabled: false,
       engineMode: "openai",
@@ -1127,6 +1128,11 @@ function initApp() {
   function isStepDetailTranslateActiveWeb() {
     const dev = resolveWebTitleTargetLanguage();
     return !dev.isEnglish && Boolean(aiAssistState.available) && Boolean(aiAssistState.prefs.stepDetailTranslateEnabled);
+  }
+
+  function isSwarmTranslateActiveWeb() {
+    const dev = resolveWebTitleTargetLanguage();
+    return !dev.isEnglish && Boolean(aiAssistState.available) && Boolean(aiAssistState.prefs.swarmTranslateEnabled);
   }
 
   function splitParagraphsWeb(raw) {
@@ -1726,9 +1732,10 @@ function initApp() {
       const chapterOn = showSmartTranslation && Boolean(p.chapterTitleTranslateEnabled);
       const liveStatusOn = showSmartTranslation && Boolean(p.focusTranslateEnabled || p.stepPlanTranslateEnabled);
       const detailOn = showSmartTranslation && Boolean(p.stepDetailTranslateEnabled);
+      const swarmOn = showSmartTranslation && Boolean(p.swarmTranslateEnabled);
       const nextOn = Boolean(p.nextPromptEnabled);
       const rehydrateOn = Boolean(p.postCompactRehydrateEnabled);
-      const count = [titleOn, chapterOn, liveStatusOn, detailOn, nextOn, rehydrateOn].filter(Boolean).length;
+      const count = [titleOn, chapterOn, liveStatusOn, detailOn, swarmOn, nextOn, rehydrateOn].filter(Boolean).length;
       let label = p4("已关闭", "已關閉", "Off", "オフ", "Kapalı");
       if (count >= 2) {
         label = p4(`已开启 ${count} 项`, `已開啟 ${count} 項`, `${count} Enabled`, `${count} 件有効`, `${count} Etkin`);
@@ -1740,6 +1747,8 @@ function initApp() {
         label = p4("状态翻译", "狀態翻譯", "Status Translation", "ステータス翻訳", "Durum Çevirisi");
       } else if (detailOn) {
         label = p4("步骤翻译", "步驟翻譯", "Step Translation", "ステップ翻訳", "Adım Çevirisi");
+      } else if (swarmOn) {
+        label = p4("蜂群翻译", "蜂群翻譯", "Swarm Translation", "スウォーム翻訳", "Swarm Çevirisi");
       } else if (nextOn) {
         label = p4("提示词建议", "提示詞建議", "Prompt Suggestions", "プロンプト提案", "Prompt Önerileri");
       } else if (rehydrateOn) {
@@ -1764,6 +1773,8 @@ function initApp() {
       const liveStatusDesc = document.getElementById("settings-ai-live-status-desc");
       const detailLbl = document.getElementById("settings-ai-step-detail-label");
       const detailDesc = document.getElementById("settings-ai-step-detail-desc");
+      const swarmLbl = document.getElementById("settings-ai-swarm-label");
+      const swarmDesc = document.getElementById("settings-ai-swarm-desc");
       const footer = document.getElementById("settings-ai-translation-footer");
 
       if (dev.kind === "zh-Hant") {
@@ -1776,6 +1787,8 @@ function initApp() {
         if (liveStatusDesc) liveStatusDesc.textContent = "將執行中的英文狀態摘要與步驟清單翻譯為繁體中文";
         if (detailLbl) detailLbl.textContent = "執行步驟翻譯";
         if (detailDesc) detailDesc.textContent = "展開執行步驟與思考過程時將英文內容翻譯為繁體中文";
+        if (swarmLbl) swarmLbl.textContent = "蜂群介面翻譯";
+        if (swarmDesc) swarmDesc.textContent = "開啟蜂群看板時將英文標題、目標、工作流主題、狀態與協作板訊息翻譯為繁體中文";
         if (footer) footer.textContent = "對話標題翻譯僅覆寫開啟後的新對話，不更動既有對話；其餘翻譯僅在用戶端顯示譯文，不修改電腦端原始紀錄。";
       } else if (dev.kind === "zh-Hans") {
         if (hdr) hdr.textContent = "智能翻译";
@@ -1787,6 +1800,8 @@ function initApp() {
         if (liveStatusDesc) liveStatusDesc.textContent = "将执行中的英文状态摘要与步骤清单翻译为简体中文";
         if (detailLbl) detailLbl.textContent = "执行步骤翻译";
         if (detailDesc) detailDesc.textContent = "展开执行步骤与思考过程时将英文内容翻译为简体中文";
+        if (swarmLbl) swarmLbl.textContent = "蜂群界面翻译";
+        if (swarmDesc) swarmDesc.textContent = "打开蜂群看板时将英文标题、目标、工作流主题、状态与协作板消息翻译为简体中文";
         if (footer) footer.textContent = "会话标题翻译仅覆盖开启后的新会话，不改动已有会话；其余翻译仅在客户端展示译文，不修改桌面端原始记录。";
       } else if (dev.kind === "ja") {
         if (hdr) hdr.textContent = "スマート翻訳";
@@ -1798,6 +1813,8 @@ function initApp() {
         if (liveStatusDesc) liveStatusDesc.textContent = "実行中の英語ステータスとステップ一覧を日本語に翻訳";
         if (detailLbl) detailLbl.textContent = "実行ステップの翻訳";
         if (detailDesc) detailDesc.textContent = "実行ステップや思考プロセスを展開した時に英語内容を日本語に翻訳";
+        if (swarmLbl) swarmLbl.textContent = "スウォーム画面の翻訳";
+        if (swarmDesc) swarmDesc.textContent = "スウォームボードの英語タイトル・目標・スレッド・状況・ボード投稿を日本語に翻訳";
         if (footer) footer.textContent = "会話タイトル翻訳はオン後の新しい会話のみ上書き同期されます（既存会話は変更しません）。その他の翻訳は表示のみで、元の記録は保持されます。";
       } else if (dev.kind === "tr") {
         if (hdr) hdr.textContent = "Akıllı Çeviri";
@@ -1809,6 +1826,8 @@ function initApp() {
         if (liveStatusDesc) liveStatusDesc.textContent = "Çalışma sırasındaki İngilizce durum özetlerini ve adım listelerini Türkçeye çevirir";
         if (detailLbl) detailLbl.textContent = "Yürütme Adımı Çevirisi";
         if (detailDesc) detailDesc.textContent = "Adımlar ve düşünce süreci açıldığında İngilizce ayrıntıları Türkçeye çevirir";
+        if (swarmLbl) swarmLbl.textContent = "Swarm Arayüzü Çevirisi";
+        if (swarmDesc) swarmDesc.textContent = "Swarm panosundaki İngilizce başlıkları, hedefleri, akışları, durumları ve pano mesajlarını Türkçeye çevirir";
         if (footer) footer.textContent = "Başlık çevirisi yalnızca açıldıktan sonraki yeni sohbetleri günceller, mevcut sohbetlere dokunmaz. Diğer çeviriler yalnızca ekranda gösterilir.";
       } else {
         const targetName = dev.englishName;
@@ -1821,6 +1840,8 @@ function initApp() {
         if (liveStatusDesc) liveStatusDesc.textContent = `Translate live working status and step checklists into ${targetName}`;
         if (detailLbl) detailLbl.textContent = "Execution Step Translation";
         if (detailDesc) detailDesc.textContent = `Translate English details into ${targetName} when expanding steps and thoughts`;
+        if (swarmLbl) swarmLbl.textContent = "Swarm Board Translation";
+        if (swarmDesc) swarmDesc.textContent = `Translate English swarm titles, goals, threads, statuses, and board posts into ${targetName}`;
         if (footer) footer.textContent = "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only.";
       }
     }
@@ -1844,6 +1865,11 @@ function initApp() {
     if (chkStepDetail) {
       chkStepDetail.checked = Boolean(p.stepDetailTranslateEnabled);
       chkStepDetail.disabled = !aiAssistState.available;
+    }
+    const chkSwarm = document.getElementById("settings-ai-swarm-translate");
+    if (chkSwarm) {
+      chkSwarm.checked = Boolean(p.swarmTranslateEnabled);
+      chkSwarm.disabled = !aiAssistState.available;
     }
     const chkNext = document.getElementById("settings-ai-next-prompt");
     if (chkNext) {
@@ -2367,6 +2393,9 @@ function initApp() {
     isStepDetailTranslateActive() {
       return isStepDetailTranslateActiveWeb();
     },
+    isSwarmTranslateActive() {
+      return isSwarmTranslateActiveWeb();
+    },
     needsStepDetailTranslation(raw) {
       return needsStepDetailTranslationWeb(raw);
     },
@@ -2560,6 +2589,20 @@ function initApp() {
       patch.titleTranslateLangName = dev.englishName;
     }
     window.AIAssist.patch(patch);
+  });
+  document.getElementById("settings-ai-swarm-translate")?.addEventListener("change", (e) => {
+    const enabled = Boolean(e.target.checked);
+    const dev = resolveWebTitleTargetLanguage();
+    const patch = { swarmTranslateEnabled: enabled };
+    if (enabled && !dev.isEnglish) {
+      patch.titleTranslateLang = dev.bcp47;
+      patch.titleTranslateLangName = dev.englishName;
+    }
+    window.AIAssist.patch(patch).finally(() => {
+      if (typeof SwarmManager !== "undefined" && typeof SwarmManager.onTranslatePrefChanged === "function") {
+        SwarmManager.onTranslatePrefChanged();
+      }
+    });
   });
   document.getElementById("settings-ai-next-prompt")?.addEventListener("change", (e) => {
     window.AIAssist.patch({ nextPromptEnabled: Boolean(e.target.checked) });
