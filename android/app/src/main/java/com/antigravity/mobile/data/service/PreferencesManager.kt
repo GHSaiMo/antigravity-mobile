@@ -827,7 +827,7 @@ class PreferencesManager(context: Context) {
     val showAlwaysContextMeterFlow: StateFlow<Boolean> = _showAlwaysContextMeterFlow.asStateFlow()
 
     private fun pushRoamingPref(call: suspend (ApiClient) -> Result<com.antigravity.mobile.data.model.RoamingUIPreferences>) {
-        if (isApplyingRemoteUIPrefs || !isPaired()) return
+        if (isApplyingRemoteUIPrefs || !isPaired() || isDemoMode || DemoGateway.isEnabled) return
         val client = ApiClient.defaultInstance ?: return
         roamingSyncScope.launch {
             call(client).onSuccess { resp ->
@@ -839,7 +839,7 @@ class PreferencesManager(context: Context) {
     }
 
     suspend fun syncUIPreferencesFromGateway() {
-        if (!isPaired()) return
+        if (!isPaired() || isDemoMode || DemoGateway.isEnabled) return
         val client = ApiClient.defaultInstance ?: return
         client.fetchUIPreferences().onSuccess { remote ->
             if (remote.updatedAtMs == 0L) {
@@ -854,18 +854,19 @@ class PreferencesManager(context: Context) {
                     modelPickerQuotaWindow = if (modelPickerQuotaWeekly) "weekly" else "5h",
                     showInputBarPermissionChip = showInputBarPermissionChip,
                     confirmBeforeStop = confirmBeforeStop,
-                    groupByWorkspace = groupByWorkspace,
                     selectedQuotaBucket = selectedQuotaBucket.key,
                     cockpitEmailMasked = cockpitEmailMasked,
                     shareCardSkinId = shareCardSkinId,
                     appLanguage = wireLang,
                     ifUnsetOnly = true
                 ).onSuccess { seeded ->
-                    if (seeded.updatedAtMs > lastRemoteUIPrefsUpdatedAtMs) {
-                        lastRemoteUIPrefsUpdatedAtMs = seeded.updatedAtMs
+                    if (seeded.updatedAtMs > 0L) {
+                        if (seeded.updatedAtMs > lastRemoteUIPrefsUpdatedAtMs) {
+                            lastRemoteUIPrefsUpdatedAtMs = seeded.updatedAtMs
+                        }
+                        // Always reconcile against returned server snapshot so losing a first-seed race converges immediately.
+                        applyRemoteUIPreferences(seeded)
                     }
-                    // Always reconcile against returned server snapshot so losing a first-seed race converges immediately.
-                    applyRemoteUIPreferences(seeded)
                 }
                 return
             }
@@ -1878,6 +1879,8 @@ class PreferencesManager(context: Context) {
         memMcpServers = null
         memSkills = null
         lastRemoteUIPrefsUpdatedAtMs = 0L
+        _appLanguageFlow.value = "system"
+        com.antigravity.mobile.ui.util.L10n.setLanguagePreference("system")
         _themeModeFlow.value = "system"
         _fontSizeScaleFlow.value = "standard"
         _enableVoiceModeFlow.value = false

@@ -327,8 +327,7 @@ object L10n {
         PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "スナップショット v${m.groupValues[1]} を表示中" }
     )
 
-    private val dictEn: Map<String, String> by lazy {
-        val map = HashMap<String, String>(2800)
+    private fun populateAllEn(map: HashMap<String, String>) {
         populateEnChunk0(map)
         populateEnChunk1(map)
         populateEnChunk2(map)
@@ -338,7 +337,46 @@ object L10n {
         populateEnChunk6(map)
         populateEnChunk7(map)
         populateEnChunk8(map)
-        map
+    }
+
+    private fun populateAllJa(map: HashMap<String, String>) {
+        populateJaChunk0(map)
+        populateJaChunk1(map)
+        populateJaChunk2(map)
+        populateJaChunk3(map)
+        populateJaChunk4(map)
+        populateJaChunk5(map)
+        populateJaChunk6(map)
+        populateJaChunk7(map)
+        populateJaChunk8(map)
+    }
+
+    private fun populateAllZhHant(map: HashMap<String, String>) {
+        populateZhHantChunk0(map)
+        populateZhHantChunk1(map)
+        populateZhHantChunk2(map)
+        populateZhHantChunk3(map)
+        populateZhHantChunk4(map)
+        populateZhHantChunk5(map)
+        populateZhHantChunk6(map)
+        populateZhHantChunk7(map)
+        populateZhHantChunk8(map)
+    }
+
+    private fun populateAllTr(map: HashMap<String, String>) {
+        populateTrChunk0(map)
+        populateTrChunk1(map)
+        populateTrChunk2(map)
+        populateTrChunk3(map)
+        populateTrChunk4(map)
+        populateTrChunk5(map)
+        populateTrChunk6(map)
+        populateTrChunk7(map)
+        populateTrChunk8(map)
+    }
+
+    private val dictEn: Map<String, String> by lazy {
+        HashMap<String, String>(2800).also { populateAllEn(it) }
     }
 
     private val patternRulesZhHant: List<PatternRule> = listOf(
@@ -414,31 +452,11 @@ object L10n {
     )
 
     private val dictJa: Map<String, String> by lazy {
-        val map = HashMap<String, String>(2800)
-        populateJaChunk0(map)
-        populateJaChunk1(map)
-        populateJaChunk2(map)
-        populateJaChunk3(map)
-        populateJaChunk4(map)
-        populateJaChunk5(map)
-        populateJaChunk6(map)
-        populateJaChunk7(map)
-        populateJaChunk8(map)
-        map
+        HashMap<String, String>(2800).also { populateAllJa(it) }
     }
 
     private val dictZhHant: Map<String, String> by lazy {
-        val map = HashMap<String, String>(2800)
-        populateZhHantChunk0(map)
-        populateZhHantChunk1(map)
-        populateZhHantChunk2(map)
-        populateZhHantChunk3(map)
-        populateZhHantChunk4(map)
-        populateZhHantChunk5(map)
-        populateZhHantChunk6(map)
-        populateZhHantChunk7(map)
-        populateZhHantChunk8(map)
-        map
+        HashMap<String, String>(2800).also { populateAllZhHant(it) }
     }
 
     private val patternRulesTr: List<PatternRule> = listOf(
@@ -512,21 +530,31 @@ object L10n {
     )
 
     private val dictTr: Map<String, String> by lazy {
-        val map = HashMap<String, String>(2800)
-        populateTrChunk0(map)
-        populateTrChunk1(map)
-        populateTrChunk2(map)
-        populateTrChunk3(map)
-        populateTrChunk4(map)
-        populateTrChunk5(map)
-        populateTrChunk6(map)
-        populateTrChunk7(map)
-        populateTrChunk8(map)
-        map
+        HashMap<String, String>(2800).also { populateAllTr(it) }
     }
 
     internal fun dictEnForTest(): Map<String, String> = dictEn
+    internal fun dictJaForTest(): Map<String, String> = dictJa
+    internal fun dictZhHantForTest(): Map<String, String> = dictZhHant
     internal fun dictTrForTest(): Map<String, String> = dictTr
+    internal fun duplicateKeysForTest(lang: AppLang): List<String> {
+        val dups = ArrayList<String>()
+        val trackingMap = object : HashMap<String, String>(2800) {
+            override fun put(key: String, value: String): String? {
+                val prev = super.put(key, value)
+                if (prev != null) dups.add(key)
+                return prev
+            }
+        }
+        when (lang) {
+            AppLang.EN -> populateAllEn(trackingMap)
+            AppLang.JA -> populateAllJa(trackingMap)
+            AppLang.ZH_HANT -> populateAllZhHant(trackingMap)
+            AppLang.TR -> populateAllTr(trackingMap)
+            AppLang.ZH -> Unit
+        }
+        return dups
+    }
     internal fun patternRuleCountForTest(lang: AppLang): Int = when (lang) {
         AppLang.EN -> patternRulesEn.size
         AppLang.JA -> patternRulesJa.size
@@ -584,8 +612,47 @@ object L10n {
 
     fun t(chinese: String): String = translateWithFallback(chinese, currentLang)
 
+    private val enSingularFormats: Map<String, String> = mapOf(
+        "工作区共有 %d 个后台任务运行中" to "%d background task running across workspaces",
+        "共 %d 轮问答步骤" to "%d conversation turn",
+        "%d 个工作区" to "%d workspace",
+        "展开其余 %d 个会话" to "Show %d more chat",
+        "%d 个会话" to "%d chat",
+        "%d 个附件" to "%d attachment",
+        "%d 个话题进行中" to "%d thread open",
+        "%d 只工蜂" to "%d bee",
+        "%d 条消息" to "%d post",
+        "共 %d 页 · 按需懒加载" to "%d page · lazy-loaded",
+        "需要确认规格 (%d 个问题)" to "Confirmation Needed (%d question)",
+        "已配置 %d 个服务" to "%d server configured",
+        "执行遇到错误 (已重试 %d 次)" to "Execution error (retried %d time)",
+        "已完成 %d 项检索与命令操作" to "Completed %d search & command",
+        "投递文本与 %d 个文件到…" to "Deliver text & %d file to…",
+        "投递 %d 个文件到…" to "Deliver %d file to…",
+        "文本与 %d 个文件待投递 · 选择去向" to "Text & %d file ready · Choose destination",
+        "代码回退变更 (%d 个文件)" to "Code Rollback Changes (%d file)",
+        "代码块（%d 行），请在 App 中查看" to "Code block (%d line) — view in app",
+        "图片轮播（%d 张），请在 App 中查看" to "Image carousel (%d item) — view in app",
+        "YAML 配置 / 元数据 (%d 行)" to "YAML Config / Metadata (%d line)",
+        "• %d 步" to "• %d step",
+        "并行启动 %d 个子代理" to "Launched %d sub-agent in parallel",
+        "⚡ 已思考并执行 %d 项操作" to "⚡ Thought & ran %d action",
+        "展开执行日志 (%d 行)" to "Show execution logs (%d line)",
+        "每 %d 小时" to "Every %d hour",
+        "%d 字" to "%d char",
+        "正在运行的后台任务 (%d)" to "Running background task (%d)"
+    )
+
     fun format(chinese: String, vararg args: Any): String {
-        val translated = t(chinese)
+        val translated = if (
+            currentLang == AppLang.EN &&
+            args.size == 1 &&
+            (args[0] as? Number)?.toLong() == 1L
+        ) {
+            enSingularFormats[chinese] ?: t(chinese)
+        } else {
+            t(chinese)
+        }
         return if (args.isNotEmpty()) {
             val fmtLocale = when (currentLang) {
                 AppLang.ZH -> Locale.SIMPLIFIED_CHINESE
@@ -2550,7 +2617,7 @@ object L10n {
         map["筛选"] = "Filter"
         map["搜索成员"] = "Search members"
         map["活跃"] = "ACTIVE"
-        map["待命"] = "STANDING BY"
+        map["待命"] = "Standby"
         map["已退役"] = "Retired"
         map["等待中"] = "Waiting"
         map["卡住"] = "Stuck"
@@ -3028,7 +3095,6 @@ object L10n {
         map["排查 ›"] = "Check ›"
         map["排查建议"] = "Troubleshooting"
         map["新建对话测试"] = "Start new chat"
-        map["新建对话"] = "New chat"
         map["打开连接设置"] = "Connection settings"
         map["打开连接与网关设置"] = "Open gateway settings"
         map["电脑端隧道未连接"] = "Desktop tunnel disconnected"
@@ -3177,7 +3243,6 @@ object L10n {
         map["网络已连接"] = "Online"
         map["当前浏览器处于离线状态，请检查网络连接"] = "Browser is offline; check your internet connection."
         map["尚未配置有效的网关地址，请先扫码配对或在设置中填写"] = "No valid gateway URL configured; pair via QR or configure in Settings."
-        map["局域网直连"] = "Local LAN"
         map["Tailscale 专网"] = "Tailscale"
         map["远程加密中继"] = "Encrypted Relay"
         map["网关在线并正常响应"] = "Gateway is online and responding"
@@ -3192,7 +3257,6 @@ object L10n {
         map["未能解析上游状态，请尝试刷新会话列表"] = "Could not parse upstream status; try refreshing the list"
         map["获取会话列表失败"] = "Failed to load conversations"
         map["获取工作区列表失败"] = "Failed to load workspaces"
-        map["切换账号失败"] = "Failed to switch account"
         map["修改工作区备注失败"] = "Failed to update workspace alias"
         map["创建会话失败"] = "Failed to create conversation"
         map["删除会话失败"] = "Failed to delete conversation"
@@ -3208,9 +3272,7 @@ object L10n {
         map["执行方案推进失败"] = "Failed to proceed with plan"
         map["获取文件失败"] = "Failed to load file"
         map["归档操作失败"] = "Archive action failed"
-        map["连接状态"] = "Connection Status"
         map["网络连接与诊断"] = "Network & Diagnostics"
-        map["自定义节点"] = "Custom Endpoint"
         map["E2EE 中继 (%s)"] = "E2EE Relay (%s)"
         map["E2EE 中继"] = "E2EE Relay"
         map["云中继 (%s)"] = "Cloud Relay (%s)"
@@ -3228,7 +3290,6 @@ object L10n {
         map["电脑端未就绪"] = "Desktop Not Ready"
         map["连接不稳"] = "Unstable"
         map["测速中..."] = "Probing..."
-        map["当前连接"] = "Current Connection"
         map["当前链路"] = "Active Route"
         map["目标地址"] = "Endpoint"
         map["传输安全"] = "Security"
@@ -3249,7 +3310,6 @@ object L10n {
         map["蜂窝已跳过"] = "Skipped on Cellular"
         map["备用 · %d ms"] = "Standby · %d ms"
         map["不可达"] = "Unreachable"
-        map["待命"] = "Standby"
         map["待测速"] = "Not Probed"
         map["备用"] = "Standby"
         map["四步链路自检"] = "4-Hop Link Diagnostics"
@@ -5825,7 +5885,6 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["排查 ›"] = "確認 ›"
         map["排查建议"] = "トラブルシューティング"
         map["新建对话测试"] = "新しい会話で試す"
-        map["新建对话"] = "新しい会話"
         map["打开连接设置"] = "接続設定を開く"
         map["打开连接与网关设置"] = "接続・ゲートウェイ設定を開く"
         map["电脑端隧道未连接"] = "PC側トンネルが未接続です"
@@ -5974,7 +6033,6 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["网络已连接"] = "オンライン"
         map["当前浏览器处于离线状态，请检查网络连接"] = "ブラウザがオフラインです。ネットワークを確認してください。"
         map["尚未配置有效的网关地址，请先扫码配对或在设置中填写"] = "有効なゲートウェイURLが未設定です。ペアリングまたは設定を行ってください。"
-        map["局域网直连"] = "LAN直結"
         map["Tailscale 专网"] = "Tailscale"
         map["远程加密中继"] = "暗号化リレー"
         map["网关在线并正常响应"] = "ゲートウェイはオンラインで正常応答しています"
@@ -5989,7 +6047,6 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["未能解析上游状态，请尝试刷新会话列表"] = "上流ステータスを解析できませんでした。一覧を更新してください"
         map["获取会话列表失败"] = "会話一覧の取得に失敗"
         map["获取工作区列表失败"] = "ワークスペース一覧の取得に失敗"
-        map["切换账号失败"] = "アカウント切替に失敗"
         map["修改工作区备注失败"] = "ワークスペース名の変更に失敗"
         map["创建会话失败"] = "会話の作成に失敗"
         map["删除会话失败"] = "会話の削除に失敗"
@@ -6005,9 +6062,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["执行方案推进失败"] = "プラン実行に失敗"
         map["获取文件失败"] = "ファイル取得に失敗"
         map["归档操作失败"] = "アーカイブ操作に失敗"
-        map["连接状态"] = "接続状態"
         map["网络连接与诊断"] = "ネットワークと診断"
-        map["自定义节点"] = "カスタムノード"
         map["E2EE 中继 (%s)"] = "E2EE 中継 (%s)"
         map["E2EE 中继"] = "E2EE 中継"
         map["云中继 (%s)"] = "クラウド中継 (%s)"
@@ -6025,7 +6080,6 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["电脑端未就绪"] = "PC側未準備"
         map["连接不稳"] = "接続不安定"
         map["测速中..."] = "計測中..."
-        map["当前连接"] = "現在の接続"
         map["当前链路"] = "現在のルート"
         map["目标地址"] = "接続先"
         map["传输安全"] = "通信セキュリティ"
@@ -6046,7 +6100,6 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["蜂窝已跳过"] = "モバイル時はスキップ"
         map["备用 · %d ms"] = "待機 · %d ms"
         map["不可达"] = "到達不可"
-        map["待命"] = "待機中"
         map["待测速"] = "未計測"
         map["备用"] = "予備"
         map["四步链路自检"] = "4ステップ接続診断"
@@ -8621,8 +8674,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["收起原始报错"] = "收起原始報錯"
         map["排查 ›"] = "排查 ›"
         map["排查建议"] = "排查建議"
-        map["新建对话测试"] = "新建對話測試"
-        map["新建对话"] = "新建對話"
+        map["新建对话测试"] = "新增對話測試"
         map["打开连接设置"] = "開啟連線設定"
         map["打开连接与网关设置"] = "開啟連線與閘道設定"
         map["电脑端隧道未连接"] = "電腦端通道未連線"
@@ -8637,7 +8689,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["正在唤醒电脑端 Antigravity CLI..."] = "正在喚醒電腦端 Antigravity CLI..."
         map["已启动，等待服务就绪..."] = "已啟動，等待服務就緒..."
         map["启动电脑端 Antigravity 失败，请检查电脑状态后重试"] = "啟動電腦端 Antigravity 失敗，請檢查電腦狀態後重試"
-        map["电脑端可能停留在登录页或弹窗确认，请在电脑确认后点击重试"] = "電腦端可能停留在登入頁或彈窗確認，請在電腦確認後點擊重試"
+        map["电脑端可能停留在登录页或弹窗确认，请在电脑确认后点击重试"] = "電腦端可能停留在登入頁或彈出視窗確認，請在電腦確認後點擊重試"
         map["等待电脑端启动超时，请确认电脑端已打开 Antigravity 后点击重试"] = "等待電腦端啟動逾時，請確認電腦端已開啟 Antigravity 後點擊重試"
         map["检测到手动启动的 agy 缺少 --csrf_token，请改用 mgy -cli 或在 .env 中配置 MGY_AUTO_START_CLI=1"] = "偵測到手動啟動的 agy 缺少 --csrf_token，請改用 mgy -cli 或在 .env 中設定 MGY_AUTO_START_CLI=1"
         map["检测到电脑端手动启动了 agy，但未传入 --csrf_token 参数"] = "偵測到電腦端手動啟動了 agy，但未傳入 --csrf_token 參數"
@@ -8683,9 +8735,9 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["当前请求被 Antigravity 拒绝"] = "目前請求被 Antigravity 拒絕"
         map["手机已连上电脑网关，但本次请求参数或当前对话状态未通过上游校验。"] = "手機已連上電腦閘道，但本次請求參數或目前對話狀態未通過上游驗證。"
         map["已连上电脑网关，但本次请求参数或当前对话状态未通过上游校验。"] = "已連上電腦閘道，但本次請求參數或目前對話狀態未通過上游驗證。"
-        map["先「新建对话」发送一句纯文字测试（原对话上下文可能异常或超限）"] = "先「新建對話」傳送一句純文字測試（原對話上下文可能異常或超限）"
+        map["先「新建对话」发送一句纯文字测试（原对话上下文可能异常或超限）"] = "先「新增對話」傳送一句純文字測試（原對話上下文可能異常或超限）"
         map["检查是否切换了当前账号暂不支持的模型，可切回默认模型重试"] = "檢查是否切換了目前帳號暫不支援的模型，可切回預設模型重試"
-        map["若新建会话即报错，请检查对应工作区目录是否被移动/删除，或运行 mgy update 升级网关"] = "若新建會話即報錯，請檢查對應工作區目錄是否被移動/刪除，或執行 mgy update 升級閘道"
+        map["若新建会话即报错，请检查对应工作区目录是否被移动/删除，或运行 mgy update 升级网关"] = "若新增對話即報錯，請檢查對應工作區目錄是否被移動/刪除，或執行 mgy update 升級閘道"
         map["电脑端 Antigravity 登录状态已失效"] = "電腦端 Antigravity 登入狀態已失效"
         map["设备连接凭证已失效"] = "裝置連線憑證已失效"
         map["电脑端 Antigravity 账号授权已过期，上游模型接口拒绝访问。"] = "電腦端 Antigravity 帳號授權已過期，上游模型介面拒絕存取。"
@@ -8771,7 +8823,6 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["网络已连接"] = "網路已連線"
         map["当前浏览器处于离线状态，请检查网络连接"] = "目前瀏覽器處於離線狀態，請檢查網路連線"
         map["尚未配置有效的网关地址，请先扫码配对或在设置中填写"] = "尚未設定有效的閘道位址，請先掃碼配對或在設定中填寫"
-        map["局域网直连"] = "區域網路直連"
         map["Tailscale 专网"] = "Tailscale 專網"
         map["远程加密中继"] = "遠端加密中繼"
         map["网关在线并正常响应"] = "閘道在線並正常回應"
@@ -8785,8 +8836,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["未检测到运行中的 Antigravity，请先在电脑上打开并登录"] = "未偵測到執行中的 Antigravity，請先在電腦上開啟並登入"
         map["未能解析上游状态，请尝试刷新会话列表"] = "未能解析上游狀態，請嘗試重新整理會話列表"
         map["获取会话列表失败"] = "取得會話列表失敗"
-        map["获取工作区列表失败"] = "取得工作區列表失敗"
-        map["切换账号失败"] = "切換帳號失敗"
+        map["获取工作区列表失败"] = "取得工作區清單失敗"
         map["修改工作区备注失败"] = "修改工作區備註失敗"
         map["创建会话失败"] = "建立會話失敗"
         map["删除会话失败"] = "刪除會話失敗"
@@ -8802,9 +8852,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["执行方案推进失败"] = "執行方案推進失敗"
         map["获取文件失败"] = "取得檔案失敗"
         map["归档操作失败"] = "封存操作失敗"
-        map["连接状态"] = "連線狀態"
         map["网络连接与诊断"] = "網路連線與診斷"
-        map["自定义节点"] = "自訂節點"
         map["E2EE 中继 (%s)"] = "E2EE 中繼 (%s)"
         map["E2EE 中继"] = "E2EE 中繼"
         map["云中继 (%s)"] = "雲端中繼 (%s)"
@@ -8822,7 +8870,6 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["电脑端未就绪"] = "電腦端未就緒"
         map["连接不稳"] = "連線不穩"
         map["测速中..."] = "測速中..."
-        map["当前连接"] = "目前連線"
         map["当前链路"] = "目前鏈路"
         map["目标地址"] = "目標位址"
         map["传输安全"] = "傳輸安全"
@@ -8843,7 +8890,6 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["蜂窝已跳过"] = "行動網路已略過"
         map["备用 · %d ms"] = "備用 · %d ms"
         map["不可达"] = "無法連線"
-        map["待命"] = "待命"
         map["待测速"] = "待測速"
         map["备用"] = "備用"
         map["四步链路自检"] = "四步鏈路自檢"
@@ -8904,9 +8950,9 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["已开 %d/5"] = "已開 %d/5"
         map["默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层与气泡附件菜单。"] = "預設關閉以維持極簡行動版面；點進開啟後可一鍵啟用或依需求勾選工作區摺疊分組、狀態篩選、分支標籤、概覽浮層與氣泡附件選單。"
         map["仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选下方全部模块，也可按需单独调整。"] = "僅作用於目前裝置，預設關閉以維持行動端極簡版面；開啟後自動勾選下方全部模組，也可依需求單獨調整。"
-        map["首页列表"] = "首頁列表"
+        map["首页列表"] = "首頁清單"
         map["工作区折叠分组与抽屉"] = "工作區摺疊分組與抽屜"
-        map["按工作区折叠分组，启用顶部工具胶囊、左侧工作区抽屉与长按拖动排序"] = "依工作區折疊分組，啟用頂部工具膠囊、左側工作區抽屜與長按拖動排序"
+        map["按工作区折叠分组，启用顶部工具胶囊、左侧工作区抽屉与长按拖动排序"] = "依工作區摺疊分組，啟用頂部工具膠囊、左側工作區抽屜與長按拖曳排序"
         map["状态快捷筛选条"] = "狀態快捷篩選列"
         map["在首页顶部显示全部、运行中、待处理与草稿快捷筛选胶囊"] = "在首頁頂部顯示全部、執行中、待處理與草稿快捷篩選膠囊"
         map["卡片 Git 分支标签"] = "卡片 Git 分支標籤"
@@ -8926,9 +8972,9 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["审批、权限确认与计划待处理的高优先级提醒"] = "審批、權限確認與計畫待處理的高優先級提醒"
         map["任务执行失败、长时间卡顿或服务离线异常时提醒"] = "任務執行失敗、長時間卡頓或服務離線異常時提醒"
         map["工作区折叠分组与秒开新会话"] = "工作區摺疊分組與秒開新會話"
-        map["轻点工作区标题即可折叠或展开对应项目的会话，点击标题右侧「+」直接在该工作区发起新对话；长按工作区标题还可置顶工作区或一键收起全部。"] = "輕點工作區標題即可摺疊或展開對應專案的會話，點擊標題右側「+」直接在該工作區發起新對話；長按工作區標題還可置頂工作區或一鍵收起全部。"
-        map["长按拖动排序与左缘工作区抽屉"] = "長按拖動排序與左緣工作區抽屜"
-        map["按住会话卡片或工作区标题触发原生震动后即可上下拖动排序（即使已弹出快捷菜单也可直接拖走）；从首页左侧边缘向右滑拉出工作区抽屉，非边缘右滑卡片则触发置顶。"] = "按住會話卡片或工作區標題觸發原生震動後即可上下拖動排序（即使已彈出捷徑選單也可直接拖走）；從首頁左側邊緣向右滑拉出工作區抽屜，非邊緣右滑卡片則觸發置頂。"
+        map["轻点工作区标题即可折叠或展开对应项目的会话，点击标题右侧「+」直接在该工作区发起新对话；长按工作区标题还可置顶工作区或一键收起全部。"] = "輕點工作區標題即可摺疊或展開對應專案的對話，點擊標題右側「+」直接在該工作區發起新對話；長按工作區標題還可釘選工作區或一鍵收合全部。"
+        map["长按拖动排序与左缘工作区抽屉"] = "長按拖曳排序與左緣工作區抽屜"
+        map["按住会话卡片或工作区标题触发原生震动后即可上下拖动排序（即使已弹出快捷菜单也可直接拖走）；从首页左侧边缘向右滑拉出工作区抽屉，非边缘右滑卡片则触发置顶。"] = "按住對話卡片或工作區標題觸發原生震動後即可上下拖曳排序（即使已彈出捷徑選單也可直接拖走）；從首頁左側邊緣向右滑拉出工作區抽屜，非邊緣右滑卡片則觸發釘選。"
         map["%d 个工作区"] = "%d 個工作區"
         map["%d 后台"] = "%d 背景"
         map["「%s」暂无%s会话"] = "「%1\$s」暫無%2\$s對話"
@@ -8937,18 +8983,18 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["下移会话"] = "下移對話"
         map["下移工作区"] = "下移工作區"
         map["仅看此工作区"] = "僅看此工作區"
-        map["会话列表排序"] = "會話列表排序"
+        map["会话列表排序"] = "對話清單排序"
         map["全部展开"] = "全部展開"
         map["全部工作区"] = "全部工作區"
         map["全部收起"] = "全部收起"
         map["关闭工作区抽屉"] = "關閉工作區抽屜"
-        map["列表同步失败，当前显示本地缓存：%s"] = "列表同步失敗，目前顯示本地快取：%s"
+        map["列表同步失败，当前显示本地缓存：%s"] = "清單同步失敗，目前顯示本機快取：%s"
         map["创建 %s"] = "建立 %s"
         map["创建时间（支持拖动排序）"] = "建立時間（支援拖曳排序）"
-        map["取消置顶工作区"] = "取消置頂工作區"
+        map["取消置顶工作区"] = "取消釘選工作區"
         map["可切换其他状态胶囊，或清除状态筛选查看全部会话"] = "可切換其他狀態膠囊，或清除狀態篩選檢視全部對話"
         map["在 %s 新建会话"] = "在 %s 新增對話"
-        map["在此工作区新建会话"] = "在此工作區新建會話"
+        map["在此工作区新建会话"] = "在此工作區新增對話"
         map["展开全部工作区"] = "展開全部工作區"
         map["展开其余 %d 个会话"] = "展開其餘 %d 個會話"
         map["待处理"] = "待處理"
@@ -8961,8 +9007,8 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["最近活动"] = "最近活動"
         map["清除状态筛选"] = "清除狀態篩選"
         map["独立会话"] = "獨立會話"
-        map["置顶工作区"] = "置頂工作區"
-        map["部分节点响应超时（%s），列表可能不完整"] = "部分節點回應逾時（%s），列表可能不完整"
+        map["置顶工作区"] = "釘選工作區"
+        map["部分节点响应超时（%s），列表可能不完整"] = "部分節點回應逾時（%s），清單可能不完整"
         map["交付工件"] = "交付工件"
         map["代码与媒体"] = "程式碼與媒體"
         map["全部文件"] = "所有檔案"
@@ -9067,7 +9113,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["Agent 记忆"] = "Agent Belleği"
         map["Agent 记忆与规则库 (%lld)"] = "Agent Bellekleri ve Kuralları (%lld)"
         map["Cron 调度表达式"] = "Cron Zamanlaması"
-        map["Git 分支"] = "Git Branch"
+        map["Git 分支"] = "Git Dalı"
         map["Git 操作失败"] = "Git İşlemi Başarısız"
         map["Linux 网关"] = "Linux Ağ Geçidi"
         map["Live · 共 %lld 条消息"] = "Canlı · %lld mesaj"
@@ -9099,7 +9145,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["[推荐插件: %@]"] = "[Önerilen Eklenti: %@]"
         map["[文件] %@"] = "[Dosya] %@"
         map["[文件] 新对话"] = "[Dosya] Yeni Sohbet"
-        map["检测到来自 %s 的草稿更新"] = "%s cihazından taslak güncellemesi algılandı"
+        map["检测到来自 %s 的草稿更新"] = "Taslak %s üzerinde güncellendi"
         map["%s 已清空草稿"] = "%s taslağı temizledi"
         map["使用远端版本"] = "Uzak Sürümü Kullan"
         map["保留当前并覆盖"] = "Yerel Sürümü Koru"
@@ -9531,7 +9577,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["重置卡"] = "Sıfırlama Hakkı"
         map["可核销"] = "Hazır"
         map["未达阈值"] = "Eşik Altında"
-        map["暂不可用"] = "Kullanılamıyor"
+        map["暂不可用"] = "Hazır değil"
         map["已过期"] = "Süresi Doldu"
         map["%s 过期"] = "Son: %s"
         map["%s 临期"] = "Yakında %s"
@@ -9964,7 +10010,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["完整展示运行中的任务；关闭后单行折叠并保留终止按钮"] = "Çalışan görevleri açık gösterir; kapalıyken Durdur düğmesiyle tek satıra daraltır"
         map["常驻上下文胶囊"] = "Sabit Bağlam Kapsülü"
         map["顶栏始终显示占用比例；关闭后仅在 ≥ 70% 或预警时显示"] = "Bağlam kullanımını üst çubukta her zaman gösterir; kapalıyken yalnızca ≥ %70 veya uyarılarda gösterir"
-        map["新建对话"] = "Yeni sohbet"
+        map["新建对话"] = "Yeni Sohbet"
         map["展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘"] = "Hızlı eylemleri ve şablonları gösterir; kapalıyken boş ekran açar ve klavyeyi otomatik getirir"
         map["配额条匀速刻度针"] = "Kota Hız Göstergesi"
         map["在首页与配额条上显示时间均速基准刻度针"] = "Ana sayfada ve kota çubuklarında zaman ağırlıklı hız işaretini gösterir"
@@ -10650,7 +10696,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["短按打开满屏提示词模板库；长按上滑可极速将高频工程模板填入输入框。"] = "Tüm prompt şablonu kitaplığını açmak için dokunun; sık kullanılan şablonları hızlıca eklemek için basılı tutup yukarı kaydırın."
         map["短按建议胶囊可将其填入输入框方便修改；长按 1.5 秒待进度条走满后直接发送，提前松手即可取消防误触。"] = "Düzenlemek üzere giriş kutusuna doldurmak için öneri kapsülüne dokunun; doğrudan göndermek için ilerleme çubuğu dolana kadar 1,5 saniye basılı tutun veya iptal etmek için erken bırakın."
         map["短按模型胶囊"] = "Model Kapsülüne Dokunun"
-        map["提示词建议胶囊"] = "Prompt Öneri Kapsülü"
+        map["提示词建议胶囊"] = "İstem Öneri Kapsülü"
         map["确认删除此会话吗？"] = "Bu sohbeti silmek istediğinize emin misiniz?"
         map["移除"] = "Kaldır"
         map["移除命令"] = "Komutu kaldır"
@@ -11405,8 +11451,8 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["智能辅助"] = "AI Desteği"
         map["建议排查步骤"] = "Önerilen kontroller"
         map["链路自检结果"] = "Bağlantı tanılama sonuçları"
-        map["一键链路自检"] = "Bağlantı kontrolü çalıştır"
-        map["链路自检"] = "Bağlantı kontrolü"
+        map["一键链路自检"] = "Bağlantı Kontrolünü Çalıştır"
+        map["链路自检"] = "Bağlantı Kontrolü"
         map["检测中..."] = "Kontrol ediliyor..."
         map["正在探测网关与上游链路..."] = "Ağ geçidi ve üst akış bağlantısı yoklanıyor..."
         map["查看技术详情"] = "Teknik ayrıntıları görüntüle"
@@ -11515,7 +11561,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["请求已发出，但电脑端网关或 Antigravity 未能在限定时间内返回正常响应。"] = "İsteğiniz gönderildi, ancak masaüstü ağ geçidi veya Antigravity zamanında yanıt vermedi."
         map["先点击「重试」，网络瞬断或节点切换通常可立即恢复"] = "Önce Tekrar Dene'ye dokunun; anlık kopmalar veya düğüm geçişleri genellikle hemen düzelir."
         map["检查电脑上 Antigravity 是否处于卡死、更新重启或高负载状态"] = "Bilgisayarınızdaki Antigravity'nin donup donmadığını, güncellenip güncellenmediğini veya yoğun yük altında olup olmadığını kontrol edin."
-        map["可使用下方「一键链路自检」快速定位具体中断环节"] = "Hangi adımda sorun olduğunu belirlemek için aşağıdaki Bağlantı Kontrolü Çalıştır'ı kullanın."
+        map["可使用下方「一键链路自检」快速定位具体中断环节"] = "Hangi adımda sorun olduğunu belirlemek için aşağıdaki Bağlantı Kontrolü'nü kullanın."
         map["安全连接（TLS/SSL）握手失败"] = "TLS/SSL el sıkışması başarısız"
         map["客户端与目标服务器未能建立安全连接，可能是协议填错或代理证书干扰。"] = "Güvenli bağlantı kurulamadı—yanlış protokol veya proxy sertifikası müdahalesi olabilir."
         map["局域网直连默认使用 http://，请检查手动填写的地址是否误填了 https://"] = "Yerel LAN varsayılan olarak http:// kullanır; yanlışlıkla https:// girilip girilmediğini kontrol edin."
@@ -11528,7 +11574,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["确认设备网络正常；如访问局域网 IP，需确保与电脑在同一 Wi-Fi"] = "Cihaz bağlantınızı kontrol edin; LAN IP erişimi için bilgisayarınızla aynı Wi-Fi ağında olun."
         map["检查手机或电脑的 VPN / 代理是否拦截了局域网或中继域名"] = "VPN veya proxy kurallarının LAN ya da Relay alan adlarını engelleyip engellemediğini kontrol edin."
         map["检查浏览器/系统代理或 VPN 是否拦截了局域网或中继域名"] = "Tarayıcı/sistem proxy'si veya VPN kurallarının LAN ya da Relay alan adlarını engelleyip engellemediğini kontrol edin."
-        map["点击下方「一键链路自检」查看断在哪一跳"] = "Hangi adımda sorun olduğunu görmek için aşağıdaki Bağlantı Kontrolü Çalıştır'a dokunun."
+        map["点击下方「一键链路自检」查看断在哪一跳"] = "Hangi adımda sorun olduğunu görmek için aşağıdaki Bağlantı Kontrolü'ne dokunun."
         map["操作未能完成"] = "İşlem tamamlanamadı"
         map["发生了未知异常，请稍后重试。"] = "Beklenmeyen bir hata oluştu. Lütfen tekrar deneyin."
         map["先点击重试确认是否为偶发波动"] = "Geçici bir aksaklık olup olmadığını kontrol etmek için önce Tekrar Dene'ye dokunun."
@@ -11705,7 +11751,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["轻量气泡附件菜单"] = "Hafif Baloncuk Ek Menüsü"
         map["点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限"] = "+ dokunuşuyla kompakt balon menü açar; tam fotoğraf erişimi istemeden sistem seçicisini kullanır"
         map["失败与异常"] = "Başarısızlık ve Hatalar"
-        map["悬疑低音"] = "Gerilim Tonu"
+        map["悬疑低音"] = "Gerilim"
         map["默认 · 低沉警示音效"] = "Varsayılan · Derin uyarı tonu"
         map["强提醒警报"] = "Dikkat çekici uyarı"
         map["任务执行失败、长时间卡顿或服务离线异常时播放。"] = "Görev başarısız olduğunda, uzun süre takıldığında veya servis çevrimdışı kaldığında çalınır."
@@ -11734,7 +11780,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["列表同步失败，当前显示本地缓存：%s"] = "Eşitleme başarısız, yerel önbellek gösteriliyor: %s"
         map["创建 %s"] = "Oluşturulma: %s"
         map["创建时间（支持拖动排序）"] = "Oluşturma Zamanı (Sürükleyerek Sırala)"
-        map["取消置顶工作区"] = "Çalışma Alanı Sabitlemesini Kaldır"
+        map["取消置顶工作区"] = "Sabitlemeyi Kaldır"
         map["可切换其他状态胶囊，或清除状态筛选查看全部会话"] = "Başka bir durum seçin veya tüm sohbetleri görmek için filtreyi temizleyin"
         map["在 %s 新建会话"] = "%s içinde yeni sohbet"
         map["在此工作区新建会话"] = "Bu Çalışma Alanında Yeni Sohbet"
@@ -11760,7 +11806,7 @@ private fun populateJaChunk0(map: HashMap<String, String>) {
         map["图像"] = "Görsel"
         map["子智能体"] = "Alt Ajanlar"
         map["子智能体 %d"] = "Alt Ajan %d"
-        map["审核"] = "Onay"
+        map["审核"] = "İncele"
         map["工作区共有 %d 个后台任务运行中"] = "Çalışma alanlarında %d arka plan görevi çalışıyor"
         map["工作区文件"] = "Çalışma Alanı Dosyaları"
         map["引用上下文"] = "Bağlam Ekle"

@@ -713,8 +713,60 @@ class L10nTest {
             assertEquals("\"Demo\" içinde Çalışıyor sohbet yok", "「%s」暂无%s会话".loc("Demo", "Çalışıyor"))
             assertEquals("Görev 2 · Ajan 1", "终端 %1\$d · 子智能体 %2\$d".loc(2, 1))
 
-            // Key-set parity check (EN vs TR exposed maps)
-            assertEquals(L10n.dictEnForTest().keys, L10n.dictTrForTest().keys)
+            // Key-set parity & zero-duplicate check across all 4 localized dictionaries
+            val enKeys = L10n.dictEnForTest().keys
+            assertEquals(enKeys, L10n.dictJaForTest().keys)
+            assertEquals(enKeys, L10n.dictZhHantForTest().keys)
+            assertEquals(enKeys, L10n.dictTrForTest().keys)
+            assertEquals(emptyList<String>(), L10n.duplicateKeysForTest(L10n.AppLang.EN))
+            assertEquals(emptyList<String>(), L10n.duplicateKeysForTest(L10n.AppLang.JA))
+            assertEquals(emptyList<String>(), L10n.duplicateKeysForTest(L10n.AppLang.ZH_HANT))
+            assertEquals(emptyList<String>(), L10n.duplicateKeysForTest(L10n.AppLang.TR))
+
+            // Deduplicated canonical translations & banked quota reset partial scope pills across all 5 languages
+            val partialReset = com.antigravity.mobile.data.model.BankedQuotaReset(
+                bucketIds = listOf("gemini-5h", "claude-weekly")
+            )
+            L10n.setLanguagePreference("zh")
+            assertEquals(listOf("Gemini · 5小时", "Claude · 每周"), partialReset.scopePills)
+
+            L10n.setLanguagePreference("zh-Hant")
+            assertEquals("新增對話", "新建对话".loc)
+            assertEquals("首頁清單", "首页列表".loc)
+            assertEquals("釘選工作區", "置顶工作区".loc)
+            assertEquals("在此工作區新增對話", "在此工作区新建会话".loc)
+            assertEquals(listOf("Gemini · 5小時", "Claude · 每週"), partialReset.scopePills)
+
+            L10n.setLanguagePreference("en")
+            assertEquals("New Chat", "新建对话".loc)
+            assertEquals("Standby", "待命".loc)
+            assertEquals("Git Branch", "Git 分支".loc)
+            assertEquals("1 background task running across workspaces", "工作区共有 %d 个后台任务运行中".loc(1))
+            assertEquals("3 background tasks running across workspaces", "工作区共有 %d 个后台任务运行中".loc(3))
+            assertEquals("1 conversation turn", "共 %d 轮问答步骤".loc(1))
+            assertEquals("4 conversation turns", "共 %d 轮问答步骤".loc(4))
+            assertEquals("1 workspace", "%d 个工作区".loc(1))
+            assertEquals("3 workspaces", "%d 个工作区".loc(3))
+            assertEquals(listOf("Gemini · 5h", "Claude · Weekly"), partialReset.scopePills)
+
+            L10n.setLanguagePreference("ja")
+            assertEquals("新規チャット", "新建对话".loc)
+            assertEquals(listOf("Gemini · 5時間", "Claude · 週間"), partialReset.scopePills)
+
+            L10n.setLanguagePreference("tr")
+            assertEquals("Yeni Sohbet", "新建对话".loc)
+            assertEquals("Hazır değil", "暂不可用".loc)
+            assertEquals("İncele", "审核".loc)
+            assertEquals("İstem Öneri Kapsülü", "提示词建议胶囊".loc)
+            assertEquals("Gerilim", "悬疑低音".loc)
+            assertEquals("Git Dalı", "Git 分支".loc)
+            assertEquals("Bağlantı Kontrolü", "链路自检".loc)
+            assertTrue("TR step-3 copy should align with Bağlantı Kontrolü button", "可使用下方「一键链路自检」快速定位具体中断环节".loc.contains("Bağlantı Kontrolü'nü"))
+            assertTrue("TR tap copy should align with Bağlantı Kontrolü button", "点击下方「一键链路自检」查看断在哪一跳".loc.contains("Bağlantı Kontrolü'ne"))
+            assertEquals("Onayla", "安全确认".loc)
+            assertEquals("Sabitlemeyi Kaldır", "取消置顶工作区".loc)
+            assertEquals("Taslak Mac üzerinde güncellendi", "检测到来自 %s 的草稿更新".loc("Mac"))
+            assertEquals(listOf("Gemini · 5 sa", "Claude · Haftalık"), partialReset.scopePills)
         } finally {
             Locale.setDefault(prevLocale)
             L10n.setLanguagePreference("system")

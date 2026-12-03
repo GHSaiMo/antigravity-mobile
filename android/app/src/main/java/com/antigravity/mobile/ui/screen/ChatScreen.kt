@@ -2119,10 +2119,12 @@ fun ChatScreen(
                         toolsButtonBoundsInRoot.width > 0f,
                         showPermissionMenu,
                         showMcpSkillsSheet,
+                        showAttachmentSheet,
                         isOverviewHubExpanded,
+                        isInputExpanded,
                         uiState.pendingInteraction != null
                     ) {
-                        if (showPermissionMenu || showMcpSkillsSheet || isOverviewHubExpanded || uiState.pendingInteraction != null || isReadOnlySubagent) {
+                        if (showPermissionMenu || showMcpSkillsSheet || showAttachmentSheet || isOverviewHubExpanded || isInputExpanded || uiState.pendingInteraction != null || isReadOnlySubagent) {
                             showToolsPermissionTip = false
                             return@LaunchedEffect
                         }
@@ -2135,7 +2137,7 @@ fun ChatScreen(
                             return@LaunchedEffect
                         }
                         kotlinx.coroutines.delay(1100L)
-                        if (showPermissionMenu || showMcpSkillsSheet || isOverviewHubExpanded || uiState.pendingInteraction != null || isReadOnlySubagent) {
+                        if (showPermissionMenu || showMcpSkillsSheet || showAttachmentSheet || isOverviewHubExpanded || isInputExpanded || uiState.pendingInteraction != null || isReadOnlySubagent) {
                             return@LaunchedEffect
                         }
                         if (com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowChatToolsPermissionTip(
@@ -2240,7 +2242,13 @@ fun ChatScreen(
                             }
                         }
 
-                        if (showToolsPermissionTip && toolsButtonBoundsInRoot.width > 0f && !showPermissionMenu) {
+                        if (showToolsPermissionTip &&
+                            toolsButtonBoundsInRoot.width > 0f &&
+                            !showPermissionMenu &&
+                            !showAttachmentSheet &&
+                            !isOverviewHubExpanded &&
+                            !isInputExpanded
+                        ) {
                             com.antigravity.mobile.ui.components.DiscoveryTooltipBubble(
                                 anchorBoundsInRoot = toolsButtonBoundsInRoot,
                                 icon = Icons.Default.Shield,
@@ -3605,7 +3613,12 @@ fun ChatScreen(
                                 com.antigravity.mobile.data.service.DiscoveryTooltipManager.markChatToolsPermissionTipSeen(context)
                                 viewModel.setConversationPermissionMode(chosen) { msg -> phase3Notice = msg }
                             },
-                            allowModelLongPressTip = uiState.pendingInteraction == null,
+                            allowModelLongPressTip = uiState.pendingInteraction == null &&
+                                !showAttachmentSheet &&
+                                !isOverviewHubExpanded &&
+                                !showPermissionMenu &&
+                                !showMcpSkillsSheet &&
+                                !isInputExpanded,
                             onLongPressTipShown = {
                                 shownModelTipThisVisit = true
                             },

@@ -12,11 +12,13 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -281,128 +283,141 @@ fun WorkspaceSectionsToolbar(
     val isCreation = conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        if (isGroupedByWorkspace && sectionCount > 1) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val minToolbarWidth = maxWidth
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .widthIn(min = minToolbarWidth),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(colors.surface)
-                    .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
-                    .clickable(onClick = onOpenDrawer)
-                    .padding(horizontal = 9.5.dp, vertical = 5.dp),
+                modifier = Modifier.padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Menu,
-                    contentDescription = "工作区".loc,
-                    tint = colors.accentIndigo,
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = "%d 个工作区".loc(sectionCount),
-                    color = colors.textPrimary.copy(alpha = 0.9f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                if (isGroupedByWorkspace && sectionCount > 1) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.surface)
+                            .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
+                            .clickable(onClick = onOpenDrawer)
+                            .padding(horizontal = 9.5.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = "工作区".loc,
+                            tint = colors.accentIndigo,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "%d 个工作区".loc(sectionCount),
+                            color = colors.textPrimary.copy(alpha = 0.9f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Folder,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (isGroupedByWorkspace) "%d 个工作区".loc(sectionCount) else "全部会话".loc,
+                            color = colors.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                if (backgroundTaskCount > 0) {
+                    CompactBackgroundTasksPill(
+                        count = backgroundTaskCount,
+                        onClick = onBackgroundTasksTap
+                    )
+                }
             }
-        } else {
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Folder,
-                    contentDescription = null,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = if (isGroupedByWorkspace) "%d 个工作区".loc(sectionCount) else "全部会话".loc,
-                    color = colors.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
+                if (showCollapseToggle) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.surface)
+                            .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
+                            .clickable(onClick = onToggleAllCollapse)
+                            .padding(horizontal = 8.5.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (allCollapsed) Icons.Default.UnfoldMore else Icons.Default.UnfoldLess,
+                            contentDescription = if (allCollapsed) "全部展开".loc else "全部收起".loc,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = if (allCollapsed) "展开".loc else "收起".loc,
+                            color = colors.textSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
 
-        if (backgroundTaskCount > 0) {
-            CompactBackgroundTasksPill(
-                count = backgroundTaskCount,
-                onClick = onBackgroundTasksTap
-            )
-        }
-
-        Spacer(modifier = Modifier.weight(1f))
-
-        if (showCollapseToggle) {
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(colors.surface)
-                    .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
-                    .clickable(onClick = onToggleAllCollapse)
-                    .padding(horizontal = 8.5.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.5.dp)
-            ) {
-                Icon(
-                    imageVector = if (allCollapsed) Icons.Default.UnfoldMore else Icons.Default.UnfoldLess,
-                    contentDescription = if (allCollapsed) "全部展开".loc else "全部收起".loc,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(12.dp)
-                )
-                Text(
-                    text = if (allCollapsed) "展开".loc else "收起".loc,
-                    color = colors.textSecondary,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-
-        Box {
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(colors.surface)
-                    .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
-                    .clickable { sortMenuExpanded = true }
-                    .padding(horizontal = 9.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = if (isCreation) Icons.Default.SwapVert else Icons.Default.Schedule,
-                    contentDescription = null,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(12.dp)
-                )
-                Text(
-                    text = if (isCreation) "创建时间".loc else "最近活动".loc,
-                    color = colors.textSecondary,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false
-                )
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(13.dp)
-                )
-            }
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.surface)
+                            .border(0.7.dp, colors.border.copy(alpha = 0.8f), CircleShape)
+                            .clickable { sortMenuExpanded = true }
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isCreation) Icons.Default.SwapVert else Icons.Default.Schedule,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = if (isCreation) "创建时间".loc else "最近活动".loc,
+                            color = colors.textSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
 
             DropdownMenu(
                 expanded = sortMenuExpanded,
@@ -488,6 +503,8 @@ fun WorkspaceSectionsToolbar(
                         onToggleGrouping()
                     }
                 )
+            }
+                }
             }
         }
     }

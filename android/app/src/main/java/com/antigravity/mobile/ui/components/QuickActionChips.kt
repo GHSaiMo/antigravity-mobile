@@ -210,10 +210,12 @@ fun QuickActionChips(
                 .border(1.dp, colors.border, RoundedCornerShape(10.dp))
                 .combinedClickable(
                     onClick = {
+                        dismissTip()
                         haptic.light()
                         onAddImage()
                     },
                     onLongClick = {
+                        dismissTip()
                         haptic.medium()
                         onAddImageLongClick?.invoke()
                     }

@@ -228,7 +228,7 @@ object DemoGateway {
             stepCount = 14,
             lastModifiedTime = isoNowOffset(-1),
             createdTime = isoNowOffset(-18),
-            activeModel = "gemini-4-neon",
+            activeModel = "gemini-4-neon-high",
             activeModelName = "Gemini 4 Neon (High)",
             usedTokens = 38400,
             activePlan = buildJsonObject {
@@ -240,22 +240,22 @@ object DemoGateway {
                     buildJsonArray {
                         add(buildJsonObject {
                             put("key", "1")
-                            put("title", t("实现双密钥 JWKS 环形缓存", "Implement dual-key JWKS ring buffer", "デュアル鍵 JWKS リングバッファ実装", tr = "Çift anahtarlı JWKS halka önbelleğini uygula"))
+                            put("title", t("实现双密钥 JWKS 环形缓存", "Implement dual-key JWKS ring buffer", "デュアル鍵 JWKS リングバッファ実装", zhHant = "實作雙金鑰 JWKS 環形快取", tr = "Çift anahtarlı JWKS halka önbelleğini uygula"))
                             put("status", "done")
                         })
                         add(buildJsonObject {
                             put("key", "2")
-                            put("title", t("接入 singleflight 防缓存击穿锁", "Add singleflight refresh lock", "singleflight 更新ロックを追加", tr = "singleflight yenileme kilidini ekle"))
+                            put("title", t("接入 singleflight 防缓存击穿锁", "Add singleflight refresh lock", "singleflight 更新ロックを追加", zhHant = "導入 singleflight 防快取擊穿鎖", tr = "singleflight yenileme kilidini ekle"))
                             put("status", "done")
                         })
                         add(buildJsonObject {
                             put("key", "3")
-                            put("title", t("运行单元测试与竞态检测", "Verify unit tests & race detector", "単体テストと競合検出を検証", tr = "Birim testlerini ve race detector'ı doğrula"))
+                            put("title", t("运行单元测试与竞态检测", "Verify unit tests & race detector", "単体テストと競合検出を検証", zhHant = "執行單元測試與競爭偵測", tr = "Birim testlerini ve race detector'ı doğrula"))
                             put("status", "done")
                         })
                         add(buildJsonObject {
                             put("key", "4")
-                            put("title", t("执行预发环境密钥轮换冒烟测试", "Run staging migration smoke test", "ステージング移行スモークテスト実行", tr = "Staging anahtar rotasyonu smoke testini çalıştır"))
+                            put("title", t("执行预发环境密钥轮换冒烟测试", "Run staging migration smoke test", "ステージング移行スモークテスト実行", zhHant = "執行預發環境金鑰輪換冒煙測試", tr = "Staging anahtar rotasyonu smoke testini çalıştır"))
                             put("status", "in_progress")
                         })
                     }
@@ -284,6 +284,7 @@ object DemoGateway {
                     toolNames = listOf("read_file", "edit_file", "run_command"),
                     focusText = t(
                         zh = "已更新 JWKS 缓存并通过 go test -race",
+                        zhHant = "已更新 JWKS 快取並通過 go test -race",
                         en = "Updated JWKS ring buffer and passed go test -race",
                         ja = "JWKS キャッシュ更新＆go test -race 合格",
                         tr = "JWKS halka önbelleği güncellendi ve go test -race geçti"
@@ -309,7 +310,7 @@ object DemoGateway {
                 put("type", "run_command")
                 put("trajectoryId", "demo-approval-01")
                 put("stepIndex", 14)
-                put("title", t("执行预发 JWKS 轮换校验", "Run Staging JWKS Rotation Check", "ステージング JWKS ローテーション検証を実行", tr = "Staging JWKS Rotasyon Kontrolünü Çalıştır"))
+                put("title", t("执行预发 JWKS 轮换校验", "Run Staging JWKS Rotation Check", "ステージング JWKS ローテーション検証を実行", zhHant = "執行預發 JWKS 輪換驗證", tr = "Staging JWKS Rotasyon Kontrolünü Çalıştır"))
                 put("target", "./scripts/verify-jwks-rotation.sh --env staging --grace-window 15m")
                 put("command", "./scripts/verify-jwks-rotation.sh --env staging --grace-window 15m")
                 put(
@@ -318,6 +319,7 @@ object DemoGateway {
                         "向预发边缘节点发起无损密钥滚动探针，校验 1,000 并发请求 0 次 HTTP 401 报错。",
                         "Triggers a non-destructive key rollover probe against staging edge nodes and verifies 0 HTTP 401 errors across 1,000 concurrent requests.",
                         "ステージング環境に対して非破壊の鍵切替プローブを実行し、1,000 並列リクエストで HTTP 401 が 0 件であることを確認します。",
+                        zhHant = "向預發邊緣節點發起無損金鑰滾動探針，驗證 1,000 並行請求 0 次 HTTP 401 錯誤。",
                         tr = "Staging uç düğümlerine zararsız bir anahtar geçiş probu gönderir ve 1.000 eşzamanlı istekte 0 HTTP 401 hatası oluştuğunu doğrular."
                     )
                 )
@@ -328,8 +330,8 @@ object DemoGateway {
                         put(
                             "riskReasons",
                             buildJsonArray {
-                                add(JsonPrimitive(t("连接预发环境节点", "Connects to staging environment", "ステージング環境に接続", tr = "Staging ortamına bağlanır")))
-                                add(JsonPrimitive(t("执行本地 Shell 脚本", "Executes shell script", "シェルスクリプトを実行", tr = "Yerel kabuk betiği çalıştırır")))
+                                add(JsonPrimitive(t("连接预发环境节点", "Connects to staging environment", "ステージング環境に接続", zhHant = "連線至預發環境節點", tr = "Staging ortamına bağlanır")))
+                                add(JsonPrimitive(t("执行本地 Shell 脚本", "Executes shell script", "シェルスクリプトを実行", zhHant = "執行本機 Shell 腳本", tr = "Yerel kabuk betiği çalıştırır")))
                             }
                         )
                         put("cwd", "/Users/dev/Projects/edge-auth-proxy")
@@ -341,13 +343,13 @@ object DemoGateway {
                     buildJsonArray {
                         add(buildJsonObject {
                             put("id", "1")
-                            put("text", t("批准并执行", "Approve & Run", "承認して実行", tr = "Onayla ve Çalıştır"))
+                            put("text", t("批准并执行", "Approve & Run", "承認して実行", zhHant = "核准並執行", tr = "Onayla ve Çalıştır"))
                             put("scope", 1)
                             put("is_default", true)
                         })
                         add(buildJsonObject {
                             put("id", "2")
-                            put("text", t("拒绝", "Reject", "拒否", tr = "Reddet"))
+                            put("text", t("拒绝", "Reject", "拒否", zhHant = "拒絕", tr = "Reddet"))
                             put("isDeny", true)
                         })
                     }
@@ -374,8 +376,8 @@ object DemoGateway {
             stepCount = 8,
             lastModifiedTime = isoNowOffset(-4),
             createdTime = isoNowOffset(-25),
-            activeModel = "claude-opus-5.5",
-            activeModelName = "Claude Opus 5.5",
+            activeModel = "claude-opus-5-5-high",
+            activeModelName = "Claude Opus 5.5 (High)",
             usedTokens = 21900,
             messages = mutableListOf(
                 DemoMessage(
@@ -386,6 +388,7 @@ object DemoGateway {
                         "帮我生成 v2.4 边缘网关的灰度发布流水线配置。",
                         "Generate the v2.4 canary rollout pipeline config for our edge gateway.",
                         "エッジゲートウェイ v2.4 のカナリア配信パイプライン設定を作成して。",
+                        zhHant = "幫我產生 v2.4 邊緣閘道的灰度發布流水線設定。",
                         tr = "Uç ağ geçidimiz için v2.4 canary dağıtım pipeline yapılandırmasını oluştur."
                     ),
                     timestamp = isoNowOffset(-24)
@@ -394,11 +397,12 @@ object DemoGateway {
                     id = "m-q2",
                     type = "agent",
                     role = "assistant",
-                    modelName = "Claude Opus 5.5",
+                    modelName = "Claude Opus 5.5 (High)",
                     text = t(
                         "在写入 `.github/workflows/deploy-canary.yml` 之前，请确认本次发布的流量切分方案。",
                         "Before writing `.github/workflows/deploy-canary.yml`, please confirm your preferred canary traffic schedule below.",
                         "`.github/workflows/deploy-canary.yml` を生成する前に、希望するトラフィック切替ステップを選択してください。",
+                        zhHant = "在寫入 `.github/workflows/deploy-canary.yml` 之前，請確認本次發布的流量切分方案。",
                         tr = "`.github/workflows/deploy-canary.yml` dosyasını yazmadan önce lütfen aşağıdan tercih ettiğiniz canary trafik geçiş planını onaylayın."
                     ),
                     timestamp = isoNowOffset(-4)
@@ -408,12 +412,12 @@ object DemoGateway {
                 put("type", "ask_question")
                 put("trajectoryId", "demo-ask-02")
                 put("stepIndex", 8)
-                put("title", t("灰度发布方案确认", "Confirm Rollout Strategy", "配信戦略の確認", tr = "Dağıtım Stratejisini Onayla"))
+                put("title", t("灰度发布方案确认", "Confirm Rollout Strategy", "配信戦略の確認", zhHant = "灰度發布方案確認", tr = "Dağıtım Stratejisini Onayla"))
                 put(
                     "questions",
                     buildJsonArray {
                         add(buildJsonObject {
-                            put("question", t("请选择生产灰度切流节奏：", "Which canary traffic ramp should we configure?", "本番カナリア切替ステップを選択してください：", tr = "Üretim ortamı için hangi canary trafik geçişini yapılandıralım?"))
+                            put("question", t("请选择生产灰度切流节奏：", "Which canary traffic ramp should we configure?", "本番カナリア切替ステップを選択してください：", zhHant = "請選擇正式環境灰度切流節奏：", tr = "Üretim ortamı için hangi canary trafik geçişini yapılandıralım?"))
                             put("isMultiSelect", false)
                             put("defaultOptionId", "A")
                             put(
@@ -421,16 +425,16 @@ object DemoGateway {
                                 buildJsonArray {
                                     add(buildJsonObject {
                                         put("id", "A")
-                                        put("text", t("5% → 25% → 100%（推荐，自动监测 5xx）", "5% → 25% → 100% (Recommended, auto 5xx guard)", "5% → 25% → 100%（推奨・5xx 自動監視）", tr = "%5 → %25 → %100 (Önerilen, otomatik 5xx korumalı)"))
+                                        put("text", t("5% → 25% → 100%（推荐，自动监测 5xx）", "5% → 25% → 100% (Recommended, auto 5xx guard)", "5% → 25% → 100%（推奨・5xx 自動監視）", zhHant = "5% → 25% → 100%（推薦，自動監測 5xx）", tr = "%5 → %25 → %100 (Önerilen, otomatik 5xx korumalı)"))
                                         put("is_default", true)
                                     })
                                     add(buildJsonObject {
                                         put("id", "B")
-                                        put("text", t("蓝绿一键全量切换 + 10 分钟热备回滚", "Blue/Green instant cutover with 10m warm rollback", "Blue/Green 一括切替＋10 分ウォームロールバック", tr = "Blue/Green anında geçiş + 10 dk sıcak geri alma"))
+                                        put("text", t("蓝绿一键全量切换 + 10 分钟热备回滚", "Blue/Green instant cutover with 10m warm rollback", "Blue/Green 一括切替＋10 分ウォームロールバック", zhHant = "藍綠一鍵全量切換 + 10 分鐘熱備回滾", tr = "Blue/Green anında geçiş + 10 dk sıcak geri alma"))
                                     })
                                     add(buildJsonObject {
                                         put("id", "C")
-                                        put("text", t("先跑 24h 镜像流量压测再切流", "24h shadow traffic replay before live cutover", "24 時間シャドウ流量検証後に切替", tr = "Canlı geçiş öncesi 24 saat gölge trafik testi"))
+                                        put("text", t("先跑 24h 镜像流量压测再切流", "24h shadow traffic replay before live cutover", "24 時間シャドウ流量検証後に切替", zhHant = "先跑 24h 鏡像流量壓測再切流", tr = "Canlı geçiş öncesi 24 saat gölge trafik testi"))
                                     })
                                 }
                             )
@@ -459,8 +463,8 @@ object DemoGateway {
             stepCount = 22,
             lastModifiedTime = isoNowOffset(-7),
             createdTime = isoNowOffset(-42),
-            activeModel = "claude-opus-5.5",
-            activeModelName = "Claude Opus 5.5",
+            activeModel = "claude-opus-5-5-high",
+            activeModelName = "Claude Opus 5.5 (High)",
             usedTokens = 61200,
             messages = mutableListOf(
                 DemoMessage(
@@ -471,6 +475,7 @@ object DemoGateway {
                         "对比 128 MB 算子内存预算下的 Grace Hash Join 与自适应分区溢写方案，给出代价公式和流程图。",
                         "Compare Grace Hash Join vs. Adaptive Partitioned Spill for our 128 MB operator budget and summarize the memory formula + pipeline diagram.",
                         "128 MB オペレータ予算での Grace Hash Join と適応型スピルを比較し、コスト式とパイプライン図をまとめて。",
+                        zhHant = "比較 128 MB 運算子記憶體預算下的 Grace Hash Join 與自適應分區溢寫方案，給出代價公式與流程圖。",
                         tr = "128 MB operatör bellek bütçemiz için Grace Hash Join ile Uyarlamalı Bölümlü Taşma (Adaptive Partitioned Spill) yaklaşımını karşılaştır, bellek maliyet formülünü ve akış şemasını özetle."
                     ),
                     timestamp = isoNowOffset(-40)
@@ -479,9 +484,10 @@ object DemoGateway {
                     id = "m-r2",
                     type = "agent",
                     role = "assistant",
-                    modelName = "Claude Opus 5.5",
+                    modelName = "Claude Opus 5.5 (High)",
                     text = t(
                         zh = "### 自适应分区溢写代价模型\n\n当构建端基数超过 L3 友好预算 \$M = 128\\text{ MiB}\$ 时，\$P\$ 个基数分区的总 I/O 代价满足：\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| 策略 | 峰值内存 | P99 延迟 | 溢写放大 |\n| :--- | :---: | :---: | :---: |\n| 传统 Grace Join | 128 MiB | 412 ms | 2.00x |\n| **自适应混合分区** | **124 MiB** | **168 ms** | **1.18x** |\n\n```mermaid\nflowchart LR\n  A[Scan Build Side] --> B{Fits in 128 MiB?}\n  B -->|Yes| C[In-Memory SIMD Probe]\n  B -->|No| D[Radix Partition P=64]\n  D --> E[Keep Hot Partitions in RAM]\n  D --> F[Spill Cold Buckets to NVMe]\n```\n\n混合路径可将前 48 个热点分区常驻内存，P99 延迟降低 **59%**。",
+                        zhHant = "### 自適應分區溢寫代價模型\n\n當建置端基數超過 L3 友善預算 \$M = 128\\text{ MiB}\$ 時，\$P\$ 個基數分區的總 I/O 代價滿足：\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| 策略 | 峰值記憶體 | P99 延遲 | 溢寫放大 |\n| :--- | :---: | :---: | :---: |\n| 傳統 Grace Join | 128 MiB | 412 ms | 2.00x |\n| **自適應混合分區** | **124 MiB** | **168 ms** | **1.18x** |\n\n```mermaid\nflowchart LR\n  A[Scan Build Side] --> B{Fits in 128 MiB?}\n  B -->|Yes| C[In-Memory SIMD Probe]\n  B -->|No| D[Radix Partition P=64]\n  D --> E[Keep Hot Partitions in RAM]\n  D --> F[Spill Cold Buckets to NVMe]\n```\n\n混合路徑可將前 48 個熱點分區常駐記憶體，P99 延遲降低 **59%**。",
                         en = "### Adaptive Partitioned Spill Cost Model\n\nWhen build-side cardinality exceeds the L3-friendly budget \$M = 128\\text{ MiB}\$, total I/O cost across \$P\$ radix partitions satisfies:\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| Strategy | Peak RAM | P99 Latency | Spill Amp. |\n| :--- | :---: | :---: | :---: |\n| Naive Grace Join | 128 MiB | 412 ms | 2.00x |\n| **Adaptive Hybrid** | **124 MiB** | **168 ms** | **1.18x** |\n\n```mermaid\nflowchart LR\n  A[Scan Build Side] --> B{Fits in 128 MiB?}\n  B -->|Yes| C[In-Memory SIMD Probe]\n  B -->|No| D[Radix Partition P=64]\n  D --> E[Keep Hot Partitions in RAM]\n  D --> F[Spill Cold Buckets to NVMe]\n```\n\nThe hybrid path keeps the first 48 hot partitions resident in RAM, cutting P99 latency by **59%**.",
                         ja = "### 適応型パーティションスピル・コストモデル\n\nビルド側が \$M = 128\\text{ MiB}\$ を超える場合、\$P\$ 分割の総 I/O コストは次式で表されます：\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| 方式 | 最大メモリ | P99 レイテンシ | スピル倍率 |\n| :--- | :---: | :---: | :---: |\n| 従来 Grace Join | 128 MiB | 412 ms | 2.00x |\n| **適応型ハイブリッド** | **124 MiB** | **168 ms** | **1.18x** |\n\n```mermaid\nflowchart LR\n  A[Scan Build Side] --> B{Fits in 128 MiB?}\n  B -->|Yes| C[In-Memory SIMD Probe]\n  B -->|No| D[Radix Partition P=64]\n  D --> E[Keep Hot Partitions in RAM]\n  D --> F[Spill Cold Buckets to NVMe]\n```\n\n上位 48 ホットパーティションをメモリに常駐させることで P99 レイテンシを **59%** 削減できました。",
                         tr = "### Uyarlamalı Bölümlü Taşma Maliyet Modeli\n\nBuild tarafı kardinalitesi L3 dostu \$M = 128\\text{ MiB}\$ bütçesini aştığında, \$P\$ radix bölümü üzerindeki toplam I/O maliyeti şunu sağlar:\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| Strateji | Tepe RAM | P99 Gecikme | Taşma Çarpanı |\n| :--- | :---: | :---: | :---: |\n| Klasik Grace Join | 128 MiB | 412 ms | 2.00x |\n| **Uyarlamalı Hibrit** | **124 MiB** | **168 ms** | **1.18x** |\n\n```mermaid\nflowchart LR\n  A[Build Tarafını Tara] --> B{128 MiB içine sığar mı?}\n  B -->|Evet| C[Bellek İçi SIMD Probe]\n  B -->|Hayır| D[Radix Bölümleme P=64]\n  D --> E[Sıcak Bölümleri RAM'de Tut]\n  D --> F[Soğuk Kovaları NVMe'ye Taşır]\n```\n\nHibrit yol ilk 48 sıcak bölümü RAM'de tutarak P99 gecikmesini **%59** azaltır."
@@ -516,7 +522,7 @@ object DemoGateway {
             stepCount = 31,
             lastModifiedTime = isoNowOffset(-14),
             createdTime = isoNowOffset(-55),
-            activeModel = "gemini-4-neon",
+            activeModel = "gemini-4-neon-high",
             activeModelName = "Gemini 4 Neon (High)",
             usedTokens = 48700,
             messages = mutableListOf(
@@ -528,6 +534,7 @@ object DemoGateway {
                         "/swarm 并发检查 Go 网关、iOS 和 Android 在中继节点 503 时的自动降级切换逻辑。",
                         "/swarm Audit automatic relay failover across the Go gateway, iOS, and Android clients on HTTP 503.",
                         "/swarm HTTP 503 時のリレー自動フェイルオーバーを Go・iOS・Android で並列監査して。",
+                        zhHant = "/swarm 並行檢查 Go 閘道、iOS 與 Android 在中繼節點 503 時的自動降級切換邏輯。",
                         tr = "/swarm HTTP 503 durumunda Go ağ geçidi, iOS ve Android istemcilerindeki otomatik Relay yük devretme mantığını paralel olarak denetle."
                     ),
                     timestamp = isoNowOffset(-52)
@@ -541,6 +548,7 @@ object DemoGateway {
                         "已派出 3 个并发子代理分端审计：\n- **go-auditor**：验证 `relay_pool.go` 健康检查与熔断退避（已完成 ✅）\n- **ios-auditor**：检查 `NetworkTransport` 切换候选节点时 E2EE 密钥隔离（运行中…）\n- **android-auditor**：验证 `RelayPoolResolver` 单元测试覆盖率（运行中…）",
                         "Dispatched 3 parallel sub-agents across the stack:\n- **go-auditor**: Verified `relay_pool.go` circuit breaker & jitter backoff (Done ✅)\n- **ios-auditor**: Checking E2EE key isolation during `NetworkTransport` node failover (Running…)\n- **android-auditor**: Verifying `RelayPoolResolver` unit test coverage (Running…)",
                         "3 つの並列サブエージェントで監査を実行中：\n- **go-auditor**: `relay_pool.go` のサーキットブレーカー検証完了 ✅\n- **ios-auditor**: `NetworkTransport` ノード切替時の E2EE 鍵分離を確認中…\n- **android-auditor**: `RelayPoolResolver` テスト網羅率を確認中…",
+                        zhHant = "已派出 3 個並行子智慧體分端審計：\n- **go-auditor**：驗證 `relay_pool.go` 健康檢查與熔斷退避（已完成 ✅）\n- **ios-auditor**：檢查 `NetworkTransport` 切換候選節點時 E2EE 金鑰隔離（執行中…）\n- **android-auditor**：驗證 `RelayPoolResolver` 單元測試覆蓋率（執行中…）",
                         tr = "Tüm katmanlarda 3 paralel Subagent görevlendirildi:\n- **go-auditor**: `relay_pool.go` devre kesici ve jitter bekleme doğrulandı (Tamamlandı ✅)\n- **ios-auditor**: `NetworkTransport` düğüm geçişinde E2EE anahtar izolasyonu inceleniyor (Çalışıyor…)\n- **android-auditor**: `RelayPoolResolver` birim test kapsamı doğrulanıyor (Çalışıyor…)"
                     ),
                     timestamp = isoNowOffset(-14)
@@ -579,6 +587,7 @@ object DemoGateway {
                         "排查移动端切换 5G/Wi-Fi 时 WebSocket 偶发触发双连接的问题。",
                         "Investigate duplicate WebSocket sockets occasionally spawning when switching between 5G and Wi-Fi.",
                         "5G と Wi-Fi の切替時に WebSocket 接続が二重に張られる問題を調査して。",
+                        zhHant = "排查行動端切換 5G/Wi-Fi 時 WebSocket 偶發觸發雙連線的問題。",
                         tr = "5G ve Wi-Fi geçişleri sırasında zaman zaman çift WebSocket bağlantısı açılması sorununu incele."
                     ),
                     timestamp = isoNowOffset(-78)
@@ -592,6 +601,7 @@ object DemoGateway {
                         "已定位根因：旧连接 `onFailure` 回调晚于新连接建立，导致误触发额外重连。引入单调递增的 `connectionGeneration` 令牌后，过时回调已 100% 过滤，压测 500 次网络切换零重影连接。",
                         "Root cause isolated: stale `onFailure` callbacks from the prior socket fired after the new socket connected. Guarding callbacks with a monotonic `connectionGeneration` counter eliminated duplicate sockets across 500 simulated handoffs.",
                         "旧ソケットの遅延 `onFailure` コールバックが新規接続後に発火していたのが原因でした。単調増加する `connectionGeneration` ガードを導入し、500 回の切替テストで重複接続ゼロを確認済みです。",
+                        zhHant = "已定位根因：舊連線 `onFailure` 回呼晚於新連線建立，導致誤觸發額外重連。導入單調遞增的 `connectionGeneration` 權杖後，過時回呼已 100% 過濾，壓測 500 次網路切換零重影連線。",
                         tr = "Kök neden belirlendi: önceki soketten gelen gecikmiş `onFailure` geri çağrıları, yeni soket bağlandıktan sonra tetikleniyordu. Geri çağrıları monoton artan bir `connectionGeneration` sayacıyla koruyarak 500 simüle ağ geçişinde çift bağlantı sorunu tamamen giderildi."
                     ),
                     timestamp = isoNowOffset(-38)
@@ -621,7 +631,7 @@ object DemoGateway {
                 put("gatewayVersion", "1.3.1")
                 put("os", "darwin")
                 put("platform", "macos")
-                put("hostname", t("演示模式（本地离线）", "Demo Mode (Offline)", "デモモード（オフライン）", tr = "Demo Modu (Çevrimdışı)"))
+                put("hostname", t("演示模式（本地离线）", "Demo Mode (Offline)", "デモモード（オフライン）", zhHant = "演示模式（本機離線）", tr = "Demo Modu (Çevrimdışı)"))
                 put("upstream", "antigravity")
                 put("upstreamConnected", true)
                 put("capabilities", buildJsonArray {
@@ -685,7 +695,7 @@ object DemoGateway {
                     val now = isoNowOffset(0)
                     conversations[newId] = DemoConversation(
                         id = newId,
-                        title = t("新演示对话", "New Demo Conversation", "新しいデモ会話", tr = "Yeni Demo Sohbeti"),
+                        title = t("新演示对话", "New Demo Conversation", "新しいデモ会話", zhHant = "新演示對話", tr = "Yeni Demo Sohbeti"),
                         workspaceName = found?.name ?: "Chat",
                         workspaceUri = found?.uri ?: "",
                         status = "IDLE",
@@ -695,7 +705,7 @@ object DemoGateway {
                         stepCount = 0,
                         lastModifiedTime = now,
                         createdTime = now,
-                        activeModel = "gemini-4-neon",
+                        activeModel = "gemini-4-neon-high",
                         activeModelName = "Gemini 4 Neon (High)",
                         usedTokens = 0,
                         messages = mutableListOf()
@@ -778,23 +788,26 @@ object DemoGateway {
                         conv.lastModifiedTime = isoNowOffset(0)
                         conv.stepCount += 1
                         val replyText = when {
-                            skipped -> t("已跳过当前交互步骤。", "Skipped the pending interaction.", "保留中の操作をスキップしました。", tr = "Bekleyen etkileşim atlandı.")
+                            skipped -> t("已跳过当前交互步骤。", "Skipped the pending interaction.", "保留中の操作をスキップしました。", zhHant = "已略過目前互動步驟。", tr = "Bekleyen etkileşim atlandı.")
                             wasAsk -> t(
                                 "已按你选择的灰度方案更新 `.github/workflows/deploy-canary.yml`（含自动 5xx 熔断回滚与健康探针），随时可以提交合并。",
                                 "Updated `.github/workflows/deploy-canary.yml` with your selected rollout schedule and automated 5xx rollback guards.",
                                 "選択された配信戦略で `.github/workflows/deploy-canary.yml`（5xx 自動ロールバック付き）を更新しました。",
+                                zhHant = "已依你選擇的灰度方案更新 `.github/workflows/deploy-canary.yml`（含自動 5xx 熔斷回滾與健康探針），隨時可提交合併。",
                                 tr = "`.github/workflows/deploy-canary.yml` dosyası seçtiğiniz dağıtım planı ve otomatik 5xx geri alma korumalarıyla güncellendi."
                             )
                             allow && optionId != "deny" && optionId != "2" -> t(
                                 "已批准并完成执行 `./scripts/verify-jwks-rotation.sh --env staging`：\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\n全部步骤已完成 ✅",
                                 "Approved and completed `./scripts/verify-jwks-rotation.sh --env staging`:\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\nAll verification checks passed ✅",
                                 "`./scripts/verify-jwks-rotation.sh --env staging` の実行が完了しました：\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\nすべての検証項目に合格しました ✅",
+                                zhHant = "已核准並完成執行 `./scripts/verify-jwks-rotation.sh --env staging`：\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\n全部步驟已完成 ✅",
                                 tr = "`./scripts/verify-jwks-rotation.sh --env staging` onaylandı ve tamamlandı:\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\nTüm doğrulama kontrolleri geçti ✅"
                             )
                             else -> t(
                                 "已按要求拒绝执行该预发脚本，本地代码更改保持不动，等待你的下一步指示。",
                                 "Command rejected as requested. No staging script was executed; your local diff remains intact.",
                                 "コマンド実行を拒否しました。ステージングスクリプトは実行せず、ローカル差分を保持しています。",
+                                zhHant = "已依要求拒絕執行該預發腳本，本機程式碼變更維持不動，等待你的下一步指示。",
                                 tr = "Komut isteğiniz üzerine reddedildi. Staging betiği çalıştırılmadı; yerel Diff değişiklikleriniz korundu."
                             )
                         }
@@ -891,22 +904,37 @@ object DemoGateway {
 
             path == "/gateway/models" -> jsonOk(buildJsonObject {
                 put("models", buildJsonArray {
-                    add(buildJsonObject {
-                        put("id", "gemini-4-neon")
-                        put("name", "Gemini 4 Neon (High)")
-                        put("displayName", "Gemini 4 Neon (High)")
-                    })
-                    add(buildJsonObject {
-                        put("id", "claude-opus-5.5")
-                        put("name", "Claude Opus 5.5")
-                        put("displayName", "Claude Opus 5.5")
-                    })
-                    add(buildJsonObject {
-                        put("id", "claude-sonnet-5.5")
-                        put("name", "Claude Sonnet 5.5")
-                        put("displayName", "Claude Sonnet 5.5")
-                    })
+                    fun addModel(id: String, name: String, provider: String, tag: String? = "New") {
+                        add(buildJsonObject {
+                            put("id", id)
+                            put("name", name)
+                            put("displayName", name)
+                            put("provider", provider)
+                            put("supportsImages", true)
+                            put("thinking", true)
+                            if (tag != null) put("tag", tag)
+                        })
+                    }
+                    addModel("gemini-4-neon-xhigh", "Gemini 4 Neon (XHigh)", "gemini")
+                    addModel("gemini-4-neon-high", "Gemini 4 Neon (High)", "gemini")
+                    addModel("gemini-4-neon-medium", "Gemini 4 Neon (Medium)", "gemini")
+                    addModel("gemini-4-carbon-high", "Gemini 4 Carbon (High)", "gemini")
+                    addModel("gemini-4-argon-high", "Gemini 4 Argon (High)", "gemini")
+                    addModel("gemini-4-hydrogen-high", "Gemini 4 Hydrogen (High)", "gemini")
+                    addModel("gemini-3.8-flash-high", "Gemini 3.8 Flash (High)", "gemini", tag = null)
+                    addModel("claude-opus-5-5-high", "Claude Opus 5.5 (High)", "claude")
+                    addModel("claude-opus-5-5-medium", "Claude Opus 5.5 (Medium)", "claude")
+                    addModel("claude-opus-5-5-low", "Claude Opus 5.5 (Low)", "claude")
+                    addModel("claude-sonnet-5-5-high", "Claude Sonnet 5.5 (High)", "claude")
+                    addModel("claude-sonnet-5-5-medium", "Claude Sonnet 5.5 (Medium)", "claude")
+                    addModel("gemini-pro-orchestrator-neon", "Orchestrator (Neon)", "orchestrator")
                 })
+                put("defaults", buildJsonObject {
+                    put("gemini", "gemini-4-neon-high")
+                    put("claude", "claude-opus-5-5-high")
+                    put("orchestrator", "gemini-pro-orchestrator-neon")
+                })
+                put("live", true)
             })
 
             path == "/gateway/tasks/background" -> jsonOk(buildJsonObject {
@@ -948,11 +976,11 @@ object DemoGateway {
                 put("skills", buildJsonArray {
                     add(buildJsonObject {
                         put("name", "code-review")
-                        put("description", t("安全与并发缺陷代码审查技能", "Security & concurrency code review skill", "セキュリティ・並行処理レビュー", tr = "Güvenlik ve eşzamanlılık kod inceleme Skill'i"))
+                        put("description", t("安全与并发缺陷代码审查技能", "Security & concurrency code review skill", "セキュリティ・並行処理レビュー", zhHant = "安全與並行缺陷程式碼審查技能", tr = "Güvenlik ve eşzamanlılık kod inceleme Skill'i"))
                     })
                     add(buildJsonObject {
                         put("name", "release-checklist")
-                        put("description", t("跨平台版本发布前检查清单", "Cross-platform pre-release audit checklist", "クロスプラットフォームリリース監査", tr = "Çoklu platform sürüm öncesi denetim listesi"))
+                        put("description", t("跨平台版本发布前检查清单", "Cross-platform pre-release audit checklist", "クロスプラットフォームリリース監査", zhHant = "跨平台版本發布前檢查清單", tr = "Çoklu platform sürüm öncesi denetim listesi"))
                     })
                 })
             })
@@ -961,15 +989,15 @@ object DemoGateway {
                 put("commands", buildJsonArray {
                     add(buildJsonObject {
                         put("name", "plan")
-                        put("description", t("先制定分步计划再动手修改", "Plan step-by-step before editing", "編集前にステップ計画を作成", tr = "Düzenlemeden önce adım adım planla"))
+                        put("description", t("先制定分步计划再动手修改", "Plan step-by-step before editing", "編集前にステップ計画を作成", zhHant = "先制定分步計畫再動手修改", tr = "Düzenlemeden önce adım adım planla"))
                     })
                     add(buildJsonObject {
                         put("name", "swarm")
-                        put("description", t("启动多智能体并行协同审计", "Coordinate parallel sub-agents", "マルチエージェント並列監査", tr = "Paralel Subagent ekibini koordine et"))
+                        put("description", t("启动多智能体并行协同审计", "Coordinate parallel sub-agents", "マルチエージェント並列監査", zhHant = "啟動多智慧體並行協同審計", tr = "Paralel Subagent ekibini koordine et"))
                     })
                     add(buildJsonObject {
                         put("name", "compact")
-                        put("description", t("压缩当前会话上下文窗口", "Compact conversation context window", "コンテキストウィンドウを圧縮", tr = "Sohbet bağlam penceresini sıkıştır"))
+                        put("description", t("压缩当前会话上下文窗口", "Compact conversation context window", "コンテキストウィンドウを圧縮", zhHant = "壓縮目前對話上下文視窗", tr = "Sohbet bağlam penceresini sıkıştır"))
                     })
                 })
             })
@@ -1108,7 +1136,7 @@ object DemoGateway {
         val ultra = buildJsonObject {
             put("id", "demo-ultra-1")
             put("email", "alex.dev@example.com")
-            put("name", t("主力号 (演示)", "Alex (Demo)", "メイン (デモ)", tr = "Ana Hesap (Demo)"))
+            put("name", t("主力号 (演示)", "Alex (Demo)", "メイン (デモ)", zhHant = "主力帳號 (演示)", tr = "Ana Hesap (Demo)"))
             put("subscription_tier", "ULTRA")
             put("is_current", activeAccountId == "demo-ultra-1")
             put("gemini_5h", buildJsonObject {
@@ -1155,7 +1183,7 @@ object DemoGateway {
         val pro = buildJsonObject {
             put("id", "demo-pro-2")
             put("email", "ci.backup@example.com")
-            put("name", t("备用号 Pro (演示)", "Backup Pro (Demo)", "予備 Pro (デモ)", tr = "Yedek Pro (Demo)"))
+            put("name", t("备用号 Pro (演示)", "Backup Pro (Demo)", "予備 Pro (デモ)", zhHant = "備用帳號 Pro (演示)", tr = "Yedek Pro (Demo)"))
             put("subscription_tier", "PRO")
             put("is_current", activeAccountId == "demo-pro-2")
             put("gemini_5h", buildJsonObject {

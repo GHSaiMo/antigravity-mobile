@@ -1085,7 +1085,7 @@ private fun BankedResetsReadOnlySection(
     val tealAccent = if (isDark) Color(0xFF14B8A6) else Color(0xFF0D9488)
     val amberWarn = if (isDark) Color(0xFFF59E0B) else Color(0xFFD97706)
     val pillBg = colors.textSecondary.copy(alpha = if (isDark) 0.16f else 0.12f)
-    val stubWidth = 72.dp
+    val stubWidth = 80.dp
     val cornerRadius = 10.dp
     val notchRadius = 5.dp
     val ticketShape = remember(cornerRadius, stubWidth, notchRadius) {
@@ -1248,7 +1248,7 @@ private fun BankedResetsReadOnlySection(
                         .width(stubWidth)
                         .fillMaxHeight()
                         .background(stubFill)
-                        .padding(horizontal = 5.dp, vertical = 7.dp),
+                        .padding(horizontal = 4.dp, vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -1263,16 +1263,17 @@ private fun BankedResetsReadOnlySection(
                         softWrap = false
                     )
                     Spacer(modifier = Modifier.height(2.dp))
+                    val isLongStubLabel = statusText.length >= 11
                     Text(
                         text = statusText,
                         color = stubAccent,
-                        fontSize = 9.5.sp,
-                        lineHeight = 11.sp,
+                        fontSize = if (isLongStubLabel) 8.5.sp else 9.5.sp,
+                        lineHeight = if (isLongStubLabel) 10.sp else 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         style = CompactTextStyle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = false
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

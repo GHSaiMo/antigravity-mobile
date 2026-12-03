@@ -107,6 +107,7 @@ import com.antigravity.mobile.data.service.FileIconResolver
 import com.antigravity.mobile.data.service.openTerminalWebSocket
 import com.antigravity.mobile.data.service.sendTerminalInput
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.delay
@@ -335,7 +336,8 @@ fun ChatActivityFloatingHub(
     }
     val totalBackgroundTaskBadgeCount = maxOf(runningTasks.size, globalBackgroundTasksCount)
 
-    val collapsedSummary = remember(runningTasks.size, runningSubagents.size, isSwarmActive, pendingInteraction != null) {
+    val currentLang = L10n.currentLang
+    val collapsedSummary = remember(runningTasks.size, runningSubagents.size, isSwarmActive, pendingInteraction != null, currentLang) {
         val taskCount = runningTasks.size
         val subCount = runningSubagents.size
         when {

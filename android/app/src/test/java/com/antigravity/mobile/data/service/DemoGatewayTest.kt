@@ -127,4 +127,45 @@ class DemoGatewayTest {
             DemoGateway.reset()
         }
     }
+
+    @Test
+    fun `seeds Traditional Chinese demo content without Simplified Chinese leaks when language is zh-Hant`() {
+        val prevPref = com.antigravity.mobile.ui.util.L10n.getLanguagePreference()
+        try {
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("zh-Hant")
+            DemoGateway.reset()
+
+            val status = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null)
+            assertTrue(status.body.contains("演示模式（本機離線）"))
+
+            val approval = DemoGateway.handle(
+                "GET",
+                "${DemoGateway.BASE_URL}/gateway/cascade/messages?cascadeId=demo-approval-01".toHttpUrl(),
+                null
+            )
+            assertTrue(approval.body.contains("實作雙金鑰 JWKS 環形快取"))
+            assertTrue(approval.body.contains("核准並執行"))
+            assertFalse(approval.body.contains("实现双密钥"))
+            assertFalse(approval.body.contains("批准并执行"))
+
+            val quotas = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null)
+            assertTrue(quotas.body.contains("主力帳號 (演示)"))
+            assertTrue(quotas.body.contains("備用帳號 Pro (演示)"))
+            assertTrue(quotas.body.contains("額度重設卡"))
+        } finally {
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference(prevPref)
+            DemoGateway.reset()
+        }
+    }
+
+    @Test
+    fun `models endpoint returns live flagship defaults with Claude Opus 5_5 High`() {
+        val resp = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/models".toHttpUrl(), null)
+        assertEquals(200, resp.statusCode)
+        assertTrue(resp.body.contains(""""live":true"""))
+        assertTrue(resp.body.contains(""""claude":"claude-opus-5-5-high""""))
+        assertTrue(resp.body.contains(""""gemini":"gemini-4-neon-high""""))
+        assertTrue(resp.body.contains("Claude Opus 5.5 (High)"))
+        assertFalse(resp.body.contains("Claude Opus 4.6"))
+    }
 }

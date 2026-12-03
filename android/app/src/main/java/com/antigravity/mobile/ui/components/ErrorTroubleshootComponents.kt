@@ -730,7 +730,9 @@ fun ErrorTroubleshootSheet(
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (onRetry != null) {
@@ -740,10 +742,18 @@ fun ErrorTroubleshootSheet(
                                 onDismiss()
                                 onRetry()
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("重试".loc, color = colors.textPrimary)
+                            Text(
+                                text = "重试".loc,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     if (guide.showsLinkDiagnostics && onRunLinkProbe != null) {
@@ -756,19 +766,26 @@ fun ErrorTroubleshootSheet(
                                     isProbing = false
                                 }
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(
                                 text = if (isProbing) "检测中...".loc else "链路自检".loc,
-                                color = colors.accentIndigo
+                                color = colors.accentIndigo,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             } else {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (guide.primaryAction == ErrorSuggestedAction.NEW_SESSION && onStartNewSession != null) {
@@ -777,11 +794,19 @@ fun ErrorTroubleshootSheet(
                                 onDismiss()
                                 onStartNewSession()
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("新建对话测试".loc, color = Color.White)
+                            Text(
+                                text = "新建对话测试".loc,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     } else if (onRetry != null) {
                         Button(
@@ -789,11 +814,19 @@ fun ErrorTroubleshootSheet(
                                 onDismiss()
                                 onRetry()
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = colors.accentIndigo),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("重试".loc, color = Color.White)
+                            Text(
+                                text = "重试".loc,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
@@ -807,12 +840,17 @@ fun ErrorTroubleshootSheet(
                                     isProbing = false
                                 }
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(
                                 text = if (isProbing) "检测中...".loc else "链路自检".loc,
-                                color = colors.accentIndigo
+                                color = colors.accentIndigo,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     } else if (guide.primaryAction != ErrorSuggestedAction.NEW_SESSION &&
@@ -824,10 +862,18 @@ fun ErrorTroubleshootSheet(
                                 onDismiss()
                                 onStartNewSession()
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("新建对话".loc, color = colors.textPrimary)
+                            Text(
+                                text = "新建对话".loc,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

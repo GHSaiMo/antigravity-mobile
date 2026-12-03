@@ -249,7 +249,7 @@ fun ChatAttachmentGlassPopover(
                 ) {
                     Column(
                         modifier = Modifier
-                            .width(238.dp)
+                            .width(268.dp)
                             .shadow(
                                 elevation = 18.dp,
                                 shape = cardShape,
@@ -414,9 +414,9 @@ private fun GlassAttachmentMenuRow(
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.weight(1f))
         }
 
         if (trailingIcon != null && onTrailingTap != null) {

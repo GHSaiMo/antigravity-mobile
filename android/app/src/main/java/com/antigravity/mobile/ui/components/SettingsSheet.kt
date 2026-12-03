@@ -1304,7 +1304,8 @@ private fun MainSettingsContent(
                             color = statusTextColor,
                             fontSize = 14.sp,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -1738,7 +1739,7 @@ private fun MainSettingsContent(
                             }
                         },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.surface,
+                            checkedThumbColor = Color.White,
                             checkedTrackColor = colors.accentIndigo
                         )
                     )
@@ -1849,7 +1850,8 @@ private fun MainSettingsContent(
                             fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.End
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
@@ -2081,7 +2083,7 @@ private fun MainSettingsContent(
                         prefs.enableVoiceMode = it
                     },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.surface,
+                        checkedThumbColor = Color.White,
                         checkedTrackColor = colors.accentIndigo
                     )
                 )
@@ -2138,8 +2140,8 @@ private fun MainSettingsContent(
             }
         }
 
-        if (isPaired) {
-            LaunchedEffect(isPaired) {
+        if (isPaired && !isDemoMode) {
+            LaunchedEffect(isPaired, isDemoMode) {
                 prefs.syncUIPreferencesFromGateway()
             }
         }
@@ -3785,7 +3787,7 @@ private fun WorkbenchModeSubpageContent(prefs: PreferencesManager) {
                         prefs.setAllWorkbenchModulesEnabled(enabled)
                     },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.surface,
+                        checkedThumbColor = Color.White,
                         checkedTrackColor = colors.accentIndigo
                     )
                 )
@@ -4168,7 +4170,7 @@ private fun CompactSubpageToggleRow(
             enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = colors.surface,
+                checkedThumbColor = Color.White,
                 checkedTrackColor = colors.accentIndigo
             )
         )
@@ -4968,14 +4970,18 @@ private fun AIAssistEngineSubpageContent(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-            .navigationBarsPadding(),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
+    val isCustomProviderDraft = draftMode != "builtin" && draftMode != "inherit"
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .then(if (!isCustomProviderDraft) Modifier.navigationBarsPadding() else Modifier),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
         // Section 1: Provider protocol selection (draft-only on tap, zero auto-POST)
         SettingsSection(
             title = t5("服务商协议", "服務商協定", "Provider Protocol", "プロバイダー方式", "Sağlayıcı Protokolü"),
@@ -5586,143 +5592,197 @@ private fun AIAssistEngineSubpageContent(
                 }
             }
 
-            // Action Buttons: Save Only & Save & Test
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        haptic.light()
-                        val patch = buildJsonObject {
-                            if (isNextPromptTarget) {
-                                put("nextPromptEngineMode", if (draftMode == "inherit") "" else draftMode)
-                                put("nextPromptCustomBaseUrl", draftBaseUrl.trim())
-                                put("nextPromptCustomModel", draftModel.trim())
-                                val k = draftApiKey.trim()
-                                if (k.isNotEmpty()) put("nextPromptCustomApiKey", k)
-                            } else {
-                                put("engineMode", draftMode)
-                                put("customBaseUrl", draftBaseUrl.trim())
-                                put("customModel", draftModel.trim())
-                                val k = draftApiKey.trim()
-                                if (k.isNotEmpty()) put("customApiKey", k)
-                            }
-                        }
-                        submitEnginePatch(patch, isTest = false)
-                    },
-                    enabled = isPaired && !isBusy,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            Spacer(modifier = Modifier.height(8.dp))
+        } else {
+            // Feedback Banner for built-in / inherit draft modes
+            if (!feedbackMsg.isNullOrBlank()) {
+                val isSuccess = feedbackOk == true
+                val accent = if (isSuccess) colors.accentGreen else colors.accentRed
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 46.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accent.copy(alpha = 0.12f))
+                        .border(0.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = t5("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet"),
-                        color = colors.textPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                    Icon(
+                        imageVector = if (isSuccess) Icons.Default.Check else Icons.Default.Close,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .size(16.dp)
                     )
-                }
-                Button(
-                    onClick = {
-                        haptic.light()
-                        val patch = buildJsonObject {
-                            if (isNextPromptTarget) {
-                                put("nextPromptEngineMode", if (draftMode == "inherit") "" else draftMode)
-                                put("nextPromptCustomBaseUrl", draftBaseUrl.trim())
-                                put("nextPromptCustomModel", draftModel.trim())
-                                val k = draftApiKey.trim()
-                                if (k.isNotEmpty()) put("nextPromptCustomApiKey", k)
-                                put("testConnection", true)
-                                put("testTarget", "next_prompt")
-                            } else {
-                                put("engineMode", draftMode)
-                                put("customBaseUrl", draftBaseUrl.trim())
-                                put("customModel", draftModel.trim())
-                                val k = draftApiKey.trim()
-                                if (k.isNotEmpty()) put("customApiKey", k)
-                                put("testConnection", true)
-                            }
-                        }
-                        submitEnginePatch(patch, isTest = true)
-                    },
-                    enabled = isPaired && !isBusy,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.accentIndigo,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .weight(1.35f)
-                        .heightIn(min = 46.dp)
-                ) {
-                    if (isBusy) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = feedbackMsg.orEmpty(),
+                            color = colors.textPrimary,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        if (isSuccess && feedbackLatencyMs > 0L) {
+                            Text(
+                                text = "${feedbackLatencyMs} ms",
+                                color = colors.textSecondary,
+                                fontSize = 11.5.sp
+                            )
+                        }
                     }
-                    Text(
-                        text = t5("保存并测试", "儲存並測試", "Save & Test", "保存してテスト", "Kaydet ve Test Et"),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
         }
 
-        // Feedback Banner
-        if (!feedbackMsg.isNullOrBlank()) {
-            val isSuccess = feedbackOk == true
-            val accent = if (isSuccess) colors.accentGreen else colors.accentRed
-            Row(
+        // Pinned bottom CTA footer for custom API providers: always visible above system gesture/navigation bar
+        if (isCustomProviderDraft) {
+            HorizontalDivider(thickness = 0.5.dp, color = colors.border.copy(alpha = 0.7f))
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(accent.copy(alpha = 0.12f))
-                    .border(0.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .background(colors.background)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = if (isSuccess) Icons.Default.Check else Icons.Default.Close,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier
-                        .padding(top = 1.dp)
-                        .size(16.dp)
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = feedbackMsg.orEmpty(),
-                        color = colors.textPrimary,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    )
-                    if (isSuccess && feedbackLatencyMs > 0L) {
+                if (!feedbackMsg.isNullOrBlank()) {
+                    val isSuccess = feedbackOk == true
+                    val accent = if (isSuccess) colors.accentGreen else colors.accentRed
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accent.copy(alpha = 0.12f))
+                            .border(0.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isSuccess) Icons.Default.Check else Icons.Default.Close,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(16.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = feedbackMsg.orEmpty(),
+                                color = colors.textPrimary,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
+                            )
+                            if (isSuccess && feedbackLatencyMs > 0L) {
+                                Text(
+                                    text = "${feedbackLatencyMs} ms",
+                                    color = colors.textSecondary,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Action Buttons: Save Only & Save & Test
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            haptic.light()
+                            val patch = buildJsonObject {
+                                if (isNextPromptTarget) {
+                                    put("nextPromptEngineMode", if (draftMode == "inherit") "" else draftMode)
+                                    put("nextPromptCustomBaseUrl", draftBaseUrl.trim())
+                                    put("nextPromptCustomModel", draftModel.trim())
+                                    val k = draftApiKey.trim()
+                                    if (k.isNotEmpty()) put("nextPromptCustomApiKey", k)
+                                } else {
+                                    put("engineMode", draftMode)
+                                    put("customBaseUrl", draftBaseUrl.trim())
+                                    put("customModel", draftModel.trim())
+                                    val k = draftApiKey.trim()
+                                    if (k.isNotEmpty()) put("customApiKey", k)
+                                }
+                            }
+                            submitEnginePatch(patch, isTest = false)
+                        },
+                        enabled = isPaired && !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 46.dp)
+                    ) {
                         Text(
-                            text = "${feedbackLatencyMs} ms",
-                            color = colors.textSecondary,
-                            fontSize = 11.5.sp
+                            text = t5("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet"),
+                            color = colors.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            haptic.light()
+                            val patch = buildJsonObject {
+                                if (isNextPromptTarget) {
+                                    put("nextPromptEngineMode", if (draftMode == "inherit") "" else draftMode)
+                                    put("nextPromptCustomBaseUrl", draftBaseUrl.trim())
+                                    put("nextPromptCustomModel", draftModel.trim())
+                                    val k = draftApiKey.trim()
+                                    if (k.isNotEmpty()) put("nextPromptCustomApiKey", k)
+                                    put("testConnection", true)
+                                    put("testTarget", "next_prompt")
+                                } else {
+                                    put("engineMode", draftMode)
+                                    put("customBaseUrl", draftBaseUrl.trim())
+                                    put("customModel", draftModel.trim())
+                                    val k = draftApiKey.trim()
+                                    if (k.isNotEmpty()) put("customApiKey", k)
+                                    put("testConnection", true)
+                                }
+                            }
+                            submitEnginePatch(patch, isTest = true)
+                        },
+                        enabled = isPaired && !isBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accentIndigo,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1.35f)
+                            .heightIn(min = 46.dp)
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = t5("保存并测试", "儲存並測試", "Save & Test", "保存してテスト", "Kaydet ve Test Et"),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(16.dp))
     }
 
     // Searchable Remote /models Picker Dialog
@@ -6256,7 +6316,7 @@ private fun AgentPermissionsSubpageContent(
             title = t5Perm("安全确认", "安全確認", "Safety Confirmation", "誤操作防止", "Güvenlik Onayı"),
             footer = t5Perm(
                 "开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。",
-                "開啟後，點擊對話停止、終止工作流、背景任務或子代理等任意停止按鈕時，均會先彈窗二次確認，防止誤觸中斷任務。",
+                "開啟後，點擊對話停止、終止工作流、背景任務或子智慧體等任意停止按鈕時，均會先跳出確認視窗，防止誤觸中斷任務。",
                 "When enabled, tapping any stop button (chat, workflow, background task, or subagent) will ask for confirmation first to prevent accidental interrupts.",
                 "オンにすると、会話の停止、ワークフロー、バックグラウンドタスク、サブエージェントなど、すべての停止ボタンで確認ダイアログを表示して誤操作を防ぎます。",
                 "Etkinleştirildiğinde sohbet, iş akışı, arka plan görevi veya alt ajan dahil tüm durdurma düğmelerine dokunulduğunda kazara kesintileri önlemek için önce onay istenir."
@@ -6273,7 +6333,7 @@ private fun AgentPermissionsSubpageContent(
                     title = t5Perm("点击停止时二次确认", "點擊停止時二次確認", "Confirm Before Stopping", "停止時に確認ダイアログを表示", "Durdurmadan Önce Onayla"),
                     subtitle = t5Perm(
                         "点击任意停止按钮时先弹窗确认，防止误触中断",
-                        "點擊任意停止按鈕時先彈窗確認，防止誤觸中斷",
+                        "點擊任意停止按鈕時先跳出確認視窗，防止誤觸中斷",
                         "Prompt before stopping any running task or subagent",
                         "すべての停止操作の前に確認ポップアップを表示",
                         "Her durdurma işleminden önce onay penceresi göster"

@@ -798,7 +798,7 @@ class ConversationListViewModel(
     }
 
     fun syncConversationOrderFromGateway() {
-        if (!prefs.isPaired()) return
+        if (!prefs.isPaired() || prefs.isDemoMode || com.antigravity.mobile.data.service.DemoGateway.isEnabled) return
         val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
         viewModelScope.launch {
             prefs.syncUIPreferencesFromGateway()

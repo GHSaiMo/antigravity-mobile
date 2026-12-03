@@ -200,10 +200,10 @@ data class BankedQuotaReset(
                 pills.add("Claude")
                 pills.add("5h + 周限".loc)
             } else {
-                if (hasG5) pills.add("Gemini · 5h".loc)
-                if (hasGW) pills.add("Gemini · Weekly".loc)
-                if (hasC5) pills.add("Claude · 5h".loc)
-                if (hasCW) pills.add("Claude · Weekly".loc)
+                if (hasG5) pills.add(L10n.localizeQuotaTitle("Gemini · 5h"))
+                if (hasGW) pills.add(L10n.localizeQuotaTitle("Gemini · Weekly"))
+                if (hasC5) pills.add(L10n.localizeQuotaTitle("Claude · 5h"))
+                if (hasCW) pills.add(L10n.localizeQuotaTitle("Claude · Weekly"))
             }
             if (hasArgon) pills.add("Argon")
             pills.addAll(extras)

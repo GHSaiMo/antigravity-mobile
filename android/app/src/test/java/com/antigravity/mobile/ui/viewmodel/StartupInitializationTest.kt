@@ -13,6 +13,7 @@ import com.antigravity.mobile.data.service.DraftSyncManager
 import com.antigravity.mobile.data.service.JsonConfig
 import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.StreamWebSocketClient
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -175,12 +176,18 @@ class StartupInitializationTest {
         prefs.weeklyPaceCursorEnabled = false
         prefs.modelPickerQuotaEnabled = false
         prefs.cockpitEmailMasked = true
+        prefs.appLanguage = "tr"
 
         assertTrue(prefs.isWorkbenchModeActive)
         assertTrue(prefs.confirmBeforeStopFlow.value)
         assertTrue(prefs.showInputBarPermissionChipFlow.value)
+        assertEquals("tr", prefs.appLanguageFlow.value)
 
         prefs.clear()
+
+        assertEquals("system", prefs.appLanguage)
+        assertEquals("system", prefs.appLanguageFlow.value)
+        assertEquals("system", com.antigravity.mobile.ui.util.L10n.getLanguagePreference())
 
         assertFalse(prefs.isWorkbenchModeActive)
         assertEquals(0, prefs.enabledWorkbenchModuleCount)
@@ -200,6 +207,31 @@ class StartupInitializationTest {
         assertTrue(prefs.weeklyPaceCursorFlow.value)
         assertTrue(prefs.modelPickerQuotaEnabledFlow.value)
         assertFalse(prefs.cockpitEmailMaskedFlow.value)
+    }
+
+    @Test
+    fun `syncUIPreferencesFromGateway in demo mode never overwrites appLanguage or display toggles`() = runBlocking {
+        val context = FakeAppContext(tempFolder.newFolder("demo-prefs-sync"))
+        val prefs = PreferencesManager(context)
+        val prevClient = ApiClient.defaultInstance
+        try {
+            prefs.enterDemoMode()
+            ApiClient.defaultInstance = ApiClient(context, prefs)
+            prefs.appLanguage = "tr"
+            prefs.showToolDetails = false
+            prefs.confirmBeforeStop = true
+
+            prefs.syncUIPreferencesFromGateway()
+
+            assertEquals("tr", prefs.appLanguage)
+            assertEquals("tr", prefs.appLanguageFlow.value)
+            assertFalse(prefs.showToolDetails)
+            assertTrue(prefs.confirmBeforeStop)
+        } finally {
+            prefs.exitDemoMode()
+            ApiClient.defaultInstance = prevClient
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("system")
+        }
     }
 
     private class FakeAppContext(private val rootDir: File) : ContextWrapper(null) {
