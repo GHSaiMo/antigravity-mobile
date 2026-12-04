@@ -1,22 +1,35 @@
-> 🧪 **预发布测试版 / Pre-release Build (`v1.3.2-beta.1`)**
+> 🧪 **预发布测试版 / Pre-release Build (`v1.3.2-beta.2`)**
 >
 > - 此版本仅供灰度内测与尝鲜体验，**不会推送给正式版用户**（`mgy update`、Android 应用内自动更新、Homebrew Tap、WinGet 与一键安装脚本均自动跳过预发布版，`v1.3.1` 仍保持为 `Latest` 正式版）。
-> - **网关更新至本测试版**：运行 `mgy update v1.3.2-beta.1`（若已安装旧版 `v1.3.2-beta.1` 需覆盖刷新，或由 Homebrew/WinGet 安装，可执行 `mgy update -force -version v1.3.2-beta.1`）；后续正式版 `v1.3.2` 发布后直接运行 `mgy update` 即可无缝转正。
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.2-beta.1.apk` 安装即可（`versionCode 61`，沿用与 `v1.2.7+` 相同的独立私有正式签名，可直接覆盖升级，后续亦可无缝升至 `v1.3.2` 正式版）。
-> - **iOS 测试安装**：通过 **[TestFlight 公开测试链接](https://testflight.apple.com/join/YM7f4aSK)** 加入并安装 `1.3.2 (75)`；或下载下方 `Multigravity-v1.3.2-beta.1-unsigned.ipa` 自签侧载（`1.3.2 Build 75`；自签版不包含官方远程 APNs 推送，免费 Apple ID 自签时移除扩展即可）。
+> - **网关更新至本测试版**：运行 `mgy update v1.3.2-beta.2`（若由 Homebrew/WinGet 安装或需覆盖刷新，可执行 `mgy update -force -version v1.3.2-beta.2`）；后续正式版 `v1.3.2` 发布后直接运行 `mgy update` 即可无缝转正。
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.2-beta.2.apk` 安装即可（`versionCode 62`，沿用与 `v1.2.7+` 相同的独立私有正式签名，可直接覆盖升级，后续亦可无缝升至 `v1.3.2` 正式版）。
+> - **iOS 测试安装**：通过 **[TestFlight 公开测试链接](https://testflight.apple.com/join/YM7f4aSK)** 加入并安装 `1.3.2 (76)`；或下载下方 `Multigravity-v1.3.2-beta.2-unsigned.ipa` 自签侧载（`1.3.2 Build 76`；自签版不包含官方远程 APNs 推送，免费 Apple ID 自签时移除扩展即可）。
 >
 > ---
 >
 > - This is a **Pre-release** build for grayscale testing and **will not be pushed to stable users** (`mgy update`, Android in-app updater, Homebrew Tap, WinGet, and install scripts ignore pre-releases; `v1.3.1` remains the `Latest` stable release).
-> - **Gateway CLI**: run `mgy update v1.3.2-beta.1` (or `mgy update -force -version v1.3.2-beta.1` to refresh an existing `v1.3.2-beta.1` install or override Homebrew/WinGet); running `mgy update` will seamlessly upgrade once stable `v1.3.2` ships.
-> - **Android**: download and install `Multigravity-v1.3.2-beta.1.apk` below (`versionCode 61`, signed with the same private release keystore as `v1.2.7+` for seamless in-place upgrades).
-> - **iOS**: join via **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** and install `1.3.2 (75)`, or sideload `Multigravity-v1.3.2-beta.1-unsigned.ipa` attached below (`1.3.2 Build 75`; self-signed builds do not receive official remote APNs push; remove app extensions when signing with a free Apple ID).
+> - **Gateway CLI**: run `mgy update v1.3.2-beta.2` (or `mgy update -force -version v1.3.2-beta.2` to override Homebrew/WinGet or force-refresh); running `mgy update` will seamlessly upgrade once stable `v1.3.2` ships.
+> - **Android**: download and install `Multigravity-v1.3.2-beta.2.apk` below (`versionCode 62`, signed with the same private release keystore as `v1.2.7+` for seamless in-place upgrades).
+> - **iOS**: join via **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** and install `1.3.2 (76)`, or sideload `Multigravity-v1.3.2-beta.2-unsigned.ipa` attached below (`1.3.2 Build 76`; self-signed builds do not receive official remote APNs push; remove app extensions when signing with a free Apple ID).
 
 ---
 
 ## 🇨🇳 简体中文更新说明
 
-### ✨ `v1.3.2-beta.1` 核心新增与改进（自 `v1.3.1` 以来）
+### 🆕 `v1.3.2-beta.2` 新增修复与改进（自 `v1.3.2-beta.1` 以来）
+
+- 🛠️ **Windows 盘符文件下载 403 与误报「设备连接凭证已失效」彻底修复（Gateway / iOS / Android / Web）**：
+  - 修复 Windows 下 `file:///D:/...` 等带盘符路径被客户端剥离协议后残留前导 `/`（`/D:/...`），导致网关拦截并返回 `HTTP 403 · access to file is restricted` 的问题（网关与三端客户端同步规范化，老客户端连新网关亦可直接恢复）；
+  - iOS 下载 `/api/v1/files/raw` 时补齐 `cascade_id` 参数，自动触发会话工作区白名单补全；
+  - 网关在文件读取/下载、微信聊天记录归档与后台任务日志接口统一输出 `X-Mgy-Error: file_access_restricted`，三端诊断器将其精准归类为「文件访问受限（并非配对失效）」，彻底消除「链路自检全绿却提示凭证已失效」的误判。
+- 🔗 **裸网址自动成链、外链路由修复与 iOS 默认浏览器入口（iOS / Android / Web）**：
+  - 全端自动将聊天消息与用户气泡中的裸 `http(s)://` 网址渲染为可点击链接；
+  - 修复带 `.html` / `.md` / `.png` / `.zip` 等后缀的公网 URL 被误当作本地文件下载预览的问题；
+  - iOS 内置浏览器新增一键在系统默认浏览器打开按钮，并优化斜杠命令选择器交互。
+- ☕ **iOS 可选自愿赞赏（StoreKit 2 Tip Jar）**：
+  - 设置页新增基于 StoreKit 2 的自愿打赏支持入口（纯自愿支持，所有功能继续 100% 免费开放，不设任何付费墙）。
+
+### ✨ 累计包含 `v1.3.2-beta.1` 核心新增与改进（自 `v1.3.1` 以来）
 
 - 🚀 **全面适配 Antigravity 2.38.0 协议与全端特性对齐（Gateway / Desktop / Web / iOS / Android）**：
   - **2.38.0 底层协议与能力恢复**：刷新 378 项 Language Server RPC 基线，移除已下线接口并补齐优雅降级，确保终端与记忆/规则功能在 2.38.0 持续可用；修复 6 处 Desktop 会话排序注入正则偏移，过滤新增 `CORTEX_STEP_TYPE_CONFIG` 步骤；
@@ -45,7 +58,20 @@
 
 ## 🇺🇸 English Release Notes
 
-### ✨ What's New in `v1.3.2-beta.1` (since `v1.3.1`)
+### 🆕 New in `v1.3.2-beta.2` (since `v1.3.2-beta.1`)
+
+- 🛠️ **Windows Drive-Path 403 Fix & Accurate File-Restriction Diagnostics (Gateway / iOS / Android / Web)**:
+  - Fixed Windows drive-letter URIs (`file:///D:/...`) losing the `file://` scheme into `/D:/...` and getting rejected by the gateway with `HTTP 403 · access to file is restricted` (normalized across both gateway and all clients, so older clients also benefit immediately after updating `mgy`);
+  - Appended `cascade_id` on iOS `/api/v1/files/raw` downloads so non-`$HOME` drive workspaces are auto-discovered cleanly;
+  - Emitted `X-Mgy-Error: file_access_restricted` across file, WeChat archive, and background task log endpoints and routed all remaining Android/Web file/archive/task-log HTTP errors through structured diagnostics — eliminating false `auth_expired` ("Device Pairing Expired") alerts when Link Probe checks are all green.
+- 🔗 **Auto-Linked Bare Web URLs, External Link Routing & iOS Default Browser Button (iOS / Android / Web)**:
+  - Automatically turns bare `http(s)://` URLs in chat messages and user bubbles into clickable links across all clients;
+  - Fixed external web URLs ending in `.html`, `.md`, `.png`, `.zip`, etc. being misrouted to the local file downloader;
+  - Added an **Open in Default Browser** button in the iOS in-app browser and polished slash-command picker UX.
+- ☕ **Optional StoreKit 2 Tip Jar on iOS**:
+  - Added an optional voluntary **Tip Jar** in iOS Settings powered by StoreKit 2 (100% voluntary support; no features are gated or locked).
+
+### ✨ Cumulative Highlights from `v1.3.2-beta.1` (since `v1.3.1`)
 
 - 🚀 **Full Antigravity 2.38.0 Compatibility & Cross-Client Parity (Gateway / Desktop / Web / iOS / Android)**:
   - **2.38.0 Protocol & Compatibility Restoration**: refreshed the 378-method Language Server RPC snapshot, removed deprecated RPCs with clean fallbacks so terminals and memories/rules stay available on 2.38.0, repaired 6 drifted Desktop conversation-order injection regexes, and filtered new `CORTEX_STEP_TYPE_CONFIG` steps;
