@@ -1,99 +1,124 @@
-# 🚀 Multigravity v1.3.1
+# 🚀 Multigravity v1.3.2
 
-> 🎉 **Multigravity（反重力智能体移动伴侣）iOS 版现已上架 Apple App Store！**  
-> 无需本地编译或自签，前往 👉 **[App Store 下载 Multigravity](https://apps.apple.com/app/id6835508934)**（覆盖海外 174 个国家/地区，内置零配置**离线演示模式**）；也可加入 👉 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)** 体验最新 `1.3.1 (71)`，或下载下方 `Multigravity-v1.3.1-unsigned.ipa` 自行签名侧载。
+> 🎉 **Multigravity（反重力智能体移动伴侣）全端 `v1.3.2` 正式发布！**  
+> - **iOS**：**[App Store](https://apps.apple.com/app/id6835508934)** `1.3.2 (77)` 正在审核中（过审后自动发布，覆盖海外 174 个国家/地区，内置零配置**离线演示模式**）；现在可前往 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)** 立即体验 `1.3.2 (77)`，或下载下方 `Multigravity-v1.3.2-unsigned.ipa` 自签侧载。  
+> - **Android**：直接下载下方 `Multigravity-v1.3.2.apk`（`versionCode 64`），或在应用内一键覆盖升级；也欢迎加入 **[Google Play 封闭测试](https://multigravity.app/play-beta?lang=zh)** 体验同步更新的 Play 闭测版 `1.3.2 (64)`。
 >
-> 🎉 **Multigravity（反重力智慧代理行動伴侶）iOS 版現已上架 Apple App Store！**  
-> 無須本機編譯或自簽，前往 👉 **[App Store 下載 Multigravity](https://apps.apple.com/app/id6835508934)**（涵蓋台灣、香港、美國等 174 個國家／地區，完整支援原生**繁體中文**與零設定**離線展示模式**），或加入 👉 **[TestFlight 公開測試](https://testflight.apple.com/join/YM7f4aSK)** 體驗 `1.3.1 (71)`。
+> 🎉 **Multigravity（反重力智慧代理行動伴侶）全端 `v1.3.2` 正式發布！**  
+> - **iOS**：**[App Store](https://apps.apple.com/app/id6835508934)** `1.3.2 (77)` 審核中（過審後自動上架），可先透過 **[TestFlight 公開測試](https://testflight.apple.com/join/YM7f4aSK)** 搶先體驗，或下載下方 `Multigravity-v1.3.2-unsigned.ipa`。  
+> - **Android**：下載下方 `Multigravity-v1.3.2.apk`（`versionCode 64`）一鍵覆蓋升級，或加入 **[Google Play 封閉測試](https://multigravity.app/play-beta?lang=zh-hant)**。
 >
-> 🎉 **Multigravity for iOS is available on the Apple App Store!**  
-> Install directly from the 👉 **[App Store](https://apps.apple.com/app/id6835508934)** (174 countries & regions, with built-in zero-config **offline Demo Mode**), join the 👉 **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** for `1.3.1 (71)`, or sideload `Multigravity-v1.3.1-unsigned.ipa` attached below.
+> 🎉 **Multigravity `v1.3.2` is now live across all platforms!**  
+> - **iOS**: `1.3.2 (77)` is currently in **[App Store](https://apps.apple.com/app/id6835508934)** review (auto-releases upon approval across 174 countries & regions, with built-in zero-config **offline Demo Mode**). Install `1.3.2 (77)` immediately via **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload `Multigravity-v1.3.2-unsigned.ipa` attached below.  
+> - **Android**: Download `Multigravity-v1.3.2.apk` (`versionCode 64`) below or upgrade in-app; you can also join the **[Google Play Closed Beta](https://multigravity.app/play-beta?lang=en)** (`1.3.2 (64)`).
 >
-> 🎉 **Multigravity iOS 版は Apple App Store で配信中！**  
-> 👉 **[App Store からダウンロード](https://apps.apple.com/app/id6835508934)**（174 カ国・地域対応、オフラインデモモード内蔵）、**[TestFlight パブリックベータ](https://testflight.apple.com/join/YM7f4aSK)**（`1.3.1 (71)`）、または 👉 **[日本語公式サイト](https://multigravity.app/ja.html)** をご覧ください。
+> 🎉 **Multigravity `v1.3.2` 全プラットフォーム正式リリース！**  
+> - **iOS**：**[App Store](https://apps.apple.com/app/id6835508934)** `1.3.2 (77)` 審査中（承認後自動配信）。今すぐ **[TestFlight パブリックベータ](https://testflight.apple.com/join/YM7f4aSK)** または下記の `Multigravity-v1.3.2-unsigned.ipa` でお試しいただけます。👉 **[日本語公式サイト](https://multigravity.app/ja.html)**  
+> - **Android**：下記の `Multigravity-v1.3.2.apk`（`versionCode 64`）で直接上書き更新、または **[Google Play クローズドテスト](https://multigravity.app/play-beta?lang=ja)** にご参加ください。
+>
+> 🎉 **Multigravity `v1.3.2` şimdi yerel Türkçe (`tr`) desteğiyle tüm platformlarda yayında!**  
+> - **iOS**: `1.3.2 (77)` **[App Store](https://apps.apple.com/app/id6835508934)** incelemesinde; hemen denemek için **[TestFlight Herkese Açık Beta](https://testflight.apple.com/join/YM7f4aSK)** veya aşağıdaki `Multigravity-v1.3.2-unsigned.ipa` dosyasını kullanın.  
+> - **Android**: Aşağıdaki `Multigravity-v1.3.2.apk` (`versionCode 64`) ile doğrudan güncelleyin veya **[Google Play Kapalı Beta](https://multigravity.app/play-beta?lang=tr)** programına katılın.
 
 ---
 
 ## 🇨🇳 简体中文更新说明
 
-> 💡 **Android 升级说明**：`v1.3.1`（`versionCode 58`）沿用自 `v1.2.7` 起启用的独立私有正式签名（SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`）。当前为 `v1.2.7`～`v1.3.0` 或 `v1.3.1-beta.*` 的用户可直接在 App 内「设置 → 关于 → 版本」一键覆盖升级；仅 `v1.2.6` 及更早老版本需先卸载旧版再安装一次。
+> 💡 **Android 升级说明**：`v1.3.2`（`versionCode 64`）沿用自 `v1.2.7` 起启用的独立私有正式签名（SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`）。当前为 `v1.2.7`～`v1.3.1` 或 `v1.3.2-beta.*` 的用户可直接在 App 内「设置 → 关于 → 版本」一键覆盖升级；仅 `v1.2.6` 及更早老版本需先卸载旧版再安装一次。
 
 ### ✨ 核心亮点与新特性
 
-- 🚀 **电脑端未启动时手机一键拉起与托管 CLI (`mgy -cli`) 全自动启动（Gateway / iOS / Android / Web）**：
-  - **受鉴权桌面端 / CLI 远程拉起**：新增 `POST /gateway/upstream/launch` 与 `launch_capabilities` 能力协商（支持 Hub 多节点透传、15 秒全局冷却与并发去重），支持 macOS（`open -g -a` 并自动复用 Cockpit 代理）、Windows（识别 Session 0 不可达并给出提示）与 Linux GUI 启动，提供 `MGY_ALLOW_REMOTE_LAUNCH=0`、`MGY_AUTO_LAUNCH_UPSTREAM=1`、`MGY_DESKTOP_APP_PATH` 控制开关；移动端与 Web 仅在 `antigravity_not_running` 错误态动态呈现「启动 Antigravity」按钮，点击后自动拉起并轮询等待语言服务就绪后恢复（正常在线零界面侵入）；
-  - **Antigravity CLI (`agy`) 托管启动与诊断**：新增 `mgy -cli` 一键参数与 `MGY_AUTO_START_CLI=1` 托管模式，自动生成加密 UUIDv4 `--csrf_token` 并静默守护 `agy remote-control serve`（Windows 隐藏黑框、退出清理进程树，配合 `mgy service` 开机自启一条龙）；新增 `cli_missing_csrf` 精准诊断、`MGY_CLI_BINARY` / `MGY_UPSTREAM_CSRF_TOKEN` / `MGY_PREFER_TARGET=cli` 支持，并上线 4 语种 [Antigravity CLI (`agy`) 接入与排查指南](https://github.com/GHSaiMo/antigravity-mobile/blob/main/docs/agy_cli_guide.md)。
-- 🛡️ **Antigravity 2.37.0 协议对齐、配额告警加固与核心安全升级（Gateway / iOS / Android / Web）**：
-  - 完整对齐 **Antigravity 2.37.0** 协议基线：支持 `FetchAdminControls` 企业策略校验、`MCP AppView` 内联 `<agent-embed>`、`Permission.ApprovalScopeFilter`、Unicode 字素安全截断、Swarm 增量缓存与 Weak ETag，并统一全端 `<=20%` 低额度警告与折叠模型胶囊红色提醒点；
-  - 加固 Cockpit 配额告警、自动切号与校准防抖逻辑；保留 Enterprise/Teams/Workspace 5 小时配额并持久化主号 Gemini Weekly 基线；
-  - 中继层缓冲区池化并将灵动岛 Live Activity APNs 推送节流至 60 秒；全面加固 E2EE HTTP/WS、Hub 路由与守护进程发现（>8 MiB / 预压缩媒体跳过压缩、Bearer/Cookie/Query 设备绑定、防 Hub >8 MiB 响应截断、全栈敏感凭据脱敏、多实例健康守护进程粘性 #33、停止在 macOS `Antigravity.app` 创建旧 Electron 软链）。
-- 📡 **三态 VPN 感知局域网路由、网络诊断中心与 4 跳链路探测（Gateway / iOS / Android / Web）**：
-  - **三态 VPN 感知路由（iOS / Android）**：升级为「Wi-Fi 直连 / 蜂窝+VPN / 纯蜂窝」三态策略；蜂窝网络开启 Tailscale Subnet Router / WireGuard 等内网 VPN 时，经 1.0s 快速探活与 `gateway_id` 校验即可直连内网 RFC1918 网关而不拖慢普通代理 VPN；同步增强 Cloudflare 530/1033 自动恢复与云端活跃路由同步；
-  - **友好错误诊断与现场日志导出**：全端上线 **4 跳链路探测**、独立网络状态诊断子页、分层故障排查指引与脱敏现场日志一键导出/复制。
-- 🎬 **大视频附件上传、文件 ETag 实时重验与离线高清配对二维码（Gateway / iOS / Android / Web）**：
-  - **大视频附件上传**：支持局域网直连最高 200MB / 中继最高 64MB 视频上传，iOS/Android 内置自适应压缩与轨道安全守卫；
-  - **文档下载路径级 ETag 重验**：`/api/v1/files/raw` 改用 `private, no-cache` 与规范路径哈希 ETag，移动端实现条件请求 304 秒开与覆写自动刷新；
-  - **离线高清矢量配对二维码网页与 PNG 导出**：`mgy pair` 新增 `-open`（浏览器离线高清矢量卡片，免疫终端字体与行高失真）与 `-png <路径>` 导出；升级内置 `multigravity-setup` Agent 技能（默认官方安装脚本 + 后台服务模式 + 禁止输出失真 ASCII 二维码）。
-- 🧭 **聊天进场滚动与阅读书签重构、iOS 18 深度修复与包管理器生态（Gateway / iOS / Android / Web）**：
-  - 全端重构为**单写入者进场滚动与实时阅读书签状态机**（iOS 采用 iOS 18 原生 `defaultScrollAnchor(.bottom, for: .initialOffset)`，彻底消除进场文字乱飞与跳动）；
-  - 根治修复 **iOS 18** `SwipeActionAdjuster` 误替换全局 `UIButton.layoutSubviews` 导致的顶部工具栏点击热区偏移，修复 iOS 18 宿主机选择器 `...` 菜单重叠、工具/纯思考批次自愈与文档下载遮罩误唤起；对齐双端四语手势指引文案并加固模型长按提示气泡防重复弹出；
-  - 升级全端流式语音听写（发送前自动 `stopAndFlush`、Web 16kHz 重采样与日语假名拼接），修复 `/btw` 携带图片/文件/`@contextItems`、合成 `/workflow`、Hub 多节点斜杠命令作用域及工作流模板草稿追加；
-  - 接入 **Homebrew Tap** 与 **Windows WinGet** 自动分发，`mgy update` 新增包管理器感知并加固 `checksums.txt` 拉取与 Windows 代理探测；完成四语 P0/P1 审计修复、Android 图像解码安全加固与 Play 专属评分。
+- 🚀 **全面适配 Antigravity 2.38.0 协议与全端特性对齐（Gateway / Desktop / Web / iOS / Android）**：
+  - **2.38.0 底层协议与能力恢复**：刷新 378 项 Language Server RPC 基线，移除已下线接口并补齐优雅降级，确保终端与记忆/规则功能在 2.38.0 持续可用；修复 6 处 Desktop 会话排序注入正则偏移，过滤新增 `CORTEX_STEP_TYPE_CONFIG` 步骤；
+  - **2.38.0 P1/P2 全端特性**：升级流式响应、组织/计划管理（org/plan-manager）模型元数据与 BYOK API 支持、取消请求加固与 GC 定时器修复；全端上线自动化任务 `--reuse-conversation` 复用会话开关与自定义调度参数保留，以及 Changes 变更列表分页加载。
+- 🌍 **全栈 5 语种支持：新增完整原生土耳其语（Türkçe / `tr`）（Gateway / Desktop / Web / iOS / Android / Docs）**：
+  - 覆盖 Go 网关（`T5` / `Sprintf5`）、Web PWA、Antigravity Desktop 网页注入（含安全 DOM 拦截器、AI 助手与工作台工具）、iOS（含小组件与 Demo 模式）、Android（含 Demo 模式）以及 README / 文档指南，实现 **简体中文 / 繁體中文 / English / 日本語 / Türkçe** 完整 5 语种一致体验。
+- 📝 **跨端漫游草稿同步、工作台模式与 Desktop 增强工具（Gateway / Desktop / iOS / Android / Web）**：
+  - **跨端漫游草稿（Roaming Drafts）**：在 Desktop、Web PWA、iOS 与 Android 间实时同步未发送草稿与附件（支持最高 24 个附件、发送后 `cascadeId` 墓碑防回流、修复草稿清空回显误清斜杠命令胶囊及延迟分享文件竞态）；
+  - **工作台模式（Workbench Mode）与设置体系收敛（PR #48–#52 & #55）**：新增会话手动排序、文件夹 5 项上限与归档隔离、会话卡片 Git 分支角标（默认收纳于三级「工作台模式」设置，保持主界面克制简洁）；全端统一「界面显示」与「停止前确认（Confirm before stop）」开关；
+  - **Desktop AI 助手与 Swarm AI 翻译**：支持多引擎档案按 Provider / Host 在网关持久化保存、全端新增 **Swarm 聊天/节点 AI 翻译**、补充 Antigravity Built-in 引擎额度消耗说明，并将文件传输上限配置统一收敛至桌面端设置中心（局域网自定义 + E2EE 中继硬顶 64MB）。
+- 🛠️ **Windows 盘符文件下载 403 修复、外链路由与分流 VPN 内网探测加固（Gateway / iOS / Android / Web）**：
+  - **Windows 盘符路径 403 与误报「设备连接凭证已失效」彻底修复**：规范化 Windows `file:///D:/...` 被剥离协议后残留前导 `/`（`/D:/...`）的问题（网关与三端同步修复，老客户端升级网关即可受益）；iOS 下载 `/api/v1/files/raw` 自动补齐 `cascade_id` 触发非 `$HOME` 盘符工作区白名单；网关在文件下载、微信聊天记录归档与后台任务日志接口统一输出 `X-Mgy-Error: file_access_restricted`，三端诊断器精准归类为文件访问受限，彻底消除链路自检全绿却误报凭证失效；
+  - **裸网址自动成链与外链路由修复**：聊天消息与用户气泡中的裸 `http(s)://` 网址自动渲染为可点击链接；修复带 `.html` / `.md` / `.png` / `.zip` 后缀的公网 URL 被误当作本地文件下载预览的问题；iOS 内置浏览器新增一键「在默认浏览器打开」按钮；
+  - **分流 VPN / Tailscale 内网探测与强制局域网直连加固（iOS / Android）**：强化蜂窝网络下 Tailscale Subnet Router / WireGuard 等分流 VPN 状态识别，支持强制局域网探活与保留已验证内网直连路由；iOS 切回聊天自动探测局域网、新增心跳静默看门狗，并在 Wi-Fi 恢复后机会性切回局域网直连。
+- ⚡ **核心性能优化、囤积额度票根卡片与跨端交互统一（Gateway / iOS / Android / Web）**：
+  - **Jetbox 摘要索引与 ETag/304 + `summaries_delta` 增量同步**：大幅提升会话列表加载与滚动流畅度；Web 多标签页共享单一 `/gateway/events` 连接、隐藏标签自动暂停浏览器画面流并对前台配额请求去重；
+  - **囤积额度（Banked Quota）重置卡片重设计**：全端升级为带右侧票根（Ticket Stub）与智能桶作用域的清晰卡片展示；
+  - **进场滚动、诊断与推送升级**：全端统一进场滚动优先级并消除幽灵书签；复制诊断错误报告升级为脱敏 **Agent 自愈提示词**；APNs 分级限流/TTL 与零 PII 指标上线，iOS 新增「失败与错误」独立提示音设置，Android 提升通知告警优先级并补齐工作台/设置/通知音体验。
+- 📱 **Android & iOS 专项稳定性、离线演示与网关修复（累计含 `v1.3.2-hotfix.1` / `hotfix.2`）**：
+  - **Android**：新增与 iOS 对齐的 **离线演示模式（Demo Mode）** 引导入口并将前台服务严格隔离至 `direct` 分发版；修复 Kotlin 初始化顺序空指针启动崩溃；加固聊天页返回键 LIFO 导航并消除 WebView / Activity 内存泄漏、异步卸载退出磁盘 I/O；修复悬浮概览/附件浮层不透明度与清空偏好重置遗漏；
+  - **iOS**：彻底修复锁屏灵动岛浅色模式「白底白字」对比度问题与明暗主题粘滞，冷启动自动刷新活跃灵动岛并同步应用内主题；锚定设置页网络状态 `TimelineView` 调度基准时间；恢复 iOS 18 大标题长按切主机（含嵌入式搜索栏适配）；裁剪聊天滚动区防气泡与 Swarm 横幅重叠；新增基于 StoreKit 2 的可选自愿赞赏支持代码（不设任何付费墙，Demo 模式下自动隐藏，待下版联审启用）；
+  - **网关与上游协议**：新增 `agy` CLI 脑裂冲突检测与五语 systemd 方案 A/B 部署指南（#57）；Antigravity 2.0 切号自动同步 `<userData>/app_storage.json` 免重走引导弹窗（#53，感谢 @fthinebolu-alt）；Windows 服务改用 Job 外独立自重启助手并加快任务状态检测（#54）；加固 Hub 鉴权/路由与三模式 HTTP 契约测试（#56），修复 Mermaid 10.9.1 自动修复残留异常 SVG、接入 `agy` CLI 误报桌面端更新（#45）以及 Orchestrator 切回普通模型残留 `declarativeMixinConfig` 报错（#46）。
 - 📦 **全端版本号对齐**：
-  - iOS `1.3.1`（Build `71`，TestFlight 已同步并附 `Multigravity-v1.3.1-unsigned.ipa`）；Android `1.3.1`（`versionCode 58`）；桌面/服务端网关 `mgy` `1.3.1`；Web / PWA Service Worker `v111`。
+  - iOS `1.3.2`（Build `77`，App Store 审核中 / TestFlight 已可抢先安装，附 `Multigravity-v1.3.2-unsigned.ipa`）；Android `1.3.2`（`versionCode 64`，GitHub 直装版与 Google Play 封闭测试同步）；桌面/服务端网关 `mgy` `1.3.2`（Homebrew Tap / WinGet 自动同步）；Web / PWA Service Worker `v132`。
 
 ---
 
 ## 🇭🇰🇹🇼 繁體中文更新說明
 
-> 💡 **Android 升級說明**：`v1.3.1`（`versionCode 58`）沿用自 `v1.2.7` 起採用的獨立私有正式簽章（SHA-256: `79:D8:15:B5:...35:5C:A9`）。`v1.2.7`～`v1.3.0` 或 `v1.3.1-beta.*` 用戶可直接在 App 內「設定 → 關於 → 版本」一鍵覆蓋升級；僅 `v1.2.6` 及更早版本須先解除安裝舊版再安裝一次。
+> 💡 **Android 升級說明**：`v1.3.2`（`versionCode 64`）沿用自 `v1.2.7` 起採用的獨立私有正式簽章（SHA-256: `79:D8:15:B5:...35:5C:A9`）。`v1.2.7`～`v1.3.1` 或 `v1.3.2-beta.*` 用戶可直接在 App 內「設定 → 關於 → 版本」一鍵覆蓋升級；僅 `v1.2.6` 及更早版本須先解除安裝舊版一次。
 
-- 🚀 **遠端一鍵啟動電腦端 Antigravity 與託管 CLI (`mgy -cli`)**：新增受驗證 `POST /gateway/upstream/launch`（跨平台 macOS/Windows/Linux 啟動、15 秒冷卻與 Hub 透傳），手機端僅於 `antigravity_not_running` 錯誤態提供「啟動 Antigravity」並輪詢就緒自動恢復；新增 `mgy -cli` 與 `MGY_AUTO_START_CLI=1` 自動產生 `--csrf_token` 守護 `agy remote-control serve` 及 `cli_missing_csrf` 精準診斷。
-- 🛡️ **Antigravity 2.37.0 協定對齊與核心安全加固**：對齊 Antigravity 2.37.0（企業策略校驗、MCP AppView 內嵌、低額度 `<=20%` 紅點提醒）、加固 Cockpit 額度告警防抖、中繼緩衝池化與動態島 60 秒節流，以及 E2EE/Hub 裝置綁定、敏感憑證脫敏與多實例健康守護行程黏性（#33）。
-- 📡 **三態 VPN 感知區網路由與 4 跳網路診斷中心**：蜂巢網路開啟 Tailscale / WireGuard 等內網 VPN 時自動快速探活直連 RFC1918 閘道；全端上線 4 跳鏈路探測、網路診斷子頁與脫敏現場日誌一鍵匯出。
-- 🎬 **大影片附件上傳、路徑級 ETag 重驗與離線高畫質配對 QR**：支援區網 200MB／中繼 64MB 影片上傳與行動端自適應壓縮、檔案下載 304 秒開重驗，以及 `mgy pair -open`（瀏覽器離線向量 QR 卡片）與 `-png` 匯出。
-- 🧭 **單寫入者捲動書籤、iOS 18 深度修復與 Homebrew / WinGet 生態**：重構全端對話進場捲動與閱讀書籤，根治 iOS 18 工具列按鈕點擊熱區偏移與主機選擇器重疊問題，升級流式語音聽寫與 `/btw` 附件支援，並接入 Homebrew Tap 與 WinGet 自動分發。
-- 📦 **全端版本對齊**：iOS `1.3.1`（Build `71`，附未簽章 IPA）/ Android `1.3.1`（`versionCode 58`）/ 閘道 `mgy` `1.3.1` / Web PWA `v111`。
+- 🚀 **全面適配 Antigravity 2.38.0 協定與全端功能對齊**：更新 378 項 Language Server RPC 基線、串流回應、組織/方案模型中繼資料與 BYOK API，上線自動化 `--reuse-conversation` 開關與 Changes 分頁載入。
+- 🌍 **全棧 5 語種支援（新增原生土耳其語 `tr`）**：涵蓋 Go 閘道、Web PWA、Desktop 注入、iOS、Android 與文件，完整對齊繁體中文 / 簡體中文 / English / 日本語 / Türkçe。
+- 📝 **跨端漫遊草稿同步、工作台模式與 Swarm AI 翻譯**：跨裝置即時同步未送出草稿與最多 24 個附件；新增工作台模式（手動排序、資料夾整理、Git 分支角標）、Swarm AI 翻譯與「停止前確認」開關。
+- 🛠️ **Windows 磁碟機路徑 403、裸網址自動成鏈與分流 VPN 加固**：徹底修復 Windows `file:///D:/...` 403 與誤報憑證失效，全端支援裸網址自動連結與外鏈路由修正，並強化行動網路分流 VPN／Tailscale 強制區網探活。
+- ⚡ **效能優化、囤積額度票根卡與雙端穩定性治理**：Jetbox 摘要索引與 `summaries_delta` 增量同步、囤積額度票根卡重設計、Android 新增離線展示模式並修復啟動崩潰與記憶體洩漏、iOS 修復鎖屏動態島淺色對比度與 iOS 18 長按切換主機，並修復 `agy` CLI 腦裂偵測（#57）與切號重走引導（#53）。
+- 📦 **全端版本對齊**：iOS `1.3.2`（Build `77`，App Store 審核中／TestFlight 可搶先安裝）/ Android `1.3.2`（`versionCode 64`）/ 閘道 `mgy` `1.3.2` / Web PWA `v132`。
 
 ---
 
 ## 🇺🇸 English Release Notes
 
-> 💡 **Android Upgrade Note**: `v1.3.1` (`versionCode 58`) uses the same private release signing key introduced in `v1.2.7` (SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`). Users on `v1.2.7`–`v1.3.0` or `v1.3.1-beta.*` can upgrade seamlessly in-app via **Settings → About → Version**; only users on `v1.2.6` or earlier need a one-time uninstall first.
+> 💡 **Android Upgrade Note**: `v1.3.2` (`versionCode 64`) uses the same private release signing key introduced in `v1.2.7` (SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`). Users on `v1.2.7`–`v1.3.1` or `v1.3.2-beta.*` can upgrade seamlessly in-app via **Settings → About → Version**; only users on `v1.2.6` or earlier need a one-time uninstall first.
 
 ### ✨ Highlights & New Features
 
-- 🚀 **One-Tap Remote Host Launch & Managed Antigravity CLI (`mgy -cli`) Supervisor (Gateway / iOS / Android / Web)**:
-  - **Authenticated remote / auto upstream launch**: Added `POST /gateway/upstream/launch` (with Hub multi-node routing, 15s global cooldown, and concurrent deduplication) plus `launch_capabilities` on `/gateway/status` and `503 upstream_unavailable`. Launches Antigravity Desktop cleanly on macOS (`open -g -a`, reusing Cockpit proxy settings), Windows (detecting headless Session 0), and Linux GUI sessions, controlled via `MGY_ALLOW_REMOTE_LAUNCH`, `MGY_AUTO_LAUNCH_UPSTREAM`, and `MGY_DESKTOP_APP_PATH`. Mobile and Web dynamically surface a **Launch Antigravity** button only inside `antigravity_not_running` error banners/cards (zero extra chrome when online), polling until ready and auto-retrying;
-  - **Managed `agy CLI` auto-start & diagnostics**: Added `mgy -cli` and `MGY_AUTO_START_CLI=1` to auto-generate a cryptographic UUIDv4 `--csrf_token` and supervise `agy remote-control serve` silently (hidden console and clean process-tree teardown on Windows, seamless with `mgy service`), plus `cli_missing_csrf` diagnostics, `MGY_CLI_BINARY` / `MGY_UPSTREAM_CSRF_TOKEN` / `MGY_PREFER_TARGET=cli`, and the 4-language [Antigravity CLI (`agy`) Guide](https://github.com/GHSaiMo/antigravity-mobile/blob/main/docs/agy_cli_guide_en.md).
-- 🛡️ **Antigravity 2.37.0 Parity, Quota Alert Hardening & Core Security Upgrades (Gateway / iOS / Android / Web)**:
-  - Aligned with the **Antigravity 2.37.0** protocol baseline: `FetchAdminControls` enforcement, inline `<agent-embed>` for MCP AppView, `Permission.ApprovalScopeFilter`, grapheme-safe truncation, Swarm incremental caching with weak ETag, and unified `<=20%` low-quota warnings with collapsed model-chip red indicator dots;
-  - Hardened Cockpit quota alerts, auto-switch, and calibration against upstream shard flaps and stale cache; preserved 5h quotas for Enterprise/Teams/Workspace tiers and persisted active Gemini Weekly baselines;
-  - Pooled relay buffers and throttled Live Activity APNs pushes to 60s; hardened E2EE HTTP/WS, Hub routing, and daemon discovery (skip compression for >8 MiB / precompressed media, device-bound Bearer/Cookie/query tokens, prevent Hub >8 MiB response truncation, full-stack log secret redaction, sticky healthy daemon selection #33, and stop creating legacy Electron symlinks in macOS `Antigravity.app`).
-- 📡 **3-State VPN-Aware LAN Routing, Network Diagnostics & 4-Hop Link Probe (Gateway / iOS / Android / Web)**:
-  - **3-state VPN-aware routing (iOS / Android)**: Upgraded to Direct Wi-Fi / Cellular + VPN / Plain Cellular; probe-verified RFC1918 LAN endpoints over cellular VPNs (e.g., Tailscale Subnet Router / WireGuard) connect directly with a 1.0s probe timeout and `gateway_id` verification without stalling ordinary proxy VPNs; also added automatic recovery from Cloudflare 530/1033 with active cloud route sync;
-  - **Friendly diagnostics & field log export**: Added a **4-hop link probe**, dedicated Network Status diagnostics subpage, actionable troubleshooting guides, and one-tap redacted diagnostic log export across iOS, Android, and Web.
-- 🎬 **Video Uploads, Path-Scoped ETag Revalidation & Offline Vector/PNG Pairing QR (Gateway / iOS / Android / Web)**:
-  - **Video attachments**: Enabled up to 200MB direct / 64MB relay video uploads with mobile adaptive compression and safe reader/writer track guards;
-  - **Path-scoped ETag revalidation**: Switched `/api/v1/files/raw` to `private, no-cache` with canonical resolved path hash ETags for instant 304 reuse and clean refresh on overwrite;
-  - **Offline browser & PNG pairing QR**: Added `mgy pair -open` (local offline vector QR card in default browser) and `mgy pair -png <path>`; updated the bundled `multigravity-setup` Agent Skill to default to official install scripts, background service mode, and forbid broken ASCII QR art in chats.
-- 🧭 **Single-Writer Chat Scroll & Bookmarks, iOS 18 Fixes & Homebrew / WinGet Distribution (Gateway / iOS / Android / Web)**:
-  - Unified chat entry positioning into a deterministic **single-writer bottom / manual reading bookmark state machine** (iOS adopts native iOS 18 `defaultScrollAnchor(.bottom, for: .initialOffset)`, eliminating flying focus text and retry jumps);
-  - Fixed a critical **iOS 18** `SwipeActionAdjuster` bug that swizzled inherited `UIButton.layoutSubviews` globally and shifted toolbar buttons out of their hit-test bounds, plus fixed the iOS 18 host picker ellipsis overlap, tools/thinking-only batch self-healing, stale download overlay resurrection, Tips & Gestures copy alignment, and model long-press tooltip guards;
-  - Upgraded streaming voice dictation (`stopAndFlush`, 16kHz Web resampling, Japanese Kana CJK join) and fixed `/btw` attachments/`@contextItems`, synthetic `/workflow`, Hub multi-node scoped `/gateway/slash-commands`, and clean draft appending for workflow templates;
-  - Added automated **Homebrew Tap** & **Windows WinGet** distribution, package-manager-aware `mgy update`, hardened checksums fetching and Windows proxy detection, 4-language P0/P1 audit fixes, Android image decode safety, and Play-only In-App Review.
+- 🚀 **Full Antigravity 2.38.0 Compatibility & Cross-Client Parity (Gateway / Desktop / Web / iOS / Android)**:
+  - **2.38.0 Protocol & Compatibility Restoration**: refreshed the 378-method Language Server RPC snapshot, removed deprecated RPCs with clean fallbacks so terminals and memories/rules stay available on 2.38.0, repaired 6 drifted Desktop conversation-order injection regexes, and filtered new `CORTEX_STEP_TYPE_CONFIG` steps;
+  - **2.38.0 P1/P2 Features**: adopted 2.38.0 streaming, org/plan-manager model metadata, BYOK API support, cancel hardening, and GC timer fixes; added Automation `--reuse-conversation` UI toggle with preserved custom schedule arguments and paginated Changes diff loading across clients.
+- 🌍 **Full 5-Language Support: Native Turkish (`tr` / Türkçe) Across the Entire Stack (Gateway / Desktop / Web / iOS / Android / Docs)**:
+  - Added complete Turkish localization across the Go gateway (`T5`/`Sprintf5`), Web PWA, Antigravity Desktop injections (safe DOM interceptor, AI Assist, Workbench tools), iOS (including widgets & Demo Mode), Android (including Demo Mode), and documentation — delivering 5-language parity (**简体中文 / 繁體中文 / English / 日本語 / Türkçe**).
+- 📝 **Cross-Device Roaming Drafts, Workbench Mode & Desktop Power Tools (Gateway / Desktop / iOS / Android / Web)**:
+  - **Cross-device Roaming Drafts**: sync unsent drafts and up to 24 attachments seamlessly across Desktop, Web PWA, iOS, and Android, with sent-message `cascadeId` tombstones and fixes for slash-command chip preservation and deferred shared file races;
+  - **Workbench Mode & Streamlined Settings (PR #48–#52 & #55)**: added manual conversation ordering, 5-item folder caps with archived isolation, and opt-in Git branch badges neatly grouped under third-level Workbench Mode settings; unified Interface Display and added a cross-client **Confirm before stop** toggle;
+  - **Desktop AI Assist & Swarm AI Translation**: persisted per-provider/per-host AI Assist engine profiles on the gateway, added **Swarm AI translation** across clients, surfaced a quota notice for the Antigravity Built-in engine, and centralized file transfer limits in Desktop settings (customizable on LAN, hard 64MB ceiling on E2EE relay).
+- 🛠️ **Windows Drive-Path 403 Fix, Auto-Linked URLs & Split-Tunnel VPN Hardening (Gateway / iOS / Android / Web)**:
+  - **Windows Drive-Path 403 & Accurate File-Restriction Diagnostics**: fixed Windows drive-letter URIs (`file:///D:/...`) losing the `file://` scheme into `/D:/...` and getting rejected with `HTTP 403 · access to file is restricted` (normalized across gateway and all clients); appended `cascade_id` on iOS `/api/v1/files/raw` downloads; emitted `X-Mgy-Error: file_access_restricted` across file, WeChat archive, and background task log endpoints so clients stop misreporting file permission restrictions as `auth_expired`;
+  - **Auto-Linked Bare Web URLs & External Link Routing**: bare `http(s)://` URLs in chat messages and user bubbles now auto-link across all clients; external web URLs ending in `.html`, `.md`, `.png`, `.zip`, etc. are no longer misrouted to the local file previewer; added an **Open in Default Browser** button to the iOS in-app browser;
+  - **Split-Tunnel VPN / Tailscale LAN Detection & Forced LAN Probe**: hardened split-tunnel VPN / Tailscale detection across iOS and Android with forced LAN endpoint probing and verified LAN route preservation, plus LAN probe on iOS chat resume, heartbeat silence watchdogs, and opportunistic return to Wi-Fi LAN.
+- ⚡ **Performance Upgrades, Banked Quota Ticket Cards & Unified UX (Gateway / iOS / Android / Web)**:
+  - **Jetbox summary index, ETag/304 & `summaries_delta`**: noticeably faster conversation list refreshes and smoother scrolling; Web tabs share a single `/gateway/events` leader connection, pause hidden browser viewer frames, and deduplicate foreground quota fetches;
+  - **Redesigned Banked Quota Reset Cards**: updated across all clients with a right-hand ticket stub layout and smart bucket scopes;
+  - **Unified Scroll, Diagnostics & Notifications**: standardized chat entry scroll priority and eliminated phantom bookmarks across iOS/Android/Web; upgraded copied error reports into sanitized **Agent self-heal prompts**; added tiered APNs rate limits/TTLs with zero-PII metrics, configurable iOS **Failure & Errors** alert sounds, and elevated Android alert priority with workbench/settings/notification-sound parity.
+- 📱 **Android & iOS Stability, Offline Demo Mode & Gateway Fixes (Cumulative with `v1.3.2-hotfix.1` / `hotfix.2`)**:
+  - **Android**: added an iPhone-matching **Offline Demo Mode** onboarding entry and isolated foreground services strictly to the `direct` flavor; fixed a Kotlin init-order NPE launch crash; hardened chat back navigation, eliminated embedded WebView/Activity leaks, offloaded exit I/O, and fixed opaque floating surfaces & full preference reset;
+  - **iOS**: eliminated white-on-white Lock Screen Live Activity text in light mode, fixed light/dark theme sticking, refreshed active Live Activities on cold launch, and synced in-app theme mode; anchored the Settings network status `TimelineView` schedule; restored iOS 18 large-title long-press host picker; clipped chat scroll views against the Swarm banner; added dormant StoreKit 2 voluntary Tip Jar code (100% voluntary, zero paywalls, auto-hidden until enabled in a future release);
+  - **Gateway & Upstream Fixes**: added `agy` CLI split-brain conflict detection and 5-language systemd Option A/B deployment docs (#57); synced `<userData>/app_storage.json` onboarding keys on Antigravity 2.0 account switch (#53, thanks @fthinebolu-alt); moved Windows service self-restart out-of-job (#54); hardened Hub auth/discovery/routing and added a 3-mode upstream HTTP contract test matrix (#56); fixed leaked Mermaid 10.9.1 error SVGs, `agy` CLI false desktop update prompts (#45), and lingering `declarativeMixinConfig` errors after switching off Orchestrator (#46).
 - 📦 **Version Alignment**:
-  - iOS `1.3.1` (Build `71`, available on TestFlight with `Multigravity-v1.3.1-unsigned.ipa` attached); Android `1.3.1` (`versionCode 58`); gateway `mgy` `1.3.1`; Web / PWA Service Worker `v111`.
+  - iOS `1.3.2` (Build `77`, in App Store review / live on TestFlight with `Multigravity-v1.3.2-unsigned.ipa` attached); Android `1.3.2` (`versionCode 64`, synced on GitHub Direct APK and Google Play Closed Beta); gateway `mgy` `1.3.2` (auto-synced to Homebrew Tap & WinGet); Web / PWA Service Worker `v132`.
 
 ---
 
 ## 🇯🇵 日本語リリースノート
 
-> 💡 **Android アップグレードのご案内**：`v1.3.1`（`versionCode 58`）は `v1.2.7` と同一の独立プライベート署名（SHA-256: `79:D8:15:B5:...35:5C:A9`）を使用しています。`v1.2.7`〜`v1.3.0` および `v1.3.1-beta.*` からはアプリ内「設定 → バージョン情報」よりワンタップで上書き更新できます（`v1.2.6` 以前のみ初回アンインストールが必要です）。
+> 💡 **Android アップグレードのご案内**：`v1.3.2`（`versionCode 64`）は `v1.2.7` と同一の独立プライベート署名（SHA-256: `79:D8:15:B5:...35:5C:A9`）を使用しています。`v1.2.7`〜`v1.3.1` および `v1.3.2-beta.*` からはアプリ内「設定 → バージョン情報」よりワンタップで上書き更新できます（`v1.2.6` 以前のみ初回アンインストールが必要です）。
 
-- 🚀 **モバイルからのリモート起動＆管理型 Antigravity CLI (`mgy -cli`) 自動起動**：認証付き `POST /gateway/upstream/launch`（macOS/Windows/Linux 対応・15 秒クールダウン・Hub ルーティング対応）を追加し、`antigravity_not_running` エラー時のみモバイル／Web に「Antigravity を起動」ボタンを表示して自動復帰します。`mgy -cli`／`MGY_AUTO_START_CLI=1` による `--csrf_token` 自動生成＆`agy remote-control serve` 常駐管理および 4 言語ガイドも追加しました。
-- 🛡️ **Antigravity 2.37.0 準拠＆クォータ警報・セキュリティ強化**：Antigravity 2.37.0 準拠（企業ポリシー検証、MCP AppView インライン表示、`<=20%` 低残量レッドドット）、Cockpit クォータ警報の誤検知耐性向上、リレーバッファプール化・Dynamic Island 60 秒スロットル、E2EE/Hub のデバイスバインド・ログ秘匿・健全デーモン優先（#33）を実装しました。
-- 📡 **3 状態 VPN 対応 LAN ルーティング＆4 ホップ診断センター**：モバイル回線＋Tailscale／WireGuard 等の社内 VPN 経由で 1.0 秒高速プローブにより RFC1918 ゲートウェイへ直接接続可能に。全クライアントに 4 ホップリンク診断・ネットワーク診断画面・秘匿済み診断ログエクスポートを搭載しました。
-- 🎬 **大容量動画添付・パス別 ETag 再検証・オフライン高精細 QR ペアリング**：LAN 直接 200MB／リレー 64MB 動画アップロード、`/api/v1/files/raw` の 304 即時再利用、`mgy pair -open`（ブラウザ高精細ベクター QR カード）および `-png` 書き出しに対応しました。
-- 🧭 **単一ライタースクロール＆しおり・iOS 18 徹底修正・Homebrew / WinGet 連携**：チャット初期位置と閲覧しおりを一元化し、iOS 18 でツールバーのタップ領域がずれる不具合やホスト選択メニュー重なりを根本修正。ストリーミング音声入力や `/btw` 添付修正に加え、Homebrew Tap／Windows WinGet 自動配信に対応しました。
-- 📦 **バージョン統一**：iOS `1.3.1` (Build `71`・未署名 IPA 同梱) / Android `1.3.1` (`versionCode 58`) / ゲートウェイ `mgy` `1.3.1` / Web PWA `v111`。
+- 🚀 **Antigravity 2.38.0 完全対応＆全クライアント機能同期**：378 件の Language Server RPC ベースライン刷新、2.38.0 ストリーミング／組織・プラン管理モデル／BYOK API、オートメーション `--reuse-conversation` トグル、Changes ページネーションに対応。
+- 🌍 **フルスタック 5 言語対応（ネイティブトルコ語 `tr` 追加）**：ゲートウェイ、Web PWA、Desktop、iOS、Android、ドキュメントの全領域で日本語・英語・簡体字・繁体字・トルコ語の 5 言語を統一。
+- 📝 **クロスデバイス下書き同期・ワークベンチモード・Swarm AI 翻訳**：Desktop／Web／iOS／Android 間で未送信下書きと最大 24 件の添付ファイルをリアルタイム同期。手動並び替え・フォルダ管理・Git ブランチバッジ（ワークベンチモード）および Swarm AI 翻訳、停止前確認トグルを追加。
+- 🛠️ **Windows ドライブ文字パス 403 修正・URL 自動リンク・スプリット VPN 強化**：`file:///D:/...` の 403 エラーと認証切れ誤判定を解消。チャット内の生 URL を自動リンク化し、スプリット VPN／Tailscale 環境での強制 LAN プローブを強化。
+- ⚡ **高速化・貯蓄クォータチケットカード・安定性向上**：Jetbox 概要インデックス＆`summaries_delta` 差分同期、Android オフラインデモモード追加＆起動時 NPE 修正・WebView リーク解消、iOS ロック画面 Live Activity ライトモード視認性修正、`agy` CLI スプリットブレイン検出（#57）およびアカウント切替時のオンボーディング同期（#53）を収録。
+- 📦 **バージョン統一**：iOS `1.3.2` (Build `77`・App Store 審査中／TestFlight 配信中・未署名 IPA 同梱) / Android `1.3.2` (`versionCode 64`) / ゲートウェイ `mgy` `1.3.2` / Web PWA `v132`。
+
+---
+
+## 🇹🇷 Türkçe Sürüm Notları
+
+> 💡 **Android Güncelleme Notu**: `v1.3.2` (`versionCode 64`), `v1.2.7` ile tanıtılan aynı özel release imzasını kullanır. `v1.2.7`–`v1.3.1` veya `v1.3.2-beta.*` kullanıcıları doğrudan **Ayarlar → Hakkında → Sürüm** üzerinden tek dokunuşla güncelleyebilir.
+
+- 🚀 **Tam Antigravity 2.38.0 Uyumluluğu**: 378 Language Server RPC güncellemesi, 2.38.0 akış/kuruluş model meta verileri ve BYOK API desteği, otomasyonlarda `--reuse-conversation` seçeneği ve sayfalanmış Changes görünümü.
+- 🌍 **Tam 5 Dilde Yerel Destek (Yeni Türkçe `tr`)**: Go ağ geçidi, Web PWA, Desktop enjeksiyonları, iOS, Android ve tüm belgelerde tam yerel Türkçe desteği.
+- 📝 **Cihazlar Arası Taslak Senkronizasyonu, Workbench Modu ve Swarm AI Çevirisi**: Desktop, Web, iOS ve Android arasında 24 eke kadar gerçek zamanlı taslak senkronizasyonu, manuel konuşma sıralama, Git dal rozetleri, Swarm AI çevirisi ve durdurma öncesi onay seçeneği.
+- 🛠️ **Windows Sürücü Yolu 403 Düzeltmesi, Otomatik URL Bağlantıları ve VPN/Tailscale İyileştirmeleri**: Windows `file:///D:/...` 403 ve yanlış oturum süresi doldu uyarıları düzeltildi; ham `http(s)://` bağlantıları otomatik tıklanabilir hale getirildi ve bölünmüş tünelli VPN/Tailscale LAN algılaması güçlendirildi.
+- ⚡ **Performans ve Kararlılık**: Jetbox özet dizini ve `summaries_delta`, yeniden tasarlanan birikmiş kota kartları, Android Çevrimdışı Demo Modu ve başlatma çökmesi/WebView sızıntı düzeltmeleri, iOS açık mod Kilit Ekranı Live Activity kontrast düzeltmesi ve `agy` CLI çakışma tespiti (#57).
+- 📦 **Sürüm Hizalaması**: iOS `1.3.2` (Build `77`, App Store incelemesinde / TestFlight'ta yayında) · Android `1.3.2` (`versionCode 64`) · `mgy` `1.3.2` · Web PWA `v132`.

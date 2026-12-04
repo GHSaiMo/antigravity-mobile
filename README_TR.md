@@ -33,7 +33,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>Web Sitesi</b>: <a href="https://multigravity.app/">multigravity.app</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">iOS için İndir</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Herkese Açık Beta</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Son Sürüm v1.3.1</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat Grubu</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Destek Ol</a>
+  🌐 <b>Web Sitesi</b>: <a href="https://multigravity.app/">multigravity.app</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">iOS için İndir</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Herkese Açık Beta</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Son Sürüm v1.3.2</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat Grubu</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Destek Ol</a>
 </p>
 
 > 🎉 **iOS için Multigravity artık Apple App Store'da resmi olarak yayında!**  
@@ -85,8 +85,8 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 </details>
 
 ### 2. Mobil / Web İstemcisini Kurun veya Açın
-- **iOS**: 🎉 Apple App Store'da resmi olarak yayında! Tek dokunuşla **[App Store](https://apps.apple.com/app/id6835508934)** üzerinden yükleyin (yerel **Türkçe / English / 简体中文 / 繁體中文 / 日本語** arayüz), **[TestFlight Herkese Açık Beta](https://testflight.apple.com/join/YM7f4aSK)** programına katılın ya da [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) sayfasından `Multigravity-v1.3.1-unsigned.ipa` dosyasını sideload edin (kaynak koddan derlemek için bkz. [iOS Yerel Derleme ve Cihaz Hata Ayıklama Rehberi](docs/ios_build_guide_tr.md)).
-- **Android**: [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) sayfasından `Multigravity-v1.3.1.apk` dosyasını doğrudan indirin (özel release anahtar depomuzla imzalıdır; **Ayarlar → Hakkında → Sürüm** altında SHA-256 doğrulamalı uygulama içi güncellemeleri ve [Obtainium](https://github.com/ImranR98/Obtainium) takibini destekler; mevcut `v1.2.7`–`v1.3.0` kullanıcıları doğrudan üzerine kurabilir, `v1.2.6` ve öncesi kullanıcıların tek seferlik eski sürümü kaldırması gerekir).
+- **iOS**: 🎉 Apple App Store'da resmi olarak yayında! Tek dokunuşla **[App Store](https://apps.apple.com/app/id6835508934)** üzerinden yükleyin (yerel **Türkçe / English / 简体中文 / 繁體中文 / 日本語** arayüz), **[TestFlight Herkese Açık Beta](https://testflight.apple.com/join/YM7f4aSK)** programına katılın ya da [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) sayfasından `Multigravity-v1.3.2-unsigned.ipa` dosyasını sideload edin (kaynak koddan derlemek için bkz. [iOS Yerel Derleme ve Cihaz Hata Ayıklama Rehberi](docs/ios_build_guide_tr.md)).
+- **Android**: [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) sayfasından `Multigravity-v1.3.2.apk` dosyasını doğrudan indirin (özel release anahtar depomuzla imzalıdır; **Ayarlar → Hakkında → Sürüm** altında SHA-256 doğrulamalı uygulama içi güncellemeleri ve [Obtainium](https://github.com/ImranR98/Obtainium) takibini destekler; mevcut `v1.2.7`–`v1.3.1` kullanıcıları doğrudan üzerine kurabilir, `v1.2.6` ve öncesi kullanıcıların tek seferlik eski sürümü kaldırması gerekir).
 - **PC Masaüstü Web / Mobil PWA**: Uygulama kurulumu gerekmez. `mgy` konsolunda gösterilen kalıcı özel alt alan adınızı (`https://<8hex>.multigravity.app`) açarak PC'de tam **Masaüstü Çalışma Alanını (PWA olmayan)** kullanabilir veya mobil PWA'yı (`/?view=pwa`) Ana Ekranınıza ekleyebilirsiniz — tamamen E2EE korumalıdır ve yeniden eşleştirme gerekmeden düğüm değişikliklerini otomatik izler.
 
 ### 3. Başlatın ve QR Kodu Tarayarak Eşleştirin
@@ -198,7 +198,7 @@ Mobil İstemciler (iOS / Android / PWA) ──[LAN / Tailscale / Sıfır Bilgi E
 mgy                  # Gateway'i ön planda başlatır ve eşleştirme QR kodunu yazdırır (Türkçe için: mgy --lang tr)
 mgy service install  # Yerel otomatik başlayan arka plan servisini kaydeder (Windows Task Scheduler / macOS launchd / Linux systemd)
 mgy service status   # Servis durumunu ve günlükleri inceler (start / stop / restart / logs -f / uninstall destekler)
-mgy update           # mgy gateway güncellemelerini denetler ve uygular (belirli sürüm destekler, örn. mgy update v1.3.1)
+mgy update           # mgy gateway güncellemelerini denetler ve uygular (belirli sürüm destekler, örn. mgy update v1.3.2)
 mgy pair             # Yeni eşleştirme QR kodu üretir (-copy / -uri / 6 karakterli Hub kodu için -hub destekler)
 mgy hub              # Çoklu makine Hub'ını başlatır (LAN üzerindeki mgy makinelerini otomatik tarar; -headless destekler)
 mgy hub pair <ad>    # Keşfedilen bir LAN mgy makinesini 6 karakterli onay koduyla eşleştirir

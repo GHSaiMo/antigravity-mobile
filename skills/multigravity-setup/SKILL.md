@@ -64,12 +64,12 @@ realpath "$(command -v mgy)" 2>/dev/null || readlink -f "$(command -v mgy)" 2>/d
 
 ### Case B: Fresh install — Prefer pinned official releases or package managers
 
-Always download installers from a **pinned official release tag** (never execute floating `main` scripts through unofficial third-party mirrors — routing the installer script itself through a third-party proxy can bypass the script's SHA-256 verification). First look up the latest stable tag on [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (e.g. `v1.3.1`), download the official installer script to inspect it, then execute:
+Always download installers from a **pinned official release tag** (never execute floating `main` scripts through unofficial third-party mirrors — routing the installer script itself through a third-party proxy can bypass the script's SHA-256 verification). First look up the latest stable tag on [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (e.g. `v1.3.2`), download the official installer script to inspect it, then execute:
 
 1. **macOS / Linux / NAS / WSL / Git Bash (pinned official release script):**
    ```bash
-   # Pin to the latest verified release tag (example: v1.3.1)
-   MGY_TAG="v1.3.1"
+   # Pin to the latest verified release tag (example: v1.3.2)
+   MGY_TAG="v1.3.2"
    curl -fsSL "https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/${MGY_TAG}/scripts/install.sh" -o /tmp/mgy-install.sh
    # Review /tmp/mgy-install.sh before running if required by host policy
    bash /tmp/mgy-install.sh "${MGY_TAG}" && rm -f /tmp/mgy-install.sh
@@ -81,8 +81,8 @@ Always download installers from a **pinned official release tag** (never execute
    # Option 1: Official WinGet package (no remote script execution)
    winget install GHSaiMo.Multigravity
 
-   # Option 2: Download pinned official release script, inspect, then run (example: v1.3.1)
-   $mgyTag = "v1.3.1"
+   # Option 2: Download pinned official release script, inspect, then run (example: v1.3.2)
+   $mgyTag = "v1.3.2"
    $installer = Join-Path $env:TEMP "mgy-install.ps1"
    Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/$mgyTag/scripts/install.ps1" -OutFile $installer
    & $installer $mgyTag
