@@ -1540,8 +1540,15 @@ window.loadAgentEmbedContent = function(cardOrId, src, forceRefresh = false) {
   const params = new URLSearchParams();
   params.set("uri", src);
   fetch(`/api/v1/files/content?${params.toString()}`)
-    .then(res => {
-      if (!res.ok) throw new Error("HTTP " + res.status);
+    .then(async res => {
+      if (!res.ok) {
+        let errObj = null;
+        try { errObj = await res.json(); } catch (_) {}
+        if (window.ErrorDiagnostics && typeof window.ErrorDiagnostics.buildHttpError === "function") {
+          throw window.ErrorDiagnostics.buildHttpError(res, errObj || {}, "/api/v1/files/content");
+        }
+        throw new Error((errObj && (errObj.message || errObj.error)) || ("HTTP " + res.status));
+      }
       return res.json();
     })
     .then(data => {

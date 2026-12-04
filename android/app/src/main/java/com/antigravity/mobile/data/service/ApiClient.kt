@@ -1770,7 +1770,7 @@ class ApiClient(
             val req = buildAuthorizedRequest(url).get().build()
             client.newCall(req).await().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext Result.failure(RuntimeException("解析聊天记录失败: HTTP %d".loc(response.code)))
+                    return@withContext Result.failure(RuntimeException(formatHttpError(response)))
                 }
                 val bodyStr = response.body?.string() ?: "{}"
                 val parsed = json.decodeFromString<WeChatChatArchive>(bodyStr)
@@ -3462,10 +3462,10 @@ class ApiClient(
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(request).await().use { response ->
-                val respStr = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
+                    return@withContext Result.failure(RuntimeException(formatHttpError(response)))
                 }
+                val respStr = response.body?.string().orEmpty()
                 Result.success(json.decodeFromString<BackgroundTaskLogResponse>(respStr))
             }
         } catch (e: Exception) {

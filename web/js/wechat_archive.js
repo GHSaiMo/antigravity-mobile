@@ -379,7 +379,14 @@ const WeChatArchiveModal = (() => {
         params.set("cascade_id", activeCascadeId);
       }
       const resp = await fetch(`/api/v1/files/wechat-chat?${params.toString()}`);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      if (!resp.ok) {
+        let errObj = null;
+        try { errObj = await resp.json(); } catch (_) {}
+        if (window.ErrorDiagnostics && typeof window.ErrorDiagnostics.buildHttpError === "function") {
+          throw window.ErrorDiagnostics.buildHttpError(resp, errObj || {}, "/api/v1/files/wechat-chat");
+        }
+        throw new Error((errObj && (errObj.message || errObj.error)) || `HTTP ${resp.status}`);
+      }
       const data = await resp.json();
       if (!data.is_wechat_archive) {
         close();

@@ -751,11 +751,16 @@ async function fetchFileContent(uri, cascadeId) {
   if (cascadeId) params.set("cascade_id", cascadeId);
   const resp = await fetch(`/api/v1/files/content?${params.toString()}`);
   if (!resp.ok) {
-    let msg = `HTTP ${resp.status}`;
+    let errObj = null;
     try {
-      const err = await resp.json();
-      if (err.error) msg = err.error;
+      errObj = await resp.json();
     } catch (_) {}
+    if (window.ErrorDiagnostics && typeof window.ErrorDiagnostics.buildHttpError === "function") {
+      const httpErr = window.ErrorDiagnostics.buildHttpError(resp, errObj || {}, "/api/v1/files/content");
+      httpErr.status = resp.status;
+      throw httpErr;
+    }
+    const msg = (errObj && (errObj.message || errObj.error)) || `HTTP ${resp.status}`;
     const httpErr = new Error(msg);
     httpErr.status = resp.status;
     throw httpErr;
