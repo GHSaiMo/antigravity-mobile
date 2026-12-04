@@ -975,14 +975,40 @@ fun ChatScreen(
         }
     }
 
-    // 语音通话期间保持屏幕常亮活跃，避免手机自动息屏断流
+    // 语音通话期间保持屏幕常亮、绑定通话音量键流，并在切回前台时自动恢复音频焦点与扬声器/耳机路由
     val currentLocalView = LocalView.current
-    DisposableEffect(isInVoiceCall) {
+    val voiceLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(isInVoiceCall, voiceLifecycleOwner) {
         if (isInVoiceCall) {
-            val previous = currentLocalView.keepScreenOn
+            val previousKeepScreenOn = currentLocalView.keepScreenOn
             currentLocalView.keepScreenOn = true
+            var ctx: android.content.Context? = context
+            while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) {
+                ctx = ctx.baseContext
+            }
+            val hostActivity = ctx as? android.app.Activity
+            val previousVolumeStream = hostActivity?.volumeControlStream
+                ?: android.media.AudioManager.USE_DEFAULT_STREAM_TYPE
+            hostActivity?.volumeControlStream = android.media.AudioManager.STREAM_VOICE_CALL
+
+            var pausedDuringCall = false
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_PAUSE -> pausedDuringCall = true
+                    Lifecycle.Event.ON_RESUME -> {
+                        if (pausedDuringCall) {
+                            pausedDuringCall = false
+                            voiceCall.onForegroundResumed()
+                        }
+                    }
+                    else -> {}
+                }
+            }
+            voiceLifecycleOwner.lifecycle.addObserver(observer)
             onDispose {
-                currentLocalView.keepScreenOn = previous
+                voiceLifecycleOwner.lifecycle.removeObserver(observer)
+                currentLocalView.keepScreenOn = previousKeepScreenOn
+                hostActivity?.volumeControlStream = previousVolumeStream
             }
         } else {
             onDispose {}
