@@ -1,6 +1,23 @@
 import Foundation
 
 extension APIClient {
+    internal static let sendMessageDefaultTimeout: TimeInterval = 30.0
+    internal static let sendMessageMediaTimeout: TimeInterval = 90.0
+
+    internal static func sendMessageRPCTimeout(
+        text: String,
+        images: [Data]?,
+        attachmentIds: [String]?
+    ) -> TimeInterval {
+        let hasImages = images?.isEmpty == false
+        let hasAttachments = attachmentIds?.isEmpty == false
+        let hasEmbeddedAttachmentBlock = text.contains(AttachmentRules.blockHeader)
+        if hasImages || hasAttachments || hasEmbeddedAttachmentBlock {
+            return sendMessageMediaTimeout
+        }
+        return sendMessageDefaultTimeout
+    }
+
     // Send a message to cascade
     public func sendMessage(
         cascadeId: String,
@@ -47,11 +64,17 @@ extension APIClient {
         if let m = model, !m.isEmpty {
             headers["X-Antigravity-Model"] = m
         }
+        let rpcTimeout = Self.sendMessageRPCTimeout(
+            text: text,
+            images: images,
+            attachmentIds: attachmentIds
+        )
         let _: EmptyResponse = try await rpc(
             method: "SendUserCascadeMessage",
             body: req,
             baseURL: baseURL,
-            additionalHeaders: headers.isEmpty ? nil : headers
+            additionalHeaders: headers.isEmpty ? nil : headers,
+            timeoutInterval: rpcTimeout
         )
     }
     
@@ -94,7 +117,8 @@ extension APIClient {
             method: "SendUserCascadeMessage",
             body: req,
             baseURL: baseURL,
-            additionalHeaders: headers
+            additionalHeaders: headers,
+            timeoutInterval: Self.sendMessageDefaultTimeout
         )
     }
 

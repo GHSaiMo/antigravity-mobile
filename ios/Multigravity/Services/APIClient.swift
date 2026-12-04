@@ -64,12 +64,29 @@ public final class APIClient: Sendable {
         NotificationCenter.default.post(name: .deviceTokenRevoked, object: nil, userInfo: ["epoch": reqEpoch])
     }
 
+    public static let defaultRPCTimeout: TimeInterval = 15.0
+    public static let largePayloadRPCTimeout: TimeInterval = 90.0
+    public static let largePayloadByteThreshold: Int = 256 * 1024
+
+    internal static func resolvedRPCTimeout(
+        explicitTimeout: TimeInterval?,
+        bodyByteCount: Int
+    ) -> TimeInterval {
+        let candidate = explicitTimeout ?? defaultRPCTimeout
+        let base = candidate > 0 ? candidate : defaultRPCTimeout
+        if bodyByteCount >= largePayloadByteThreshold {
+            return max(base, largePayloadRPCTimeout)
+        }
+        return base
+    }
+
     // Core ConnectRPC POST request
     public func rpc<Req: Encodable, Resp: Decodable>(
         method: String,
         body: Req,
         baseURL: URL,
-        additionalHeaders: [String: String]? = nil
+        additionalHeaders: [String: String]? = nil,
+        timeoutInterval: TimeInterval? = nil
     ) async throws -> Resp {
         let endpoint = baseURL.appendingPathComponent("api/exa.language_server_pb.LanguageServerService/\(method)")
         var request = URLRequest(url: endpoint)
@@ -81,8 +98,12 @@ public final class APIClient: Sendable {
                 request.setValue(v, forHTTPHeaderField: k)
             }
         }
-        request.httpBody = try Self.sharedEncoder.encode(body)
-        request.timeoutInterval = 15.0
+        let encodedBody = try Self.sharedEncoder.encode(body)
+        request.httpBody = encodedBody
+        request.timeoutInterval = Self.resolvedRPCTimeout(
+            explicitTimeout: timeoutInterval,
+            bodyByteCount: encodedBody.count
+        )
         
         let reqEpoch = GatewayRuntimeState.shared.epoch
         let data: Data

@@ -808,11 +808,13 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 
 	startRaw, code, err := p.callUpstreamRPC(r.Context(), "StartCascade", startPayload)
 	if err != nil {
+		cleanupStagedMediaPaths(msgMap)
 		annotateUpstreamErrorHeader(w.Header(), code, []byte(err.Error()))
 		writeRPCError(w, code, err.Error())
 		return
 	}
 	if code != http.StatusOK {
+		cleanupStagedMediaPaths(msgMap)
 		annotateUpstreamErrorHeader(w.Header(), code, startRaw)
 		writeRPCError(w, code, strings.TrimSpace(string(startRaw)))
 		return
@@ -821,6 +823,7 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		CascadeID string `json:"cascadeId"`
 	}
 	if err := json.Unmarshal(startRaw, &startRes); err != nil || strings.TrimSpace(startRes.CascadeID) == "" {
+		cleanupStagedMediaPaths(msgMap)
 		annotateUpstreamErrorHeader(w.Header(), http.StatusBadGateway, nil)
 		writeRPCError(w, http.StatusBadGateway, "upstream StartCascade returned empty cascadeId")
 		return
@@ -871,7 +874,13 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 		applyOrchestratorAgentSpec(msgMap, cfgObj)
 	}
 
-	sendRaw, sendCode, sendErr := p.callUpstreamRPC(r.Context(), "SendUserCascadeMessage", msgMap)
+	if r.Context().Err() != nil {
+		cleanupStagedMediaPaths(msgMap)
+		return
+	}
+	sendCtx, sendCancel := context.WithTimeout(context.WithoutCancel(r.Context()), sendUserCascadeUpstreamTimeout)
+	defer sendCancel()
+	sendRaw, sendCode, sendErr := p.callUpstreamRPCLong(sendCtx, "SendUserCascadeMessage", msgMap)
 	if sendErr != nil {
 		annotateUpstreamErrorHeader(w.Header(), sendCode, []byte(sendErr.Error()))
 		writeRPCError(w, sendCode, sendErr.Error())
@@ -1064,7 +1073,13 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 		applyOrchestratorAgentSpec(msgMap, cfgObj)
 	}
 
-	sendRaw, sendCode, sendErr := p.callUpstreamRPC(r.Context(), "SendUserCascadeMessage", msgMap)
+	if r.Context().Err() != nil {
+		cleanupStagedMediaPaths(msgMap)
+		return
+	}
+	replySendCtx, replySendCancel := context.WithTimeout(context.WithoutCancel(r.Context()), sendUserCascadeUpstreamTimeout)
+	defer replySendCancel()
+	sendRaw, sendCode, sendErr := p.callUpstreamRPCLong(replySendCtx, "SendUserCascadeMessage", msgMap)
 	if sendErr != nil {
 		annotateUpstreamErrorHeader(w.Header(), sendCode, []byte(sendErr.Error()))
 		writeRPCError(w, sendCode, sendErr.Error())

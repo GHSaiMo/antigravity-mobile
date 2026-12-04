@@ -227,10 +227,14 @@ func (h *Hub) forwardHTTPToNode(
 		outReq.ContentLength = r.ContentLength
 	}
 
-	// Pick streaming client for streaming endpoints or file downloads; RPC client otherwise.
+	// Pick streaming client (no 30s rpcClient cap) for streaming endpoints, file transfers,
+	// and slow mutating RPCs that may ingest large video/media attachments upstream.
 	client := h.rpcClient
 	if strings.Contains(reqPath, "Stream") || strings.Contains(reqPath, "stream") ||
-		strings.HasPrefix(reqPath, "/api/v1/files/") || strings.HasPrefix(reqPath, "/api/v1/attachments") {
+		strings.HasPrefix(reqPath, "/api/v1/files/") || strings.HasPrefix(reqPath, "/api/v1/attachments") ||
+		isRPCMethod(reqPath, "SendUserCascadeMessage") ||
+		reqPath == "/gateway/btw/start" || reqPath == "/gateway/btw/reply" ||
+		reqPath == "/api/v1/cockpit/switch" {
 		client = h.streamClient
 	}
 

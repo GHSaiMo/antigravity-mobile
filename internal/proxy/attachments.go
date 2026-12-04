@@ -764,6 +764,54 @@ func appendStagedNativeMedia(rawMap map[string]interface{}, inbox string, atts [
 	return added
 }
 
+// canonicalMediaURIForDedup normalizes per-send staged attachment URIs
+// (file://<inbox>/.tmp/media-<rand>/<id16>-<name>) to a stable content-addressed key
+// so short-window hash deduplication still matches retries of attachment/video messages.
+func canonicalMediaURIForDedup(uri string) string {
+	if !strings.HasPrefix(uri, "file://") {
+		return uri
+	}
+	rawPath := filepath.Clean(strings.TrimPrefix(uri, "file://"))
+	stageDir := filepath.Dir(rawPath)
+	if strings.HasPrefix(filepath.Base(stageDir), "media-") && filepath.Base(filepath.Dir(stageDir)) == ".tmp" {
+		return "staged:" + filepath.Base(rawPath)
+	}
+	return uri
+}
+
+// cleanupStagedMediaPaths removes per-send <inbox>/.tmp/media-<rand> staging directories
+// created by appendStagedNativeMedia when a request aborts or is deduplicated before reaching
+// upstream language_server. Canonical files in <inbox>/<yyyy-MM>/ are never touched.
+func cleanupStagedMediaPaths(rawMap map[string]interface{}) {
+	if rawMap == nil {
+		return
+	}
+	mediaList, ok := rawMap["media"].([]interface{})
+	if !ok || len(mediaList) == 0 {
+		return
+	}
+	inbox, err := AttachmentInboxDir()
+	if err != nil || inbox == "" {
+		return
+	}
+	tmpRoot := filepath.Clean(filepath.Join(inbox, ".tmp"))
+	for _, item := range mediaList {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		uri, ok := m["uri"].(string)
+		if !ok || !strings.HasPrefix(uri, "file://") {
+			continue
+		}
+		stagedPath := filepath.Clean(strings.TrimPrefix(uri, "file://"))
+		stageDir := filepath.Dir(stagedPath)
+		if filepath.Dir(stageDir) == tmpRoot && strings.HasPrefix(filepath.Base(stageDir), "media-") {
+			_ = os.RemoveAll(stageDir)
+		}
+	}
+}
+
 // applyAttachmentsToMessage consumes the "attachments" field of a SendUserCascadeMessage body and
 // appends the attachment block to both "text" and "items[0].text". It returns whether the body
 // was changed. The "attachments" key is always removed so it never reaches the language server.

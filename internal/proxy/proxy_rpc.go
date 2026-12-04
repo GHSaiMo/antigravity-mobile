@@ -435,9 +435,10 @@ func (p *Proxy) handleCancelCascadeInvocation(w http.ResponseWriter, r *http.Req
 }
 
 type bufferedResponseWriter struct {
-	header     http.Header
-	body       *bytes.Buffer
-	statusCode int
+	header      http.Header
+	body        *bytes.Buffer
+	statusCode  int
+	wroteHeader bool
 }
 
 func newBufferedResponseWriter() *bufferedResponseWriter {
@@ -460,10 +461,16 @@ func (b *bufferedResponseWriter) Header() http.Header {
 }
 
 func (b *bufferedResponseWriter) WriteHeader(code int) {
-	b.statusCode = code
+	if !b.wroteHeader {
+		b.statusCode = code
+		b.wroteHeader = true
+	}
 }
 
 func (b *bufferedResponseWriter) Write(p []byte) (int, error) {
+	if !b.wroteHeader {
+		b.wroteHeader = true
+	}
 	return b.body.Write(p)
 }
 

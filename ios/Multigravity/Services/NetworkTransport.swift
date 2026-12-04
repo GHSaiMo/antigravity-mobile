@@ -22,6 +22,7 @@ public final class NetworkTransport: Sendable {
     public static let shared = NetworkTransport()
     
     private let fallbackSession: URLSession
+    private let extendedTimeoutSession: URLSession
     
     public var isCellular: Bool {
         NetworkStatus.shared.isCellular
@@ -44,6 +45,15 @@ public final class NetworkTransport: Sendable {
         config.httpCookieStorage = nil
         config.protocolClasses = [DemoURLProtocol.self] + (config.protocolClasses ?? [])
         self.fallbackSession = URLSession(configuration: config, delegate: nil, delegateQueue: nil)
+
+        let longConfig = URLSessionConfiguration.default
+        longConfig.timeoutIntervalForRequest = 120
+        longConfig.timeoutIntervalForResource = 300
+        longConfig.httpShouldSetCookies = false
+        longConfig.httpCookieAcceptPolicy = .never
+        longConfig.httpCookieStorage = nil
+        longConfig.protocolClasses = [DemoURLProtocol.self] + (longConfig.protocolClasses ?? [])
+        self.extendedTimeoutSession = URLSession(configuration: longConfig, delegate: nil, delegateQueue: nil)
     }
     
     /// Decorates HTTPURLResponse with X-Antigravity-Interface header to indicate actual interface used
@@ -351,7 +361,12 @@ public final class NetworkTransport: Sendable {
                 }
             }
         }
-        let (data, response) = try await fallbackSession.data(for: req)
+        // Requests with an explicit long timeout (> 60s, e.g. 90s video/media SendUserCascadeMessage
+        // or 120s account switch) use a dedicated session whose timeoutIntervalForRequest is 120s,
+        // avoiding any risk of default 15s session-level request timeout interference while preserving
+        // fallbackSession's 15s default for callers that leave URLRequest.timeoutInterval at 60s.
+        let session = req.timeoutInterval > 60 ? extendedTimeoutSession : fallbackSession
+        let (data, response) = try await session.data(for: req)
         return (data, response, false)
     }
 
@@ -1754,7 +1769,7 @@ public final class NetworkTransport: Sendable {
         }
         
         let connection = NWConnection(host: NWEndpoint.Host(bareHost), port: port, using: .tcp)
-        try await Self.waitUntilReady(connection, timeout: request.timeoutInterval > 0 ? request.timeoutInterval : 8)
+        try await Self.waitUntilReady(connection, timeout: request.timeoutInterval > 0 ? min(request.timeoutInterval, 15) : 8)
         defer { connection.cancel() }
         
         let payload = HTTP11Codec.buildRequest(request, url: url, bareHost: bareHost, keepAlive: false)
@@ -1874,7 +1889,11 @@ public final class NetworkTransport: Sendable {
                 connection.cancel()
                 throw URLError(.timedOut)
             }
-            let chunk = try await receiveChunk(connection, timeout: min(remaining, 30))
+            // Before the first response byte arrives, allow waiting up to the full remaining request
+            // deadline (e.g. 90s for video/media SendUserCascadeMessage). Once response bytes start
+            // arriving, enforce a 30s per-chunk idle timeout to detect stalled sockets promptly.
+            let chunkTimeout = accumulator.buffer.isEmpty ? remaining : min(remaining, 30)
+            let chunk = try await receiveChunk(connection, timeout: chunkTimeout)
             if accumulator.buffer.count + chunk.count > maxRawResponseBytes {
                 connection.cancel()
                 throw URLError(.dataLengthExceedsMaximum)
