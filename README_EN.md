@@ -255,8 +255,8 @@ make test           # Run Go unit and integration tests
 
 ## ❓ FAQ
 
-- **Is there a native iOS or Android mobile app for Google Antigravity?**  
-  Google provides an official web-based Remote Control (PWA) experience for Antigravity. **Multigravity** (`GHSaiMo/antigravity-mobile`) is an independent, MIT open-source **native iOS (App Store) and Android companion app** built specifically for developers who want native mobile performance, lock-screen APNs command approvals, Dynamic Island progress tracking, Home/Lock Screen quota widgets, and full `/swarm` monitoring without pinching a remote desktop screen.
+- **Can you use Google Antigravity on your phone? Is there an official native iOS or Android app?**  
+  As of December 2026, Google's Play Store listing for `Google Antigravity` targets **Googlebook OS** rather than ordinary phones, and there is no official standalone iOS app — Google's official mobile route is browser-based Remote Control (Web PWA), while unrelated store apps named "Antigravity" belong to drones. **Multigravity** (`GHSaiMo/antigravity-mobile`, [multigravity.app](https://multigravity.app/)) is an independent, 100% free **MIT open-source native iOS (App Store) and Android (signed APK + Google Play beta) companion app** featuring lock-screen APNs command approvals, Dynamic Island progress tracking, Home/Lock Screen 5h/7d quota widgets, and full `/swarm` monitoring.
 - **How is Multigravity different from `multigravity-pro` or third-party wrappers like T3 Code?**  
   Multigravity is strictly a **mobile & remote companion** (CLI binary `mgy`, official site [multigravity.app](https://multigravity.app/)) for your official local Antigravity IDE/CLI — it is **not** a desktop multi-profile launcher (`multigravity-pro`) and **not** a third-party coding harness. Your official local Antigravity instance executes every model call, skill, MCP server, and `/swarm` worker natively on your own machine.
 - **Does Multigravity upload my source code or Google account credentials to a third-party cloud?**  

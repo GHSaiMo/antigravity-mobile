@@ -254,8 +254,8 @@ make test           # 运行 Go 单元与集成测试
 
 ## ❓ 常见问题（FAQ）
 
-- **Google Antigravity 有原生 iOS / Android 手机 App 吗？**  
-  Google 官方目前提供的是网页版 Remote Control（PWA），尚未推出独立原生 App。**Multigravity**（开源仓库 `GHSaiMo/antigravity-mobile`、官网 [multigravity.app/zh.html](https://multigravity.app/zh.html)）是社区独立维护的 **MIT 开源原生 iOS / Android 移动伴侣**，专为希望获得原生流畅度、锁屏 APNs 快捷审批、灵动岛实时步骤、桌面/锁屏额度小组件与完整 `/swarm` 看板的开发者打造。
+- **Google Antigravity 有手机端吗？有官方原生 iOS / Android 手机 App 吗？**  
+  截至 2026 年 12 月，Google Play 上的 `Google Antigravity` 面向 **Googlebook OS / 大屏设备**，普通 Android 手机与 iPhone 尚无官方独立原生 App，官方手机路线为浏览器版 Remote Control（Web PWA）；应用商店中同名的「影翎 Antigravity」则是无人机软件。**Multigravity**（开源仓库 `GHSaiMo/antigravity-mobile`、官网 [multigravity.app/zh.html](https://multigravity.app/zh.html)）是社区独立维护、100% 免费的 **MIT 开源原生 iOS（App Store 已上架）/ Android（签名 APK + Google Play 闭测）移动伴侣**，补齐了锁屏 APNs 快捷审批、灵动岛实时步骤、桌面/锁屏额度小组件与完整 `/swarm` 看板。
 - **Multigravity 与桌面多开脚本（如 `multigravity-pro`）或第三方套壳工具有什么区别？**  
   Multigravity 是专注**手机与跨端远程操控**的原生移动伴侣（命令行工具为 `mgy`），与桌面多开脚本无关，也**不是**第三方 AI 套壳或 API 代理。所有模型调用、Skills、MCP 工具与 `/swarm` 编排仍 100% 在你电脑上的官方原版 Antigravity 内本地执行。
 - **代码或 Google 账号凭据会上传到开发者服务器吗？**  
