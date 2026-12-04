@@ -420,7 +420,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					}
 				} else if !runningSubagents[id] {
 					if la := w.notifier.LiveActivity(); la != nil && la.HasStateForCascade(id) {
-						cid, dTitle, st := id, title, steps
+						cid, dTitle, st, summaryStatus := id, title, steps, status
 						deferred = append(deferred, func() {
 							details, err := w.proxy.FetchTrajectoryDetails(cid, 250*time.Millisecond)
 							if err == nil && details != nil {
@@ -435,11 +435,19 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								finalStatus := "COMPLETED"
 								if details.Status == "CASCADE_RUN_STATUS_FAILED" || details.Status == "CASCADE_RUN_STATUS_ERROR" || details.HasError {
 									finalStatus = "FAILED"
+								} else if isCanceledRunStatus(details.Status) || isCanceledRunStatus(summaryStatus) {
+									finalStatus = "CANCELLED"
 								}
 								la.EndSession(context.Background(), cid, details.Title, finalStatus, details.TotalSteps)
 								return
 							}
-							la.EndSession(context.Background(), cid, dTitle, "COMPLETED", st)
+							fallbackStatus := "COMPLETED"
+							if isCanceledRunStatus(summaryStatus) {
+								fallbackStatus = "CANCELLED"
+							} else if summaryStatus == "CASCADE_RUN_STATUS_FAILED" || summaryStatus == "CASCADE_RUN_STATUS_ERROR" {
+								fallbackStatus = "FAILED"
+							}
+							la.EndSession(context.Background(), cid, dTitle, fallbackStatus, st)
 						})
 					}
 				}
@@ -776,17 +784,42 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					// Do not advance prev.lastStatus yet so we retry on the next tick!
 					continue
 				}
-				slog.Warn(fmt.Sprintf("[Watcher] ⚠️ Session %s transition retries exhausted, notifying based on summary status", id))
-				if steps > 0 {
+				slog.Warn(fmt.Sprintf("[Watcher] ⚠️ Session %s transition retries exhausted, notifying based on summary status (%s)", id, status))
+				if isCanceledRunStatus(status) {
 					cid, dTitle, st := id, title, steps
 					enqueued := true
+					if job.prevPendingApprovalKey != "" && hasAlert {
+						dismissKey := job.prevPendingApprovalKey
+						_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
+					}
+					if hasLive {
+						if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "CANCELLED", st) }) {
+							enqueued = false
+						}
+					}
+					if !enqueued {
+						runningCount++
+						continue
+					}
+				} else if steps > 0 {
+					cid, dTitle, st := id, title, steps
+					isFailed := status == "CASCADE_RUN_STATUS_FAILED" || status == "CASCADE_RUN_STATUS_ERROR"
+					enqueued := true
 					if hasAlert {
-						if !w.dispatchAlert(func() { _ = w.notifier.NotifyCompleted(cid, dTitle, st) }) {
+						if isFailed {
+							if !w.dispatchAlert(func() { _ = w.notifier.NotifyFailed(cid, dTitle, st) }) {
+								enqueued = false
+							}
+						} else if !w.dispatchAlert(func() { _ = w.notifier.NotifyCompleted(cid, dTitle, st) }) {
 							enqueued = false
 						}
 					}
 					if hasLive {
-						if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "COMPLETED", st) }) {
+						finalState := "COMPLETED"
+						if isFailed {
+							finalState = "FAILED"
+						}
+						if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, finalState, st) }) {
 							enqueued = false
 						}
 					}
@@ -800,7 +833,24 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			} else {
 				nextRetries = 0
 				enqueued := true
-				if details.PendingInteraction != nil {
+				isChild := isChildSubagentDetails(details)
+				if isCanceledRunStatus(status) || isCanceledRunStatus(details.Status) {
+					if job.prevPendingApprovalKey != "" && hasAlert {
+						cid, dismissKey := id, job.prevPendingApprovalKey
+						_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
+					}
+					setPending("")
+					nextWaitingBg = false
+					if hasLive && !isChild {
+						cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+						if totalSteps <= 0 {
+							totalSteps = steps
+						}
+						if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "CANCELLED", totalSteps) }) {
+							enqueued = false
+						}
+					}
+				} else if details.PendingInteraction != nil {
 					setPending(approvalKeyForDetails(details))
 					cid, dTitle, pi := id, details.Title, details.PendingInteraction
 					if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyAction(cid, dTitle, pi) }) {
@@ -820,13 +870,15 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					}
 				} else if (details.Status == "CASCADE_RUN_STATUS_FAILED" || details.Status == "CASCADE_RUN_STATUS_ERROR" || details.HasError) && details.TotalSteps > 0 {
 					setPending("")
-					cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
-					if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyFailed(cid, dTitle, totalSteps) }) {
-						enqueued = false
-					}
-					if hasLive {
-						if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "FAILED", totalSteps) }) {
+					if !isChild {
+						cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+						if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyFailed(cid, dTitle, totalSteps) }) {
 							enqueued = false
+						}
+						if hasLive {
+							if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "FAILED", totalSteps) }) {
+								enqueued = false
+							}
 						}
 					}
 				} else if (details.Status == "CASCADE_RUN_STATUS_COMPLETED" || details.Status == "CASCADE_RUN_STATUS_IDLE") && details.TotalSteps > 0 {
@@ -847,13 +899,15 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					} else {
 						setPending("")
 						nextWaitingBg = false
-						cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
-						if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyCompleted(cid, dTitle, totalSteps) }) {
-							enqueued = false
-						}
-						if hasLive {
-							if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "COMPLETED", totalSteps) }) {
+						if !isChild {
+							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+							if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyCompleted(cid, dTitle, totalSteps) }) {
 								enqueued = false
+							}
+							if hasLive {
+								if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "COMPLETED", totalSteps) }) {
+									enqueued = false
+								}
 							}
 						}
 					}
@@ -876,8 +930,24 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 				inProgress, _ := IsCascadeInProgress(details, job.hasSubagent)
 				if !inProgress {
 					enqueued := true
+					isChild := isChildSubagentDetails(details)
 					slog.Info(fmt.Sprintf("[Watcher] ✅ 会话 %s 后台任务已完成", shortID(id)))
-					if details.PendingInteraction != nil {
+					if isCanceledRunStatus(status) || isCanceledRunStatus(details.Status) {
+						if job.prevPendingApprovalKey != "" && hasAlert {
+							cid, dismissKey := id, job.prevPendingApprovalKey
+							_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
+						}
+						setPending("")
+						if hasLive && !isChild {
+							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+							if totalSteps <= 0 {
+								totalSteps = steps
+							}
+							if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "CANCELLED", totalSteps) }) {
+								enqueued = false
+							}
+						}
+					} else if details.PendingInteraction != nil {
 						setPending(approvalKeyForDetails(details))
 						cid, dTitle, pi := id, details.Title, details.PendingInteraction
 						if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyAction(cid, dTitle, pi) }) {
@@ -897,26 +967,28 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						}
 					} else if (details.Status == "CASCADE_RUN_STATUS_FAILED" || details.Status == "CASCADE_RUN_STATUS_ERROR" || details.HasError) && details.TotalSteps > 0 {
 						setPending("")
-						cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
-						if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyFailed(cid, dTitle, totalSteps) }) {
-							enqueued = false
-						}
-						if hasLive {
-							if la := w.notifier.LiveActivity(); la != nil {
-								if !w.dispatchAlert(func() { la.EndSession(context.Background(), cid, dTitle, "FAILED", totalSteps) }) {
+						if !isChild {
+							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+							if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyFailed(cid, dTitle, totalSteps) }) {
+								enqueued = false
+							}
+							if hasLive {
+								if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "FAILED", totalSteps) }) {
 									enqueued = false
 								}
 							}
 						}
 					} else if details.TotalSteps > 0 {
 						setPending("")
-						cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
-						if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyCompleted(cid, dTitle, totalSteps) }) {
-							enqueued = false
-						}
-						if hasLive {
-							if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "COMPLETED", totalSteps) }) {
+						if !isChild {
+							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
+							if hasAlert && !w.dispatchAlert(func() { _ = w.notifier.NotifyCompleted(cid, dTitle, totalSteps) }) {
 								enqueued = false
+							}
+							if hasLive {
+								if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "COMPLETED", totalSteps) }) {
+									enqueued = false
+								}
 							}
 						}
 					}
@@ -955,6 +1027,8 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 							finalStatus := "COMPLETED"
 							if details.Status == "CASCADE_RUN_STATUS_FAILED" || details.Status == "CASCADE_RUN_STATUS_ERROR" || details.HasError {
 								finalStatus = "FAILED"
+							} else if isCanceledRunStatus(status) || isCanceledRunStatus(details.Status) {
+								finalStatus = "CANCELLED"
 							}
 							cid, dTitle, st := id, details.Title, details.TotalSteps
 							_ = w.dispatchAlert(func() { la.EndSession(context.Background(), cid, dTitle, finalStatus, st) })
@@ -1100,4 +1174,17 @@ func shortID(id string) string {
 		return id
 	}
 	return id[:8] + "..."
+}
+
+func isCanceledRunStatus(status string) bool {
+	switch strings.ToUpper(strings.TrimSpace(status)) {
+	case "CASCADE_RUN_STATUS_CANCELED", "CASCADE_RUN_STATUS_CANCELLED", "CANCELED", "CANCELLED":
+		return true
+	default:
+		return false
+	}
+}
+
+func isChildSubagentDetails(details *proxy.TrajectoryDetails) bool {
+	return details != nil && strings.TrimSpace(details.ParentConversation) != ""
 }

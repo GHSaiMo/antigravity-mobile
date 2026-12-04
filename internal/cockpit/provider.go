@@ -67,6 +67,8 @@ type AccountQuota struct {
 	Email               string             `json:"email"`
 	Name                string             `json:"name"`
 	SubscriptionTier    string             `json:"subscription_tier,omitempty"`
+	OrganizationName    string             `json:"organization_name,omitempty"`
+	LicenseType         string             `json:"license_type,omitempty"`
 	IsCurrent           bool               `json:"is_current"`
 	Claude5h            *QuotaMetric       `json:"claude_5h"`
 	ClaudeWeekly        *QuotaMetric       `json:"claude_weekly"`
@@ -366,6 +368,18 @@ func normalizeBankedResetIneligibleReason(raw string) string {
 	s := strings.ToUpper(strings.TrimSpace(raw))
 	s = strings.TrimPrefix(s, "QUOTA_SUMMARY_BANKED_RESET_INELIGIBLE_REASON_")
 	s = strings.TrimPrefix(s, "BANKED_QUOTA_RESET_INELIGIBLE_REASON_")
+	if s == "" || s == "UNSPECIFIED" {
+		return ""
+	}
+	return s
+}
+
+// normalizeLicenseType maps upstream HasAuthTokenResponse.licenseType enum strings
+// (e.g. "LICENSE_TYPE_WORKSPACE", "LICENSE_TYPE_GE_SAAS", "LICENSE_TYPE_CLASSIC")
+// to compact uppercase identifiers ("WORKSPACE", "GE_SAAS", "CLASSIC", or "").
+func normalizeLicenseType(raw string) string {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	s = strings.TrimPrefix(s, "LICENSE_TYPE_")
 	if s == "" || s == "UNSPECIFIED" {
 		return ""
 	}

@@ -95,6 +95,8 @@ var Features = []Feature{
 	{ID: "artifact_snapshots", RPCs: []string{"GetArtifactSnapshots"}},
 	{ID: "environments", RPCs: []string{"ListEnvironments"}},
 	{ID: "ai_assist", RPCs: []string{"GetModelResponse"}},
+	{ID: "ai_assist_stream", RPCs: []string{"StreamModelResponse"}},
+	{ID: "gemini_api_key", RPCs: []string{"GetGeminiApiKeyStatus", "SetGeminiApiKey"}},
 	{ID: "admin_controls", RPCs: []string{"FetchAdminControls"}},
 }
 

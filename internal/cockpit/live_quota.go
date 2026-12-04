@@ -194,6 +194,29 @@ func FetchLiveQuota(client *http.Client, baseURL, token string) (*AccountQuota, 
 	if isArgonMergedIntoGemini(acc, hasDedicatedArgonBucket, argonMergedInGeminiGroup) {
 		acc.Gemini4Argon = nil
 	}
+
+	// Best-effort Antigravity 2.38.0+ organization / enterprise license metadata via HasAuthToken.
+	// Older language servers or stripped test mocks may omit these fields or return 404; treat as non-fatal.
+	if authBody, authErr := lsCall(client, baseURL, token, "HasAuthToken"); authErr == nil {
+		var authResp struct {
+			OrganizationName      string `json:"organizationName"`
+			OrganizationNameSnake string `json:"organization_name"`
+			LicenseType           string `json:"licenseType"`
+			LicenseTypeSnake      string `json:"license_type"`
+		}
+		if json.Unmarshal(authBody, &authResp) == nil {
+			org := strings.TrimSpace(authResp.OrganizationName)
+			if org == "" {
+				org = strings.TrimSpace(authResp.OrganizationNameSnake)
+			}
+			lic := strings.TrimSpace(authResp.LicenseType)
+			if lic == "" {
+				lic = strings.TrimSpace(authResp.LicenseTypeSnake)
+			}
+			acc.OrganizationName = org
+			acc.LicenseType = normalizeLicenseType(lic)
+		}
+	}
 	return acc, nil
 }
 
@@ -270,6 +293,12 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 			merged := *out.CurrentAccount
 			if live.SubscriptionTier != "" {
 				merged.SubscriptionTier = live.SubscriptionTier
+			}
+			if live.OrganizationName != "" {
+				merged.OrganizationName = live.OrganizationName
+			}
+			if live.LicenseType != "" {
+				merged.LicenseType = live.LicenseType
 			}
 			if merged.SubscriptionTier == "FREE" {
 				merged.Claude5h = nil

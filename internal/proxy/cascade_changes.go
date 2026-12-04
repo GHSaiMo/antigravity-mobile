@@ -25,6 +25,10 @@ type CascadeChangesRequest struct {
 	FromStepIndex *int `json:"fromStepIndex,omitempty"`
 	// SummaryOnly omits per-file diffLines and returns lightweight counts for badge polling.
 	SummaryOnly bool `json:"summaryOnly,omitempty"`
+	// Offset optionally skips the first N files in the full response (0-based; 0 preserves full payload).
+	Offset int `json:"offset,omitempty"`
+	// Limit optionally caps the number of returned files per page (<=0 returns all remaining files).
+	Limit int `json:"limit,omitempty"`
 }
 
 // CascadeChangesFile is one file changed by the agent, expressed as a forward diff.
@@ -39,13 +43,16 @@ type CascadeChangesFile struct {
 
 // CascadeChangesResponse is the response body of POST /gateway/cascade/changes.
 type CascadeChangesResponse struct {
-	CascadeID     string               `json:"cascadeId"`
-	FromStepIndex *int                 `json:"fromStepIndex,omitempty"`
-	Files         []CascadeChangesFile `json:"files"`
-	FileCount     int                  `json:"fileCount"`
-	Additions     int                  `json:"additions"`
-	Deletions     int                  `json:"deletions"`
-	HasChanges    bool                 `json:"hasChanges"`
+	CascadeID      string               `json:"cascadeId"`
+	FromStepIndex  *int                 `json:"fromStepIndex,omitempty"`
+	Files          []CascadeChangesFile `json:"files"`
+	FileCount      int                  `json:"fileCount"`
+	TotalFileCount int                  `json:"totalFileCount,omitempty"`
+	Offset         int                  `json:"offset,omitempty"`
+	HasMore        bool                 `json:"hasMore,omitempty"`
+	Additions      int                  `json:"additions"`
+	Deletions      int                  `json:"deletions"`
+	HasChanges     bool                 `json:"hasChanges"`
 }
 
 // CascadeChangesSummaryResponse is the lightweight response body of POST /gateway/cascade/changes
@@ -174,12 +181,51 @@ func (p *Proxy) GetCascadeChangesSummary(cascadeID string, fromStepIndex *int, p
 	return res, nil
 }
 
-func cascadeChangesWeakETag(cascadeID string, summaryOnly bool, payload []byte) string {
+const maxCascadeChangesPageLimit = 500
+
+// applyCascadeChangesPagination applies optional 0-based offset/limit slicing to a full
+// CascadeChangesResponse while keeping conversation-wide Additions/Deletions/HasChanges intact.
+// When both offset <= 0 and limit <= 0, the response is left untouched for 100% legacy compatibility.
+func applyCascadeChangesPagination(res *CascadeChangesResponse, offset, limit int) (int, int) {
+	if res == nil || (offset <= 0 && limit <= 0) {
+		return 0, 0
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if limit < 0 {
+		limit = 0
+	}
+	if limit > maxCascadeChangesPageLimit {
+		limit = maxCascadeChangesPageLimit
+	}
+	total := len(res.Files)
+	res.TotalFileCount = total
+	res.Offset = offset
+	if offset >= total {
+		res.Files = []CascadeChangesFile{}
+		res.FileCount = 0
+		res.HasMore = false
+		return offset, limit
+	}
+	end := total
+	if limit > 0 && offset+limit < end {
+		end = offset + limit
+	}
+	res.Files = res.Files[offset:end]
+	res.FileCount = len(res.Files)
+	res.HasMore = end < total
+	return offset, limit
+}
+
+func cascadeChangesWeakETag(cascadeID string, summaryOnly bool, offset, limit int, payload []byte) string {
 	h := sha256.New()
 	_, _ = h.Write([]byte(cascadeID))
 	_, _ = h.Write([]byte{0})
 	if summaryOnly {
 		_, _ = h.Write([]byte("summary"))
+	} else if offset > 0 || limit > 0 {
+		_, _ = h.Write([]byte(fmt.Sprintf("full:%d:%d", offset, limit)))
 	} else {
 		_, _ = h.Write([]byte("full"))
 	}
@@ -214,6 +260,7 @@ func (p *Proxy) HandleCascadeChanges(w http.ResponseWriter, r *http.Request) {
 
 	var data []byte
 	var err error
+	pageOffset, pageLimit := 0, 0
 	if req.SummaryOnly {
 		var summary *CascadeChangesSummaryResponse
 		summary, err = p.GetCascadeChangesSummary(req.CascadeID, req.FromStepIndex, port, token)
@@ -224,6 +271,7 @@ func (p *Proxy) HandleCascadeChanges(w http.ResponseWriter, r *http.Request) {
 		var res *CascadeChangesResponse
 		res, err = p.GetCascadeChanges(req.CascadeID, req.FromStepIndex, port, token)
 		if err == nil {
+			pageOffset, pageLimit = applyCascadeChangesPagination(res, req.Offset, req.Limit)
 			data, err = json.Marshal(res)
 		}
 	}
@@ -233,7 +281,7 @@ func (p *Proxy) HandleCascadeChanges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	etag := cascadeChangesWeakETag(req.CascadeID, req.SummaryOnly, data)
+	etag := cascadeChangesWeakETag(req.CascadeID, req.SummaryOnly, pageOffset, pageLimit, data)
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "private, no-cache")
 	if ifNoneMatchMatches(r.Header.Get("If-None-Match"), etag) {

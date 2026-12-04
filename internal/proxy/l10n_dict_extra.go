@@ -1242,6 +1242,25 @@ var l10nSafe = map[string]string{
 	"Submit Prompt (Alternate to Enter)": "发送提示词（替代 Enter）",
 	"Configure allowed and denied URLs for the browser subagent (invoked with /browser). Requires": "配置浏览器子智能体（通过 /browser 调用）允许或禁止访问的网址。需要",
 	"Configure allowed and denied URLs for the browser subagent. It runs in the built-in browser, so no separate browser install is needed.": "配置浏览器子智能体允许或禁止访问的网址。它运行在内置浏览器中，无需单独安装浏览器。",
+	// Antigravity 2.38.0 additions:
+	"Same conversation each run":                                                                          "每次运行复用同一会话",
+	"New conversation each run":                                                                           "每次运行新建会话",
+	"Hide name and email":                                                                                 "隐藏姓名与邮箱",
+	"Hide your name, email, and profile photo from the greeting, settings, and feedback screens.":         "在欢迎页、设置与反馈界面中隐藏您的姓名、邮箱和头像。",
+	"Hide snow":                                                                                           "隐藏飘雪效果",
+	"Hide Seasonal Touches":                                                                               "隐藏季节主题装饰",
+	"Cleared built-in browser data":                                                                       "已清除内置浏览器数据",
+	"Cleared built-in browser history":                                                                    "已清除内置浏览器历史记录",
+	"Good voice call":                                                                                     "通话体验良好",
+	"Bad voice call":                                                                                      "通话体验不佳",
+	"Additional voice call feedback":                                                                      "补充语音通话反馈",
+	"What did you like about this call? (optional)":                                                       "这次通话中哪些地方让您满意？（可选）",
+	"Tell us anything else here (optional)":                                                               "欢迎在此补充其他建议（可选）",
+	"Gemini API Key":                                                                                      "Gemini API 密钥",
+	"Saved Gemini API key":                                                                                "已保存 Gemini API 密钥",
+	"Gemini API key status is unavailable.":                                                               "无法获取 Gemini API 密钥状态。",
+	"Runs on this machine":                                                                                "在本机运行",
+	"Runs in a cloud environment":                                                                         "在云端环境中运行",
 }
 
 // l10nTern: short labels that may double as values elsewhere; translated only as a UI property

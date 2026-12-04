@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,9 +20,10 @@ import (
 
 // AIAssistModelInfo describes the lightweight model used for stateless GetModelResponse calls.
 type AIAssistModelInfo struct {
-	ID   string `json:"id"`
-	Enum string `json:"enum"`
-	Name string `json:"name"`
+	ID          string `json:"id"`
+	Enum        string `json:"enum"`
+	Name        string `json:"name"`
+	ServedModel string `json:"servedModel,omitempty"`
 }
 
 // preferredAIAssistModels orders candidate lightweight models from fastest/cheapest to heavier fallback.
@@ -492,7 +494,17 @@ func (p *Proxy) callBuiltinLSModelResponse(ctx context.Context, prompt string, m
 		"prompt": prompt,
 		"model":  model.Enum,
 	}
+	// Antigravity 2.38.0+ added thinkingLevel (MINIMAL) alongside StreamModelResponse;
+	// request MINIMAL thinking for lightweight stateless AI Assist calls to cut latency & quota.
+	_, supportsV238ModelResp := p.hasUpstreamLSRPC("StreamModelResponse")
+	if supportsV238ModelResp {
+		reqBody["thinkingLevel"] = "GET_MODEL_RESPONSE_THINKING_LEVEL_MINIMAL"
+	}
 	rawResp, status, err := p.callUpstreamRPCLong(ctx, "GetModelResponse", reqBody)
+	if err == nil && status == http.StatusBadRequest && supportsV238ModelResp {
+		delete(reqBody, "thinkingLevel")
+		rawResp, status, err = p.callUpstreamRPCLong(ctx, "GetModelResponse", reqBody)
+	}
 	if err != nil {
 		return "", model, err
 	}
@@ -501,12 +513,180 @@ func (p *Proxy) callBuiltinLSModelResponse(ctx context.Context, prompt string, m
 	}
 
 	var parsed struct {
-		Response string `json:"response"`
+		Response    string `json:"response"`
+		ServedModel string `json:"servedModel"`
 	}
 	if err := json.Unmarshal(rawResp, &parsed); err != nil {
 		return "", model, fmt.Errorf("parse GetModelResponse: %w", err)
 	}
+	if sm := strings.TrimSpace(parsed.ServedModel); sm != "" {
+		model.ServedModel = sm
+	}
 	return strings.TrimSpace(parsed.Response), model, nil
+}
+
+// CallLSModelResponseStream streams deltas via Antigravity 2.38.0+ StreamModelResponse when available,
+// falling back seamlessly to CallLSModelResponse on older versions or custom API Assist engines.
+func (p *Proxy) CallLSModelResponseStream(
+	ctx context.Context,
+	prompt string,
+	modelOverride *AIAssistModelInfo,
+	onDelta func(textDelta, thinkingDelta string),
+) (string, AIAssistModelInfo, error) {
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" {
+		return "", preferredAIAssistModels[0], fmt.Errorf("empty prompt")
+	}
+
+	// Custom API engines and test hooks use the non-streaming path and emit one delta.
+	if p == nil || p.lsModelResponseHook != nil {
+		text, info, err := p.CallLSModelResponse(ctx, prompt, modelOverride)
+		if err == nil && text != "" && onDelta != nil {
+			onDelta(text, "")
+		}
+		return text, info, err
+	}
+	if mode, _, _, _, _, _ := p.activeCustomAIAssistConfig(); mode != "" && mode != AIAssistEngineBuiltin {
+		text, info, err := p.CallLSModelResponse(ctx, prompt, modelOverride)
+		if err == nil && text != "" && onDelta != nil {
+			onDelta(text, "")
+		}
+		return text, info, err
+	}
+	if known, present := p.hasUpstreamLSRPC("StreamModelResponse"); known && !present {
+		text, info, err := p.CallLSModelResponse(ctx, prompt, modelOverride)
+		if err == nil && text != "" && onDelta != nil {
+			onDelta(text, "")
+		}
+		return text, info, err
+	}
+
+	port, token := p.ActiveUpstream()
+	if port <= 0 {
+		return "", preferredAIAssistModels[0], fmt.Errorf("no active Antigravity upstream")
+	}
+	model := preferredAIAssistModels[0]
+	if modelOverride != nil && strings.TrimSpace(modelOverride.Enum) != "" {
+		model = *modelOverride
+	} else {
+		model = p.resolveBuiltinAIAssistModel(ctx)
+	}
+
+	var (
+		fullText        strings.Builder
+		fallbackToUnary bool
+	)
+	streamErr := func() error {
+		select {
+		case lsModelResponseSem <- struct{}{}:
+			defer func() { <-lsModelResponseSem }()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+
+		payloadBytes, err := json.Marshal(map[string]interface{}{
+			"prompt":        prompt,
+			"model":         model.Enum,
+			"thinkingLevel": "GET_MODEL_RESPONSE_THINKING_LEVEL_MINIMAL",
+		})
+		if err != nil {
+			return err
+		}
+
+		// Frame as a Connect streaming request envelope (1-byte flags + 4-byte big-endian length + JSON).
+		framed := make([]byte, 5+len(payloadBytes))
+		framed[0] = 0
+		binary.BigEndian.PutUint32(framed[1:5], uint32(len(payloadBytes)))
+		copy(framed[5:], payloadBytes)
+
+		streamURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/StreamModelResponse", port)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, streamURL, bytes.NewReader(framed))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/connect+json")
+		req.Header.Set("Connect-Protocol-Version", "1")
+		if token != "" {
+			req.Header.Set("x-codeium-csrf-token", token)
+			req.Header.Set("x-antigravity-csrf-token", token)
+		}
+
+		client := p.longClient
+		if client == nil {
+			client = p.upstreamClient()
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusNotImplemented {
+			fallbackToUnary = true
+			return nil
+		}
+		if resp.StatusCode != http.StatusOK {
+			errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			return fmt.Errorf("StreamModelResponse HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(errBody)))
+		}
+
+		var hdr [5]byte
+		for {
+			_, rerr := io.ReadFull(resp.Body, hdr[:])
+			if rerr == io.EOF {
+				break
+			}
+			if rerr != nil {
+				return fmt.Errorf("read StreamModelResponse header: %w", rerr)
+			}
+			flags := hdr[0]
+			frameLen := binary.BigEndian.Uint32(hdr[1:5])
+			if frameLen > 16*1024*1024 {
+				return fmt.Errorf("StreamModelResponse frame too large: %d", frameLen)
+			}
+			frame := make([]byte, frameLen)
+			if frameLen > 0 {
+				if _, rerr := io.ReadFull(resp.Body, frame); rerr != nil {
+					return fmt.Errorf("read StreamModelResponse frame: %w", rerr)
+				}
+			}
+			if flags&0x02 != 0 {
+				// End-of-stream envelope; surface Connect error if present.
+				var eos struct {
+					Error *struct {
+						Code    string `json:"code"`
+						Message string `json:"message"`
+					} `json:"error"`
+				}
+				if json.Unmarshal(frame, &eos) == nil && eos.Error != nil && (eos.Error.Message != "" || eos.Error.Code != "") {
+					return fmt.Errorf("StreamModelResponse error (%s): %s", eos.Error.Code, eos.Error.Message)
+				}
+				break
+			}
+			var chunk struct {
+				DeltaText     string `json:"deltaText"`
+				DeltaThinking string `json:"deltaThinking"`
+			}
+			if json.Unmarshal(frame, &chunk) == nil {
+				if chunk.DeltaText != "" {
+					fullText.WriteString(chunk.DeltaText)
+				}
+				if (chunk.DeltaText != "" || chunk.DeltaThinking != "") && onDelta != nil {
+					onDelta(chunk.DeltaText, chunk.DeltaThinking)
+				}
+			}
+		}
+		return nil
+	}()
+	if fallbackToUnary {
+		// Older language_server without StreamModelResponse: fall back transparently after releasing semaphore.
+		text, info, ferr := p.callBuiltinLSModelResponse(ctx, prompt, &model)
+		if ferr == nil && text != "" && onDelta != nil {
+			onDelta(text, "")
+		}
+		return text, info, ferr
+	}
+	return strings.TrimSpace(fullText.String()), model, streamErr
 }
 
 // CallLSModelResponse invokes either the configured custom AI Assist API (Gemini / OpenAI-compatible /

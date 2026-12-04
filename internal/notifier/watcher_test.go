@@ -555,3 +555,171 @@ func TestWatcherActivityChangeCallback(t *testing.T) {
 	}
 }
 
+func TestWatcherSuppressesCanceledRunAndChildSubagentCompletion(t *testing.T) {
+	t.Run("canceled_run_emits_no_completion_or_failure_push", func(t *testing.T) {
+		var mu sync.Mutex
+		statusVal := "CASCADE_RUN_STATUS_IDLE"
+		stepCountVal := 4
+		failDetailFetch := false
+
+		mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			mu.Lock()
+			curStatus := statusVal
+			curSteps := stepCountVal
+			shouldFail := failDetailFetch
+			mu.Unlock()
+
+			if strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories") {
+				_, _ = w.Write([]byte(`{
+					"trajectorySummaries": {
+						"cas_cancel_1": {
+							"summary": "Cancel test",
+							"status": "` + curStatus + `",
+							"stepCount": ` + jsonNumber(curSteps) + `,
+							"lastModifiedTime": "2026-12-04T00:00:00Z"
+						}
+					}
+				}`))
+				return
+			}
+			if strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory") {
+				if shouldFail {
+					http.Error(w, "upstream busy", http.StatusServiceUnavailable)
+					return
+				}
+				_, _ = w.Write([]byte(`{
+					"status": "` + curStatus + `",
+					"trajectory": {
+						"trajectoryId": "cas_cancel_1",
+						"cascadeId": "cas_cancel_1",
+						"steps": [
+							{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE"},
+							{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": {"response": "Stopped"}}
+						]
+					}
+				}`))
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer mockUpstream.Close()
+
+		port := mockUpstream.Listener.Addr().(*net.TCPAddr).Port
+		sender := &mockSender{}
+		p := proxy.NewProxy(inspector.NewInspector(10 * time.Second))
+		p.SetTestUpstream(port, "test-token")
+		notif := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)
+		watcher := NewWatcher(p, notif)
+
+		// Baseline sync -> RUNNING -> CANCELED (normal details path)
+		watcher.scanOnce()
+		time.Sleep(300 * time.Millisecond)
+		mu.Lock()
+		statusVal = "CASCADE_RUN_STATUS_RUNNING"
+		stepCountVal = 6
+		mu.Unlock()
+		watcher.scanOnce()
+		time.Sleep(300 * time.Millisecond)
+		mu.Lock()
+		statusVal = "CASCADE_RUN_STATUS_CANCELED"
+		stepCountVal = 6
+		mu.Unlock()
+		watcher.scanOnce()
+
+		if sender.count.Load() != 0 {
+			t.Fatalf("expected 0 pushes on RUNNING->CANCELED transition, got %d", sender.count.Load())
+		}
+
+		// Second cycle: RUNNING -> CANCELED while detail fetch fails 4 times (retry exhaustion path)
+		time.Sleep(300 * time.Millisecond)
+		mu.Lock()
+		statusVal = "CASCADE_RUN_STATUS_RUNNING"
+		stepCountVal = 8
+		failDetailFetch = false
+		mu.Unlock()
+		watcher.scanOnce()
+		time.Sleep(300 * time.Millisecond)
+		mu.Lock()
+		statusVal = "CASCADE_RUN_STATUS_CANCELED"
+		failDetailFetch = true
+		mu.Unlock()
+		for i := 0; i < 5; i++ {
+			watcher.scanOnce()
+		}
+		if sender.count.Load() != 0 {
+			t.Fatalf("expected 0 pushes on retry-exhausted CANCELED transition, got %d", sender.count.Load())
+		}
+	})
+
+	t.Run("child_subagent_completion_emits_no_top_level_push", func(t *testing.T) {
+		var mu sync.Mutex
+		statusVal := "CASCADE_RUN_STATUS_IDLE"
+		stepCountVal := 2
+
+		mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			mu.Lock()
+			curStatus := statusVal
+			curSteps := stepCountVal
+			mu.Unlock()
+
+			if strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories") {
+				_, _ = w.Write([]byte(`{
+					"trajectorySummaries": {
+						"cas_child_1": {
+							"summary": "Child subagent",
+							"status": "` + curStatus + `",
+							"stepCount": ` + jsonNumber(curSteps) + `,
+							"lastModifiedTime": "2026-12-04T00:00:00Z"
+						}
+					}
+				}`))
+				return
+			}
+			if strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory") {
+				_, _ = w.Write([]byte(`{
+					"status": "` + curStatus + `",
+					"trajectory": {
+						"trajectoryId": "cas_child_1",
+						"cascadeId": "cas_child_1",
+						"metadata": {"parentConversationId": "cas_parent_root"},
+						"steps": [
+							{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE"},
+							{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": {"response": "Child done"}}
+						]
+					}
+				}`))
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer mockUpstream.Close()
+
+		port := mockUpstream.Listener.Addr().(*net.TCPAddr).Port
+		sender := &mockSender{}
+		p := proxy.NewProxy(inspector.NewInspector(10 * time.Second))
+		p.SetTestUpstream(port, "test-token")
+		notif := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)
+		watcher := NewWatcher(p, notif)
+
+		watcher.scanOnce()
+		time.Sleep(300 * time.Millisecond)
+		mu.Lock()
+		statusVal = "CASCADE_RUN_STATUS_RUNNING"
+		stepCountVal = 3
+		mu.Unlock()
+		watcher.scanOnce()
+		time.Sleep(300 * time.Millisecond)
+		mu.Lock()
+		statusVal = "CASCADE_RUN_STATUS_IDLE"
+		stepCountVal = 4
+		mu.Unlock()
+		watcher.scanOnce()
+
+		if sender.count.Load() != 0 {
+			t.Fatalf("expected 0 top-level completion pushes for child subagent, got %d", sender.count.Load())
+		}
+	})
+}
+

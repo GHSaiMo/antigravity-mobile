@@ -437,3 +437,60 @@ func TestQuotaEstimateIgnoresTransientWeeklyShardFlapAndSelfHeals(t *testing.T) 
 		t.Fatalf("polluted future FullStartResetMs should have been cleared on real cycle tick: %+v", healed)
 	}
 }
+
+func TestFetchLiveQuotaHasAuthTokenOrgAndPlanManagerOnly(t *testing.T) {
+	const summaryPlanMgr = `{"response":{"groups":[
+ {"buckets":[{"bucketId":"gemini-5h","remainingFraction":0.5,"resetTime":"2030-01-01T00:00:00Z"}]}
+],"bankedResets":[
+ {"resetId":"rst-pm-1","displayLabel":"Workspace Reset","expireTime":"2030-01-25T00:00:00Z","claimable":false,"ineligibleReason":"QUOTA_SUMMARY_BANKED_RESET_INELIGIBLE_REASON_PLAN_MANAGER_ONLY","remainingCount":3,"bucketIds":["gemini-5h"]}
+]}}`
+	const fakeHasAuth = `{"hasToken":true,"licenseType":"LICENSE_TYPE_WORKSPACE","organizationName":"Acme Corp"}`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetUserStatus"):
+			_, _ = w.Write([]byte(fakeUserStatus))
+		case strings.HasSuffix(r.URL.Path, "/RetrieveUserQuotaSummary"):
+			_, _ = w.Write([]byte(summaryPlanMgr))
+		case strings.HasSuffix(r.URL.Path, "/HasAuthToken"):
+			_, _ = w.Write([]byte(fakeHasAuth))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	acc, err := FetchLiveQuota(srv.Client(), srv.URL, "tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if acc.OrganizationName != "Acme Corp" || acc.LicenseType != "WORKSPACE" {
+		t.Fatalf("expected org=Acme Corp license=WORKSPACE, got org=%q license=%q", acc.OrganizationName, acc.LicenseType)
+	}
+	if len(acc.BankedResets) != 1 || acc.BankedResets[0].IneligibleReason != "PLAN_MANAGER_ONLY" {
+		t.Fatalf("expected PLAN_MANAGER_ONLY banked reset, got %+v", acc.BankedResets)
+	}
+
+	// Verify live overlay propagates OrganizationName and LicenseType when Cockpit is installed.
+	dir := t.TempDir()
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", dir)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	if err := os.WriteFile(filepath.Join(dir, "accounts.json"), []byte(`{"current_account_id":"acc-1","accounts":[{"id":"acc-1","email":"a@b.com","name":"Seven"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "accounts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "accounts", "acc-1.json"), []byte(`{"id":"acc-1","email":"a@b.com","name":"Seven","quota":{"subscription_tier":"g1-ultra-tier","models":[]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	InvalidateQuotaCache()
+
+	resp, err := BuildQuotaResponse(acc, acc.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.CurrentAccount == nil || resp.CurrentAccount.OrganizationName != "Acme Corp" || resp.CurrentAccount.LicenseType != "WORKSPACE" {
+		t.Fatalf("expected live overlay to propagate org & license, got %+v", resp.CurrentAccount)
+	}
+}

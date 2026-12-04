@@ -1339,6 +1339,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/gateway/ui-preferences":
 		p.HandleUIPreferences(w, r)
 		return
+	case r.URL.Path == "/gateway/account/gemini-api-key":
+		p.HandleGeminiApiKey(w, r)
+		return
 	case r.URL.Path == "/gateway/drafts":
 		p.HandleDrafts(w, r)
 		return

@@ -649,7 +649,9 @@ function renderBankedResetsSection(acc) {
       ? tr("已过期")
       : (effectiveClaimable
           ? tr("可核销")
-          : (reason.includes("USAGE_BELOW_THRESHOLD") ? tr("未达阈值") : tr("暂不可用")));
+          : (reason.includes("USAGE_BELOW_THRESHOLD")
+              ? tr("未达阈值")
+              : (reason.includes("PLAN_MANAGER_ONLY") ? tr("仅方案管理员") : tr("暂不可用"))));
     const scope = analyzeBankedResetBuckets(card.bucket_ids);
     const tier = effectiveClaimable ? 0 : (isExpired ? 2 : 1);
     return {

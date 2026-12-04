@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"bytes"
+	"context"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,7 +11,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"antigravity-mobile/internal/i18n"
 )
 
 func TestV238_CapabilitiesRemainAvailableWithoutRemovedRPCs(t *testing.T) {
@@ -342,6 +347,327 @@ func TestV238_DesktopConversationOrder238SignaturesAndDynamicIndented(t *testing
 		expanded := string(p.re.Expand(nil, []byte(repl), []byte(tc.sample), locs[0]))
 		if !strings.Contains(expanded, tc.wantContains) {
 			t.Fatalf("patch %s expanded unexpectedly:\n got: %s\nwant substring: %s", tc.name, expanded, tc.wantContains)
+		}
+	}
+}
+
+func makeConnectEnvelopeFrame(flags byte, payload string) []byte {
+	raw := []byte(payload)
+	buf := make([]byte, 5+len(raw))
+	buf[0] = flags
+	binary.BigEndian.PutUint32(buf[1:5], uint32(len(raw)))
+	copy(buf[5:], raw)
+	return buf
+}
+
+func TestV238_GetModelResponseThinkingLevelAndServedModel(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+
+	t.Run("sends_minimal_thinking_level_on_238_and_parses_served_model", func(t *testing.T) {
+		var sawThinking string
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/GetModelResponse") {
+				var body map[string]interface{}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				sawThinking, _ = body["thinkingLevel"].(string)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"response":"Translated text","servedModel":"MODEL_PLACEHOLDER_M26"}`))
+				return
+			}
+			http.NotFound(w, r)
+		})
+		methods := loadRPCBaseline(t)
+		p.compat.setWithMethods("pid|2.38.0", evaluateCompatibility(methods, "2.38.0"), methods)
+
+		override := &AIAssistModelInfo{ID: "gemini-flash-lite", Enum: "MODEL_PLACEHOLDER_M26", Name: "Gemini Flash Lite"}
+		out, info, err := p.callBuiltinLSModelResponse(context.Background(), "hello", override)
+		if err != nil {
+			t.Fatalf("callBuiltinLSModelResponse failed: %v", err)
+		}
+		if sawThinking != "GET_MODEL_RESPONSE_THINKING_LEVEL_MINIMAL" {
+			t.Fatalf("expected thinkingLevel=GET_MODEL_RESPONSE_THINKING_LEVEL_MINIMAL, got %q", sawThinking)
+		}
+		if out != "Translated text" || info.ServedModel != "MODEL_PLACEHOLDER_M26" {
+			t.Fatalf("unexpected result out=%q info=%+v", out, info)
+		}
+	})
+
+	t.Run("retries_without_thinking_level_on_400", func(t *testing.T) {
+		var calls atomic.Int32
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/GetModelResponse") {
+				n := calls.Add(1)
+				var body map[string]interface{}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if _, has := body["thinkingLevel"]; has {
+					http.Error(w, `{"code":"invalid_argument","message":"unknown field thinkingLevel"}`, http.StatusBadRequest)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"response":"Fallback OK"}`))
+				if n < 2 {
+					t.Errorf("expected retry on 2nd call, got call %d", n)
+				}
+				return
+			}
+			http.NotFound(w, r)
+		})
+		methods := loadRPCBaseline(t)
+		p.compat.setWithMethods("pid|2.38.0", evaluateCompatibility(methods, "2.38.0"), methods)
+
+		override := &AIAssistModelInfo{ID: "gemini-flash-lite", Enum: "MODEL_PLACEHOLDER_M26", Name: "Gemini Flash Lite"}
+		out, _, err := p.callBuiltinLSModelResponse(context.Background(), "hello", override)
+		if err != nil {
+			t.Fatalf("expected 400 retry to succeed, got err=%v", err)
+		}
+		if out != "Fallback OK" || calls.Load() != 2 {
+			t.Fatalf("unexpected fallback out=%q calls=%d", out, calls.Load())
+		}
+	})
+}
+
+func TestV238_CallLSModelResponseStreamAndUnaryFallback(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+
+	t.Run("streams_connect_envelopes_in_order", func(t *testing.T) {
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/StreamModelResponse") {
+				w.Header().Set("Content-Type", "application/connect+json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(makeConnectEnvelopeFrame(0, `{"deltaText":"Hello "}`))
+				_, _ = w.Write(makeConnectEnvelopeFrame(0, `{"deltaThinking":"plan"}`))
+				_, _ = w.Write(makeConnectEnvelopeFrame(0, `{"deltaText":"2.38.0!"}`))
+				_, _ = w.Write(makeConnectEnvelopeFrame(2, `{}`))
+				return
+			}
+			http.NotFound(w, r)
+		})
+		methods := loadRPCBaseline(t)
+		p.compat.setWithMethods("pid|2.38.0", evaluateCompatibility(methods, "2.38.0"), methods)
+		builtin := AIAssistEngineBuiltin
+		if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{EngineMode: &builtin}); err != nil {
+			t.Fatal(err)
+		}
+
+		override := &AIAssistModelInfo{ID: "gemini-flash-lite", Enum: "MODEL_PLACEHOLDER_M26", Name: "Gemini Flash Lite"}
+		var chunks []string
+		var thinkingChunks []string
+		out, _, err := p.CallLSModelResponseStream(context.Background(), "hi", override, func(textDelta, thinkingDelta string) {
+			if textDelta != "" {
+				chunks = append(chunks, textDelta)
+			}
+			if thinkingDelta != "" {
+				thinkingChunks = append(thinkingChunks, thinkingDelta)
+			}
+		})
+		if err != nil {
+			t.Fatalf("CallLSModelResponseStream failed: %v", err)
+		}
+		if out != "Hello 2.38.0!" || !reflect.DeepEqual(chunks, []string{"Hello ", "2.38.0!"}) || !reflect.DeepEqual(thinkingChunks, []string{"plan"}) {
+			t.Fatalf("unexpected stream output out=%q chunks=%v thinking=%v", out, chunks, thinkingChunks)
+		}
+	})
+
+	t.Run("falls_back_to_unary_on_404_without_deadlock", func(t *testing.T) {
+		var unaryHit atomic.Bool
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/StreamModelResponse"):
+				http.NotFound(w, r)
+			case strings.HasSuffix(r.URL.Path, "/GetModelResponse"):
+				unaryHit.Store(true)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"response":"Unary fallback text"}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		methods := loadRPCBaseline(t)
+		p.compat.setWithMethods("pid|2.38.0", evaluateCompatibility(methods, "2.38.0"), methods)
+		builtin := AIAssistEngineBuiltin
+		if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{EngineMode: &builtin}); err != nil {
+			t.Fatal(err)
+		}
+
+		override := &AIAssistModelInfo{ID: "gemini-flash-lite", Enum: "MODEL_PLACEHOLDER_M26", Name: "Gemini Flash Lite"}
+		var gotDelta string
+		out, _, err := p.CallLSModelResponseStream(context.Background(), "hi", override, func(textDelta, _ string) {
+			gotDelta += textDelta
+		})
+		if err != nil {
+			t.Fatalf("fallback failed: %v", err)
+		}
+		if !unaryHit.Load() || out != "Unary fallback text" || gotDelta != "Unary fallback text" {
+			t.Fatalf("unexpected fallback state unary=%v out=%q delta=%q", unaryHit.Load(), out, gotDelta)
+		}
+	})
+}
+
+func TestV238_HandleGeminiApiKey(t *testing.T) {
+	t.Run("get_and_post_on_238_without_echoing_secret", func(t *testing.T) {
+		var savedKey string
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/GetGeminiApiKeyStatus"):
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"hasSavedKey":    savedKey != "",
+					"supported":      true,
+					"active":         savedKey != "",
+					"savedKeyLength": len(savedKey),
+					"savedKeySuffix": func() string {
+						if len(savedKey) >= 4 {
+							return savedKey[len(savedKey)-4:]
+						}
+						return ""
+					}(),
+				})
+			case strings.HasSuffix(r.URL.Path, "/SetGeminiApiKey"):
+				var req struct {
+					APIKey string `json:"apiKey"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				savedKey = req.APIKey
+				_, _ = w.Write([]byte(`{}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		methods := loadRPCBaseline(t)
+		p.compat.setWithMethods("pid|2.38.0", evaluateCompatibility(methods, "2.38.0"), methods)
+
+		// 1. GET initial status
+		recGet := httptest.NewRecorder()
+		p.HandleGeminiApiKey(recGet, httptest.NewRequest(http.MethodGet, "/gateway/account/gemini-api-key", nil))
+		if recGet.Code != http.StatusOK || !strings.Contains(recGet.Body.String(), `"supported":true`) {
+			t.Fatalf("unexpected GET status=%d body=%s", recGet.Code, recGet.Body.String())
+		}
+
+		// 2. POST save secret key; response must NOT echo raw key
+		const secret = "AIzaSySecretKey1234567890WXYZ"
+		recPost := httptest.NewRecorder()
+		p.HandleGeminiApiKey(recPost, httptest.NewRequest(http.MethodPost, "/gateway/account/gemini-api-key", strings.NewReader(`{"apiKey":"`+secret+`"}`)))
+		if recPost.Code != http.StatusOK {
+			t.Fatalf("POST save failed: %d %s", recPost.Code, recPost.Body.String())
+		}
+		if strings.Contains(recPost.Body.String(), secret) {
+			t.Fatalf("response must never echo raw API key: %s", recPost.Body.String())
+		}
+		if !strings.Contains(recPost.Body.String(), `"savedKeySuffix":"WXYZ"`) || savedKey != secret {
+			t.Fatalf("expected saved key status suffix WXYZ, got %s", recPost.Body.String())
+		}
+
+		// 3. POST empty string clears saved key
+		recClear := httptest.NewRecorder()
+		p.HandleGeminiApiKey(recClear, httptest.NewRequest(http.MethodPost, "/gateway/account/gemini-api-key", strings.NewReader(`{"apiKey":""}`)))
+		if recClear.Code != http.StatusOK || savedKey != "" || !strings.Contains(recClear.Body.String(), `"hasSavedKey":false`) {
+			t.Fatalf("clear failed: code=%d saved=%q body=%s", recClear.Code, savedKey, recClear.Body.String())
+		}
+	})
+
+	t.Run("short_circuits_unsupported_on_237", func(t *testing.T) {
+		p := &Proxy{}
+		methods := map[string]bool{"GetStatus": true}
+		p.compat.setWithMethods("pid|2.37.0", evaluateCompatibility(methods, "2.37.0"), methods)
+
+		recGet := httptest.NewRecorder()
+		p.HandleGeminiApiKey(recGet, httptest.NewRequest(http.MethodGet, "/gateway/account/gemini-api-key", nil))
+		if recGet.Code != http.StatusOK || !strings.Contains(recGet.Body.String(), `"unsupported":true`) {
+			t.Fatalf("expected unsupported GET on 2.37.0, got %d %s", recGet.Code, recGet.Body.String())
+		}
+
+		recPost := httptest.NewRecorder()
+		p.HandleGeminiApiKey(recPost, httptest.NewRequest(http.MethodPost, "/gateway/account/gemini-api-key", strings.NewReader(`{"apiKey":"abc"}`)))
+		if recPost.Code != http.StatusOK || !strings.Contains(recPost.Body.String(), `"unsupported":true`) {
+			t.Fatalf("expected unsupported POST on 2.37.0, got %d %s", recPost.Code, recPost.Body.String())
+		}
+	})
+}
+
+func TestV238_HandleCascadeChangesPagination(t *testing.T) {
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/GetRevertPreview") {
+			_, _ = w.Write([]byte(`{
+				"codeEditPreviews": [
+					{"fileUri":"file:///w/a.go","actionType":"CODE_REVERT_ACTION_TYPE_DELETE","diff":{"lines":[{"text":"a","type":"UNIFIED_DIFF_LINE_TYPE_DELETE"}]}},
+					{"fileUri":"file:///w/b.go","actionType":"CODE_REVERT_ACTION_TYPE_DELETE","diff":{"lines":[{"text":"b1","type":"UNIFIED_DIFF_LINE_TYPE_DELETE"},{"text":"b2","type":"UNIFIED_DIFF_LINE_TYPE_DELETE"}]}},
+					{"fileUri":"file:///w/c.go","actionType":"CODE_REVERT_ACTION_TYPE_CREATE","diff":{"lines":[{"text":"c","type":"UNIFIED_DIFF_LINE_TYPE_INSERT"}]}}
+				]
+			}`))
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	// 1. Default unpaginated request keeps legacy JSON shape (no totalFileCount/hasMore)
+	recAll := httptest.NewRecorder()
+	p.HandleCascadeChanges(recAll, httptest.NewRequest(http.MethodPost, "/gateway/cascade/changes", strings.NewReader(`{"cascadeId":"cid-page-1"}`)))
+	if recAll.Code != http.StatusOK {
+		t.Fatalf("unpaginated status=%d", recAll.Code)
+	}
+	if strings.Contains(recAll.Body.String(), `"totalFileCount"`) || strings.Contains(recAll.Body.String(), `"hasMore"`) {
+		t.Fatalf("unpaginated payload must omit pagination metadata for legacy compat: %s", recAll.Body.String())
+	}
+
+	// 2. Page 1: offset=0, limit=2
+	recP1 := httptest.NewRecorder()
+	p.HandleCascadeChanges(recP1, httptest.NewRequest(http.MethodPost, "/gateway/cascade/changes", strings.NewReader(`{"cascadeId":"cid-page-1","offset":0,"limit":2}`)))
+	if recP1.Code != http.StatusOK {
+		t.Fatalf("page1 status=%d", recP1.Code)
+	}
+	var p1 CascadeChangesResponse
+	if err := json.Unmarshal(recP1.Body.Bytes(), &p1); err != nil {
+		t.Fatal(err)
+	}
+	if len(p1.Files) != 2 || p1.FileCount != 2 || p1.TotalFileCount != 3 || !p1.HasMore || p1.Additions != 3 || p1.Deletions != 1 || !p1.HasChanges {
+		t.Fatalf("unexpected page1: %+v", p1)
+	}
+
+	// 3. Page 2: offset=2, limit=2
+	recP2 := httptest.NewRecorder()
+	p.HandleCascadeChanges(recP2, httptest.NewRequest(http.MethodPost, "/gateway/cascade/changes", strings.NewReader(`{"cascadeId":"cid-page-1","offset":2,"limit":2}`)))
+	var p2 CascadeChangesResponse
+	if err := json.Unmarshal(recP2.Body.Bytes(), &p2); err != nil {
+		t.Fatal(err)
+	}
+	if len(p2.Files) != 1 || p2.FileCount != 1 || p2.TotalFileCount != 3 || p2.Offset != 2 || p2.HasMore || p2.Files[0].FileName != "c.go" {
+		t.Fatalf("unexpected page2: %+v", p2)
+	}
+	if recP1.Header().Get("ETag") == recP2.Header().Get("ETag") {
+		t.Fatalf("different pages must produce distinct ETags")
+	}
+
+	// 4. Out-of-range page returns empty array (non-null) with hasMore=false and totalFileCount=3
+	recEmpty := httptest.NewRecorder()
+	p.HandleCascadeChanges(recEmpty, httptest.NewRequest(http.MethodPost, "/gateway/cascade/changes", strings.NewReader(`{"cascadeId":"cid-page-1","offset":10,"limit":2}`)))
+	var pEmpty CascadeChangesResponse
+	if err := json.Unmarshal(recEmpty.Body.Bytes(), &pEmpty); err != nil {
+		t.Fatal(err)
+	}
+	if pEmpty.Files == nil || len(pEmpty.Files) != 0 || pEmpty.FileCount != 0 || pEmpty.TotalFileCount != 3 || pEmpty.HasMore || !pEmpty.HasChanges {
+		t.Fatalf("unexpected empty page: %+v", pEmpty)
+	}
+}
+
+func TestV238_DesktopL10nNew238StringsAllFourLanguages(t *testing.T) {
+	sample := []byte(`var cfg=[{label:"Same conversation each run",description:"Hide your name, email, and profile photo from the greeting, settings, and feedback screens."},{title:"Gemini API Key",tooltip:"Good voice call",subtitle:"Runs on this machine"}];`)
+
+	expectations := map[string][]string{
+		i18n.LangZh:     {"每次运行复用同一会话", "在欢迎页、设置与反馈界面中隐藏您的姓名、邮箱和头像。", "Gemini API 密钥", "通话体验良好", "在本机运行"},
+		i18n.LangZhHant: {"每次執行沿用同一對話", "在歡迎畫面、設定與意見回饋頁面中隱藏您的姓名、電子郵件與大頭貼。", "Gemini API 金鑰", "通話體驗良好", "在本機執行"},
+		i18n.LangJa:     {"毎回同じ会話を使用", "挨拶画面、設定、フィードバック画面で名前、メールアドレス、プロフィール写真を非表示にします。", "Gemini API キー", "良い音声通話", "このマシンで実行"},
+		i18n.LangTr:     {"Her çalıştırmada aynı sohbet", "Karşılama, ayarlar ve geri bildirim ekranlarında adınızı, e-postanızı ve profil fotoğrafınızı gizleyin.", "Gemini API Anahtarı", "İyi sesli arama", "Bu makinede çalışır"},
+	}
+
+	for lang, wants := range expectations {
+		out := string(LocalizeMainJSForLang(sample, lang))
+		for _, want := range wants {
+			if !strings.Contains(out, want) {
+				t.Errorf("[%s] missing translated 2.38.0 string %q in:\n%s", lang, want, out)
+			}
 		}
 	}
 }

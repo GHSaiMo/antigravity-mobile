@@ -270,6 +270,14 @@
       "android": "supported",
       "note": "Root prefix mount for gateway proxy routes."
     },
+    "/gateway/account/gemini-api-key": {
+      "category": "account",
+      "desktop_web": "native_upstream",
+      "web_pwa": "planned",
+      "ios": "planned",
+      "android": "planned",
+      "note": "Antigravity 2.38.0+ BYOK Gemini API key status/configuration bridge (GetGeminiApiKeyStatus/SetGeminiApiKey); Desktop Web uses native Antigravity Settings UI, while mobile/PWA UI entry is intentionally deferred pending explicit UX design."
+    },
     "/gateway/ai-assist/logs": {
       "category": "ai_assist",
       "desktop_web": "supported",
