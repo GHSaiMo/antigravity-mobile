@@ -1,7 +1,11 @@
 package com.antigravity.mobile.data.model
 
+import com.antigravity.mobile.data.service.ConnectionManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetAddress
 
 class GatewayProfileRoutingTest {
 
@@ -118,5 +122,56 @@ class GatewayProfileRoutingTest {
             listOf(lan, cloud),
             ctx.candidateUrls(isCellular = true, allowVpnLan = true, verifiedLanCheck = { it == lan })
         )
+    }
+
+    @Test
+    fun cellularAllowsExplicitlyVerifiedLanEvenWhenVpnFlagFalse() {
+        val lan = "http://192.168.50.10:58900"
+        val cloud = "https://r-abc123.multigravity.app"
+        val profile = sampleProfile(lanUrl = lan, activeUrl = lan, cloudUrl = cloud)
+        val ctx = sampleContext(lanUrl = lan, activeUrl = lan, cloudUrl = cloud)
+
+        assertEquals(
+            listOf(lan, cloud),
+            profile.candidateUrls(isCellular = true, allowVpnLan = false, verifiedLanCheck = { it == lan })
+        )
+        assertEquals(
+            listOf(lan, cloud),
+            ctx.candidateUrls(isCellular = true, allowVpnLan = false, verifiedLanCheck = { it == lan })
+        )
+    }
+
+    @Test
+    fun tunnelInterfaceNameClassifierMatchesVpnAdaptersOnly() {
+        assertTrue(ConnectionManager.isTunnelInterfaceName("tun0"))
+        assertTrue(ConnectionManager.isTunnelInterfaceName("utun4"))
+        assertTrue(ConnectionManager.isTunnelInterfaceName("tailscale0"))
+        assertTrue(ConnectionManager.isTunnelInterfaceName("wg0"))
+        assertTrue(ConnectionManager.isTunnelInterfaceName("zt3a2b1c"))
+        assertTrue(ConnectionManager.isTunnelInterfaceName("ppp0"))
+        assertTrue(ConnectionManager.isTunnelInterfaceName("ipsec0"))
+
+        assertFalse(ConnectionManager.isTunnelInterfaceName("wlan0"))
+        assertFalse(ConnectionManager.isTunnelInterfaceName("rmnet_data0"))
+        assertFalse(ConnectionManager.isTunnelInterfaceName("eth0"))
+        assertFalse(ConnectionManager.isTunnelInterfaceName("lo"))
+        assertFalse(ConnectionManager.isTunnelInterfaceName(""))
+    }
+
+    @Test
+    fun tunnelUnicastAddressFilterRejectsLinkLocalAndLoopback() {
+        assertTrue(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("100.88.12.34")))
+        assertTrue(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("10.0.0.2")))
+        assertTrue(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("fd7a:115c:a1e0::1")))
+        assertTrue(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("fd12:3456:789a::1")))
+        assertTrue(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("2606:4700::1")))
+
+        assertFalse(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("0.0.0.0")))
+        assertFalse(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("127.0.0.1")))
+        assertFalse(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("169.254.10.20")))
+        assertFalse(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("224.0.0.1")))
+        assertFalse(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("::1")))
+        assertFalse(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("fe80::1")))
+        assertFalse(ConnectionManager.isValidTunnelUnicastAddress(InetAddress.getByName("ff02::1")))
     }
 }

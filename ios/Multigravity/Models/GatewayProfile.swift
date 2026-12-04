@@ -259,12 +259,13 @@ public struct GatewayProfile: Codable, Identifiable, Equatable, Sendable {
                 continue
             }
             let isLanOnly = NetworkTransport.isLanOnlyHost(url.host ?? "")
-            if isCellular && isLanOnly && !allowVpnLan {
+            let isVerifiedLan = isLanOnly && NetworkStatus.shared.isVerifiedLanEndpoint(url.absoluteString)
+            if isCellular && isLanOnly && !allowVpnLan && !isVerifiedLan {
                 continue
             }
             let key = url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
             guard seen.insert(key).inserted else { continue }
-            if isCellular && isLanOnly && !NetworkStatus.shared.isVerifiedLanEndpoint(r) {
+            if isCellular && isLanOnly && !isVerifiedLan {
                 deferredLanOut.append(url)
             } else {
                 primaryOut.append(url)
@@ -326,12 +327,13 @@ public struct GatewayRequestContext: Sendable {
         for u in ordered {
             guard let url = u else { continue }
             let isLanOnly = NetworkTransport.isLanOnlyHost(url.host ?? "")
-            if isCellular && isLanOnly && !allowVpnLan {
+            let isVerifiedLan = isLanOnly && NetworkStatus.shared.isVerifiedLanEndpoint(url.absoluteString)
+            if isCellular && isLanOnly && !allowVpnLan && !isVerifiedLan {
                 continue
             }
             let key = url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
             guard seen.insert(key).inserted else { continue }
-            if isCellular && isLanOnly && !NetworkStatus.shared.isVerifiedLanEndpoint(url.absoluteString) {
+            if isCellular && isLanOnly && !isVerifiedLan {
                 deferredLanOut.append(url)
             } else {
                 primaryOut.append(url)

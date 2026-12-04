@@ -1,3 +1,4 @@
+import CFNetwork
 import Darwin
 import Foundation
 import Network
@@ -117,6 +118,7 @@ public final class ConnectionManager {
     public var isWifi: Bool = true
     public var isVpnActive: Bool = false
     public var isConnectedToNetwork: Bool = true
+    public var verifiedLanEndpointKey: String? = nil
 
     public var isDirectWifi: Bool {
         isWifi && !isCellular
@@ -124,6 +126,24 @@ public final class ConnectionManager {
 
     public var strictlyAvoidLan: Bool {
         !isDirectWifi && !isVpnActive
+    }
+
+    public func isVerifiedLanEndpoint(_ raw: String?) -> Bool {
+        guard let target = Self.normalizedEndpointKey(raw),
+              let verified = verifiedLanEndpointKey ?? NetworkStatus.shared.verifiedLanEndpointKey else {
+            return false
+        }
+        return target == verified
+    }
+
+    private func setVerifiedLanEndpointKey(_ key: String?) {
+        verifiedLanEndpointKey = key
+        NetworkStatus.shared.verifiedLanEndpointKey = key
+    }
+
+    private func clearVerifiedLanEndpointState() {
+        verifiedLanEndpointKey = nil
+        NetworkStatus.shared.clearVerifiedLanEndpoint()
     }
     
     private let pathMonitor = NWPathMonitor()
@@ -178,7 +198,12 @@ public final class ConnectionManager {
     public func noteForegroundResume() {
         lastFailedLanProbeDate = nil
         opportunisticLanConsecutiveMisses = 0
-        refreshVpnStateIfChanged()
+        let vpnChanged = refreshVpnStateIfChanged()
+        if vpnChanged, AppSettings.shared.isPaired, !AppSettings.shared.isDemoMode {
+            Task {
+                _ = await self.probeEndpoints()
+            }
+        }
     }
 
     /// Cancels in-flight probes and clears cached endpoint health when switching between decoupled gateways.
@@ -190,7 +215,7 @@ public final class ConnectionManager {
         endpointStatuses.removeAll()
         lastFailedLanProbeDate = nil
         opportunisticLanConsecutiveMisses = 0
-        NetworkStatus.shared.clearVerifiedLanEndpoint()
+        clearVerifiedLanEndpointState()
         isProbing = false
         if isAppForeground {
             startOpportunisticLanProbeLoop()
@@ -255,62 +280,91 @@ public final class ConnectionManager {
         NetworkStatus.normalizedEndpointKey(raw)
     }
 
-    /// Detects active VPN tunnel interfaces (Tailscale, WireGuard, ZeroTier, OpenVPN, Clash/Surge TUN, etc.)
-    /// via POSIX `getifaddrs`. Requires an UP+RUNNING non-loopback tunnel interface carrying a valid unicast
-    /// IPv4 address (excluding 0.0.0.0, 127/8, 169.254/16) or Tailscale IPv6 (`fd7a:115c:a1e0::/48`), which
-    /// filters out idle iOS system `utun` interfaces that only hold `fe80::` link-local addresses.
-    nonisolated public static func detectActiveVPNState() -> (active: Bool, signature: String) {
-        var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&ifaddrPtr) == 0, let firstAddr = ifaddrPtr else {
-            return (false, "")
+    /// Accepts routable IPv6 addresses assigned to VPN tunnels: ULA (`fc00::/7`, including Tailscale
+    /// `fd7a:115c:a1e0::/48` and Headscale custom ULA ranges) and Global Unicast (`2000::/3`), while
+    /// rejecting idle iOS system `utun` link-local (`fe80::/10`), loopback (`::1`), and multicast (`ff00::/8`).
+    nonisolated internal static func isValidTunnelIPv6(_ raw: String) -> Bool {
+        let noZone = raw.split(separator: "%", maxSplits: 1).first.map(String.init)?.lowercased() ?? ""
+        guard !noZone.isEmpty, noZone != "::", noZone != "::1", noZone.contains(":") else { return false }
+        guard let firstGroup = noZone.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).first,
+              !firstGroup.isEmpty, firstGroup.count <= 4,
+              let firstHextet = UInt16(firstGroup, radix: 16) else {
+            return false
         }
-        defer { freeifaddrs(ifaddrPtr) }
+        // Reject link-local fe80::/10 and multicast ff00::/8.
+        if (firstHextet & 0xFFC0) == 0xFE80 || (firstHextet & 0xFF00) == 0xFF00 {
+            return false
+        }
+        // Accept ULA fc00::/7 or Global Unicast 2000::/3.
+        return (firstHextet & 0xFE00) == 0xFC00 || (firstHextet & 0xE000) == 0x2000
+    }
 
-        let tunnelPrefixes = ["utun", "ipsec", "ppp", "tun", "tap", "wg"]
-        var entries: [String] = []
-        var cursor: UnsafeMutablePointer<ifaddrs>? = firstAddr
+    /// Detects active VPN tunnel interfaces (Tailscale, WireGuard, ZeroTier, OpenVPN, Clash/Surge TUN, etc.)
+    /// via POSIX `getifaddrs` plus `CFNetworkCopySystemProxySettings()["__SCOPED__"]` cross-check.
+    /// Filters out idle iOS system `utun` interfaces that only hold `fe80::` link-local addresses and do not
+    /// appear in `__SCOPED__`.
+    nonisolated public static func detectActiveVPNState() -> (active: Bool, signature: String) {
+        let tunnelPrefixes = ["utun", "ipsec", "ppp", "tun", "tap", "wg", "zt"]
+        var entries = Set<String>()
 
-        while let ptr = cursor {
-            let ifa = ptr.pointee
-            cursor = ifa.ifa_next
+        var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
+        if getifaddrs(&ifaddrPtr) == 0, let firstAddr = ifaddrPtr {
+            defer { freeifaddrs(ifaddrPtr) }
 
-            let flags = Int32(ifa.ifa_flags)
-            let isUp = (flags & IFF_UP) != 0
-            let isRunning = (flags & IFF_RUNNING) != 0
-            let isLoopback = (flags & IFF_LOOPBACK) != 0
-            guard isUp, isRunning, !isLoopback,
-                  let namePtr = ifa.ifa_name,
-                  let addrPtr = ifa.ifa_addr else {
-                continue
-            }
+            var cursor: UnsafeMutablePointer<ifaddrs>? = firstAddr
+            while let ptr = cursor {
+                let ifa = ptr.pointee
+                cursor = ifa.ifa_next
 
-            let name = String(cString: namePtr).lowercased()
-            guard tunnelPrefixes.contains(where: { name.hasPrefix($0) }) else {
-                continue
-            }
+                let flags = Int32(ifa.ifa_flags)
+                let isUp = (flags & IFF_UP) != 0
+                let isRunning = (flags & IFF_RUNNING) != 0
+                let isLoopback = (flags & IFF_LOOPBACK) != 0
+                guard isUp, isRunning, !isLoopback,
+                      let namePtr = ifa.ifa_name,
+                      let addrPtr = ifa.ifa_addr else {
+                    continue
+                }
 
-            let family = Int32(addrPtr.pointee.sa_family)
-            if family == AF_INET {
-                var sin = sockaddr_in()
-                memcpy(&sin, addrPtr, MemoryLayout<sockaddr_in>.size)
-                var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-                var addr = sin.sin_addr
-                if inet_ntop(AF_INET, &addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil {
-                    let ip = String(cString: buf)
-                    if !ip.isEmpty && ip != "0.0.0.0" && !ip.hasPrefix("127.") && !ip.hasPrefix("169.254.") {
-                        entries.append("\(name)=\(ip)")
+                let name = String(cString: namePtr).lowercased()
+                guard tunnelPrefixes.contains(where: { name.hasPrefix($0) }) else {
+                    continue
+                }
+
+                let family = Int32(addrPtr.pointee.sa_family)
+                if family == AF_INET {
+                    var sin = sockaddr_in()
+                    memcpy(&sin, addrPtr, MemoryLayout<sockaddr_in>.size)
+                    var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                    var addr = sin.sin_addr
+                    if inet_ntop(AF_INET, &addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil {
+                        let ip = String(cString: buf)
+                        if !ip.isEmpty && ip != "0.0.0.0" && !ip.hasPrefix("127.") && !ip.hasPrefix("169.254.") {
+                            entries.insert("\(name)=\(ip)")
+                        }
+                    }
+                } else if family == AF_INET6 {
+                    var sin6 = sockaddr_in6()
+                    memcpy(&sin6, addrPtr, MemoryLayout<sockaddr_in6>.size)
+                    var buf = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+                    var addr6 = sin6.sin6_addr
+                    if inet_ntop(AF_INET6, &addr6, &buf, socklen_t(INET6_ADDRSTRLEN)) != nil {
+                        let ip = String(cString: buf).lowercased()
+                        if isValidTunnelIPv6(ip) {
+                            entries.insert("\(name)=\(ip)")
+                        }
                     }
                 }
-            } else if family == AF_INET6 {
-                var sin6 = sockaddr_in6()
-                memcpy(&sin6, addrPtr, MemoryLayout<sockaddr_in6>.size)
-                var buf = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
-                var addr6 = sin6.sin6_addr
-                if inet_ntop(AF_INET6, &addr6, &buf, socklen_t(INET6_ADDRSTRLEN)) != nil {
-                    let ip = String(cString: buf).lowercased()
-                    if ip.hasPrefix("fd7a:115c:a1e0:") {
-                        entries.append("\(name)=\(ip)")
-                    }
+            }
+        }
+
+        // Cross-check active scoped VPN interfaces registered by NEPacketTunnelProvider / system VPNs.
+        if let proxySettings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any],
+           let scoped = proxySettings["__SCOPED__"] as? [String: Any] {
+            for key in scoped.keys {
+                let low = key.lowercased()
+                if tunnelPrefixes.contains(where: { low.hasPrefix($0) }) {
+                    entries.insert("scoped:\(low)")
                 }
             }
         }
@@ -318,8 +372,7 @@ public final class ConnectionManager {
         if entries.isEmpty {
             return (false, "")
         }
-        entries.sort()
-        return (true, entries.joined(separator: ","))
+        return (true, entries.sorted().joined(separator: ","))
     }
 
     private func failoverActiveLanRouteIfNeeded() {
@@ -353,7 +406,7 @@ public final class ConnectionManager {
         if changed {
             self.lastFailedLanProbeDate = nil
             if !self.isDirectWifi {
-                NetworkStatus.shared.clearVerifiedLanEndpoint()
+                clearVerifiedLanEndpointState()
                 if !vpnState.active {
                     failoverActiveLanRouteIfNeeded()
                 }
@@ -374,7 +427,9 @@ public final class ConnectionManager {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let isSatisfied = (path.status == .satisfied)
             let currentWifi = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
-            let currentCellular = path.usesInterfaceType(.cellular) || (path.isExpensive && !path.usesInterfaceType(.wiredEthernet))
+            // Only fall back to `isExpensive` when neither Wi-Fi nor Ethernet is active (e.g. cellular VPN
+            // wrapped as `.other`), so Low Data Mode Wi-Fi / travel-router hotspots are never misclassified as cellular.
+            let currentCellular = path.usesInterfaceType(.cellular) || (!currentWifi && path.isExpensive)
             let vpnState = Self.detectActiveVPNState()
             let gatewaySig = path.gateways.map(\.debugDescription).sorted().joined(separator: ",")
             
@@ -409,7 +464,7 @@ public final class ConnectionManager {
                         DiagnosticLogStore.shared.record(tag: "Net", message: "Network path unsatisfied (offline)", level: "WARN")
                     }
                     self.lastFailedLanProbeDate = nil
-                    NetworkStatus.shared.clearVerifiedLanEndpoint()
+                    self.clearVerifiedLanEndpointState()
                     // Interface switching in progress (e.g. Wi-Fi severed, cellular acquiring)
                     self.networkLostTask?.cancel()
                     self.networkLostTask = Task { [weak self] in
@@ -435,7 +490,7 @@ public final class ConnectionManager {
                         if !nowDirectWifi && (wasDirectWifi || vpnChanged || !vpnState.active) {
                             // Require fresh /healthz confirmation under the new non-Wi-Fi/VPN path
                             // so stale Wi-Fi LAN reachability never stalls cellular proxy/Clash users.
-                            NetworkStatus.shared.clearVerifiedLanEndpoint()
+                            self.clearVerifiedLanEndpointState()
                         }
                         let settings = AppSettings.shared
                         guard settings.isPaired, !settings.isDemoMode else { return }
@@ -461,7 +516,7 @@ public final class ConnectionManager {
         self.lastVpnSignature = initialVpn.signature
         if initialPath.status == .satisfied {
             let currentWifi = initialPath.usesInterfaceType(.wifi) || initialPath.usesInterfaceType(.wiredEthernet)
-            let currentCellular = initialPath.usesInterfaceType(.cellular) || (initialPath.isExpensive && !initialPath.usesInterfaceType(.wiredEthernet))
+            let currentCellular = initialPath.usesInterfaceType(.cellular) || (!currentWifi && initialPath.isExpensive)
             NetworkStatus.shared.isConnected = true
             NetworkStatus.shared.isCellular = currentCellular
             NetworkStatus.shared.isWifi = currentWifi
@@ -509,7 +564,7 @@ public final class ConnectionManager {
                 self.lastFailedLanProbeDate = nil
                 self.lastProbeDate = Date()
                 if NetworkTransport.isLanOnlyHost(lan) {
-                    NetworkStatus.shared.verifiedLanEndpointKey = cleanLan
+                    self.setVerifiedLanEndpointKey(cleanLan)
                 }
                 if let plat = status.platform, !plat.isEmpty {
                     settings.gatewayPlatform = plat
@@ -524,8 +579,8 @@ public final class ConnectionManager {
                 return changed
             } else {
                 self.lastFailedLanProbeDate = Date()
-                if NetworkStatus.shared.isVerifiedLanEndpoint(lan) {
-                    NetworkStatus.shared.clearVerifiedLanEndpoint()
+                if self.isVerifiedLanEndpoint(lan) {
+                    self.clearVerifiedLanEndpointState()
                 }
                 return false
             }
@@ -585,7 +640,7 @@ public final class ConnectionManager {
             }
             return Date().timeIntervalSince(lastFail) < Self.vpnLanFailureCooldown
         }()
-        let canProbeLanOnlyHost = isDirectWifiNow || (isVpnCellularNow && !lanInVpnCooldown)
+        let canProbeLanOnlyHost = isDirectWifiNow || (isVpnCellularNow && !lanInVpnCooldown) || forceLanProbe
         
         var endpointsToTest: [String] = []
         var seenEndpointKeys = Set<String>()
@@ -629,7 +684,7 @@ public final class ConnectionManager {
             lastProbeDate = Date()
         }
         
-        let lanTimeoutOverride: TimeInterval? = isVpnCellularNow ? Self.vpnLanProbeTimeout : nil
+        let lanTimeoutOverride: TimeInterval? = !isDirectWifiNow ? Self.vpnLanProbeTimeout : nil
         var results: [EndpointHealthStatus] = []
         await withTaskGroup(of: EndpointHealthStatus.self) { group in
             for ep in endpointsToTest {
@@ -666,10 +721,10 @@ public final class ConnectionManager {
             if let reachableLan = lanOnlyResults.first(where: { $0.isReachable }),
                let verifiedKey = Self.normalizedEndpointKey(reachableLan.urlString) {
                 lastFailedLanProbeDate = nil
-                NetworkStatus.shared.verifiedLanEndpointKey = verifiedKey
+                setVerifiedLanEndpointKey(verifiedKey)
             } else {
                 lastFailedLanProbeDate = Date()
-                NetworkStatus.shared.clearVerifiedLanEndpoint()
+                clearVerifiedLanEndpointState()
             }
         }
         

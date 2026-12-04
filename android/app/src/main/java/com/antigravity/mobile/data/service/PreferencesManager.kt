@@ -1299,20 +1299,19 @@ class PreferencesManager(context: Context) {
         val cloud = primaryCloudUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
 
         val isDirectWifi = if (connectionManager != null) connectionManager.isDirectWifi else !isCellular
-        val isVpnActive = connectionManager?.isVpnActive == true
 
         if (!isDirectWifi) {
             // Cellular / non-direct-Wi-Fi mode:
-            // - Plain cellular (no VPN): never use RFC1918 LAN IPs to avoid connection timeouts.
-            // - Cellular + active VPN (e.g. Tailscale Subnet Router / WireGuard): allow LAN IPs ONLY
-            //   after `/healthz` verified reachability under the active VPN session, so ordinary proxy
-            //   VPNs (Clash/v2rayNG) never stall on unreachable LAN addresses.
+            // - Plain cellular (no VPN): skip unverified RFC1918 LAN IPs to avoid connection timeouts.
+            // - Cellular + active VPN (e.g. Tailscale Subnet Router / WireGuard) or explicitly verified LAN
+            //   (e.g. travel router running Tailscale): allow LAN IPs ONLY after `/healthz` + `gateway_id`
+            //   confirmed reachability under the current path (cleared on any network change).
             // - Tailscale virtual IPs (100.64/10, *.ts.net) and public hosts are allowed in any slot.
             fun canUseOnCellular(url: String): Boolean {
                 if (!ConnectionManager.isLanHost(ConnectionManager.extractHost(url))) {
                     return true
                 }
-                return isVpnActive && connectionManager?.isVerifiedLanEndpoint(url) == true
+                return connectionManager?.isVerifiedLanEndpoint(url) == true
             }
 
             if (!active.isNullOrBlank() && canUseOnCellular(active)) {

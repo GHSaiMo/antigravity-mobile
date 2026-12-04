@@ -101,10 +101,11 @@ data class GatewayProfile(
             val clean = raw?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: continue
             val host = ConnectionManager.extractHost(clean)
             val isLanOnly = ConnectionManager.isLanHost(host)
-            if (isCellular && isLanOnly && !allowVpnLan) continue
+            val isVerifiedLan = isLanOnly && verifiedLanCheck?.invoke(clean) == true
+            if (isCellular && isLanOnly && !allowVpnLan && !isVerifiedLan) continue
             val key = clean.lowercase()
             if (!seen.add(key)) continue
-            if (isCellular && isLanOnly && verifiedLanCheck?.invoke(clean) != true) {
+            if (isCellular && isLanOnly && !isVerifiedLan) {
                 deferredLanOut.add(clean)
             } else {
                 primaryOut.add(clean)
@@ -166,10 +167,11 @@ data class GatewayRequestContext(
             val clean = raw?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: continue
             val host = ConnectionManager.extractHost(clean)
             val isLanOnly = ConnectionManager.isLanHost(host)
-            if (isCellular && isLanOnly && !allowVpnLan) continue
+            val isVerifiedLan = isLanOnly && verifiedLanCheck?.invoke(clean) == true
+            if (isCellular && isLanOnly && !allowVpnLan && !isVerifiedLan) continue
             val key = clean.lowercase()
             if (!seen.add(key)) continue
-            if (isCellular && isLanOnly && verifiedLanCheck?.invoke(clean) != true) {
+            if (isCellular && isLanOnly && !isVerifiedLan) {
                 deferredLanOut.add(clean)
             } else {
                 primaryOut.add(clean)

@@ -1165,7 +1165,7 @@ private struct NetworkDiagnosticsSettingsView: View {
         strictlyAvoidLan: Bool,
         activeIsReachableLan: Bool
     ) -> (text: String, color: Color) {
-        if strictlyAvoidLan && item.isLanOnly {
+        if strictlyAvoidLan && item.isLanOnly && !connectionManager.isVerifiedLanEndpoint(item.urlString) {
             return (String(localized: "蜂窝已跳过"), .secondary)
         }
         if let status = connectionManager.endpointStatus(for: item.urlString) {
@@ -1463,6 +1463,12 @@ private struct NetworkDiagnosticsSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             DiagnosticLogStore.shared.setCurrentScreen("NetworkDiagnostics")
+            let vpnChanged = connectionManager.refreshVpnStateIfChanged()
+            if vpnChanged, settings.isPaired, !settings.isDemoMode {
+                Task {
+                    _ = await connectionManager.probeEndpoints()
+                }
+            }
         }
         .task {
             while !Task.isCancelled {

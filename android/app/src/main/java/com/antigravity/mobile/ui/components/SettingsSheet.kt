@@ -103,9 +103,11 @@ import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -6422,10 +6424,15 @@ private fun NetworkDiagnosticsSubpageContent(
         }
     }
 
+    var vpnRefreshTick by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         if (isPaired) {
+            val vpnChanged = withContext(Dispatchers.IO) {
+                connectionManager.refreshVpnStateIfChanged()
+            }
+            vpnRefreshTick++
             val stale = lastProbeTime == null || (System.currentTimeMillis() - (lastProbeTime ?: 0L)) > 15_000L
-            if (stale) {
+            if (vpnChanged || stale) {
                 connectionManager.probeEndpoints(prefs)
             }
         }
@@ -6448,6 +6455,8 @@ private fun NetworkDiagnosticsSubpageContent(
         endpointStatuses.entries.firstOrNull { ConnectionManager.normalizedEndpointKey(it.key) == key }?.value
     }
 
+    @Suppress("UNUSED_VARIABLE")
+    val vpnSync = vpnRefreshTick
     val isConnectedToNet = connectionManager.isConnectedToNetwork
     val isWifiNow = connectionManager.isWifi
     val isVpnNow = connectionManager.isVpnActive
@@ -6752,7 +6761,8 @@ private fun NetworkDiagnosticsSubpageContent(
                             endpointStatuses.entries.firstOrNull { ConnectionManager.normalizedEndpointKey(it.key) == key }?.value
                         }
                         val (badgeText, badgeColor) = when {
-                            strictlyAvoidLanNow && item.isLanOnly -> "蜂窝已跳过".loc to colors.textSecondary
+                            strictlyAvoidLanNow && item.isLanOnly && !connectionManager.isVerifiedLanEndpoint(item.urlString) ->
+                                "蜂窝已跳过".loc to colors.textSecondary
                             itemStatus != null -> {
                                 if (itemStatus.isReachable) {
                                     val ms = itemStatus.latencyMs.coerceAtLeast(1L)

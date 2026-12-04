@@ -1079,20 +1079,19 @@ public final class AppSettings {
     public var serverURL: URL? {
         if isDemoMode { return DemoGateway.baseURL }
         let isDirectWifi = NetworkStatus.shared.isDirectWifi
-        let isVpnActive = NetworkStatus.shared.isVpnActive
         
         if !isDirectWifi {
             // Cellular / non-direct-Wi-Fi mode:
-            // - Plain cellular (no VPN): strictly avoid LAN-only addresses (RFC1918 / .local) to prevent timeouts.
-            // - Cellular + active VPN (e.g. Tailscale Subnet Router / WireGuard): allow LAN-only addresses ONLY
-            //   after `/healthz` has verified reachability under the current VPN path, so ordinary proxy VPNs
-            //   (Clash/Shadowrocket) never stall on unreachable LAN IPs.
+            // - Plain cellular (no VPN): strictly avoid unverified LAN-only addresses (RFC1918 / .local).
+            // - Cellular + active VPN (e.g. Tailscale Subnet Router / WireGuard) or explicitly verified LAN
+            //   (e.g. travel router running Tailscale): allow LAN-only addresses ONLY after `/healthz` +
+            //   `gateway_id` verified reachability under the current path (cleared on any network change).
             // - Tailscale virtual IPs (100.64/10, *.ts.net) and public hosts are always allowed in any slot.
             func canUseOnCellular(_ raw: String, url: URL) -> Bool {
                 if !NetworkTransport.isLanOnlyHost(url.host ?? "") {
                     return true
                 }
-                return isVpnActive && NetworkStatus.shared.isVerifiedLanEndpoint(raw)
+                return NetworkStatus.shared.isVerifiedLanEndpoint(raw)
             }
 
             // Priority 1: Dynamic activeServerURL (if non-LAN or VPN-verified LAN)

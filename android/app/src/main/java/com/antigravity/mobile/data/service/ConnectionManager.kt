@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.util.Log
 import com.antigravity.mobile.data.model.PairingInfo
 import com.antigravity.mobile.ui.util.loc
@@ -25,7 +26,12 @@ import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.NetworkInterface
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class EndpointHealthStatus(
@@ -170,7 +176,12 @@ class ConnectionManager(private val context: Context) {
     private var lastWasCellular: Boolean? = null
     private var lastWasWifi: Boolean? = null
     private var lastHasVpn: Boolean? = null
+    private var lastVpnSignature: String = ""
+    @Volatile private var cachedTunnelInterfaceActive: Boolean = false
+    @Volatile private var cachedTunnelInterfaceSignature: String = ""
+    private val activeVpnNetworks = ConcurrentHashMap.newKeySet<Network>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var vpnNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private val routeChangeListeners = java.util.concurrent.CopyOnWriteArrayList<(String) -> Unit>()
 
     fun addOnRouteChangedListener(listener: (String) -> Unit) {
@@ -234,6 +245,44 @@ class ConnectionManager(private val context: Context) {
     fun noteForegroundResume() {
         lastFailedLanProbeAtMs = 0L
         opportunisticLanConsecutiveMisses = 0
+    }
+
+    /**
+     * Re-scans active VPN networks and OS tunnel interfaces (e.g. Tailscale split-tunnel without
+     * default route, per-app split tunneling, or kernel-mode `tailscale0`/`wg0`) on a background
+     * thread and returns true if VPN presence or tunnel signature changed.
+     */
+    fun refreshVpnStateIfChanged(): Boolean {
+        val (ifaceActive, ifaceSig) = detectActiveTunnelInterfaceState()
+        cachedTunnelInterfaceActive = ifaceActive
+        cachedTunnelInterfaceSignature = ifaceSig
+        val vpnNow = computeIsVpnActive(includeCachedTunnelInterface = true)
+        val combinedSig = buildString {
+            if (activeVpnNetworks.isNotEmpty()) {
+                append("vpnNet=")
+                append(activeVpnNetworks.size)
+            }
+            if (ifaceSig.isNotEmpty()) {
+                if (isNotEmpty()) append('|')
+                append(ifaceSig)
+            }
+        }
+        val prevActive = lastHasVpn
+        val changed = (prevActive != null && prevActive != vpnNow) ||
+            (lastVpnSignature.isNotEmpty() && lastVpnSignature != combinedSig) ||
+            (lastVpnSignature.isEmpty() && combinedSig.isNotEmpty() && prevActive != null)
+        lastHasVpn = vpnNow
+        lastVpnSignature = combinedSig
+        if (changed) {
+            lastFailedLanProbeAtMs = 0L
+            if (!isDirectWifi) {
+                clearVerifiedLanEndpoint()
+                if (!vpnNow) {
+                    monitoringPrefs?.let { failoverActiveLanRouteIfNeeded(it) }
+                }
+            }
+        }
+        return changed
     }
 
     /** Resets cached endpoint health and detaches any in-flight probes when switching gateways. */
@@ -356,7 +405,7 @@ class ConnectionManager(private val context: Context) {
                 val cellular = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
                 val wifi = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                     networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-                val vpn = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                val vpn = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) || isVpnActive
                 val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 val now = System.currentTimeMillis()
                 val wasDirectWifi = (lastWasWifi == true) && (lastWasCellular != true)
@@ -418,16 +467,63 @@ class ConnectionManager(private val context: Context) {
             }
         }
 
+        val vpnCallback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val added = activeVpnNetworks.add(network)
+                if (added) {
+                    Log.d("ConnectionManager", "VPN network available (split-tunnel aware), probing...")
+                    lastFailedLanProbeAtMs = 0L
+                    opportunisticLanConsecutiveMisses = 0
+                    if (!isDirectWifi) {
+                        clearVerifiedLanEndpoint()
+                    }
+                    scope.launch {
+                        refreshVpnStateIfChanged()
+                        probeEndpoints(prefs)
+                    }
+                }
+            }
+
+            override fun onLost(network: Network) {
+                val removed = activeVpnNetworks.remove(network)
+                if (removed) {
+                    Log.d("ConnectionManager", "VPN network lost, refreshing route...")
+                    lastFailedLanProbeAtMs = 0L
+                    opportunisticLanConsecutiveMisses = 0
+                    scope.launch {
+                        refreshVpnStateIfChanged()
+                        if (!isDirectWifi && !isVpnActive) {
+                            clearVerifiedLanEndpoint()
+                            failoverActiveLanRouteIfNeeded(prefs)
+                        }
+                        probeEndpoints(prefs)
+                    }
+                }
+            }
+        }
+
         networkCallback = callback
+        vpnNetworkCallback = vpnCallback
         try {
             cm.registerDefaultNetworkCallback(callback)
             Log.d("ConnectionManager", "Default network callback registered successfully")
         } catch (e: Exception) {
             Log.w("ConnectionManager", "Failed to register default network callback: ${e.message}")
         }
+        try {
+            val vpnRequest = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+            cm.registerNetworkCallback(vpnRequest, vpnCallback)
+            Log.d("ConnectionManager", "Dedicated VPN network callback registered successfully")
+        } catch (e: Exception) {
+            Log.w("ConnectionManager", "Failed to register VPN network callback: ${e.message}")
+        }
 
-        if (isConnectedToNetwork) {
-            scope.launch {
+        scope.launch {
+            refreshVpnStateIfChanged()
+            if (isConnectedToNetwork) {
                 probeEndpoints(prefs)
             }
         }
@@ -449,7 +545,14 @@ class ConnectionManager(private val context: Context) {
                 connectivityManager?.unregisterNetworkCallback(it)
             } catch (_: Exception) {}
         }
+        vpnNetworkCallback?.let {
+            try {
+                connectivityManager?.unregisterNetworkCallback(it)
+            } catch (_: Exception) {}
+        }
+        activeVpnNetworks.clear()
         networkCallback = null
+        vpnNetworkCallback = null
         isMonitoring = false
     }
 
@@ -468,12 +571,38 @@ class ConnectionManager(private val context: Context) {
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
         }
 
-    val isVpnActive: Boolean
-        get() {
-            val net = connectivityManager?.activeNetwork ?: return false
-            val caps = connectivityManager.getNetworkCapabilities(net) ?: return false
-            return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    private fun computeIsVpnActive(includeCachedTunnelInterface: Boolean): Boolean {
+        if (activeVpnNetworks.isNotEmpty()) return true
+        val cm = connectivityManager
+        if (cm != null) {
+            val activeNet = cm.activeNetwork
+            if (activeNet != null &&
+                cm.getNetworkCapabilities(activeNet)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            ) {
+                return true
+            }
+            @Suppress("DEPRECATION")
+            val allNets = try {
+                cm.allNetworks
+            } catch (_: Exception) {
+                emptyArray()
+            }
+            for (net in allNets) {
+                val caps = try {
+                    cm.getNetworkCapabilities(net)
+                } catch (_: Exception) {
+                    null
+                }
+                if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+                    return true
+                }
+            }
         }
+        return includeCachedTunnelInterface && cachedTunnelInterfaceActive
+    }
+
+    val isVpnActive: Boolean
+        get() = computeIsVpnActive(includeCachedTunnelInterface = true)
 
     /** True when on direct Wi-Fi / Ethernet without cellular transport (optimistic LAN probing allowed). */
     val isDirectWifi: Boolean
@@ -838,6 +967,9 @@ class ConnectionManager(private val context: Context) {
     ): String? = withContext(Dispatchers.IO) {
         val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
         val expectedGwId = GatewayProfileStore.sharedOrNull()?.activeProfile?.gatewayId
+        // Refresh OS tunnel interfaces synchronously on IO before building candidate set so newly toggled
+        // split-tunnel Tailscale/WireGuard tunnels are recognized immediately.
+        refreshVpnStateIfChanged()
         val isDirectWifiNow = isDirectWifi
         val isVpnCellularNow = !isDirectWifiNow && isVpnActive
         val nowMs = System.currentTimeMillis()
@@ -845,11 +977,11 @@ class ConnectionManager(private val context: Context) {
             !forceLanProbe &&
             lastFailedLanProbeAtMs > 0L &&
             (nowMs - lastFailedLanProbeAtMs) < VPN_LAN_FAILURE_COOLDOWN_MS
-        val canProbeLanOnlyHost = isDirectWifiNow || (isVpnCellularNow && !lanInVpnCooldown)
+        val canProbeLanOnlyHost = isDirectWifiNow || (isVpnCellularNow && !lanInVpnCooldown) || forceLanProbe
 
         // 三态智能路由候选集：
         // - Wi-Fi 直连：乐观探活 LAN（命中立即短路）-> 自定义 -> 云端中继
-        // - 蜂窝 + VPN（如 Tailscale 子网路由 / WireGuard）：允许后台并发探活 LAN（1s 紧超时 + 60s 失败冷却 + gateway_id 校验）
+        // - 蜂窝 + VPN（如 Tailscale 子网路由 / WireGuard）或用户显式手动测速：允许后台并发探活 LAN（1s 紧超时 + 60s 失败冷却 + gateway_id 校验）
         // - 纯蜂窝（无 VPN）：跳过 RFC1918 LAN-only，但仍允许任意栏位里的 Tailscale (100.64/10) 或公网地址
         val endpointsToTest = mutableListOf<String>()
         val seenKeys = HashSet<String>()
@@ -887,7 +1019,7 @@ class ConnectionManager(private val context: Context) {
             coroutineScope {
                 val channel = kotlinx.coroutines.channels.Channel<EndpointHealthStatus>(distinctEndpoints.size)
                 val jobs = distinctEndpoints.map { url ->
-                    val override = if (isVpnCellularNow && isLanHost(extractHost(url))) vpnLanProbeClient else null
+                    val override = if (!isDirectWifiNow && isLanHost(extractHost(url))) vpnLanProbeClient else null
                     launch {
                         channel.send(
                             testSingleEndpoint(
@@ -1148,9 +1280,70 @@ class ConnectionManager(private val context: Context) {
 
     companion object {
         private const val VPN_LAN_FAILURE_COOLDOWN_MS = 60_000L
+        private val TUNNEL_INTERFACE_PREFIXES = listOf("tun", "utun", "tailscale", "wg", "ppp", "ipsec", "tap", "zt")
         internal const val OPPORTUNISTIC_LAN_BASE_INTERVAL_MS = 90_000L
         internal const val OPPORTUNISTIC_LAN_STEP_INTERVAL_MS = 15_000L
         internal const val OPPORTUNISTIC_LAN_MAX_INTERVAL_MS = 120_000L
+
+        internal fun isTunnelInterfaceName(name: String): Boolean {
+            val clean = name.trim().lowercase()
+            if (clean.isEmpty()) return false
+            return TUNNEL_INTERFACE_PREFIXES.any { clean.startsWith(it) }
+        }
+
+        internal fun isValidTunnelUnicastAddress(addr: InetAddress): Boolean {
+            if (addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress || addr.isMulticastAddress) {
+                return false
+            }
+            return when (addr) {
+                is Inet4Address -> {
+                    val host = addr.hostAddress?.trim().orEmpty()
+                    host.isNotEmpty() && host != "0.0.0.0" && !host.startsWith("127.") && !host.startsWith("169.254.")
+                }
+                is Inet6Address -> {
+                    val bytes = addr.address
+                    if (bytes.size != 16) return false
+                    val firstByte = bytes[0].toInt() and 0xFF
+                    // Accept ULA (fc00::/7, incl. Tailscale fd7a:115c:a1e0::/48 & Headscale custom ULA)
+                    // or Global Unicast (2000::/3); rejects link-local fe80::/10 and multicast ff00::/8.
+                    (firstByte and 0xFE) == 0xFC || (firstByte and 0xE0) == 0x20
+                }
+                else -> false
+            }
+        }
+
+        internal fun detectActiveTunnelInterfaceState(): Pair<Boolean, String> {
+            val entries = mutableListOf<String>()
+            try {
+                val ifaces = NetworkInterface.getNetworkInterfaces() ?: return false to ""
+                while (ifaces.hasMoreElements()) {
+                    val iface = ifaces.nextElement()
+                    val name = iface.name?.trim()?.lowercase().orEmpty()
+                    if (!isTunnelInterfaceName(name)) continue
+                    val up = try {
+                        iface.isUp && !iface.isLoopback
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!up) continue
+                    val addrs = iface.inetAddresses
+                    while (addrs.hasMoreElements()) {
+                        val addr = addrs.nextElement()
+                        if (isValidTunnelUnicastAddress(addr)) {
+                            val ip = addr.hostAddress?.substringBefore('%')?.lowercase().orEmpty()
+                            if (ip.isNotEmpty()) {
+                                entries.add("$name=$ip")
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                return false to ""
+            }
+            if (entries.isEmpty()) return false to ""
+            val distinctSorted = entries.distinct().sorted()
+            return true to distinctSorted.joinToString(",")
+        }
 
         internal fun computeOpportunisticLanIntervalMs(consecutiveMisses: Int): Long {
             val steps = consecutiveMisses.coerceAtLeast(0).toLong()

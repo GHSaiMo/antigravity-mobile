@@ -1162,20 +1162,19 @@ class MainActivity : ComponentActivity() {
             val hasUnselectedLan = !prefs.lanServerUrl.isNullOrBlank() &&
                 !ConnectionManager.isSameEndpoint(prefs.gatewayBaseUrl, prefs.lanServerUrl)
             val needsLanCheck = connectionManager.isDirectWifi && hasUnselectedLan
-            val needsVpnLanCheck = connectionManager.isVpnActive && !connectionManager.isDirectWifi && hasUnselectedLan
             val needsRecovery = ::conversationListViewModel.isInitialized && (
                 conversationListViewModel.quotaData.value == null ||
                     !conversationListViewModel.linkSnapshot.value.connected
                 )
-            if (needsLanCheck || needsVpnLanCheck || probeStale || needsRecovery) {
-                lifecycleScope.launch(Dispatchers.IO) {
-                    if (needsLanCheck) {
-                        val switched = connectionManager.probeLanFastIfNeeded(prefs, force = true)
-                        if (switched) return@launch
-                    }
-                    if (needsVpnLanCheck || probeStale || needsRecovery) {
-                        connectionManager.probeEndpoints(prefs)
-                    }
+            lifecycleScope.launch(Dispatchers.IO) {
+                val vpnChanged = connectionManager.refreshVpnStateIfChanged()
+                val needsVpnLanCheck = connectionManager.isVpnActive && !connectionManager.isDirectWifi && hasUnselectedLan
+                if (needsLanCheck) {
+                    val switched = connectionManager.probeLanFastIfNeeded(prefs, force = true)
+                    if (switched) return@launch
+                }
+                if (vpnChanged || needsVpnLanCheck || probeStale || needsRecovery) {
+                    connectionManager.probeEndpoints(prefs)
                 }
             }
         }
