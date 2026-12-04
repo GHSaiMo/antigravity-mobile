@@ -513,8 +513,9 @@ public final class ChatViewModel {
     public var runningTasks: [RunningTaskItem] = []
 
     @MainActor
-    public func toggleQueueDeliveryMode() {
-        let nextMode = (queueDeliveryMode == "sequential") ? "merge" : "sequential"
+    public func setQueueDeliveryMode(_ rawMode: String) {
+        let nextMode = (rawMode == "sequential") ? "sequential" : "merge"
+        guard nextMode != queueDeliveryMode else { return }
         queueDeliveryMode = nextMode
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         guard !cascadeId.isEmpty, let baseURL = settings.serverURL else { return }
@@ -530,6 +531,11 @@ public final class ChatViewModel {
                 print("⚠️ Failed to persist queue mode: \(error)")
             }
         }
+    }
+
+    @MainActor
+    public func toggleQueueDeliveryMode() {
+        setQueueDeliveryMode(queueDeliveryMode == "sequential" ? "merge" : "sequential")
     }
     public var globalBackgroundTasks: [GlobalBackgroundTaskItem] = []
     public var hasAnyBackgroundTasks: Bool { !runningTasks.isEmpty || !globalBackgroundTasks.isEmpty }
@@ -1061,6 +1067,8 @@ public final class ChatViewModel {
     }
     var deletedQueueItemTombstones: [QueuedMessageTombstone] = []
     var inFlightDeletingQueueIds: Set<String> = []
+    var inFlightSendingQueueIds: Set<String> = []
+    var isDispatchingMergedQueue: Bool = false
     @ObservationIgnored var inFlightQueueUploadTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var cancelledQueueClientIds: Set<String> = []
     var knownServerMessageIds: Set<String> = []

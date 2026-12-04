@@ -233,6 +233,7 @@ internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
     val now = System.currentTimeMillis()
     val knownServerMsgId = item.id.takeUnless { it.startsWith("queue-") }
 
+    val originalQueued = _uiState.value.queuedMessages
     deletedQueueTombstones.add(QueuedMessageTombstone(id = item.id, text = trimmedText, deletedAt = now))
     pendingOptimisticQueueItems.removeAll { it.id == item.id || (trimmedText.isNotEmpty() && normalizeForComparison(it.text) == normalizeForComparison(trimmedText)) }
     _uiState.value = _uiState.value.copy(
@@ -240,22 +241,94 @@ internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
     )
 
     val attachments = item.media?.mapNotNull { decodeBase64ToAttachment(it) } ?: emptyList()
-    // 队列里显示的是 "/cmd1 /cmd2 内容"：还原成「多命令 + 文本」再发，否则会变成普通文字
+    val cleanImageUrls = item.filteredImageUrls
     val (slashes, rest) = SlashCommandFilter.splitLeadingCommands(item.text, _uiState.value.slashCommands)
-    sendMessage(
-        rest,
-        attachments,
-        forceImmediate = true,
-        slashCommands = slashes.map { it.name },
-        slashOptions = slashes,
-        supersedesClientMessageId = item.clientMessageId,
-        supersedesMessageId = knownServerMsgId
-    )
 
-    // Backward-compatibility cleanup for older gateways that do not yet process
-    // X-Supersedes-* headers (harmless no-op on updated gateways).
+    if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_")) {
+        inFlightSendingQueueIds.remove(item.id)
+        sendMessage(
+            rest,
+            attachments,
+            forceImmediate = true,
+            slashCommands = slashes.map { it.name },
+            slashOptions = slashes,
+            supersedesClientMessageId = item.clientMessageId,
+            supersedesMessageId = knownServerMsgId
+        )
+        return
+    }
+
+    val dispatchClientMessageId = java.util.UUID.randomUUID().toString()
+    val optId = "optimistic-$dispatchClientMessageId"
+    val confirmedMessages = _uiState.value.messages.filter { it.id != pendingOptimisticMessageId && !it.id.startsWith("optimistic-") }
+    knownServerMessageIds = confirmedMessages.mapTo(HashSet()) { it.id }
+    preSendMaxStepIndex = confirmedMessages.mapNotNull { extractStepIndex(it.id) }.maxOrNull() ?: -1
+    lastLocalSendAtMs = now
+    apiClient.invalidateMessagesEtagCache(cascadeId)
+
+    val optMsg = GatewayMessageItem(
+        id = optId,
+        type = "user",
+        role = "user",
+        text = item.text,
+        content = item.text,
+        imageUrls = cleanImageUrls.takeIf { it.isNotEmpty() },
+        clientMessageId = dispatchClientMessageId,
+        imageDataList = attachments.map { it.byteArray }
+    )
+    pendingOptimisticMessageId = optId
+    awaitingStartedAtMs = now
+    _uiState.value = _uiState.value.copy(
+        messages = _uiState.value.messages + optMsg,
+        isRunning = true,
+        isAwaitingResponse = true,
+        isShowingCachedMessages = false,
+        isSyncingLive = false,
+        showJustSyncedPill = false,
+        isLatestMessageError = false
+    )
+    setMessageDeliveryStatus(MessageDeliveryStatus.SENDING, deliveryKeysFor(optMsg))
+    _scrollToBottomTrigger.value++
+    saveSessionToCache()
+
     viewModelScope.launch {
         try {
+            val fastRes = apiClient.dispatchManagedQueue(
+                cascadeId = cascadeId,
+                scope = "item",
+                itemId = knownServerMsgId,
+                clientMessageId = item.clientMessageId,
+                dispatchClientMessageId = dispatchClientMessageId
+            )
+            val fastVal = fastRes.getOrNull()
+            if (fastRes.isSuccess && fastVal?.ok == true) {
+                setMessageDeliveryStatus(MessageDeliveryStatus.DELIVERED, deliveryKeysFor(optMsg), autoClearAfterMs = 2800L)
+                return@launch
+            }
+            if (fastRes.isFailure) {
+                // Roll back optimistic bubble + queue on network/server failure
+                if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
+                _uiState.value = _uiState.value.copy(
+                    messages = _uiState.value.messages.filterNot { it.id == optId },
+                    queuedMessages = originalQueued,
+                    errorMessage = "发送队列消息失败: %s".loc(fastRes.exceptionOrNull()?.message.orEmpty())
+                )
+                return@launch
+            }
+            // HTTP 404: item is upstream-native (not in gateway managed queue) -> fall back to legacy send + delete
+            if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
+            _uiState.value = _uiState.value.copy(
+                messages = _uiState.value.messages.filterNot { it.id == optId }
+            )
+            sendMessage(
+                rest,
+                attachments,
+                forceImmediate = true,
+                slashCommands = slashes.map { it.name },
+                slashOptions = slashes,
+                supersedesClientMessageId = item.clientMessageId,
+                supersedesMessageId = knownServerMsgId
+            )
             var targetMsgId: String? = knownServerMsgId
             if (targetMsgId == null) {
                 for (waitMs in longArrayOf(350L, 1000L)) {
@@ -279,6 +352,147 @@ internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
             }
         } finally {
             inFlightSendingQueueIds.remove(item.id)
+        }
+    }
+}
+
+/**
+ * Merge all currently queued items into ONE numbered message with explicit per-entry image mapping
+ * and dispatch immediately via gateway `/gateway/queue-mode/dispatch` (scope = "all").
+ */
+internal fun ChatViewModel.sendAllQueuedMergedNow() {
+    val items = _uiState.value.queuedMessages
+    if (items.isEmpty()) return
+    if (items.size == 1) {
+        sendQueuedMessageNow(items.first())
+        return
+    }
+    if (isDispatchingMergedQueue) return
+    isDispatchingMergedQueue = true
+
+    val cascadeId = _uiState.value.cascadeId
+    val now = System.currentTimeMillis()
+    val originalQueued = items
+
+    items.forEach { it ->
+        cancelInFlightQueueUpload(it.clientMessageId)
+        val trimmed = it.text.trim()
+        deletedQueueTombstones.add(QueuedMessageTombstone(id = it.id, text = trimmed, deletedAt = now))
+        pendingOptimisticQueueItems.removeAll { opt ->
+            opt.id == it.id || (trimmed.isNotEmpty() && normalizeForComparison(opt.text) == normalizeForComparison(trimmed))
+        }
+    }
+    _uiState.value = _uiState.value.copy(queuedMessages = emptyList())
+
+    val allImageBytes = mutableListOf<ByteArray>()
+    val allImageUrls = mutableListOf<String>()
+    val perItemImgCounts = items.map { it ->
+        val decoded = it.media?.mapNotNull { b64 -> decodeBase64ToAttachment(b64)?.byteArray }.orEmpty()
+        val urls = it.filteredImageUrls
+        allImageBytes.addAll(decoded)
+        allImageUrls.addAll(urls)
+        maxOf(decoded.size, urls.size)
+    }
+    val hasAnyImages = perItemImgCounts.any { it > 0 }
+    var imgCursor = 1
+    val mergedLines = items.mapIndexed { idx, it ->
+        val num = idx + 1
+        val count = perItemImgCounts[idx]
+        val imgNote = if (hasAnyImages && count > 0) {
+            val start = imgCursor
+            val end = imgCursor + count - 1
+            imgCursor += count
+            when {
+                count == 1 -> "（对应附图：图$start）"
+                count == 2 -> "（对应附图：图$start、图$end）"
+                else -> "（对应附图：图$start–图$end）"
+            }
+        } else {
+            ""
+        }
+        val body = it.text.trim()
+        when {
+            body.isNotEmpty() && imgNote.isNotEmpty() -> "[$num] $body $imgNote"
+            body.isNotEmpty() -> "[$num] $body"
+            imgNote.isNotEmpty() -> "[$num] $imgNote"
+            else -> ""
+        }
+    }.filter { it.isNotEmpty() }
+    val mergedText = mergedLines.joinToString("\n\n")
+
+    val dispatchClientMessageId = java.util.UUID.randomUUID().toString()
+    val optId = "optimistic-$dispatchClientMessageId"
+    val confirmedMessages = _uiState.value.messages.filter { it.id != pendingOptimisticMessageId && !it.id.startsWith("optimistic-") }
+    knownServerMessageIds = confirmedMessages.mapTo(HashSet()) { it.id }
+    preSendMaxStepIndex = confirmedMessages.mapNotNull { extractStepIndex(it.id) }.maxOrNull() ?: -1
+    lastLocalSendAtMs = now
+    apiClient.invalidateMessagesEtagCache(cascadeId)
+
+    val optMsg = GatewayMessageItem(
+        id = optId,
+        type = "user",
+        role = "user",
+        text = mergedText,
+        content = mergedText,
+        imageUrls = allImageUrls.takeIf { it.isNotEmpty() },
+        clientMessageId = dispatchClientMessageId,
+        imageDataList = allImageBytes
+    )
+    pendingOptimisticMessageId = optId
+    awaitingStartedAtMs = now
+    _uiState.value = _uiState.value.copy(
+        messages = _uiState.value.messages + optMsg,
+        isRunning = true,
+        isAwaitingResponse = true,
+        isShowingCachedMessages = false,
+        isSyncingLive = false,
+        showJustSyncedPill = false,
+        isLatestMessageError = false
+    )
+    setMessageDeliveryStatus(MessageDeliveryStatus.SENDING, deliveryKeysFor(optMsg))
+    _scrollToBottomTrigger.value++
+    saveSessionToCache()
+
+    viewModelScope.launch {
+        try {
+            val fastRes = apiClient.dispatchManagedQueue(
+                cascadeId = cascadeId,
+                scope = "all",
+                dispatchClientMessageId = dispatchClientMessageId
+            )
+            val fastVal = fastRes.getOrNull()
+            if (fastRes.isSuccess && fastVal?.ok == true) {
+                setMessageDeliveryStatus(MessageDeliveryStatus.DELIVERED, deliveryKeysFor(optMsg), autoClearAfterMs = 2800L)
+                return@launch
+            }
+            if (fastRes.isFailure) {
+                if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
+                _uiState.value = _uiState.value.copy(
+                    messages = _uiState.value.messages.filterNot { it.id == optId },
+                    queuedMessages = originalQueued,
+                    errorMessage = "合并发送队列失败: %s".loc(fastRes.exceptionOrNull()?.message.orEmpty())
+                )
+                return@launch
+            }
+            // HTTP 404 fallback: send merged text + delete legacy upstream queue entries
+            if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
+            _uiState.value = _uiState.value.copy(
+                messages = _uiState.value.messages.filterNot { it.id == optId }
+            )
+            val mergedAttachments = items.flatMap { it.media?.mapNotNull { b64 -> decodeBase64ToAttachment(b64) }.orEmpty() }
+            sendMessage(
+                mergedText,
+                mergedAttachments,
+                forceImmediate = true
+            )
+            items.forEach { it ->
+                val msgId = it.id.takeUnless { id -> id.startsWith("queue-") }
+                if (!msgId.isNullOrBlank()) {
+                    apiClient.deleteAgentMessage(cascadeId, msgId, supersedesClientMessageId = it.clientMessageId)
+                }
+            }
+        } finally {
+            isDispatchingMergedQueue = false
         }
     }
 }

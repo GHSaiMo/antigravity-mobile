@@ -481,6 +481,188 @@ public struct StepPlanCardView: View {
     }
 }
 
+// MARK: - Top-Pinned Collapsible Step Plan Floating Pill & Card
+
+/// Pinned active Step Plan floating overlay anchored at top-leading opposite the top-trailing
+/// Floating Overview Hub. Coordinates mutual exclusion via `@Binding var isExpanded` so expanding
+/// the step checklist never collides with the Overview Hub or other top modules.
+public struct PinnedStepPlanFloatingView: View {
+    public let plan: StepPlanItem
+    public let isRunning: Bool
+    public let maxAvailableHeight: CGFloat
+    public let isDimmedForOtherOverlay: Bool
+    @Binding public var isExpanded: Bool
+
+    @State private var translatedTitles: [String: String] = [:]
+
+    public init(
+        plan: StepPlanItem,
+        isRunning: Bool,
+        maxAvailableHeight: CGFloat = 460,
+        isDimmedForOtherOverlay: Bool = false,
+        isExpanded: Binding<Bool>
+    ) {
+        self.plan = plan
+        self.isRunning = isRunning
+        self.maxAvailableHeight = maxAvailableHeight
+        self.isDimmedForOtherOverlay = isDimmedForOtherOverlay
+        self._isExpanded = isExpanded
+    }
+
+    private var hasInProgressStep: Bool {
+        plan.items.contains { $0.status == "in_progress" }
+    }
+
+    private var chipLabel: String {
+        var parts: [String] = []
+        if plan.totalCount > 0 {
+            parts.append(String(localized: "\(plan.doneCount)/\(plan.totalCount) 步"))
+        }
+        if plan.failedCount > 0 {
+            parts.append(String(localized: "\(plan.failedCount) 失败"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func resolvedTitle(for item: StepPlanItemEntry) -> String {
+        guard AIAssistManager.shared.isAnyContentTranslateActive else { return item.title }
+        if let tr = translatedTitles[item.key] ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "step_plan", text: item.title) {
+            return tr
+        }
+        return item.title
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                    isExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if isRunning && hasInProgressStep {
+                        StepPlanDotSpinner(size: 13)
+                    } else {
+                        StepPlanProgressRing(done: plan.doneCount, total: plan.totalCount, size: 13)
+                    }
+                    Text(chipLabel)
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundColor(.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .background(.regularMaterial, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.primary.opacity(isExpanded ? 0.22 : 0.12), lineWidth: 0.8)
+                )
+                .shadow(color: Color.black.opacity(0.14), radius: 6, x: 0, y: 2)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("mgy.pinnedStepPlanToggle")
+
+            if isExpanded {
+                ScrollView(.vertical, showsIndicators: plan.items.count > 6) {
+                    VStack(alignment: .leading, spacing: 9) {
+                        ForEach(plan.items) { item in
+                            HStack(alignment: .top, spacing: 10) {
+                                pinnedStatusIcon(for: item.status)
+                                    .frame(width: 16, height: 18, alignment: .center)
+                                Text(resolvedTitle(for: item))
+                                    .font(.system(size: 13, weight: item.status == "in_progress" ? .semibold : .regular))
+                                    .foregroundColor(pinnedTitleColor(for: item.status))
+                                    .strikethrough(item.status == "skipped", color: .secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                }
+                .frame(maxWidth: 340, maxHeight: min(260, max(120, maxAvailableHeight * 0.45)))
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.85)
+                )
+                .shadow(color: Color.black.opacity(0.20), radius: 14, x: 0, y: 6)
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)),
+                    removal: .opacity
+                ))
+            }
+        }
+        .opacity(isDimmedForOtherOverlay && !isExpanded ? 0.35 : 1.0)
+        .allowsHitTesting(!(isDimmedForOtherOverlay && !isExpanded))
+        .padding(.top, 8)
+        .padding(.leading, 12)
+        .padding(.trailing, 12)
+        .task(id: "\(plan.anchorStepIndex)|\(isExpanded)|\(plan.items.map(\.title).joined(separator: "\u{1F}"))|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
+            guard isExpanded else { return }
+            let assist = AIAssistManager.shared
+            guard assist.isAnyContentTranslateActive else { return }
+            let reqItems: [(id: String, kind: String, text: String)] = plan.items.compactMap { item in
+                guard AIAssistManager.needsStepDetailTranslation(item.title) else { return nil }
+                return (id: item.key, kind: "step_plan", text: item.title)
+            }
+            guard !reqItems.isEmpty else { return }
+            let map = await assist.translateStepDetailsOnDemand(
+                items: reqItems,
+                sourceModule: "ios.step_plan",
+                allowAnyContentGate: true
+            )
+            if !map.isEmpty {
+                for (k, v) in map { translatedTitles[k] = v }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func pinnedStatusIcon(for status: String) -> some View {
+        switch status {
+        case "done":
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 14, weight: .regular))
+                .foregroundColor(.green)
+        case "failed":
+            Image(systemName: "exclamationmark.circle")
+                .font(.system(size: 14.5, weight: .medium))
+                .foregroundColor(.red)
+        case "in_progress":
+            if isRunning {
+                StepPlanDotSpinner(size: 14)
+            } else {
+                Image(systemName: "pause.circle")
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundColor(.secondary)
+            }
+        case "skipped":
+            Image(systemName: "circle.dashed")
+                .font(.system(size: 14, weight: .regular))
+                .foregroundColor(.secondary.opacity(0.6))
+        default:
+            Image(systemName: "circle")
+                .font(.system(size: 14, weight: .regular))
+                .foregroundColor(.secondary.opacity(0.75))
+        }
+    }
+
+    private func pinnedTitleColor(for status: String) -> Color {
+        switch status {
+        case "done", "skipped": return .secondary
+        case "pending": return .primary.opacity(0.85)
+        default: return .primary
+        }
+    }
+}
+
 // MARK: - Collapsible Thinking Process Block (Level-2 Disclosure inside Focus Row / Tool Batch)
 
 public struct CollapsibleThinkingBlockView: View {

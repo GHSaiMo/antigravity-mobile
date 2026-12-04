@@ -638,6 +638,14 @@
       "android": "supported",
       "note": "Roaming per-conversation queue dispatch mode (merge default vs sequential) synchronized across Web PWA, iOS, and Android."
     },
+    "/gateway/queue-mode/dispatch": {
+      "category": "composer",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Instant non-blocking dispatch of either all managed queued messages merged (with per-message image mapping) or a single queued item."
+    },
     "/gateway/environments": {
       "category": "workspace",
       "desktop_web": "native_upstream",

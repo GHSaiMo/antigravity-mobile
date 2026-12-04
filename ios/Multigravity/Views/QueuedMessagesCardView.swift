@@ -14,7 +14,10 @@ public struct QueuedMessagesCardView: View {
     public let deliveredClientIds: Set<String>
     public let confirmingClientIds: Set<String>
     public let queueMode: String
+    public let maxAvailableHeight: CGFloat
+    public let onSelectQueueMode: (@MainActor @Sendable (String) -> Void)?
     public let onToggleQueueMode: (@MainActor @Sendable () -> Void)?
+    public let onSendAllMergedNow: (@MainActor @Sendable () -> Void)?
     public let onSendNow: @MainActor @Sendable (QueuedMessageItem) -> Void
     public let onEdit: @MainActor @Sendable (QueuedMessageItem) -> Void
     public let onDelete: @MainActor @Sendable (QueuedMessageItem) -> Void
@@ -24,7 +27,7 @@ public struct QueuedMessagesCardView: View {
     @State private var tappedActionItemIds: Set<String> = []
     @State private var previewImage: IdentifiableImage? = nil
     @State private var previewVideo: DraftVideoPreviewItem? = nil
-    @State private var previewQueuedItem: QueuedMessageItem? = nil
+    @State private var previewQueuedItemId: String? = nil
     
     public init(
         cascadeId: String = "",
@@ -35,7 +38,10 @@ public struct QueuedMessagesCardView: View {
         deliveredClientIds: Set<String> = [],
         confirmingClientIds: Set<String> = [],
         queueMode: String = "merge",
+        maxAvailableHeight: CGFloat = 460,
+        onSelectQueueMode: (@MainActor @Sendable (String) -> Void)? = nil,
         onToggleQueueMode: (@MainActor @Sendable () -> Void)? = nil,
+        onSendAllMergedNow: (@MainActor @Sendable () -> Void)? = nil,
         onSendNow: @escaping @MainActor @Sendable (QueuedMessageItem) -> Void,
         onEdit: @escaping @MainActor @Sendable (QueuedMessageItem) -> Void,
         onDelete: @escaping @MainActor @Sendable (QueuedMessageItem) -> Void,
@@ -49,7 +55,10 @@ public struct QueuedMessagesCardView: View {
         self.deliveredClientIds = deliveredClientIds
         self.confirmingClientIds = confirmingClientIds
         self.queueMode = queueMode
+        self.maxAvailableHeight = maxAvailableHeight
+        self.onSelectQueueMode = onSelectQueueMode
         self.onToggleQueueMode = onToggleQueueMode
+        self.onSendAllMergedNow = onSendAllMergedNow
         self.onSendNow = onSendNow
         self.onEdit = onEdit
         self.onDelete = onDelete
@@ -109,53 +118,201 @@ public struct QueuedMessagesCardView: View {
         return String(localized: "等待 \(head) 完成后出列")
     }
     
+    private var isMergeMode: Bool {
+        queueMode != "sequential"
+    }
+
+    private var modeExplanationText: String {
+        if isMergeMode {
+            if items.count > 1 {
+                return String(localized: "当前为合并模式：待当前任务结束后，将这 \(items.count) 条消息合并为 1 条发送（附图自动按条对应）")
+            }
+            return String(localized: "当前为合并模式：待当前任务结束后发送；继续排队将自动合并为 1 条")
+        }
+        return String(localized: "当前为逐个模式：按排队顺序逐条发送，等待上一条回复完成后再发下一条")
+    }
+
+    private func selectMode(_ mode: String) {
+        guard (mode == "sequential") != !isMergeMode else { return }
+        if let onSelectQueueMode {
+            onSelectQueueMode(mode)
+        } else {
+            onToggleQueueMode?()
+        }
+    }
+
+    private var previewSheetBinding: Binding<Bool> {
+        Binding(
+            get: { previewQueuedItemId != nil && items.contains(where: { $0.id == previewQueuedItemId }) },
+            set: { if !$0 { previewQueuedItemId = nil } }
+        )
+    }
+
     public var body: some View {
+        let maxListHeight = min(230, max(108, (maxAvailableHeight > 0 ? maxAvailableHeight : 460) * 0.36))
         VStack(alignment: .leading, spacing: 8) {
-            // Expandable Content ABOVE the stationary Header Row so expanding grows upward and
-            // collapsing shrinks downward — keeping the expand/collapse tap target in the exact same position!
+            // Expandable Content ABOVE the stationary Bottom Header Row so expanding grows upward
+            // and collapsing shrinks downward — keeping the expand/collapse bar in the exact same position!
             if isExpanded {
-                VStack(spacing: 6) {
-                    ForEach(items) { item in
-                        let isItemActionDisabled = tappedActionItemIds.contains(item.id)
-                        let itemDeliveryStatus = deliveryStatus(for: item)
-                        QueuedMessageRowView(
-                            item: item,
-                            deliveryStatus: itemDeliveryStatus,
-                            isActionDisabled: isItemActionDisabled,
-                            onPreviewItem: {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                previewQueuedItem = item
-                            },
-                            onSendNow: {
-                                guard !tappedActionItemIds.contains(item.id) else { return }
-                                // When background work is active, onSendNow only opens a confirmation alert;
-                                // do not lock the row disabled in case the user cancels the alert.
-                                if !hasActiveBackgroundWork {
-                                    lockItemActionBriefly(item.id)
+                VStack(alignment: .leading, spacing: 8) {
+                    // 1. Top Waiting Status Banner (full width, never truncated on cramped bottom row)
+                    HStack(alignment: .center, spacing: 6) {
+                        if hasActiveBackgroundWork {
+                            Circle()
+                                .fill(Color.orange)
+                                .frame(width: 6.5, height: 6.5)
+                        } else {
+                            Image(systemName: "clock")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(.secondary)
+                        }
+                        Text(statusSubtitleText)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(hasActiveBackgroundWork ? .orange : .secondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(hasActiveBackgroundWork ? Color.orange.opacity(0.10) : Color(uiColor: .tertiarySystemFill).opacity(0.7))
+                    )
+
+                    // 2. Unmistakable 2-Segment Mode Switcher + Live Explanation
+                    if onSelectQueueMode != nil || onToggleQueueMode != nil {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 4) {
+                                modeSegmentButton(
+                                    title: String(localized: "合并发送"),
+                                    icon: "arrow.triangle.merge",
+                                    isSelected: isMergeMode,
+                                    accessibilityId: "mgy.queueModeMerge"
+                                ) {
+                                    selectMode("merge")
                                 }
-                                onSendNow(item)
-                            },
-                            onEdit: {
-                                guard !tappedActionItemIds.contains(item.id) else { return }
-                                lockItemActionBriefly(item.id)
-                                onEdit(item)
-                            },
-                            onDelete: {
-                                guard !tappedActionItemIds.contains(item.id) else { return }
-                                lockItemActionBriefly(item.id)
-                                onDelete(item)
-                            },
-                            onPreviewImage: { image in
-                                previewImage = image
+                                modeSegmentButton(
+                                    title: String(localized: "逐个发送"),
+                                    icon: "list.number",
+                                    isSelected: !isMergeMode,
+                                    accessibilityId: "mgy.queueModeSequential"
+                                ) {
+                                    selectMode("sequential")
+                                }
                             }
-                        )
-                        
-                        if item.id != items.last?.id {
-                            Divider().opacity(0.5)
+                            .padding(3)
+                            .background(Color(uiColor: .tertiarySystemFill))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                            Text(modeExplanationText)
+                                .font(.system(size: 11.5))
+                                .foregroundColor(.secondary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 2)
                         }
                     }
+
+                    // 3. Bounded Scrollable Queue Items List (prevents overflow over nav/status bar!)
+                    ScrollView(.vertical, showsIndicators: items.count > 3) {
+                        VStack(spacing: 4) {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                                let isItemActionDisabled = tappedActionItemIds.contains(item.id)
+                                let itemDeliveryStatus = deliveryStatus(for: item)
+                                QueuedMessageRowView(
+                                    indexNumber: index + 1,
+                                    isNextInSequential: !isMergeMode && index == 0,
+                                    showPerItemSendButton: !isMergeMode,
+                                    item: item,
+                                    deliveryStatus: itemDeliveryStatus,
+                                    isActionDisabled: isItemActionDisabled,
+                                    onPreviewItem: {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        previewQueuedItemId = item.id
+                                    },
+                                    onSendNow: {
+                                        guard !tappedActionItemIds.contains(item.id) else { return }
+                                        if !hasActiveBackgroundWork {
+                                            lockItemActionBriefly(item.id)
+                                        }
+                                        onSendNow(item)
+                                    },
+                                    onEdit: {
+                                        guard !tappedActionItemIds.contains(item.id) else { return }
+                                        lockItemActionBriefly(item.id)
+                                        onEdit(item)
+                                    },
+                                    onDelete: {
+                                        guard !tappedActionItemIds.contains(item.id) else { return }
+                                        lockItemActionBriefly(item.id)
+                                        onDelete(item)
+                                    },
+                                    onPreviewImage: { image in
+                                        previewImage = image
+                                    }
+                                )
+                                
+                                if item.id != items.last?.id {
+                                    Divider().opacity(0.45)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, isMergeMode ? 10 : 0)
+                        .padding(.vertical, isMergeMode ? 6 : 0)
+                    }
+                    .frame(maxHeight: maxListHeight)
+                    .background(
+                        Group {
+                            if isMergeMode {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(Color(uiColor: .tertiarySystemGroupedBackground).opacity(0.65))
+                                    .overlay(
+                                        HStack(spacing: 0) {
+                                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                                .fill(Color.accentColor.opacity(0.55))
+                                                .frame(width: 3)
+                                                .padding(.vertical, 8)
+                                                .padding(.leading, 3)
+                                            Spacer(minLength: 0)
+                                        }
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(Color.accentColor.opacity(0.18), lineWidth: 0.8)
+                                    )
+                            }
+                        }
+                    )
+
+                    // 4. Merge Mode Single Unified Send Button (instantly communicates "all items merge into 1 send!")
+                    if isMergeMode {
+                        Button(action: {
+                            if let onSendAllMergedNow {
+                                onSendAllMergedNow()
+                            } else if let first = items.first {
+                                onSendNow(first)
+                            }
+                        }) {
+                            HStack(spacing: 6) {
+                                Image(systemName: items.count > 1 ? "arrow.triangle.merge" : "arrow.up.circle.fill")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text(items.count > 1
+                                     ? String(localized: "合并并立即发送 (\(items.count))")
+                                     : String(localized: "立即发送"))
+                                    .font(.system(size: 13, weight: .semibold))
+                            }
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("mgy.queueMergeSendAllButton")
+                    }
+
                     Divider().opacity(0.55)
-                        .padding(.top, 2)
+                        .padding(.top, 1)
                 }
                 .clipped()
                 .zIndex(1)
@@ -167,89 +324,76 @@ public struct QueuedMessagesCardView: View {
                 )
             }
 
-            // Stationary Bottom Header Row (anchored right above the composer — full row tappable!)
-            HStack(spacing: 8) {
-                Button(action: toggleExpandState) {
-                    HStack(spacing: 7) {
-                        Text("队列")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.primary)
-                        
-                        // Count Badge
-                        Text("\(items.count)")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(.secondary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2.5)
-                            .background(Color(uiColor: .tertiarySystemFill))
-                            .clipShape(Capsule())
-                        
-                        // Show aggregate delivery status on the collapsed header too!
-                        if !isExpanded, let aggStatus = aggregateDeliveryStatus {
-                            QueuedDeliveryStatusGlyph(status: aggStatus)
-                                .accessibilityIdentifier("mgy.queuedHeaderDeliveryStatus")
-                        }
-                        
-                        if hasActiveBackgroundWork {
-                            Circle()
-                                .fill(Color.orange)
-                                .frame(width: 6, height: 6)
-                        }
-
-                        Text(statusSubtitleText)
-                            .font(.system(size: 12))
-                            .foregroundColor(hasActiveBackgroundWork ? .orange : .secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        
-                        Spacer(minLength: 4)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("mgy.queuedHeaderToggle")
-                .accessibilityHint(isExpanded ? String(localized: "折叠队列") : String(localized: "展开队列"))
-
-                // Queue Dispatch Mode Toggle (合并发送 / 逐个发送, default: merge)
-                if let onToggleQueueMode {
-                    let isMerge = (queueMode != "sequential")
-                    Button(action: onToggleQueueMode) {
-                        HStack(spacing: 3) {
-                            Image(systemName: isMerge ? "arrow.triangle.merge" : "list.number")
-                                .font(.system(size: 9.5, weight: .semibold))
-                            Text(isMerge ? String(localized: "合并") : String(localized: "逐个"))
-                                .font(.system(size: 11, weight: .medium))
-                        }
+            // Stationary Bottom Header Row — entire row is ONE unified expand/collapse target,
+            // with an unmistakable right-side "收起 ⌄ / 展开 ⌃" pill!
+            Button(action: toggleExpandState) {
+                HStack(spacing: 7) {
+                    Text("队列")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.primary)
+                    
+                    // Count Badge
+                    Text("\(items.count)")
+                        .font(.system(size: 11, weight: .bold))
+                        .monospacedDigit()
                         .foregroundColor(.secondary)
                         .padding(.horizontal, 7)
-                        .padding(.vertical, 3.5)
+                        .padding(.vertical, 2.5)
                         .background(Color(uiColor: .tertiarySystemFill))
                         .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("mgy.queueModeToggle")
-                    .accessibilityLabel(isMerge ? String(localized: "合并发送") : String(localized: "逐个发送"))
-                    .help(isMerge ? String(localized: "当前合并发送，点按切换为逐个发送") : String(localized: "当前逐个发送，点按切换为合并发送"))
-                }
 
-                // Chevron visual indicator (also taps toggleExpandState)
-                Button(action: toggleExpandState) {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.secondary)
-                        .rotationEffect(.degrees(isExpanded ? 0 : 180))
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
+                    // Clear read-only mode status badge (not a competing button!)
+                    HStack(spacing: 3) {
+                        Image(systemName: isMergeMode ? "arrow.triangle.merge" : "list.number")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text(isMergeMode ? String(localized: "合并模式") : String(localized: "逐个模式"))
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundColor(isMergeMode ? Color.accentColor : .secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(isMergeMode ? Color.accentColor.opacity(0.12) : Color(uiColor: .tertiarySystemFill))
+                    .clipShape(Capsule())
+                    
+                    // Show aggregate delivery status on the collapsed header too!
+                    if !isExpanded, let aggStatus = aggregateDeliveryStatus {
+                        QueuedDeliveryStatusGlyph(status: aggStatus)
+                            .accessibilityIdentifier("mgy.queuedHeaderDeliveryStatus")
+                    }
+                    
+                    if !isExpanded && hasActiveBackgroundWork {
+                        Circle()
+                            .fill(Color.orange)
+                            .frame(width: 6, height: 6)
+                    }
+                    
+                    Spacer(minLength: 4)
+
+                    // Explicit right-side expand/collapse capsule for unmistakable affordance
+                    HStack(spacing: 3.5) {
+                        Text(isExpanded ? String(localized: "收起") : String(localized: "展开"))
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .rotationEffect(.degrees(isExpanded ? 0 : 180))
+                    }
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4.5)
+                    .background(Color(uiColor: .tertiarySystemFill))
+                    .clipShape(Capsule())
                 }
-                .buttonStyle(.plain)
-                .help(isExpanded ? String(localized: "折叠队列") : String(localized: "展开队列"))
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("mgy.queuedHeaderToggle")
+            .accessibilityHint(isExpanded ? String(localized: "折叠队列") : String(localized: "展开队列"))
             .zIndex(10)
         }
         .frame(maxWidth: .infinity, alignment: .bottomLeading)
         .clipped()
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
@@ -267,40 +411,60 @@ public struct QueuedMessagesCardView: View {
         .onChange(of: items) { _, newItems in
             let validIds = Set(newItems.map(\.id))
             tappedActionItemIds = tappedActionItemIds.intersection(validIds)
-            if let openId = previewQueuedItem?.id, !validIds.contains(openId) {
-                previewQueuedItem = nil
+            if let openId = previewQueuedItemId, !validIds.contains(openId) {
+                previewQueuedItemId = newItems.first?.id
             }
         }
-        .sheet(item: $previewQueuedItem) { item in
+        .sheet(isPresented: previewSheetBinding) {
             QueuedMessagePreviewSheet(
-                item: item,
-                deliveryStatus: deliveryStatus(for: item),
+                items: items,
+                selectedItemId: $previewQueuedItemId,
+                isMergeMode: isMergeMode,
+                deliveryStatusProvider: { deliveryStatus(for: $0) },
                 onPreviewImage: { img in
-                    previewQueuedItem = nil
+                    previewQueuedItemId = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                         previewImage = img
                     }
                 },
                 onPreviewVideo: { vid in
-                    previewQueuedItem = nil
+                    previewQueuedItemId = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                         previewVideo = vid
                     }
                 },
-                onSendNow: {
-                    previewQueuedItem = nil
+                onSendNow: { item in
+                    previewQueuedItemId = nil
                     if !hasActiveBackgroundWork {
                         lockItemActionBriefly(item.id)
                     }
                     onSendNow(item)
                 },
-                onEdit: {
-                    previewQueuedItem = nil
+                onSendAllMergedNow: {
+                    previewQueuedItemId = nil
+                    if let onSendAllMergedNow {
+                        onSendAllMergedNow()
+                    } else if let first = items.first {
+                        onSendNow(first)
+                    }
+                },
+                onEdit: { item in
+                    previewQueuedItemId = nil
                     lockItemActionBriefly(item.id)
                     onEdit(item)
                 },
-                onDelete: {
-                    previewQueuedItem = nil
+                onDelete: { item in
+                    if let idx = items.firstIndex(where: { $0.id == item.id }) {
+                        if items.count <= 1 {
+                            previewQueuedItemId = nil
+                        } else if idx + 1 < items.count {
+                            previewQueuedItemId = items[idx + 1].id
+                        } else {
+                            previewQueuedItemId = items[idx - 1].id
+                        }
+                    } else {
+                        previewQueuedItemId = nil
+                    }
                     lockItemActionBriefly(item.id)
                     onDelete(item)
                 }
@@ -316,6 +480,39 @@ public struct QueuedMessagesCardView: View {
         .fullScreenCover(item: $previewVideo) { item in
             DraftVideoPreviewSheet(item: item)
         }
+    }
+
+    @ViewBuilder
+    private func modeSegmentButton(
+        title: String,
+        icon: String,
+        isSelected: Bool,
+        accessibilityId: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+            }
+            .foregroundColor(isSelected ? .primary : .secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(
+                Group {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                            .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                            .shadow(color: Color.black.opacity(0.08), radius: 2, y: 1)
+                    }
+                }
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(accessibilityId)
     }
 
     private func lockItemActionBriefly(_ itemId: String) {
@@ -344,7 +541,7 @@ private struct QueuedDeliveryStatusGlyph: View {
             case .delivered:
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(Color.green)
                     .frame(width: 12, height: 12)
                     .accessibilityLabel(String(localized: "已送达"))
             case .confirming:
@@ -361,6 +558,9 @@ private struct QueuedDeliveryStatusGlyph: View {
 // MARK: - Row View
 
 private struct QueuedMessageRowView: View {
+    let indexNumber: Int
+    let isNextInSequential: Bool
+    let showPerItemSendButton: Bool
     let item: QueuedMessageItem
     let deliveryStatus: MessageDeliveryStatus?
     let isActionDisabled: Bool
@@ -383,8 +583,16 @@ private struct QueuedMessageRowView: View {
             return item.hasAttachments ? String(localized: "图片") : ""
         }()
 
-        HStack(alignment: .center, spacing: 10) {
-            // Attached thumbnail(s) if present (matching desktop Antigravity)
+        HStack(alignment: .center, spacing: 9) {
+            Text("\(indexNumber)")
+                .font(.system(size: 10.5, weight: .bold).monospacedDigit())
+                .foregroundColor(isNextInSequential ? .accentColor : .secondary)
+                .frame(width: 18, height: 18)
+                .background(
+                    Circle().fill(isNextInSequential ? Color.accentColor.opacity(0.14) : Color(uiColor: .tertiarySystemFill))
+                )
+
+            // Attached thumbnail(s) if present (image-only — video files use play badge below)
             if item.hasAttachments {
                 QueuedAttachmentThumbnailsView(item: item, onPreviewImage: onPreviewImage)
             } else if hasVideoFile {
@@ -404,12 +612,20 @@ private struct QueuedMessageRowView: View {
             Button(action: onPreviewItem) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(displayLabel)
-                        .font(.system(size: 14 * bodyScale))
+                        .font(.system(size: 13.5 * bodyScale))
                         .lineSpacing(2 * bodyScale)
                         .foregroundColor(.primary)
-                        .lineLimit(3)
+                        .lineLimit(2)
                         .multilineTextAlignment(.leading)
                     HStack(spacing: 6) {
+                        if isNextInSequential {
+                            Text(String(localized: "下一条"))
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(.accentColor)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.accentColor.opacity(0.12), in: Capsule())
+                        }
                         if hasParsedFiles {
                             HStack(spacing: 3) {
                                 Image(systemName: hasVideoFile ? "video.fill" : "paperclip")
@@ -433,17 +649,18 @@ private struct QueuedMessageRowView: View {
             .animation(.easeInOut(duration: 0.2), value: deliveryStatus)
             .accessibilityHint(String(localized: "轻点预览队列消息全文与附件"))
             
-            // Action Decorators (Send Now, Edit, Delete)
+            // Action Decorators (Sequential shows Send Now + Edit + Delete; Merge hides per-row Send Now!)
             HStack(spacing: 6) {
-                // Send Now
-                Button(action: onSendNow) {
-                    Image(systemName: "arrow.right.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundColor(.accentColor.opacity(isActionDisabled ? 0.4 : 1.0))
+                if showPerItemSendButton {
+                    Button(action: onSendNow) {
+                        Image(systemName: "arrow.right.circle.fill")
+                            .font(.system(size: 20))
+                            .foregroundColor(.accentColor.opacity(isActionDisabled ? 0.4 : 1.0))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isActionDisabled)
+                    .help("立即发送")
                 }
-                .buttonStyle(.plain)
-                .disabled(isActionDisabled)
-                .help("立即发送")
                 
                 // Edit
                 Button(action: onEdit) {
@@ -466,7 +683,7 @@ private struct QueuedMessageRowView: View {
                 .help("删除")
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 5)
     }
 }
 
@@ -498,8 +715,8 @@ private struct QueuedAttachmentThumbnailsView: View {
                     }
                     .buttonStyle(.plain)
                 }
-            } else if let urls = item.imageUrls, !urls.isEmpty {
-                ForEach(Array(urls.prefix(2).enumerated()), id: \.offset) { _, urlStr in
+            } else if !item.filteredImageUrls.isEmpty {
+                ForEach(Array(item.filteredImageUrls.prefix(2).enumerated()), id: \.offset) { _, urlStr in
                     if let url = URL(string: urlStr) {
                         Button(action: {
                             onPreviewImage(IdentifiableImage(url: url))
@@ -542,156 +759,259 @@ private struct QueuedAttachmentThumbnailsView: View {
 // MARK: - Queued Message Full Preview Sheet
 
 private struct QueuedMessagePreviewSheet: View {
-    let item: QueuedMessageItem
-    let deliveryStatus: MessageDeliveryStatus?
+    let items: [QueuedMessageItem]
+    @Binding var selectedItemId: String?
+    let isMergeMode: Bool
+    let deliveryStatusProvider: (QueuedMessageItem) -> MessageDeliveryStatus?
     let onPreviewImage: (IdentifiableImage) -> Void
     let onPreviewVideo: (DraftVideoPreviewItem) -> Void
-    let onSendNow: () -> Void
-    let onEdit: () -> Void
-    let onDelete: () -> Void
+    let onSendNow: (QueuedMessageItem) -> Void
+    let onSendAllMergedNow: () -> Void
+    let onEdit: (QueuedMessageItem) -> Void
+    let onDelete: (QueuedMessageItem) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var decodedImages: [UIImage] = []
 
-    var body: some View {
-        let parsed = AttachmentRules.parseBlock(item.text)
-        let videoFiles = parsed.files.filter { AttachmentRules.isVideoName($0.name) }
-        let nonVideoFiles = parsed.files.filter { !AttachmentRules.isVideoName($0.name) }
+    private var currentIndex: Int {
+        guard let id = selectedItemId,
+              let idx = items.firstIndex(where: { $0.id == id }) else {
+            return 0
+        }
+        return idx
+    }
 
+    private var currentItem: QueuedMessageItem? {
+        guard !items.isEmpty else { return nil }
+        return items[min(currentIndex, items.count - 1)]
+    }
+
+    var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if !decodedImages.isEmpty || (item.imageUrls?.isEmpty == false) || !videoFiles.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 10) {
-                                ForEach(Array(decodedImages.enumerated()), id: \.offset) { _, uiImg in
-                                    Button(action: { onPreviewImage(IdentifiableImage(image: uiImg)) }) {
-                                        Image(uiImage: uiImg)
-                                            .resizable()
-                                            .scaledToFill()
-                                            .frame(width: 112, height: 112)
-                                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                                    .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
-                                            )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                                if decodedImages.isEmpty, let urls = item.imageUrls {
-                                    ForEach(Array(urls.enumerated()), id: \.offset) { _, urlStr in
-                                        if let url = URL(string: urlStr) {
-                                            Button(action: { onPreviewImage(IdentifiableImage(url: url)) }) {
-                                                GatewayAsyncThumbnailView(
-                                                    url: url,
-                                                    fallbackImage: nil,
-                                                    size: 112,
-                                                    iconFontSize: 22,
-                                                    progressScale: 0.8
-                                                )
+            if let item = currentItem {
+                let parsed = AttachmentRules.parseBlock(item.text)
+                let videoFiles = parsed.files.filter { AttachmentRules.isVideoName($0.name) }
+                let nonVideoFiles = parsed.files.filter { !AttachmentRules.isVideoName($0.name) }
+                let cleanImageUrls = item.filteredImageUrls
+                let deliveryStatus = deliveryStatusProvider(item)
+                let canGoPrev = currentIndex > 0
+                let canGoNext = currentIndex + 1 < items.count
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if !decodedImages.isEmpty || !cleanImageUrls.isEmpty || !videoFiles.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 10) {
+                                    ForEach(Array(decodedImages.enumerated()), id: \.offset) { _, uiImg in
+                                        Button(action: { onPreviewImage(IdentifiableImage(image: uiImg)) }) {
+                                            Image(uiImage: uiImg)
+                                                .resizable()
+                                                .scaledToFill()
+                                                .frame(width: 112, height: 112)
                                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                                 .overlay(
                                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                                                         .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
                                                 )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    if decodedImages.isEmpty && !cleanImageUrls.isEmpty {
+                                        ForEach(Array(cleanImageUrls.enumerated()), id: \.offset) { _, urlStr in
+                                            if let url = URL(string: urlStr) {
+                                                Button(action: { onPreviewImage(IdentifiableImage(url: url)) }) {
+                                                    GatewayAsyncThumbnailView(
+                                                        url: url,
+                                                        fallbackImage: nil,
+                                                        size: 112,
+                                                        iconFontSize: 22,
+                                                        progressScale: 0.8
+                                                    )
+                                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                            .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
+                                                    )
+                                                }
+                                                .buttonStyle(.plain)
                                             }
-                                            .buttonStyle(.plain)
                                         }
                                     }
-                                }
-                                ForEach(videoFiles) { vf in
-                                    MessageVideoThumbnailCard(file: vf, size: 112, onPreview: onPreviewVideo)
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-
-                    if !nonVideoFiles.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(nonVideoFiles) { f in
-                                HStack(spacing: 8) {
-                                    FileTypeBadge(fileName: f.name, size: 30)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(f.name)
-                                            .font(.system(size: 13, weight: .medium))
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                        Text(f.sizeLabel)
-                                            .font(.system(size: 11))
-                                            .foregroundColor(.secondary)
+                                    ForEach(videoFiles) { vf in
+                                        MessageVideoThumbnailCard(file: vf, size: 112, onPreview: onPreviewVideo)
                                     }
-                                    Spacer(minLength: 0)
                                 }
-                                .padding(8)
-                                .background(Color(uiColor: .secondarySystemGroupedBackground))
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .padding(.vertical, 2)
+                            }
+                        }
+
+                        if !nonVideoFiles.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(nonVideoFiles) { f in
+                                    HStack(spacing: 8) {
+                                        FileTypeBadge(fileName: f.name, size: 30)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(f.name)
+                                                .font(.system(size: 13, weight: .medium))
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                            Text(f.sizeLabel)
+                                                .font(.system(size: 11))
+                                                .foregroundColor(.secondary)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(8)
+                                    .background(Color(uiColor: .secondarySystemGroupedBackground))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
+                            }
+                        }
+
+                        let cleanBody = parsed.body.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !cleanBody.isEmpty {
+                            Text(cleanBody)
+                                .font(.system(size: 15))
+                                .lineSpacing(3)
+                                .foregroundColor(.primary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(16)
+                }
+                .navigationTitle(items.count > 1
+                                 ? "\(String(localized: "队列消息预览")) (\(currentIndex + 1)/\(items.count))"
+                                 : String(localized: "队列消息预览"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        HStack(spacing: 6) {
+                            if items.count > 1 {
+                                Button {
+                                    guard canGoPrev else { return }
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    selectedItemId = items[currentIndex - 1].id
+                                } label: {
+                                    Image(systemName: "chevron.up")
+                                        .font(.system(size: 13, weight: .semibold))
+                                }
+                                .disabled(!canGoPrev)
+                                .accessibilityLabel(String(localized: "上一条"))
+
+                                Button {
+                                    guard canGoNext else { return }
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    selectedItemId = items[currentIndex + 1].id
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 13, weight: .semibold))
+                                }
+                                .disabled(!canGoNext)
+                                .accessibilityLabel(String(localized: "下一条"))
+                            }
+                            if let deliveryStatus {
+                                QueuedDeliveryStatusGlyph(status: deliveryStatus)
                             }
                         }
                     }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(String(localized: "关闭")) {
+                            dismiss()
+                        }
+                    }
+                }
+                .safeAreaInset(edge: .bottom) {
+                    VStack(spacing: 0) {
+                        if items.count > 1 {
+                            HStack {
+                                Button {
+                                    guard canGoPrev else { return }
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    selectedItemId = items[currentIndex - 1].id
+                                } label: {
+                                    Label(String(localized: "上一条"), systemImage: "chevron.left")
+                                        .font(.system(size: 12.5, weight: .medium))
+                                }
+                                .disabled(!canGoPrev)
 
-                    let cleanBody = parsed.body.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !cleanBody.isEmpty {
-                        Text(cleanBody)
-                            .font(.system(size: 15))
-                            .lineSpacing(3)
-                            .foregroundColor(.primary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(16)
-            }
-            .navigationTitle(String(localized: "队列消息预览"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if let deliveryStatus {
-                        QueuedDeliveryStatusGlyph(status: deliveryStatus)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(String(localized: "关闭")) {
-                        dismiss()
-                    }
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                HStack(spacing: 10) {
-                    Button(action: onSendNow) {
-                        Label(String(localized: "立即发送"), systemImage: "arrow.right.circle.fill")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                                Spacer()
 
-                    Button(action: onEdit) {
-                        Label(String(localized: "编辑"), systemImage: "pencil")
-                            .font(.system(size: 13.5, weight: .medium))
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 12)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                                Text("\(currentIndex + 1) / \(items.count)")
+                                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                    .foregroundColor(.secondary)
 
-                    Button(role: .destructive, action: onDelete) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 14, weight: .medium))
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 12)
+                                Spacer()
+
+                                Button {
+                                    guard canGoNext else { return }
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    selectedItemId = items[currentIndex + 1].id
+                                } label: {
+                                    HStack(spacing: 3) {
+                                        Text(String(localized: "下一条"))
+                                        Image(systemName: "chevron.right")
+                                    }
+                                    .font(.system(size: 12.5, weight: .medium))
+                                }
+                                .disabled(!canGoNext)
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.top, 8)
+                            .padding(.bottom, 4)
+                            Divider().opacity(0.45)
+                        }
+
+                        HStack(spacing: 10) {
+                            if isMergeMode && items.count > 1 {
+                                Button(action: onSendAllMergedNow) {
+                                    Label(String(localized: "合并并立即发送 (\(items.count))"), systemImage: "arrow.triangle.merge")
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                            } else {
+                                Button(action: { onSendNow(item) }) {
+                                    Label(String(localized: "立即发送"), systemImage: "arrow.right.circle.fill")
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                            }
+
+                            Button(action: { onEdit(item) }) {
+                                Label(String(localized: "编辑"), systemImage: "pencil")
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .padding(.vertical, 10)
+                                    .padding(.horizontal, 12)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Button(role: .destructive, action: { onDelete(item) }) {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .padding(.vertical, 10)
+                                    .padding(.horizontal, 12)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .background(.ultraThinMaterial)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.ultraThinMaterial)
+                .task(id: item.id) {
+                    decodedImages = item.decodedImages()
+                }
+            } else {
+                Color.clear.onAppear { dismiss() }
             }
-        }
-        .task(id: item.media) {
-            decodedImages = item.decodedImages()
         }
     }
 }

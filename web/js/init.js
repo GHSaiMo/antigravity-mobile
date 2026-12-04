@@ -76,12 +76,16 @@ function initApp() {
       }
     } else if (action === "queue-send") {
       LocalQueueManager.sendNow(btn.dataset.id);
+    } else if (action === "queue-send-all-merged") {
+      LocalQueueManager.sendAllMergedNow();
     } else if (action === "queue-edit") {
       LocalQueueManager.edit(btn.dataset.id);
     } else if (action === "queue-remove") {
       LocalQueueManager.remove(btn.dataset.id);
     } else if (action === "queue-preview") {
       LocalQueueManager.openPreview(btn.dataset.id);
+    } else if (action === "queue-select-mode") {
+      LocalQueueManager.selectQueueMode(btn.dataset.mode);
     } else if (action === "queue-toggle-mode") {
       LocalQueueManager.toggleQueueMode();
     }
@@ -2867,11 +2871,33 @@ function initApp() {
     RunningTasksManager.toggleExpand();
   });
 
-  // Expand / Collapse Queued Messages Card — entire header row clickable (except mode toggle button)
-  document.getElementById("queued-header-bar")?.addEventListener("click", (e) => {
-    if (e.target.closest("#btn-queued-mode")) return;
+  // Expand / Collapse Queued Messages Card — entire bottom header bar is tappable
+  document.getElementById("queued-header-bar")?.addEventListener("click", () => {
     LocalQueueManager.toggleExpand();
   });
+
+  // Keep chat stream pinned to bottom synchronously whenever ANY bottom panel grows/expands
+  if (typeof ResizeObserver !== "undefined") {
+    const bottomStackEl = document.getElementById("chat-bottom-stack");
+    const streamEl = document.getElementById("messages-stream");
+    if (bottomStackEl && streamEl) {
+      let prevBottomH = bottomStackEl.getBoundingClientRect().height;
+      const bottomResizeObs = new ResizeObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        const nextH = entry.contentRect.height;
+        if (Math.abs(nextH - prevBottomH) < 0.5) return;
+        const grew = nextH > prevBottomH;
+        prevBottomH = nextH;
+        if (grew && (autoFollowStream || userIsNearBottom) && !isUserTouching) {
+          isProgrammaticScroll = true;
+          streamEl.scrollTop = Math.max(0, streamEl.scrollHeight - streamEl.clientHeight);
+          requestAnimationFrame(() => { isProgrammaticScroll = false; });
+        }
+      });
+      bottomResizeObs.observe(bottomStackEl);
+    }
+  }
 
   // Add Image (+) Chip & File Input
   const addImgBtn = document.getElementById("btn-add-image");

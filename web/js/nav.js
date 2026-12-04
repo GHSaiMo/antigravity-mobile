@@ -1520,8 +1520,62 @@ function applyConversationSummariesDelta(delta) {
     } else if (isConversationListActive()) {
       renderConversationList(currentTrajectories, { forceReorder: false });
     }
+    scheduleWebActiveTasksPrefetch(currentTrajectories);
   }
   return true;
+}
+
+// Event-driven rate-limited Top-10 active conversation prewarm into sessionStepsCache
+const webActivePrefetchMeta = new Map();
+let webActivePrefetchGen = 0;
+function scheduleWebActiveTasksPrefetch(trajectories) {
+  if (!trajectories || typeof trajectories !== "object" || document.visibilityState !== "visible") return;
+  const openCid = typeof activeCascadeId === "string" ? activeCascadeId : "";
+  const candidates = [];
+  for (const [cid, summary] of Object.entries(trajectories)) {
+    if (!cid || !summary || typeof summary !== "object") continue;
+    if (cid === openCid || summary.isSubagent || summary.annotations?.archived) continue;
+    const st = String(summary.status || "").toUpperCase();
+    const isRunning = st.includes("RUNNING") || Boolean(summary.hasRunningTasks) || Boolean(summary.hasRunningSubagents);
+    const isNeedsAttn = st.includes("WAITING") || st.includes("ERROR") || Boolean(summary.needsInput);
+    const rank = isRunning ? 0 : (isNeedsAttn ? 1 : (summary.unread ? 2 : 3));
+    const modMs = Date.parse(summary.lastModifiedTime || "") || 0;
+    const sig = `${st}|${summary.stepCount || 0}|${summary.lastModifiedTime || ""}`;
+    candidates.push({ cid, rank, modMs, isHot: isRunning || isNeedsAttn, sig });
+  }
+  candidates.sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : b.modMs - a.modMs));
+  const now = Date.now();
+  const toFetch = candidates.slice(0, 10).filter((c) => {
+    const prev = webActivePrefetchMeta.get(c.cid);
+    const cooldown = c.isHot ? 8000 : 10000;
+    if (prev && prev.sig === c.sig && now - prev.at < 45000) return false;
+    return !prev || (now - prev.at) >= cooldown;
+  });
+  if (toFetch.length === 0) return;
+
+  const myGen = ++webActivePrefetchGen;
+  (async () => {
+    for (let i = 0; i < toFetch.length; i++) {
+      if (myGen !== webActivePrefetchGen || document.visibilityState !== "visible") return;
+      const c = toFetch[i];
+      if (typeof activeCascadeId === "string" && activeCascadeId === c.cid) continue;
+      if (i > 0) await new Promise((r) => setTimeout(r, 180));
+      if (myGen !== webActivePrefetchGen) return;
+      webActivePrefetchMeta.set(c.cid, { at: Date.now(), sig: c.sig });
+      try {
+        const res = await fetch(`/gateway/cascade/messages?cascadeId=${encodeURIComponent(c.cid)}&limit=15`, {
+          credentials: "same-origin",
+        });
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => null);
+        if (data && typeof setSessionStepsCache === "function") {
+          setSessionStepsCache(c.cid, data);
+        } else if (data && typeof sessionStepsCache === "object" && sessionStepsCache) {
+          sessionStepsCache[c.cid] = data;
+        }
+      } catch (_) {}
+    }
+  })();
 }
 
 let listSyncState = "live"; // "live" | "syncing" | "error" | "retrying"
@@ -2730,10 +2784,72 @@ function renderConversationList(summaries, { forceReorder = false } = {}) {
   listEl.innerHTML = archivedBannerHtml + roamingDraftsHtml + bodyHtml + archivedFooterHtml;
   bindConversationDragAndFolderControls(listEl);
   updateWsStickyCollapseBar();
+  updateListEdgeJumpButton();
+  scheduleWebActiveTasksPrefetch(trajectories);
 
   attachConversationCardInteractions();
   syncSplitSelectedCard(activeCascadeId, !activeCascadeId && activeDraftSession?.draftScopeKey ? activeDraftSession.draftScopeKey : "");
   updateAppBadgeFromList(items);
+}
+
+let listEdgeJumpMode = "bottom"; // "top" | "bottom" (strictly mutually exclusive)
+let listEdgePrevScrollTop = 0;
+let listEdgeJumpClickBound = false;
+function updateListEdgeJumpButton() {
+  const btn = document.getElementById("list-edge-jump-btn");
+  const icon = document.getElementById("list-edge-jump-icon");
+  const scrollWrap = document.getElementById("conversations-scroll-wrap");
+  if (!btn || !icon || !scrollWrap) return;
+
+  if (!listEdgeJumpClickBound) {
+    listEdgeJumpClickBound = true;
+    btn.addEventListener("click", () => {
+      const targetTop = listEdgeJumpMode === "top"
+        ? 0
+        : Math.max(0, scrollWrap.scrollHeight - scrollWrap.clientHeight);
+      scrollWrap.scrollTo({ top: targetTop, behavior: "smooth" });
+    });
+  }
+
+  const searchVal = (document.getElementById("conv-search")?.value || "").trim();
+  const maxScroll = Math.max(0, scrollWrap.scrollHeight - scrollWrap.clientHeight);
+  if (maxScroll < 140 || searchVal.length > 0) {
+    btn.classList.add("hidden");
+    btn.style.opacity = "0";
+    return;
+  }
+
+  const st = Math.max(0, scrollWrap.scrollTop);
+  const distTop = st;
+  const distBottom = Math.max(0, maxScroll - st);
+  if (distTop <= 24) {
+    listEdgeJumpMode = "bottom";
+  } else if (distBottom <= 24) {
+    listEdgeJumpMode = "top";
+  } else if (st > listEdgePrevScrollTop + 4) {
+    listEdgeJumpMode = "bottom";
+  } else if (st < listEdgePrevScrollTop - 4) {
+    listEdgeJumpMode = "top";
+  }
+  listEdgePrevScrollTop = st;
+
+  const distToTarget = listEdgeJumpMode === "top" ? distTop : distBottom;
+  const alpha = Math.max(0, Math.min(1, (distToTarget - 24) / 260));
+  if (alpha <= 0.02) {
+    btn.classList.add("hidden");
+    btn.style.opacity = "0";
+    return;
+  }
+  const _tr = (s) => (typeof t === "function" ? t(s) : s);
+  const label = _tr(listEdgeJumpMode === "top" ? "回到顶部" : "直达底部");
+  btn.classList.remove("hidden");
+  btn.style.opacity = alpha.toFixed(3);
+  btn.style.pointerEvents = alpha > 0.12 ? "auto" : "none";
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  icon.innerHTML = listEdgeJumpMode === "top"
+    ? `<polyline points="17 18 12 13 7 18"></polyline><polyline points="17 11 12 6 7 11"></polyline>`
+    : `<polyline points="7 6 12 11 17 6"></polyline><polyline points="7 13 12 18 17 13"></polyline>`;
 }
 
 let wsStickyCollapseBound = false;
@@ -2743,7 +2859,10 @@ function updateWsStickyCollapseBar() {
   if (!bar || !scrollWrap) return;
   if (!wsStickyCollapseBound) {
     wsStickyCollapseBound = true;
-    scrollWrap.addEventListener("scroll", () => updateWsStickyCollapseBar(), { passive: true });
+    scrollWrap.addEventListener("scroll", () => {
+      updateWsStickyCollapseBar();
+      updateListEdgeJumpButton();
+    }, { passive: true });
     document.getElementById("conversations-sticky-header")?.addEventListener("click", (e) => {
       const foldBtn = e.target.closest("[data-ws-fold-all]");
       if (foldBtn) {

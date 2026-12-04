@@ -636,6 +636,7 @@ func extractQueuedMessageMedia(pam upstreamAgentMessage) ([]string, []string) {
 						Thumbnail  string `json:"thumbnail"`
 						InlineData string `json:"inlineData"`
 						URI        string `json:"uri"`
+						MimeType   string `json:"mimeType"`
 					} `json:"media"`
 					Images []struct {
 						Base64Data string `json:"base64Data"`
@@ -647,6 +648,7 @@ func extractQueuedMessageMedia(pam upstreamAgentMessage) ([]string, []string) {
 					Thumbnail  string `json:"thumbnail"`
 					InlineData string `json:"inlineData"`
 					URI        string `json:"uri"`
+					MimeType   string `json:"mimeType"`
 				} `json:"media"`
 				Images []struct {
 					Base64Data string `json:"base64Data"`
@@ -656,6 +658,7 @@ func extractQueuedMessageMedia(pam upstreamAgentMessage) ([]string, []string) {
 				Thumbnail  string `json:"thumbnail"`
 				InlineData string `json:"inlineData"`
 				URI        string `json:"uri"`
+				MimeType   string `json:"mimeType"`
 			} `json:"media"`
 			Images []struct {
 				Base64Data string `json:"base64Data"`
@@ -667,10 +670,10 @@ func extractQueuedMessageMedia(pam upstreamAgentMessage) ([]string, []string) {
 			for _, m := range structured.Step.Value.Media {
 				if m.Thumbnail != "" {
 					addMedia(m.Thumbnail)
-				} else if m.InlineData != "" {
+				} else if m.InlineData != "" && (m.MimeType == "" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(m.MimeType)), "image/")) {
 					addMedia(m.InlineData)
 				}
-				if m.URI != "" && (strings.HasPrefix(m.URI, "http://") || strings.HasPrefix(m.URI, "https://")) {
+				if m.URI != "" && isQueuedImageMedia(m.MimeType, m.URI) && (strings.HasPrefix(m.URI, "http://") || strings.HasPrefix(m.URI, "https://")) {
 					addImageURL(m.URI)
 				}
 			}
@@ -683,10 +686,10 @@ func extractQueuedMessageMedia(pam upstreamAgentMessage) ([]string, []string) {
 			for _, m := range structured.UserInput.Media {
 				if m.Thumbnail != "" {
 					addMedia(m.Thumbnail)
-				} else if m.InlineData != "" {
+				} else if m.InlineData != "" && (m.MimeType == "" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(m.MimeType)), "image/")) {
 					addMedia(m.InlineData)
 				}
-				if m.URI != "" && (strings.HasPrefix(m.URI, "http://") || strings.HasPrefix(m.URI, "https://")) {
+				if m.URI != "" && isQueuedImageMedia(m.MimeType, m.URI) && (strings.HasPrefix(m.URI, "http://") || strings.HasPrefix(m.URI, "https://")) {
 					addImageURL(m.URI)
 				}
 			}
@@ -699,10 +702,10 @@ func extractQueuedMessageMedia(pam upstreamAgentMessage) ([]string, []string) {
 			for _, m := range structured.Media {
 				if m.Thumbnail != "" {
 					addMedia(m.Thumbnail)
-				} else if m.InlineData != "" {
+				} else if m.InlineData != "" && (m.MimeType == "" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(m.MimeType)), "image/")) {
 					addMedia(m.InlineData)
 				}
-				if m.URI != "" && (strings.HasPrefix(m.URI, "http://") || strings.HasPrefix(m.URI, "https://")) {
+				if m.URI != "" && isQueuedImageMedia(m.MimeType, m.URI) && (strings.HasPrefix(m.URI, "http://") || strings.HasPrefix(m.URI, "https://")) {
 					addImageURL(m.URI)
 				}
 			}
@@ -729,14 +732,17 @@ func findMediaInGenericMap(m map[string]interface{}, mediaList *[]string, imageU
 	if mediaArr, ok := m["media"].([]interface{}); ok {
 		for _, item := range mediaArr {
 			if itemMap, ok := item.(map[string]interface{}); ok {
+				mt, _ := itemMap["mimeType"].(string)
 				if thumb, ok := itemMap["thumbnail"].(string); ok && thumb != "" && !seenMedia[thumb] {
 					seenMedia[thumb] = true
 					*mediaList = append(*mediaList, thumb)
 				} else if inline, ok := itemMap["inlineData"].(string); ok && inline != "" && !seenMedia[inline] {
-					seenMedia[inline] = true
-					*mediaList = append(*mediaList, inline)
+					if mt == "" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(mt)), "image/") {
+						seenMedia[inline] = true
+						*mediaList = append(*mediaList, inline)
+					}
 				}
-				if uri, ok := itemMap["uri"].(string); ok && uri != "" && !seenURL[uri] {
+				if uri, ok := itemMap["uri"].(string); ok && uri != "" && isQueuedImageMedia(mt, uri) && !seenURL[uri] {
 					seenURL[uri] = true
 					*imageURLs = append(*imageURLs, uri)
 				}

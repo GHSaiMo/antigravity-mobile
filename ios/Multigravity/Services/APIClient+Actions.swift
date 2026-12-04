@@ -84,6 +84,56 @@ extension APIClient {
         }
         return mode
     }
+
+    public struct ManagedQueueDispatchResult: Decodable, Sendable {
+        public let ok: Bool?
+        public let found: Bool?
+        public let dispatchedCount: Int?
+        public let mergedText: String?
+        public let clientMessageId: String?
+    }
+
+    /// Instant non-blocking dispatch of managed queued messages ("all" merged or a single "item").
+    /// Returns nil when HTTP 404 (no managed entries found on gateway, e.g. upstream-native queue item).
+    public func dispatchManagedQueue(
+        cascadeId: String,
+        scope: String,
+        itemId: String? = nil,
+        clientMessageId: String? = nil,
+        dispatchClientMessageId: String? = nil,
+        baseURL: URL
+    ) async throws -> ManagedQueueDispatchResult? {
+        struct DispatchRequest: Encodable {
+            let cascadeId: String
+            let scope: String
+            let itemId: String?
+            let clientMessageId: String?
+            let dispatchClientMessageId: String?
+        }
+        let endpoint = baseURL.appendingPathComponent("gateway/queue-mode/dispatch")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try Self.sharedEncoder.encode(DispatchRequest(
+            cascadeId: cascadeId,
+            scope: scope,
+            itemId: itemId,
+            clientMessageId: clientMessageId,
+            dispatchClientMessageId: dispatchClientMessageId
+        ))
+        request.timeoutInterval = 15.0
+        let (data, response) = try await transport.send(request: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError.serverError(statusCode: 500, message: "Invalid HTTP response")
+        }
+        if http.statusCode == 404 {
+            return nil
+        }
+        guard (200...299).contains(http.statusCode) else {
+            throw APIError.serverError(statusCode: http.statusCode, message: "Failed to dispatch queued messages")
+        }
+        return try JSONDecoder().decode(ManagedQueueDispatchResult.self, from: data)
+    }
     
     // Switch active model in upstream Language Server via JetboxWriteState
     public func switchModel(to modelEnum: String, cascadeId: String? = nil, baseURL: URL) async throws {

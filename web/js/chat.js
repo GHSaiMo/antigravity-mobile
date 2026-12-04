@@ -4687,8 +4687,24 @@ function renderMessages(steps, isRunning = false, options = null) {
 
   const lastItem = items[items.length - 1];
   const isAwaiting = isRunning && lastItem?.type !== "tools";
+  let pinnedPlanItem = null;
+  {
+    let lastUserIdx = -1;
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i].type === "user") { lastUserIdx = i; break; }
+    }
+    for (let i = items.length - 1; i > lastUserIdx; i--) {
+      if (items[i].type === "step_plan" && items[i].stepPlan && Array.isArray(items[i].stepPlan.items) && items[i].stepPlan.items.length > 0) {
+        pinnedPlanItem = items[i].stepPlan;
+        break;
+      }
+    }
+  }
+  if (typeof PinnedStepPlanManager !== "undefined") {
+    PinnedStepPlanManager.update(activeCascadeId, pinnedPlanItem, isRunning);
+  }
   let activePlanId = null;
-  if (isRunning) {
+  if (isRunning && !pinnedPlanItem) {
     let lastUserIdx = -1;
     for (let i = items.length - 1; i >= 0; i--) {
       if (items[i].type === "user") { lastUserIdx = i; break; }
@@ -5624,6 +5640,21 @@ const LocalQueueManager = {
     }
   },
 
+  _filterImageUrls(urls) {
+    if (!Array.isArray(urls)) return [];
+    const videoRe = /\.(mp4|mov|m4v|webm|mkv|avi|3gp|ts|flv|wmv)(\?|#|$)/i;
+    const imgRe = /\.(png|jpe?g|gif|webp|heic|heif|bmp|svg|avif)(\?|#|$)/i;
+    return urls.filter((raw) => {
+      const s = String(raw || "").trim();
+      if (!s) return false;
+      if (videoRe.test(s)) return false;
+      if (/^data:image\//i.test(s)) return true;
+      if (/^data:/i.test(s)) return false;
+      if (imgRe.test(s)) return true;
+      return !/\.[a-z0-9]{2,5}(\?|#|$)/i.test(s);
+    });
+  },
+
   async sendNow(id) {
     const item = this.queue.find(it => it.id === id);
     const targetCascadeId = activeCascadeId;
@@ -5671,50 +5702,80 @@ const LocalQueueManager = {
       }
       updateChatControls(true, null, false);
       const clientMsgId = "web-" + Date.now() + "-" + Math.random().toString(36).slice(2);
-      const sendItems = (splitQueueSlash.commands.length > 0 && typeof buildSendItems === "function")
-        ? buildSendItems(splitQueueSlash.rest, splitQueueSlash.commands)
-        : [{ text: item.text }];
-      const payload = {
-        cascadeId: targetCascadeId,
-        model: activeModel,
-        items: sendItems,
-        deliveryStrategy: 1 // NEXT_INVOCATION
-      };
-      if (Array.isArray(item.media) && item.media.length > 0) {
-        payload.media = item.media.map(raw => {
-          const cleaned = raw.includes(",") ? raw.split(",").slice(1).join(",") : raw;
-          return { inlineData: cleaned, mimeType: "image/jpeg" };
-        });
-      }
-      const sendHeaders = { "X-Client-Message-Id": clientMsgId };
-      if (item.clientMessageId) {
-        sendHeaders["X-Supersedes-Client-Message-Id"] = item.clientMessageId;
-      }
-      if (id && !id.startsWith("queue-")) {
-        sendHeaders["X-Supersedes-Message-Id"] = id;
-      }
-      await rpc("SendUserCascadeMessage", payload, sendHeaders);
+      const knownServerId = id && !String(id).startsWith("queue-") ? String(id) : "";
 
-      // Backward-compatibility cleanup for older gateways that do not handle X-Supersedes-* headers.
-      const supersedeHeaders = item.clientMessageId
-        ? { "X-Supersedes-Client-Message-Id": item.clientMessageId }
-        : {};
-      if (id && !id.startsWith("queue-")) {
-        rpc("DeleteAgentMessage", { messageId: id, recipient: targetCascadeId }, supersedeHeaders).catch(() => {});
-      } else {
-        (async () => {
-          for (const waitMs of [350, 1000]) {
-            await new Promise(resolve => setTimeout(resolve, waitMs));
-            try {
-              const serverQueue = await this._fetchServerQueuedMessages(targetCascadeId);
-              const match = this._findServerQueueItem(serverQueue, item);
-              if (match && match.id && !match.id.startsWith("queue-")) {
-                rpc("DeleteAgentMessage", { messageId: match.id, recipient: targetCascadeId }, supersedeHeaders).catch(() => {});
-                return;
-              }
-            } catch (_) {}
-          }
-        })();
+      // Fast non-blocking gateway managed-queue dispatch
+      let dispatchedFast = false;
+      try {
+        const dispatchRes = await fetch("/gateway/queue-mode/dispatch", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            cascadeId: targetCascadeId,
+            scope: "item",
+            itemId: knownServerId || undefined,
+            clientMessageId: item.clientMessageId || undefined,
+            dispatchClientMessageId: clientMsgId,
+          }),
+        });
+        if (dispatchRes.ok) {
+          dispatchedFast = true;
+        } else if (dispatchRes.status !== 404) {
+          const errText = await dispatchRes.text().catch(() => "");
+          throw new Error(errText || `HTTP ${dispatchRes.status}`);
+        }
+      } catch (fastErr) {
+        if (fastErr && !/404/.test(String(fastErr.message || ""))) {
+          throw fastErr;
+        }
+      }
+
+      if (!dispatchedFast) {
+        const sendItems = (splitQueueSlash.commands.length > 0 && typeof buildSendItems === "function")
+          ? buildSendItems(splitQueueSlash.rest, splitQueueSlash.commands)
+          : [{ text: item.text }];
+        const payload = {
+          cascadeId: targetCascadeId,
+          model: activeModel,
+          items: sendItems,
+          deliveryStrategy: 1 // NEXT_INVOCATION
+        };
+        if (Array.isArray(item.media) && item.media.length > 0) {
+          payload.media = item.media.map(raw => {
+            const cleaned = raw.includes(",") ? raw.split(",").slice(1).join(",") : raw;
+            return { inlineData: cleaned, mimeType: "image/jpeg" };
+          });
+        }
+        const sendHeaders = { "X-Client-Message-Id": clientMsgId };
+        if (item.clientMessageId) {
+          sendHeaders["X-Supersedes-Client-Message-Id"] = item.clientMessageId;
+        }
+        if (knownServerId) {
+          sendHeaders["X-Supersedes-Message-Id"] = knownServerId;
+        }
+        await rpc("SendUserCascadeMessage", payload, sendHeaders);
+
+        const supersedeHeaders = item.clientMessageId
+          ? { "X-Supersedes-Client-Message-Id": item.clientMessageId }
+          : {};
+        if (knownServerId) {
+          rpc("DeleteAgentMessage", { messageId: knownServerId, recipient: targetCascadeId }, supersedeHeaders).catch(() => {});
+        } else {
+          (async () => {
+            for (const waitMs of [350, 1000]) {
+              await new Promise(resolve => setTimeout(resolve, waitMs));
+              try {
+                const serverQueue = await this._fetchServerQueuedMessages(targetCascadeId);
+                const match = this._findServerQueueItem(serverQueue, item);
+                if (match && match.id && !match.id.startsWith("queue-")) {
+                  rpc("DeleteAgentMessage", { messageId: match.id, recipient: targetCascadeId }, supersedeHeaders).catch(() => {});
+                  return;
+                }
+              } catch (_) {}
+            }
+          })();
+        }
       }
 
       if (!activeWs || activeWs.readyState !== WebSocket.OPEN) {
@@ -5737,6 +5798,123 @@ const LocalQueueManager = {
       }
     } finally {
       this._inFlightSendNow.delete(id);
+    }
+  },
+
+  async sendAllMergedNow() {
+    const targetCascadeId = activeCascadeId;
+    if (!targetCascadeId || !Array.isArray(this.queue) || this.queue.length === 0) return;
+    if (this.queue.length === 1) {
+      return this.sendNow(this.queue[0].id);
+    }
+    if (this._isDispatchingMerged) return;
+    this._isDispatchingMerged = true;
+
+    const originalQueue = [...this.queue];
+    const items = [...this.queue];
+    for (const it of items) {
+      this.cancelInFlight(it.clientMessageId);
+    }
+    this.queue = [];
+    this.save();
+
+    const perItemCounts = items.map((it) => {
+      const mLen = Array.isArray(it.media) ? it.media.length : 0;
+      const uLen = this._filterImageUrls(it.imageUrls).length;
+      return Math.max(mLen, uLen);
+    });
+    const hasAnyImg = perItemCounts.some((c) => c > 0);
+    let imgCursor = 1;
+    const mergedText = items.map((it, idx) => {
+      const num = idx + 1;
+      const c = perItemCounts[idx];
+      let note = "";
+      if (hasAnyImg && c > 0) {
+        const s = imgCursor;
+        const e = imgCursor + c - 1;
+        imgCursor += c;
+        note = c === 1 ? `（对应附图：图${s}）` : (c === 2 ? `（对应附图：图${s}、图${e}）` : `（对应附图：图${s}–图${e}）`);
+      }
+      const body = String(it.text || "").trim();
+      if (body && note) return `[${num}] ${body} ${note}`;
+      if (body) return `[${num}] ${body}`;
+      if (note) return `[${num}] ${note}`;
+      return "";
+    }).filter(Boolean).join("\n\n");
+
+    const streamEl = document.getElementById("messages-stream");
+    const tempId = `temp-user-merged-${Date.now()}`;
+    if (streamEl && mergedText) {
+      streamEl.insertAdjacentHTML("beforeend", `
+        <div id="${tempId}" class="message-row user">
+          <div class="bubble"><div>${escapeHtml(mergedText).replace(/\n/g, "<br>")}</div></div>
+        </div>
+      `);
+      autoFollowStream = true;
+      userIsNearBottom = true;
+      markProgrammaticStreamScroll(220);
+      streamEl.scrollTop = streamEl.scrollHeight;
+    }
+
+    try {
+      if (currentTrajectories[targetCascadeId]) {
+        currentTrajectories[targetCascadeId].status = "CASCADE_RUN_STATUS_RUNNING";
+        currentTrajectories[targetCascadeId].needsInput = false;
+      }
+      updateChatControls(true, null, false);
+      const dispatchClientMsgId = "web-merge-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+      const res = await fetch("/gateway/queue-mode/dispatch", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cascadeId: targetCascadeId,
+          scope: "all",
+          dispatchClientMessageId: dispatchClientMsgId,
+        }),
+      });
+      if (!res.ok) {
+        if (res.status === 404) {
+          const mergedMedia = [];
+          for (const it of items) {
+            if (Array.isArray(it.media)) {
+              for (const raw of it.media) {
+                const cleaned = raw.includes(",") ? raw.split(",").slice(1).join(",") : raw;
+                mergedMedia.push({ inlineData: cleaned, mimeType: "image/jpeg" });
+              }
+            }
+          }
+          const payload = {
+            cascadeId: targetCascadeId,
+            model: activeModel,
+            items: [{ text: mergedText }],
+            deliveryStrategy: 1,
+          };
+          if (mergedMedia.length > 0) payload.media = mergedMedia;
+          await rpc("SendUserCascadeMessage", payload, { "X-Client-Message-Id": dispatchClientMsgId });
+          for (const it of items) {
+            if (it.id && !String(it.id).startsWith("queue-")) {
+              rpc("DeleteAgentMessage", { messageId: it.id, recipient: targetCascadeId }, {}).catch(() => {});
+            }
+          }
+        } else {
+          const errText = await res.text().catch(() => "");
+          throw new Error(errText || `HTTP ${res.status}`);
+        }
+      }
+      if (!activeWs || activeWs.readyState !== WebSocket.OPEN) {
+        connectStreamWs(targetCascadeId);
+      }
+    } catch (err) {
+      const tempEl = document.getElementById(tempId);
+      if (tempEl) tempEl.remove();
+      this.queue = originalQueue;
+      this.save();
+      if (window.ErrorDiagnostics?.showChatErrorBanner) {
+        window.ErrorDiagnostics.showChatErrorBanner(err, { action: "sendAllMergedNow" });
+      }
+    } finally {
+      this._isDispatchingMerged = false;
     }
   },
 
@@ -5775,8 +5953,9 @@ const LocalQueueManager = {
     }
   },
 
-  async toggleQueueMode() {
-    const next = this.queueMode === "sequential" ? "merge" : "sequential";
+  async selectQueueMode(mode) {
+    const next = mode === "sequential" ? "sequential" : "merge";
+    if (this.queueMode === next) return;
     this.queueMode = next;
     this.render();
     if (!activeCascadeId) return;
@@ -5794,6 +5973,11 @@ const LocalQueueManager = {
     } catch (_) {}
   },
 
+  async toggleQueueMode() {
+    const next = this.queueMode === "sequential" ? "merge" : "sequential";
+    return this.selectQueueMode(next);
+  },
+
   getAggregateDeliveryStatus() {
     let sawConfirming = false;
     let sawDelivered = false;
@@ -5809,8 +5993,13 @@ const LocalQueueManager = {
   },
 
   openPreview(id) {
-    const item = this.queue.find((it) => String(it.id) === String(id));
-    if (!item) return;
+    const idx = this.queue.findIndex((it) => String(it.id) === String(id));
+    if (idx < 0) return;
+    const item = this.queue[idx];
+    const total = this.queue.length;
+    const hasPrev = idx > 0;
+    const hasNext = idx < total - 1;
+    const isMerge = this.queueMode !== "sequential";
     const tr = (s) => (typeof t === "function" ? t(s) : s);
     let modal = document.getElementById("mgy-queued-preview-modal");
     if (modal) modal.remove();
@@ -5819,14 +6008,14 @@ const LocalQueueManager = {
     modal.className = "mgy-queued-preview-modal";
 
     const mediaImgs = [];
-    if (Array.isArray(item.media)) {
+    if (Array.isArray(item.media) && item.media.length > 0) {
       for (const raw of item.media) {
         if (!raw) continue;
         mediaImgs.push(raw.startsWith("data:") ? raw : `data:image/jpeg;base64,${raw}`);
       }
-    } else if (Array.isArray(item.imageUrls)) {
-      for (const u of item.imageUrls) {
-        if (!u) continue;
+    } else {
+      const cleanUrls = this._filterImageUrls(item.imageUrls);
+      for (const u of cleanUrls) {
         mediaImgs.push(typeof resolveMediaRawUrl === "function" ? resolveMediaRawUrl(u) : u);
       }
     }
@@ -5834,12 +6023,23 @@ const LocalQueueManager = {
       ? `<div class="mgy-queued-preview-media">${mediaImgs.map((src) => `<img src="${escapeHtml(src)}" data-action="preview-image" data-src="${escapeHtml(src)}" alt="attachment" />`).join("")}</div>`
       : "";
     const safeId = escapeHtml(String(item.id ?? ""));
+    const navHtml = total > 1
+      ? `<div class="mgy-queued-preview-nav">
+          <button type="button" class="queued-mode-pill" data-preview-nav="prev" ${hasPrev ? "" : "disabled"}>‹ ${escapeHtml(tr("上一条"))}</button>
+          <span class="mgy-queued-preview-pos">${idx + 1} / ${total}</span>
+          <button type="button" class="queued-mode-pill" data-preview-nav="next" ${hasNext ? "" : "disabled"}>${escapeHtml(tr("下一条"))} ›</button>
+        </div>`
+      : "";
+    const sendBtnHtml = isMerge
+      ? ""
+      : `<button type="button" class="queued-mode-pill" data-preview-act="send" style="background:var(--ios-blue);color:#fff">${escapeHtml(tr("立即发送"))}</button>`;
     modal.innerHTML = `
       <div class="mgy-queued-preview-card" role="dialog" aria-modal="true">
         <div class="mgy-queued-preview-head">
           <span>${escapeHtml(tr("队列消息预览"))}</span>
           <button type="button" class="queued-icon-btn" data-close-preview="1" aria-label="${escapeHtml(tr("关闭"))}">✕</button>
         </div>
+        ${navHtml}
         <div class="mgy-queued-preview-body">
           ${mediaHtml}
           <div class="mgy-queued-preview-text">${escapeHtml(item.text || "")}</div>
@@ -5847,13 +6047,22 @@ const LocalQueueManager = {
         <div class="mgy-queued-preview-actions">
           <button type="button" class="queued-mode-pill" data-preview-act="delete" style="color:var(--ios-red)">${escapeHtml(tr("删除"))}</button>
           <button type="button" class="queued-mode-pill" data-preview-act="edit">${escapeHtml(tr("编辑"))}</button>
-          <button type="button" class="queued-mode-pill" data-preview-act="send" style="background:var(--ios-blue);color:#fff">${escapeHtml(tr("立即发送"))}</button>
+          ${sendBtnHtml}
         </div>
       </div>
     `;
     modal.addEventListener("click", (e) => {
       if (e.target === modal || e.target.closest("[data-close-preview]")) {
         modal.remove();
+        return;
+      }
+      const navBtn = e.target.closest("[data-preview-nav]");
+      if (navBtn) {
+        const dir = navBtn.getAttribute("data-preview-nav");
+        const nextIdx = dir === "prev" ? idx - 1 : idx + 1;
+        if (nextIdx >= 0 && nextIdx < this.queue.length) {
+          this.openPreview(this.queue[nextIdx].id);
+        }
         return;
       }
       const img = e.target.closest("img[data-src]");
@@ -5982,19 +6191,52 @@ const LocalQueueManager = {
       }
     }
 
-    const modeBtn = document.getElementById("btn-queued-mode");
-    if (modeBtn) {
-      const isMerge = this.queueMode !== "sequential";
-      const tr = (s) => (typeof t === "function" ? t(s) : s);
-      modeBtn.textContent = tr(isMerge ? "合并" : "逐个");
-      modeBtn.setAttribute("aria-label", tr(isMerge ? "合并发送" : "逐个发送"));
-      modeBtn.title = tr(isMerge ? "当前合并发送，点按切换为逐个发送" : "当前逐个发送，点按切换为合并发送");
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
+    const isMerge = this.queueMode !== "sequential";
+
+    const modeBadgeEl = document.getElementById("queued-mode-badge");
+    if (modeBadgeEl) {
+      modeBadgeEl.textContent = tr(isMerge ? "合并模式" : "逐个模式");
+      modeBadgeEl.classList.toggle("is-merge", isMerge);
     }
 
-    const subEl = cardEl.querySelector(".queued-subtitle");
-    if (subEl) {
-      subEl.textContent = subText;
-      subEl.style.color = subColor;
+    const expandLabelEl = document.getElementById("queued-expand-label");
+    if (expandLabelEl) {
+      expandLabelEl.textContent = tr(this.isExpanded ? "收起" : "展开");
+    }
+
+    const topStatusEl = document.getElementById("queued-top-status");
+    if (topStatusEl) {
+      topStatusEl.classList.toggle("is-blocking", Boolean(subColor));
+      topStatusEl.innerHTML = `${subColor ? '<span class="queued-blocking-dot"></span>' : ""}<span>${escapeHtml(tr(subText))}</span>`;
+    }
+
+    const modeBarEl = document.getElementById("queued-mode-bar");
+    if (modeBarEl) {
+      const modeExplain = isMerge
+        ? tr("合并发送：当前回复结束后，将以下消息按编号与附图合并为一条发出")
+        : tr("逐个发送：当前回复结束后，按队列顺序逐条依次发出");
+      modeBarEl.innerHTML = `
+        <div class="queued-mode-segmented" role="tablist">
+          <button type="button" class="queued-mode-seg ${isMerge ? "active" : ""}" data-action="queue-select-mode" data-mode="merge">${escapeHtml(tr("合并发送"))}</button>
+          <button type="button" class="queued-mode-seg ${!isMerge ? "active" : ""}" data-action="queue-select-mode" data-mode="sequential">${escapeHtml(tr("逐个发送"))}</button>
+        </div>
+        <div class="queued-mode-explain">${escapeHtml(modeExplain)}</div>
+      `;
+    }
+
+    const mergeFooterEl = document.getElementById("queued-merge-footer");
+    if (mergeFooterEl) {
+      if (isMerge && this.queue.length > 0) {
+        const btnLabel = this.queue.length > 1
+          ? `${tr("合并并立即发送")} (${this.queue.length})`
+          : tr("立即发送");
+        mergeFooterEl.innerHTML = `<button type="button" class="queued-merge-send-btn" data-action="queue-send-all-merged">${escapeHtml(btnLabel)}</button>`;
+        mergeFooterEl.classList.remove("hidden");
+      } else {
+        mergeFooterEl.innerHTML = "";
+        mergeFooterEl.classList.add("hidden");
+      }
     }
 
     if (this.isExpanded) {
@@ -6005,43 +6247,52 @@ const LocalQueueManager = {
       arrowEl?.classList.add("collapsed");
     }
 
-    if (listSig === this._lastListSig && listEl.children.length === this.queue.length) {
+    listEl.classList.toggle("is-merge-group", isMerge);
+    const renderKey = `${isMerge ? "M" : "S"}|${listSig}`;
+    if (renderKey === this._lastListSig && listEl.children.length === this.queue.length) {
       return;
     }
-    this._lastListSig = listSig;
+    this._lastListSig = renderKey;
 
-    listEl.innerHTML = this.queue.map(item => {
+    listEl.innerHTML = this.queue.map((item, idx) => {
       let thumbHtml = "";
+      const cleanImgUrls = this._filterImageUrls(item.imageUrls);
       if (item.media && item.media.length > 0) {
         const raw = item.media[0];
         const src = raw.startsWith("data:") ? raw : `data:image/jpeg;base64,${raw}`;
         thumbHtml = `<img class="queued-item-thumb" src="${escapeHtml(src)}" alt="attachment" />`;
-      } else if (item.imageUrls && item.imageUrls.length > 0) {
-        const thumbSrc = typeof resolveThumbnailRawUrl === "function" ? resolveThumbnailRawUrl(item.imageUrls[0]) : item.imageUrls[0];
+      } else if (cleanImgUrls.length > 0) {
+        const thumbSrc = typeof resolveThumbnailRawUrl === "function" ? resolveThumbnailRawUrl(cleanImgUrls[0]) : cleanImgUrls[0];
         thumbHtml = `<img class="queued-item-thumb" src="${escapeHtml(thumbSrc)}" alt="attachment" />`;
       }
       const safeId = escapeHtml(String(item.id ?? ""));
       const qDeliveryStatus = this.getDeliveryStatus(item);
       const qDeliveryHtml = qDeliveryStatus ? buildUserDeliveryStatusHtml(qDeliveryStatus, true) : "";
+      const indexBadge = isMerge
+        ? `<span class="queued-idx-tag is-merge">[${idx + 1}]</span>`
+        : `<span class="queued-idx-tag">#${idx + 1}</span>${idx === 0 ? `<span class="queued-next-pill">${escapeHtml(tr("下一条"))}</span>` : ""}`;
+      const sendNowBtnHtml = isMerge
+        ? ""
+        : `<button class="queued-icon-btn btn-send-now" data-action="queue-send" data-id="${safeId}" title="${escapeHtml(tr("立即发送"))}" aria-label="${escapeHtml(tr("立即发送"))}">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 -960 960 960" fill="currentColor">
+              <path d="M665.08-450H180v-60H665.08L437.23-737.85L480-780L780-480L480-180l-42.77-42.15L665.08-450Z"></path>
+            </svg>
+          </button>`;
       return `
       <div class="queued-item-row" data-id="${safeId}">
         ${thumbHtml}
         <div class="queued-item-main" data-action="queue-preview" data-id="${safeId}">
-          <span class="queued-item-text">${escapeHtml(item.text || (thumbHtml ? "图片" : ""))}</span>
+          <div class="queued-item-line">${indexBadge}<span class="queued-item-text">${escapeHtml(item.text || (thumbHtml ? tr("图片") : ""))}</span></div>
           ${qDeliveryHtml}
         </div>
         <div class="queued-actions" data-testid="queued-decorators">
-          <button class="queued-icon-btn btn-send-now" data-action="queue-send" data-id="${safeId}" title="立即发送" aria-label="立即发送">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 -960 960 960" fill="currentColor">
-              <path d="M665.08-450H180v-60H665.08L437.23-737.85L480-780L780-480L480-180l-42.77-42.15L665.08-450Z"></path>
-            </svg>
-          </button>
-          <button class="queued-icon-btn btn-edit" data-action="queue-edit" data-id="${safeId}" title="编辑" aria-label="编辑">
+          ${sendNowBtnHtml}
+          <button class="queued-icon-btn btn-edit" data-action="queue-edit" data-id="${safeId}" title="${escapeHtml(tr("编辑"))}" aria-label="${escapeHtml(tr("编辑"))}">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 -960 960 960" fill="currentColor">
               <path d="M200-200h50.46L659.92-609.46l-50.46-50.46L200-250.46V-200Zm-60,60V-275.38L667.62-802.77q9.07-8.24 20.04-12.74T710.65-820t23.31,4.27t19.97,13.58l48.85,49.46q9.31,8.69 13.27,20T820-710.07q0,12.07-4.12,23.03T802.77-667L275.38-140H140ZM760.38-710.15l-50.23-50.23l50.23,50.23Zm-126.13,75.9l-24.79-25.67l50.46,50.46l-25.67-24.79Z"></path>
             </svg>
           </button>
-          <button class="queued-icon-btn btn-delete" data-action="queue-remove" data-id="${safeId}" title="删除" aria-label="删除">
+          <button class="queued-icon-btn btn-delete" data-action="queue-remove" data-id="${safeId}" title="${escapeHtml(tr("删除"))}" aria-label="${escapeHtml(tr("删除"))}">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 -960 960 960" fill="currentColor">
               <path d="M292.31-140q-29.92,0-51.11-21.19T220-212.31V-720H180v-60H360v-35.38H600V-780H780v60H740v507.69Q740-182 719-161t-51.31,21H292.31ZM680-720H280v507.69q0,5.39 3.46,8.85t8.85,3.46H667.69q4.62,0 8.46-3.85t3.85-8.46V-720ZM376.16-280h60V-640h-60v360Zm147.69,0h60V-640h-60v360ZM280-720v507.69q0,5.39 0,8.85t0,3.46q0,0 0-3.46t0-8.85V-720Z"></path>
             </svg>
@@ -6049,6 +6300,95 @@ const LocalQueueManager = {
         </div>
       </div>
     `;}).join("");
+  }
+};
+
+// Top-Leading Pinned Step Plan Overlay (mutually exclusive with top-right floating cards)
+const PinnedStepPlanManager = {
+  cascadeId: "",
+  plan: null,
+  isRunning: false,
+  isExpanded: false,
+  _lastSig: "",
+  _outsideBound: false,
+
+  update(cascadeId, plan, isRunning) {
+    if (this.cascadeId !== (cascadeId || "")) {
+      this.cascadeId = cascadeId || "";
+      this.isExpanded = false;
+    }
+    this.plan = (plan && Array.isArray(plan.items) && plan.items.length > 0) ? plan : null;
+    this.isRunning = Boolean(isRunning);
+    this.render();
+  },
+
+  collapse() {
+    if (!this.isExpanded) return;
+    this.isExpanded = false;
+    this.render();
+  },
+
+  render() {
+    const el = document.getElementById("pinned-step-plan-overlay");
+    if (!el) return;
+    if (!this.plan) {
+      if (this._lastSig !== "empty") {
+        el.classList.add("hidden");
+        el.innerHTML = "";
+        this._lastSig = "empty";
+      }
+      return;
+    }
+    const items = this.plan.items || [];
+    const doneCount = typeof this.plan.doneCount === "number"
+      ? this.plan.doneCount
+      : items.filter((it) => it.status === "done").length;
+    const totalCount = typeof this.plan.totalCount === "number" && this.plan.totalCount > 0
+      ? this.plan.totalCount
+      : items.filter((it) => it.status !== "skipped").length;
+    const sig = `${this.isExpanded ? 1 : 0}|${this.isRunning ? 1 : 0}|${doneCount}/${totalCount}|${items.map((it) => `${it.status}:${it.title}`).join("\x1f")}`;
+    if (sig === this._lastSig && !el.classList.contains("hidden")) return;
+    this._lastSig = sig;
+
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
+    const hasInProgress = items.some((it) => it.status === "in_progress");
+    const chipIcon = (this.isRunning && hasInProgress)
+      ? `<span class="step-plan-dot-spinner"><span></span><span></span><span></span><span></span></span>`
+      : `<svg class="step-plan-ring" width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-opacity="0.24" stroke-width="1.6"></circle><circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="${(2 * Math.PI * 5.5).toFixed(1)}" stroke-dashoffset="${(2 * Math.PI * 5.5 * (1 - (totalCount > 0 ? Math.min(1, doneCount / totalCount) : 0))).toFixed(1)}" transform="rotate(-90 7 7)"></circle></svg>`;
+    const cardHtml = this.isExpanded
+      ? `<div class="pinned-step-plan-card"><ol class="step-plan-list">${items.map((it) => {
+          const st = it.status || "pending";
+          const iconHtml = st === "done"
+            ? `<span class="step-plan-icon done is-green" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1.2 14.4L6.8 12.4l1.41-1.41 2.59 2.58 5.79-5.79L18 9.2l-7.2 7.2z"/></svg></span>`
+            : (typeof renderStepPlanStatusIcon === "function" ? renderStepPlanStatusIcon(st, this.isRunning) : "");
+          return `<li class="step-plan-item status-${escapeHtml(st)}">${iconHtml}<span class="step-plan-title" data-i18n-skip="1">${escapeHtml(it.title || "")}</span></li>`;
+        }).join("")}</ol></div>`
+      : "";
+    el.classList.remove("hidden");
+    el.classList.toggle("is-expanded", this.isExpanded);
+    el.innerHTML = `
+      <button type="button" class="pinned-step-plan-pill" data-pinned-plan-toggle="1" aria-expanded="${this.isExpanded ? "true" : "false"}">
+        ${chipIcon}
+        <span>${escapeHtml(`${doneCount}/${totalCount} ${tr("步")}`)}</span>
+        <svg class="pinned-step-plan-chevron ${this.isExpanded ? "open" : ""}" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+      </button>
+      ${cardHtml}
+    `;
+    el.querySelector("[data-pinned-plan-toggle]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.isExpanded = !this.isExpanded;
+      this.render();
+    });
+    if (!this._outsideBound) {
+      this._outsideBound = true;
+      document.addEventListener("click", (e) => {
+        if (!this.isExpanded) return;
+        const container = document.getElementById("pinned-step-plan-overlay");
+        if (container && !container.contains(e.target)) {
+          this.collapse();
+        }
+      });
+    }
   }
 };
 

@@ -239,18 +239,39 @@ func shouldHoldInManagedQueue(p *Proxy, cascadeID string, rawMap map[string]inte
 	cid := strings.TrimSpace(cascadeID)
 	queueCoordMu.Lock()
 	ensureQueueCoordLoadedLocked()
-	explicitMode, hasExplicit := queueModesByCascade[cid]
+	_, hasExplicit := queueModesByCascade[cid]
 	hasExisting := len(managedQueues[cid]) > 0
 	queueCoordMu.Unlock()
 
+	// Hold BOTH "merge" and "sequential" WHEN_IDLE messages in the gateway's fast disk-backed
+	// managed queue so clients never block 50-70s on upstream SendUserCascadeMessage while an
+	// agent turn is actively running.
 	if !queueAware && !hasExplicit && !hasExisting {
 		return false
 	}
-	mode := QueueModeMerge
-	if hasExplicit && explicitMode != "" {
-		mode = explicitMode
+	return true
+}
+
+// isQueuedImageMedia returns true only for genuine image MIME types or image file extensions,
+// preventing video (.mp4/.mov/.webm) or document attachments from polluting imageUrls[].
+func isQueuedImageMedia(mimeType, uri string) bool {
+	mt := strings.ToLower(strings.TrimSpace(mimeType))
+	if mt != "" {
+		return strings.HasPrefix(mt, "image/")
 	}
-	return mode == QueueModeMerge || hasExisting
+	clean := strings.ToLower(strings.TrimSpace(uri))
+	if clean == "" {
+		return false
+	}
+	if idx := strings.IndexAny(clean, "?#"); idx >= 0 {
+		clean = clean[:idx]
+	}
+	switch filepath.Ext(clean) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".heif", ".bmp", ".tiff", ".tif", ".svg", ".avif":
+		return true
+	default:
+		return false
+	}
 }
 
 func generateManagedQueueID() string {
@@ -286,9 +307,13 @@ func extractDisplayFromRawMessage(rawMap map[string]interface{}) (text string, m
 			if !ok {
 				continue
 			}
+			mt, _ := m["mimeType"].(string)
+			u, _ := m["uri"].(string)
 			if b64, ok := m["inlineData"].(string); ok && b64 != "" {
-				media = append(media, b64)
-			} else if u, ok := m["uri"].(string); ok && u != "" {
+				if mt == "" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(mt)), "image/") {
+					media = append(media, b64)
+				}
+			} else if u != "" && isQueuedImageMedia(mt, u) {
 				imageURLs = append(imageURLs, u)
 			}
 		}
@@ -456,6 +481,19 @@ func (p *Proxy) RemoveManagedQueueItem(cascadeID, messageID, clientMsgID string)
 	return removed
 }
 
+func formatImageRangeTag(startIdx, count int) string {
+	if count <= 0 {
+		return ""
+	}
+	if count == 1 {
+		return fmt.Sprintf("（对应附图：图%d）", startIdx)
+	}
+	if count == 2 {
+		return fmt.Sprintf("（对应附图：图%d、图%d）", startIdx, startIdx+1)
+	}
+	return fmt.Sprintf("（对应附图：图%d–图%d）", startIdx, startIdx+count-1)
+}
+
 func buildMergedDispatchPayload(entries []managedQueueEntry) (map[string]interface{}, string) {
 	if len(entries) == 0 {
 		return nil, ""
@@ -479,20 +517,52 @@ func buildMergedDispatchPayload(entries []managedQueueEntry) (map[string]interfa
 	var combinedTexts []string
 	var combinedMedia []interface{}
 
+	// Count total media so we annotate each message with its exact 1-based image indices
+	// whenever any entry carries images, ensuring the model maps every photo to its prompt.
+	totalMediaCount := 0
+	for _, e := range entries {
+		if mList, ok := e.Payload["media"].([]interface{}); ok {
+			totalMediaCount += len(mList)
+		}
+	}
+
+	nextMediaIndex := 1
 	for idx, e := range entries {
 		if idx > 0 && len(combinedItems) > 0 {
 			combinedItems = append(combinedItems, map[string]interface{}{"text": "\n\n"})
 		}
+
+		mList, _ := e.Payload["media"].([]interface{})
+		entryMediaCount := len(mList)
+		imgTag := ""
+		if totalMediaCount > 0 && entryMediaCount > 0 {
+			imgTag = formatImageRangeTag(nextMediaIndex, entryMediaCount)
+		}
+		if entryMediaCount > 0 {
+			combinedMedia = append(combinedMedia, mList...)
+			nextMediaIndex += entryMediaCount
+		}
+
+		prefix := fmt.Sprintf("[%d] ", idx+1)
+		combinedItems = append(combinedItems, map[string]interface{}{"text": prefix})
+
+		trimmedText := strings.TrimSpace(e.Text)
 		if items, ok := e.Payload["items"].([]interface{}); ok && len(items) > 0 {
 			combinedItems = append(combinedItems, items...)
-		} else if strings.TrimSpace(e.Text) != "" {
-			combinedItems = append(combinedItems, map[string]interface{}{"text": e.Text})
+		} else if trimmedText != "" {
+			combinedItems = append(combinedItems, map[string]interface{}{"text": trimmedText})
 		}
-		if strings.TrimSpace(e.Text) != "" {
-			combinedTexts = append(combinedTexts, strings.TrimSpace(e.Text))
+
+		if imgTag != "" {
+			combinedItems = append(combinedItems, map[string]interface{}{"text": imgTag})
 		}
-		if mList, ok := e.Payload["media"].([]interface{}); ok && len(mList) > 0 {
-			combinedMedia = append(combinedMedia, mList...)
+
+		displayLine := prefix + trimmedText
+		if imgTag != "" {
+			displayLine += imgTag
+		}
+		if strings.TrimSpace(displayLine) != "" {
+			combinedTexts = append(combinedTexts, strings.TrimSpace(displayLine))
 		}
 	}
 
@@ -506,6 +576,105 @@ func buildMergedDispatchPayload(entries []managedQueueEntry) (map[string]interfa
 		merged["media"] = combinedMedia
 	}
 	return merged, latest.TargetModel
+}
+
+// HandleQueueModeDispatch serves POST /gateway/queue-mode/dispatch for instant non-blocking
+// manual dispatch of either all managed queued messages merged ("scope":"all") or a single
+// queued item ("scope":"item").
+func (p *Proxy) HandleQueueModeDispatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		CascadeID       string `json:"cascadeId"`
+		Scope           string `json:"scope"` // "all" (default) or "item"
+		ItemID          string `json:"itemId,omitempty"`
+		ClientMessageID string `json:"clientMessageId,omitempty"`
+		DispatchClient  string `json:"dispatchClientMessageId,omitempty"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
+		writeJSONError(w, "invalid json body", http.StatusBadRequest)
+		return
+	}
+	cid := strings.TrimSpace(req.CascadeID)
+	if cid == "" {
+		writeJSONError(w, "cascadeId is required", http.StatusBadRequest)
+		return
+	}
+	scope := strings.ToLower(strings.TrimSpace(req.Scope))
+	if scope == "" {
+		scope = "all"
+	}
+
+	var popped []managedQueueEntry
+	queueCoordMu.Lock()
+	ensureQueueCoordLoadedLocked()
+	entries := managedQueues[cid]
+	if scope == "item" {
+		targetID := strings.TrimSpace(req.ItemID)
+		targetCID := strings.TrimSpace(req.ClientMessageID)
+		kept := make([]managedQueueEntry, 0, len(entries))
+		for _, e := range entries {
+			matched := (targetID != "" && e.ID == targetID) || (targetCID != "" && e.ClientMessageID == targetCID)
+			if matched && len(popped) == 0 {
+				popped = append(popped, e)
+				continue
+			}
+			kept = append(kept, e)
+		}
+		if len(popped) > 0 {
+			if len(kept) == 0 {
+				delete(managedQueues, cid)
+			} else {
+				managedQueues[cid] = kept
+			}
+			persistManagedQueuesLocked()
+		}
+	} else {
+		if len(entries) > 0 {
+			popped = append([]managedQueueEntry(nil), entries...)
+			delete(managedQueues, cid)
+			persistManagedQueuesLocked()
+		}
+	}
+	queueCoordMu.Unlock()
+
+	if len(popped) == 0 {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":    false,
+			"found": false,
+			"error": "no matching managed queue items",
+		})
+		return
+	}
+
+	payloadMap, targetModel := buildMergedDispatchPayload(popped)
+	dispatchCID := strings.TrimSpace(req.DispatchClient)
+	if dispatchCID == "" {
+		dispatchCID = generateManagedQueueID()
+	}
+	applyClientMessageID(payloadMap, dispatchCID)
+	mergedText, _ := payloadMap["text"].(string)
+
+	// Notify UI streams immediately so the queue empties on frame 1 without waiting 50-70s for upstream.
+	ClearPendingMessagesCache(cid)
+	p.notifyStreamTouch(cid)
+
+	go p.dispatchEntriesToUpstream(cid, popped, payloadMap, targetModel, scope)
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":              true,
+		"found":           true,
+		"cascadeId":       cid,
+		"scope":           scope,
+		"dispatchedCount": len(popped),
+		"mergedText":      mergedText,
+		"clientMessageId": dispatchCID,
+	})
 }
 
 func hasActiveBlockingWorkForQueue(details *TrajectoryDetails) bool {
@@ -614,13 +783,27 @@ func (p *Proxy) runManagedQueueDispatch(cascadeID string, verifyStatus bool) {
 	queueCoordMu.Unlock()
 
 	payloadMap, targetModel := buildMergedDispatchPayload(toSend)
+	p.dispatchEntriesToUpstream(cascadeID, toSend, payloadMap, targetModel, mode)
+}
+
+func (p *Proxy) dispatchEntriesToUpstream(cascadeID string, toSend []managedQueueEntry, payloadMap map[string]interface{}, targetModel string, mode string) {
+	if p == nil || len(toSend) == 0 || payloadMap == nil {
+		return
+	}
+	port, token, _ := p.ensureActiveUpstream(context.Background())
+	if port <= 0 || token == "" {
+		p.requeueFrontEntries(cascadeID, toSend)
+		return
+	}
 	bodyBytes, err := json.Marshal(payloadMap)
 	if err != nil {
 		p.requeueFrontEntries(cascadeID, toSend)
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	// Upstream SendUserCascadeMessage can block up to ~70s while an active turn yields;
+	// use a 90s budget on the gateway background goroutine so manual & automatic dispatches never time out prematurely.
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	sendURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", port)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sendURL, bytes.NewReader(bodyBytes))
@@ -635,7 +818,10 @@ func (p *Proxy) runManagedQueueDispatch(cascadeID string, verifyStatus bool) {
 		req.Header.Set("X-Antigravity-Model", targetModel)
 	}
 
-	client := p.shortClient
+	client := p.longClient
+	if client == nil {
+		client = p.shortClient
+	}
 	if client == nil {
 		client = http.DefaultClient
 	}

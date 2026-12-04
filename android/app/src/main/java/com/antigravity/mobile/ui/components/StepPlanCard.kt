@@ -24,10 +24,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -35,9 +41,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -54,8 +62,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -408,6 +418,214 @@ fun StepPlanCard(
                 ) + fadeOut()
             ) {
                 StepPlanChecklistBox(plan = plan, isRunning = false, resolveTitle = resolveTitle)
+            }
+        }
+    }
+}
+
+/**
+ * Top-leading pinned active Step Plan floating overlay, opposite the top-trailing Overview Hub.
+ * Coordinates mutual exclusion with other expanded overlays and collapses on outside tap.
+ */
+@Composable
+fun PinnedStepPlanFloatingOverlay(
+    plan: StepPlanItem,
+    isRunning: Boolean,
+    isExpanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    isDimmedForOtherOverlay: Boolean = false,
+    maxAvailableHeight: Dp = 460.dp,
+    modifier: Modifier = Modifier
+) {
+    if (plan.items.isEmpty()) return
+
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
+    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val currentCascadeId = LocalCurrentCascadeId.current
+    var translatedTitles by remember(plan.anchorStepIndex) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val itemsSignature = remember(plan.items) { plan.items.joinToString("\u001F") { "${it.key}:${it.title}" } }
+
+    LaunchedEffect(plan.anchorStepIndex, isExpanded, itemsSignature, contentTranslateActive, currentCascadeId) {
+        if (!isExpanded || !contentTranslateActive) return@LaunchedEffect
+        val reqItems = plan.items.mapNotNull { item ->
+            val raw = item.title.trim()
+            if (raw.isEmpty() || !AIAssistCache.needsStepDetailTranslation(raw)) return@mapNotNull null
+            AIAssistTranslateItem(id = item.key, kind = "step_plan", text = raw)
+        }
+        if (reqItems.isEmpty()) return@LaunchedEffect
+        val map = AIAssistCache.translateStepDetailsOnDemand(
+            items = reqItems,
+            sourceModule = "android.step_plan",
+            cascadeId = currentCascadeId,
+            allowAnyContentGate = true
+        )
+        if (map.isNotEmpty()) {
+            translatedTitles = translatedTitles + map
+        }
+    }
+
+    val resolveTitle: (StepPlanItemEntry) -> String = { item ->
+        if (!contentTranslateActive) item.title
+        else translatedTitles[item.key]
+            ?: AIAssistCache.cachedStepDetailTranslation("step_plan", item.title)
+            ?: item.title
+    }
+
+    val done = plan.effectiveDoneCount
+    val total = plan.effectiveTotalCount
+    val failed = plan.effectiveFailedCount
+    val hasInProgress = remember(plan.items) { plan.items.any { it.status == "in_progress" } }
+    val currentLang = com.antigravity.mobile.ui.util.L10n.currentLang
+    val chipLabel = remember(done, total, failed, currentLang) {
+        buildList {
+            if (total > 0) add("$done/$total 步".loc)
+            if (failed > 0) add("$failed 失败".loc)
+        }.joinToString(" · ")
+    }
+    val chevronAngle by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
+        label = "pinnedStepPlanChevron"
+    )
+
+    Box(
+        modifier = if (isExpanded) modifier.fillMaxSize() else modifier,
+        contentAlignment = Alignment.TopStart
+    ) {
+        if (isExpanded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onExpandedChange(false) }
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .padding(top = 8.dp, start = 12.dp, end = 12.dp)
+                .alpha(if (isDimmedForOtherOverlay && !isExpanded) 0.35f else 1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .shadow(elevation = 4.dp, shape = CircleShape)
+                    .clip(CircleShape)
+                    .background(colors.surface.copy(alpha = 0.94f))
+                    .border(
+                        width = 0.8.dp,
+                        color = if (isExpanded) colors.accentIndigo.copy(alpha = 0.35f) else colors.border,
+                        shape = CircleShape
+                    )
+                    .clickable(enabled = !(isDimmedForOtherOverlay && !isExpanded)) {
+                        haptic.light()
+                        onExpandedChange(!isExpanded)
+                    }
+                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (isRunning && hasInProgress) {
+                    StepPlanDotSpinner(color = colors.textPrimary, size = 13.dp)
+                } else {
+                    StepPlanProgressRing(done = done, total = total, color = colors.textSecondary, size = 13.dp)
+                }
+                Text(
+                    text = chipLabel,
+                    color = colors.textPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                )
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (isExpanded) "收起".loc else "展开".loc,
+                    tint = colors.textSecondary,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .rotate(chevronAngle)
+                )
+            }
+
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandVertically(animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) + fadeOut()
+            ) {
+                val maxCardHeight = (maxAvailableHeight * 0.45f).coerceIn(130.dp, 260.dp)
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 330.dp)
+                        .fillMaxWidth()
+                        .heightIn(max = maxCardHeight)
+                        .shadow(elevation = 10.dp, shape = RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.surface.copy(alpha = 0.96f))
+                        .border(0.9.dp, colors.border, RoundedCornerShape(14.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    plan.items.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.size(width = 16.dp, height = 19.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when (item.status) {
+                                    "done" -> Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = "Done",
+                                        tint = colors.accentGreen,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    "failed" -> Icon(
+                                        imageVector = Icons.Default.ErrorOutline,
+                                        contentDescription = "Failed",
+                                        tint = colors.accentRed,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    "in_progress" -> if (isRunning) {
+                                        StepPlanDotSpinner(color = colors.textPrimary, size = 14.dp)
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.PauseCircleOutline,
+                                            contentDescription = "Paused",
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                    else -> Icon(
+                                        imageVector = Icons.Default.RadioButtonUnchecked,
+                                        contentDescription = "Pending",
+                                        tint = colors.textSecondary.copy(alpha = 0.75f),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = resolveTitle(item),
+                                color = when (item.status) {
+                                    "done", "skipped" -> colors.textSecondary
+                                    else -> colors.textPrimary
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = if (item.status == "in_progress") FontWeight.SemiBold else FontWeight.Normal,
+                                textDecoration = if (item.status == "skipped") TextDecoration.LineThrough else TextDecoration.None,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

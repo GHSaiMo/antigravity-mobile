@@ -28,6 +28,11 @@ public final class ChatSessionStore {
 
     public init() {}
 
+    /// Currently mounted chat session keys (so background Top-10 active prefetch skips the live open chat).
+    public var activeMountedSessionKeys: Set<String> {
+        Set(entries.compactMap { $0.value.mountCount > 0 ? $0.key : nil })
+    }
+
     /// Read-only lookup safe to invoke from `ChatView.init`.
     func peek(sessionKey: String) -> RetainedSession? {
         guard !sessionKey.isEmpty, let entry = entries[sessionKey] else { return nil }

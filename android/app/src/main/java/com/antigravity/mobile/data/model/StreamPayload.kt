@@ -156,6 +156,14 @@ data class GatewayMessageItem(
     val isUser: Boolean
         get() = effectiveRole.equals("user", ignoreCase = true)
 
+    /** Stable Compose list key across optimistic -> server-confirmed user messages (eliminates 1-frame flicker). */
+    val stableRenderKey: String
+        get() {
+            val cid = clientMessageId?.trim().orEmpty()
+            if (isUser && cid.isNotEmpty()) return "user-cid-$cid"
+            return if (id.isNotBlank()) id else "${timestamp}_${role}_${stepIndex ?: 0}"
+        }
+
     val isTools: Boolean
         get() = type.equals("tools", ignoreCase = true) ||
             (!type.equals("agent", ignoreCase = true) &&
@@ -215,8 +223,14 @@ data class QueuedMessageItem(
     /** 发送时附带的客户端消息 id（网关写进 tags，读队列时还原）；不是经网关发的消息为空。 */
     val clientMessageId: String? = null
 ) {
+    val filteredImageUrls: List<String>
+        get() = imageUrls.orEmpty().filter { raw ->
+            val trimmed = raw.trim()
+            trimmed.isNotEmpty() && com.antigravity.mobile.data.service.FileIconResolver.isImage(trimmed)
+        }
+
     val hasAttachments: Boolean
-        get() = !media.isNullOrEmpty() || !imageUrls.isNullOrEmpty()
+        get() = !media.isNullOrEmpty() || filteredImageUrls.isNotEmpty()
 }
 
 @Serializable

@@ -264,7 +264,7 @@ extension ChatView {
                     } else {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.green)
                     }
                 }
                 .frame(width: 26, height: 26)
@@ -381,7 +381,15 @@ extension ChatView {
         .defaultScrollAnchor((entryBookmark == nil || entryIsUnread) ? .bottom : nil, for: .initialOffset)
         .defaultScrollAnchor(.top, for: .alignment)
         .overlay(alignment: .top) {
-            ChatStickyCollapseBarView(tracker: stickyCollapseTracker) { entry in
+            let hasTopFloatingPill = (resolvedPinnedStepPlan != nil)
+                || (AppSettings.shared.useFloatingOverviewHub
+                    && (!viewModel.runningTasks.isEmpty
+                        || viewModel.subagents.contains(where: \.isRunning)))
+            ChatStickyCollapseBarView(
+                tracker: stickyCollapseTracker,
+                topOffset: hasTopFloatingPill ? 42 : 0,
+                isSuppressed: isPinnedPlanExpanded || isOverviewHubExpanded || isInputExpanded
+            ) { entry in
                 stickyCollapseTracker.remove(id: entry.id)
                 entry.onCollapse()
                 if let anchorID = entry.scrollAnchorID {
@@ -646,7 +654,12 @@ extension ChatView {
         content
             .onChange(of: hasInitiallyAligned) { _, aligned in
                 if aligned && settledMessageIds == nil {
-                    settledMessageIds = Set(viewModel.messages.map(\.id))
+                    var seeded = Set<String>()
+                    for msg in viewModel.messages {
+                        seeded.insert(msg.id)
+                        seeded.insert(msg.stableRenderId)
+                    }
+                    settledMessageIds = seeded
                 }
             }
             .onChange(of: viewModel.isLoadingOlder) { wasLoading, isLoading in
@@ -654,6 +667,7 @@ extension ChatView {
                     var next = settledMessageIds ?? Set<String>()
                     for msg in viewModel.messages {
                         next.insert(msg.id)
+                        next.insert(msg.stableRenderId)
                     }
                     settledMessageIds = next
                 }
@@ -889,8 +903,11 @@ extension ChatView {
     func messagesList(proxy: ScrollViewProxy, viewportHeight: CGFloat) -> some View {
         let lastId = viewModel.messages.last?.id
         let isStreamingOrRunning = viewModel.isRunning || viewModel.isAwaitingResponse
+        let hasPinnedStepPlan = resolvedPinnedStepPlan != nil
         let activePlanId: String? = {
-            guard isStreamingOrRunning else { return nil }
+            // When the active plan is pinned at top-leading, keep inline StepPlan rows compact
+            // (collapsed chip, expandable on tap) instead of duplicating a large open card inline.
+            guard !hasPinnedStepPlan, isStreamingOrRunning else { return nil }
             let lastUserIdx = viewModel.messages.lastIndex(where: { $0.isUser }) ?? -1
             let tailStart = lastUserIdx + 1
             guard tailStart < viewModel.messages.count else { return nil }
@@ -945,10 +962,11 @@ extension ChatView {
             return ([], viewModel.messages)
         }()
 
-        let shouldReserveFloatingHubTopClearance = AppSettings.shared.useFloatingOverviewHub
-            && (!viewModel.runningTasks.isEmpty
-                || viewModel.subagents.contains(where: \.isRunning)
-                || viewModel.isSwarmActive)
+        let shouldReserveFloatingHubTopClearance = hasPinnedStepPlan
+            || (AppSettings.shared.useFloatingOverviewHub
+                && (!viewModel.runningTasks.isEmpty
+                    || viewModel.subagents.contains(where: \.isRunning)
+                    || viewModel.isSwarmActive))
         messagesStack {
             Color.clear
                 .frame(maxWidth: .infinity)
@@ -978,7 +996,7 @@ extension ChatView {
                     if viewModel.hasMore && !viewModel.messages.contains(where: { $0.id == "step-0" || $0.effectiveStepIndex == 0 }) {
                         loadOlderMessagesButton(proxy: proxy)
                     }
-                    ForEach(sharedPrefixMessages) { message in
+                    ForEach(sharedPrefixMessages, id: \.stableRenderId) { message in
                         messageRow(
                             message: message,
                             isLast: false,
@@ -1006,7 +1024,7 @@ extension ChatView {
                     emptyStateView
                 }
 
-                ForEach(branchOnlyMessages) { message in
+                ForEach(branchOnlyMessages, id: \.stableRenderId) { message in
                     messageRow(
                         message: message,
                         isLast: message.id == lastId,
@@ -1051,7 +1069,7 @@ extension ChatView {
                 }
 
                 let subagentGrouping = consecutiveSubagentGrouping(in: viewModel.messages)
-                ForEach(viewModel.messages) { message in
+                ForEach(viewModel.messages, id: \.stableRenderId) { message in
                     if subagentGrouping.absorbedIds.contains(message.id) {
                         EmptyView()
                     } else if let groupedSubs = subagentGrouping.groupByHeadId[message.id] {
@@ -1247,13 +1265,15 @@ extension ChatView {
         )
         .equatable()
         .modifier(LiveRowEntranceModifier(
-            animate: hasInitiallyAligned
+            animate: !message.isUser
+                && hasInitiallyAligned
                 && !scrollHUD.isPrependAnchorActive
                 && !viewModel.isLoadingOlder
                 && settledMessageIds != nil
                 && !(settledMessageIds?.contains(message.id) ?? true)
+                && !(settledMessageIds?.contains(message.stableRenderId) ?? true)
         ))
-        .id(message.id)
+        .background(Color.clear.id(message.id))
         .onGeometryChange(for: RowVerticalSpan.self) { geo in
             let f = geo.frame(in: .named("ChatScrollContentSpace"))
             return RowVerticalSpan(

@@ -249,6 +249,12 @@ public final class ConversationListViewModel {
     private var isApplyingRemoteOrderPrefs: Bool = false
     private var lastRemoteOrderUpdatedAtMs: Int64 = 0
     private var pendingOrderSyncTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var activePrefetchTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var activePrefetchLastAt: [String: Date] = [:]
+    @ObservationIgnored private var activePrefetchLastSig: [String: String] = [:]
+    private static let activePrefetchTopN = 10
+    private static let activePrefetchCooldownRunning: TimeInterval = 10.0
+    private static let activePrefetchCooldownIdle: TimeInterval = 8.0
 
     private func normalizedCurrentRouteURL() -> String? {
         settings.serverURL?.absoluteString
@@ -2024,11 +2030,144 @@ public final class ConversationListViewModel {
         cacheManager.saveConversations(nonDraft)
         GatewayProfileStore.shared.updateActiveSummary(from: nonDraft)
         ActivityManager.shared.syncWithConversations(nonDraft)
+        scheduleActiveTasksAutoPrefetch(from: nonDraft)
+    }
+
+    /// Event-driven, rate-limited Top-10 active-task background prefetch:
+    /// Keeps active (unread / running / needs-action / error, non-archived) conversations warm
+    /// in local CacheManager so opening any active task shows the latest messages immediately
+    /// without manual pull-to-refresh or a loading spinner.
+    @MainActor
+    private func scheduleActiveTasksAutoPrefetch(from items: [ConversationItem]) {
+        guard !settings.isDemoMode,
+              let baseURL = settings.serverURL,
+              !items.isEmpty else {
+            return
+        }
+        let openKeys = ChatSessionStore.shared.activeMountedSessionKeys
+        let now = Date()
+
+        // Filter to active non-archived, non-draft, non-subagent tasks (skip read+idle)
+        let ranked = items
+            .filter { item in
+                !item.isArchived
+                    && !item.isDraft
+                    && !item.isSubagent
+                    && !openKeys.contains(item.id)
+                    && (item.isUnread || item.status.isRunning || item.status.needsAction || item.status.isError)
+            }
+            .sorted { (a: ConversationItem, b: ConversationItem) -> Bool in
+                let pa = Self.prefetchPriority(for: a)
+                let pb = Self.prefetchPriority(for: b)
+                if pa != pb { return pa > pb }
+                return (a.lastModified ?? .distantPast) > (b.lastModified ?? .distantPast)
+            }
+            .prefix(Self.activePrefetchTopN)
+
+        var candidates: [(item: ConversationItem, sig: String)] = []
+        for item in ranked {
+            let modStamp = Int((item.lastModified ?? .distantPast).timeIntervalSince1970)
+            let sig = "\(item.status.rawValue)|\(item.stepCount)|\(modStamp)|\(item.isUnread ? 1 : 0)"
+            if activePrefetchLastSig[item.id] == sig {
+                continue
+            }
+            let cooldown = item.status.isRunning ? Self.activePrefetchCooldownRunning : Self.activePrefetchCooldownIdle
+            if let prev = activePrefetchLastAt[item.id], now.timeIntervalSince(prev) < cooldown {
+                continue
+            }
+            if let cached = cacheManager.loadMemoryCachedSession(for: item.id),
+               !item.status.isRunning,
+               cached.stepCount >= item.stepCount,
+               cached.stepCount > 0,
+               !cached.messages.isEmpty,
+               (cached.status == "CASCADE_RUN_STATUS_RUNNING") == item.status.isRunning {
+                activePrefetchLastSig[item.id] = sig
+                continue
+            }
+            candidates.append((item, sig))
+        }
+
+        guard !candidates.isEmpty else { return }
+
+        let startEpoch = GatewayRuntimeState.shared.epoch
+        activePrefetchTask?.cancel()
+        activePrefetchTask = Task(priority: .utility) { [weak self] in
+            guard let self else { return }
+            // Staggered bounded fetch (serial with short gap keeps gateway & battery flat)
+            for (idx, entry) in candidates.enumerated() {
+                if Task.isCancelled { return }
+                let stillSameEpoch = await MainActor.run { GatewayRuntimeState.shared.epoch == startEpoch }
+                if !stillSameEpoch { return }
+                let isNowOpen = await MainActor.run { ChatSessionStore.shared.activeMountedSessionKeys.contains(entry.item.id) }
+                if isNowOpen { continue }
+
+                if idx > 0 {
+                    try? await Task.sleep(nanoseconds: 180_000_000)
+                    if Task.isCancelled { return }
+                }
+
+                do {
+                    let result = try await self.apiClient.fetchMessages(
+                        cascadeId: entry.item.id,
+                        limit: 15,
+                        offset: nil,
+                        baseURL: baseURL
+                    )
+                    guard !Task.isCancelled else { return }
+                    let validEpoch = await MainActor.run { GatewayRuntimeState.shared.epoch == startEpoch }
+                    guard validEpoch else { return }
+
+                    let session = CachedChatSession(
+                        cascadeId: entry.item.id,
+                        status: result.status,
+                        duration: result.duration,
+                        stepCount: result.totalSteps,
+                        totalTools: result.totalTools,
+                        hasMore: result.hasMore,
+                        nextOffset: result.nextOffset,
+                        messages: result.messages,
+                        turnOutline: result.turnOutline,
+                        title: result.title ?? entry.item.title,
+                        cascadeConfigRaw: result.cascadeConfigRaw,
+                        canProceed: result.canProceed,
+                        proceedArtifactUri: result.proceedArtifactUri,
+                        pendingInteraction: result.pendingInteraction,
+                        queuedMessages: result.queuedMessages,
+                        runningTasks: result.runningTasks,
+                        workspaceName: entry.item.workspaceName,
+                        branchOrigin: result.branchOrigin,
+                        sideQuestions: result.sideQuestions,
+                        savedAt: Date()
+                    )
+                    self.cacheManager.saveSession(session)
+                    await MainActor.run {
+                        self.activePrefetchLastAt[entry.item.id] = Date()
+                        self.activePrefetchLastSig[entry.item.id] = entry.sig
+                    }
+                } catch {
+                    await MainActor.run {
+                        self.activePrefetchLastAt[entry.item.id] = Date()
+                    }
+                }
+            }
+        }
+    }
+
+    private static func prefetchPriority(for item: ConversationItem) -> Int {
+        if item.status.needsAction { return 4 }
+        if item.isUnread { return 3 }
+        if item.status.isRunning { return 2 }
+        if item.status.isError { return 1 }
+        return 0
     }
 
     @MainActor
     public func resetForGatewaySwitch() {
         stopAutoRefresh()
+        activePrefetchTask?.cancel()
+        activePrefetchTask = nil
+        activePrefetchLastAt.removeAll()
+        activePrefetchLastSig.removeAll()
         contentSearchTask?.cancel()
         contentSearchTask = nil
         cancelArchiveAutoExit()
@@ -2251,6 +2390,7 @@ public final class ConversationListViewModel {
             GatewayProfileStore.shared.updateActiveSummary(from: nonDraftEnriched)
             ActivityManager.shared.syncWithConversations(nonDraftEnriched)
             QuotaWidgetStore.shared.publishConversationsFromApp(items: nonDraftEnriched, isDemo: settings.isDemoMode)
+            scheduleActiveTasksAutoPrefetch(from: nonDraftEnriched)
             self.isLoading = false
             if self.selectedWorkspaceFilter == .archived && self.serverArchivedCount != nil && !isBackgroundPoll {
                 Task { @MainActor [weak self] in
@@ -2307,6 +2447,7 @@ public final class ConversationListViewModel {
                     GatewayProfileStore.shared.updateActiveSummary(from: nonDraftEnriched)
                     ActivityManager.shared.syncWithConversations(nonDraftEnriched)
                     QuotaWidgetStore.shared.publishConversationsFromApp(items: nonDraftEnriched, isDemo: settings.isDemoMode)
+                    scheduleActiveTasksAutoPrefetch(from: nonDraftEnriched)
                     self.isLoading = false
                     let wasRetryVisible = self.isSyncingLive || self.isRetryingSync || self.syncWarningMessage != nil
                     self.isSyncingLive = false

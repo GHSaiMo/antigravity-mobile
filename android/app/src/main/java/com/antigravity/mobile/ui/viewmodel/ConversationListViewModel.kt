@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
@@ -668,6 +669,9 @@ class ConversationListViewModel(
     private var pollJob: kotlinx.coroutines.Job? = null
     private var eventsJob: kotlinx.coroutines.Job? = null
     private var summariesDeltaJob: kotlinx.coroutines.Job? = null
+    private var activeTasksPrefetchJob: kotlinx.coroutines.Job? = null
+    private val lastActivePrefetchAtMs = HashMap<String, Long>()
+    private val lastActivePrefetchSig = HashMap<String, String>()
     private var accountSwitchJob: kotlinx.coroutines.Job? = null
     private var quotaChangedJob: kotlinx.coroutines.Job? = null
     private var draftEventsJob: kotlinx.coroutines.Job? = null
@@ -1536,6 +1540,7 @@ class ConversationListViewModel(
         com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()?.updateActiveSummary(rawConversations)
         cacheManager?.prewarmSessions(rawConversations.take(15).map { it.id })
         liveActivityManager?.syncWithConversations(rawConversations)
+        scheduleActiveTasksAutoPrefetch(rawConversations)
         if (_selectedWorkspaceFilter.value == WorkspaceFilter.Archived && serverArchivedCount != null) {
             loadArchivedConversationsPage(reset = true)
         }
@@ -1627,6 +1632,101 @@ class ConversationListViewModel(
         applyFilter()
         com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()?.updateActiveSummary(rawConversations)
         liveActivityManager?.syncWithConversations(rawConversations)
+        scheduleActiveTasksAutoPrefetch(rawConversations)
+    }
+
+    /**
+     * Event-driven, rate-limited Top-10 active conversation background prefetch.
+     * Pre-warms CacheManager (RAM + disk) via ETag-aware fetchMessages so tapping any active/unread
+     * task opens immediately with fresh messages, while strictly skipping archived/draft/open chats.
+     */
+    private fun scheduleActiveTasksAutoPrefetch(items: List<ConversationItem>) {
+        if (prefs.isDemoMode || !prefs.isPaired() || cacheManager == null) return
+        val openCid = ChatViewModel.activeOpenCascadeId
+        val candidates = items
+            .asSequence()
+            .filter { item ->
+                !item.isArchived &&
+                    !item.isDraft &&
+                    !item.isSubagent &&
+                    item.id != openCid &&
+                    com.antigravity.mobile.data.service.CacheManager.isValidCascadeId(item.id)
+            }
+            .sortedWith(
+                compareBy<ConversationItem>(
+                    {
+                        when {
+                            it.status == ConversationStatus.RUNNING || it.hasRunningTasks || it.hasRunningSubagents -> 0
+                            it.status == ConversationStatus.ACTION || it.status == ConversationStatus.ERROR -> 1
+                            it.isUnread -> 2
+                            else -> 3
+                        }
+                    },
+                    { -it.lastModifiedEpochMs }
+                )
+            )
+            .take(10)
+            .toList()
+
+        val now = System.currentTimeMillis()
+        val toFetch = candidates.filter { item ->
+            val isHot = item.status == ConversationStatus.RUNNING ||
+                item.status == ConversationStatus.ACTION ||
+                item.hasRunningTasks ||
+                item.hasRunningSubagents
+            val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}"
+            val lastAt = lastActivePrefetchAtMs[item.id] ?: 0L
+            val lastSig = lastActivePrefetchSig[item.id]
+            val cooldownMs = if (isHot) 8_000L else 10_000L
+            if (lastSig == sig && (now - lastAt) < 45_000L) return@filter false
+            (now - lastAt) >= cooldownMs
+        }
+        if (toFetch.isEmpty()) return
+
+        activeTasksPrefetchJob?.cancel()
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        activeTasksPrefetchJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            for ((idx, item) in toFetch.withIndex()) {
+                if (!kotlinx.coroutines.currentCoroutineContext().isActive) break
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) break
+                if (ChatViewModel.activeOpenCascadeId == item.id) continue
+                if (idx > 0) kotlinx.coroutines.delay(180L)
+                val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}"
+                lastActivePrefetchAtMs[item.id] = System.currentTimeMillis()
+                lastActivePrefetchSig[item.id] = sig
+                apiClient.fetchMessages(item.id, limit = 15).onSuccess { payload ->
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
+                    val msgs = payload.messages.orEmpty()
+                    if (msgs.isEmpty()) return@onSuccess
+                    cacheManager.saveSession(
+                        com.antigravity.mobile.data.model.CachedChatSession(
+                            cascadeId = item.id,
+                            status = payload.status.ifBlank { item.status.name },
+                            duration = payload.duration.orEmpty(),
+                            stepCount = payload.totalSteps.takeIf { it > 0 } ?: item.stepCount,
+                            totalTools = payload.totalTools,
+                            hasMore = payload.hasMore,
+                            nextOffset = payload.nextOffset,
+                            messages = msgs,
+                            turnOutline = payload.turnOutline,
+                            title = item.title,
+                            workspaceName = item.workspaceName,
+                            cascadeConfigRaw = payload.cascadeConfigRaw,
+                            canProceed = payload.canProceed,
+                            proceedArtifactUri = payload.proceedArtifactUri,
+                            pendingInteraction = payload.pendingInteraction,
+                            queuedMessages = payload.queuedMessages,
+                            runningTasks = payload.runningTasks,
+                            activeModel = payload.activeModel,
+                            activeModelName = payload.activeModelName,
+                            startedAt = payload.startedAt,
+                            branchOrigin = payload.branchOrigin,
+                            sideQuestions = payload.sideQuestions
+                        )
+                    )
+                }
+            }
+        }
     }
 
     private suspend fun refreshConversationsFromServer() {

@@ -277,11 +277,17 @@ internal suspend fun ChatViewModel.resolveImagePayloadsForSend(
 
 fun ChatViewModel.toggleQueueDeliveryMode() {
     val nextMode = if (_uiState.value.queueDeliveryMode == "sequential") "merge" else "sequential"
-    _uiState.value = _uiState.value.copy(queueDeliveryMode = nextMode)
+    setQueueDeliveryMode(nextMode)
+}
+
+fun ChatViewModel.setQueueDeliveryMode(mode: String) {
+    val normalized = if (mode == "sequential") "sequential" else "merge"
+    if (_uiState.value.queueDeliveryMode == normalized) return
+    _uiState.value = _uiState.value.copy(queueDeliveryMode = normalized)
     val cid = _uiState.value.cascadeId
     if (cid.isBlank() || cid.startsWith("local_draft_")) return
     viewModelScope.launch {
-        apiClient.setQueueMode(cid, nextMode).onSuccess { confirmed ->
+        apiClient.setQueueMode(cid, normalized).onSuccess { confirmed ->
             if (_uiState.value.cascadeId == cid) {
                 _uiState.value = _uiState.value.copy(queueDeliveryMode = confirmed)
             }

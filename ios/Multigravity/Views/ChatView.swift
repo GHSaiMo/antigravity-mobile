@@ -28,6 +28,7 @@ public struct ChatView: View {
     @State var showOtherSessionRecordingAlert = false
     @State var showSendQueuedNowConfirmAlert = false
     @State var queuedItemToSendNow: QueuedMessageItem? = nil
+    @State var pendingSendAllMergedConfirm = false
     @ObservedObject var audioRecorder = AudioRecorderManager.shared
     @ObservedObject var voiceCall = VoiceCallManager.shared
     @State var dictationManager = AudioDictationManager()
@@ -39,6 +40,7 @@ public struct ChatView: View {
     @State var showAttachmentSheet = false
     @State var showNavigatorSheet = false
     @State var isOverviewHubExpanded = false
+    @State var isPinnedPlanExpanded = false
     @State var showMcpSkillsSheet = false
     @State var mcpSkillsInitialTabOverride: McpSkillsSheet.Tab? = nil
     @State var showSwarmSheet = false
@@ -325,10 +327,42 @@ public struct ChatView: View {
                             .readableChatWidth(horizontalSizeClass == .regular)
                     }
                 }
+                .overlay(alignment: .topLeading) {
+                    pinnedStepPlanOverlay
+                        .padding(.top, viewModel.swarmBrief?.active == true ? 46 : 0)
+                        .zIndex(isPinnedPlanExpanded ? 60 : 40)
+                }
                 .overlay(alignment: .topTrailing) {
                     if AppSettings.shared.useFloatingOverviewHub {
                         floatingActivityHub
+                            .padding(.top, viewModel.swarmBrief?.active == true ? 46 : 0)
+                            .opacity(isPinnedPlanExpanded && !isOverviewHubExpanded ? 0.35 : 1.0)
+                            .allowsHitTesting(!(isPinnedPlanExpanded && !isOverviewHubExpanded))
+                            .zIndex(isOverviewHubExpanded ? 60 : 45)
                     }
+                }
+                .onChange(of: isOverviewHubExpanded) { _, expanded in
+                    if expanded && isPinnedPlanExpanded {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            isPinnedPlanExpanded = false
+                        }
+                    }
+                }
+                .onChange(of: isPinnedPlanExpanded) { _, expanded in
+                    if expanded && isOverviewHubExpanded {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            isOverviewHubExpanded = false
+                        }
+                    }
+                }
+                .onChange(of: isInputExpanded) { _, expanded in
+                    if expanded {
+                        isOverviewHubExpanded = false
+                        isPinnedPlanExpanded = false
+                    }
+                }
+                .onChange(of: viewModel.cascadeId) { _, _ in
+                    isPinnedPlanExpanded = false
                 }
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
@@ -1260,14 +1294,21 @@ public struct ChatView: View {
             .alert("后台任务正在执行", isPresented: $showSendQueuedNowConfirmAlert) {
                 Button("取消", role: .cancel) {
                     queuedItemToSendNow = nil
+                    pendingSendAllMergedConfirm = false
                 }
                 Button("仍要立即发送", role: .destructive) {
-                    if let item = queuedItemToSendNow {
+                    if pendingSendAllMergedConfirm {
+                        pendingSendAllMergedConfirm = false
+                        queuedItemToSendNow = nil
+                        Task {
+                            await viewModel.sendAllQueuedMergedNow()
+                        }
+                    } else if let item = queuedItemToSendNow {
+                        queuedItemToSendNow = nil
                         Task {
                             await viewModel.sendQueuedMessageNow(item: item)
                         }
                     }
-                    queuedItemToSendNow = nil
                 }
             } message: {
                 Text("当前有正在运行的后台命令或子代理。立即发送将提前触发下一轮对话，可能会导致后台任务被中断或产生冲突。确定仍要立即发送吗？")
@@ -1324,6 +1365,8 @@ public struct ChatView: View {
         showOtherSessionRecordingAlert = false
         showSendQueuedNowConfirmAlert = false
         queuedItemToSendNow = nil
+        pendingSendAllMergedConfirm = false
+        isPinnedPlanExpanded = false
         showAutoPermissionConfirm = false
         showStopTaskConfirmAlert = false
         if modelPickerState.isPresented { modelPickerState.dismiss() }

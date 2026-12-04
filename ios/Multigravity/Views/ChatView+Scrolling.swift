@@ -338,7 +338,7 @@ extension ChatView {
             return
         }
         if liveDistanceFromBottom() > 2 {
-            scrollToBottom(proxy: proxy, animated: true)
+            scrollToBottom(proxy: proxy, animated: false)
         }
     }
 
@@ -394,7 +394,7 @@ extension ChatView {
                 return
             }
             if liveDistanceFromBottom() > 2 {
-                scrollToBottom(proxy: proxy, animated: true)
+                scrollToBottom(proxy: proxy, animated: false)
             }
         }
     }

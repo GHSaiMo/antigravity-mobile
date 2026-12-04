@@ -88485,6 +88485,12 @@
             "value": "No \"%@\" conversations"
           }
         },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」状態の会話はありません"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
@@ -88494,19 +88500,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "暫無「%@」狀態的對話"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「%@」の会話はありません"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "\"%@\" durumunda sohbet yok"
+            "value": "暫無「%@」狀態的會話"
           }
         }
       }
@@ -88856,7 +88850,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Clear Status Filter"
+            "value": "Clear status filter"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステータスフィルターを解除"
           }
         },
         "zh-Hans": {
@@ -88869,18 +88869,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "清除狀態篩選"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ステータスフィルターを解除"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Durum Filtresini Temizle"
           }
         }
       }
@@ -92331,106 +92319,366 @@
     },
     "合并": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Merge" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "統合" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "合并" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "合併" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "統合"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合并"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合併"
+          }
+        }
       }
     },
     "逐个": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "One by one" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "個別" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "逐个" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "逐則" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One by one"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "個別"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐个"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐則"
+          }
+        }
       }
     },
     "合并发送": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Merge & send" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "まとめて送信" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "合并发送" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "合併傳送" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge & send"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まとめて送信"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合并发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合併傳送"
+          }
+        }
       }
     },
     "逐个发送": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Send one by one" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "順番に送信" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "逐个发送" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "逐則傳送" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send one by one"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "順番に送信"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐个发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐則傳送"
+          }
+        }
       }
     },
     "当前合并发送，点按切换为逐个发送": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Merging queued messages; tap to send one by one" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "まとめて送信中（タップで順番に送信へ切替）" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "当前合并发送，点按切换为逐个发送" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前為合併傳送，點按切換為逐則傳送" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merging queued messages; tap to send one by one"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まとめて送信中（タップで順番に送信へ切替）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前合并发送，点按切换为逐个发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前為合併傳送，點按切換為逐則傳送"
+          }
+        }
       }
     },
     "当前逐个发送，点按切换为合并发送": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Sending one by one; tap to merge queued messages" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "順番に送信中（タップでまとめて送信へ切替）" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "当前逐个发送，点按切换为合并发送" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前為逐則傳送，點按切換為合併傳送" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending one by one; tap to merge queued messages"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "順番に送信中（タップでまとめて送信へ切替）"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前逐个发送，点按切换为合并发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前為逐則傳送，點按切換為合併傳送"
+          }
+        }
       }
     },
     "队列消息预览": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Queued Message" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "キューメッセージのプレビュー" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "队列消息预览" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "佇列訊息預覽" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queued Message"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キューメッセージのプレビュー"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "队列消息预览"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "佇列訊息預覽"
+          }
+        }
       }
     },
     "轻点预览队列消息全文与附件": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Tap to preview full queued message and attachments" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "タップしてキューメッセージ全文と添付を表示" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "轻点预览队列消息全文与附件" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "輕點預覽佇列訊息全文與附件" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to preview full queued message and attachments"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップしてキューメッセージ全文と添付を表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点预览队列消息全文与附件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輕點預覽佇列訊息全文與附件"
+          }
+        }
       }
     },
     "原本地文件已失效，请移除后重新选择": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Local file is no longer available; remove and select it again" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "ローカルファイルが見つかりません。削除して再選択してください" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "原本地文件已失效，请移除后重新选择" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "原本機檔案已失效，請移除後重新選擇" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local file is no longer available; remove and select it again"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルファイルが見つかりません。削除して再選択してください"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原本地文件已失效，请移除后重新选择"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原本機檔案已失效，請移除後重新選擇"
+          }
+        }
       }
     },
     "未连接到网关，请检查连接后重试": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Not connected to gateway; check connection and retry" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "ゲートウェイ未接続です。接続を確認して再試行してください" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "未连接到网关，请检查连接后重试" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "未連線至閘道，請檢查連線後重試" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not connected to gateway; check connection and retry"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲートウェイ未接続です。接続を確認して再試行してください"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未连接到网关，请检查连接后重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未連線至閘道，請檢查連線後重試"
+          }
+        }
       }
     },
     "浏览器任务": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Browser task" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "ブラウザタスク" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "浏览器任务" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "瀏覽器任務" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser task"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザタスク"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浏览器任务"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "瀏覽器任務"
+          }
+        }
       }
     },
     "代码检索": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Code search" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "コード検索" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "代码检索" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "程式碼檢索" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code search"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コード検索"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代码检索"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "程式碼檢索"
+          }
+        }
       }
     },
     "网页搜索": {
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Web search" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "Web 検索" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "网页搜索" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "網頁搜尋" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web search"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web 検索"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网页搜索"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "網頁搜尋"
+          }
+        }
       }
     },
     "等待服务端确认": {
@@ -92657,62 +92905,6 @@
         }
       }
     },
-    "清除状态筛选": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear status filter"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ステータスフィルターを解除"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清除状态筛选"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "清除狀態篩選"
-          }
-        }
-      }
-    },
-    "暂无「%@」状态的会话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No \"%@\" conversations"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「%@」状態の会話はありません"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂无「%@」状态的会话"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暫無「%@」狀態的會話"
-          }
-        }
-      }
-    },
     "「%1$@」暂无%2$@会话": {
       "localizations": {
         "en": {
@@ -92737,6 +92929,496 @@
           "stringUnit": {
             "state": "translated",
             "value": "「%1$@」暫無%2$@會話"
+          }
+        }
+      }
+    },
+    "合并模式": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge Mode"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まとめモード"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Birleştirme Modu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合并模式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合併模式"
+          }
+        }
+      }
+    },
+    "逐个模式": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sequential"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "順次モード"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıralı Mod"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐个模式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐一模式"
+          }
+        }
+      }
+    },
+    "合并并立即发送": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge & Send Now"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まとめて今すぐ送信"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Birleştir ve Şimdi Gönder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合并并立即发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合併並立即傳送"
+          }
+        }
+      }
+    },
+    "合并并立即发送 (%lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge & Send Now (%lld)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まとめて今すぐ送信 (%lld)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Birleştir ve Şimdi Gönder (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合并并立即发送 (%lld)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合併並立即傳送 (%lld)"
+          }
+        }
+      }
+    },
+    "合并发送：当前回复结束后，将以下消息按编号与附图合并为一条发出": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge mode: once the current reply finishes, all queued messages and their images are combined into one numbered prompt."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まとめ送信：現在の応答完了後、以下のメッセージと画像を番号付きで1件にまとめて送信します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Birleştirme modu: mevcut yanıt bitince aşağıdaki mesajlar ve görseller numaralandırılarak tek mesajda gönderilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合并发送：当前回复结束后，将以下消息按编号与附图合并为一条发出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合併傳送：目前回覆結束後，將以下訊息依編號與附圖合併為一則送出"
+          }
+        }
+      }
+    },
+    "逐个发送：当前回复结束后，按队列顺序逐条依次发出": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sequential mode: once the current reply finishes, queued messages are sent one by one in order."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "順次送信：現在の応答完了後、キュー順に1件ずつ送信します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıralı mod: mevcut yanıt bitince kuyruktaki mesajlar sırayla tek tek gönderilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐个发送：当前回复结束后，按队列顺序逐条依次发出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐一傳送：目前回覆結束後，依佇列順序逐則依序送出"
+          }
+        }
+      }
+    },
+    "当前为合并模式：待当前任务结束后，将这 %lld 条消息合并为 1 条发送（附图自动按条对应）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge mode active: after the current task finishes, these %lld messages will be merged into 1 prompt (images auto-mapped per item)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まとめモード中：現在のタスク完了後、これら %lld 件を1件にまとめて送信します（画像は項目ごとに自動対応）。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Birleştirme modu etkin: mevcut görev bitince bu %lld mesaj tek mesajda birleştirilip gönderilir (görseller öğelere otomatik eşlenir)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前为合并模式：待当前任务结束后，将这 %lld 条消息合并为 1 条发送（附图自动按条对应）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前為合併模式：待目前任務結束後，將這 %lld 則訊息合併為 1 則傳送（附圖自動依則對應）"
+          }
+        }
+      }
+    },
+    "当前为合并模式：待当前任务结束后发送；继续排队将自动合并为 1 条": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge mode active: sends after the current task finishes; additional queued messages will merge into 1 prompt."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まとめモード中：現在のタスク完了後に送信されます。追加でキューに入れると自動で1件にまとまります。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Birleştirme modu etkin: mevcut görev bitince gönderilir; yeni kuyruk mesajları otomatik olarak 1 mesajda birleştirilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前为合并模式：待当前任务结束后发送；继续排队将自动合并为 1 条"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前為合併模式：待目前任務結束後傳送；繼續排隊將自動合併為 1 則"
+          }
+        }
+      }
+    },
+    "当前为逐个模式：按排队顺序逐条发送，等待上一条回复完成后再发下一条": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sequential mode active: sends one by one in order, waiting for each reply before sending the next."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "順次モード中：キュー順に1件ずつ送信し、前の応答完了を待ってから次を送信します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıralı mod etkin: kuyruk sırasına göre tek tek gönderir, bir sonrakini göndermeden önceki yanıtı bekler."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前为逐个模式：按排队顺序逐条发送，等待上一条回复完成后再发下一条"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前為逐一模式：依排隊順序逐則傳送，等待上一則回覆完成後再傳送下一則"
+          }
+        }
+      }
+    },
+    "下一条": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonraki"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一条"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一則"
+          }
+        }
+      }
+    },
+    "上一条": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prev"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前へ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önceki"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一条"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一則"
+          }
+        }
+      }
+    },
+    "回到顶部": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scroll to Top"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先頭へ戻る"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En Üste Git"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回到顶部"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回到頂部"
+          }
+        }
+      }
+    },
+    "步": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "steps"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステップ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "adım"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "步"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "步"
+          }
+        }
+      }
+    },
+    "发送队列消息失败": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to send queued message"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キューメッセージの送信に失敗しました"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuyruktaki mesaj gönderilemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送队列消息失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傳送佇列訊息失敗"
           }
         }
       }

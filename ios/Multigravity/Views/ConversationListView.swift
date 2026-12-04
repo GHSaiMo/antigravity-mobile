@@ -55,6 +55,12 @@ public struct ConversationListView: View {
     @State private var gatewaySwitcher = GatewaySwitcher.shared
     @State private var navTitleState = NavTitleCollapseState()
     @State private var scrollToTopToken: Int = 0
+    @State private var scrollToTopAnimatedToken: Int = 0
+    @State private var scrollToBottomToken: Int = 0
+    @State private var listDistFromTop: CGFloat = 0
+    @State private var listDistFromBottom: CGFloat = 0
+    @State private var listMaxScroll: CGFloat = 0
+    @State private var listJumpToTopActive: Bool = false
     @State private var gatewayToRename: GatewayProfile? = nil
     @State private var gatewayRenameText = ""
     @State private var showGatewayRenameAlert = false
@@ -1575,6 +1581,8 @@ public struct ConversationListView: View {
             .background(
                 NavigationBarTapHelper(
                     scrollToTopToken: scrollToTopToken,
+                    scrollToTopAnimatedToken: scrollToTopAnimatedToken,
+                    scrollToBottomToken: scrollToBottomToken,
                     onTap: handleEasterEggTap,
                     canOpenCollapsedDropdown: {
                         AppSettings.shared.isPaired
@@ -2511,6 +2519,29 @@ public struct ConversationListView: View {
         .refreshable {
             await viewModel.pullToRefresh()
         }
+        .onScrollGeometryChange(for: ListScrollMetrics.self) { geo in
+            let minY = -geo.contentInsets.top
+            let visibleH = geo.visibleRect.height
+            let maxY = max(minY, geo.contentSize.height + geo.contentInsets.bottom - visibleH)
+            let rawY = geo.contentOffset.y
+            let distTop = max(0, ((rawY - minY) / 4).rounded() * 4)
+            let distBottom = max(0, ((maxY - rawY) / 4).rounded() * 4)
+            let maxS = max(0, ((maxY - minY) / 4).rounded() * 4)
+            return ListScrollMetrics(distFromTop: distTop, distFromBottom: distBottom, maxScroll: maxS)
+        } action: { oldMetrics, newMetrics in
+            listDistFromTop = newMetrics.distFromTop
+            listDistFromBottom = newMetrics.distFromBottom
+            listMaxScroll = newMetrics.maxScroll
+            if newMetrics.distFromTop <= 24 {
+                listJumpToTopActive = false
+            } else if newMetrics.distFromBottom <= 24 {
+                listJumpToTopActive = true
+            } else if newMetrics.distFromTop > oldMetrics.distFromTop + 4 {
+                listJumpToTopActive = false
+            } else if newMetrics.distFromTop < oldMetrics.distFromTop - 4 {
+                listJumpToTopActive = true
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ListBottomFloatingOverlayView(
                 tracker: overflowCollapseBarState,
@@ -2526,6 +2557,9 @@ public struct ConversationListView: View {
                     pendingFolderScrollTargetID = folderID
                 }
             )
+        }
+        .overlay(alignment: .bottomTrailing) {
+            listEdgeJumpFloatingButton
         }
         .onChange(of: viewModel.selectedStatusFilter) { _, _ in
             overflowCollapseBarState.clearAll()
@@ -2549,6 +2583,48 @@ public struct ConversationListView: View {
                 pendingFolderScrollTargetID = nil
             }
         }
+        }
+    }
+
+    @ViewBuilder
+    private var listEdgeJumpFloatingButton: some View {
+        let isSearching = !viewModel.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
+        let canScroll = listMaxScroll >= 140 && !isSearching && !viewModel.isFolderReorderCollapseActive
+        let showingTop = listJumpToTopActive
+        let distanceToTarget: CGFloat = showingTop ? listDistFromTop : listDistFromBottom
+        let computedOpacity: Double = canScroll
+            ? min(1.0, max(0.0, Double(distanceToTarget - 24) / 260.0))
+            : 0.0
+
+        if computedOpacity > 0.02 {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                if showingTop {
+                    scrollToTopAnimatedToken += 1
+                } else {
+                    scrollToBottomToken += 1
+                }
+            } label: {
+                Image(systemName: showingTop ? "chevron.up.2" : "chevron.down.2")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(Color.accentColor)
+                    .frame(width: 40, height: 40)
+                    .background(.regularMaterial)
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .stroke(Color.accentColor.opacity(0.36), lineWidth: 0.85)
+                    )
+                    .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2.5)
+            }
+            .buttonStyle(.plain)
+            .opacity(computedOpacity)
+            .allowsHitTesting(computedOpacity > 0.12)
+            .padding(.trailing, 14)
+            .padding(.bottom, 12)
+            .accessibilityIdentifier(showingTop ? "mgy.listScrollToTopButton" : "mgy.listScrollToBottomButton")
+            .accessibilityLabel(showingTop ? String(localized: "回到顶部") : String(localized: "直达底部"))
+            .animation(.easeOut(duration: 0.14), value: showingTop)
         }
     }
 
@@ -5037,6 +5113,8 @@ private final class NavigationBarHookView: UIView {
     private var boundsObservation: NSKeyValueObservation?
     private var lastReportedCollapsed: Bool? = nil
     var lastHandledScrollToTopToken: Int = 0
+    var lastHandledScrollToTopAnimatedToken: Int = 0
+    var lastHandledScrollToBottomToken: Int = 0
     
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -5128,15 +5206,40 @@ private final class NavigationBarHookView: UIView {
         }
     }
 
-    func scrollListToTopIfNeeded(token: Int) {
-        guard token != lastHandledScrollToTopToken else { return }
-        lastHandledScrollToTopToken = token
+    func scrollListToTopIfNeeded(token: Int, animated: Bool = false) {
+        if animated {
+            guard token != lastHandledScrollToTopAnimatedToken else { return }
+            lastHandledScrollToTopAnimatedToken = token
+        } else {
+            guard token != lastHandledScrollToTopToken else { return }
+            lastHandledScrollToTopToken = token
+        }
         DispatchQueue.main.async { [weak self] in
             guard let self, let rootVC = self.nearestViewController else { return }
             guard let scrollView = Self.findPrimaryScrollView(in: rootVC.view) else { return }
             let targetY = -scrollView.adjustedContentInset.top
             if scrollView.contentOffset.y > targetY + 1 {
-                scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: targetY), animated: false)
+                scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: targetY), animated: animated)
+            }
+        }
+    }
+
+    func scrollListToBottomIfNeeded(token: Int) {
+        guard token != lastHandledScrollToBottomToken else { return }
+        lastHandledScrollToBottomToken = token
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let rootVC = self.nearestViewController else { return }
+            guard let scrollView = Self.findPrimaryScrollView(in: rootVC.view) else { return }
+            let performJump: (Bool) -> Void = { animated in
+                let minY = -scrollView.adjustedContentInset.top
+                let maxY = max(minY, scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - scrollView.bounds.height)
+                if scrollView.contentOffset.y < maxY - 1 {
+                    scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: maxY), animated: animated)
+                }
+            }
+            performJump(true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) {
+                performJump(false)
             }
         }
     }
@@ -5191,6 +5294,8 @@ private final class NavigationBarHookView: UIView {
 
 private struct NavigationBarTapHelper: UIViewRepresentable {
     let scrollToTopToken: Int
+    let scrollToTopAnimatedToken: Int
+    let scrollToBottomToken: Int
     let onTap: () -> Void
     let canOpenCollapsedDropdown: () -> Bool
     let onCollapsedTitleTap: (CGRect, CGSize, CGRect) -> Void
@@ -5225,6 +5330,8 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
         view.backgroundColor = .clear
         view.coordinator = context.coordinator
         view.lastHandledScrollToTopToken = scrollToTopToken
+        view.lastHandledScrollToTopAnimatedToken = scrollToTopAnimatedToken
+        view.lastHandledScrollToBottomToken = scrollToBottomToken
         return view
     }
     
@@ -5242,7 +5349,9 @@ private struct NavigationBarTapHelper: UIViewRepresentable {
         context.coordinator.onTitleCollapsedChanged = onTitleCollapsedChanged
         uiView.coordinator = context.coordinator
         uiView.configure()
-        uiView.scrollListToTopIfNeeded(token: scrollToTopToken)
+        uiView.scrollListToTopIfNeeded(token: scrollToTopToken, animated: false)
+        uiView.scrollListToTopIfNeeded(token: scrollToTopAnimatedToken, animated: true)
+        uiView.scrollListToBottomIfNeeded(token: scrollToBottomToken)
     }
     
     class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -6646,6 +6755,12 @@ private struct OptionalOverflowVisibilityModifier: ViewModifier {
     }
 }
 
+private struct ListScrollMetrics: Equatable {
+    let distFromTop: CGFloat
+    let distFromBottom: CGFloat
+    let maxScroll: CGFloat
+}
+
 /// 列表底部悬浮条（位于底部搜索栏正上方）：
 /// - 列表同步中时显示轻量「同步中」胶囊（不降低列表透明度）；
 /// - 仅当存在展开「较早会话」的文件夹在视口内时，显示「收起较早会话」胶囊。
@@ -6681,7 +6796,7 @@ private struct ListBottomFloatingOverlayView: View {
                             } else {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 13.5, weight: .semibold))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.green)
                             }
                         }
                         .frame(width: 26, height: 26)

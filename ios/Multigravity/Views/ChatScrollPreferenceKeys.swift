@@ -770,78 +770,58 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             guard canPin, oldHeight > 1, newHeight > 1 else { return }
 
             let oldMaxY = max(minY, contentH - oldHeight + bottomInset)
-            let now = Date()
-            let isRecentKeyboardFrame = now.timeIntervalSince(scrollHUD.lastKeyboardFrameEventAt) < 0.45
-            let isRecentCardToggle = now.timeIntervalSince(scrollHUD.lastCardToggleEventAt) < 0.55
 
             if newHeight < oldHeight - 0.5 {
-                // 视口收缩（键盘弹起/增高、多行输入撑高、队列/浮卡出现或展开）
+                // 视口收缩（键盘弹起/增高、多行输入撑高、队列/浮卡/审批卡/附件条/建议回复出现或展开）：
+                // 只要用户在底部或紧贴底部，就在当前同一帧立刻同步推进 contentOffset 到 newMaxY，
+                // 彻底消除「浮卡先盖住消息，聊天内容再滞后慢慢顶上来」的脱节感。
                 guard newMaxY > minY + 1 else { return }
                 let distBeforeShrink = (oldMaxY <= minY + 1) ? 0 : (oldMaxY - currentY)
                 let wasNearBottomBeforeShrink = (oldMaxY <= minY + 1)
-                    || (isBottomReady(for: scrollView) && distBeforeShrink <= 72)
-                let isKeyboardOrComposerShrink = isKeyboardActive || scrollHUD.isKeyboardPinningBottom || isRecentKeyboardFrame
-                let isLockstepShrink = isKeyboardOrComposerShrink || isRecentCardToggle
+                    || distBeforeShrink <= 96
 
                 let shouldPin = scrollHUD.isAutoFollowing
                     || scrollHUD.isKeyboardPinningBottom
-                    || (isLockstepShrink && wasNearBottomBeforeShrink)
+                    || wasNearBottomBeforeShrink
                 guard shouldPin else { return }
                 guard newMaxY > currentY + 0.5 else { return }
 
-                if isLockstepShrink {
-                    scrollHUD.enterFollowingBottom(clearEntrySettle: true)
-                    if !scrollHUD.isNearBottom {
-                        scrollHUD.isNearBottom = true
-                    }
-                    // 键盘弹出或队列浮卡展开时，绝不推迟到下个 runloop（否则先盖住消息再慢慢补滚）：
-                    // 1) 若处于 UIKit/SwiftUI 继承动画事务内，直接同帧写入 contentOffset 继承精确曲线；
-                    // 2) 若 SwiftUI 逐帧插值收缩（单步 < 64pt），同步像素锁定；
-                    // 3) 若单步大收缩且无继承动画，立即同步启动对应曲线动画，零延迟同步上推。
-                    stopAllAnimations()
-                    let shrinkDelta = oldHeight - newHeight
-                    let inheritedDur = UIView.inheritedAnimationDuration
-                    if inheritedDur > 0.001 {
-                        isApplyingOffset = true
-                        scrollHUD.markProgrammaticScroll(duration: inheritedDur)
-                        scrollView.contentOffset = CGPoint(x: scrollView.contentOffset.x, y: newMaxY)
-                        isApplyingOffset = false
-                    } else if shrinkDelta < 64 {
-                        applyOffsetY(newMaxY, on: scrollView)
-                    } else if isKeyboardOrComposerShrink {
-                        let dur = max(scrollHUD.keyboardAnimationDuration, 0.22)
-                        animateOffsetY(newMaxY, duration: dur, options: scrollHUD.keyboardAnimationOptions, on: scrollView)
-                    } else {
-                        animateOffsetY(newMaxY, duration: 0.28, options: .curveEaseOut, on: scrollView)
-                    }
-                    if useLazyStack && !isBottomReady(for: scrollView) {
-                        onNeedLazyBottomSync()
-                    }
-                    return
+                scrollHUD.enterFollowingBottom(clearEntrySettle: true)
+                if !scrollHUD.isNearBottom {
+                    scrollHUD.isNearBottom = true
                 }
-
-                scheduleCoalescedBoundsPin(on: scrollView, allowDecrease: false)
+                stopAllAnimations()
+                let inheritedDur = UIView.inheritedAnimationDuration
+                if inheritedDur > 0.001 {
+                    // 处于 UIKit 原生键盘动画事务内：直接写入 contentOffset 继承精确弹簧曲线。
+                    isApplyingOffset = true
+                    scrollHUD.markProgrammaticScroll(duration: inheritedDur)
+                    scrollView.contentOffset = CGPoint(x: scrollView.contentOffset.x, y: newMaxY)
+                    isApplyingOffset = false
+                } else {
+                    // SwiftUI VStack 布局阶段 bounds.height 已在当前帧生效：同帧原子对齐 newMaxY，
+                    // 无论键盘弹起、浮卡展开、新增队列条目、添加附件还是多行输入撑高，消息底边都像素级紧贴浮卡顶边。
+                    applyOffsetY(newMaxY, on: scrollView)
+                }
+                if useLazyStack && !isBottomReady(for: scrollView) {
+                    onNeedLazyBottomSync()
+                }
+                return
             } else if newHeight > oldHeight + 0.5 {
-                // 视口扩张（键盘收起、队列/浮卡折叠或消失）：自动跟底且底部产生留白时同步收敛
+                // 视口扩张（键盘收起、队列/浮卡折叠或消失、附件移除）：自动跟底且底部产生留白时同帧收敛
                 guard scrollHUD.isAutoFollowing else { return }
                 guard currentY > newMaxY + 0.5 else { return }
-                if isRecentCardToggle || isRecentKeyboardFrame {
-                    stopAllAnimations()
-                    let growDelta = newHeight - oldHeight
-                    let inheritedDur = UIView.inheritedAnimationDuration
-                    if inheritedDur > 0.001 {
-                        isApplyingOffset = true
-                        scrollHUD.markProgrammaticScroll(duration: inheritedDur)
-                        scrollView.contentOffset = CGPoint(x: scrollView.contentOffset.x, y: newMaxY)
-                        isApplyingOffset = false
-                    } else if growDelta < 64 {
-                        applyOffsetY(newMaxY, on: scrollView)
-                    } else {
-                        animateOffsetY(newMaxY, duration: 0.26, options: .curveEaseOut, on: scrollView)
-                    }
-                    return
+                stopAllAnimations()
+                let inheritedDur = UIView.inheritedAnimationDuration
+                if inheritedDur > 0.001 {
+                    isApplyingOffset = true
+                    scrollHUD.markProgrammaticScroll(duration: inheritedDur)
+                    scrollView.contentOffset = CGPoint(x: scrollView.contentOffset.x, y: newMaxY)
+                    isApplyingOffset = false
+                } else {
+                    applyOffsetY(newMaxY, on: scrollView)
                 }
-                scheduleCoalescedBoundsPin(on: scrollView, allowDecrease: true)
+                return
             }
         }
 
@@ -1356,10 +1336,12 @@ extension View {
 /// 当展开的工具批次或长终端输出顶部滚出视口时自动悬浮在顶部，点击一键折叠并平滑回到该块起点。
 struct ChatStickyCollapseBarView: View {
     let tracker: ChatStickyCollapseTracker
+    var topOffset: CGFloat = 0
+    var isSuppressed: Bool = false
     let onTapCollapse: (ChatStickyCollapseEntry) -> Void
 
     var body: some View {
-        if let entry = tracker.activeEntry {
+        if !isSuppressed, let entry = tracker.activeEntry {
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 onTapCollapse(entry)
@@ -1393,9 +1375,10 @@ struct ChatStickyCollapseBarView: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 14)
-            .padding(.top, 6)
+            .padding(.top, 6 + topOffset)
             .transition(.move(edge: .top).combined(with: .opacity))
             .animation(.snappy(duration: 0.2), value: entry)
+            .animation(.snappy(duration: 0.2), value: topOffset)
         }
     }
 }

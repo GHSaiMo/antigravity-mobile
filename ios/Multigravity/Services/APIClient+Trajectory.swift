@@ -77,6 +77,22 @@ extension APIClient {
         let isErr = decoded.hasError ?? (decoded.status == "CASCADE_RUN_STATUS_ERROR" || latestTurnHasErr)
         let errMsg = decoded.errorMessage ?? latestTurnMessages.last(where: { $0.isError })?.content
 
+        let sanitizedQueuedMessages: [QueuedMessageItem] = (decoded.queuedMessages ?? []).map { qm in
+            let resolvedURLs: [String]? = qm.imageUrls.map { list in
+                list
+                    .filter { FileIconResolver.isImage(for: $0) }
+                    .map { self.resolveMediaURL($0, baseURL: baseURL) }
+            }
+            return QueuedMessageItem(
+                id: qm.id,
+                text: qm.text,
+                createdAt: qm.createdAt,
+                media: qm.media,
+                imageUrls: (resolvedURLs?.isEmpty == false) ? resolvedURLs : nil,
+                clientMessageId: qm.clientMessageId
+            )
+        }
+
         return FetchMessagesResult(
             status: isErr ? "CASCADE_RUN_STATUS_ERROR" : decoded.status,
             messages: chatMessages,
@@ -92,7 +108,7 @@ extension APIClient {
             proceedDismissed: decoded.proceedDismissed ?? false,
             proceedArtifactUri: decoded.proceedArtifactUri,
             pendingInteraction: decoded.pendingInteraction,
-            queuedMessages: decoded.queuedMessages ?? [],
+            queuedMessages: sanitizedQueuedMessages,
             queueMode: decoded.queueMode,
             runningTasks: decoded.runningTasks ?? [],
             activeModel: decoded.activeModel,

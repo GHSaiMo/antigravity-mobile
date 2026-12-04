@@ -94,12 +94,23 @@ func TestManagedQueueEnqueueMergeAndDelete(t *testing.T) {
 	if model != "MODEL_B" {
 		t.Fatalf("merged targetModel = %q, want MODEL_B", model)
 	}
-	if txt, _ := merged["text"].(string); !strings.Contains(txt, "第一条指令") || !strings.Contains(txt, "第二条指令") {
-		t.Fatalf("merged text missing parts: %q", txt)
+	if txt, _ := merged["text"].(string); !strings.Contains(txt, "[1] 第一条指令（对应附图：图1）") || !strings.Contains(txt, "[2] 第二条指令（对应附图：图2）") {
+		t.Fatalf("merged text missing numbered image correspondence: %q", txt)
 	}
 	if mediaList, _ := merged["media"].([]interface{}); len(mediaList) != 2 {
 		t.Fatalf("merged media count = %d, want 2", len(mediaList))
 	}
+
+	// Non-image video URIs must never leak into QueuedMessageItem.ImageURLs
+	qVid := p.EnqueueManagedQueueItem(cid, "cmid-vid", "MODEL_B", map[string]interface{}{
+		"cascadeId": cid,
+		"items":     []interface{}{map[string]interface{}{"text": "视频反馈"}},
+		"media":     []interface{}{map[string]interface{}{"uri": "file:///tmp/demo.mp4", "mimeType": "video/mp4"}},
+	})
+	if len(qVid.ImageURLs) != 0 || len(qVid.Media) != 0 {
+		t.Fatalf("video attachment leaked into queued image preview: media=%v urls=%v", qVid.Media, qVid.ImageURLs)
+	}
+	_ = p.RemoveManagedQueueItem(cid, qVid.ID, "")
 
 	// Deleting q1 by ID and q2 by clientMessageId empties the queue
 	if !p.RemoveManagedQueueItem(cid, q1.ID, "") {

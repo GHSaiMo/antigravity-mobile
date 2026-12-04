@@ -13,18 +13,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material.icons.filled.Schedule
@@ -41,8 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.antigravity.mobile.data.service.AttachmentRules
 import com.antigravity.mobile.data.model.QueuedMessageItem
+import com.antigravity.mobile.data.service.AttachmentRules
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.viewmodel.MessageDeliveryStatus
 
@@ -60,7 +63,9 @@ fun QueuedMessagesCard(
     deliveredClientIds: Set<String> = emptySet(),
     confirmingClientIds: Set<String> = emptySet(),
     queueMode: String = "merge",
+    onSelectQueueMode: ((String) -> Unit)? = null,
     onToggleQueueMode: (() -> Unit)? = null,
+    onSendAllMergedNow: (() -> Unit)? = null,
     cascadeId: String = "",
     onToggleExpand: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -70,13 +75,15 @@ fun QueuedMessagesCard(
     var isExpanded by remember(cascadeId) {
         mutableStateOf(if (cascadeId.isNotEmpty()) queueExpandStateByCascade[cascadeId] ?: true else true)
     }
-    var previewItem by remember(cascadeId) { mutableStateOf<QueuedMessageItem?>(null) }
+    var previewItemId by remember(cascadeId) { mutableStateOf<String?>(null) }
     LaunchedEffect(items) {
-        val openId = previewItem?.id
+        val openId = previewItemId
         if (openId != null && items.none { it.id == openId }) {
-            previewItem = null
+            previewItemId = null
         }
     }
+
+    val isMergeMode = queueMode != "sequential"
     val aggregateDeliveryStatus = remember(items, inFlightClientIds, confirmingClientIds, deliveredClientIds) {
         var sawConfirming = false
         var sawDelivered = false
@@ -93,6 +100,7 @@ fun QueuedMessagesCard(
             else -> null
         }
     }
+
     val colors = AntigravityTheme.colors
     val bodyScale = LocalMarkdownBodyScale.current
     val currentLang = com.antigravity.mobile.ui.util.L10n.currentLang
@@ -110,15 +118,25 @@ fun QueuedMessagesCard(
         }
     }
 
-    // iOS 对齐：展开时箭头朝下(0度)，折叠时箭头朝上(180度)，弹性动画旋转
+    val modeExplanation = if (isMergeMode) {
+        "合并发送：当前回复结束后，将以下消息按编号与附图合并为一条发出".loc
+    } else {
+        "逐个发送：当前回复结束后，按队列顺序逐条依次发出".loc
+    }
+
     val arrowRotation by animateFloatAsState(
         targetValue = if (isExpanded) 0f else 180f,
-        animationSpec = spring(
-            dampingRatio = 0.82f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
         label = "queuedArrowRotation"
     )
+
+    val selectMode: (String) -> Unit = { target ->
+        if (onSelectQueueMode != null) {
+            onSelectQueueMode(target)
+        } else if ((target == "sequential") == isMergeMode) {
+            onToggleQueueMode?.invoke()
+        }
+    }
 
     Card(
         modifier = modifier
@@ -134,27 +152,17 @@ fun QueuedMessagesCard(
         border = CardDefaults.outlinedCardBorder().copy(brush = androidx.compose.ui.graphics.SolidColor(colors.border))
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            // Expandable items list ABOVE stationary bottom header so expand/collapse toggle never shifts!
+            // Expandable panel ABOVE the stationary bottom header so expand/collapse target never jumps.
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically(
                     expandFrom = Alignment.Bottom,
-                    animationSpec = spring(
-                        dampingRatio = 0.86f,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ) + fadeIn(
-                    animationSpec = spring(dampingRatio = 0.86f)
-                ),
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+                ) + fadeIn(animationSpec = spring(dampingRatio = 0.88f)),
                 exit = shrinkVertically(
                     shrinkTowards = Alignment.Bottom,
-                    animationSpec = spring(
-                        dampingRatio = 0.86f,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ) + fadeOut(
-                    animationSpec = spring(dampingRatio = 0.86f)
-                )
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+                ) + fadeOut(animationSpec = spring(dampingRatio = 0.88f))
             ) {
                 Column(
                     modifier = Modifier
@@ -162,128 +170,190 @@ fun QueuedMessagesCard(
                         .padding(bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items.forEachIndexed { index, item ->
-                        val (parsedBody, parsedFiles) = remember(item.text) { AttachmentRules.parseBlock(item.text) }
-                        val cleanBody = parsedBody.trim()
-                        val hasVideoFile = parsedFiles.any { AttachmentRules.isVideoName(it.name) }
-                        val displayLabel = when {
-                            cleanBody.isNotEmpty() -> "${index + 1}. $cleanBody"
-                            hasVideoFile -> "${index + 1}. ${"视频".loc}"
-                            parsedFiles.isNotEmpty() -> "${index + 1}. ${parsedFiles.first().name}"
-                            else -> "${index + 1}. ${item.text.ifBlank { "图片".loc }}"
+                    // 1. Top waiting status banner (moved to top of expanded window)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (hasActiveBackgroundWork) Color(0xFFFF9800).copy(alpha = 0.10f)
+                                else colors.surfaceVariant.copy(alpha = 0.65f)
+                            )
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                    ) {
+                        if (hasActiveBackgroundWork) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF9800))
+                            )
                         }
-                        val itemDeliveryStatus = item.clientMessageId?.trim()?.takeIf { it.isNotEmpty() }?.let { cid ->
-                            when {
-                                inFlightClientIds.contains(cid) -> MessageDeliveryStatus.SENDING
-                                confirmingClientIds.contains(cid) -> MessageDeliveryStatus.CONFIRMING
-                                deliveredClientIds.contains(cid) -> MessageDeliveryStatus.DELIVERED
-                                else -> null
+                        Text(
+                            text = statusSubtitle,
+                            color = if (hasActiveBackgroundWork) Color(0xFFFF9800) else colors.textSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // 2. Unmistakable 2-segment active mode selector + live explanation
+                    if (onSelectQueueMode != null || onToggleQueueMode != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(colors.surfaceVariant.copy(alpha = 0.85f))
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                QueueModeSegment(
+                                    label = "合并发送".loc,
+                                    icon = Icons.Default.MergeType,
+                                    selected = isMergeMode,
+                                    colors = colors,
+                                    onClick = { selectMode("merge") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                QueueModeSegment(
+                                    label = "逐个发送".loc,
+                                    icon = Icons.AutoMirrored.Filled.List,
+                                    selected = !isMergeMode,
+                                    colors = colors,
+                                    onClick = { selectMode("sequential") },
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
+                            Text(
+                                text = modeExplanation,
+                                color = colors.textSecondary,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                modifier = Modifier.padding(horizontal = 2.dp)
+                            )
                         }
+                    }
+
+                    // 3. Bounded scrollable queue list (prevents overflow when 11+ items are queued)
+                    val listScrollState = rememberScrollState()
+                    if (isMergeMode) {
+                        // Merge Mode: grouped bundle with left accent rail + NO per-row send buttons
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(max = 220.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(colors.surfaceVariant.copy(alpha = 0.6f))
-                                .border(0.5.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                                .clickable { previewItem = item }
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .background(colors.surfaceVariant.copy(alpha = 0.48f))
+                                .border(0.7.dp, colors.accentIndigo.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .fillMaxHeight()
+                                    .background(colors.accentIndigo.copy(alpha = 0.85f))
+                            )
                             Column(
-                                modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .verticalScroll(listScrollState)
+                                    .padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = displayLabel,
-                                    color = colors.textPrimary,
-                                    fontSize = (13f * bodyScale).sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (parsedFiles.isNotEmpty() || itemDeliveryStatus != null) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        if (parsedFiles.isNotEmpty()) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (hasVideoFile) Icons.Default.Videocam else Icons.Default.AttachFile,
-                                                    contentDescription = null,
-                                                    tint = colors.textSecondary,
-                                                    modifier = Modifier.size(11.dp)
-                                                )
-                                                Text(
-                                                    text = "${parsedFiles.size}",
-                                                    color = colors.textSecondary,
-                                                    fontSize = 10.5.sp
-                                                )
-                                            }
-                                        }
-                                        if (itemDeliveryStatus != null) {
-                                            QueuedDeliveryGlyph(status = itemDeliveryStatus, colors = colors)
-                                        }
-                                    }
+                                items.forEachIndexed { index, item ->
+                                    QueueItemRow(
+                                        index = index,
+                                        item = item,
+                                        isMergeMode = true,
+                                        isNextInSequence = false,
+                                        inFlightClientIds = inFlightClientIds,
+                                        confirmingClientIds = confirmingClientIds,
+                                        deliveredClientIds = deliveredClientIds,
+                                        bodyScale = bodyScale,
+                                        colors = colors,
+                                        onPreview = { previewItemId = item.id },
+                                        onSendNow = null,
+                                        onEdit = { onEdit(item) },
+                                        onDelete = { onDelete(item) }
+                                    )
                                 }
                             }
+                        }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                // Send now
-                                IconButton(
-                                    onClick = { onSendNow(item) },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                        contentDescription = "立即发送".loc,
-                                        tint = colors.accentIndigo,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                        // ONE unified action button for Merge Mode
+                        Button(
+                            onClick = {
+                                if (onSendAllMergedNow != null) {
+                                    onSendAllMergedNow()
+                                } else if (items.size == 1) {
+                                    onSendNow(items.first())
                                 }
-
-                                // Edit
-                                IconButton(
-                                    onClick = { onEdit(item) },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = "编辑".loc,
-                                        tint = colors.textSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-
-                                // Delete
-                                IconButton(
-                                    onClick = { onDelete(item) },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "删除".loc,
-                                        tint = colors.accentRed,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accentIndigo,
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MergeType,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (items.size > 1) {
+                                    "合并并立即发送 (%d)".loc(items.size)
+                                } else {
+                                    "立即发送".loc
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else {
+                        // Sequential Mode: numbered queue with #1 Next badge & per-row Send/Edit/Delete
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 220.dp)
+                                .verticalScroll(listScrollState),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            items.forEachIndexed { index, item ->
+                                QueueItemRow(
+                                    index = index,
+                                    item = item,
+                                    isMergeMode = false,
+                                    isNextInSequence = index == 0,
+                                    inFlightClientIds = inFlightClientIds,
+                                    confirmingClientIds = confirmingClientIds,
+                                    deliveredClientIds = deliveredClientIds,
+                                    bodyScale = bodyScale,
+                                    colors = colors,
+                                    onPreview = { previewItemId = item.id },
+                                    onSendNow = { onSendNow(item) },
+                                    onEdit = { onEdit(item) },
+                                    onDelete = { onDelete(item) }
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Stationary Bottom Header Row (full row clickable; mode chip toggles merge/sequential independently)
+            // 4. Stationary 100%-tappable Bottom Bar: read-only mode badge + unmistakable right Expand/Collapse capsule
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable {
                         val next = !isExpanded
                         onToggleExpand?.invoke(next)
@@ -291,7 +361,8 @@ fun QueuedMessagesCard(
                         if (cascadeId.isNotEmpty()) {
                             queueExpandStateByCascade[cascadeId] = isExpanded
                         }
-                    },
+                    }
+                    .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -321,72 +392,69 @@ fun QueuedMessagesCard(
                         )
                     }
 
+                    // Read-only current mode indicator badge (never ambiguous!)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (isMergeMode) colors.accentIndigo.copy(alpha = 0.14f)
+                                else colors.surfaceVariant
+                            )
+                            .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isMergeMode) Icons.Default.MergeType else Icons.AutoMirrored.Filled.List,
+                            contentDescription = null,
+                            tint = if (isMergeMode) colors.accentIndigo else colors.textSecondary,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Text(
+                            text = if (isMergeMode) "合并模式".loc else "逐个模式".loc,
+                            color = if (isMergeMode) colors.accentIndigo else colors.textSecondary,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+
                     if (!isExpanded && aggregateDeliveryStatus != null) {
                         QueuedDeliveryGlyph(status = aggregateDeliveryStatus, colors = colors)
                     }
 
-                    if (hasActiveBackgroundWork) {
+                    if (!isExpanded && hasActiveBackgroundWork) {
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
                                 .background(Color(0xFFFF9800))
                         )
-                        Text(
-                            text = statusSubtitle,
-                            color = Color(0xFFFF9800),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    } else {
-                        Text(
-                            text = statusSubtitle,
-                            color = colors.textSecondary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
 
+                // Clear right-side Expand/Collapse capsule button
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.surfaceVariant.copy(alpha = 0.9f))
+                        .border(0.6.dp, colors.border.copy(alpha = 0.7f), CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
-                    if (onToggleQueueMode != null) {
-                        val isMerge = queueMode != "sequential"
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(colors.surfaceVariant)
-                                .clickable { onToggleQueueMode() }
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isMerge) Icons.Default.MergeType else Icons.AutoMirrored.Filled.List,
-                                contentDescription = if (isMerge) "合并发送".loc else "逐个发送".loc,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Text(
-                                text = if (isMerge) "合并".loc else "逐个".loc,
-                                color = colors.textSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-
+                    Text(
+                        text = if (isExpanded) "收起".loc else "展开".loc,
+                        color = colors.textSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = if (isExpanded) "折叠队列".loc else "展开队列".loc,
                         tint = colors.textSecondary,
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(16.dp)
                             .graphicsLayer(rotationZ = arrowRotation)
                     )
                 }
@@ -394,27 +462,98 @@ fun QueuedMessagesCard(
         }
     }
 
-    previewItem?.let { item ->
+    // Preview Dialog with Previous / Next prompt switcher
+    val openIdx = previewItemId?.let { id -> items.indexOfFirst { it.id == id } }?.takeIf { it >= 0 }
+    if (openIdx != null) {
+        val item = items[openIdx]
         val (previewBody, previewFiles) = remember(item.text) { AttachmentRules.parseBlock(item.text) }
+        val cleanImgUrls = remember(item.imageUrls) { item.filteredImageUrls }
+        val imgCount = maxOf(item.media?.size ?: 0, cleanImgUrls.size)
+        val hasPrev = openIdx > 0
+        val hasNext = openIdx < items.lastIndex
+
         AlertDialog(
-            onDismissRequest = { previewItem = null },
+            onDismissRequest = { previewItemId = null },
             containerColor = colors.surface,
             title = {
-                Text(
-                    text = "队列消息预览".loc,
-                    color = colors.textPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "队列消息预览".loc,
+                            color = colors.textPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (items.size > 1) {
+                            Text(
+                                text = "${openIdx + 1} / ${items.size}",
+                                color = colors.textSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    if (items.size > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                enabled = hasPrev,
+                                onClick = { if (hasPrev) previewItemId = items[openIdx - 1].id },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Default.ChevronLeft, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text("上一条".loc, fontSize = 12.5.sp)
+                            }
+                            TextButton(
+                                enabled = hasNext,
+                                onClick = { if (hasNext) previewItemId = items[openIdx + 1].id },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text("下一条".loc, fontSize = 12.5.sp)
+                                Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
             },
             text = {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 360.dp)
+                        .heightIn(max = 340.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (imgCount > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surfaceVariant)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Image,
+                                contentDescription = null,
+                                tint = colors.accentIndigo,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "附图 %d 张".loc(imgCount),
+                                color = colors.textPrimary,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
                     if (previewFiles.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             previewFiles.forEach { pf ->
@@ -468,33 +607,241 @@ fun QueuedMessagesCard(
                 }
             },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = {
-                        previewItem = null
+                        previewItemId = null
                         onDelete(item)
                     }) {
                         Text("删除".loc, color = colors.accentRed)
                     }
                     TextButton(onClick = {
-                        previewItem = null
+                        previewItemId = null
                         onEdit(item)
                     }) {
                         Text("编辑".loc, color = colors.textSecondary)
                     }
-                    TextButton(onClick = {
-                        previewItem = null
-                        onSendNow(item)
-                    }) {
-                        Text("立即发送".loc, color = colors.accentIndigo, fontWeight = FontWeight.SemiBold)
+                    if (!isMergeMode) {
+                        TextButton(onClick = {
+                            previewItemId = null
+                            onSendNow(item)
+                        }) {
+                            Text("立即发送".loc, color = colors.accentIndigo, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { previewItem = null }) {
+                TextButton(onClick = { previewItemId = null }) {
                     Text("关闭".loc, color = colors.textSecondary)
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun QueueModeSegment(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    colors: com.antigravity.mobile.ui.theme.AntigravityColors,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (selected) colors.surface else Color.Transparent)
+            .border(
+                width = if (selected) 0.7.dp else 0.dp,
+                color = if (selected) colors.accentIndigo.copy(alpha = 0.35f) else Color.Transparent,
+                shape = RoundedCornerShape(7.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) colors.accentIndigo else colors.textSecondary,
+            modifier = Modifier.size(13.dp)
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = label,
+            color = if (selected) colors.textPrimary else colors.textSecondary,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun QueueItemRow(
+    index: Int,
+    item: QueuedMessageItem,
+    isMergeMode: Boolean,
+    isNextInSequence: Boolean,
+    inFlightClientIds: Set<String>,
+    confirmingClientIds: Set<String>,
+    deliveredClientIds: Set<String>,
+    bodyScale: Float,
+    colors: com.antigravity.mobile.ui.theme.AntigravityColors,
+    onPreview: () -> Unit,
+    onSendNow: (() -> Unit)?,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val (parsedBody, parsedFiles) = remember(item.text) { AttachmentRules.parseBlock(item.text) }
+    val cleanBody = parsedBody.trim()
+    val hasVideoFile = parsedFiles.any { AttachmentRules.isVideoName(it.name) }
+    val imgCount = maxOf(item.media?.size ?: 0, item.filteredImageUrls.size)
+    val displayLabel = when {
+        cleanBody.isNotEmpty() -> cleanBody
+        hasVideoFile -> "视频".loc
+        parsedFiles.isNotEmpty() -> parsedFiles.first().name
+        imgCount > 0 -> "图片".loc
+        else -> item.text.ifBlank { "图片".loc }
+    }
+    val itemDeliveryStatus = item.clientMessageId?.trim()?.takeIf { it.isNotEmpty() }?.let { cid ->
+        when {
+            inFlightClientIds.contains(cid) -> MessageDeliveryStatus.SENDING
+            confirmingClientIds.contains(cid) -> MessageDeliveryStatus.CONFIRMING
+            deliveredClientIds.contains(cid) -> MessageDeliveryStatus.DELIVERED
+            else -> null
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (isMergeMode) colors.surface.copy(alpha = 0.85f) else colors.surfaceVariant.copy(alpha = 0.6f))
+            .border(0.5.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
+            .clickable(onClick = onPreview)
+            .padding(horizontal = 9.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = if (isMergeMode) "[${index + 1}]" else "#${index + 1}",
+                    color = if (isMergeMode || isNextInSequence) colors.accentIndigo else colors.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (isNextInSequence) {
+                    Text(
+                        text = "下一条".loc,
+                        color = colors.accentIndigo,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.accentIndigo.copy(alpha = 0.14f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+                Text(
+                    text = displayLabel,
+                    color = colors.textPrimary,
+                    fontSize = (13f * bodyScale).sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
+            if (imgCount > 0 || parsedFiles.isNotEmpty() || itemDeliveryStatus != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (imgCount > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Image,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = "$imgCount",
+                                color = colors.textSecondary,
+                                fontSize = 10.5.sp
+                            )
+                        }
+                    }
+                    if (parsedFiles.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (hasVideoFile) Icons.Default.Videocam else Icons.Default.AttachFile,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = "${parsedFiles.size}",
+                                color = colors.textSecondary,
+                                fontSize = 10.5.sp
+                            )
+                        }
+                    }
+                    if (itemDeliveryStatus != null) {
+                        QueuedDeliveryGlyph(status = itemDeliveryStatus, colors = colors)
+                    }
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (onSendNow != null) {
+                IconButton(onClick = onSendNow, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "立即发送".loc,
+                        tint = colors.accentIndigo,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "编辑".loc,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "删除".loc,
+                    tint = colors.accentRed,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
     }
 }
 
@@ -519,7 +866,7 @@ private fun QueuedDeliveryGlyph(
                 Icon(
                     imageVector = Icons.Default.CheckCircle,
                     contentDescription = "已送达".loc,
-                    tint = colors.textSecondary,
+                    tint = colors.accentGreen,
                     modifier = Modifier.size(11.dp)
                 )
             }

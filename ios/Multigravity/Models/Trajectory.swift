@@ -812,6 +812,15 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
     public let toolDetails: [ToolDetailItem]?
     /// 是否为定时任务自动下发的首条提示词气泡（默认折叠为闹钟占位，点击可展开完整提示词）
     public let isScheduledTask: Bool?
+
+    /// Stable SwiftUI row identity across optimistic ("optimistic-<cid>") -> confirmed ("step-N")
+    /// transitions so newly sent user bubbles never unmount/remount or flicker when confirmed.
+    public var stableRenderId: String {
+        if sender == .user, let cid = clientMessageId?.trimmingCharacters(in: .whitespacesAndNewlines), !cid.isEmpty {
+            return "user-cid-\(cid)"
+        }
+        return id
+    }
     
     public enum MessageSender: Hashable, Sendable, Codable {
         case user

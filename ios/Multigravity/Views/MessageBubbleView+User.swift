@@ -155,7 +155,7 @@ extension MessageBubbleView {
             case .delivered:
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(Color.green)
                     .frame(width: 13, height: 13)
                     .accessibilityLabel(String(localized: "已送达"))
             case .confirming:

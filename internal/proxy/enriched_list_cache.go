@@ -314,12 +314,14 @@ func (p *Proxy) computeAndPublishSummariesDelta(ctx context.Context, prevRev, ne
 	}
 
 	var fullDelta, activeDelta *SummariesDeltaPayload
+	var prewarmSource map[string]json.RawMessage
 	if needActiveDelta {
 		var rawMap map[string]json.RawMessage
 		if err := json.Unmarshal(snap, &rawMap); err == nil {
 			_, perID, archivedCount, err := p.enrichRawTrajectoriesMap(cctx, rawMap, port, token, true, false, true, false)
 			if err == nil && perID != nil {
 				activeDelta = p.enrichedList.computeActiveDelta(prevRev, newRev, perID, archivedCount)
+				prewarmSource = perID
 			}
 		}
 	}
@@ -329,8 +331,14 @@ func (p *Proxy) computeAndPublishSummariesDelta(ctx context.Context, prevRev, ne
 			_, perID, _, err := p.enrichRawTrajectoriesMap(cctx, rawMap, port, token, true, false, false, false)
 			if err == nil && perID != nil {
 				fullDelta = p.enrichedList.computeDelta(prevRev, newRev, perID)
+				if prewarmSource == nil {
+					prewarmSource = perID
+				}
 			}
 		}
 	}
 	p.events.publishSummariesDeltas(newRev, fullDelta, activeDelta)
+	if len(prewarmSource) > 0 {
+		p.ScheduleActiveTasksPrewarm(prewarmSource)
+	}
 }

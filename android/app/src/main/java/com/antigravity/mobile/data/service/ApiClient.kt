@@ -209,6 +209,15 @@ class ApiClient(
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val messagesEtagCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, StreamUpdatePayload>>()
 
+    fun invalidateMessagesEtagCache(cascadeId: String) {
+        if (cascadeId.isBlank()) {
+            messagesEtagCache.clear()
+            return
+        }
+        val encoded = runCatching { URLEncoder.encode(cascadeId, "UTF-8") }.getOrDefault(cascadeId)
+        messagesEtagCache.keys.removeIf { it.contains("cascadeId=$encoded") || it.contains("cascadeId=$cascadeId") }
+    }
+
     init {
         defaultInstance = this
     }
@@ -1635,6 +1644,63 @@ class ApiClient(
                     Result.success(parsedMode?.takeIf { it.isNotBlank() } ?: mode)
                 } else {
                     Result.failure(RuntimeException("HTTP ${response.code}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    data class ManagedQueueDispatchResult(
+        val ok: Boolean = false,
+        val found: Boolean = false,
+        val dispatchedCount: Int = 0,
+        val mergedText: String? = null,
+        val clientMessageId: String? = null
+    )
+
+    /**
+     * Instant non-blocking dispatch of managed queued messages ("all" merged or a single "item").
+     * Returns Result.success(null) on HTTP 404 (not held in gateway managed queue, e.g. upstream-native item).
+     */
+    suspend fun dispatchManagedQueue(
+        cascadeId: String,
+        scope: String,
+        itemId: String? = null,
+        clientMessageId: String? = null,
+        dispatchClientMessageId: String? = null
+    ): Result<ManagedQueueDispatchResult?> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        val url = "$baseUrl/gateway/queue-mode/dispatch"
+        val payload = buildJsonObject {
+            put("cascadeId", cascadeId)
+            put("scope", scope)
+            itemId?.takeIf { it.isNotBlank() }?.let { put("itemId", it) }
+            clientMessageId?.takeIf { it.isNotBlank() }?.let { put("clientMessageId", it) }
+            dispatchClientMessageId?.takeIf { it.isNotBlank() }?.let { put("dispatchClientMessageId", it) }
+        }
+        try {
+            val req = buildAuthorizedRequest(url)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).await().use { response ->
+                if (response.code == 404) {
+                    return@withContext Result.success(null)
+                }
+                if (response.isSuccessful) {
+                    val bodyStr = response.body?.string().orEmpty()
+                    val obj = runCatching { json.parseToJsonElement(bodyStr).jsonObject }.getOrNull()
+                    Result.success(
+                        ManagedQueueDispatchResult(
+                            ok = obj?.get("ok")?.jsonPrimitive?.booleanOrNull ?: true,
+                            found = obj?.get("found")?.jsonPrimitive?.booleanOrNull ?: true,
+                            dispatchedCount = obj?.get("dispatchedCount")?.jsonPrimitive?.intOrNull ?: 1,
+                            mergedText = obj?.get("mergedText")?.jsonPrimitive?.contentOrNull,
+                            clientMessageId = obj?.get("clientMessageId")?.jsonPrimitive?.contentOrNull
+                        )
+                    )
+                } else {
+                    Result.failure(RuntimeException(formatHttpError(response, "发送队列消息失败".loc)))
                 }
             }
         } catch (e: Exception) {

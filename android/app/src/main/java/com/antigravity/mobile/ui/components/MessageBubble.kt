@@ -1118,7 +1118,7 @@ fun MessageBubble(
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = "已送达".loc,
-                                tint = colors.textSecondary,
+                                tint = colors.accentGreen,
                                 modifier = Modifier.size(12.dp)
                             )
                         }

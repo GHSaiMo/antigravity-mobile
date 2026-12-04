@@ -608,6 +608,7 @@ class ChatViewModel(
     internal val deletedQueueTombstones = mutableListOf<QueuedMessageTombstone>()
     internal val inFlightDeletingQueueIds = mutableSetOf<String>()
     internal val inFlightSendingQueueIds = mutableSetOf<String>()
+    internal var isDispatchingMergedQueue: Boolean = false
     internal val inFlightQueueUploadJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
     internal val cancelledQueueClientIds: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     internal val stoppedTaskKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -1030,6 +1031,8 @@ class ChatViewModel(
 
     companion object {
         const val MAX_DRAFT_IMAGES = 10
+        @Volatile
+        var activeOpenCascadeId: String? = null
     }
 }
 

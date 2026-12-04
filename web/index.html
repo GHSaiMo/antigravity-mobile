@@ -229,6 +229,10 @@
 
         <!-- Bottom-pinned sticky collapse bar while browsing an expanded workspace folder -->
         <div id="ws-sticky-collapse-bar" class="ws-sticky-collapse-bar hidden"></div>
+        <!-- Mutually-exclusive distance-faded Scroll-to-Top / Scroll-to-Bottom floating button -->
+        <button id="list-edge-jump-btn" class="pjs-btn pjs-btn-bottom list-edge-jump-btn hidden" type="button" title="直达底部" aria-label="直达底部">
+          <svg id="list-edge-jump-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 6 12 11 17 6"></polyline><polyline points="7 13 12 18 17 13"></polyline></svg>
+        </button>
       </section>
 
       <!-- View 2: iOS Chat View -->
@@ -255,6 +259,8 @@
             <button id="btn-dismiss-trust" class="wtb-btn" type="button" aria-label="忽略">✕</button>
           </div>
         </div>
+        <!-- Top-Leading Pinned Active Step Plan Overlay -->
+        <div id="pinned-step-plan-overlay" class="pinned-step-plan-overlay hidden"></div>
         <div id="messages-stream" class="messages-container">
           <div class="loading-state">
             <div class="ios-spinner"></div>
@@ -311,19 +317,23 @@
         <!-- Floating Queued Messages Card (Stationary Bottom Header — expands upward so toggle stays fixed) -->
         <div id="queued-messages-card" class="queued-messages-card hidden" data-testid="queued-messages-card">
           <div id="queued-content-wrapper" class="queued-content-wrapper">
+            <div id="queued-top-status" class="queued-top-status"></div>
+            <div id="queued-mode-bar" class="queued-mode-bar"></div>
             <div id="queued-items-list" class="queued-items-list"></div>
+            <div id="queued-merge-footer" class="queued-merge-footer hidden"></div>
           </div>
           <div class="queued-header" id="queued-header-bar">
             <div class="queued-header-left">
               <span class="queued-title">队列</span>
               <span id="queued-badge-count" class="queued-badge">0</span>
+              <span id="queued-mode-badge" class="queued-mode-badge">合并模式</span>
               <span id="queued-header-delivery" class="queued-header-delivery hidden"></span>
-              <span class="queued-subtitle">当前任务完成后自动发送</span>
+              <span class="queued-subtitle hidden">当前任务完成后自动发送</span>
             </div>
             <div class="queued-header-right">
-              <button id="btn-queued-mode" class="queued-mode-pill" type="button" data-action="queue-toggle-mode" title="切换合并/逐个发送" aria-label="合并发送">合并</button>
-              <button id="btn-queued-expand" class="queued-icon-btn" aria-label="折叠队列" title="折叠/展开队列" data-testid="queued-messages-expand-button">
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 -960 960 960" fill="currentColor" class="expand-arrow">
+              <button id="btn-queued-expand" class="queued-expand-pill" type="button" aria-label="折叠队列" title="折叠/展开队列" data-testid="queued-messages-expand-button">
+                <span id="queued-expand-label">收起</span>
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 -960 960 960" fill="currentColor" class="expand-arrow">
                   <path d="M480-345 240-585l43-43 197 197 197-197 43 43-240 240Z"></path>
                 </svg>
               </button>

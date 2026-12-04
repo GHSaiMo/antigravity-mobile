@@ -168,22 +168,35 @@ extension ChatViewModel {
         // 5. Compute base queue from server if provided, otherwise filter existing queue
         var baseQueue: [QueuedMessageItem]
         if let sq = serverQueue {
+            let resolveBase = settings.serverURL
             baseQueue = sq.compactMap { rawItem -> QueuedMessageItem? in
-                let sItem: QueuedMessageItem
-                if (rawItem.media?.isEmpty ?? true),
-                   let cid = rawItem.clientMessageId, !cid.isEmpty,
-                   let preservedMedia = optimisticMediaByClientId[cid] {
-                    sItem = QueuedMessageItem(
-                        id: rawItem.id,
-                        text: rawItem.text,
-                        createdAt: rawItem.createdAt,
-                        media: preservedMedia,
-                        imageUrls: rawItem.imageUrls,
-                        clientMessageId: rawItem.clientMessageId
-                    )
-                } else {
-                    sItem = rawItem
-                }
+                let cleanedURLs: [String]? = {
+                    guard let urls = rawItem.imageUrls, !urls.isEmpty else { return nil }
+                    let filtered = urls
+                        .filter { FileIconResolver.isImage(for: $0) }
+                        .map { rawUrl -> String in
+                            if let base = resolveBase {
+                                return self.apiClient.resolveMediaURL(rawUrl, baseURL: base)
+                            }
+                            return rawUrl
+                        }
+                    return filtered.isEmpty ? nil : filtered
+                }()
+                let preservedMedia: [String]? = {
+                    if let m = rawItem.media, !m.isEmpty { return m }
+                    if let cid = rawItem.clientMessageId, !cid.isEmpty {
+                        return optimisticMediaByClientId[cid]
+                    }
+                    return nil
+                }()
+                let sItem = QueuedMessageItem(
+                    id: rawItem.id,
+                    text: rawItem.text,
+                    createdAt: rawItem.createdAt,
+                    media: preservedMedia,
+                    imageUrls: cleanedURLs,
+                    clientMessageId: rawItem.clientMessageId
+                )
                 let trimmed = sItem.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 let normItem = Self.normalizeForComparison(sItem.text)
                 let inChat = Self.isQueuedItemInMessages(

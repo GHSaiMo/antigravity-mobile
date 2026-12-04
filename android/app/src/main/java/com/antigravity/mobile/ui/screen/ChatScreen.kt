@@ -150,7 +150,9 @@ import com.antigravity.mobile.ui.viewmodel.retryGitPush
 import com.antigravity.mobile.ui.viewmodel.confirmUndo
 import com.antigravity.mobile.ui.viewmodel.deleteQueuedMessage
 import com.antigravity.mobile.ui.viewmodel.downloadAndPreviewDocument
+import androidx.compose.ui.zIndex
 import com.antigravity.mobile.ui.viewmodel.editQueuedMessage
+import com.antigravity.mobile.ui.viewmodel.setQueueDeliveryMode
 import com.antigravity.mobile.ui.viewmodel.toggleQueueDeliveryMode
 import com.antigravity.mobile.ui.viewmodel.initSession
 import com.antigravity.mobile.ui.viewmodel.dismissCurrentAttention
@@ -181,6 +183,7 @@ import com.antigravity.mobile.ui.viewmodel.ensureCascadeForVoiceCall
 import com.antigravity.mobile.ui.viewmodel.requestUndo
 import com.antigravity.mobile.ui.viewmodel.retryLoadMessages
 import com.antigravity.mobile.ui.viewmodel.saveDraftFor
+import com.antigravity.mobile.ui.viewmodel.sendAllQueuedMergedNow
 import com.antigravity.mobile.ui.viewmodel.sendQueuedMessageNow
 import com.antigravity.mobile.ui.viewmodel.skipInteraction
 import com.antigravity.mobile.ui.viewmodel.stopSubagent
@@ -274,8 +277,24 @@ fun ChatScreen(
     val lastMsg = uiState.messages.lastOrNull()
     val hasActiveToolTail = isStreamingOrRunning && lastMsg?.isTools == true
     val shouldShowThinkingBubble = isStreamingOrRunning && !hasActiveToolTail
-    val activePlanId = remember(uiState.messages, isStreamingOrRunning) {
-        if (!isStreamingOrRunning) return@remember null
+    val resolvedPinnedStepPlan = remember(uiState.activePlan, uiState.messages) {
+        uiState.activePlan?.takeIf { it.items.isNotEmpty() } ?: run {
+            val lastUserIdx = uiState.messages.indexOfLast { it.isUser }
+            val tailStart = lastUserIdx + 1
+            if (tailStart >= uiState.messages.size) return@run null
+            var found: com.antigravity.mobile.data.model.StepPlanItem? = null
+            for (i in uiState.messages.lastIndex downTo tailStart) {
+                val p = uiState.messages[i].stepPlan
+                if (p != null && p.items.isNotEmpty()) {
+                    found = p
+                    break
+                }
+            }
+            found
+        }
+    }
+    val activePlanId = remember(uiState.messages, isStreamingOrRunning, resolvedPinnedStepPlan) {
+        if (resolvedPinnedStepPlan != null || !isStreamingOrRunning) return@remember null
         val lastUserIdx = uiState.messages.indexOfLast { it.isUser }
         val tailStart = lastUserIdx + 1
         if (tailStart >= uiState.messages.size) return@remember null
@@ -309,6 +328,7 @@ fun ChatScreen(
     var showErrorTroubleshootSheet by remember { mutableStateOf(false) }
     var showSendQueuedNowConfirmDialog by remember { mutableStateOf(false) }
     var queuedItemToSendNow by remember { mutableStateOf<com.antigravity.mobile.data.model.QueuedMessageItem?>(null) }
+    var pendingSendAllMergedConfirm by remember { mutableStateOf(false) }
     var showWorkflowTemplateSheet by remember { mutableStateOf(false) }
     var workflowSheetStartEditing by remember { mutableStateOf(false) }
     var pendingSelectFirstPlaceholder by remember { mutableStateOf(false) }
@@ -1033,14 +1053,35 @@ fun ChatScreen(
     val useFloatingOverviewHub by voicePrefs.useFloatingOverviewHubFlow.collectAsState()
     val useGlassAttachmentPopover by voicePrefs.useGlassAttachmentPopoverFlow.collectAsState()
     var isOverviewHubExpanded by remember(cascadeId) { mutableStateOf(false) }
+    var isPinnedPlanExpanded by remember(cascadeId) { mutableStateOf(false) }
+    DisposableEffect(cascadeId, uiState.cascadeId) {
+        val activeId = uiState.cascadeId.ifBlank { cascadeId }
+        ChatViewModel.activeOpenCascadeId = activeId.takeIf { it.isNotBlank() }
+        onDispose {
+            if (ChatViewModel.activeOpenCascadeId == activeId) {
+                ChatViewModel.activeOpenCascadeId = null
+            }
+        }
+    }
     LaunchedEffect(useFloatingOverviewHub) {
         if (!useFloatingOverviewHub) {
             isOverviewHubExpanded = false
         }
     }
-    LaunchedEffect(isInputExpanded) {
-        if (isInputExpanded && isOverviewHubExpanded) {
+    LaunchedEffect(isOverviewHubExpanded) {
+        if (isOverviewHubExpanded && isPinnedPlanExpanded) {
+            isPinnedPlanExpanded = false
+        }
+    }
+    LaunchedEffect(isPinnedPlanExpanded) {
+        if (isPinnedPlanExpanded && isOverviewHubExpanded) {
             isOverviewHubExpanded = false
+        }
+    }
+    LaunchedEffect(isInputExpanded) {
+        if (isInputExpanded) {
+            isOverviewHubExpanded = false
+            isPinnedPlanExpanded = false
         }
     }
     var rootBoxTopLeftInRoot by remember { mutableStateOf(Offset.Zero) }
@@ -1340,6 +1381,9 @@ fun ChatScreen(
     }
     BackHandler(enabled = isInputExpanded && !hasNavigatedBack) {
         isInputExpanded = false
+    }
+    BackHandler(enabled = isPinnedPlanExpanded && !hasNavigatedBack) {
+        isPinnedPlanExpanded = false
     }
     BackHandler(enabled = isOverviewHubExpanded && !hasNavigatedBack) {
         isOverviewHubExpanded = false
@@ -2655,6 +2699,7 @@ fun ChatScreen(
                         androidx.compose.runtime.CompositionLocalProvider(
                             com.antigravity.mobile.ui.components.LocalChatStickyCollapseTracker provides chatStickyCollapseState
                         ) {
+                        var lastMeasuredViewportHeightPx by remember(cascadeId) { mutableIntStateOf(0) }
                         PullToRefreshBox(
                             isRefreshing = isRefreshing,
                             onRefresh = {
@@ -2666,6 +2711,26 @@ fun ChatScreen(
                                 .clipToBounds()
                                 .onGloballyPositioned { coords ->
                                     chatStickyCollapseState.viewportTopY = coords.positionInWindow().y
+                                    val newHeightPx = coords.size.height
+                                    if (lastMeasuredViewportHeightPx > 0 && newHeightPx > 0 && newHeightPx < lastMeasuredViewportHeightPx - 2) {
+                                        if (hasInitiallyAligned && !preserveScrollOnReturn && !hasUserInteracted && !listState.isScrollInProgress) {
+                                            val total = listState.layoutInfo.totalItemsCount
+                                            if (total > 0) {
+                                                coroutineScope.launch {
+                                                    isProgrammaticScrolling = true
+                                                    try {
+                                                        listState.scrollToItem(total - 1, Int.MAX_VALUE / 2)
+                                                    } catch (_: Exception) {
+                                                    } finally {
+                                                        isProgrammaticScrolling = false
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (newHeightPx > 0) {
+                                        lastMeasuredViewportHeightPx = newHeightPx
+                                    }
                                 },
                             state = pullRefreshState,
                             indicator = {
@@ -2885,8 +2950,7 @@ fun ChatScreen(
                                         (if (uiState.hasMore && (branchOrigin == null || showSharedBranchContext)) 1 else 0) +
                                         (if (branchOrigin != null && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) sharedPrefixMessages.size + 1 else 0)
                                     val msgIdx = branchOnlyMessages.indexOfFirst {
-                                        val k = if (it.id.isNotBlank()) it.id else "${it.timestamp}_${it.role}_${it.stepIndex ?: 0}"
-                                        k == anchorKey
+                                        it.stableRenderKey == anchorKey || it.id == anchorKey
                                     }
                                     if (msgIdx >= 0) {
                                         listState.scrollToItem(prefixCount + msgIdx, pendingPrependAnchorOffset.coerceAtLeast(0))
@@ -2895,13 +2959,16 @@ fun ChatScreen(
                                 }
                             }
 
+                            val topFloatingClearance = if (resolvedPinnedStepPlan != null ||
+                                (useFloatingOverviewHub && (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning } || uiState.swarmBrief?.active == true))
+                            ) 46.dp else 8.dp
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .nestedScroll(userScrollInterruptConnection)
                                     .alpha(listJumpAlpha),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topFloatingClearance, bottom = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 if (branchOrigin != null) {
@@ -3046,7 +3113,7 @@ fun ChatScreen(
 
                                 items(
                                     displayBranchMessages,
-                                    key = { if (it.id.isNotBlank()) it.id else "${it.timestamp}_${it.role}_${it.stepIndex ?: 0}" }
+                                    key = { it.stableRenderKey }
                                 ) { rawMsg ->
                                     val groupedSubagents = subagentGroupByHeadId.first[rawMsg.id]
                                     if (groupedSubagents != null) {
@@ -3175,12 +3242,16 @@ fun ChatScreen(
                 }
 
                 // Floating sticky top collapse pill when scrolled down inside an expanded tool batch / output
-                com.antigravity.mobile.ui.components.ChatStickyCollapseBar(
-                    state = chatStickyCollapseState,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 8.dp, start = 14.dp, end = 14.dp)
-                )
+                val hasTopFloatingChip = resolvedPinnedStepPlan != null ||
+                    (useFloatingOverviewHub && (uiState.runningTasks.isNotEmpty() || uiState.subagents.any { it.isRunning }))
+                if (!isPinnedPlanExpanded && !isOverviewHubExpanded && !isInputExpanded) {
+                    com.antigravity.mobile.ui.components.ChatStickyCollapseBar(
+                        state = chatStickyCollapseState,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = if (hasTopFloatingChip) 50.dp else 8.dp, start = 14.dp, end = 14.dp)
+                    )
+                }
 
                 // Subtle dynamic live-sync / cached / green synced status pill directly above input bar
                 val hideGenericSyncForSend = uiState.hasActiveSendDelivery && uiState.syncFailureWhileCached == null
@@ -3259,7 +3330,7 @@ fun ChatScreen(
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
                                         contentDescription = "已同步".loc,
-                                        tint = colors.textSecondary,
+                                        tint = colors.accentGreen,
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
@@ -3427,6 +3498,28 @@ fun ChatScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(top = 8.dp, bottom = 8.dp)
+                    )
+                }
+
+                // Top-Leading Pinned Step Plan Overlay (mutually exclusive with Top-Right Overview Hub)
+                val pinnedPlan = resolvedPinnedStepPlan
+                if (pinnedPlan != null && !(showVoiceTroubleshootBubble && !isInVoiceCall) && !isInputExpanded) {
+                    com.antigravity.mobile.ui.components.PinnedStepPlanFloatingOverlay(
+                        plan = pinnedPlan,
+                        isRunning = isStreamingOrRunning,
+                        isExpanded = isPinnedPlanExpanded,
+                        onExpandedChange = { expanded ->
+                            if (expanded) {
+                                dismissKeyboard()
+                                isOverviewHubExpanded = false
+                            }
+                            isPinnedPlanExpanded = expanded
+                        },
+                        isDimmedForOtherOverlay = isOverviewHubExpanded,
+                        maxAvailableHeight = maxHeight,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .zIndex(if (isPinnedPlanExpanded) 30f else 18f)
                     )
                 }
 
@@ -3675,11 +3768,23 @@ fun ChatScreen(
                             deliveredClientIds = uiState.recentlyDeliveredQueueClientIds,
                             confirmingClientIds = uiState.confirmingQueueClientIds,
                             queueMode = uiState.queueDeliveryMode,
+                            onSelectQueueMode = { mode -> viewModel.setQueueDeliveryMode(mode) },
                             onToggleQueueMode = { viewModel.toggleQueueDeliveryMode() },
+                            onSendAllMergedNow = {
+                                if (hasActiveBackgroundWork) {
+                                    dismissKeyboard()
+                                    queuedItemToSendNow = null
+                                    pendingSendAllMergedConfirm = true
+                                    showSendQueuedNowConfirmDialog = true
+                                } else {
+                                    viewModel.sendAllQueuedMergedNow()
+                                }
+                            },
                             cascadeId = uiState.cascadeId.ifBlank { cascadeId },
                             onSendNow = { item ->
                                 if (hasActiveBackgroundWork) {
                                     dismissKeyboard()
+                                    pendingSendAllMergedConfirm = false
                                     queuedItemToSendNow = item
                                     showSendQueuedNowConfirmDialog = true
                                 } else {
@@ -4872,6 +4977,7 @@ fun ChatScreen(
             onDismissRequest = {
                 showSendQueuedNowConfirmDialog = false
                 queuedItemToSendNow = null
+                pendingSendAllMergedConfirm = false
             },
             title = {
                 Text(
@@ -4892,10 +4998,14 @@ fun ChatScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        val sendAll = pendingSendAllMergedConfirm
                         val item = queuedItemToSendNow
                         showSendQueuedNowConfirmDialog = false
                         queuedItemToSendNow = null
-                        if (item != null) {
+                        pendingSendAllMergedConfirm = false
+                        if (sendAll) {
+                            viewModel.sendAllQueuedMergedNow()
+                        } else if (item != null) {
                             viewModel.sendQueuedMessageNow(item)
                         }
                     },
@@ -4909,6 +5019,7 @@ fun ChatScreen(
                     onClick = {
                         showSendQueuedNowConfirmDialog = false
                         queuedItemToSendNow = null
+                        pendingSendAllMergedConfirm = false
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.textSecondary)
                 ) {
