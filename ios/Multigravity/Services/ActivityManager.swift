@@ -83,8 +83,11 @@ public final class ActivityManager {
             }
         }
 
-        // 2. Deduplicate and attach observers to any already-alive activities on launch
+        // 2. Deduplicate and attach observers to any already-alive activities on launch,
+        //    and re-publish once so pre-upgrade or Push-to-Start cards immediately adopt
+        //    the latest lock-screen renderer and synced App Group theme/privacy preferences.
         reconcileActiveActivities()
+        refreshActiveActivitiesForDisplayPreference()
 
         // 3. Observe newly created activities (including ones launched remotely via Push-to-Start!)
         activityUpdatesTask = Task { [weak self] in
