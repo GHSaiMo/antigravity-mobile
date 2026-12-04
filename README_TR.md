@@ -287,22 +287,26 @@ Hata bildirimleri, özellik istekleri, tartışmalar ve sürüm duyuruları içi
 <a id="sponsor"></a>
 ## ☕ Destek ve Sponsorluk
 
-**Multigravity** tamamen ücretsiz, açık kaynaklı, reklamsızdır ve temel özelliklerde hiçbir ödeme duvarı yoktur. Günlük iş akışınızda size zaman kazandırıyorsa **Afdian** üzerinden projeye destek olabilirsiniz (WeChat Pay, Alipay ve tek seferlik/aylık özel tutarları destekler) — tüm destekler doğrudan süregelen altyapı giderlerini karşılamak için kullanılır:
+**Multigravity** tamamen ücretsiz, açık kaynaklı, reklamsızdır ve temel özelliklerde hiçbir ödeme duvarı yoktur. Günlük iş akışınızda size zaman kazandırıyorsa **Ko-fi** (PayPal / Visa / Mastercard, %0 platform komisyonu) veya **Afdian** (WeChat Pay / Alipay) üzerinden projeye destek olabilirsiniz — tüm destekler doğrudan süregelen altyapı giderlerini karşılamak için kullanılır:
 
 - 🌐 **9 bölgeli sıfır bilgi relay havuzu (`mgy-relay`)** ve VPS bant genişliği
 - 🔔 **APNs / anlık bildirim relay'i**, Cloudflare altyapısı ve web sitesi alan adı barındırması
 - 🍎 **Apple Developer Program yıllık üyeliği** (resmi iOS App Store ve TestFlight dağıtımı için)
 
 <p align="center">
-  <img src="images/wechat_sponsor.jpg" alt="WeChat Sponsorluk QR Kodu" width="240" />
-</p>
-
-<p align="center">
+  <a href="https://ko-fi.com/multigravity">
+    <img src="https://img.shields.io/badge/Ko--fi-Support_Multigravity-0D9488?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Ko-fi üzerinden Multigravity'ye destek ol" />
+  </a>
+  &nbsp;
   <a href="https://afdian.com/a/multigravity">
     <img src="https://img.shields.io/badge/Afdian-Sponsor_Multigravity-5E5CE6?style=for-the-badge" alt="Afdian üzerinden Multigravity'ye destek ol" />
   </a>
   <br />
-  <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
+  <a href="https://ko-fi.com/multigravity">https://ko-fi.com/multigravity</a> &nbsp;·&nbsp; <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
+</p>
+
+<p align="center">
+  <img src="images/wechat_sponsor.jpg" alt="WeChat Sponsorluk QR Kodu" width="240" />
 </p>
 
 ---

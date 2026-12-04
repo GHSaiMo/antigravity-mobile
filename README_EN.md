@@ -287,22 +287,26 @@ Scan the QR code below to join the **mgy WeChat User Group** (valid for 7 days; 
 <a id="sponsor"></a>
 ## ☕ Sponsor & Support
 
-**Multigravity** is completely free, open-source, ad-free, and has no paywalls on core features. If it saves you time in your daily workflow, consider supporting the project on **Afdian** (supports WeChat Pay, Alipay, and custom one-time or monthly amounts) — all sponsorships go directly toward covering ongoing infrastructure costs:
+**Multigravity** is completely free, open-source, ad-free, and has no paywalls on core features. If it saves you time in your daily workflow, consider buying the author a coffee on **Ko-fi** (PayPal / Visa / Mastercard, 0% platform fee) or **Afdian** (WeChat Pay / Alipay) — all sponsorships go directly toward covering ongoing infrastructure costs:
 
 - 🌐 **9-region zero-knowledge relay pool (`mgy-relay`)** & VPS bandwidth
 - 🔔 **APNs / push notification relay**, Cloudflare infrastructure & website domain hosting
 - 🍎 **Apple Developer Program annual membership** (for official iOS App Store & TestFlight distribution)
 
 <p align="center">
-  <img src="images/wechat_sponsor.jpg" alt="WeChat Sponsor QR Code" width="240" />
-</p>
-
-<p align="center">
+  <a href="https://ko-fi.com/multigravity">
+    <img src="https://img.shields.io/badge/Ko--fi-Buy_me_a_coffee-0D9488?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support Multigravity on Ko-fi" />
+  </a>
+  &nbsp;
   <a href="https://afdian.com/a/multigravity">
     <img src="https://img.shields.io/badge/Afdian-Sponsor_Multigravity-5E5CE6?style=for-the-badge" alt="Sponsor Multigravity on Afdian" />
   </a>
   <br />
-  <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
+  <a href="https://ko-fi.com/multigravity">https://ko-fi.com/multigravity</a> &nbsp;·&nbsp; <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
+</p>
+
+<p align="center">
+  <img src="images/wechat_sponsor.jpg" alt="WeChat Sponsor QR Code" width="240" />
 </p>
 
 ---
