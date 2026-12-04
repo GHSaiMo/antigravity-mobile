@@ -4,6 +4,10 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <b>繁體中文</b> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a>
 </p>
 
+> [!TIP]
+> 🤖 **Android Google Play 封閉測試招募中（急需 12+ 位 Android 夥伴協助正式上架）**  
+> Google Play 新規要求個人開發者須有至少 **12 位測試人員連續維持 14 天測試資格** 方能開放全球正式上架。花 30 秒前往官網私密提交你的 Google Play 信箱（最多可填 5 個，僅管理員後台可見、同瀏覽器隨時可修改；Play 版 `com.ghsaimo.multigravity` 與 GitHub 直裝 APK `com.antigravity.mobile` 共存不衝突）👉 **[前往官網報名加入 Google Play 內測](https://multigravity.app/play-beta?lang=zh-hant)**
+
 > **Google Antigravity AI Agent 的全端行動與遠端伴侶。**  
 > 隨時隨地，在 iPhone、iPhone Duo、iPad、Android 或手機瀏覽器上即時對話、審批決策、排程多代理工作流，並掌握上下文水位與額度消耗。  
 > 🔒 **本機官方直連 · 零憑證擷取**：本機 Go 閘道透過官方本機 **ConnectRPC** 協定直連你電腦上執行的正版 Antigravity，**絕不擷取 Google OAuth 憑證、非第三方 API 轉發**；遠端鏈路強制 `mgy-e2ee-v1` 零知識端對端加密，選用多帳號備用額度僅按需懶載入、不背景輪詢。  
