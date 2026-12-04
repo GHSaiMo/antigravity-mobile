@@ -236,9 +236,12 @@ data class GitCascadeRequest(
 )
 
 /** 会话内容搜索（language_server SearchConversations）。偏移量按 Unicode 码点计，不是 UTF-16 单元。 */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable
 data class SearchMatchRange(
+    @kotlinx.serialization.json.JsonNames("start")
     val startOffset: Int = 0,
+    @kotlinx.serialization.json.JsonNames("end")
     val endOffsetExclusive: Int = 0
 )
 

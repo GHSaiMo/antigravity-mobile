@@ -2180,6 +2180,8 @@ class ApiClient(
                     }
                     Result.success(body)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Result.failure(e)
             }

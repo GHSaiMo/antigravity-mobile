@@ -764,13 +764,20 @@ fun ConversationListScreen(
                                     firstCardWorkspaceIconBoundsInRoot = rect
                                 }
                             },
-                            contentResults = contentResults.filter { hit ->
-                                val matchesFilter = selectedWorkspaceFilter?.let { filter ->
-                                    val known = viewModel.getConversation(hit.cascadeId)
-                                        ?: hit.parentConversationId?.let { viewModel.getConversation(it) }
-                                    known != null && filter.matches(known)
-                                } ?: true
-                                matchesFilter && state.conversations.none { it.id == hit.cascadeId }
+                            contentResults = run {
+                                val visibleIds = state.conversations.mapTo(HashSet(state.conversations.size)) { it.id }
+                                val seenHitIds = HashSet<String>(contentResults.size)
+                                contentResults.filter { hit ->
+                                    val cid = hit.cascadeId.trim()
+                                    if (cid.isEmpty() || !seenHitIds.add(cid) || cid in visibleIds) {
+                                        return@filter false
+                                    }
+                                    selectedWorkspaceFilter?.let { filter ->
+                                        val known = viewModel.getConversation(cid)
+                                            ?: hit.parentConversationId?.trim()?.takeIf { it.isNotEmpty() }?.let { viewModel.getConversation(it) }
+                                        known != null && filter.matches(known)
+                                    } ?: true
+                                }
                             },
                             isSearchingContent = isSearchingContent,
                             onSelectContentHit = { hit ->
@@ -2269,6 +2276,13 @@ private fun ConversationListContent(
     val displayGroups = remember(conversations) {
         ConversationListViewModel.groupConversationsWithBranches(conversations)
     }
+    val uniqueContentResults = remember(contentResults) {
+        val seen = HashSet<String>(contentResults.size)
+        contentResults.filter { hit ->
+            val cid = hit.cascadeId.trim()
+            cid.isNotEmpty() && seen.add(cid)
+        }
+    }
     val isSearchingBranches = searchQuery.trim().isNotEmpty()
     val hasQuotaBar = quotaData?.currentAccount?.resolvedQuotaDisplay(selectedQuotaBucket) != null
     val hasSyncWarning = !syncWarningMessage.isNullOrBlank()
@@ -2590,18 +2604,12 @@ private fun ConversationListContent(
             }
         }
 
-        if (conversations.isEmpty() && contentResults.isEmpty() && !isSearchingContent) {
+        if (conversations.isEmpty() && uniqueContentResults.isEmpty() && !isSearchingContent) {
             item(key = "empty_placeholder") {
                 val activeFilter = selectedWorkspaceFilter
                 val hasStatusFilter = selectedStatusFilter != StatusQuickFilter.ALL
                 Column(
                     modifier = Modifier
-                        .animateItem(
-                            placementSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessLow
-                            )
-                        )
                         .fillMaxWidth()
                         .padding(vertical = 48.dp, horizontal = 16.dp),
                     verticalArrangement = Arrangement.Center,
@@ -3019,7 +3027,7 @@ private fun ConversationListContent(
         }
 
         // 对话内容命中（language_server 全文搜索），与上面的标题/工作区匹配并列
-        if (searchQuery.isNotBlank() && (contentResults.isNotEmpty() || isSearchingContent)) {
+        if (searchQuery.isNotBlank() && (uniqueContentResults.isNotEmpty() || isSearchingContent)) {
             item(key = "content_hits_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -3041,7 +3049,7 @@ private fun ConversationListContent(
                     }
                 }
             }
-            items(contentResults, key = { "hit_${it.cascadeId}" }) { hit ->
+            items(uniqueContentResults, key = { "hit_${it.cascadeId.trim()}" }) { hit ->
                 ContentHitCard(
                     hit = hit,
                     onClick = {

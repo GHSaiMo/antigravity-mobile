@@ -609,6 +609,7 @@ class ConversationListViewModel(
     val isSearchingContent: StateFlow<Boolean> = _isSearchingContent.asStateFlow()
 
     private var contentSearchJob: kotlinx.coroutines.Job? = null
+    private var contentSearchSeq: Long = 0L
 
     private val _quotaData = MutableStateFlow<CockpitQuotaResponse?>(null)
     val quotaData: StateFlow<CockpitQuotaResponse?> = _quotaData.asStateFlow()
@@ -1659,6 +1660,7 @@ class ConversationListViewModel(
 
     fun resetForGatewaySwitch() {
         stopAutoRefresh()
+        contentSearchSeq++
         contentSearchJob?.cancel()
         contentSearchJob = null
 
@@ -2525,11 +2527,17 @@ class ConversationListViewModel(
         fun groupConversationsWithBranches(items: List<ConversationItem>): List<BranchGroup> {
             if (items.isEmpty()) return emptyList()
             val byId = HashMap<String, ConversationItem>(items.size)
+            val uniqueItems = ArrayList<ConversationItem>(items.size)
             for (item in items) {
-                if (!byId.containsKey(item.id)) byId[item.id] = item
+                if (item.id.isBlank()) continue
+                if (!byId.containsKey(item.id)) {
+                    byId[item.id] = item
+                    uniqueItems.add(item)
+                }
             }
+            if (uniqueItems.isEmpty()) return emptyList()
             val branchesByRoot = LinkedHashMap<String, MutableList<ConversationItem>>()
-            val roots = ArrayList<ConversationItem>(items.size)
+            val roots = ArrayList<ConversationItem>(uniqueItems.size)
 
             fun resolveVisibleRootId(item: ConversationItem): String? {
                 if (!item.isSideQuestion) return null
@@ -2546,7 +2554,7 @@ class ConversationListViewModel(
                 return highestVisibleAncestor
             }
 
-            for (item in items) {
+            for (item in uniqueItems) {
                 val rootId = resolveVisibleRootId(item)
                 if (rootId != null) {
                     branchesByRoot.getOrPut(rootId) { mutableListOf() }.add(item)
@@ -2558,19 +2566,64 @@ class ConversationListViewModel(
                 BranchGroup(root = root, branches = branchesByRoot[root.id].orEmpty())
             }
             // 防御性兜底：极端环引用情况下不丢失任何会话
-            val emitted = HashSet<String>(items.size)
+            val emitted = HashSet<String>(uniqueItems.size)
             for (group in groups) {
                 emitted.add(group.root.id)
                 for (b in group.branches) emitted.add(b.id)
             }
-            if (emitted.size < items.size) {
-                for (item in items) {
+            if (emitted.size < uniqueItems.size) {
+                for (item in uniqueItems) {
                     if (emitted.add(item.id)) {
                         groups.add(BranchGroup(root = item, branches = emptyList()))
                     }
                 }
             }
             return groups
+        }
+
+        /**
+         * 清洗并去重 SearchConversations 返回的全文命中：
+         * - SQLite FTS5 按 chunk 索引，同一会话的多个分段命中会返回重复的 cascadeId；
+         *   必须在进入 LazyColumn 前按 cascadeId 去重并过滤空 ID，防止 `hit_<cascadeId>` 键冲突闪退。
+         * - 保留服务端排序最靠前的命中，若首条摘要为空则用后续同会话命中补全 snippet。
+         * - 排除子代理会话，并遵守当前工作区筛选（含父会话在作用域内的 `/btw` 旁路会话）。
+         */
+        internal fun sanitizeContentSearchResults(
+            results: List<ConversationSearchResult>,
+            rawConversations: List<ConversationItem>,
+            activeFilter: WorkspaceFilter?
+        ): List<ConversationSearchResult> {
+            if (results.isEmpty()) return emptyList()
+            val scopedIds = rawConversations
+                .asSequence()
+                .filter { !it.isSubagent && (activeFilter?.matches(it) ?: true) }
+                .map { it.id }
+                .toHashSet()
+
+            val deduped = LinkedHashMap<String, ConversationSearchResult>(results.size)
+            for (hit in results) {
+                val cid = hit.cascadeId.trim()
+                if (cid.isEmpty()) continue
+                val parentId = hit.parentConversationId?.trim().orEmpty()
+                val allowed = if (activeFilter != null) {
+                    cid in scopedIds || (hit.isSideQuestion && parentId.isNotEmpty() && parentId in scopedIds)
+                } else {
+                    scopedIds.isEmpty() || cid in scopedIds || (hit.isSideQuestion && parentId.isNotEmpty() && parentId in scopedIds)
+                }
+                if (!allowed) continue
+
+                val normalized = if (cid == hit.cascadeId) hit else hit.copy(cascadeId = cid)
+                val existing = deduped[cid]
+                if (existing == null) {
+                    deduped[cid] = normalized
+                } else if (existing.snippet.isBlank() && normalized.snippet.isNotBlank()) {
+                    deduped[cid] = existing.copy(
+                        snippet = normalized.snippet,
+                        snippetMatchRanges = normalized.snippetMatchRanges
+                    )
+                }
+            }
+            return deduped.values.toList()
         }
     }
 
@@ -2685,7 +2738,9 @@ class ConversationListViewModel(
 
     /** 输入停顿 350ms 后再查；少于 2 个字符不查（单字命中太泛）。 */
     private fun searchContent(query: String) {
+        val seq = ++contentSearchSeq
         contentSearchJob?.cancel()
+        contentSearchJob = null
         // 当前 Antigravity 没有 SearchConversations 时只保留按标题过滤，不再发必然失败的请求
         if (!GatewayCompatStore.isAvailable(GatewayFeature.SEARCH) || query.codePointCount(0, query.length) < 2) {
             _contentResults.value = emptyList()
@@ -2695,25 +2750,24 @@ class ConversationListViewModel(
         _isSearchingContent.value = true
         contentSearchJob = viewModelScope.launch {
             kotlinx.coroutines.delay(350)
-            apiClient.searchConversations(query)
+            if (seq != contentSearchSeq) return@launch
+            val result = apiClient.searchConversations(query)
+            if (seq != contentSearchSeq) return@launch
+            result
                 .onSuccess { results ->
-                    // 子代理会话不在列表里展示，也不作为搜索结果；同时遵守当前项目筛选
-                    val activeFilter = _selectedWorkspaceFilter.value
-                    val scopedIds = rawConversations
-                        .filter { !it.isSubagent && (activeFilter?.matches(it) ?: true) }
-                        .map { it.id }
-                        .toSet()
-                    _contentResults.value = if (activeFilter != null) {
-                        results.filter { it.cascadeId in scopedIds }
-                    } else {
-                        results.filter { scopedIds.isEmpty() || it.cascadeId in scopedIds }
-                    }
+                    _contentResults.value = sanitizeContentSearchResults(
+                        results = results,
+                        rawConversations = rawConversations,
+                        activeFilter = _selectedWorkspaceFilter.value
+                    )
                 }
                 .onFailure {
                     Log.w("ConvListVM", "Content search failed: ${it.message}")
                     _contentResults.value = emptyList()
                 }
-            _isSearchingContent.value = false
+            if (seq == contentSearchSeq) {
+                _isSearchingContent.value = false
+            }
         }
     }
 
@@ -2847,6 +2901,12 @@ class ConversationListViewModel(
     fun unpairActiveGateway(onAllRemoved: () -> Unit = {}) {
         if (prefs.isDemoMode) {
             stopAutoRefresh()
+            contentSearchSeq++
+            contentSearchJob?.cancel()
+            contentSearchJob = null
+            _searchQuery.value = ""
+            _contentResults.value = emptyList()
+            _isSearchingContent.value = false
             prefs.exitDemoMode()
             cacheManager?.clearAllSessions()
             _uiState.value = ConversationListUiState.Success(emptyList())
@@ -2896,6 +2956,12 @@ class ConversationListViewModel(
                 return
             }
             stopAutoRefresh()
+            contentSearchSeq++
+            contentSearchJob?.cancel()
+            contentSearchJob = null
+            _searchQuery.value = ""
+            _contentResults.value = emptyList()
+            _isSearchingContent.value = false
             prefs.clearActiveGatewayEndpointsOnly()
             cacheManager?.clearAllSessions()
             _uiState.value = ConversationListUiState.Success(emptyList())
@@ -2947,6 +3013,12 @@ class ConversationListViewModel(
             }
         }
         stopAutoRefresh()
+        contentSearchSeq++
+        contentSearchJob?.cancel()
+        contentSearchJob = null
+        _searchQuery.value = ""
+        _contentResults.value = emptyList()
+        _isSearchingContent.value = false
         cacheManager?.clearAllSessions()
         prefs.clear()
         _uiState.value = ConversationListUiState.Success(emptyList())
@@ -3016,6 +3088,9 @@ class ConversationListViewModel(
 
     override fun onCleared() {
         connectionManager?.removeOnRouteChangedListener(routeChangeListener)
+        contentSearchSeq++
+        contentSearchJob?.cancel()
+        contentSearchJob = null
         stopAutoRefresh()
         eventsClient.close()
         super.onCleared()

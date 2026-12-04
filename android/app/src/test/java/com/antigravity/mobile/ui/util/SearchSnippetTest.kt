@@ -1,6 +1,7 @@
 package com.antigravity.mobile.ui.util
 
 import com.antigravity.mobile.data.model.SearchMatchRange
+import com.antigravity.mobile.data.service.JsonConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,5 +49,34 @@ class SearchSnippetTest {
     fun overlappingRangesAreDropped() {
         val got = highlightRanges("abcdefgh", listOf(r(0, 4), r(2, 6), r(5, 7)))
         assertEquals(listOf(0 until 4, 5 until 7), got)
+    }
+
+    @Test
+    fun negativeAndExtremeOffsetsNeverThrow() {
+        val text = "中文abc😀"
+        val got = highlightRanges(
+            text,
+            listOf(
+                r(Int.MIN_VALUE, -1),
+                r(-5, 2),
+                r(5, Int.MAX_VALUE)
+            )
+        )
+        assertEquals(listOf(0 until 2, 5 until text.length), got)
+        assertEquals("中文", text.substring(got[0].first, got[0].last + 1))
+        assertEquals("😀", text.substring(got[1].first, got[1].last + 1))
+    }
+
+    @Test
+    fun decodesBothUpstreamAndFts5SearchMatchRangeFormats() {
+        val upstream = JsonConfig.instance.decodeFromString<SearchMatchRange>(
+            """{"startOffset": 4, "endOffsetExclusive": 9}"""
+        )
+        assertEquals(SearchMatchRange(4, 9), upstream)
+
+        val fts5 = JsonConfig.instance.decodeFromString<SearchMatchRange>(
+            """{"start": 12, "end": 18}"""
+        )
+        assertEquals(SearchMatchRange(12, 18), fts5)
     }
 }
