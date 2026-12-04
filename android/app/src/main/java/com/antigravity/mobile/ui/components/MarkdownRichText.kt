@@ -230,6 +230,19 @@ internal fun RichTextRenderer(
                                     rawTitle
                                 }
 
+                                val isExternalWeb = isExternalWebUrl(url)
+                                if (isExternalWeb) {
+                                    try {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                        }
+                                        context.startActivity(intent)
+                                    } catch (_: Exception) {
+                                        onPlanClick?.invoke(url, decodedTitle)
+                                    }
+                                    return@let
+                                }
+
                                 // Script and code files do not need to be accessible (safety filter).
                                 // Only inspect decodedTitle when the URL itself has no filename segment, so descriptive
                                 // link labels mentioning a source filename don't block opening .html / .md / .pdf targets.
@@ -328,7 +341,7 @@ internal fun normalizeBoldSpaces(text: String): String {
 }
 
 internal val INLINE_TOKEN_REGEX = Regex(
-    """(?<!\!)\[([^\]]+)\]\(([^)]+)\)|`([^`]+)`|\*\*\*([^\n]+?)\*\*\*|(?<![A-Za-z0-9_])___([^\n]+?)___(?![A-Za-z0-9_])|\*\*([^\n]+?)\*\*|(?<![A-Za-z0-9_])__([^\n]+?)__(?![A-Za-z0-9_])|(?<!\*)\*([^*\n]+?)\*(?!\*)|(?<![A-Za-z0-9_\\\{\}])_([^_\n\{\}]+?)_(?![A-Za-z0-9_\{])|~~([^\n]+?)~~"""
+    """(?<!\!)\[([^\]]+)\]\(([^)]+)\)|`([^`]+)`|\*\*\*([^\n]+?)\*\*\*|(?<![A-Za-z0-9_])___([^\n]+?)___(?![A-Za-z0-9_])|\*\*([^\n]+?)\*\*|(?<![A-Za-z0-9_])__([^\n]+?)__(?![A-Za-z0-9_])|(?<!\*)\*([^*\n]+?)\*(?!\*)|(?<![A-Za-z0-9_\\\{\}])_([^_\n\{\}]+?)_(?![A-Za-z0-9_\{])|~~([^\n]+?)~~|<(https?://[^<>\s]+)>"""
 )
 
 private val INLINE_MATH_TOKEN_REGEX = Regex("""\uE020M(\d+)\uE021""")
@@ -441,6 +454,11 @@ internal fun buildRichTextRenderData(
             val actionText = if (com.antigravity.mobile.data.service.FileIconResolver.isVideo(clean)) "点击预览并播放视频".loc else "点击放大查看图片".loc
             "\n[$actionText ($fn)]($linkTarget)"
         }
+    }
+
+    // Auto-link bare http(s):// URLs outside code spans & existing links
+    if (processed.contains("http://") || processed.contains("https://")) {
+        processed = autoLinkBareWebUrls(processed)
     }
 
     // Auto-link bare local previewable file paths (POSIX / ~/ / Windows) outside code spans & existing links
@@ -574,8 +592,38 @@ internal fun buildRichTextRenderData(
                 val italicText1 = match.groups[8]?.value
                 val italicText2 = match.groups[9]?.value
                 val strikeText = match.groups[10]?.value
+                val angleUrl = match.groups[11]?.value
 
                 when {
+                    angleUrl != null -> {
+                        val start = length
+                        append(angleUrl)
+                        addStyle(
+                            style = SpanStyle(
+                                color = colors.accentBlue,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = (baseFontSize.value * 0.88f).sp,
+                                fontWeight = if (isBold || baseFontWeight == FontWeight.Bold) FontWeight.Bold else FontWeight.Medium,
+                                fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
+                                textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None
+                            ),
+                            start = start,
+                            end = length
+                        )
+                        addStringAnnotation(
+                            tag = "URL",
+                            annotation = angleUrl,
+                            start = start,
+                            end = length
+                        )
+                        addStringAnnotation(
+                            tag = "URL_TITLE",
+                            annotation = angleUrl,
+                            start = start,
+                            end = length
+                        )
+                    }
+
                     linkText != null && linkUrl != null -> {
                         val isInnerBold = (linkText.startsWith("**") && linkText.endsWith("**") && linkText.length >= 4) ||
                                 (linkText.startsWith("__") && linkText.endsWith("__") && linkText.length >= 4)
@@ -584,11 +632,12 @@ internal fun buildRichTextRenderData(
                         }
                         val cleanTitle = FileIconResolver.strippingWeChatDisplayPrefix(rawCleanTitle)
                         val effectiveBold = isBold || isInnerBold
-                        val isPlan = linkUrl.contains("implementation_plan") || linkUrl.contains("walkthrough")
-                        val isScript = FileIconResolver.isScriptFile(linkUrl) || FileIconResolver.isScriptFile(cleanTitle)
+                        val isExternalWeb = isExternalWebUrl(linkUrl)
+                        val isPlan = !isExternalWeb && (linkUrl.contains("implementation_plan") || linkUrl.contains("walkthrough"))
+                        val isScript = !isExternalWeb && (FileIconResolver.isScriptFile(linkUrl) || FileIconResolver.isScriptFile(cleanTitle))
 
-                        // 1. Resolve SVG Icon (1:1 with iOS resolveIcon)
-                        val iconName = FileIconResolver.resolveIcon(cleanTitle) ?: FileIconResolver.resolveIcon(linkUrl)
+                        // 1. Resolve SVG Icon (1:1 with iOS resolveIcon); skip local file icons on external web URLs
+                        val iconName = if (isExternalWeb) null else (FileIconResolver.resolveIcon(cleanTitle) ?: FileIconResolver.resolveIcon(linkUrl))
                         if (iconName != null) {
                             val inlineId = "icon_${iconName}_${iconIndex++}"
                             val iconSp = (baseFontSize.value * 0.9f).sp
@@ -885,6 +934,191 @@ private fun scanAngleUrlEnd(text: String, start: Int): Int? {
         i++
     }
     return null
+}
+
+internal fun isExternalWebUrl(url: String): Boolean {
+    val lower = url.trim().lowercase()
+    if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+    if (lower.contains("/api/v1/files/raw") || lower.contains("/static/artifacts/")) return false
+    return true
+}
+
+private val BARE_WEB_URL_STOP_CHARS = setOf(
+    '<', '>', '"', '\'', '`',
+    '\uE010', '\uE011', '\uE014', '\uE015', '\uE020', '\uE021',
+    '（', '）', '【', '】', '「', '」', '『', '』', '《', '》',
+    '，', '。', '；', '：', '、', '！', '？', '“', '”', '‘', '’'
+)
+
+private val BARE_WEB_URL_TRAILING_PUNCT = setOf(
+    '.', ',', ';', ':', '!', '?', '\'', '"', '*', '~',
+    '。', '，', '；', '：', '、', '！', '？', '”', '’',
+    '）', '】', '」', '』', '》'
+)
+
+private fun scanBareWebUrlEnd(text: String, start: Int): Int? {
+    if (start > 0) {
+        val prev = text[start - 1]
+        if (prev.code < 128 && (prev.isLetterOrDigit() || prev == '_')) return null
+    }
+    val schemeLen = when {
+        text.startsWith("https://", start) -> 8
+        text.startsWith("http://", start) -> 7
+        else -> return null
+    }
+    var i = start + schemeLen
+    var parenDepth = 0
+    var bracketDepth = 0
+    while (i < text.length) {
+        val ch = text[i]
+        if (ch.isWhitespace() || ch in BARE_WEB_URL_STOP_CHARS) break
+        when (ch) {
+            '(' -> parenDepth++
+            ')' -> {
+                if (parenDepth == 0) break
+                parenDepth--
+            }
+            '[' -> bracketDepth++
+            ']' -> {
+                if (bracketDepth == 0) break
+                bracketDepth--
+            }
+        }
+        i++
+    }
+    return if (i > start + schemeLen) i else null
+}
+
+internal fun trimBareWebUrl(raw: String): Pair<String, String> {
+    var end = raw.length
+    while (end > 0) {
+        val ch = raw[end - 1]
+        if (ch in BARE_WEB_URL_TRAILING_PUNCT || ch in BARE_WEB_URL_STOP_CHARS) {
+            end--
+            continue
+        }
+        if (ch == ')') {
+            val openCount = raw.substring(0, end).count { it == '(' }
+            val closeCount = raw.substring(0, end).count { it == ')' }
+            if (closeCount > openCount) {
+                end--
+                continue
+            }
+        }
+        if (ch == ']') {
+            val openCount = raw.substring(0, end).count { it == '[' }
+            val closeCount = raw.substring(0, end).count { it == ']' }
+            if (closeCount > openCount) {
+                end--
+                continue
+            }
+        }
+        if (ch == '}') {
+            val openCount = raw.substring(0, end).count { it == '{' }
+            val closeCount = raw.substring(0, end).count { it == '}' }
+            if (closeCount > openCount) {
+                end--
+                continue
+            }
+        }
+        break
+    }
+    return raw.substring(0, end) to raw.substring(end)
+}
+
+private fun hasValidWebUrlHost(url: String): Boolean {
+    val schemeLen = when {
+        url.startsWith("https://") -> 8
+        url.startsWith("http://") -> 7
+        else -> return false
+    }
+    if (url.length <= schemeLen) return false
+    val rest = url.substring(schemeLen)
+    val hostEnd = rest.indexOfAny(charArrayOf('/', '?', '#')).let { if (it < 0) rest.length else it }
+    val authority = rest.substring(0, hostEnd)
+    val hostPort = authority.substringAfterLast('@')
+    if (hostPort.isEmpty()) return false
+    val host = if (hostPort.startsWith("[")) {
+        hostPort.substringAfter('[').substringBefore(']')
+    } else {
+        hostPort.substringBefore(':')
+    }
+    return host.isNotEmpty() && !host.startsWith(".") && !host.endsWith(".")
+}
+
+internal fun findBareWebUrlRanges(text: String): List<Pair<IntRange, String>> {
+    if (!text.contains("http://") && !text.contains("https://")) return emptyList()
+    val results = mutableListOf<Pair<IntRange, String>>()
+    var i = 0
+    while (i < text.length) {
+        val bareEnd = scanBareWebUrlEnd(text, i)
+        if (bareEnd != null) {
+            val rawSpan = text.substring(i, bareEnd)
+            val (urlPart, _) = trimBareWebUrl(rawSpan)
+            if (hasValidWebUrlHost(urlPart)) {
+                results.add((i until (i + urlPart.length)) to urlPart)
+            }
+            i = bareEnd
+            continue
+        }
+        i++
+    }
+    return results
+}
+
+internal fun autoLinkBareWebUrls(text: String): String {
+    if (!text.contains("http://") && !text.contains("https://")) return text
+
+    fun processNonCodeSegment(segment: String): String {
+        if (!segment.contains("http://") && !segment.contains("https://")) return segment
+        val out = StringBuilder(segment.length + 16)
+        var i = 0
+        while (i < segment.length) {
+            if (segment[i] == '\\' && i + 1 < segment.length) {
+                out.append(segment[i]).append(segment[i + 1])
+                i += 2
+                continue
+            }
+            if (segment[i] == '[') {
+                val linkEnd = scanMarkdownLinkEnd(segment, i)
+                if (linkEnd != null) {
+                    out.append(segment, i, linkEnd)
+                    i = linkEnd
+                    continue
+                }
+            }
+            if (segment[i] == '<') {
+                val autoEnd = scanAngleUrlEnd(segment, i)
+                if (autoEnd != null) {
+                    out.append(segment, i, autoEnd)
+                    i = autoEnd
+                    continue
+                }
+            }
+            val bareEnd = scanBareWebUrlEnd(segment, i)
+            if (bareEnd != null) {
+                val rawSpan = segment.substring(i, bareEnd)
+                val (urlPart, trailing) = trimBareWebUrl(rawSpan)
+                if (hasValidWebUrlHost(urlPart)) {
+                    out.append('<').append(urlPart).append('>').append(trailing)
+                } else {
+                    out.append(rawSpan)
+                }
+                i = bareEnd
+                continue
+            }
+            out.append(segment[i])
+            i++
+        }
+        return out.toString()
+    }
+
+    if (!text.contains('`')) return processNonCodeSegment(text)
+    val sb = StringBuilder(text.length + 16)
+    for ((seg, isCode) in splitCodeSpans(text)) {
+        sb.append(if (isCode) seg else processNonCodeSegment(seg))
+    }
+    return sb.toString()
 }
 
 private fun scanBareUrlEnd(text: String, start: Int): Int? {
@@ -1272,8 +1506,25 @@ internal fun buildCompactMarkdownPreview(
                 val italicText1 = match.groups[8]?.value
                 val italicText2 = match.groups[9]?.value
                 val strikeText = match.groups[10]?.value
+                val angleUrl = match.groups[11]?.value
 
                 when {
+                    angleUrl != null -> {
+                        val start = length
+                        append(angleUrl)
+                        addStyle(
+                            SpanStyle(
+                                color = colors.accentBlue,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = (baseFontSize.value * 0.9f).sp,
+                                fontWeight = if (isBold) FontWeight.Bold else FontWeight.Medium,
+                                fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
+                                textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None
+                            ),
+                            start,
+                            length
+                        )
+                    }
                     linkText != null && linkUrl != null -> {
                         val isInnerBold = (linkText.startsWith("**") && linkText.endsWith("**") && linkText.length >= 4) ||
                             (linkText.startsWith("__") && linkText.endsWith("__") && linkText.length >= 4)

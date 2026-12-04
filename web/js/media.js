@@ -1731,6 +1731,79 @@ function autoLinkBareLocalPathsInHtml(html, stashHtmlBlock, cleanWxText) {
     return 0;
   };
 
+  const BARE_WEB_URL_STOP_CHARS = new Set([
+    "<", ">", "\"", "'", "`",
+    "\uE010", "\uE011", "\uE014", "\uE015", "\uE020", "\uE021",
+    "（", "）", "【", "】", "「", "」", "『", "』", "《", "》",
+    "，", "。", "；", "：", "、", "！", "？", "“", "”", "‘", "’"
+  ]);
+  const BARE_WEB_URL_TRAILING_PUNCT = new Set([
+    ".", ",", ";", ":", "!", "?", "'", "\"", "*", "~",
+    "。", "，", "；", "：", "、", "！", "？", "”", "’",
+    "）", "】", "」", "』", "》"
+  ]);
+
+  const trimBareWebUrl = (raw) => {
+    let end = raw.length;
+    while (end > 0) {
+      const ch = raw[end - 1];
+      if (BARE_WEB_URL_TRAILING_PUNCT.has(ch) || BARE_WEB_URL_STOP_CHARS.has(ch)) {
+        end--;
+        continue;
+      }
+      if (ch === ")") {
+        const sub = raw.slice(0, end);
+        if ((sub.match(/\)/g) || []).length > (sub.match(/\(/g) || []).length) {
+          end--;
+          continue;
+        }
+      }
+      if (ch === "]") {
+        const sub = raw.slice(0, end);
+        if ((sub.match(/\]/g) || []).length > (sub.match(/\[/g) || []).length) {
+          end--;
+          continue;
+        }
+      }
+      if (ch === "}") {
+        const sub = raw.slice(0, end);
+        if ((sub.match(/\}/g) || []).length > (sub.match(/\{/g) || []).length) {
+          end--;
+          continue;
+        }
+      }
+      break;
+    }
+    return { url: raw.slice(0, end), trailing: raw.slice(end) };
+  };
+
+  const hasValidWebHost = (url) => {
+    const schemeLen = url.startsWith("https://") ? 8 : (url.startsWith("http://") ? 7 : 0);
+    if (!schemeLen || url.length <= schemeLen) return false;
+    const rest = url.slice(schemeLen);
+    const slashIdx = rest.search(/[/?#]/);
+    const authority = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
+    const hostPort = authority.includes("@") ? authority.slice(authority.lastIndexOf("@") + 1) : authority;
+    if (!hostPort) return false;
+    const host = hostPort.startsWith("[")
+      ? hostPort.slice(1, hostPort.indexOf("]") >= 0 ? hostPort.indexOf("]") : hostPort.length)
+      : hostPort.split(":")[0];
+    return Boolean(host) && !host.startsWith(".") && !host.endsWith(".");
+  };
+
+  const scanAngleWebUrlEnd = (str, idx) => {
+    if (str[idx] !== "<") return 0;
+    if (!str.startsWith("https://", idx + 1) && !str.startsWith("http://", idx + 1)) return 0;
+    let j = idx + 1;
+    while (j < str.length) {
+      const c = str[j];
+      if (/\s/.test(c) || c === "<") return 0;
+      if (c === ">") return j + 1;
+      j++;
+    }
+    return 0;
+  };
+
   const scanBareUrlEnd = (str, idx) => {
     if (idx > 0 && /[A-Za-z0-9_]/.test(str[idx - 1])) return 0;
     let schemeLen = 0;
@@ -1738,12 +1811,13 @@ function autoLinkBareLocalPathsInHtml(html, stashHtmlBlock, cleanWxText) {
     else if (str.startsWith("https://", idx)) schemeLen = 8;
     else if (str.startsWith("http://", idx) || str.startsWith("file://", idx)) schemeLen = 7;
     if (!schemeLen) return 0;
+    const isWeb = schemeLen === 8 || str.startsWith("http://", idx);
     let j = idx + schemeLen;
     let parenDepth = 0;
     let bracketDepth = 0;
     while (j < str.length) {
       const c = str[j];
-      if (/\s/.test(c) || c === "<" || c === ">") break;
+      if (/\s/.test(c) || c === "<" || c === ">" || (isWeb && BARE_WEB_URL_STOP_CHARS.has(c))) break;
       if (c === "(") parenDepth++;
       else if (c === ")") {
         if (parenDepth === 0) break;
@@ -1784,8 +1858,43 @@ function autoLinkBareLocalPathsInHtml(html, stashHtmlBlock, cleanWxText) {
           continue;
         }
       }
+      const angleEnd = scanAngleWebUrlEnd(raw, i);
+      if (angleEnd > i) {
+        const innerUrl = raw.slice(i + 1, angleEnd - 1);
+        if (hasValidWebHost(innerUrl) && isSafeURL(innerUrl)) {
+          if (i > plainStart) {
+            out += escapeHtml(raw.slice(plainStart, i));
+          }
+          const escUrl = escapeHtml(innerUrl);
+          const anchorHtml = `<a href="${escUrl}" class="text-link" target="_blank" rel="noopener noreferrer"><span>${escUrl}</span></a>`;
+          out += stashHtmlBlock(anchorHtml, innerUrl);
+          i = angleEnd;
+          plainStart = angleEnd;
+          continue;
+        }
+        i = angleEnd;
+        continue;
+      }
       const bareUrlEnd = scanBareUrlEnd(raw, i);
       if (bareUrlEnd > i) {
+        const rawUrlSpan = raw.slice(i, bareUrlEnd);
+        if (rawUrlSpan.startsWith("http://") || rawUrlSpan.startsWith("https://")) {
+          const { url: urlPart, trailing } = trimBareWebUrl(rawUrlSpan);
+          if (hasValidWebHost(urlPart) && isSafeURL(urlPart)) {
+            if (i > plainStart) {
+              out += escapeHtml(raw.slice(plainStart, i));
+            }
+            const escUrl = escapeHtml(urlPart);
+            const anchorHtml = `<a href="${escUrl}" class="text-link" target="_blank" rel="noopener noreferrer"><span>${escUrl}</span></a>`;
+            out += stashHtmlBlock(anchorHtml, urlPart);
+            if (trailing) {
+              out += escapeHtml(trailing);
+            }
+            i = bareUrlEnd;
+            plainStart = bareUrlEnd;
+            continue;
+          }
+        }
         i = bareUrlEnd;
         continue;
       }
@@ -2016,21 +2125,23 @@ function renderInlineMarkdown(text) {
     const rawLinkText = cleanWxText(decodeFragmentToRaw(linkText));
     const displayLinkText = cleanWxText(linkText);
     if (!isSafeURL(rawUrl)) return `${displayLinkText}`;
+    const lower = rawUrl.toLowerCase();
+    const isExternalOrigin = typeof location === "undefined" || !location?.host || !lower.includes(location.host.toLowerCase());
+    const isExternalWeb = /^https?:\/\//i.test(rawUrl) && !lower.includes("/api/v1/files/raw") && !lower.includes("/static/artifacts/") && isExternalOrigin;
     if (isImageResource(rawUrl)) {
       return stashHtmlBlock(buildImageThumbnailCard(rawUrl, null, rawLinkText), rawLinkText);
     }
-    const icon = resolveFileIcon(rawLinkText) || resolveFileIcon(rawUrl);
-    const lower = rawUrl.toLowerCase();
+    const icon = isExternalWeb ? null : (resolveFileIcon(rawLinkText) || resolveFileIcon(rawUrl));
     const lowerPath = lower.split("#")[0].split("?")[0].replace(/:l?\d+(?:[:-]l?\d+)?$/i, "");
-    const isDoc = isPreviewableDocumentResource(rawUrl);
-    const isMd = !isDoc && (lowerPath.endsWith(".md") || lowerPath.endsWith(".markdown") || lower.includes("/brain/") || lower.includes("implementation_plan") || lower.includes("walkthrough"));
-    const isPlan = !isDoc && (lower.includes("implementation_plan") || rawLinkText.toLowerCase().includes("implementation_plan") || lower.includes("walkthrough") || rawLinkText.toLowerCase().includes("walkthrough"));
+    const isDoc = !isExternalWeb && isPreviewableDocumentResource(rawUrl);
+    const isMd = !isExternalWeb && !isDoc && (lowerPath.endsWith(".md") || lowerPath.endsWith(".markdown") || lower.includes("/brain/") || lower.includes("implementation_plan") || lower.includes("walkthrough"));
+    const isPlan = !isExternalWeb && !isDoc && (lower.includes("implementation_plan") || rawLinkText.toLowerCase().includes("implementation_plan") || lower.includes("walkthrough") || rawLinkText.toLowerCase().includes("walkthrough"));
     const extraClass = isPlan ? " plan-btn-link" : (isMd ? " markdown-file-link" : "");
     const arrowSvg = isPlan ? '<svg class="plan-btn-arrow" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>' : '';
     const href = protectMdAttr(escapeHtml(rawUrl));
     const titleAttr = protectMdAttr(escapeHtml(rawLinkText));
     const mdAttrs = isMd ? ` data-md-url="${href}" data-md-title="${titleAttr}"` : "";
-    const isExtHttp = !isMd && !isDoc && /^https?:\/\//i.test(rawUrl) && (!location?.host || !lower.includes(location.host.toLowerCase()));
+    const isExtHttp = isExternalWeb || (!isMd && !isDoc && /^https?:\/\//i.test(rawUrl) && isExternalOrigin);
     const extAttrs = isExtHttp ? ` target="_blank" rel="noopener noreferrer"` : ` rel="noopener noreferrer"`;
     if (icon) {
       return `<a href="${href}" class="file-link${extraClass}"${mdAttrs}${extAttrs}><img src="/icons/files/${icon}.svg" class="file-icon" alt="" /><span>${displayLinkText}</span>${arrowSvg}</a>`;

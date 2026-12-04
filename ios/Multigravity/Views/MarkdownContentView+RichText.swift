@@ -233,6 +233,11 @@ extension MarkdownContentView {
             }
         }
 
+        // Auto-link bare http(s):// URLs outside code spans & existing links
+        if text.contains("http://") || text.contains("https://") {
+            text = autoLinkBareWebURLs(in: text)
+        }
+
         // Auto-link bare local previewable file paths (POSIX / ~/ / Windows) outside code spans & existing links
         if text.contains("/") || text.contains("\\") {
             text = autoLinkBareLocalPaths(in: text)
@@ -318,7 +323,8 @@ extension MarkdownContentView {
             func finishCurrentLink() {
                 guard let url = currentLinkUrl, let startIdx = currentLinkStartIndex else { return }
                 let linkText = currentLinkRunsText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let icon = FileIconResolver.resolveIcon(for: linkText) ?? FileIconResolver.resolveIcon(for: url.absoluteString) {
+                if !Self.isExternalWebURL(url),
+                   let icon = FileIconResolver.resolveIcon(for: linkText) ?? FileIconResolver.resolveIcon(for: url.absoluteString) {
                     overlayOps.append(.icon(name: icon, at: startIdx))
                 }
                 currentLinkUrl = nil
@@ -1117,6 +1123,198 @@ extension MarkdownContentView {
         }
 
         guard text.contains("`") else {
+            return processNonCodeSegment(text)
+        }
+        return splitCodeSpans(in: text).map { seg in
+            seg.isCode ? seg.content : processNonCodeSegment(seg.content)
+        }.joined()
+    }
+
+    static func isExternalWebURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            return false
+        }
+        let lower = url.absoluteString.lowercased()
+        if lower.contains("/api/v1/files/raw") || lower.contains("/static/artifacts/") {
+            return false
+        }
+        return true
+    }
+
+    private static let bareWebURLTrailingPunct: Set<Character> = [
+        ".", ",", ";", ":", "!", "?", "'", "\"", "*", "~",
+        "。", "，", "；", "：", "、", "！", "？", "”", "’",
+        "）", "】", "」", "』", "》"
+    ]
+
+    static func trimBareWebURL(_ raw: String) -> (url: String, trailing: String) {
+        let chars = Array(raw)
+        var end = chars.count
+        while end > 0 {
+            let ch = chars[end - 1]
+            if bareWebURLTrailingPunct.contains(ch) || bareLocalPathStopChars.contains(ch) {
+                end -= 1
+                continue
+            }
+            if ch == ")" {
+                let openCount = chars[0..<end].filter { $0 == "(" }.count
+                let closeCount = chars[0..<end].filter { $0 == ")" }.count
+                if closeCount > openCount {
+                    end -= 1
+                    continue
+                }
+            }
+            if ch == "]" {
+                let openCount = chars[0..<end].filter { $0 == "[" }.count
+                let closeCount = chars[0..<end].filter { $0 == "]" }.count
+                if closeCount > openCount {
+                    end -= 1
+                    continue
+                }
+            }
+            if ch == "}" {
+                let openCount = chars[0..<end].filter { $0 == "{" }.count
+                let closeCount = chars[0..<end].filter { $0 == "}" }.count
+                if closeCount > openCount {
+                    end -= 1
+                    continue
+                }
+            }
+            break
+        }
+        let urlPart = String(chars[0..<end])
+        let trailingPart = end < chars.count ? String(chars[end..<chars.count]) : ""
+        return (urlPart, trailingPart)
+    }
+
+    private static let bareWebURLStopChars: Set<Character> = [
+        "<", ">", "\"", "'", "`",
+        "\u{E010}", "\u{E011}", "\u{E014}", "\u{E015}", "\u{E020}", "\u{E021}",
+        "（", "）", "【", "】", "「", "」", "『", "』", "《", "》",
+        "，", "。", "；", "：", "、", "！", "？", "“", "”", "‘", "’"
+    ]
+
+    private static func scanBareWebURL(in chars: [Character], from start: Int) -> Int? {
+        if start > 0 {
+            let prev = chars[start - 1]
+            if prev.isASCII && (prev.isLetter || prev.isNumber || prev == "_") {
+                return nil
+            }
+        }
+        let maxPrefix = min(chars.count, start + 8)
+        let prefix = String(chars[start..<maxPrefix])
+        let schemeLen: Int
+        if prefix.hasPrefix("https://") {
+            schemeLen = 8
+        } else if prefix.hasPrefix("http://") {
+            schemeLen = 7
+        } else {
+            return nil
+        }
+        var i = start + schemeLen
+        var parenDepth = 0
+        var bracketDepth = 0
+        while i < chars.count {
+            let ch = chars[i]
+            if ch.isWhitespace || bareWebURLStopChars.contains(ch) {
+                break
+            }
+            if ch == "(" {
+                parenDepth += 1
+            } else if ch == ")" {
+                if parenDepth == 0 { break }
+                parenDepth -= 1
+            } else if ch == "[" {
+                bracketDepth += 1
+            } else if ch == "]" {
+                if bracketDepth == 0 { break }
+                bracketDepth -= 1
+            }
+            i += 1
+        }
+        return i > start + schemeLen ? i : nil
+    }
+
+    static func findBareWebURLRanges(in text: String) -> [(range: Range<String.Index>, url: URL)] {
+        guard text.contains("http://") || text.contains("https://") else { return [] }
+        let chars = Array(text)
+        let indices = Array(text.indices)
+        var results: [(Range<String.Index>, URL)] = []
+        var i = 0
+        while i < chars.count {
+            if let bareEnd = scanBareWebURL(in: chars, from: i) {
+                let rawSpan = String(chars[i..<bareEnd])
+                let (urlPart, _) = trimBareWebURL(rawSpan)
+                let minSchemeLen = urlPart.hasPrefix("https://") ? 8 : 7
+                if urlPart.count > minSchemeLen,
+                   let parsed = URL(string: urlPart),
+                   let host = parsed.host,
+                   !host.isEmpty {
+                    let trimmedCharCount = urlPart.count
+                    let startIdx = indices[i]
+                    let endPos = i + trimmedCharCount
+                    let endIdx = endPos < indices.count ? indices[endPos] : text.endIndex
+                    results.append((startIdx..<endIdx, parsed))
+                }
+                i = bareEnd
+                continue
+            }
+            i += 1
+        }
+        return results
+    }
+
+    static func autoLinkBareWebURLs(in text: String) -> String {
+        guard text.contains("http://") || text.contains("https://") else { return text }
+
+        func processNonCodeSegment(_ segment: String) -> String {
+            guard segment.contains("http://") || segment.contains("https://") else { return segment }
+            let chars = Array(segment)
+            var out = ""
+            out.reserveCapacity(segment.count + 16)
+            var i = 0
+            while i < chars.count {
+                if chars[i] == "\\", i + 1 < chars.count {
+                    out.append(chars[i])
+                    out.append(chars[i + 1])
+                    i += 2
+                    continue
+                }
+                if chars[i] == "[", let linkMatch = scanMarkdownLink(in: chars, from: i) {
+                    out.append(contentsOf: chars[i..<linkMatch.nextIndex])
+                    i = linkMatch.nextIndex
+                    continue
+                }
+                if chars[i] == "<", let autoEnd = scanAngleURL(in: chars, from: i) {
+                    out.append(contentsOf: chars[i..<autoEnd])
+                    i = autoEnd
+                    continue
+                }
+                if let bareEnd = scanBareWebURL(in: chars, from: i) {
+                    let rawSpan = String(chars[i..<bareEnd])
+                    let (urlPart, trailing) = trimBareWebURL(rawSpan)
+                    let minSchemeLen = urlPart.hasPrefix("https://") ? 8 : 7
+                    if urlPart.count > minSchemeLen,
+                       let parsed = URL(string: urlPart),
+                       let host = parsed.host,
+                       !host.isEmpty {
+                        out.append("<")
+                        out.append(urlPart)
+                        out.append(">")
+                        out.append(trailing)
+                    } else {
+                        out.append(rawSpan)
+                    }
+                    i = bareEnd
+                    continue
+                }
+                out.append(chars[i])
+                i += 1
+            }
+            return out
+        }
+
+        if !text.contains("`") {
             return processNonCodeSegment(text)
         }
         return splitCodeSpans(in: text).map { seg in

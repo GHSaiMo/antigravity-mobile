@@ -412,6 +412,20 @@ extension ChatView {
             }
         }
         
+        // 0.5 External Web URLs: route BEFORE local file/markdown extension checks so public URLs
+        // ending in .html / .md / .json / .zip / .png open in browser instead of local file downloader.
+        let isExternalWeb = MarkdownContentView.isExternalWebURL(url)
+        if isExternalWeb {
+            if GitHubPRLinkExtractor.parse(url: url) != nil {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                selectedGitHubPRItem = IdentifiableURL(url: url)
+                return .handled
+            }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            viewModel.openInAppBrowser(url: url)
+            return .handled
+        }
+
         let uriParam = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "uri" })?.value
         let decodedFileName: String = {
             if let param = uriParam, !param.isEmpty {

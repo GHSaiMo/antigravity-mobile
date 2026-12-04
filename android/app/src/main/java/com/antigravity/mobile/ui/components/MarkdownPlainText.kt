@@ -81,6 +81,7 @@ object MarkdownPlainText {
             when {
                 g[1] != null -> stripInline(g[1]!!.value)
                 g[3] != null -> g[3]!!.value
+                g[11] != null -> g[11]!!.value
                 else -> {
                     val inner = (4..10).firstNotNullOfOrNull { g[it]?.value } ?: m.value
                     stripInline(inner)

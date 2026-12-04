@@ -1086,7 +1086,6 @@ public struct ChatView: View {
                 SafariWebViewSheet(url: item.url) {
                     viewModel.closeInAppBrowser()
                 }
-                .ignoresSafeArea()
             }
             .sheet(item: $selectedGitHubPRItem) { item in
                 GitHubPRDetailSheet(url: item.url) { browserURL in

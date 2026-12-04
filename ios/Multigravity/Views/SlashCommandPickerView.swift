@@ -61,13 +61,13 @@ public enum SlashCommandTextRenderer {
             mentions: mentions,
             availableCommands: availableCommands
         )
-        guard !segments.isEmpty else { return Text(text) }
+        guard !segments.isEmpty else { return renderPlainTextWithLinks(text) }
 
         var result = Text("")
         for seg in segments {
             switch seg {
             case .text(let str):
-                result = result + Text(str)
+                result = result + renderPlainTextWithLinks(str)
             case .slash(let mention):
                 let iconKey = SlashCommandIconCatalog.resolveIcon(name: mention.name, icon: mention.icon, kind: mention.kind)
                 let iconText: Text = {
@@ -92,6 +92,32 @@ public enum SlashCommandTextRenderer {
             }
         }
         return result
+    }
+
+    private static func renderPlainTextWithLinks(_ str: String) -> Text {
+        guard str.contains("http://") || str.contains("https://") else {
+            return Text(verbatim: str)
+        }
+        let matches = MarkdownContentView.findBareWebURLRanges(in: str)
+        guard !matches.isEmpty else {
+            return Text(verbatim: str)
+        }
+        var attr = AttributedString()
+        var cursor = str.startIndex
+        for item in matches {
+            if item.range.lowerBound > cursor {
+                attr.append(AttributedString(str[cursor..<item.range.lowerBound]))
+            }
+            var linkAttr = AttributedString(str[item.range])
+            linkAttr.link = item.url
+            linkAttr.underlineStyle = Text.LineStyle.single
+            attr.append(linkAttr)
+            cursor = item.range.upperBound
+        }
+        if cursor < str.endIndex {
+            attr.append(AttributedString(str[cursor..<str.endIndex]))
+        }
+        return Text(attr)
     }
 }
 

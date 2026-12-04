@@ -101,6 +101,30 @@ fun SlashCommandIcon(
 
 object SlashCommandTextRenderer {
     const val SKILL_DEF_ANNOTATION_TAG = "SKILL_DEF"
+    const val WEB_URL_ANNOTATION_TAG = "WEB_URL"
+
+    private fun AnnotatedString.Builder.appendPlainWithWebUrls(plain: String) {
+        val matches = findBareWebUrlRanges(plain)
+        if (matches.isEmpty()) {
+            append(plain)
+            return
+        }
+        var cursor = 0
+        for ((range, url) in matches) {
+            if (range.first > cursor) {
+                append(plain.substring(cursor, range.first))
+            }
+            pushStringAnnotation(tag = WEB_URL_ANNOTATION_TAG, annotation = url)
+            withStyle(SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) {
+                append(plain.substring(range.first, range.last + 1))
+            }
+            pop()
+            cursor = range.last + 1
+        }
+        if (cursor < plain.length) {
+            append(plain.substring(cursor))
+        }
+    }
 
     fun buildInlineText(
         text: String,
@@ -111,13 +135,13 @@ object SlashCommandTextRenderer {
     ): Pair<AnnotatedString, Map<String, InlineTextContent>> {
         val segments = SlashCommandTextTokenizer.tokenize(text, mentions, availableCommands)
         if (segments.isEmpty()) {
-            return AnnotatedString(text) to emptyMap()
+            return buildAnnotatedString { appendPlainWithWebUrls(text) } to emptyMap()
         }
         val inlineMap = mutableMapOf<String, InlineTextContent>()
         val annotated = buildAnnotatedString {
             for (seg in segments) {
                 when (seg) {
-                    is SlashTextSegment.Text -> append(seg.content)
+                    is SlashTextSegment.Text -> appendPlainWithWebUrls(seg.content)
                     is SlashTextSegment.Slash -> {
                         val inlineId = "slash_${seg.mention.name}_${inlineMap.size}"
                         val resolvedKey = SlashCommandIconCatalog.resolveIcon(seg.mention.name, seg.mention.icon, seg.mention.kind)

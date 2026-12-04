@@ -1,7 +1,9 @@
 package com.antigravity.mobile.ui.components
 
 import com.antigravity.mobile.ui.util.loc
+import android.content.Intent
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -883,6 +885,13 @@ fun MessageBubble(
                             end = userAnnotatedText.length
                         ).isNotEmpty()
                     }
+                    val hasWebUrlLinks = remember(userAnnotatedText) {
+                        userAnnotatedText.getStringAnnotations(
+                            tag = SlashCommandTextRenderer.WEB_URL_ANNOTATION_TAG,
+                            start = 0,
+                            end = userAnnotatedText.length
+                        ).isNotEmpty()
+                    }
                     var userTextLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
                     Text(
                         text = userAnnotatedText,
@@ -891,26 +900,42 @@ fun MessageBubble(
                         fontSize = (15.5f * bodyScale).sp,
                         lineHeight = (21f * bodyScale).sp,
                         onTextLayout = { userTextLayoutResult = it },
-                        modifier = if (hasSkillDefLinks && onPlanClick != null) {
+                        modifier = if ((hasSkillDefLinks && onPlanClick != null) || hasWebUrlLinks) {
                             Modifier.pointerInput(userAnnotatedText, onPlanClick) {
                                 detectTapGestures(
                                     onTap = { pos ->
                                         val layout = userTextLayoutResult
-                                        val hit = layout?.let {
-                                            val offset = it.getOffsetForPosition(pos)
-                                            userAnnotatedText.getStringAnnotations(
-                                                tag = SlashCommandTextRenderer.SKILL_DEF_ANNOTATION_TAG,
+                                        if (layout != null) {
+                                            val offset = layout.getOffsetForPosition(pos)
+                                            val webHit = userAnnotatedText.getStringAnnotations(
+                                                tag = SlashCommandTextRenderer.WEB_URL_ANNOTATION_TAG,
                                                 start = offset,
                                                 end = offset
                                             ).firstOrNull()
-                                        }
-                                        if (hit != null) {
-                                            val parts = hit.item.split("\n", limit = 2)
-                                            val defPath = parts.getOrNull(0).orEmpty()
-                                            val skillName = parts.getOrNull(1).orEmpty().ifBlank { "SKILL.md" }
-                                            if (defPath.isNotBlank()) {
-                                                onPlanClick(defPath, "$skillName · SKILL.md")
+                                            if (webHit != null) {
+                                                try {
+                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(webHit.item)).apply {
+                                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                                    }
+                                                    context.startActivity(intent)
+                                                } catch (_: Exception) {}
                                                 return@detectTapGestures
+                                            }
+                                            if (onPlanClick != null) {
+                                                val hit = userAnnotatedText.getStringAnnotations(
+                                                    tag = SlashCommandTextRenderer.SKILL_DEF_ANNOTATION_TAG,
+                                                    start = offset,
+                                                    end = offset
+                                                ).firstOrNull()
+                                                if (hit != null) {
+                                                    val parts = hit.item.split("\n", limit = 2)
+                                                    val defPath = parts.getOrNull(0).orEmpty()
+                                                    val skillName = parts.getOrNull(1).orEmpty().ifBlank { "SKILL.md" }
+                                                    if (defPath.isNotBlank()) {
+                                                        onPlanClick(defPath, "$skillName · SKILL.md")
+                                                        return@detectTapGestures
+                                                    }
+                                                }
                                             }
                                         }
                                         focusManager.clearFocus()

@@ -5545,6 +5545,13 @@ html[data-unavail~="models"] [data-feature="models"] {
   font-weight: 600;
 }
 
+.user-inline-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+}
+
 .slash-chip-clear {
   position: absolute;
   top: -5px;

@@ -711,3 +711,49 @@ test("PWA HTML artifact & <agent-embed> inject clipboard-write permission and no
   assert.equal(sandboxPosted[0].text, "sandbox fallback payload");
   assert.equal(sandboxPosted[0].syncCopied, false);
 });
+
+test("bare http(s) URLs and angle autolinks become clickable _blank links while preserving code spans and punctuation", () => {
+  const md = [
+    "Visit https://multigravity.app/guide-mobile.html, or <https://github.com/GHSaiMo/antigravity-mobile>.",
+    "中文紧贴https://multigravity.app/zh.html，以及（https://en.wikipedia.org/wiki/Swift_(programming_language)）！",
+    "Inline code `https://code.example.com/keep_raw` must stay literal.",
+    "External markdown [README](https://github.com/GHSaiMo/antigravity-mobile/blob/main/README.md) and code [main.go](https://github.com/GHSaiMo/antigravity-mobile/blob/main/main.go)."
+  ].join("\n\n");
+  const html = media.renderMarkdown(md);
+
+  assert.match(html, /<a href="https:\/\/multigravity\.app\/guide-mobile\.html" class="text-link" target="_blank" rel="noopener noreferrer"><span>https:\/\/multigravity\.app\/guide-mobile\.html<\/span><\/a>,/);
+  assert.match(html, /<a href="https:\/\/github\.com\/GHSaiMo\/antigravity-mobile" class="text-link" target="_blank" rel="noopener noreferrer"><span>https:\/\/github\.com\/GHSaiMo\/antigravity-mobile<\/span><\/a>\./);
+  assert.match(html, /中文紧贴<a href="https:\/\/multigravity\.app\/zh\.html" class="text-link" target="_blank" rel="noopener noreferrer"><span>https:\/\/multigravity\.app\/zh\.html<\/span><\/a>，/);
+  assert.match(html, /（<a href="https:\/\/en\.wikipedia\.org\/wiki\/Swift_\(programming_language\)" class="text-link" target="_blank" rel="noopener noreferrer"><span>https:\/\/en\.wikipedia\.org\/wiki\/Swift_\(programming_language\)<\/span><\/a>）！/);
+  assert.match(html, /<code class="inline-code">https:\/\/code\.example\.com\/keep_raw<\/code>/);
+  assert.doesNotMatch(html, /href="https:\/\/code\.example\.com\/keep_raw"/);
+
+  // External .md / .go links must NOT be hijacked into local markdown viewer or show local file icons
+  assert.match(html, /<a href="https:\/\/github\.com\/GHSaiMo\/antigravity-mobile\/blob\/main\/README\.md" class="text-link" target="_blank" rel="noopener noreferrer"><span>README<\/span><\/a>/);
+  assert.doesNotMatch(html, /data-md-url="https:\/\/github\.com\/GHSaiMo\/antigravity-mobile\/blob\/main\/README\.md"/);
+  assert.match(html, /<a href="https:\/\/github\.com\/GHSaiMo\/antigravity-mobile\/blob\/main\/main\.go" class="text-link" target="_blank" rel="noopener noreferrer"><span>main\.go<\/span><\/a>/);
+});
+
+test("renderUserTextWithSlashPills turns bare URLs in user bubbles into clickable _blank links", () => {
+  const slashSource = fs.readFileSync(path.join(__dirname, "js", "slash.js"), "utf8");
+  const ctx = {
+    escapeHtml: (s) =>
+      String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;"),
+    window: {},
+    Map,
+    Set,
+    Object,
+    Array,
+    String,
+    RegExp,
+    Boolean,
+  };
+  vm.runInNewContext(slashSource, ctx, { filename: "web/js/slash.js" });
+  const out = ctx.renderUserTextWithSlashPills("请看 https://multigravity.app/guide-mobile.html，谢谢", []);
+  assert.match(out, /请看 <a href="https:\/\/multigravity\.app\/guide-mobile\.html" class="user-inline-link" target="_blank" rel="noopener noreferrer">https:\/\/multigravity\.app\/guide-mobile\.html<\/a>，谢谢/);
+});

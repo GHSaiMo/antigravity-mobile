@@ -105,6 +105,81 @@ function extractUserInputTextAndSlashCommands(userInput) {
 }
 
 // 将用户消息中的 /<command> 渲染为桌面端同款 [图标] command 内联样式（不误伤 /Users/... 等路径）
+function linkifyUserPlainText(str) {
+  if (!str || (!str.includes("http://") && !str.includes("https://"))) {
+    return escapeHtml(str);
+  }
+  const stopChars = new Set([
+    "<", ">", "\"", "'", "`",
+    "（", "）", "【", "】", "「", "」", "『", "』", "《", "》",
+    "，", "。", "；", "：", "、", "！", "？", "“", "”", "‘", "’"
+  ]);
+  const trailingPunct = new Set([
+    ".", ",", ";", ":", "!", "?", "'", "\"", "*", "~",
+    "。", "，", "；", "：", "、", "！", "？", "”", "’",
+    "）", "】", "」", "』", "》"
+  ]);
+  let out = "";
+  let plainStart = 0;
+  let i = 0;
+  while (i < str.length) {
+    let schemeLen = 0;
+    if (!(i > 0 && /[A-Za-z0-9_]/.test(str[i - 1]))) {
+      if (str.startsWith("https://", i)) schemeLen = 8;
+      else if (str.startsWith("http://", i)) schemeLen = 7;
+    }
+    if (schemeLen > 0) {
+      let j = i + schemeLen;
+      let parenDepth = 0;
+      let bracketDepth = 0;
+      while (j < str.length) {
+        const c = str[j];
+        if (/\s/.test(c) || stopChars.has(c)) break;
+        if (c === "(") parenDepth++;
+        else if (c === ")") {
+          if (parenDepth === 0) break;
+          parenDepth--;
+        } else if (c === "[") bracketDepth++;
+        else if (c === "]") {
+          if (bracketDepth === 0) break;
+          bracketDepth--;
+        }
+        j++;
+      }
+      if (j > i + schemeLen) {
+        let end = j;
+        while (end > i + schemeLen) {
+          const ch = str[end - 1];
+          if (trailingPunct.has(ch) || stopChars.has(ch)) {
+            end--;
+            continue;
+          }
+          if (ch === ")") {
+            const sub = str.slice(i, end);
+            if ((sub.match(/\)/g) || []).length > (sub.match(/\(/g) || []).length) {
+              end--;
+              continue;
+            }
+          }
+          break;
+        }
+        const urlPart = str.slice(i, end);
+        if (urlPart.length > schemeLen) {
+          if (i > plainStart) out += escapeHtml(str.slice(plainStart, i));
+          const escUrl = escapeHtml(urlPart);
+          out += `<a href="${escUrl}" class="user-inline-link" target="_blank" rel="noopener noreferrer">${escUrl}</a>`;
+          plainStart = end;
+          i = end;
+          continue;
+        }
+      }
+    }
+    i++;
+  }
+  if (plainStart < str.length) out += escapeHtml(str.slice(plainStart));
+  return out;
+}
+
 function renderUserTextWithSlashPills(text, slashCommands) {
   const raw = String(text || "");
   if (!raw) return "";
@@ -158,7 +233,7 @@ function renderUserTextWithSlashPills(text, slashCommands) {
       tokenEnd += trailingSpaceBeforeNewline[0].length;
     }
 
-    out += escapeHtml(raw.slice(lastIdx, slashStart));
+    out += linkifyUserPlainText(raw.slice(lastIdx, slashStart));
     const svg = renderSlashCommandIconSvg(info.name, info.icon, info.kind, 16, "user-slash-pill-icon");
     const defAttr = info.definitionPath
       ? ` data-skill-def="${escapeHtml(info.definitionPath)}" data-skill-name="${escapeHtml(info.name)}" role="button" tabindex="0"`
@@ -166,7 +241,7 @@ function renderUserTextWithSlashPills(text, slashCommands) {
     out += `<span class="user-slash-pill"${defAttr}>${svg}<span class="user-slash-pill-name">${escapeHtml(info.name)}</span></span>`;
     lastIdx = tokenEnd;
   }
-  out += escapeHtml(raw.slice(lastIdx));
+  out += linkifyUserPlainText(raw.slice(lastIdx));
   return out;
 }
 
